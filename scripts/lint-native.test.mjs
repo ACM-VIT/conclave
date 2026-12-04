@@ -89,6 +89,24 @@ test("a two-value onChange with a capture list, typed parameters or an argument 
   assert.deepEqual(rules(source), [1, 2, 3, 4, 5].map((line) => `${line}:two-value-on-change`));
 });
 
+test("a two-value onChange written with shorthand arguments fails, counting only its own scope", () => {
+  const source = [
+    ".onChange(of: markdown) { renderState.update(markdown: $1, isStreaming: isStreaming) }",
+    ".onChange(of: markdown) { apply($0) }",
+    ".onChange(of: markdown) { rows.forEach { use($0, $1) } }",
+    ".onChange(of: markdown) { rows.forEach { use($0) }; log($1) }",
+    ".onChange(of: markdown) { if flag { apply($1) } else { reset() } }",
+    ".onChange(of: markdown) { for row in rows { use(row, $1) } }",
+    ".onChange(of: markdown) { rows.sorted { $0 < $1 }.forEach(apply) }",
+    ".onChange(of: markdown) { if rows.contains(where: { $0 == $1 }) { reset() } }",
+    ".onChange(of: markdown) {",
+    "    guard ready else { return }",
+    "    apply($1)",
+    "}",
+  ].join("\n");
+  assert.deepEqual(rules(source), [1, 4, 5, 6, 9].map((line) => `${line}:two-value-on-change`));
+});
+
 test("a one-value or no-value onChange passes in every closure form", () => {
   const source = [
     ".onChange(of: value) { [weak self] next in self?.apply(next) }",

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -23,10 +23,36 @@ const parameterCount = (params) => {
   return count;
 };
 
+const CONTROL_BLOCK = /^\s*(?:if|else|guard|for|while|repeat|do|catch|defer|switch)\b/;
+
+const opensClosure = (code, brace) => {
+  const before = code.slice(Math.max(0, brace - 400), brace);
+  if (/[(,:=[]\s*$/.test(before)) return true;
+  const statement = before.slice(Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}"), before.lastIndexOf("\n")) + 1);
+  return !CONTROL_BLOCK.test(statement);
+};
+
+const shorthandArity = (code, start) => {
+  const closures = [];
+  let highest = -1;
+  for (let index = start; index < code.length; index += 1) {
+    const char = code[index];
+    if (char === "{") closures.push(closures.length === 0 || opensClosure(code, index));
+    else if (char === "}") {
+      closures.pop();
+      if (closures.length === 0) break;
+    } else if (char === "$" && !closures.slice(1).includes(true)) {
+      const digits = /^\d+/.exec(code.slice(index + 1, index + 6));
+      if (digits) highest = Math.max(highest, Number(digits[0]));
+    }
+  }
+  return highest + 1;
+};
+
 const closureArity = (code, start) => {
   CLOSURE_HEADER.lastIndex = start;
   const header = CLOSURE_HEADER.exec(code);
-  return header ? parameterCount(header[1] ?? header[2]) : 0;
+  return header ? parameterCount(header[1] ?? header[2]) : shorthandArity(code, start);
 };
 
 const twoValueOnChanges = (code) => {
@@ -45,7 +71,7 @@ const twoValueOnChanges = (code) => {
     if (depth !== 0) continue;
     TRAILING_CLOSURE.lastIndex = index;
     if (TRAILING_CLOSURE.test(code)) closures.push(TRAILING_CLOSURE.lastIndex);
-    if (closures.some((start) => closureArity(code, start) === 2)) hits.push(match.index);
+    if (closures.some((start) => closureArity(code, start) >= 2)) hits.push(match.index);
   }
   return hits;
 };
@@ -277,9 +303,10 @@ export const lintFile = (file, text) => [
 
 const main = () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", NATIVE_ROOT);
-  const files = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" })
-    .split("\n")
-    .filter((file) => file && (/^Sources\/.*\.swift$/.test(file) || TEXT_RULES.some((rule) => rule.files.test(file))));
+  const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n");
+  const files = [...new Set(listed)].filter(
+    (file) => file && existsSync(path.join(root, file)) && (/^Sources\/.*\.swift$/.test(file) || TEXT_RULES.some((rule) => rule.files.test(file))),
+  );
   const problems = files.flatMap((file) =>
     lintFile(file, readFileSync(path.join(root, file), "utf8")).map((f) => `${NATIVE_ROOT}/${file}:${f.line} [${f.rule}] ${f.message}`),
   );
