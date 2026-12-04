@@ -8,6 +8,7 @@ import test from "node:test";
 import conclave from "../oxlint-plugin.mjs";
 import { lintFixtures } from "../oxlint-fixtures.mjs";
 import { extractComments } from "./extract.mjs";
+import { disablesNoComments } from "./policy.mjs";
 
 const config = { plugins: [], categories: { correctness: "off" }, rules: { "conclave/no-comments": "error" } };
 const messageIds = new Map(Object.entries(conclave.rules["no-comments"].meta.messages).map(([id, text]) => [text, id]));
@@ -72,6 +73,29 @@ test("the rule and the extractor flag the same comments", () => {
 
 test("a directive with only commas for a rule list is a blanket disable", () => {
   assert.deepEqual(lint("// oxlint-disable-next-line , -- temporary exception\nexport {};\n", "a.ts"), [{ line: 1, messageId: "selfDisable" }]);
+});
+
+test("a directive is a blanket disable exactly when Oxlint treats it as one", () => {
+  const forms = [
+    "// oxlint-disable-next-line --reason",
+    "// oxlint-disable-next-line -- no-console",
+    "// oxlint-disable-next-line , -- reason",
+    "// oxlint-disable-next-line no-console --reason",
+    "// oxlint-disable-next-line no-console--reason",
+    "// oxlint-disable-next-line no-console -- reason",
+    "// oxlint-disable-next-line no-console,--reason",
+    "// oxlint-disable-next-line no-console ---- reason",
+    "/* oxlint-disable --reason */",
+    "/* oxlint-disable no-console--reason */",
+    "// eslint-disable-next-line --reason",
+    "// eslint-disable-next-line no-console--reason",
+  ];
+  const probe = { plugins: [], categories: { correctness: "off" }, rules: { "no-debugger": "error" } };
+  const files = Object.fromEntries(forms.map((form, index) => [`form-${index}.js`, `${form}\ndebugger;\n`]));
+  const reported = new Set(lintFixtures(probe, files).filter(({ code }) => code === "eslint(no-debugger)").map(({ filename }) => filename));
+  const blanket = forms.filter((_, index) => !reported.has(`form-${index}.js`));
+  assert.ok(blanket.length > 0 && blanket.length < forms.length);
+  assert.deepEqual(forms.filter((form) => disablesNoComments(form)), blanket);
 });
 
 test("a file with only allowed comments passes", () => {

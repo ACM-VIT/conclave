@@ -155,7 +155,7 @@ const scriptDirectives = [
 export const disablesNoComments = (text) => {
   const match = LINT_DIRECTIVE.exec(text);
   if (!match || match[1] === "enable") return false;
-  const rules = text.slice(match[0].length).split(/\s-{2,}\s/)[0].replace(/\*\/$/, "").trim();
+  const rules = text.slice(match[0].length).replace(/\*\/$/, "").split("--")[0];
   const names = rules.split(/[\s,]+/).filter(Boolean);
   return names.length === 0 || names.includes(NO_COMMENTS_RULE);
 };
