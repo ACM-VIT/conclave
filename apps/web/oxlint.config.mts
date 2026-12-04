@@ -53,6 +53,8 @@ export const clientServerImportRestrictions = [
   },
 ];
 
+const serverEntryLoads = [{ regex: "^@conclave/ai/(room-)?server$", message: serverEntryMessage }];
+
 const clientFolders = ["src/app/components/**", "src/app/hooks/**"];
 
 export default defineConfig({
@@ -71,6 +73,11 @@ export default defineConfig({
   rules: {
     "conclave/no-comments": "error",
     "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
+    "conclave/no-restricted-loads": [
+      "error",
+      ...sdkImportPatterns,
+      ...serverEntryLoads.map((load) => ({ ...load, clientOnly: true })),
+    ],
   },
   overrides: [
     {
@@ -140,6 +147,7 @@ export default defineConfig({
             patterns: sdkImportPatterns,
           },
         ],
+        "conclave/no-restricted-loads": ["error", ...sdkImportPatterns, ...serverEntryLoads],
       },
     },
     {

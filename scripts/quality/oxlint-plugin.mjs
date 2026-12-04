@@ -60,7 +60,69 @@ const noRestrictedSyntax = {
   },
 };
 
+const staticSpecifier = (node) => {
+  if (node?.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) return node.quasis[0].value.cooked;
+  return null;
+};
+
+const isClientModule = (program) =>
+  program.body.some((statement) => statement.type === "ExpressionStatement" && statement.directive === "use client");
+
+const noRestrictedLoads = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Apply no-restricted-imports patterns to the loads it skips: import() of a template literal and require()",
+    },
+    schema: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          regex: { type: "string" },
+          message: { type: "string" },
+          allowTypeImports: { type: "boolean" },
+          clientOnly: { type: "boolean" },
+        },
+        required: ["regex", "message"],
+        additionalProperties: false,
+      },
+    },
+  },
+  create(context) {
+    const patterns = context.options.map(({ regex, message, clientOnly = false }) => ({
+      regex: new RegExp(regex),
+      message,
+      clientOnly,
+    }));
+    let client = false;
+    const check = (node, source) => {
+      const specifier = staticSpecifier(source);
+      if (specifier === null) return;
+      const match = patterns.find(({ regex, clientOnly }) => (client || !clientOnly) && regex.test(specifier));
+      if (match) context.report({ node, message: match.message });
+    };
+    return {
+      Program(program) {
+        client = isClientModule(program);
+      },
+      ImportExpression(node) {
+        if (node.source.type === "TemplateLiteral") check(node, node.source);
+      },
+      CallExpression(node) {
+        if (node.callee.type === "Identifier" && node.callee.name === "require") check(node, node.arguments[0]);
+      },
+    };
+  },
+};
+
 export default {
   meta: { name: "conclave" },
-  rules: { "no-comments": noComments, "no-restricted-syntax": noRestrictedSyntax },
+  rules: {
+    "no-comments": noComments,
+    "no-restricted-syntax": noRestrictedSyntax,
+    "no-restricted-loads": noRestrictedLoads,
+  },
 };

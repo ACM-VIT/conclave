@@ -71,6 +71,7 @@ export default defineConfig({
   rules: {
     "conclave/no-comments": "error",
     "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
+    "conclave/no-restricted-loads": ["error", ...sdkImportPatterns],
   },
   overrides: [
     {
@@ -90,11 +91,14 @@ export default defineConfig({
     },
     {
       files: ["packages/ai/**"],
-      rules: { "no-restricted-imports": "off" },
+      rules: { "no-restricted-imports": "off", "conclave/no-restricted-loads": "off" },
     },
     {
       files: ["packages/ui-tokens/src/{index,tokens}.{ts,js}", "packages/ui-tokens/src/core/**"],
-      rules: { "no-restricted-imports": ["error", { patterns: [...sdkImportPatterns, ...rootTokensPatterns] }] },
+      rules: {
+        "no-restricted-imports": ["error", { patterns: [...sdkImportPatterns, ...rootTokensPatterns] }],
+        "conclave/no-restricted-loads": ["error", ...sdkImportPatterns, ...rootTokensPatterns],
+      },
     },
   ],
 });

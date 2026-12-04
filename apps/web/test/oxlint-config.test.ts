@@ -91,4 +91,34 @@ export type Used = [Anthropic, ModerationCreateParams];
     const found = diagnostics.filter(({ filename }) => filename === file);
     expect(found.every(({ help, message }) => (help ?? message).includes(reason))).toBe(true);
   });
+
+  const loads = `export const a = () => import(\`@conclave/ai/server\`);
+export const b = () => require("@conclave/ai/room-server");
+export const c = () => require(\`@conclave/ai/models\`);
+export const d = () => import(\`openai\`);
+export const e = () => require("@anthropic-ai/sdk");
+`;
+  const clientLoads = `"use client";\n${loads}`;
+  const loadDiagnostics = lint({
+    "src/app/components/Loads.tsx": loads,
+    "src/app/meeting/loads.tsx": clientLoads,
+    "src/app/fixture-loads.js": clientLoads,
+    "src/app/api/loads/route.ts": loads,
+  });
+  const server = "call an API route";
+  const sdk = "Only packages/ai constructs AI SDK clients";
+
+  it.each([
+    ["src/app/components/Loads.tsx", [[1, server], [2, server], [4, sdk], [5, sdk]]],
+    ["src/app/meeting/loads.tsx", [[2, server], [3, server], [5, sdk], [6, sdk]]],
+    ["src/app/fixture-loads.js", [[2, server], [3, server], [5, sdk], [6, sdk]]],
+    ["src/app/api/loads/route.ts", [[4, sdk], [5, sdk]]],
+  ] as const)("reports template import() and require() loads in %s once", (file, expected) => {
+    const found = loadDiagnostics
+      .filter(({ filename }) => filename === file)
+      .map(({ help, message, labels: [{ span }] }) => [span.line, help ?? message] as const)
+      .sort(([a], [b]) => a - b);
+    expect(found.map(([line]) => line)).toEqual(expected.map(([line]) => line));
+    found.forEach(([, text], index) => expect(text).toContain(expected[index][1]));
+  });
 });

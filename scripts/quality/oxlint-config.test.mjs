@@ -21,6 +21,20 @@ export const used = [useState, createRoot, color];
 export type Used = CSSProperties;
 `;
 
+const sdkLoads = `export const a = () => import(\`openai\`);
+export const b = () => require("@anthropic-ai/sdk/error");
+export const c = () => require(\`openai\`);
+export const d = (name) => import(\`openai/\${name}\`);
+export const e = (name) => require(name);
+export const f = () => import("./openai.js");
+`;
+
+const reactLoads = `export const a = () => import(\`react\`);
+export const b = () => import(\`./web/index.js\`);
+export const c = () => require("react-dom/client");
+export const d = () => require(\`openai\`);
+`;
+
 const sdk = "Only packages/ai constructs AI SDK clients";
 const rootTokens = "The root @conclave/ui-tokens entry stays platform-agnostic";
 
@@ -32,6 +46,10 @@ const cases = [
   ["packages/ui-tokens/src/core/index.ts", reactImports, [1, 2, 3, 4], rootTokens],
   ["packages/ui-tokens/src/core/assistant.ts", sdkImports, [1, 4, 5], sdk],
   ["packages/ui-tokens/src/web/tile.tsx", `import { useState } from "react";\nexport const used = useState;\n`, [], ""],
+  ["packages/sfu/server/loads.ts", sdkLoads, [1, 2, 3], sdk],
+  ["packages/ai/src/loads.ts", sdkLoads, [], ""],
+  ["packages/ui-tokens/src/core/loads.js", reactLoads, [1, 2, 3, 4], ""],
+  ["packages/ui-tokens/src/web/loads.tsx", reactLoads, [4], sdk],
 ];
 
 const diagnostics = lintFixtures(config, Object.fromEntries(cases.map(([file, code]) => [file, code])));
@@ -40,7 +58,7 @@ for (const [file, , lines, reason] of cases) {
   test(`import boundaries in ${file}`, () => {
     const found = diagnostics.filter(({ filename }) => filename === file);
     assert.deepEqual(found.map(({ labels: [{ span }] }) => span.line).sort((a, b) => a - b), lines);
-    for (const { help } of found) assert.match(help, new RegExp(`^${reason}`));
+    for (const { help, message } of found) assert.match(help ?? message, new RegExp(`^${reason}`));
   });
 }
 
