@@ -103,6 +103,7 @@ export const jobs = {
       { dir: ".", script: "test:quality-harness" },
       { dir: ".", script: "test:cloudflare-manifests" },
       { dir: ".", script: "test:repo-checks" },
+      { dir: ".", script: "check:commit-messages" },
       { dir: ".", script: "test:docker-context" },
       { dir: ".", script: "test:native-tokens" },
       { dir: ".", script: "test:native-icons" },
