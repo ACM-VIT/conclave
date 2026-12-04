@@ -2,7 +2,7 @@
 
 An ADR records one decision the code cannot express: why the code is shaped this way, what we rejected, or an outside constraint (a protocol, browser, vendor or platform rule) the code has to obey. A careful new maintainer who has not read it would get the code wrong.
 
-New code takes no comments. `conclave/no-comments` and the comment ratchet (`scripts/quality/comments/`) block new ones, so these records are where the reasons live. Older files still hold thousands of grandfathered comments, counted per file in `eslint-suppressions.json`, `apps/web/eslint-suppressions.json` and `scripts/quality/comments/baseline.json`; a file's count may fall but never rise.
+New code takes no comments. `conclave/no-comments` and the comment ratchet (`scripts/quality/comments/`) block new ones, so these records are where the reasons live. Older files still hold thousands of grandfathered comments, counted per file in `oxlint-suppressions.json`, `apps/web/oxlint-suppressions.json` and `scripts/quality/comments/baseline.json`; a file's count may fall but never rise.
 
 ## When to write one
 
