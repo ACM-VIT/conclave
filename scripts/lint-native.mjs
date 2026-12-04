@@ -23,7 +23,7 @@ export const TRANSPILE_RULES = [
   },
   {
     id: "two-value-on-change",
-    pattern: /\.onChange\(of:.*\)\s*\{\s*[_A-Za-z]\w*\s*,\s*[_A-Za-z]\w*\s+in\b/,
+    pattern: /\.onChange\(of:[^{}]*?\)\s*\{\s*[_A-Za-z]\w*\s*,\s*[_A-Za-z]\w*\s+in\b/,
     message: "SkipUI can restore a null old value into a two-value onChange and crash; use the zero-value overload in transpiled code",
   },
 ];
@@ -98,13 +98,88 @@ export const evaluate = (expression) => {
   return or();
 };
 
-export const lintSource = (source) => {
-  const findings = [];
+export const maskSource = (source) => {
+  const out = [];
+  const blank = (ch) => (ch === "\n" ? "\n" : " ");
+  let i = 0;
+  const blockComment = () => {
+    let depth = 0;
+    while (i < source.length) {
+      if (source.startsWith("/*", i)) {
+        depth += 1;
+        out.push("  ");
+        i += 2;
+      } else if (source.startsWith("*/", i)) {
+        depth -= 1;
+        out.push("  ");
+        i += 2;
+        if (depth === 0) return;
+      } else {
+        out.push(blank(source[i++]));
+      }
+    }
+  };
+  const string = (hashes) => {
+    const quote = source.startsWith('"""', i + hashes.length) ? '"""' : '"';
+    const close = quote + hashes;
+    const escape = `\\${hashes}`;
+    const interpolation = `${escape}(`;
+    out.push(hashes + quote);
+    i += hashes.length + quote.length;
+    while (i < source.length) {
+      if (source.startsWith(close, i)) {
+        out.push(close);
+        i += close.length;
+        return;
+      }
+      if (quote === '"' && source[i] === "\n") return;
+      if (source.startsWith(interpolation, i)) {
+        out.push(interpolation);
+        i += interpolation.length;
+        code(true);
+        if (i < source.length) out.push(source[i++]);
+      } else if (source.startsWith(escape, i)) {
+        out.push(" ".repeat(escape.length));
+        i += escape.length;
+        if (i < source.length) out.push(blank(source[i++]));
+      } else {
+        out.push(blank(source[i++]));
+      }
+    }
+  };
+  const code = (insideInterpolation) => {
+    let depth = 0;
+    while (i < source.length) {
+      if (source.startsWith("//", i)) {
+        while (i < source.length && source[i] !== "\n") out.push(blank(source[i++]));
+        continue;
+      }
+      if (source.startsWith("/*", i)) {
+        blockComment();
+        continue;
+      }
+      const literal = /^(#*)"/.exec(source.slice(i, i + 16));
+      if (literal) {
+        string(literal[1]);
+        continue;
+      }
+      if (insideInterpolation && source[i] === "(") depth += 1;
+      if (insideInterpolation && source[i] === ")" && depth-- === 0) return;
+      out.push(source[i++]);
+    }
+  };
+  code(false);
+  return out.join("");
+};
+
+const activeCode = (masked) => {
   const stack = [];
   const active = () => stack.every((frame) => frame.active);
-  source.split("\n").forEach((line, offset) => {
-    const directive = /^\s*#(if|elseif|else|endif)\b\s*(.*)$/.exec(line);
-    if (directive) {
+  return masked
+    .split("\n")
+    .map((line) => {
+      const directive = /^\s*#(if|elseif|else|endif)\b\s*(.*)$/.exec(line);
+      if (!directive) return active() ? line : "";
       const [, kind, rest] = directive;
       if (kind === "if") {
         const value = evaluate(rest);
@@ -120,15 +195,22 @@ export const lintSource = (source) => {
       } else if (kind === "endif") {
         stack.pop();
       }
-      return;
+      return "";
+    })
+    .join("\n");
+};
+
+export const lintSource = (source) => {
+  const code = activeCode(maskSource(source));
+  const findings = new Map();
+  for (const rule of TRANSPILE_RULES) {
+    for (const match of code.matchAll(new RegExp(rule.pattern.source, "g"))) {
+      const line = code.slice(0, match.index).split("\n").length;
+      const key = `${line}:${rule.id}`;
+      if (!findings.has(key)) findings.set(key, { line, rule: rule.id, message: rule.message });
     }
-    if (!active()) return;
-    const code = line.replace(/\/\/.*$/, "");
-    for (const rule of TRANSPILE_RULES) {
-      if (rule.pattern.test(code)) findings.push({ line: offset + 1, rule: rule.id, message: rule.message });
-    }
-  });
-  return findings;
+  }
+  return [...findings.values()].sort((a, b) => a.line - b.line);
 };
 
 export const lintText = (file, text) => {

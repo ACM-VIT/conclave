@@ -42,6 +42,28 @@ test("a two-value onChange fails only where Skip transpiles it", () => {
   assert.deepEqual(rules(source), ["1:two-value-on-change"]);
 });
 
+test("text inside strings and comments never fails a transpile rule", () => {
+  const source = [
+    'let a = "Character.isLetter is unavailable"',
+    'let b = #"ids.map(String.init) and a &+ b"#',
+    'let c = """',
+    'c.isLetter',
+    '"""',
+    "/* x &+ 1 /* nested c.isLetter */ still a comment */ let d = 1",
+    'let e = "https://example.com" + label.isLetter.description',
+  ].join("\n");
+  assert.deepEqual(rules(source), ["7:is-letter"]);
+});
+
+test("code inside string interpolation is still checked", () => {
+  assert.deepEqual(rules('let a = "\\(ids.map(String.init)) \\(name ?? "x")"\n'), ["1:function-reference"]);
+});
+
+test("a two-value onChange split across lines fails", () => {
+  const source = [".onChange(of: state.count) {", "    old, new in", "    apply(new)", "}", ".onChange(of: a,", "          initial: true) { _, next in apply(next) }"].join("\n");
+  assert.deepEqual(rules(source), ["1:two-value-on-change", "5:two-value-on-change"]);
+});
+
 test("gradients fail in Swift, Kotlin and Android drawables", () => {
   assert.deepEqual(fileRules("Sources/Conclave/A.swift", "let g = LinearGradient(colors: c, startPoint: .top, endPoint: .bottom)\n"), ["1:gradient"]);
   assert.deepEqual(fileRules("Sources/Conclave/Skip/ui/A.kt", "val b = Brush.verticalGradient(listOf(a, b))\n"), ["1:gradient"]);
