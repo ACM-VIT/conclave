@@ -167,6 +167,26 @@ export const describe = describeAiError;
     expect(linesIn(helperDiagnostics, file)).toEqual(lines);
   });
 
+  const helperImports = `"use client";
+import { roomAiAccess } from "@/lib/room-ai-access";
+export { roomAiAccess as access } from "../../lib/room-ai-access";
+export const load = () => import("./room-ai-access.ts");
+export const used = roomAiAccess;
+`;
+  const helperImportDiagnostics = lint({
+    "src/app/hooks/useRoomAi.ts": helperImports,
+    "src/lib/room-ai-client.ts": helperImports,
+    "src/app/api/voice/route.ts": helperImports,
+  });
+
+  it.each([
+    ["src/app/hooks/useRoomAi.ts", [2, 3, 4]],
+    ["src/lib/room-ai-client.ts", [2, 3, 4]],
+    ["src/app/api/voice/route.ts", []],
+  ] as const)("lets only API routes import the serverAiFiles: %s", (file, lines) => {
+    expect(linesIn(helperImportDiagnostics, file)).toEqual(lines);
+  });
+
   it("reports require() of a server entry in a CommonJS client module", () => {
     expect(linesIn(staticDiagnostics, "src/lib/static.cjs")).toEqual([2]);
   });

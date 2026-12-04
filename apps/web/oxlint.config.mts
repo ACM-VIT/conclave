@@ -1,3 +1,4 @@
+import path from "node:path";
 import { defineConfig } from "oxlint";
 import { sdkImportPatterns } from "../../oxlint.config.mts";
 import { vendoredIgnores } from "../../scripts/quality/oxlint-plugin.mjs";
@@ -42,13 +43,23 @@ export const mediaOwnershipRestrictions = [
   },
 ];
 
-export const serverAiFiles = ["src/app/api/**", "src/lib/room-ai-access.ts"];
+export const serverAiFiles = ["src/lib/room-ai-access.ts"];
 
 const serverEntryMessage =
-  "Only API routes and the server files in serverAiFiles (apps/web/oxlint.config.mts) import @conclave/ai/server or @conclave/ai/room-server; call an API route instead.";
+  "Only API routes and the server files in serverAiFiles (apps/web/oxlint.config.mts) import @conclave/ai/server, @conclave/ai/room-server or those files; call an API route instead.";
+
+const moduleName = (file: string) =>
+  path.posix.basename(file).replace(/\.[cm]?[jt]sx?$/, "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const serverEntryLoads = [
-  { regex: "^@conclave/ai/(room-)?server$|(^|/)ai/src/(room-)?server(\\.[cm]?[jt]sx?)?$", message: serverEntryMessage },
+  {
+    regex: [
+      "^@conclave/ai/(room-)?server$",
+      "(^|/)ai/src/(room-)?server(\\.[cm]?[jt]sx?)?$",
+      ...serverAiFiles.map((file) => `(^|/)${moduleName(file)}(\\.[cm]?[jt]sx?)?$`),
+    ].join("|"),
+    message: serverEntryMessage,
+  },
 ];
 
 const TS = "{ts,tsx,mts,cts}";
@@ -133,7 +144,7 @@ export default defineConfig({
       },
     },
     {
-      files: serverAiFiles,
+      files: ["src/app/api/**", ...serverAiFiles],
       rules: {
         "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
         "conclave/no-restricted-loads": ["error", ...sdkImportPatterns],
