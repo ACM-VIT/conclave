@@ -27,4 +27,5 @@ The config is a hand-picked list of rules, each of which catches a bug class or 
 ## Code
 
 - `oxlint.config.mts`: `baseRules`, `typedRules`
+- [0030](0030-lint-runs-on-oxlint.md) records why the linter is Oxlint
 - `packages/sfu/utilities/untrusted.ts`: `asRecord`, `readString`, `readCoercedNumber`
