@@ -88,3 +88,21 @@ test("lint fails when oxlint prints only stale entries and then is killed or exi
   const normal = fakeOxlint(t, "process.exit(1);");
   assert.equal(lintWith([], { cwd: normal.root, bin: normal.bin }), 0);
 });
+
+test("--deny-warnings and --max-warnings still fail on warnings when stale entries are forgiven", (t) => {
+  const root = project(t, { "a.ts": "export const a = 1;\n", "b.ts": "debugger;\nexport {};\n" }, counted(2));
+  const run = (...extra) => spawnSync(process.execPath, [wrapper, "--disable-nested-config", "-W", "no-debugger", ...extra, "."], { cwd: root, encoding: "utf8" });
+  assert.equal(run().status, 0);
+  assert.equal(run("--deny-warnings").status, 1);
+  assert.equal(run("--max-warnings", "0").status, 1);
+  assert.equal(run("--max-warnings=0").status, 1);
+  assert.equal(run("--max-warnings", "1").status, 0);
+});
+
+test("warning limits are counted in the verdict", () => {
+  const stale = { message: STALE_SUPPRESSIONS, severity: "error", filename: "", labels: [] };
+  const warning = { message: "debugger", severity: "warning", filename: "b.ts", labels: [] };
+  assert.equal(verdict({ status: 1, diagnostics: [stale, warning], denyWarnings: true }).exitCode, 1);
+  assert.equal(verdict({ status: 1, diagnostics: [stale, warning], maxWarnings: 0 }).exitCode, 1);
+  assert.equal(verdict({ status: 1, diagnostics: [stale, warning], maxWarnings: 1 }).exitCode, 0);
+});

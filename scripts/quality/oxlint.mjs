@@ -16,13 +16,21 @@ export const runOxlint = (
 
 const isStale = (diagnostic) => diagnostic.filename === "" && diagnostic.message === STALE_SUPPRESSIONS;
 
-export const verdict = ({ status, signal = null, error = null, diagnostics }) => {
+export const verdict = ({ status, signal = null, error = null, diagnostics, denyWarnings = false, maxWarnings = Infinity }) => {
   const findings = diagnostics.filter((diagnostic) => !isStale(diagnostic));
   const stale = findings.length < diagnostics.length;
   const errors = findings.filter((diagnostic) => diagnostic.severity === "error").length;
+  const warnings = findings.filter((diagnostic) => diagnostic.severity === "warning").length;
   const finished = error === null && signal === null && (status === 0 || status === 1);
   const unexplained = status !== 0 && errors === 0 && !stale;
-  return { findings, stale, exitCode: !finished || errors > 0 || unexplained ? 1 : 0 };
+  const tooManyWarnings = (denyWarnings && warnings > 0) || warnings > maxWarnings;
+  return { findings, stale, exitCode: !finished || errors > 0 || unexplained || tooManyWarnings ? 1 : 0 };
+};
+
+export const warningLimits = (args) => {
+  const at = args.findIndex((arg) => arg === "--max-warnings" || arg.startsWith("--max-warnings="));
+  const raw = at === -1 ? undefined : args[at].includes("=") ? args[at].split("=")[1] : args[at + 1];
+  return { denyWarnings: args.includes("--deny-warnings"), maxWarnings: raw === undefined ? Infinity : Number(raw) };
 };
 
 export const lint = (args, options = {}) => {
@@ -41,7 +49,13 @@ export const lint = (args, options = {}) => {
     return result.status || 2;
   }
   process.stderr.write(result.stderr);
-  const { findings, stale, exitCode } = verdict({ status: result.status, signal: result.signal, error: result.error ?? null, diagnostics: report.diagnostics });
+  const { findings, stale, exitCode } = verdict({
+    status: result.status,
+    signal: result.signal,
+    error: result.error ?? null,
+    diagnostics: report.diagnostics,
+    ...warningLimits(args),
+  });
   if (findings.length > 0) runOxlint(args, { ...options, stdio: "inherit" });
   else console.log(`oxlint: no problems in ${report.number_of_files} files with ${report.number_of_rules} rules.`);
   if (stale) {
