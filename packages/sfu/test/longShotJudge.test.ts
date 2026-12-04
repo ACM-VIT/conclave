@@ -474,6 +474,25 @@ describe("answer judging while the clock runs", () => {
     expect(session.getPublicState().phase).toBe("reveal");
   });
 
+  it("scores an on-time answer whose player drops into reconnect grace while it is judged", async () => {
+    const session = classicSession();
+    const listed = bankPrompt(promptText(session)).answers;
+    const { decide, release } = gate();
+    const receivedAt = Date.now() - 1_000;
+    const pending = session.prepareMove("p3", "answer", { text: offList }, { decide, signal: new AbortController().signal, receivedAt });
+    session.updateRoomMembership({ players, adminIds: ["host"], reconnectingIds: ["p3"] });
+    expect(await submit(session, "host", listed[0].display, decide)).toEqual({ ok: true });
+    expect(await submit(session, "p2", listed[1].display, decide)).toEqual({ ok: true });
+    expect(session.tick()).toBe(false);
+    expect(session.getPublicState().phase).toBe("prompt");
+    release();
+    const prepared = await pending;
+    expect(session.applyMove("p3", "answer", { text: offList }, { verified: prepared.ok ? prepared.verified : null, receivedAt })).toEqual({ ok: true });
+    expect(me(session, "p3").answer).toMatchObject({ tier: "rare", points: 600 });
+    expect(session.tick()).toBe(true);
+    expect(session.getPublicState().phase).toBe("reveal");
+  });
+
   it("does not hold the round for an answer that arrived late", async () => {
     const session = classicSession();
     const deadline = view(session).deadline;

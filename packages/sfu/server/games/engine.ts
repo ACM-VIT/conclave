@@ -241,7 +241,11 @@ export class GameSession {
       return { ok: false, error: "Game has ended", changed: false };
     }
     const now = Date.now();
-    const changed = this.tick(Math.min(extras.receivedAt ?? now, now));
+    const arrivedAt = Math.min(extras.receivedAt ?? now, now);
+    const changed = this.advance(arrivedAt, [
+      ...this.heldPendingMoves(arrivedAt),
+      { playerId, receivedAt: arrivedAt },
+    ]);
     if (this.finished) {
       return { ok: false, error: "Game has ended", changed };
     }
@@ -274,8 +278,11 @@ export class GameSession {
   }
 
   tick(now: number = Date.now()): boolean {
+    return this.advance(now, this.heldPendingMoves(now));
+  }
+
+  private advance(now: number, held: GamePendingMove[]): boolean {
     if (this.finished || !this.module.onTick) return false;
-    const held = this.heldPendingMoves(now);
     if (held.length > 0 && this.module.holdTick?.(this.state, held, this.context(now))) {
       return false;
     }
