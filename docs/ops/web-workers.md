@@ -14,7 +14,7 @@ Set secrets with `pnpm -C apps/web exec wrangler secret put <NAME> --config wran
 | `ELEVENLABS_API_KEY`, `TTS_VOICE_TOKEN_SECRET`, `ELEVENLABS_TTS_MODEL` | Voice cloning and `/tts`. Give `TTS_VOICE_TOKEN_SECRET` its own high-entropy value. |
 | `BROWSER_PUBLIC_BASE_URL` or `BROWSER_HOST_ADDRESS` | Build-time; lets `frame-src` allow the shared-browser frame. |
 
-Set AI provider keys, gateway URLs and `CONCLAVE_ASSISTANT_MODEL` on the SFU; routed web chat and notes use that profile, and `AiEnvironment` in `packages/ai/src/models.ts` lists every variable. Chat image uploads also need `OPENAI_API_KEY` (or a room key) on the SFU, or they fail.
+Set AI provider keys, gateway URLs and `CONCLAVE_ASSISTANT_MODEL` on the SFU; routed web chat and notes use that profile, and `AiEnvironment` in `packages/ai/src/models.ts` lists every variable. Chat image uploads also need `OPENAI_API_KEY` (or a room key) on the SFU, or they fail. `CLOUDFLARE_AI_API_KEY` for the Clef decision models takes the form `ACCOUNT_ID:API_TOKEN`; a bare token counts as no Cloudflare credential.
 
 ## Telemetry
 
