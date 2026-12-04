@@ -43,7 +43,7 @@ export const sdkImportPatterns = [
 ];
 
 const rootTokensMessage =
-  "The root @conclave/ui-tokens entry stays platform-agnostic. Put React code in src/web and import it from @conclave/ui-tokens/web.";
+  "The root @conclave/ui-tokens entry stays platform-agnostic, so only src/web uses React. Put React code in src/web and import it from @conclave/ui-tokens/web.";
 
 const rootTokensPatterns = [
   { regex: "^(react|react-dom|lucide-react|facehash)(/|$)", message: rootTokensMessage },
@@ -94,10 +94,17 @@ export default defineConfig({
       rules: { "no-restricted-imports": "off", "conclave/no-restricted-loads": "off" },
     },
     {
-      files: ["packages/ui-tokens/src/{index,tokens}.{ts,js}", "packages/ui-tokens/src/core/**"],
+      files: ["packages/ui-tokens/src/**"],
       rules: {
         "no-restricted-imports": ["error", { patterns: [...sdkImportPatterns, ...rootTokensPatterns] }],
         "conclave/no-restricted-loads": ["error", ...sdkImportPatterns, ...rootTokensPatterns],
+      },
+    },
+    {
+      files: ["packages/ui-tokens/src/web/**"],
+      rules: {
+        "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
+        "conclave/no-restricted-loads": ["error", ...sdkImportPatterns],
       },
     },
   ],

@@ -52,6 +52,8 @@ const cases = [
   ["packages/ui-tokens/src/core/index.ts", reactImports, [1, 2, 3, 4, 5, 6], rootTokens],
   ["packages/ui-tokens/src/core/assistant.ts", sdkImports, [1, 4, 5], sdk],
   ["packages/ui-tokens/src/web/tile.tsx", `import { useState } from "react";\nexport const used = useState;\n`, [], ""],
+  ["packages/ui-tokens/src/icon-metadata.ts", `import { Mic } from "lucide-react";\nexport const icons = { mic: Mic };\n`, [1], rootTokens],
+  ["packages/ui-tokens/src/web/icons/mic.tsx", `import { Mic } from "lucide-react";\nimport { color } from "../../tokens.js";\nexport const used = [Mic, color];\n`, [], ""],
   [
     "packages/ui-tokens/src/core/paths.ts",
     `export * from "../core/../web/index.js";\nexport * from "./web-colors.js";\nexport * from "@conclave/ui-tokens/web";\nexport const load = () => import(\`./../web/tile.js\`);\n`,
