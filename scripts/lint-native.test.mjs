@@ -78,6 +78,29 @@ test("a two-value onChange with its argument label on the next line fails", () =
   assert.deepEqual(rules(source), ["1:two-value-on-change", "6:two-value-on-change"]);
 });
 
+test("a two-value onChange with a capture list, typed parameters or an argument closure fails", () => {
+  const source = [
+    ".onChange(of: value) { [weak self] old, new in self?.apply(new) }",
+    ".onChange(of: value) { (old: [String: Int], new: [String: Int]) in apply(new) }",
+    ".onChange(of: value) { (old, new) async throws -> Void in apply(new) }",
+    ".onChange(of: value, initial: true, { old, new in apply(new) })",
+    ".onChange(of: value, { _, next in apply(next) })",
+  ].join("\n");
+  assert.deepEqual(rules(source), [1, 2, 3, 4, 5].map((line) => `${line}:two-value-on-change`));
+});
+
+test("a one-value or no-value onChange passes in every closure form", () => {
+  const source = [
+    ".onChange(of: value) { [weak self] next in self?.apply(next) }",
+    ".onChange(of: value) { (next: [String: Int]) in apply(next) }",
+    ".onChange(of: value) { () in apply() }",
+    ".onChange(of: value, perform: { next in apply(next) })",
+    ".onChange(of: value) { for (a, b) in pairs { apply(a, b) } }",
+    ".onChange(of: rows.map { a, b in a + b }) { next in apply(next) }",
+  ].join("\n");
+  assert.deepEqual(rules(source), []);
+});
+
 test("gradients fail in Swift, Kotlin and Android drawables", () => {
   assert.deepEqual(fileRules("Sources/Conclave/A.swift", "let g = LinearGradient(colors: c, startPoint: .top, endPoint: .bottom)\n"), ["1:gradient"]);
   assert.deepEqual(fileRules("Sources/Conclave/Skip/ui/A.kt", "val b = Brush.verticalGradient(listOf(a, b))\n"), ["1:gradient"]);

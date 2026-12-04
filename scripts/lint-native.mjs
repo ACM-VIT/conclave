@@ -5,19 +5,47 @@ import { fileURLToPath } from "node:url";
 
 export const NATIVE_ROOT = "apps/conclave-skip";
 
-const TWO_VALUE_CALLBACK = /\s*\{\s*[_A-Za-z]\w*\s*,\s*[_A-Za-z]\w*\s+in\b/y;
+const CLOSURE_HEADER =
+  /\{\s*(?:\[[^\]]*\]\s*)?(?:\(([^()]*)\)|([_A-Za-z]\w*(?:\s*,\s*[_A-Za-z]\w*)*))\s*(?:async\s+)?(?:throws\s+)?(?:->\s*[^{}]+?\s+)?in\b/y;
+const TRAILING_CLOSURE = /\s*(?=\{)/y;
+const OPENERS = "([{<";
+const CLOSERS = ")]}>";
+
+const parameterCount = (params) => {
+  if (params.trim() === "") return 0;
+  let depth = 0;
+  let count = 1;
+  for (const char of params) {
+    if (OPENERS.includes(char)) depth += 1;
+    else if (CLOSERS.includes(char)) depth -= 1;
+    else if (char === "," && depth === 0) count += 1;
+  }
+  return count;
+};
+
+const closureArity = (code, start) => {
+  CLOSURE_HEADER.lastIndex = start;
+  const header = CLOSURE_HEADER.exec(code);
+  return header ? parameterCount(header[1] ?? header[2]) : 0;
+};
 
 const twoValueOnChanges = (code) => {
   const hits = [];
   for (const match of code.matchAll(/\.onChange\s*\(\s*of\s*:/g)) {
+    const closures = [];
     let depth = 1;
     let index = match.index + match[0].length;
     for (; index < code.length && depth > 0; index += 1) {
-      if (code[index] === "(") depth += 1;
-      else if (code[index] === ")") depth -= 1;
+      const char = code[index];
+      if (char === "(" || char === "[" || char === "{") {
+        if (char === "{" && depth === 1 && /[,:]\s*$/.test(code.slice(Math.max(0, index - 80), index))) closures.push(index);
+        depth += 1;
+      } else if (char === ")" || char === "]" || char === "}") depth -= 1;
     }
-    TWO_VALUE_CALLBACK.lastIndex = index;
-    if (depth === 0 && TWO_VALUE_CALLBACK.test(code)) hits.push(match.index);
+    if (depth !== 0) continue;
+    TRAILING_CLOSURE.lastIndex = index;
+    if (TRAILING_CLOSURE.test(code)) closures.push(TRAILING_CLOSURE.lastIndex);
+    if (closures.some((start) => closureArity(code, start) === 2)) hits.push(match.index);
   }
   return hits;
 };
