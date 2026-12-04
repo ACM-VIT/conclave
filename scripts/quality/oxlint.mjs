@@ -62,7 +62,8 @@ export const lint = (args, options = {}) => {
   else if (!tooManyWarnings) console.log(`oxlint: no problems in ${report.number_of_files} files with ${report.number_of_rules} rules.`);
   if (tooManyWarnings) console.error(`oxlint: ${warnings} warning(s) exceed the --deny-warnings or --max-warnings limit.`);
   if (stale) {
-    console.log("oxlint: oxlint-suppressions.json has entries that no longer occur. Lint passes; `pnpm comments:prune` lowers them.");
+    const verdictNote = exitCode === 0 ? " Lint passes;" : "";
+    console.log(`oxlint: oxlint-suppressions.json has entries that no longer occur.${verdictNote} \`pnpm comments:prune\` lowers them.`);
   }
   return exitCode;
 };

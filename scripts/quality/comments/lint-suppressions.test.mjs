@@ -93,7 +93,11 @@ test("--deny-warnings and --max-warnings still fail on warnings when stale entri
   const root = project(t, { "a.ts": "export const a = 1;\n", "b.ts": "debugger;\nexport {};\n" }, counted(2));
   const run = (...extra) => spawnSync(process.execPath, [wrapper, "--disable-nested-config", "-W", "no-debugger", ...extra, "."], { cwd: root, encoding: "utf8" });
   assert.equal(run().status, 0);
-  assert.equal(run("--deny-warnings").status, 1);
+  assert.match(run().stdout, /Lint passes/);
+  const denied = run("--deny-warnings");
+  assert.equal(denied.status, 1);
+  assert.match(denied.stdout, /entries that no longer occur/);
+  assert.doesNotMatch(denied.stdout, /Lint passes/);
   assert.equal(run("--max-warnings", "0").status, 1);
   assert.equal(run("--max-warnings=0").status, 1);
   assert.equal(run("--max-warnings", "1").status, 0);
