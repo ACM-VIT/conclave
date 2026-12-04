@@ -42,6 +42,15 @@ Use `apps/conclave-skip/Darwin/fastlane` and `apps/conclave-skip/Android/fastlan
 
 ## Smoke test
 
+Debug simulator builds join `http://127.0.0.1:3000/api/sfu/join` unless the launch sets `SFU_JOIN_URL` (`resolveDebugJoinURL` in `SfuJoinService.swift`), so start the local stack first, or point the simulator at production on purpose:
+
+```bash
+xcrun simctl terminate <SIMULATOR_UDID> com.acmvit.conclave
+SIMCTL_CHILD_SFU_JOIN_URL="https://conclave.acmvit.in/api/sfu/join" xcrun simctl launch <SIMULATOR_UDID> com.acmvit.conclave
+```
+
+Debug builds on a device and all Release builds join production.
+
 For meeting changes, with a simulator or device open, verify:
 
 - Solo join renders one participant with no duplicate self tile.
