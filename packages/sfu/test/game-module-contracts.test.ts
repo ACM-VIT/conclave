@@ -48,8 +48,13 @@ describe("every module file is a registered game", () => {
     const exports = (await import(pathToFileURL(path.join(modulesDir, file)).href)) as Record<string, unknown>;
     const modules = Object.values(exports).filter(isGameModule);
     expect(modules).toHaveLength(1);
-    expect(getGameModule(modules[0].id)?.id).toBe(modules[0].id);
+    expect(getGameModule(modules[0].id)).toBe(modules[0]);
   });
+});
+
+it("gives every catalog entry its own id", () => {
+  const ids = getGameCatalog().map((entry) => entry.id);
+  expect(new Set(ids).size).toBe(ids.length);
 });
 
 describe.each(getGameCatalog().map((entry) => entry.id))("game %s", (id) => {
@@ -65,10 +70,10 @@ describe.each(getGameCatalog().map((entry) => entry.id))("game %s", (id) => {
     expect(snapshot(module, 1234)).toBe(snapshot(module, 1234));
   });
 
-  it("rejects an unknown move with GameMoveError", () => {
+  it.each(["p1", "p2"])("rejects an unknown move from %s (p1 hosts) with GameMoveError", (playerId) => {
     const ctx = contextFor(module);
     const state = module.setup(ctx);
-    expect(() => module.onMove(state, { playerId: "p2", type: "not-a-move", payload: null }, ctx)).toThrow(GameMoveError);
+    expect(() => module.onMove(state, { playerId, type: "not-a-move", payload: null }, ctx)).toThrow(GameMoveError);
   });
 
   it.runIf(Boolean(module.hasLeaderboard))("publishes a scoreboard of { id, name, score }", () => {
