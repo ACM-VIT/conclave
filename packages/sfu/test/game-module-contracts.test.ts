@@ -71,6 +71,19 @@ describe.each(getGameCatalog().map((entry) => entry.id))("game %s", (id) => {
     expect(snapshot(module, 1234)).toBe(snapshot(module, 1234));
   });
 
+  it("replays the host's start move from the seed alone", () => {
+    const startFrom = (seed: number) => {
+      const ctx = contextFor(module, seed);
+      const state = module.setup(ctx);
+      try {
+        return { state: module.onMove(state, { playerId: "p1", type: "start", payload: null }, ctx) };
+      } catch (error) {
+        return { error: String(error) };
+      }
+    };
+    expect(startFrom(1234)).toEqual(startFrom(1234));
+  });
+
   it.each(["p1", "p2"])("rejects an unknown move from %s (p1 hosts) with GameMoveError", (playerId) => {
     const ctx = contextFor(module);
     const state = module.setup(ctx);
