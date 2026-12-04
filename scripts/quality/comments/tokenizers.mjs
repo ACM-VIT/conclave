@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import tseslint from "typescript-eslint";
+import { parseSync } from "oxc-parser";
 
 export class CommentParserError extends Error {}
 
@@ -40,16 +40,9 @@ export const toolWorks = (command, args = ["--version"]) => {
 
 const scanScript = (text, file) => {
   const source = text.replace(/^#!([^\n]*)/, "//$1");
-  const { ast } = tseslint.parser.parseForESLint(source, {
-    filePath: file,
-    comment: true,
-    range: true,
-    loc: false,
-    tokens: false,
-    ecmaVersion: "latest",
-    sourceType: "module",
-  });
-  return ast.comments.map((comment) => [comment.range[0], comment.range[1]]);
+  const { comments, errors } = parseSync(file, source, { sourceType: "module" });
+  if (errors.length > 0) fail(file, `oxc-parser could not parse it: ${errors[0].message}`);
+  return comments.map((comment) => [comment.start, comment.end]);
 };
 
 let cssTokenizer;
