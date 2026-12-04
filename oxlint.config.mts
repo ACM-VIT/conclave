@@ -47,7 +47,7 @@ const rootTokensMessage =
 
 const rootTokensPatterns = [
   { regex: "^react(-dom)?(/|$)", message: rootTokensMessage },
-  { regex: "^((\\.\\.?/)+|@conclave/ui-tokens/)web(/|$)", message: rootTokensMessage },
+  { regex: "^(\\.\\.?/(.*/)?|@conclave/ui-tokens/(.*/)?)web(/|$)", message: rootTokensMessage },
 ];
 
 export default defineConfig({
