@@ -125,6 +125,11 @@ test("the next-line form cannot switch the rule off", () => {
   assert.deepEqual(results["oxlint.ts"], [{ line: 1, messageId: "selfDisable" }]);
 });
 
+test("a block directive whose reason is blank still needs one", () => {
+  assert.deepEqual(lint("/* oxlint-disable no-console -- */\nconsole.log(1);\n", "report.mjs"), [{ line: 1, messageId: "directiveReason" }]);
+  assert.deepEqual(lint("/* oxlint-disable no-console --   */\nconsole.log(1);\n", "report2.mjs"), [{ line: 1, messageId: "directiveReason" }]);
+});
+
 test("an oxlint directive with a reason is allowed", () => {
   assert.deepEqual(lint("/* oxlint-disable no-console -- prints the report */\nconsole.log(1);\n", "report.mjs"), []);
 });

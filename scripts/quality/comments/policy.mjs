@@ -179,7 +179,7 @@ const lintDirectiveKind = (text) => {
   if (configuresNoComments(text)) return { problem: "selfDisable" };
   if (!LINT_DIRECTIVE.test(text)) return undefined;
   if (disablesNoComments(text)) return { problem: "selfDisable" };
-  return LINT_REASON.test(text) ? { kind: "lint-directive" } : { problem: "directiveReason" };
+  return LINT_REASON.test(text.replace(/\*\/$/, "")) ? { kind: "lint-directive" } : { problem: "directiveReason" };
 };
 
 const tsExpectErrorKind = (text) => {
