@@ -9,7 +9,7 @@ const TWO_VALUE_CALLBACK = /\s*\{\s*[_A-Za-z]\w*\s*,\s*[_A-Za-z]\w*\s+in\b/y;
 
 const twoValueOnChanges = (code) => {
   const hits = [];
-  for (const match of code.matchAll(/\.onChange\(of:/g)) {
+  for (const match of code.matchAll(/\.onChange\s*\(\s*of\s*:/g)) {
     let depth = 1;
     let index = match.index + match[0].length;
     for (; index < code.length && depth > 0; index += 1) {

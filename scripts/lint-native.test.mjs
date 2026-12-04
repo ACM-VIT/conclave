@@ -73,6 +73,11 @@ test("a two-value onChange whose value holds a closure or parentheses fails", ()
   assert.deepEqual(rules(source), ["1:two-value-on-change", "2:two-value-on-change"]);
 });
 
+test("a two-value onChange with its argument label on the next line fails", () => {
+  const source = [".onChange(", "    of: state.count", ") { old, new in", "    apply(new)", "}", ".onChange (of: state.count) { _, next in apply(next) }"].join("\n");
+  assert.deepEqual(rules(source), ["1:two-value-on-change", "6:two-value-on-change"]);
+});
+
 test("gradients fail in Swift, Kotlin and Android drawables", () => {
   assert.deepEqual(fileRules("Sources/Conclave/A.swift", "let g = LinearGradient(colors: c, startPoint: .top, endPoint: .bottom)\n"), ["1:gradient"]);
   assert.deepEqual(fileRules("Sources/Conclave/Skip/ui/A.kt", "val b = Brush.verticalGradient(listOf(a, b))\n"), ["1:gradient"]);
