@@ -50,6 +50,7 @@
     "lint:comments": "node scripts/quality/comments/ratchet.mjs",
     "lint:agent-docs": "node scripts/check-agent-docs.mjs",
     "lint:native": "node scripts/lint-native.mjs",
+    "native:gates": "swift build --package-path apps/conclave-skip && swift test --package-path apps/conclave-skip && apps/conclave-skip/Android/gradlew -p apps/conclave-skip/Android :Conclave:compileDebugKotlin --console=plain",
     "check:commit-messages": "node scripts/check-commit-messages.mjs",
     "test:repo-checks": "node --test scripts/check-agent-docs.test.mjs scripts/check-commit-messages.test.mjs scripts/lint-native.test.mjs",
     "test:comments": "node --test scripts/quality/comments/*.test.mjs",
