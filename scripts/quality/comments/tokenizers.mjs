@@ -40,7 +40,8 @@ export const toolWorks = (command, args = ["--version"]) => {
 
 const scanScript = (text, file) => {
   const source = text.replace(/^#!([^\n]*)/, "//$1");
-  const { comments, errors } = parseSync(file, source, { sourceType: "module" });
+  const lang = /\.[cm]?jsx?$/.test(file) ? { lang: "jsx" } : {};
+  const { comments, errors } = parseSync(file, source, { sourceType: "module", ...lang });
   if (errors.length > 0) fail(file, `oxc-parser could not parse it: ${errors[0].message}`);
   return comments.map((comment) => [comment.start, comment.end]);
 };

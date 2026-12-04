@@ -935,3 +935,10 @@ toolTest("a fixture whose language needs an undeclared tool fails in every envir
   assert.throws(() => extract("let a = 1\n", "A.swift"), /A\.swift needs swift, which this test does not declare/);
   assert.throws(() => extract("val a = 1\n", "A.kt"), /A\.kt needs jdk, which this test does not declare/);
 });
+
+test("JSX in plain JavaScript files is parsed and its comments are found", () => {
+  for (const file of ["view.js", "view.mjs", "view.cjs", "view.jsx"]) {
+    const comments = extractComments("export const View = () => <div>{/* note */}</div>;\n", file);
+    assert.deepEqual(comments.map(({ line, allowed }) => ({ line, allowed })), [{ line: 1, allowed: null }], file);
+  }
+});
