@@ -12085,7 +12085,7 @@ final class MeetingViewModel {
         }
     }
 
-    func executeChatCommand(_ parsedCommand: ParsedCommand) {
+    func executeChatCommand(_ parsedCommand: ParsedCommand, suppressEmbeds: Bool = false) {
         let commandContext = currentCallActionContext()
         Task {
             guard isCurrentJoinedCall(commandContext) else { return }
@@ -12114,7 +12114,8 @@ final class MeetingViewModel {
                         addSystemMessage(.info("Private messages are disabled by the host."))
                         return
                     }
-                    try await sendChatContentOptimistically(parsedCommand.originalText, context: commandContext)
+                    try await sendChatContentOptimistically(parsedCommand.originalText, suppressEmbeds: suppressEmbeds,
+                                                            context: commandContext)
 
                 case .tts:
                     if state.isTtsDisabled {
@@ -12398,6 +12399,7 @@ final class MeetingViewModel {
         gif: ChatGifAttachment? = nil,
         image: ChatImageAttachment? = nil,
         replyTo: ChatReplyPreview? = nil,
+        suppressEmbeds: Bool = false,
         replacingOptimisticMessageId optimisticMessageId: String? = nil,
         context: CallActionContext? = nil
     ) async throws -> ChatMessage {
@@ -12409,7 +12411,8 @@ final class MeetingViewModel {
         guard isCurrentJoinedCall(actionContext) else {
             throw MeetingActionResponseError(message: "Reconnect before sending chat.")
         }
-        let message = try await socketManager.sendChat(content: content, gif: gif, image: image, replyTo: replyTo)
+        let message = try await socketManager.sendChat(content: content, gif: gif, image: image, replyTo: replyTo,
+                                                       suppressEmbeds: suppressEmbeds)
         guard isCurrentJoinedCall(actionContext) else {
             if let optimisticMessageId {
                 removeOptimisticChatMessage(id: optimisticMessageId)
@@ -12433,6 +12436,7 @@ final class MeetingViewModel {
         gif: ChatGifAttachment? = nil,
         image: ChatImageAttachment? = nil,
         replyTo: ChatReplyPreview? = nil,
+        suppressEmbeds: Bool = false,
         context: CallActionContext
     ) async throws -> ChatMessage {
         try validateCanSendChatContent()
@@ -12440,7 +12444,8 @@ final class MeetingViewModel {
             throw MeetingActionResponseError(message: "Reconnect before sending chat.")
         }
         let outgoing = EmojiShortcodes.outgoing(content, hasGif: gif != nil)
-        let optimisticMessage = appendOptimisticChatMessage(content: outgoing, gif: gif, image: image, replyTo: replyTo)
+        let optimisticMessage = appendOptimisticChatMessage(content: outgoing, gif: gif, image: image, replyTo: replyTo,
+                                                            suppressEmbeds: suppressEmbeds)
         do {
             guard isCurrentJoinedCall(context) else {
                 if let optimisticMessage {
@@ -12453,6 +12458,7 @@ final class MeetingViewModel {
                 gif: gif,
                 image: image,
                 replyTo: replyTo,
+                suppressEmbeds: suppressEmbeds,
                 replacingOptimisticMessageId: optimisticMessage?.id,
                 context: context
             )
@@ -12995,6 +13001,7 @@ final class MeetingViewModel {
         _ originalMessage: String,
         question: String,
         replyTo: ChatReplyPreview?,
+        suppressEmbeds: Bool = false,
         recapRequestId: String = ""
     ) {
         let actionContext = currentCallActionContext()
@@ -13003,6 +13010,7 @@ final class MeetingViewModel {
                 let questionMessage = try await self.sendChatContentOptimistically(
                     originalMessage,
                     replyTo: replyTo,
+                    suppressEmbeds: suppressEmbeds,
                     context: actionContext
                 )
                 guard self.isCurrentJoinedCall(actionContext) else { return }
@@ -13890,11 +13898,11 @@ final class MeetingViewModel {
         case .command:
 
             if let parsed = ChatCommandParser.parse(trimmed) {
-                executeChatCommand(parsed)
+                executeChatCommand(parsed, suppressEmbeds: suppressEmbeds)
             }
         case .assistant:
             if let question = ChatCommandParser.parseConclaveMention(trimmed) {
-                sendConclaveQuestion(trimmed, question: question, replyTo: replyTo)
+                sendConclaveQuestion(trimmed, question: question, replyTo: replyTo, suppressEmbeds: suppressEmbeds)
             }
         case .privateText:
             let wire = EmojiShortcodes.outgoing(trimmed, hasGif: false)
