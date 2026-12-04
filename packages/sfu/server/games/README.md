@@ -20,9 +20,9 @@ unrevealed answers) possible. A CRDT cannot hide anything from anyone.
 | `validation.ts` | reusable move decoders/validators (`payloadField`, `requireInt`, `requireString`, `requireOneOf`, `requirePlayerTarget`) |
 | `config.ts` | option schema defaults + `normalizeConfig` for untrusted host config |
 | `rng.ts` | seeded PRNG (server-only randomness for shuffles/deals) |
-| `roundLoop.ts` | shared round/phase driver + `allActivePlayersActed` liveness gate (advance early against connected players, never frozen seats) |
+| `roundLoop.ts` | shared round/phase driver + `allActivePlayersActed` liveness gate (advance early once every connected seat acted; seats in reconnect grace never block it), checked on every action and every tick |
 | `aiContent.ts` | optional OpenAI generated prompt primitive |
-| `engine.ts` | `GameSession` owns authoritative state, applies moves, projects views; `prepareMove` runs a module's optional async move check (decision models) before `applyMove` |
+| `engine.ts` | `GameSession` owns authoritative state, applies moves, projects views; `applyMove` first runs the tick that was due when the move arrived; `prepareMove` runs a module's optional async move check (decision models) before `applyMove` |
 | `registry.ts` | maps `gameId` to module |
 | `modules/*.ts` | the games themselves (pure reducers) with exported typed move unions |
 | `../socket/handlers/gameHandlers.ts` | socket wiring: validation, broadcast loop, per-player emit, game votes, PostHog lifecycle analytics |
@@ -67,7 +67,13 @@ Full contributor guide: `packages/apps-sdk/docs/guides/add-a-game.md`.
      Use helpers from `validation.ts` for common payload checks such as selecting
      another player.
    - `onTick(state, ctx)` + `tickMs`: for deadlines/countdowns (return the same
-     reference to signal "no change").
+     reference to signal "no change"). The engine runs the tick that was due
+     when a move arrived before it calls `onMove`, so a move after a deadline
+     reaches the next phase, never the one that ran out.
+   - Gate "everyone has acted" with `allActivePlayersActed` (or
+     `createRoundLoop`), on every action and every tick. It skips seats in
+     `ctx.reconnectingPlayers`, which stay in `ctx.activePlayers` because they
+     keep their seat. Never hand-roll it over `ctx.activePlayers`.
    - `getPhase(state)`: coarse label for the host UI.
    - `publicView(state, ctx)`: **must not leak secrets**. Include `ctx.now` as
      `serverNow` if you use deadlines so clients can run a skew-free countdown.
@@ -187,9 +193,8 @@ OPENAI_API_KEY=... pnpm -C packages/sfu run test:game-ai
 
 - Seats are still snapshotted at start: a disconnected player keeps their seat,
   score, and results-board row, and a late joiner can only watch. Round
-  progression no longer stalls on absentees (liveness gates run against
-  `ctx.activePlayers` via `allActivePlayersActed`), but there is no "join next
-  round" path yet.
+  progression does not stall on absentees or on seats in reconnect grace
+  (`allActivePlayersActed`), but there is no "join next round" path yet.
 - One game per room at a time (mirrors the single-`activeAppId` apps model).
 - Authoritative state lives only in memory; an SFU restart kills a live game
   with no recovery snapshot.
