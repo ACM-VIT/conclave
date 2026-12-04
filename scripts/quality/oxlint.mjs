@@ -9,21 +9,29 @@ export const STALE_SUPPRESSIONS = "There are suppressions that do not occur anym
 export const oxlintBin = (fromDir) =>
   path.join(path.dirname(createRequire(path.join(fromDir, "package.json")).resolve("oxlint/package.json")), "bin", "oxlint");
 
-export const runOxlint = (args, { cwd = process.cwd(), bin = oxlintBin(fileURLToPath(new URL(".", import.meta.url))), stdio = "pipe" } = {}) =>
-  spawnSync(process.execPath, [bin, ...args], { cwd, stdio, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+export const runOxlint = (
+  args,
+  { cwd = process.cwd(), bin = oxlintBin(fileURLToPath(new URL(".", import.meta.url))), stdio = "pipe", env = process.env } = {},
+) => spawnSync(process.execPath, [bin, ...args], { cwd, stdio, env, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
 
 const isStale = (diagnostic) => diagnostic.filename === "" && diagnostic.message === STALE_SUPPRESSIONS;
 
-export const verdict = ({ status, diagnostics }) => {
+export const verdict = ({ status, signal = null, error = null, diagnostics }) => {
   const findings = diagnostics.filter((diagnostic) => !isStale(diagnostic));
   const stale = findings.length < diagnostics.length;
   const errors = findings.filter((diagnostic) => diagnostic.severity === "error").length;
+  const finished = error === null && signal === null && (status === 0 || status === 1);
   const unexplained = status !== 0 && errors === 0 && !stale;
-  return { findings, stale, exitCode: errors > 0 || unexplained ? 1 : 0 };
+  return { findings, stale, exitCode: !finished || errors > 0 || unexplained ? 1 : 0 };
 };
 
 export const lint = (args, options = {}) => {
   const result = runOxlint([...args, "--format=json"], options);
+  if (result.error || result.signal) {
+    process.stderr.write(result.stderr ?? "");
+    console.error(`oxlint did not finish: ${result.error?.message ?? `stopped by ${result.signal}`}`);
+    return 2;
+  }
   let report;
   try {
     report = JSON.parse(result.stdout);
@@ -33,7 +41,7 @@ export const lint = (args, options = {}) => {
     return result.status || 2;
   }
   process.stderr.write(result.stderr);
-  const { findings, stale, exitCode } = verdict({ status: result.status, diagnostics: report.diagnostics });
+  const { findings, stale, exitCode } = verdict({ status: result.status, signal: result.signal, error: result.error ?? null, diagnostics: report.diagnostics });
   if (findings.length > 0) runOxlint(args, { ...options, stdio: "inherit" });
   else console.log(`oxlint: no problems in ${report.number_of_files} files with ${report.number_of_rules} rules.`);
   if (stale) {

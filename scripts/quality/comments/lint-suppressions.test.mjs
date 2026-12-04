@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { STALE_SUPPRESSIONS, verdict } from "../oxlint.mjs";
+import { STALE_SUPPRESSIONS, lint as lintWith, verdict } from "../oxlint.mjs";
 
 const wrapper = fileURLToPath(new URL("../oxlint.mjs", import.meta.url));
 const plugin = fileURLToPath(new URL("../oxlint-plugin.mjs", import.meta.url));
@@ -62,4 +62,29 @@ test("only the stale-suppression summary is forgiven", () => {
   assert.equal(verdict({ status: 0, diagnostics: [warning] }).exitCode, 0);
   assert.equal(verdict({ status: 1, diagnostics: [warning] }).exitCode, 1);
   assert.equal(verdict({ status: 1, diagnostics: [{ ...stale, filename: "a.ts" }] }).exitCode, 1);
+});
+
+test("a run that failed to start, crashed or was stopped is never forgiven", () => {
+  const stale = { message: STALE_SUPPRESSIONS, severity: "error", filename: "", labels: [] };
+  assert.equal(verdict({ status: 2, diagnostics: [stale] }).exitCode, 1);
+  assert.equal(verdict({ status: null, signal: "SIGKILL", diagnostics: [stale] }).exitCode, 1);
+  assert.equal(verdict({ status: 1, error: new Error("spawn EAGAIN"), diagnostics: [stale] }).exitCode, 1);
+});
+
+const fakeOxlint = (t, tail) => {
+  const root = mkdtempSync(path.join(tmpdir(), "fake-oxlint-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const report = { diagnostics: [{ message: STALE_SUPPRESSIONS, severity: "error", filename: "", labels: [] }], number_of_files: 1, number_of_rules: 1 };
+  const bin = path.join(root, "oxlint.mjs");
+  writeFileSync(bin, `import { writeSync } from "node:fs";\nwriteSync(1, ${JSON.stringify(JSON.stringify(report))});\n${tail}\n`);
+  return { root, bin };
+};
+
+test("lint fails when oxlint prints only stale entries and then is killed or exits abnormally", (t) => {
+  const killed = fakeOxlint(t, 'process.kill(process.pid, "SIGKILL");');
+  assert.notEqual(lintWith([], { cwd: killed.root, bin: killed.bin }), 0);
+  const crashed = fakeOxlint(t, "process.exit(2);");
+  assert.notEqual(lintWith([], { cwd: crashed.root, bin: crashed.bin }), 0);
+  const normal = fakeOxlint(t, "process.exit(1);");
+  assert.equal(lintWith([], { cwd: normal.root, bin: normal.bin }), 0);
 });
