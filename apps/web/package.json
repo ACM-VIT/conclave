@@ -29,7 +29,7 @@
     "sync:noise-suppressor": "node scripts/sync-noise-suppressor-assets.mjs",
     "sync:mediapipe": "node scripts/sync-mediapipe-assets.mjs",
     "start": "next start",
-    "lint": "node ../../scripts/quality/oxlint.mjs --disable-nested-config --type-aware ."
+    "lint": "next typegen && node ../../scripts/quality/oxlint.mjs --disable-nested-config --type-aware ."
   },
   "dependencies": {
     "@conclave/ai": "workspace:*",

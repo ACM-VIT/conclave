@@ -7,7 +7,6 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const jobs = {
   lint: {
     budgetSeconds: 150,
-    before: [{ dir: "apps/web", script: "typegen" }],
     tasks: [
       { dir: ".", script: "lint:workspace" },
       { dir: "apps/web", script: "lint" },

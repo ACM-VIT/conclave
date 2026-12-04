@@ -46,7 +46,7 @@
     "konsistent": "konsistent",
     "lint:packages": "node scripts/quality/oxlint.mjs --disable-nested-config packages",
     "lint:workspace": "node scripts/quality/oxlint.mjs --disable-nested-config .",
-    "lint:web": "pnpm -C apps/web run typegen && pnpm -C apps/web run lint",
+    "lint:web": "pnpm -C apps/web run lint",
     "lint:comments": "node scripts/quality/comments/ratchet.mjs",
     "lint:agent-docs": "node scripts/check-agent-docs.mjs",
     "lint:native": "node scripts/lint-native.mjs",
