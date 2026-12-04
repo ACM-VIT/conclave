@@ -62,7 +62,16 @@ const noRestrictedSyntax = {
 
 const staticSpecifier = (node) => {
   if (node?.type === "Literal" && typeof node.value === "string") return node.value;
-  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) return node.quasis[0].value.cooked;
+  if (node?.type === "TemplateLiteral") {
+    const values = node.expressions.map(staticSpecifier);
+    if (values.includes(null)) return null;
+    return node.quasis.map((quasi, index) => quasi.value.cooked + (values[index] ?? "")).join("");
+  }
+  if (node?.type === "BinaryExpression" && node.operator === "+") {
+    const left = staticSpecifier(node.left);
+    const right = staticSpecifier(node.right);
+    return left === null || right === null ? null : left + right;
+  }
   return null;
 };
 
@@ -74,7 +83,7 @@ const noRestrictedLoads = {
     type: "problem",
     docs: {
       description:
-        "Apply no-restricted-imports patterns to the loads it skips: import() of a template literal and require()",
+        "Apply no-restricted-imports patterns to the loads it skips: import() of a constant string expression and require()",
     },
     schema: {
       type: "array",
@@ -109,7 +118,7 @@ const noRestrictedLoads = {
         client = isClientModule(program);
       },
       ImportExpression(node) {
-        if (node.source.type === "TemplateLiteral") check(node, node.source);
+        if (node.source.type !== "Literal") check(node, node.source);
       },
       CallExpression(node) {
         if (node.callee.type === "Identifier" && node.callee.name === "require") check(node, node.arguments[0]);

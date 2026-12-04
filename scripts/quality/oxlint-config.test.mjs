@@ -27,6 +27,10 @@ export const c = () => require(\`openai\`);
 export const d = (name) => import(\`openai/\${name}\`);
 export const e = (name) => require(name);
 export const f = () => import("./openai.js");
+export const g = () => import("open" + "ai");
+export const h = () => require("@anthropic-ai/" + \`sdk\`);
+export const i = () => import(\`\${"open"}ai/resources\`);
+export const j = (name) => import("open" + name);
 `;
 
 const reactLoads = `export const a = () => import(\`react\`);
@@ -52,7 +56,7 @@ const cases = [
     [1, 3, 4],
     rootTokens,
   ],
-  ["packages/sfu/server/loads.ts", sdkLoads, [1, 2, 3], sdk],
+  ["packages/sfu/server/loads.ts", sdkLoads, [1, 2, 3, 7, 8, 9], sdk],
   ["packages/ai/src/loads.ts", sdkLoads, [], ""],
   ["packages/ui-tokens/src/core/loads.js", reactLoads, [1, 2, 3, 4], ""],
   ["packages/ui-tokens/src/web/loads.tsx", reactLoads, [4], sdk],
