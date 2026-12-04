@@ -5,6 +5,23 @@ import { fileURLToPath } from "node:url";
 
 export const NATIVE_ROOT = "apps/conclave-skip";
 
+const TWO_VALUE_CALLBACK = /\s*\{\s*[_A-Za-z]\w*\s*,\s*[_A-Za-z]\w*\s+in\b/y;
+
+const twoValueOnChanges = (code) => {
+  const hits = [];
+  for (const match of code.matchAll(/\.onChange\(of:/g)) {
+    let depth = 1;
+    let index = match.index + match[0].length;
+    for (; index < code.length && depth > 0; index += 1) {
+      if (code[index] === "(") depth += 1;
+      else if (code[index] === ")") depth -= 1;
+    }
+    TWO_VALUE_CALLBACK.lastIndex = index;
+    if (depth === 0 && TWO_VALUE_CALLBACK.test(code)) hits.push(match.index);
+  }
+  return hits;
+};
+
 export const TRANSPILE_RULES = [
   {
     id: "function-reference",
@@ -23,7 +40,7 @@ export const TRANSPILE_RULES = [
   },
   {
     id: "two-value-on-change",
-    pattern: /\.onChange\(of:[^{}]*?\)\s*\{\s*[_A-Za-z]\w*\s*,\s*[_A-Za-z]\w*\s+in\b/,
+    find: (code) => twoValueOnChanges(code),
     message: "SkipUI can restore a null old value into a two-value onChange and crash; use the zero-value overload in transpiled code",
   },
 ];
@@ -204,8 +221,9 @@ export const lintSource = (source) => {
   const code = activeCode(maskSource(source));
   const findings = new Map();
   for (const rule of TRANSPILE_RULES) {
-    for (const match of code.matchAll(new RegExp(rule.pattern.source, "g"))) {
-      const line = code.slice(0, match.index).split("\n").length;
+    const starts = rule.find ? rule.find(code) : [...code.matchAll(new RegExp(rule.pattern.source, "g"))].map((match) => match.index);
+    for (const start of starts) {
+      const line = code.slice(0, start).split("\n").length;
       const key = `${line}:${rule.id}`;
       if (!findings.has(key)) findings.set(key, { line, rule: rule.id, message: rule.message });
     }
