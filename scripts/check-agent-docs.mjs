@@ -48,6 +48,8 @@ export const inlineCodeTokens = (text) =>
 export const isPathToken = (token) =>
   /^[\w.@[\]-]+(\/[\w.@[\]-]+)+\/?$/.test(token) && !token.includes("://") && !/^\d/.test(token);
 
+export const isFileNameToken = (token) => /^[\w@-][\w.@-]*$/.test(token) && FILE_NAME.test(token);
+
 export const isSymbolToken = (token) => /^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$/.test(token);
 
 export const isIdentifierToken = (token) => isSymbolToken(token) || /^[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)+$/.test(token);
@@ -102,9 +104,15 @@ const linkedFiles = (doc, text) =>
 const namedPathExists = (doc, token, exists) =>
   [path.posix.join(path.posix.dirname(doc), token), token].some((candidate) => exists(candidate));
 
+const missingPathProblem = (doc, token, exists, fileNames) => {
+  if (isPathToken(token)) return namedPathExists(doc, token, exists) ? null : `${doc}: names missing path \`${token}\``;
+  if (isFileNameToken(token) && !namedPathExists(doc, token, exists) && !fileNames.has(token)) return `${doc}: names \`${token}\`, which no tracked file is called`;
+  return null;
+};
+
 const missingSymbolProblem = (doc, symbol) => `${doc}: names \`${symbol}\`, which no source file defines or uses`;
 
-export const findProblems = ({ docs, read, exists, knownSymbols }) => {
+export const findProblems = ({ docs, read, exists, knownSymbols, fileNames = new Set() }) => {
   const problems = [];
   const names = new Set(docs);
   const symbolsByDoc = [];
@@ -124,11 +132,9 @@ export const findProblems = ({ docs, read, exists, knownSymbols }) => {
     }
     const symbols = [];
     for (const token of new Set(inlineCodeTokens(text))) {
-      if (isPathToken(token)) {
-        if (!namedPathExists(doc, token, exists)) problems.push(`${doc}: names missing path \`${token}\``);
-      } else if (isSymbolToken(token)) {
-        symbols.push(token);
-      }
+      const missing = missingPathProblem(doc, token, exists, fileNames);
+      if (missing) problems.push(missing);
+      else if (isSymbolToken(token)) symbols.push(token);
     }
     symbolsByDoc.push([doc, symbols]);
   }
@@ -155,7 +161,7 @@ export const findLinkProblems = ({ files, read, exists }) => {
   return problems;
 };
 
-export const findAdrProblems = ({ files, read, exists, knownSymbols }) => {
+export const findAdrProblems = ({ files, read, exists, knownSymbols, fileNames = new Set() }) => {
   const problems = [];
   const adrs = files.filter((file) => ADR_FILE.test(file));
   const numberOf = (adr) => ADR_FILE.exec(adr)[1];
@@ -189,11 +195,9 @@ export const findAdrProblems = ({ files, read, exists, knownSymbols }) => {
   for (const [doc, section] of codeSections) {
     const symbols = new Set();
     for (const token of new Set(inlineCodeTokens(section))) {
-      if (isPathToken(token)) {
-        if (!namedPathExists(doc, token, exists)) problems.push(`${doc}: names missing path \`${token}\``);
-      } else {
-        for (const identifier of tokenIdentifiers(token)) symbols.add(identifier);
-      }
+      const missing = missingPathProblem(doc, token, exists, fileNames);
+      if (missing) problems.push(missing);
+      else if (!isPathToken(token)) for (const identifier of tokenIdentifiers(token)) symbols.add(identifier);
     }
     symbolsByDoc.push([doc, [...symbols]]);
   }
@@ -222,10 +226,11 @@ const main = () => {
   };
   const docs = tracked(["AGENTS.md", "CLAUDE.md", "**/AGENTS.md", "**/CLAUDE.md"]);
   const markdown = tracked(["*.md"]);
+  const fileNames = new Set(tracked(["."]).map((file) => path.posix.basename(file)));
   const problems = [
-    ...findProblems({ docs, read, exists, knownSymbols }),
+    ...findProblems({ docs, read, exists, knownSymbols, fileNames }),
     ...findLinkProblems({ files: markdown, read, exists }),
-    ...findAdrProblems({ files: markdown, read, exists, knownSymbols }),
+    ...findAdrProblems({ files: markdown, read, exists, knownSymbols, fileNames }),
   ];
   if (problems.length > 0) {
     console.error(problems.join("\n"));

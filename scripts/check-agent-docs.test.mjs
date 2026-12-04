@@ -7,6 +7,7 @@ import {
   findLinkProblems,
   findProblems,
   inlineCodeTokens,
+  isFileNameToken,
   isPathToken,
   isSymbolToken,
   localLinkPath,
@@ -16,12 +17,15 @@ import {
 
 const knownFrom = (symbols) => (asked) => new Set(asked.filter((symbol) => symbols.includes(symbol)));
 
+const fileNamesOf = (files) => new Set(files.map((file) => file.split("/").pop()));
+
 const run = (files, { exists = [], symbols = [] } = {}) =>
   findProblems({
     docs: Object.keys(files),
     read: (file) => files[file],
     exists: (file) => exists.includes(file),
     knownSymbols: knownFrom(symbols),
+    fileNames: fileNamesOf([...exists, ...Object.keys(files)]),
   });
 
 const runLinks = (files, exists = []) =>
@@ -37,6 +41,7 @@ const runAdrs = (files, { exists = [], symbols = [] } = {}) =>
     read: (file) => files[file],
     exists: (file) => exists.includes(file) || file in files,
     knownSymbols: knownFrom(symbols),
+    fileNames: fileNamesOf([...exists, ...Object.keys(files)]),
   });
 
 const adr = (number, slug, code = "") => ({
@@ -205,7 +210,7 @@ test("ADR Code sections and index rows that name live paths and symbols pass", (
     "docs/adr/README.md": `${index(["0001", "first"])}| | \`packages/sfu/server/rooms.ts\`: \`settleOwnership\` |\n`,
   };
   const symbols = ["settleOwnership", "adoptGeneration", "holdsLease"];
-  assert.deepEqual(runAdrs(files, { exists: ["packages/sfu/server/rooms.ts"], symbols }), []);
+  assert.deepEqual(runAdrs(files, { exists: ["packages/sfu/server/rooms.ts", "packages/sfu/server/init.ts"], symbols }), []);
 });
 
 test("ADR Code sections and index rows that name gone paths or symbols fail; Decision prose and retired ADRs are not checked", () => {
@@ -220,6 +225,26 @@ test("ADR Code sections and index rows that name gone paths or symbols fail; Dec
     "docs/adr/0001-first.md: names `fenceMeeting`, which no source file defines or uses",
     "docs/adr/0001-first.md: names `promoteClientToAdmin`, which no source file defines or uses",
   ]);
+});
+
+test("a bare file name in an ADR Code section or index row must name a tracked file", () => {
+  const files = {
+    ...adr("0001", "first", "- `eslint.config.js`: `baseRules`; `package.json`; `createApp.ts`; `.md`"),
+    "docs/adr/README.md": `${index(["0001", "first"])}| | \`eslint.config.js\`: \`baseRules\` |\n`,
+  };
+  const exists = ["eslint.config.mjs", "package.json", "packages/sfu/server/http/createApp.ts"];
+  assert.deepEqual(runAdrs(files, { exists, symbols: ["baseRules"] }), [
+    "docs/adr/README.md: names `eslint.config.js`, which no tracked file is called",
+    "docs/adr/0001-first.md: names `eslint.config.js`, which no tracked file is called",
+  ]);
+  assert.equal(isFileNameToken("index.d.ts"), true);
+  assert.equal(isFileNameToken(".md"), false);
+  assert.equal(isFileNameToken("pnpm check"), false);
+});
+
+test("a bare file name in an instruction file must name a tracked file", () => {
+  const problems = run({ "AGENTS.md": "Edit `package.json`, not `eslint.config.js`.\n" }, { exists: ["package.json"] });
+  assert.deepEqual(problems, ["AGENTS.md: names `eslint.config.js`, which no tracked file is called"]);
 });
 
 test("identifiers come from dotted names and calls, not from file names", () => {
