@@ -12,6 +12,7 @@ export const jobs = {
       { dir: ".", script: "lint:workspace" },
       { dir: "apps/web", script: "lint", args: ["--pass-on-unpruned-suppressions"] },
       { dir: ".", script: "konsistent" },
+      { dir: ".", script: "lint:native" },
     ],
   },
   deploy: {
@@ -101,6 +102,7 @@ export const jobs = {
       { dir: ".", script: "test:comments" },
       { dir: ".", script: "test:quality-harness" },
       { dir: ".", script: "test:cloudflare-manifests" },
+      { dir: ".", script: "test:repo-checks" },
       { dir: ".", script: "test:docker-context" },
       { dir: ".", script: "test:native-tokens" },
       { dir: ".", script: "test:native-icons" },

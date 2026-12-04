@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { evaluate, lintFile, lintSource } from "./lint-native.mjs";
+
+const rules = (source) => lintSource(source).map((finding) => `${finding.line}:${finding.rule}`);
+const fileRules = (file, text) => lintFile(file, text).map((finding) => `${finding.line}:${finding.rule}`);
+
+test("conditions are evaluated as Skip's Android transpile sees them", () => {
+  assert.equal(evaluate("SKIP"), true);
+  assert.equal(evaluate("!SKIP"), false);
+  assert.equal(evaluate("os(iOS) && !SKIP"), false);
+  assert.equal(evaluate("SKIP || os(iOS)"), true);
+  assert.equal(evaluate("canImport(UIKit)"), false);
+  assert.equal(evaluate("canImport(SkipUI)"), true);
+  assert.equal(evaluate("DEBUG && targetEnvironment(simulator)"), false);
+});
+
+test("transpiled code with a type-qualified function reference fails", () => {
+  assert.deepEqual(rules("let a = ids.map(String.init)\nlet b = rows.compactMap(Self.parse)\n"), ["1:function-reference", "2:function-reference"]);
+});
+
+test("closures, key paths and bound instance references pass", () => {
+  assert.deepEqual(rules("let a = ids.map { String($0) }\nlet b = rows.map(\\.id)\nlet c = id.map(state.isLocal)\n"), []);
+});
+
+test("code that Skip never transpiles is skipped", () => {
+  const source = ["#if !SKIP", "let a = ids.map(String.init)", "#else", "let b = ids.map(String.init)", "#endif", "#if os(iOS) && !SKIP", "let c = x &+ 1", "#endif"].join("\n");
+  assert.deepEqual(rules(source), ["4:function-reference"]);
+});
+
+test("elseif chains and nesting track the active branch", () => {
+  const source = ["#if os(iOS)", "let a = c.isLetter", "#elseif SKIP", "#if DEBUG", "let b = c.isLetter", "#endif", "#else", "let d = c.isLetter", "#endif"].join("\n");
+  assert.deepEqual(rules(source), ["5:is-letter"]);
+});
+
+test("overflow operators fail; && and inout do not", () => {
+  assert.deepEqual(rules("var h = a &+ b\nif a && b { f(&x) }\n"), ["1:overflow-operator"]);
+});
+
+test("a two-value onChange fails only where Skip transpiles it", () => {
+  const source = [".onChange(of: state.count) { _, next in apply(next) }", "#if !SKIP", ".onChange(of: state.count) { old, new in apply(new) }", "#endif", ".onChange(of: state.count) { apply() }"].join("\n");
+  assert.deepEqual(rules(source), ["1:two-value-on-change"]);
+});
+
+test("gradients fail in Swift, Kotlin and Android drawables", () => {
+  assert.deepEqual(fileRules("Sources/Conclave/A.swift", "let g = LinearGradient(colors: c, startPoint: .top, endPoint: .bottom)\n"), ["1:gradient"]);
+  assert.deepEqual(fileRules("Sources/Conclave/Skip/ui/A.kt", "val b = Brush.verticalGradient(listOf(a, b))\n"), ["1:gradient"]);
+  assert.deepEqual(fileRules("Android/app/src/main/res/drawable/bg.xml", "<shape><gradient android:startColor=\"#000\"/></shape>\n"), ["1:gradient"]);
+  assert.deepEqual(fileRules("Sources/Conclave/A.swift", "let gradientFree = Color.black\n"), []);
+});
+
+test("en and em dashes fail in code, resources and store text", () => {
+  assert.deepEqual(fileRules("Sources/Conclave/Resources/Localizable.xcstrings", "\"value\" : \"Join \u2014 now\"\n"), ["1:dash"]);
+  assert.deepEqual(fileRules("Android/fastlane/metadata/android/en-US/full_description.txt", "Calls \u2013 fast\n"), ["1:dash"]);
+  assert.deepEqual(fileRules("Sources/Conclave/A.swift", "let range = 1 - 2\n"), []);
+});
+
+test("tests that name a source file fail outside the allowlist", () => {
+  assert.deepEqual(fileRules("Tests/ConclaveTests/LobbyTests.swift", "let file = \"Sources/Conclave/Features/Lobby/LobbyView+iOS.swift\"\n"), ["1:source-read-in-test"]);
+  assert.deepEqual(fileRules("Tests/ConclaveTests/SYS9DeepLinkTests.swift", "let source = try sys9Source(\"Sources/Conclave/Core/Networking/NativeJoinLinkParser.swift\")\n"), []);
+  assert.deepEqual(fileRules("Tests/ConclaveTests/A.swift", "let data = try fixture(\"WordleServerViews.json\")\n"), []);
+  assert.deepEqual(fileRules("Tests/ConclaveTests/CrashTests.swift", "let frame = Frame(filename: \"MeetingViewModel.kt\", line: 361)\n"), []);
+});
+
+test("skip-fuse in the package manifest fails", () => {
+  assert.deepEqual(fileRules("Package.swift", ".package(url: \"https://source.skip.tools/skip-fuse.git\", from: \"1.0.0\")\n"), ["1:skip-fuse"]);
+});
