@@ -150,6 +150,23 @@ export const used = fetchRoomAiEnvironment;
     },
   );
 
+  const helper = `import { describeAiError } from "@conclave/ai/server";
+export const describe = describeAiError;
+`;
+  const helperDiagnostics = lint({
+    "src/app/lib/conclave-assistant.ts": helper,
+    "src/lib/room-ai-access.ts": helper,
+    "src/app/api/notes/route.ts": helper,
+  });
+
+  it.each([
+    ["src/app/lib/conclave-assistant.ts", [1]],
+    ["src/lib/room-ai-access.ts", []],
+    ["src/app/api/notes/route.ts", []],
+  ] as const)("allows AI server entries only in API routes and serverAiFiles: %s", (file, lines) => {
+    expect(linesIn(helperDiagnostics, file)).toEqual(lines);
+  });
+
   it("reports require() of a server entry in a CommonJS client module", () => {
     expect(linesIn(staticDiagnostics, "src/lib/static.cjs")).toEqual([2]);
   });

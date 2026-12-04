@@ -75,9 +75,6 @@ const staticSpecifier = (node) => {
   return null;
 };
 
-const isClientModule = (program) =>
-  program.body.some((statement) => statement.type === "ExpressionStatement" && statement.directive === "use client");
-
 const noRestrictedLoads = {
   meta: {
     type: "problem",
@@ -93,7 +90,6 @@ const noRestrictedLoads = {
           regex: { type: "string" },
           message: { type: "string" },
           allowTypeImports: { type: "boolean" },
-          clientOnly: { type: "boolean" },
         },
         required: ["regex", "message"],
         additionalProperties: false,
@@ -101,22 +97,14 @@ const noRestrictedLoads = {
     },
   },
   create(context) {
-    const patterns = context.options.map(({ regex, message, clientOnly = false }) => ({
-      regex: new RegExp(regex),
-      message,
-      clientOnly,
-    }));
-    let client = false;
+    const patterns = context.options.map(({ regex, message }) => ({ regex: new RegExp(regex), message }));
     const check = (node, source) => {
       const specifier = staticSpecifier(source);
       if (specifier === null) return;
-      const match = patterns.find(({ regex, clientOnly }) => (client || !clientOnly) && regex.test(specifier));
+      const match = patterns.find(({ regex }) => regex.test(specifier));
       if (match) context.report({ node, message: match.message });
     };
     return {
-      Program(program) {
-        client = isClientModule(program);
-      },
       ImportExpression(node) {
         if (node.source.type !== "Literal") check(node, node.source);
       },

@@ -11,7 +11,7 @@ The SFU is a long-lived Node process. A promise that nobody awaits there is a si
 
 ## Decision
 
-The config is a hand-picked list of rules, each of which catches a bug class or a real smell. Every rule is an error, because the packages are clean on all of them and CI should block regressions. Type-aware async rules (`no-floating-promises`, `no-misused-promises` and friends) run on every package that has a tsconfig. Untrusted network input (express `req.body`, socket payloads, fetched JSON) is narrowed once at the boundary through `packages/sfu/utilities/untrusted.ts` instead of flowing through as `any`. Package boundaries are rules too: only `packages/ai` imports the AI SDKs as values, web client code never imports the AI server entries, and the root `@conclave/ui-tokens` entry never imports React.
+The config is a hand-picked list of rules, each of which catches a bug class or a real smell. Every rule is an error, because the packages are clean on all of them and CI should block regressions. Type-aware async rules (`no-floating-promises`, `no-misused-promises` and friends) run on every package that has a tsconfig. Untrusted network input (express `req.body`, socket payloads, fetched JSON) is narrowed once at the boundary through `packages/sfu/utilities/untrusted.ts` instead of flowing through as `any`. Package boundaries are rules too: only `packages/ai` imports the AI SDKs as values, in the web app only API routes and the files listed in `serverAiFiles` import the AI server entries, and the root `@conclave/ui-tokens` entry never imports React or the web-only icon packages.
 
 ## Consequences
 
@@ -27,6 +27,6 @@ The config is a hand-picked list of rules, each of which catches a bug class or 
 ## Code
 
 - `oxlint.config.mts`: `baseRules`, `typedRules`, `sdkImportPatterns`
-- `apps/web/oxlint.config.mts`: `clientServerImportRestrictions`
+- `apps/web/oxlint.config.mts`: `serverAiFiles`
 - [0030](0030-lint-runs-on-oxlint.md) records why the linter is Oxlint
 - `packages/sfu/utilities/untrusted.ts`: `asRecord`, `readString`, `readCoercedNumber`

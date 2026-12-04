@@ -42,21 +42,15 @@ export const mediaOwnershipRestrictions = [
   },
 ];
 
+export const serverAiFiles = ["src/app/api/**", "src/lib/room-ai-access.ts"];
+
 const serverEntryMessage =
-  "Client code must not import @conclave/ai/server or @conclave/ai/room-server; call an API route instead.";
+  "Only API routes and the server files in serverAiFiles (apps/web/oxlint.config.mts) import @conclave/ai/server or @conclave/ai/room-server; call an API route instead.";
 
-const serverEntry = "^@conclave/ai/(room-)?server$|(^|/)ai/src/(room-)?server(\\.[cm]?[jt]sx?)?$";
-
-export const clientServerImportRestrictions = [
-  {
-    selector: `Program:has(> ExpressionStatement[directive='use client']) :matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)[source.value=/${serverEntry.replaceAll("/", "\\/")}/]`,
-    message: serverEntryMessage,
-  },
+const serverEntryLoads = [
+  { regex: "^@conclave/ai/(room-)?server$|(^|/)ai/src/(room-)?server(\\.[cm]?[jt]sx?)?$", message: serverEntryMessage },
 ];
 
-const serverEntryLoads = [{ regex: serverEntry, message: serverEntryMessage }];
-
-const clientFolders = ["src/app/components/**", "src/app/hooks/**"];
 const TS = "{ts,tsx,mts,cts}";
 const JS = "{js,jsx,mjs,cjs}";
 
@@ -75,11 +69,7 @@ export default defineConfig({
   rules: {
     "conclave/no-comments": "error",
     "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
-    "conclave/no-restricted-loads": [
-      "error",
-      ...sdkImportPatterns,
-      ...serverEntryLoads.map((load) => ({ ...load, clientOnly: true })),
-    ],
+    "conclave/no-restricted-loads": ["error", ...sdkImportPatterns],
   },
   overrides: [
     {
@@ -103,7 +93,6 @@ export default defineConfig({
           "error",
           ...callSafetyRestrictions,
           ...mediaOwnershipRestrictions,
-          ...clientServerImportRestrictions,
         ],
         "prefer-const": ["error", { destructuring: "all" }],
         "no-unused-vars": [
@@ -130,29 +119,25 @@ export default defineConfig({
     },
     {
       files: ["src/app/lib/media-captures.ts"],
-      rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions, ...clientServerImportRestrictions] },
+      rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions] },
     },
     {
       files: [`src/**/*.${JS}`],
-      rules: { "conclave/no-restricted-syntax": ["error", ...mediaOwnershipRestrictions, ...clientServerImportRestrictions] },
+      rules: { "conclave/no-restricted-syntax": ["error", ...mediaOwnershipRestrictions] },
     },
     {
-      files: clientFolders,
+      files: ["src/**"],
       rules: {
-        "no-restricted-imports": [
-          "error",
-          { patterns: [...serverEntryLoads, ...sdkImportPatterns] },
-        ],
+        "no-restricted-imports": ["error", { patterns: [...serverEntryLoads, ...sdkImportPatterns] }],
         "conclave/no-restricted-loads": ["error", ...sdkImportPatterns, ...serverEntryLoads],
       },
     },
     {
-      files: clientFolders.map((folder) => `${folder}/*.${TS}`),
-      rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions, ...mediaOwnershipRestrictions] },
-    },
-    {
-      files: clientFolders.map((folder) => `${folder}/*.${JS}`),
-      rules: { "conclave/no-restricted-syntax": ["error", ...mediaOwnershipRestrictions] },
+      files: serverAiFiles,
+      rules: {
+        "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
+        "conclave/no-restricted-loads": ["error", ...sdkImportPatterns],
+      },
     },
   ],
 });
