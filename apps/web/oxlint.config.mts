@@ -60,7 +60,6 @@ const TS = "{ts,tsx,mts,cts}";
 const JS = "{js,jsx,mjs,cjs}";
 
 export default defineConfig({
-  options: { typeAware: true },
   plugins: ["typescript", "react"],
   jsPlugins: ["../../scripts/quality/oxlint-plugin.mjs"],
   categories: { correctness: "off" },
