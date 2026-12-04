@@ -30,19 +30,18 @@
 
 | Path | Role | Docs |
 | --- | --- | --- |
-| `apps/web` | Next.js web client, API routes, transcript and scheduling email Workers | [`apps/web/README.md`](./apps/web/README.md) |
-| `apps/conclave-skip` | Native iOS and Android client (SwiftUI transpiled via Skip) | [`apps/conclave-skip/README.md`](./apps/conclave-skip/README.md) |
-| `packages/sfu` | mediasoup SFU, socket.io signaling, admin API, game runtime | [`packages/sfu/README.md`](./packages/sfu/README.md) |
+| `apps/web` | Next.js web client, API routes, transcript and scheduling email Workers | [`docs/ops/web-workers.md`](./docs/ops/web-workers.md) |
+| `apps/conclave-skip` | Native iOS and Android client (SwiftUI transpiled via Skip) | [`docs/ops/native-builds.md`](./docs/ops/native-builds.md) |
+| `packages/sfu` | mediasoup SFU, socket.io signaling, admin API, game runtime | [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md) |
 | `packages/apps-sdk` | In-meeting collaborative apps (Yjs) and server-authoritative apps/games SDK | [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md) |
-| `packages/ai` | Shared AI model registry, provider adapters, and decision models | [`packages/ai/README.md`](./packages/ai/README.md) |
-| `packages/meeting-core` | Pure meeting state, types, join claims, and grid layout shared across surfaces | [`packages/meeting-core/README.md`](./packages/meeting-core/README.md) |
-| `packages/shared-browser` | Optional per-room shared browser (Cloudflare Kitesurf or Chromium/noVNC) | [`packages/shared-browser/README.md`](./packages/shared-browser/README.md) |
-| `packages/ui-tokens` | Design tokens, web primitives, and native icon/token generators | [`packages/ui-tokens/README.md`](./packages/ui-tokens/README.md) |
+| `packages/ai` | Shared AI model registry, provider adapters, and decision models | [ADR 0003](./docs/adr/0003-ai-credentials-stay-on-trusted-servers.md) |
+| `packages/meeting-core` | Pure meeting state, types, join claims, and grid layout shared across surfaces | [`src/sfu-events.ts`](./packages/meeting-core/src/sfu-events.ts) |
+| `packages/shared-browser` | Optional per-room shared browser (Cloudflare Kitesurf or Chromium/noVNC) | [`docs/ops/shared-browser.md`](./docs/ops/shared-browser.md) |
+| `packages/ui-tokens` | Design tokens, web primitives, and native icon/token generators | [ADR 0006](./docs/adr/0006-one-flat-design-token-source.md) |
 
 ## Prerequisites
 
-- Node.js `>=22.22.0`
-- `pnpm` `12.16.1` (if an older Corepack shim fails on pnpm 12, run `npx get-pnpm 12.16.1` or `npm exec --yes --package=pnpm@12.16.1 -- pnpm`)
+- Node.js and `pnpm` at the versions in `engines` and `packageManager` in [`package.json`](./package.json) (if an older Corepack shim fails on that pnpm, run `npx get-pnpm <version>` or `npm exec --yes --package=pnpm@<version> -- pnpm`)
 - Swift and Xcode (macOS) for `apps/conclave-skip`; JDK 21 and Android SDK Platform 37 for Android builds
 - Docker (optional, required for `pnpm check:docker-images` and local container deploys)
 
@@ -71,8 +70,8 @@ Open `http://localhost:3000`.
 Local defaults:
 
 - Under `next dev`, the web app connects to `http://localhost:3031` unless `SFU_URL` or `NEXT_PUBLIC_SFU_URL` is set. Production builds fall back to `https://sfu.acmvit.in`.
-- The SFU runs with development defaults locally. Production requires real secrets, CORS origins, and announced IPs (see [`packages/sfu/README.md`](./packages/sfu/README.md)).
-- PostHog telemetry stays off until a project key is configured. Variables and ingestion rules live in [`apps/web/src/app/lib/telemetry.md`](./apps/web/src/app/lib/telemetry.md).
+- The SFU runs with development defaults locally. Production requires real secrets, CORS origins, and announced IPs (see [`packages/sfu/config/config.ts`](./packages/sfu/config/config.ts) and [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md)).
+- PostHog telemetry stays off until a project key is configured. Variables are in [`docs/ops/web-workers.md`](./docs/ops/web-workers.md#telemetry).
 
 ## Checks
 
@@ -100,7 +99,7 @@ swift build --package-path apps/conclave-skip
 swift test --package-path apps/conclave-skip
 ```
 
-See [`apps/conclave-skip/README.md`](./apps/conclave-skip/README.md) for Android Gradle and Xcode build commands.
+Run `pnpm native:gates` for the Swift build, Swift tests and Android compile; [`docs/ops/native-builds.md`](./docs/ops/native-builds.md) has the Xcode and release builds.
 
 ## In-Meeting Apps and Games
 
@@ -113,7 +112,7 @@ pnpm -C packages/apps-sdk run check:apps
 pnpm -C packages/apps-sdk run check:apps:fix
 ```
 
-Start with [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md) or the full docs tree in [`packages/apps-sdk/docs/README.md`](./packages/apps-sdk/docs/README.md).
+Start with [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md); games are in [`packages/sfu/server/games/README.md`](./packages/sfu/server/games/README.md).
 
 ## Optional Services and Deploys
 
@@ -141,9 +140,9 @@ Deploy scripts:
 ## Documentation
 
 - Architecture decision records: [`docs/adr/README.md`](./docs/adr/README.md)
-- Operations runbooks: [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md), [`docs/ops/backups.md`](./docs/ops/backups.md), [`docs/ops/staging.md`](./docs/ops/staging.md)
-- SFU HTTP and socket reference: [`packages/sfu/API.md`](./packages/sfu/API.md)
-- Telemetry: [`apps/web/src/app/lib/telemetry.md`](./apps/web/src/app/lib/telemetry.md)
+- Operations runbooks: [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md), [`docs/ops/backups.md`](./docs/ops/backups.md), [`docs/ops/staging.md`](./docs/ops/staging.md), [`docs/ops/web-workers.md`](./docs/ops/web-workers.md), [`docs/ops/native-builds.md`](./docs/ops/native-builds.md), [`docs/ops/shared-browser.md`](./docs/ops/shared-browser.md)
+- SFU HTTP routes: [`packages/sfu/server/http/createApp.ts`](./packages/sfu/server/http/createApp.ts); socket events: [`packages/meeting-core/src/sfu-events.ts`](./packages/meeting-core/src/sfu-events.ts)
+- Telemetry: [`docs/ops/web-workers.md`](./docs/ops/web-workers.md#telemetry)
 
 ## Contributing
 

@@ -84,6 +84,15 @@ const missingBase = (ref) => ({
   error: `base ref ${ref} is missing: run git fetch origin ${ref.replace(/^origin\//, "")}`,
 });
 
+const lastCommitOnly = (repo, ref) => {
+  const fetchHint = `run git fetch origin ${ref.replace(/^origin\//, "")} to check the whole branch`;
+  const parent = parentOfHead(repo);
+  if (parent) return { bases: [parent], note: `${ref} is missing, so comparing with HEAD^1 (${parent.slice(0, 8)}) only: ${fetchHint}` };
+  const head = commitOf(repo, "HEAD");
+  if (head) return { bases: [head], note: `${ref} is missing and HEAD has no parent, so checking uncommitted changes only: ${fetchHint}` };
+  return { bases: [], note: `${ref} is missing and there are no commits, so there is nothing to compare` };
+};
+
 const noMergeBase = (repo, ref) => ({
   error:
     tryGit(repo, ["rev-parse", "--is-shallow-repository"])?.trim() === "true"
@@ -91,7 +100,7 @@ const noMergeBase = (repo, ref) => ({
       : `HEAD shares no history with ${ref}`,
 });
 
-export const resolveBases = (repo, baseRef, mode = "merge-base") => {
+export const resolveBases = (repo, baseRef, mode = "merge-base", { fallBackToLastCommit = false } = {}) => {
   const commit = commitOrFetch(repo, baseRef);
   if (mode === "exact") {
     if (commit) return { bases: [commit] };
@@ -105,7 +114,7 @@ export const resolveBases = (repo, baseRef, mode = "merge-base") => {
     const used = fallbacks.map(([label, sha]) => `${label} (${sha.slice(0, 8)})`).join(" and ");
     return { bases, note: `${baseRef} is not available, so comparing with ${used}` };
   }
-  if (!commit) return missingBase(baseRef);
+  if (!commit) return fallBackToLastCommit ? lastCommitOnly(repo, baseRef) : missingBase(baseRef);
   const base = mergeBaseWith(repo, baseRef);
   if (!base) return noMergeBase(repo, baseRef);
   if (base !== tryGit(repo, ["rev-parse", "HEAD"])?.trim()) return { bases: [base] };
@@ -205,8 +214,8 @@ const describe = (records, file) =>
     .map((record) => `    ${record.file}:${record.line}  ${record.text.split("\n")[0].slice(0, 100)}`)
     .join("\n");
 
-const check = (repo, baseline, baseRef, mode, { full = false } = {}) => {
-  const resolved = resolveBases(repo, baseRef, mode);
+const check = (repo, baseline, baseRef, mode, { full = false, fallBackToLastCommit = false } = {}) => {
+  const resolved = resolveBases(repo, baseRef, mode, { fallBackToLastCommit });
   if (resolved.error) {
     console.error(`comment ratchet: ${resolved.error}.`);
     return 2;
@@ -300,8 +309,10 @@ const main = () => {
   if (args.includes("--init")) return init(repo, baselineFile);
   const baseline = existsSync(baselineFile) ? readJson(baselineFile) : {};
   if (args.includes("--update")) return update(repo, baselineFile, baseline);
-  return check(repo, baseline, process.env.COMMENT_RATCHET_BASE || DEFAULT_BASE, process.env.COMMENT_RATCHET_MODE || "merge-base", {
+  const requestedBase = process.env.COMMENT_RATCHET_BASE;
+  return check(repo, baseline, requestedBase || DEFAULT_BASE, process.env.COMMENT_RATCHET_MODE || "merge-base", {
     full: args.includes("--full"),
+    fallBackToLastCommit: !requestedBase,
   });
 };
 

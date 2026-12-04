@@ -187,6 +187,9 @@ importers:
       konsistent:
         specifier: 1.0.0-beta.13
         version: 1.0.0-beta.13
+      mdast-util-from-markdown:
+        specifier: 2.1.0
+        version: 2.1.0(supports-color@11.0.0)
       sh-syntax:
         specifier: 0.8.7
         version: 0.8.7

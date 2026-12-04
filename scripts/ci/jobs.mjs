@@ -7,11 +7,13 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 export const jobs = {
   lint: {
     budgetSeconds: 150,
-    before: [{ dir: "apps/web", exec: "next typegen" }],
+    before: [{ dir: "apps/web", script: "typegen" }],
     tasks: [
       { dir: ".", script: "lint:workspace" },
       { dir: "apps/web", script: "lint", args: ["--pass-on-unpruned-suppressions"] },
       { dir: ".", script: "konsistent" },
+      { dir: ".", script: "lint:agent-docs" },
+      { dir: ".", script: "lint:native" },
     ],
   },
   deploy: {
@@ -101,12 +103,15 @@ export const jobs = {
       { dir: ".", script: "test:comments" },
       { dir: ".", script: "test:quality-harness" },
       { dir: ".", script: "test:cloudflare-manifests" },
+      { dir: ".", script: "test:repo-checks" },
+      { dir: ".", script: "check:commit-messages" },
       { dir: ".", script: "test:docker-context" },
       { dir: ".", script: "test:native-tokens" },
       { dir: ".", script: "test:native-icons" },
       { dir: "packages/apps-sdk", script: "test:native-embed" },
       { dir: "packages/apps-sdk", script: "test:native-embed-apps" },
       { dir: "packages/apps-sdk", script: "test:scripts" },
+      { dir: "packages/sfu", script: "test:scripts" },
       { dir: "packages/apps-sdk", script: "check:apps" },
       { dir: ".", script: "check:video-effect-assets" },
       { dir: ".", script: "check:swift-events" },

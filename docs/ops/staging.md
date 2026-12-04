@@ -61,11 +61,11 @@ What A shares, and why it is still safe:
   40000-42000). The WebRTC port budget is pinned to 4 in
   `docker-compose.sfu-staging.yml` and staging runs one worker, so WebRTC uses
   42001-42004 and 42005-42200 carries plain RTP from relay sources only. This
-  is the firewall policy in `packages/sfu/README.md`; change the rules below,
-  the compose file and that README together.
+  is the firewall policy in `sfu-deploys.md` (Production host); change the
+  rules below, the compose file and that section together.
 - **CPU**: staging pins one worker. Set `SFU_WORKER_HOST_INSTANCES=3` in
   production's `.env`, so `sfu-a` and `sfu-b` size their worker pools for three
-  SFUs on the VM (`packages/sfu/README.md`).
+  SFUs on the VM (`sfu-deploys.md`, Production host).
 
 ## One-time setup (option A)
 
@@ -130,7 +130,7 @@ STAGING_TRANSCRIPT_WORKER_URL=<staging's own transcript worker URL>
 EOF
 chown azureuser:azureuser "$S/.env" && chmod 0600 "$S/.env"
 echo "staging SFU secret: ${STAGING_SFU_SECRET}"   # needed for the Worker secret below
-# The reserved ports must cover staging's range too (packages/sfu/README.md
+# The reserved ports must cover staging's range too (docs/ops/sfu-deploys.md
 # reserves 40000-42200 for production and staging).
 sysctl net.ipv4.ip_local_reserved_ports
 ```

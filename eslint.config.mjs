@@ -82,6 +82,15 @@ export default tseslint.config(
     rules: { ...baseRules, ...typedRules },
   },
   {
+    files: ["packages/sfu/server/games/modules/**/*.ts"],
+    rules: {
+      "no-restricted-properties": [
+        "error",
+        { object: "Math", property: "random", message: "Game modules take randomness from ctx.rng, so one seed replays a game." },
+      ],
+    },
+  },
+  {
     files: ["packages/ui-tokens/src/**/*.{ts,tsx}"],
     languageOptions: { parser: tseslint.parser },
     plugins: { "@typescript-eslint": tseslint.plugin },
