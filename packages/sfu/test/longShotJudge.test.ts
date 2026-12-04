@@ -313,6 +313,17 @@ describe("long shot with an answer judge", () => {
     expect(decide).not.toHaveBeenCalled();
   });
 
+  it("pauses instead of scoring a holder's answer when the last opponent left since the last tick", async () => {
+    const session = fuseSession();
+    const holder = view(session).turnPlayerId;
+    const listed = bankPrompt(promptText(session)).answers[0].display;
+    session.updateRoomMembership({ players: players.filter((player) => player.id === holder), adminIds: ["host"], reconnectingIds: [] });
+
+    expect(await submit(session, holder, listed, null)).toEqual({ ok: false, error: "Waiting for players", changed: true });
+    expect(view(session).chain).toHaveLength(0);
+    expect(view(session).turnPlayerId).toBe(holder);
+  });
+
   it("does not reuse a verdict for text the judge never saw", () => {
     let state = longShotModule.setup({
       players,

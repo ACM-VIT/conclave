@@ -92,12 +92,12 @@ export class GameSession {
     this.reconnectingIds = new Set(options.reconnectingIds);
   }
 
-  private context(now: number = Date.now()): GameContext {
+  private context(now: number = Date.now(), moverId?: string): GameContext {
     return {
       players: this.players.slice(),
       activePlayers: this.activePlayers.slice(),
-      reconnectingPlayers: this.activePlayers.filter((player) =>
-        this.reconnectingIds.has(player.id),
+      reconnectingPlayers: this.activePlayers.filter(
+        (player) => player.id !== moverId && this.reconnectingIds.has(player.id),
       ),
       rng: this.rng,
       config: this.config,
@@ -241,11 +241,7 @@ export class GameSession {
       return { ok: false, error: "Game has ended", changed: false };
     }
     const now = Date.now();
-    const arrivedAt = Math.min(extras.receivedAt ?? now, now);
-    const changed = this.advance(arrivedAt, [
-      ...this.heldPendingMoves(arrivedAt),
-      { playerId, receivedAt: arrivedAt },
-    ]);
+    const changed = this.advance(Math.min(extras.receivedAt ?? now, now), playerId);
     if (this.finished) {
       return { ok: false, error: "Game has ended", changed };
     }
@@ -263,7 +259,7 @@ export class GameSession {
           ...(extras.verified !== undefined && extras.verified !== null ? { verified: extras.verified } : {}),
           ...(typeof extras.receivedAt === "number" ? { receivedAt: extras.receivedAt } : {}),
         },
-        this.context(now),
+        this.context(now, playerId),
       );
       this.state = next;
       this.finished = this.module.isFinished?.(next) ?? false;
@@ -278,16 +274,18 @@ export class GameSession {
   }
 
   tick(now: number = Date.now()): boolean {
-    return this.advance(now, this.heldPendingMoves(now));
+    return this.advance(now);
   }
 
-  private advance(now: number, held: GamePendingMove[]): boolean {
+  private advance(now: number, moverId?: string): boolean {
     if (this.finished || !this.module.onTick) return false;
-    if (held.length > 0 && this.module.holdTick?.(this.state, held, this.context(now))) {
+    const ctx = this.context(now, moverId);
+    const held = this.heldPendingMoves(now);
+    if (held.length > 0 && this.module.holdTick?.(this.state, held, ctx)) {
       return false;
     }
     const previousPhase = this.module.getPhase(this.state);
-    const next = this.module.onTick(this.state, this.context(now));
+    const next = this.module.onTick(this.state, ctx);
     if (next === this.state) return false;
     this.state = next;
     this.finished = this.module.isFinished?.(next) ?? false;

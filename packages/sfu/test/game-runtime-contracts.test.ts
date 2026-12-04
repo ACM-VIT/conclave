@@ -155,23 +155,8 @@ describe("ADR 0018: a move is applied after the tick that was due when it arrive
     expect(state.view).toMatchObject({ picks: { p2: 1 } });
   });
 
-  it("holds the pre-move tick for the move being applied when the module's holdTick holds it", () => {
-    const holdingModule: GameModule<State> = {
-      ...roundModule,
-      holdTick: (state, held) =>
-        state.phase === "pick" &&
-        held.some((move) => move.receivedAt < state.deadline && state.picks[move.playerId] === undefined),
-    };
-    const session = new GameSession({
-      module: holdingModule,
-      players,
-      adminIds: ["p1"],
-      hostId: "p1",
-      seed: 7,
-    });
-    expect(session.applyMove("p1", "start", null)).toEqual({ ok: true });
-    vi.setSystemTime(T0 + READY_MS);
-    expect(session.tick()).toBe(true);
+  it("counts the player making a move as connected in that move's pre-move tick", () => {
+    const session = startedInPick();
     const receivedAt = Date.now() + 1_000;
     vi.setSystemTime(receivedAt + 1_000);
     session.updateRoomMembership({ players, adminIds: ["p1"], reconnectingIds: ["p3"] });
