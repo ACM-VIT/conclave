@@ -130,6 +130,26 @@ export const used = generateAiText;
     },
   );
 
+  const relativeServer = `"use client";
+import { fetchRoomAiEnvironment } from "../../../../packages/ai/src/room-server";
+export { generateAiText } from "../../../../packages/ai/src/server.ts";
+export const load = () => import(\`../../../../packages/ai/src/server\`);
+export const loadOther = () => import("../../../../packages/ai/src/" + "room-server.js");
+export const models = () => import("../../../../packages/ai/src/models");
+export const used = fetchRoomAiEnvironment;
+`;
+  const relativeDiagnostics = lint({
+    "src/app/components/Relative.tsx": relativeServer,
+    "src/app/meeting/relative.tsx": relativeServer,
+  });
+
+  it.each(["src/app/components/Relative.tsx", "src/app/meeting/relative.tsx"])(
+    "reports relative paths to the AI server entries once in %s",
+    (file) => {
+      expect(linesIn(relativeDiagnostics, file)).toEqual([2, 3, 4, 5]);
+    },
+  );
+
   it("reports require() of a server entry in a CommonJS client module", () => {
     expect(linesIn(staticDiagnostics, "src/lib/static.cjs")).toEqual([2]);
   });

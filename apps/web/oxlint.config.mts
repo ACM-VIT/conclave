@@ -45,15 +45,16 @@ export const mediaOwnershipRestrictions = [
 const serverEntryMessage =
   "Client code must not import @conclave/ai/server or @conclave/ai/room-server; call an API route instead.";
 
+const serverEntry = "^@conclave/ai/(room-)?server$|(^|/)ai/src/(room-)?server(\\.[cm]?[jt]sx?)?$";
+
 export const clientServerImportRestrictions = [
   {
-    selector:
-      "Program:has(> ExpressionStatement[directive='use client']) :matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)[source.value=/^@conclave\\/ai\\/(room-)?server$/]",
+    selector: `Program:has(> ExpressionStatement[directive='use client']) :matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)[source.value=/${serverEntry.replaceAll("/", "\\/")}/]`,
     message: serverEntryMessage,
   },
 ];
 
-const serverEntryLoads = [{ regex: "^@conclave/ai/(room-)?server$", message: serverEntryMessage }];
+const serverEntryLoads = [{ regex: serverEntry, message: serverEntryMessage }];
 
 const clientFolders = ["src/app/components/**", "src/app/hooks/**"];
 const TS = "{ts,tsx,mts,cts}";
@@ -140,13 +141,7 @@ export default defineConfig({
       rules: {
         "no-restricted-imports": [
           "error",
-          {
-            paths: [
-              { name: "@conclave/ai/server", message: serverEntryMessage },
-              { name: "@conclave/ai/room-server", message: serverEntryMessage },
-            ],
-            patterns: sdkImportPatterns,
-          },
+          { patterns: [...serverEntryLoads, ...sdkImportPatterns] },
         ],
         "conclave/no-restricted-loads": ["error", ...sdkImportPatterns, ...serverEntryLoads],
       },
