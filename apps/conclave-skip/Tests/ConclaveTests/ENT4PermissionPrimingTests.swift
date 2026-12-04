@@ -294,28 +294,6 @@ struct ENT4PermissionPrimingTests {
         #expect(rows(PermissionPrimingFixture.restricted, android: false) == [.restricted])
     }
 
-    static let iosFiles = [
-        "Sources/Conclave/Features/Lobby/PermissionPrimingRow+iOS.swift",
-        "Sources/Conclave/Features/Lobby/LobbyStatusRow+iOS.swift",
-        "Sources/Conclave/Features/Lobby/LobbyView+iOS.swift",
-        "Sources/Conclave/Features/Lobby/LobbyPreviewCard+iOS.swift"
-    ]
-    static let kotlinFiles = [
-        "Sources/Conclave/Skip/ui/lobby/PermissionPrimingRow.kt",
-        "Sources/Conclave/Skip/ui/lobby/LobbyScreen.kt",
-        "Sources/Conclave/Skip/ui/lobby/LobbyPreviewCard.kt",
-        "Sources/Conclave/Skip/ui/lobby/LobbyUiCache.kt",
-        "Sources/Conclave/Skip/ui/lobby/LobbyStatusRow.kt"
-    ]
-    static let sharedFiles = [
-        "Sources/Conclave/Features/Lobby/PermissionPrimingPolicy.swift",
-        "Sources/Conclave/Features/Lobby/LobbyStatusPolicy.swift",
-        "Sources/Conclave/Features/Join/EntryPolicies.swift",
-        "Sources/Conclave/Features/Lobby/LobbyContracts.swift",
-        "Sources/Conclave/Features/Lobby/LobbyPolicies.swift",
-        "Sources/Conclave/Features/Lobby/LobbyDeviceServices.swift"
-    ]
-
     @Test func requestedHooksAreApplied() throws {
         for raw in PermissionPrimingFixture.states {
             #expect(PremeetingFixtureScript.state(named: raw) != nil, "fixture state \(raw)")

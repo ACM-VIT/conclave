@@ -5,10 +5,6 @@ import Testing
 
 @MainActor
 struct S1bPostLobbyFailureRevealTests {
-    static let lobbyFile = "Sources/Conclave/Features/Lobby/LobbyView+iOS.swift"
-    static let entryFile = "Sources/Conclave/Features/Lobby/EntryStatusBlock+iOS.swift"
-    static let rowsFile = "Sources/Conclave/Features/Lobby/LobbyStatusRow+iOS.swift"
-
     static let reveal = ".onChange(of: revealsStatusReason) { _, reveals in "
         + "guard reveals, dynamicTypeSize.isAccessibilitySize else { return } "
         + "withAnimation(ConclaveMotion.travel(ConclaveMotion.snap, reduceMotion: reduceMotion)) { "

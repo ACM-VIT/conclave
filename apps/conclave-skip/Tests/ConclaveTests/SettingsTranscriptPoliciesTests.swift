@@ -236,38 +236,8 @@ struct SettingsTranscriptPoliciesTests {
         #expect(!presenter.account.signOutPending)
     }
 
-    static let sharedFiles = [
-        "Sources/Conclave/Features/Meeting/Settings/SettingsPresenter.swift",
-        "Sources/Conclave/Features/Meeting/Settings/SettingsRoute.swift",
-    ]
-    static let iosFiles = [
-        "Sources/Conclave/Features/Meeting/Settings/SettingsPanel+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/SettingsRows+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/SettingsCopy+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/AudioPages+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/VoicePages+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/VoiceSampleRecorder+iOS.swift",
-    ]
-    static let kotlinFiles = [
-        "Sources/Conclave/Skip/ui/settings/SettingsPanel.kt",
-        "Sources/Conclave/Skip/ui/settings/SettingsNavHost.kt",
-        "Sources/Conclave/Skip/ui/settings/SettingsRows.kt",
-        "Sources/Conclave/Skip/ui/settings/AudioPages.kt",
-        "Sources/Conclave/Skip/ui/settings/VoicePages.kt",
-        "Sources/Conclave/Skip/ui/settings/VoiceSampleRecorder.kt",
-        "Sources/Conclave/Skip/ui/copy/SettingsCopy.kt",
-    ]
-
     static func freshDefaults() -> UserDefaults {
         IsolatedDefaults.make()
-    }
-
-    static func packageRoot() -> URL {
-        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    }
-
-    static func source(_ path: String) throws -> String {
-        try String(contentsOf: packageRoot().appendingPathComponent(path), encoding: .utf8)
     }
 
     static func matches(_ pattern: String, in text: String) -> [String] {

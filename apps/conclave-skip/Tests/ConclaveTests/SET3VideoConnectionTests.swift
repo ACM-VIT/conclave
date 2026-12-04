@@ -325,27 +325,6 @@ struct SET3VideoConnectionTests {
         #expect(ConnectionStatsPolicy.intervalMillis == 1000)
     }
 
-    static let sharedFiles = [
-        "Sources/Conclave/Features/Meeting/Settings/SettingsPresenter.swift",
-        "Sources/Conclave/Features/Meeting/Settings/SettingsRoute.swift",
-        "Sources/Conclave/Core/WebRTC/ConnectionStatsModel.swift",
-        "Sources/Conclave/Core/WebRTC/MediaQualitySettings.swift",
-    ]
-    static let iosFiles = [
-        "Sources/Conclave/Features/Meeting/Settings/SettingsPanel+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/SettingsCopy+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/LivePreviewCard+iOS.swift",
-        "Sources/Conclave/Features/Meeting/Settings/VideoPages+iOS.swift",
-    ]
-    static let kotlinFiles = [
-        "Sources/Conclave/Skip/ui/settings/SettingsRows.kt",
-        "Sources/Conclave/Skip/ui/settings/SettingsNavHost.kt",
-        "Sources/Conclave/Skip/ui/settings/SettingsPanel.kt",
-        "Sources/Conclave/Skip/ui/settings/LivePreviewCard.kt",
-        "Sources/Conclave/Skip/ui/settings/VideoPages.kt",
-        "Sources/Conclave/Skip/ui/copy/SettingsCopy.kt",
-    ]
-
     static func make(_ state: SettingsFixtureState, defaults: UserDefaults = SET3VideoConnectionTests.freshDefaults())
         -> (SettingsPresenter, SettingsRecordingCore) {
         let presenter = SettingsPresenter(scope: .call, platform: .ios, defaults: defaults)
@@ -364,10 +343,6 @@ struct SET3VideoConnectionTests {
 
     nonisolated static func freshDefaults() -> UserDefaults {
         IsolatedDefaults.make()
-    }
-
-    static func source(_ path: String) throws -> String {
-        try SettingsTranscriptPoliciesTests.source(path)
     }
 
     static func section(_ text: String, from start: String, to end: String?) -> String? {
