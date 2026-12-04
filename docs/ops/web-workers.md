@@ -25,7 +25,7 @@ Web errors and call-quality events go to PostHog through `/ingest` on our own si
 | Web build | `NEXT_PUBLIC_POSTHOG_KEY` | Project key. Without it the browser sends nothing. |
 | Web server | `POSTHOG_INGEST_HOST` | PostHog host that `/ingest` forwards to. Falls back to `NEXT_PUBLIC_POSTHOG_HOST`; with neither, `/ingest` answers 503. |
 | Web dev | `NEXT_PUBLIC_POSTHOG_DEV=1` | Lets `next dev` send events. |
-| Web deploy | `CI=true`, `POSTHOG_SOURCEMAPS_UPLOAD=1`, `POSTHOG_CLI_API_KEY`, `POSTHOG_CLI_PROJECT_ID`, `POSTHOG_CLI_HOST` | `cf:build` uploads source maps only when all are set (`apps/web/scripts/posthog-sourcemaps-policy.mjs`). |
+| Web deploy | `CI=true`, `POSTHOG_SOURCEMAPS_UPLOAD=1`, `POSTHOG_CLI_API_KEY`, `POSTHOG_CLI_PROJECT_ID`; optional `POSTHOG_CLI_HOST` (default `https://eu.posthog.com`) | `cf:build` uploads source maps only when all four are set (`apps/web/scripts/posthog-sourcemaps-policy.mjs`), and needs `posthog-cli` on `PATH`. Without it the upload warns and the deploy goes on without readable stacks. |
 | SFU | `SFU_POSTHOG_KEY`, `SFU_POSTHOG_HOST` | See `packages/sfu/server/analytics/settings.ts`. |
 
 To roll the web Worker back to a checkout from before a Durable Object migration, build it with `node apps/web/scripts/worker-recovery.mjs <older checkout>/apps/web`, then run `pnpm -C apps/web cf:deploy` in that tree.
