@@ -59,7 +59,7 @@ While iterating on a single surface, run its local checks:
 - SFU: `pnpm -C packages/sfu run typecheck`, `pnpm -C packages/sfu run test`
 - Apps SDK: `pnpm -C packages/apps-sdk run typecheck`, `pnpm -C packages/apps-sdk run check:apps`
 - Shared browser: `pnpm -C packages/shared-browser run typecheck`, `pnpm -C packages/shared-browser run test`
-- Native: `swift build --package-path apps/conclave-skip && swift test --package-path apps/conclave-skip` (plus Android/iOS builds from [`apps/conclave-skip/README.md`](./apps/conclave-skip/README.md) when touching platform code)
+- Native: `pnpm native:gates` (plus the iOS and release builds in [`docs/ops/native-builds.md`](./docs/ops/native-builds.md) when touching platform code)
 
 ## Apps SDK Changes
 

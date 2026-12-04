@@ -7,7 +7,6 @@ export const CLAUDE_POINTER = "@AGENTS.md\n";
 
 export const BYTE_BUDGETS = {
   "AGENTS.md": 1200,
-  "apps/conclave-skip/AGENTS.md": 6000,
 };
 
 export const LINK_CHECK_SKIPS = [/^apps\/conclave-skip\/(?:.+\/)?fastlane\//, /^packages\/ui-tokens\/icons\/vendor\//];

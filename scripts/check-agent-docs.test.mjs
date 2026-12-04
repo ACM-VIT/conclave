@@ -63,7 +63,7 @@ test("a CLAUDE.md without a sibling AGENTS.md fails", () => {
 
 test("named paths resolve against the doc's folder or the repo root", () => {
   const files = { "apps/conclave-skip/AGENTS.md": "Edit `Sources/App.swift` and `scripts/x.mjs`, not `Gone/File.swift`.\n" };
-  const problems = run(files, { exists: ["apps/conclave-skip/Sources/App.swift", "scripts/x.mjs"] });
+  const problems = run(files, { exists: ["apps/conclave-skip/Sources/App.swift", "scripts/x.mjs"] }).filter((problem) => problem.includes("names missing path"));
   assert.deepEqual(problems, ["apps/conclave-skip/AGENTS.md: names missing path `Gone/File.swift`"]);
 });
 

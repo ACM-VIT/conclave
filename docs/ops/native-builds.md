@@ -1,0 +1,50 @@
+# Native builds and releases
+
+`apps/conclave-skip` is one Swift package: iOS compiles it and Skip Lite transpiles it to Kotlin for Android. CI builds none of it; `pnpm native:gates` runs `swift build`, `swift test` and the Android Kotlin compile in order.
+
+## Swift package
+
+From `apps/conclave-skip` (default Swift 6.4 build engine; Skip Lite only, do not re-add `skip-fuse`):
+
+```sh
+swift build
+swift test -q
+```
+
+## Android
+
+Requires a JDK 17 or newer and Android SDK Platform 37 (for OkHttp 5.5). On a fresh clone, run `swift build` first so Gradle's prebuild can pick up the pinned `skip` CLI from `.build/artifacts`; if the prebuild fails, rerun `swift build` to see the error.
+
+```sh
+cd apps/conclave-skip/Android
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
+./gradlew :Conclave:compileDebugKotlin --console=plain
+ALLOW_DEBUG_RELEASE_SIGNING=true ./gradlew :app:assembleRelease --console=plain
+```
+
+- Output APK: `apps/conclave-skip/.build/Android/app/outputs/apk/release/app-release.apk`.
+- `ALLOW_DEBUG_RELEASE_SIGNING=true` signs with the debug key when `Android/app/keystore.properties` is absent. Use it only for local throwaway builds.
+- Both `Android/fastlane` and Xcode's "Run skip gradle" phase invoke the checked-in Gradle wrapper and use Homebrew JDK 21 when `JAVA_HOME` is unset and it is installed, so a separate Gradle install is not required.
+- Robolectric tests in `Tests/ConclaveTests/Skip` run only through `:Conclave:testDebugUnitTest` with an init script adding that folder, or `CONCLAVE_RUN_SKIP_GRADLE_TESTS=1` for `XCSkipTests`.
+
+## iOS
+
+`SKIP_ACTION=none` prevents Xcode's "Run skip gradle" build phase from launching Gradle during iOS-only builds. From `apps/conclave-skip`:
+
+```sh
+xcodebuild -project Darwin/Conclave.xcodeproj -scheme "Conclave App" -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 17' -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build SKIP_ZERO=1 SKIP_ACTION=none
+xcodebuild -project Darwin/Conclave.xcodeproj -scheme "Conclave App" -configuration Release -destination generic/platform=iOS -skipPackagePluginValidation -skipMacroValidation CODE_SIGNING_ALLOWED=NO build SKIP_ZERO=1 SKIP_ACTION=none
+```
+
+## Releases
+
+Use `apps/conclave-skip/Darwin/fastlane` and `apps/conclave-skip/Android/fastlane`. Release builds must point to the production Conclave host in `apps/conclave-skip/Skip.env`, never emulator loopback URLs.
+
+## Smoke test
+
+For meeting changes, with a simulator or device open, verify:
+
+- Solo join renders one participant with no duplicate self tile.
+- A second participant joins with the expected display name.
+- Mic and camera toggles recover cleanly after permission denial or audio route changes.
+- Leaving and rejoining tears down and recreates producers, consumers, transports, and room UI state.

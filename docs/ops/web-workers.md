@@ -14,7 +14,21 @@ Set secrets with `pnpm -C apps/web exec wrangler secret put <NAME> --config wran
 | `ELEVENLABS_API_KEY`, `TTS_VOICE_TOKEN_SECRET`, `ELEVENLABS_TTS_MODEL` | Voice cloning and `/tts`. Give `TTS_VOICE_TOKEN_SECRET` its own high-entropy value. |
 | `BROWSER_PUBLIC_BASE_URL` or `BROWSER_HOST_ADDRESS` | Build-time; lets `frame-src` allow the shared-browser frame. |
 
-AI provider rules are in [`packages/ai/README.md`](../../packages/ai/README.md); telemetry variables are in [`apps/web/src/app/lib/telemetry.md`](../../apps/web/src/app/lib/telemetry.md). Chat image uploads also need `OPENAI_API_KEY` (or a room key) on the SFU, or they fail.
+Set AI provider keys, gateway URLs and `CONCLAVE_ASSISTANT_MODEL` on the SFU; routed web chat and notes use that profile, and `AiEnvironment` in `packages/ai/src/models.ts` lists every variable. Chat image uploads also need `OPENAI_API_KEY` (or a room key) on the SFU, or they fail.
+
+## Telemetry
+
+Web errors and call-quality events go to PostHog through `/ingest` on our own site, never straight from the browser. The SFU sends its own exceptions and game events.
+
+| Where | Variable | Effect |
+| --- | --- | --- |
+| Web build | `NEXT_PUBLIC_POSTHOG_KEY` | Project key. Without it the browser sends nothing. |
+| Web server | `POSTHOG_INGEST_HOST` | PostHog host that `/ingest` forwards to. Falls back to `NEXT_PUBLIC_POSTHOG_HOST`; with neither, `/ingest` answers 503. |
+| Web dev | `NEXT_PUBLIC_POSTHOG_DEV=1` | Lets `next dev` send events. |
+| Web deploy | `CI=true`, `POSTHOG_SOURCEMAPS_UPLOAD=1`, `POSTHOG_CLI_API_KEY`, `POSTHOG_CLI_PROJECT_ID`, `POSTHOG_CLI_HOST` | `cf:build` uploads source maps only when all are set (`apps/web/scripts/posthog-sourcemaps-policy.mjs`). |
+| SFU | `SFU_POSTHOG_KEY`, `SFU_POSTHOG_HOST` | See `packages/sfu/server/analytics/settings.ts`. |
+
+To roll the web Worker back to a checkout from before a Durable Object migration, build it with `node apps/web/scripts/worker-recovery.mjs <older checkout>/apps/web`, then run `pnpm -C apps/web cf:deploy` in that tree.
 
 ## Security headers
 
