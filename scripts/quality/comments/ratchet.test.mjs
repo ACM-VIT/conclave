@@ -123,6 +123,31 @@ test("a base ref that is missing and cannot be fetched fails with a clear messag
   assert.match(result.stderr, /base ref no-such-ref is missing/);
 });
 
+const ratchetWithDefaultBase = (repo) =>
+  spawnSync(process.execPath, [RATCHET, "--repo", repo], { encoding: "utf8", env: cleanEnv() });
+
+test("with no base requested, a clone without origin/staging still checks the last commit and uncommitted changes", (t) => {
+  const repo = repoWith(t, { "app.css": "/* one */\na { z-index: 1 }\n", "src/view.ts": "export const v = 1;\n", [BASELINE]: { "app.css": 1 } });
+  write(repo, { "src/view.ts": "export const v = 2;\n" });
+  git(repo, "commit", "-q", "-m", "web only");
+  const clean = ratchetWithDefaultBase(repo);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, /origin\/staging is missing, so comparing with HEAD\^1 \([0-9a-f]{8}\) only: run git fetch origin staging to check the whole branch/);
+  write(repo, { "app.css": "/* one */\na { z-index: 1 } /* two */\n" });
+  const commented = ratchetWithDefaultBase(repo);
+  assert.equal(commented.status, 1);
+  assert.match(commented.stderr, /app\.css: comments rose from 1 to 2/);
+});
+
+test("with no base requested, a single-commit clone without origin/staging checks uncommitted changes", (t) => {
+  const repo = repoWith(t, { "app.css": "/* one */\na { z-index: 1 }\n", [BASELINE]: { "app.css": 1 } });
+  write(repo, { "app.css": "/* one */\na { z-index: 1 } /* two */\n" });
+  const result = ratchetWithDefaultBase(repo);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /HEAD has no parent, so checking uncommitted changes only/);
+  assert.match(result.stderr, /app\.css: comments rose from 1 to 2/);
+});
+
 test("an inline directive that switches the rule off fails", (t) => {
   const repo = repoWith(t, { [BASELINE]: {} });
   write(repo, {
