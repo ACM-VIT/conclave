@@ -4,8 +4,8 @@ Shared SwiftUI client compiled natively for iOS and transpiled to Kotlin/Compose
 
 ## Layout
 
-- `Sources/Conclave`: shared SwiftUI views, meeting state, networking, WebRTC, and platform bridges.
-- `Sources/Conclave/Skip`: Android-only Kotlin helpers for the Skip build.
+- `Sources/Conclave`: shared Swift (meeting state, presenters, policies, networking, WebRTC) and the iOS SwiftUI screens.
+- `Sources/Conclave/Skip`: hand-written Android Kotlin: the Compose UI in `Skip/ui` and the platform bridges.
 - `Darwin`: iOS Xcode project, assets, entitlements, ReplayKit screen-share extension (`Darwin/ScreenShareExtension`), and fastlane config.
 - `Android`: Gradle project (wrapper pinned to Gradle 9.9.2), manifest, resources, Kotlin entry points, and fastlane config.
 - [`Skip.env`](./Skip.env): app identity, version/build numbers, bundle IDs, and production backend URLs.
@@ -23,18 +23,18 @@ swift test -q
 
 ### Android
 
-Requires JDK 21 and Android SDK Platform 37 (for OkHttp 5.5). On a fresh clone, run `swift build` first so Gradle's prebuild can pick up the pinned `skip` CLI from `.build/artifacts`.
+Requires a JDK 17 or newer and Android SDK Platform 37 (for OkHttp 5.5). On a fresh clone, run `swift build` first so Gradle's prebuild can pick up the pinned `skip` CLI from `.build/artifacts`.
 
 ```sh
 cd Android
-export JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home
+export JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home
 ./gradlew :Conclave:compileDebugKotlin --console=plain
 ALLOW_DEBUG_RELEASE_SIGNING=true ./gradlew :app:assembleRelease --console=plain
 ```
 
 - Output APK: `.build/Android/app/outputs/apk/release/app-release.apk`.
 - `ALLOW_DEBUG_RELEASE_SIGNING=true` signs with the debug key when `Android/app/keystore.properties` is absent. Use it only for local throwaway builds.
-- Both `Android/fastlane` and Xcode's "Run skip gradle" phase invoke the checked-in Gradle wrapper and default `JAVA_HOME` to Homebrew JDK 21, so a separate Gradle install is not required.
+- Both `Android/fastlane` and Xcode's "Run skip gradle" phase invoke the checked-in Gradle wrapper and use Homebrew JDK 21 when `JAVA_HOME` is unset and it is installed, so a separate Gradle install is not required.
 
 ### iOS
 
