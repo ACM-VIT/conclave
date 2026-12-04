@@ -302,6 +302,13 @@ rollback, even when it restores the release already recorded as last good.
 `--rollback` is available after two releases have gone out with this script.
 Before that, revert and deploy.
 
+## Production host
+
+- `sfu-a` and `sfu-b` on one host are blue/green redundancy, not regions; lower latency for a region needs an SFU host in that region.
+- Leave `SFU_WORKER_COUNT` unset on the production VM; the SFU derives it. Set `SFU_WORKER_HOST_INSTANCES=3` when staging shares the VM.
+- Before deploying, reserve the RTC range for production and staging (40000-42200) in `net.ipv4.ip_local_reserved_ports`.
+- Firewall: open public UDP and TCP for the first B ports of each instance's RTC range, where B is the effective budget from `resolveWebRtcPortBudget` in `packages/sfu/config/workerSettings.mjs`, and relay-source UDP for the rest (ranges in `docker-compose.sfu.yml` and `docker-compose.sfu-staging.yml`). Change the firewall before the budget or the ranges, and keep old ranges open until their calls drain.
+
 ## Running it on the VM
 
 Before the first deploy with this script, run `./scripts/deploy-sfu.sh

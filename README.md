@@ -30,9 +30,9 @@
 
 | Path | Role | Docs |
 | --- | --- | --- |
-| `apps/web` | Next.js web client, API routes, transcript and scheduling email Workers | [`apps/web/README.md`](./apps/web/README.md) |
+| `apps/web` | Next.js web client, API routes, transcript and scheduling email Workers | [`docs/ops/web-workers.md`](./docs/ops/web-workers.md) |
 | `apps/conclave-skip` | Native iOS and Android client (SwiftUI transpiled via Skip) | [`apps/conclave-skip/README.md`](./apps/conclave-skip/README.md) |
-| `packages/sfu` | mediasoup SFU, socket.io signaling, admin API, game runtime | [`packages/sfu/README.md`](./packages/sfu/README.md) |
+| `packages/sfu` | mediasoup SFU, socket.io signaling, admin API, game runtime | [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md) |
 | `packages/apps-sdk` | In-meeting collaborative apps (Yjs) and server-authoritative apps/games SDK | [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md) |
 | `packages/ai` | Shared AI model registry, provider adapters, and decision models | [`packages/ai/README.md`](./packages/ai/README.md) |
 | `packages/meeting-core` | Pure meeting state, types, join claims, and grid layout shared across surfaces | [`packages/meeting-core/README.md`](./packages/meeting-core/README.md) |
@@ -70,7 +70,7 @@ Open `http://localhost:3000`.
 Local defaults:
 
 - Under `next dev`, the web app connects to `http://localhost:3031` unless `SFU_URL` or `NEXT_PUBLIC_SFU_URL` is set. Production builds fall back to `https://sfu.acmvit.in`.
-- The SFU runs with development defaults locally. Production requires real secrets, CORS origins, and announced IPs (see [`packages/sfu/config/config.ts`](./packages/sfu/config/config.ts) and [`packages/sfu/README.md`](./packages/sfu/README.md)).
+- The SFU runs with development defaults locally. Production requires real secrets, CORS origins, and announced IPs (see [`packages/sfu/config/config.ts`](./packages/sfu/config/config.ts) and [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md)).
 - PostHog telemetry stays off until a project key is configured. Variables and ingestion rules live in [`apps/web/src/app/lib/telemetry.md`](./apps/web/src/app/lib/telemetry.md).
 
 ## Checks
