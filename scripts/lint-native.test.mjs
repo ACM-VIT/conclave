@@ -107,6 +107,35 @@ test("a two-value onChange written with shorthand arguments fails, counting only
   assert.deepEqual(rules(source), [1, 4, 5, 6, 9].map((line) => `${line}:two-value-on-change`));
 });
 
+test("control-flow headers that span lines keep shorthand arguments in the closure's scope", () => {
+  const source = [
+    ".onChange(of: markdown) {",
+    "    apply()",
+    "    if ready,",
+    "       isStreaming {",
+    "        update($1)",
+    "    }",
+    "}",
+    ".onChange(of: markdown) {",
+    "    guard let value = lookup(",
+    "        key: $1",
+    "    ) else { return }",
+    "}",
+    ".onChange(of: markdown) {",
+    "    let first = 1",
+    "    rows.forEach { use($0, $1) }",
+    "}",
+    ".onChange(of: markdown) {",
+    "    if ready",
+    "        && rows",
+    "            .isEmpty {",
+    "        reset($1)",
+    "    }",
+    "}",
+  ].join("\n");
+  assert.deepEqual(rules(source), [1, 8, 17].map((line) => `${line}:two-value-on-change`));
+});
+
 test("a one-value or no-value onChange passes in every closure form", () => {
   const source = [
     ".onChange(of: value) { [weak self] next in self?.apply(next) }",

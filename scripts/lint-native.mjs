@@ -25,11 +25,20 @@ const parameterCount = (params) => {
 
 const CONTROL_BLOCK = /^\s*(?:if|else|guard|for|while|repeat|do|catch|defer|switch)\b/;
 
+const CONTINUES_BELOW = /(?:[,([=]|&&|\|\|)\s*$/;
+const CONTINUES_ABOVE = /^\s*(?:&&|\|\||[.,)\]])/;
+
+const statementBefore = (before) => {
+  const lines = before.slice(Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}")) + 1).split("\n");
+  let first = lines.length - 1;
+  while (first > 0 && (CONTINUES_BELOW.test(lines[first - 1]) || CONTINUES_ABOVE.test(lines[first]))) first -= 1;
+  return lines.slice(first).join("\n");
+};
+
 const opensClosure = (code, brace) => {
-  const before = code.slice(Math.max(0, brace - 400), brace);
+  const before = code.slice(Math.max(0, brace - 2000), brace);
   if (/[(,:=[]\s*$/.test(before)) return true;
-  const statement = before.slice(Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}"), before.lastIndexOf("\n")) + 1);
-  return !CONTROL_BLOCK.test(statement);
+  return !CONTROL_BLOCK.test(statementBefore(before));
 };
 
 const shorthandArity = (code, start) => {
