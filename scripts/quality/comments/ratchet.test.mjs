@@ -156,12 +156,16 @@ test("an inline directive that switches the rule off fails", (t) => {
     "src/named.ts": "/* eslint-disable no-console -- prints a report */\nexport {};\n",
     "src/ox-block.ts": "// oxlint-disable-next-line conclave/no-comments -- quiet\n// hidden\nexport {};\n",
     "src/ox-named.ts": "/* oxlint-disable no-console -- prints a report */\nexport {};\n",
+    "src/ox-comma.ts": "/* oxlint-disable , -- temporary exception */\n// hidden\nexport {};\n",
+    "src/ox-commas.ts": "// oxlint-disable-next-line ,, -- temporary exception\nexport {};\n",
   });
   const result = ratchet(repo);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /src\/block\.ts:1: this directive switches off conclave\/no-comments/);
   assert.match(result.stderr, /src\/blanket\.ts:1: this directive switches off conclave\/no-comments/);
   assert.match(result.stderr, /src\/ox-block\.ts:1: this directive switches off conclave\/no-comments/);
+  assert.match(result.stderr, /src\/ox-comma\.ts:1: this directive switches off conclave\/no-comments/);
+  assert.match(result.stderr, /src\/ox-commas\.ts:1: this directive switches off conclave\/no-comments/);
   assert.doesNotMatch(result.stderr, /src\/named\.ts/);
   assert.doesNotMatch(result.stderr, /src\/ox-named\.ts/);
 });

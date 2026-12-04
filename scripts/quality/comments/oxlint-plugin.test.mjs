@@ -70,6 +70,10 @@ test("the rule and the extractor flag the same comments", () => {
   );
 });
 
+test("a directive with only commas for a rule list is a blanket disable", () => {
+  assert.deepEqual(lint("// oxlint-disable-next-line , -- temporary exception\nexport {};\n", "a.ts"), [{ line: 1, messageId: "selfDisable" }]);
+});
+
 test("a file with only allowed comments passes", () => {
   assert.deepEqual(lint("#!/usr/bin/env node\n/// <reference types=\"node\" />\nexport {};\n", "cli.mjs"), []);
 });

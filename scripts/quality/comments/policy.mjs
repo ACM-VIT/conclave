@@ -156,7 +156,8 @@ export const disablesNoComments = (text) => {
   const match = LINT_DIRECTIVE.exec(text);
   if (!match || match[1] === "enable") return false;
   const rules = text.slice(match[0].length).split(/\s-{2,}\s/)[0].replace(/\*\/$/, "").trim();
-  return rules === "" || rules.split(/[\s,]+/).includes(NO_COMMENTS_RULE);
+  const names = rules.split(/[\s,]+/).filter(Boolean);
+  return names.length === 0 || names.includes(NO_COMMENTS_RULE);
 };
 
 export const configuresNoComments = (text) => {
