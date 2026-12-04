@@ -1,47 +1,29 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import conclave from "../oxlint-plugin.mjs";
-import { oxlintBin, runOxlint } from "../oxlint.mjs";
+import { lintFixtures } from "../oxlint-fixtures.mjs";
 import { extractComments } from "./extract.mjs";
 
-const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));
-const bin = oxlintBin(repoRoot);
-const config = {
-  plugins: [],
-  categories: { correctness: "off" },
-  jsPlugins: [fileURLToPath(new URL("../oxlint-plugin.mjs", import.meta.url))],
-  rules: { "conclave/no-comments": "error" },
-};
+const config = { plugins: [], categories: { correctness: "off" }, rules: { "conclave/no-comments": "error" } };
 const messageIds = new Map(Object.entries(conclave.rules["no-comments"].meta.messages).map(([id, text]) => [text, id]));
 
 const lintFiles = (files) => {
-  const root = mkdtempSync(path.join(tmpdir(), "no-comments-"));
-  try {
-    writeFileSync(path.join(root, ".oxlintrc.json"), JSON.stringify(config));
-    for (const [file, code] of Object.entries(files)) {
-      mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-      writeFileSync(path.join(root, file), code);
-    }
-    const result = runOxlint(["--format=json", ...Object.keys(files)], { cwd: root, bin });
-    const { diagnostics } = JSON.parse(result.stdout);
-    return Object.fromEntries(
-      Object.keys(files).map((file) => [
-        file,
-        diagnostics
-          .filter((diagnostic) => diagnostic.filename.replace(/^\.\//, "") === file && diagnostic.code === "conclave(no-comments)")
-          .map(({ labels: [{ span }], message }) => ({ line: span.line, column: span.column, messageId: messageIds.get(message) }))
-          .sort((a, b) => a.line - b.line || a.column - b.column)
-          .map(({ line, messageId }) => ({ line, messageId })),
-      ]),
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
+  const diagnostics = lintFixtures(config, files);
+  return Object.fromEntries(
+    Object.keys(files).map((file) => [
+      file,
+      diagnostics
+        .filter((diagnostic) => diagnostic.filename === file && diagnostic.code === "conclave(no-comments)")
+        .map(({ labels: [{ span }], message }) => ({ line: span.line, column: span.column, messageId: messageIds.get(message) }))
+        .sort((a, b) => a.line - b.line || a.column - b.column)
+        .map(({ line, messageId }) => ({ line, messageId })),
+    ]),
+  );
 };
 
 const lint = (code, filename) => lintFiles({ [filename]: code })[filename];

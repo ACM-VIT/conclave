@@ -22,7 +22,7 @@ Oxlint is the only JS/TS linter. `oxlint.config.mts` covers the workspace and `a
 
 - `pnpm lint` spends about 3 seconds linting instead of about 40.
 - Custom rules use the ESLint rule API, so a rule written for ESLint ports as is.
-- JS plugins are still alpha, and the suppression flags are hidden. `oxlint` and `oxlint-tsgolint` are pinned to exact versions. The plugin, wrapper and capture-guard tests run the real binary, so an upgrade that changes behavior fails `pnpm check`.
+- JS plugins are still alpha, and the suppression flags are hidden. `oxlint` and `oxlint-tsgolint` are pinned to exact versions. The plugin, wrapper and config tests run the real binary, so an upgrade that changes behavior fails `pnpm check`.
 - The wrapper finds the stale summary by its message. `lint-suppressions.test.mjs` pins that, so a reworded message fails the tests rather than the policy.
 - Both lint scripts pass `--disable-nested-config`. Otherwise the root run picks up `apps/web/oxlint.config.mts` and lints the web app against the root suppression file. Config discovery also follows workspace symlinks in `node_modules`.
 - tsgolint lints a type-aware file that no tsconfig includes with an inferred project. ESLint's project service failed on such a file. Keep the tsconfig `include` globs in step with the type-aware globs, or `tsc` stops checking the file.
@@ -43,4 +43,5 @@ Oxlint is the only JS/TS linter. `oxlint.config.mts` covers the workspace and `a
 - `scripts/quality/oxlint-plugin.mjs`: `noComments`, `noRestrictedSyntax`
 - `scripts/quality/oxlint.mjs`: `verdict`, `STALE_SUPPRESSIONS`
 - `scripts/quality/comments/lint-suppressions.test.mjs`
-- `apps/web/test/oxlint-capture-safeguards.test.ts`
+- `scripts/quality/oxlint-fixtures.mjs`: `lintFixtures`
+- `apps/web/test/oxlint-config.test.ts`
