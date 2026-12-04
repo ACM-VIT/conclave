@@ -25,6 +25,7 @@ const players: GamePlayer[] = [
 const ctx: GameContext = {
   players,
   activePlayers: players,
+  reconnectingPlayers: [],
   rng: createRng(7),
   config: {},
   content: null,

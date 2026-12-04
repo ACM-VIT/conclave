@@ -25,6 +25,7 @@ const contextFor = (module: GameModule, seed = 1234): GameContext => {
   return {
     players,
     activePlayers: players,
+    reconnectingPlayers: [],
     rng: createRng(seed),
     config: normalizeConfig(module.options, {}),
     content: null,

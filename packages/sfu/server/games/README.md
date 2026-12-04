@@ -17,7 +17,8 @@ pnpm run konsistent
 - A game touches only its module, its renderer, the registries, `moves.ts` and its tests. Needing an edit in `engine.ts`, `gameHandlers.ts`, `types.ts`, `Room` or `GameProvider` means a runtime feature: build it for every game.
 - Decode every payload into the module's move union with the `validation.ts` helpers; never trust client ids, choices, scores or phases. Check target ids with `requirePlayerTarget` and gate host moves with `ctx.isAdmin(move.playerId)`.
 - Read time from `ctx.now`, never `Date.now()`.
-- Advance rounds on `ctx.activePlayers` (`allActivePlayersActed`); never wait on a disconnected seat.
+- Advance rounds with `allActivePlayersActed` (or `createRoundLoop`), checked in `onMove` and in `onTick`. It skips seats in `ctx.reconnectingPlayers`, which stay in `ctx.activePlayers` because they keep their seat, so a round never waits on a disconnected seat. Never hand-roll it over `ctx.activePlayers`.
+- The engine runs the tick that was due when a move arrived before it calls `onMove`, so a move after a deadline reaches the next phase, never the one that ran out.
 - `publicView` reaches everyone, spectators included. Keep each secret in `playerView` until the phase reveals it. A per-player fact in `publicView` must be knowable by everyone now: "answered", not the answer.
 - `spectatable` defaults to true, and then every non-player receives `playerView(state, anyId)`. A hidden-information game sets `spectatable: false` or makes `playerView` safe for any id.
 - Treat `generateContent` output as untrusted: parse and sanitize it before `setup`. Provider keys never leave the SFU.

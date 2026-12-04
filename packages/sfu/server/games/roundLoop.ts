@@ -3,9 +3,11 @@ import type { GameContext } from "./types.js";
 export const allActivePlayersActed = (
   ctx: GameContext,
   hasActed: (playerId: string) => boolean,
-): boolean =>
-  ctx.activePlayers.length > 0 &&
-  ctx.activePlayers.every((player) => hasActed(player.id));
+): boolean => {
+  const reconnecting = new Set(ctx.reconnectingPlayers.map((player) => player.id));
+  const connected = ctx.activePlayers.filter((player) => !reconnecting.has(player.id));
+  return connected.length > 0 && connected.every((player) => hasActed(player.id));
+};
 
 export type CollectPhase<S> = {
   name: string;
@@ -51,7 +53,9 @@ export const createRoundLoop = <S>(spec: RoundLoopSpec<S>) => {
       (phase) => phase.name === phaseName,
     );
     if (collectIndex >= 0) {
-      if (ctx.now < spec.getDeadline(state)) return state;
+      const phase = spec.collectPhases[collectIndex];
+      const settled = allActivePlayersActed(ctx, (playerId) => phase.hasActed(state, playerId));
+      if (ctx.now < spec.getDeadline(state) && !settled) return state;
       const next = spec.collectPhases[collectIndex + 1];
       return next ? next.onEnter(state, ctx) : spec.reveal.onEnter(state, ctx);
     }

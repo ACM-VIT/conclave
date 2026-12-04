@@ -53,6 +53,7 @@ export type GameConfig = Record<string, number | string>;
 export type GameContext = {
   players: GamePlayer[];
   activePlayers: GamePlayer[];
+  reconnectingPlayers: GamePlayer[];
   rng: GameRng;
   config: GameConfig;
   content: unknown | null;

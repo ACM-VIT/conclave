@@ -22,6 +22,7 @@ const context = (
 ): GameContext => ({
   players,
   activePlayers: options?.currentPlayers ?? players,
+  reconnectingPlayers: [],
   rng: rng(options?.pickIndex),
   config: { timeLimitMinutes: 3, wordSource: "setter", rounds: 1 },
   content: null,
@@ -57,6 +58,7 @@ describe("wordle game", () => {
     session.updateRoomMembership({
       players: remainingPlayers,
       adminIds: ["host"],
+      reconnectingIds: [],
     });
 
     expect(session.tick(1_500)).toBe(true);
@@ -196,6 +198,7 @@ describe("wordle team modes", () => {
     expect(s.applyMove(second, "guess", { word: "ABACK" })).toEqual({
       ok: false,
       error: "Your team already guessed that word",
+      changed: false,
     });
 
     expect(s.applyMove(second, "guess", { word: "AALII" })).toEqual({ ok: true });
@@ -231,6 +234,7 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id !== first),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     expect(s.tick(1_000)).toBe(true);
     expect(pub(s, 1_000).team!.currentTurnId).toBe(first);
@@ -246,9 +250,10 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id !== first),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     expect(s.tick(1_000)).toBe(true);
-    s.updateRoomMembership({ players: team, adminIds: ["host"] });
+    s.updateRoomMembership({ players: team, adminIds: ["host"], reconnectingIds: [] });
     expect(s.tick(2_000)).toBe(true);
     expect(s.tick(7_000)).toBe(false);
     expect(pub(s, 7_000).team!.currentTurnId).toBe(first);
@@ -262,6 +267,7 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id === setterId),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     for (const now of [500, 1_000, 30_000, 60_000, 100_000]) {
       expect(s.tick(now)).toBe(false);
@@ -276,10 +282,12 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id !== second),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     expect(s.applyMove(first, "passTurn", undefined)).toEqual({
       ok: false,
       error: "No teammate is around to take the turn",
+      changed: false,
     });
     expect(pub(s).team!.nextTurnId).toBeNull();
     expect(setterId).not.toBe(first);
@@ -315,22 +323,22 @@ describe("wordle team modes", () => {
       vi.useRealTimers();
     });
 
-    it("rejects a relay guess or pass after the turn timer runs out", () => {
+    it("rejects a relay guess or pass after the turn timer runs out, because the turn has passed", () => {
       vi.useFakeTimers();
       vi.setSystemTime(1_000_000);
       const s = session("relay");
       startRound(s);
-      const [first] = pub(s).team!.members.map((member) => member.playerId);
+      const [first, second] = pub(s).team!.members.map((member) => member.playerId);
       const turnDeadline = pub(s).team!.turnDeadline!;
       vi.setSystemTime(turnDeadline + 1);
       expect(s.applyMove(first, "guess", { word: "AALII" })).toEqual({
         ok: false,
-        error: "Your turn is over",
+        error: "It's Ben's turn",
+        changed: true,
       });
-      expect(s.applyMove(first, "passTurn", undefined)).toEqual({
-        ok: false,
-        error: "Your turn is over",
-      });
+      expect(pub(s, turnDeadline + 1).team!.currentTurnId).toBe(second);
+      expect(s.applyMove(first, "passTurn", undefined)).toMatchObject({ ok: false, changed: false });
+      expect(pub(s, turnDeadline + 1).team!.currentTurnId).toBe(second);
       expect(pub(s, turnDeadline + 1).team!.outcome).toBeNull();
     });
 
@@ -342,7 +350,12 @@ describe("wordle team modes", () => {
       const [first] = pub(s).team!.members.map((member) => member.playerId);
       const roundDeadline = (s.getPublicState(1_000_000).view as { deadline: number }).deadline;
       vi.setSystemTime(roundDeadline + 1);
-      expect(s.applyMove(first, "guess", { word: "AALII" })).toEqual({ ok: false, error: "Time's up" });
+      expect(s.applyMove(first, "guess", { word: "AALII" })).toEqual({
+        ok: false,
+        error: "Wordle is not accepting guesses right now",
+        changed: true,
+      });
+      expect(s.getPublicState(roundDeadline + 1).phase).toBe("results");
       expect(pub(s, roundDeadline + 1).scores.every((entry) => entry.score === 0)).toBe(true);
     });
   });
