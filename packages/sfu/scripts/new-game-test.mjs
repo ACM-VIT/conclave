@@ -78,3 +78,10 @@ test("refuses an id that is not kebab case or is already registered", () => {
   assert.throws(() => scaffoldGame({ root, id: "Sample_Game" }), /Usage/);
   assert.throws(() => scaffoldGame({ root, id: "trivia" }), /already registers triviaModule/);
 });
+
+test("an id whose module name sits inside a registered one still scaffolds", () => {
+  const root = fakeRepo();
+  assert.match(read(root, "packages/sfu/server/games/registry.ts"), /reactionModule/);
+  scaffoldGame({ root, id: "action" });
+  assert.match(read(root, "packages/sfu/server/games/registry.ts"), /\n {2}actionModule,\n\];/);
+});

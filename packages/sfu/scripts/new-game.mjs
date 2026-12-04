@@ -149,7 +149,7 @@ export const scaffoldGame = ({ root, id, name = id }) => {
   }
 
   let server = read(paths.serverRegistry);
-  if (server.includes(`${camel}Module`)) throw new Error(`${paths.serverRegistry} already registers ${camel}Module`);
+  if (new RegExp(`\\b${camel}Module\\b`).test(server)) throw new Error(`${paths.serverRegistry} already registers ${camel}Module`);
   server = insertOnce(
     server,
     /^(import type \{ GameCatalogEntry)/m,
