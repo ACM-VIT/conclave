@@ -18,11 +18,11 @@ const rng: GameRng = {
 
 const context = (
   now: number,
-  options?: { activePlayers?: GamePlayer[] },
+  options?: { activePlayers?: GamePlayer[]; reconnectingPlayers?: GamePlayer[] },
 ): GameContext => ({
   players,
   activePlayers: options?.activePlayers ?? players,
-  reconnectingPlayers: [],
+  reconnectingPlayers: options?.reconnectingPlayers ?? [],
   rng,
   config: { questions: 3, pace: "normal" },
   content: null,
@@ -168,5 +168,24 @@ describe("trivia game", () => {
       context(3_000, { activePlayers: active }),
     );
     expect(state.deadline).toBe(3_000);
+  });
+
+  it("reveals on the next tick when the last unanswered player drops into reconnect grace", () => {
+    let state = triviaModule.onMove(
+      started(),
+      { playerId: "host", type: "answer", payload: { choice: 0 } },
+      context(2_000),
+    );
+    state = triviaModule.onMove(
+      state,
+      { playerId: "p2", type: "answer", payload: { choice: 1 } },
+      context(2_500),
+    );
+    expect(state.deadline).toBe(21_000);
+    expect(triviaModule.getPhase(triviaModule.onTick!(state, context(3_000)))).toBe("question");
+
+    const reconnectingPlayers = players.filter((player) => player.id === "p3");
+    const advanced = triviaModule.onTick!(state, context(3_000, { reconnectingPlayers }));
+    expect(triviaModule.getPhase(advanced)).toBe("reveal");
   });
 });

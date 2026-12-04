@@ -137,6 +137,24 @@ describe("game:move", () => {
     clearInterval(f.room.gameTickTimer ?? undefined);
   });
 
+  it("reveals on the next loop tick when the last unanswered player drops into disconnect grace", async () => {
+    const f = fixture();
+    expect(await f.move(f.host.client, "start", null)).toEqual({ success: true });
+    expect(await f.move(f.host.client, "answer", { choice: 0 })).toEqual({ success: true });
+    expect(await f.move(f.ana.client, "answer", { choice: 1 })).toEqual({ success: true });
+    f.roomEmit.mockClear();
+
+    vi.advanceTimersByTime(triviaModule.tickMs!);
+    expect(f.lastBroadcast()).toBeUndefined();
+
+    f.ben.socket.connected = false;
+    f.pendingDisconnects.add("ben");
+    vi.advanceTimersByTime(triviaModule.tickMs!);
+
+    expect(f.lastBroadcast()?.phase).toBe("reveal");
+    clearInterval(f.room.gameTickTimer ?? undefined);
+  });
+
   it("still waits on a seat whose socket is connected", async () => {
     const f = fixture();
     expect(await f.move(f.host.client, "start", null)).toEqual({ success: true });

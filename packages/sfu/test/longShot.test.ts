@@ -27,11 +27,16 @@ const rng: GameRng = {
 
 const context = (
   now: number,
-  options: { config?: GameConfig; activePlayers?: GamePlayer[]; roster?: GamePlayer[] } = {},
+  options: {
+    config?: GameConfig;
+    activePlayers?: GamePlayer[];
+    roster?: GamePlayer[];
+    reconnectingPlayers?: GamePlayer[];
+  } = {},
 ): GameContext => ({
   players: options.roster ?? players,
   activePlayers: options.activePlayers ?? options.roster ?? players,
-  reconnectingPlayers: [],
+  reconnectingPlayers: options.reconnectingPlayers ?? [],
   rng,
   config: options.config ?? { mode: "classic", prompts: 3, lives: 2, pace: "normal" },
   content: null,
@@ -177,6 +182,19 @@ describe("long shot classic", () => {
     expect(view.scoreboard[0]).toEqual({ id: "host", name: "Host", score: 1000 });
     expect(view.tiles.host).toEqual({ outcome: "correct", note: "1000m" });
     expect(view.pearl).toEqual({ answer: "Miracle fruit", foundBy: ["Host"] });
+  });
+
+  it("reveals on the next tick when the last diver still searching drops into reconnect grace", () => {
+    let state = started();
+    state = answer(state, "host", "Mangosteen", 5_000);
+    state = answer(state, "p2", "Apple", 5_500);
+    state = answer(state, "p3", "nope", 6_000);
+    expect(longShotModule.onTick!(state, context(6_500)).phase).toBe("prompt");
+
+    const reconnectingPlayers = players.filter((player) => player.id === "p3");
+    const revealed = longShotModule.onTick!(state, context(6_500, { reconnectingPlayers }));
+    expect(revealed.phase).toBe("reveal");
+    expect(pub(revealed, 6_500).tiles.p3).toEqual({ outcome: "wrong" });
   });
 
   it("rejects answers that arrive after the clock runs out", () => {

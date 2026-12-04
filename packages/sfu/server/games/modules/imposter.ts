@@ -294,6 +294,9 @@ export const imposterModule: GameModule<ImposterState> = {
     if (state.phase === "reveal" && ctx.now >= state.deadline) {
       return { ...state, phase: "discuss" };
     }
+    if (state.phase === "vote" && everyoneVoted(state, ctx)) {
+      return { ...state, phase: "result", result: tallyVotes(state) };
+    }
     return state;
   },
 

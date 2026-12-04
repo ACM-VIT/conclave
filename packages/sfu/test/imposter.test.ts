@@ -216,4 +216,17 @@ describe("imposter game", () => {
     expect(imposterModule.getPhase(state)).toBe("result");
     expect(state.votes.p4).toBeUndefined();
   });
+
+  it("closes the vote on the next tick when the last voter drops into reconnect grace", () => {
+    let state = inVote();
+    for (const [playerId, target] of [["host", "p2"], ["p2", "host"]]) {
+      state = imposterModule.onMove(state, { playerId, type: "vote", payload: { target } }, context(8_000));
+    }
+    expect(imposterModule.getPhase(imposterModule.onTick!(state, context(8_500)))).toBe("vote");
+
+    const options = { reconnectingPlayers: players.filter((player) => player.id === "p3") };
+    const closed = imposterModule.onTick!(state, context(8_500, options));
+    expect(imposterModule.getPhase(closed)).toBe("result");
+    expect(closed.result).toMatchObject({ tie: true, votedOutId: null });
+  });
 });

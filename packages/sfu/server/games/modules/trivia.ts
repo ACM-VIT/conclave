@@ -142,6 +142,9 @@ const scoreRound = (state: TriviaState): void => {
   state.lastRound = lastRound;
 };
 
+const everyoneAnswered = (state: TriviaState, ctx: GameContext): boolean =>
+  allActivePlayersActed(ctx, (playerId) => Boolean(state.answers[playerId]));
+
 const scoreboard = (state: TriviaState, ctx: GameContext) =>
   ctx.players
     .map((player) => ({
@@ -319,12 +322,7 @@ export const triviaModule: GameModule<TriviaState> = {
           ...state.answers,
           [move.playerId]: { choice: m.choice, at: ctx.now },
         };
-        const next = { ...state, answers };
-        const deadline = allActivePlayersActed(ctx, (playerId) =>
-          Boolean(next.answers[playerId]),
-        )
-          ? ctx.now
-          : state.deadline;
+        const deadline = everyoneAnswered({ ...state, answers }, ctx) ? ctx.now : state.deadline;
         return { ...state, answers, deadline };
       }
       case "skip": {
@@ -353,7 +351,7 @@ export const triviaModule: GameModule<TriviaState> = {
   },
 
   onTick(state, ctx): TriviaState {
-    if (state.phase === "question" && ctx.now >= state.deadline) {
+    if (state.phase === "question" && (ctx.now >= state.deadline || everyoneAnswered(state, ctx))) {
       const next: TriviaState = {
         ...state,
         answers: { ...state.answers },
