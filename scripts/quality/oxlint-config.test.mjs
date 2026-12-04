@@ -15,9 +15,11 @@ export type Used = [Anthropic, ModerationCreateParams];
 const reactImports = `import { useState } from "react";
 import type { CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
+import { MicOff } from "lucide-react";
+import Facehash from "facehash";
 export * from "../web/index.js";
 import { color } from "../tokens.js";
-export const used = [useState, createRoot, color];
+export const used = [useState, createRoot, color, MicOff, Facehash];
 export type Used = CSSProperties;
 `;
 
@@ -47,7 +49,7 @@ const cases = [
   ["packages/ai/src/openai.ts", sdkImports, [], ""],
   ["packages/ui-tokens/src/index.ts", `export * from "./tokens.js";\nexport * from "./web/index.js";\n`, [2], rootTokens],
   ["packages/ui-tokens/src/tokens.js", `import React from "react";\nexport const used = React;\n`, [1], rootTokens],
-  ["packages/ui-tokens/src/core/index.ts", reactImports, [1, 2, 3, 4], rootTokens],
+  ["packages/ui-tokens/src/core/index.ts", reactImports, [1, 2, 3, 4, 5, 6], rootTokens],
   ["packages/ui-tokens/src/core/assistant.ts", sdkImports, [1, 4, 5], sdk],
   ["packages/ui-tokens/src/web/tile.tsx", `import { useState } from "react";\nexport const used = useState;\n`, [], ""],
   [

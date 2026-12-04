@@ -46,7 +46,7 @@ const rootTokensMessage =
   "The root @conclave/ui-tokens entry stays platform-agnostic. Put React code in src/web and import it from @conclave/ui-tokens/web.";
 
 const rootTokensPatterns = [
-  { regex: "^react(-dom)?(/|$)", message: rootTokensMessage },
+  { regex: "^(react|react-dom|lucide-react|facehash)(/|$)", message: rootTokensMessage },
   { regex: "^(\\.\\.?/(.*/)?|@conclave/ui-tokens/(.*/)?)web(/|$)", message: rootTokensMessage },
 ];
 
