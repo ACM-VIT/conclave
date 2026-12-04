@@ -1,9 +1,4 @@
 {
-  "eslint.config.mjs": {
-    "conclave/no-comments": {
-      "count": 1
-    }
-  },
   "next.config.ts": {
     "conclave/no-comments": {
       "count": 5

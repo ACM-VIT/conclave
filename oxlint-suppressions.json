@@ -424,11 +424,6 @@
       "count": 35
     }
   },
-  "packages/sfu/server/scheduledMeetings.ts": {
-    "conclave/no-comments": {
-      "count": 6
-    }
-  },
   "packages/sfu/server/scheduledWebinarScheduler.ts": {
     "conclave/no-comments": {
       "count": 6
@@ -574,19 +569,9 @@
       "count": 6
     }
   },
-  "packages/sfu/test/authority/fixtures/polls.ts": {
-    "conclave/no-comments": {
-      "count": 7
-    }
-  },
   "packages/sfu/test/authority/fixtures/probe.ts": {
     "conclave/no-comments": {
       "count": 13
-    }
-  },
-  "packages/sfu/test/authority/fixtures/qa.ts": {
-    "conclave/no-comments": {
-      "count": 11
     }
   },
   "packages/sfu/test/authority/fixtures/quiz.ts": {
