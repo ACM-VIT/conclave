@@ -89,6 +89,37 @@ test("fenced code is ignored and token shapes are recognised", () => {
   assert.equal(isSymbolToken("Swift"), false);
 });
 
+test("tilde fences, longer fences and indented code blocks are code, not prose", () => {
+  const files = {
+    "docs/a.md": [
+      "Intro.",
+      "",
+      "~~~md",
+      "[tilde](missing.md)",
+      "~~~",
+      "",
+      "````md",
+      "```",
+      "[nested](missing.md)",
+      "```",
+      "````",
+      "",
+      "    [indented](missing.md)",
+      "    `gone/path.ts`",
+      "",
+    ].join("\n"),
+  };
+  assert.deepEqual(runLinks(files), []);
+  assert.deepEqual(inlineCodeTokens(files["docs/a.md"]), []);
+});
+
+test("indented lines inside a list or right after a paragraph are still prose", () => {
+  const files = {
+    "docs/b.md": ["- item", "", "    [in list](gone-one.md)", "", "Paragraph", "    [lazy](gone-two.md)", ""].join("\n"),
+  };
+  assert.deepEqual(runLinks(files), ["docs/b.md: links to missing `gone-one.md`", "docs/b.md: links to missing `gone-two.md`"]);
+});
+
 test("relative links that resolve against the linking file's folder pass", () => {
   const files = {
     "README.md": "See [web](./apps/web/README.md#setup), [ADRs](docs/adr/README.md?plain=1), [top](#top), [site](https://example.com/x) and [mail](mailto:a@b.c).\n",

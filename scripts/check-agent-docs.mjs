@@ -28,12 +28,56 @@ const LINK_PATTERNS = [
   /\b(?:href|src)\s*=\s*["']([^"'\n]+)["']/gi,
 ];
 
-const stripFences = (text) => text.replace(/^```[\s\S]*?^```/gm, "");
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
+const INDENTED = /^(?: {4}|\t)/;
+const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
+
+const stripCodeBlocks = (text) => {
+  const out = [];
+  let fence = null;
+  let context = "none";
+  let blankBefore = true;
+  for (const line of text.split("\n")) {
+    if (fence) {
+      if (fence.test(line)) {
+        fence = null;
+        context = "none";
+        blankBefore = true;
+      }
+      out.push("");
+      continue;
+    }
+    const open = FENCE_OPEN.exec(line);
+    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
+      fence = new RegExp(`^ {0,3}${open[1][0]}{${open[1].length},}\\s*$`);
+      out.push("");
+      continue;
+    }
+    if (line.trim() === "") {
+      out.push(line);
+      blankBefore = true;
+      continue;
+    }
+    const isCode = INDENTED.test(line) && (context === "code" || (context !== "list" && (blankBefore || context === "none")));
+    if (isCode) {
+      context = "code";
+      out.push("");
+    } else {
+      if (LIST_ITEM.test(line)) context = "list";
+      else if (HEADING.test(line)) context = "none";
+      else if (context !== "list" || (blankBefore && !/^\s/.test(line))) context = "paragraph";
+      out.push(line);
+    }
+    blankBefore = false;
+  }
+  return out.join("\n");
+};
 
 const stripInlineCode = (text) => text.replace(/``[^\n]*?``|`[^`\n]*`/g, "");
 
 export const inlineCodeTokens = (text) =>
-  [...stripFences(text).matchAll(/`([^`\n]+)`/g)].map((match) => match[1].trim());
+  [...stripCodeBlocks(text).matchAll(/`([^`\n]+)`/g)].map((match) => match[1].trim());
 
 export const isPathToken = (token) =>
   /^[\w.@[\]-]+(\/[\w.@[\]-]+)+\/?$/.test(token) && !token.includes("://") && !/^\d/.test(token);
@@ -51,7 +95,7 @@ export const tokenIdentifiers = (token) => {
 export const markdownSections = (text, heading) => {
   const sections = [];
   let level = 0;
-  for (const line of stripFences(text).split("\n")) {
+  for (const line of stripCodeBlocks(text).split("\n")) {
     const marker = /^(#{1,6})\s/.exec(line);
     if (marker && level > 0 && marker[1].length <= level) level = 0;
     if (level > 0) {
@@ -65,7 +109,7 @@ export const markdownSections = (text, heading) => {
 };
 
 export const markdownLinkTargets = (text) => {
-  const prose = stripInlineCode(stripFences(text));
+  const prose = stripInlineCode(stripCodeBlocks(text));
   return LINK_PATTERNS.flatMap((pattern) => [...prose.matchAll(pattern)].map((match) => match[1].replace(/^<(.*)>$/, "$1")));
 };
 
