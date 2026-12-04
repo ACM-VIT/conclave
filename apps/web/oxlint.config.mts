@@ -1,4 +1,5 @@
 import { defineConfig } from "oxlint";
+import { sdkImportPatterns } from "../../oxlint.config.mts";
 import { vendoredIgnores } from "../../scripts/quality/oxlint-plugin.mjs";
 
 export const callSafetyRestrictions = [
@@ -41,6 +42,19 @@ export const mediaOwnershipRestrictions = [
   },
 ];
 
+const serverEntryMessage =
+  "Client code must not import @conclave/ai/server or @conclave/ai/room-server; call an API route instead.";
+
+export const clientServerImportRestrictions = [
+  {
+    selector:
+      "Program:has(> ExpressionStatement[directive='use client']) :matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration, ImportExpression)[source.value=/^@conclave\\/ai\\/(room-)?server$/]",
+    message: serverEntryMessage,
+  },
+];
+
+const clientFolders = ["src/app/components/**", "src/app/hooks/**"];
+
 export default defineConfig({
   options: { typeAware: true },
   plugins: ["typescript", "react"],
@@ -54,7 +68,10 @@ export default defineConfig({
     "next-env.d.ts",
     ...vendoredIgnores("apps/web/"),
   ],
-  rules: { "conclave/no-comments": "error" },
+  rules: {
+    "conclave/no-comments": "error",
+    "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
+  },
   overrides: [
     {
       files: ["src/**/*.{ts,tsx,js,jsx}"],
@@ -73,7 +90,12 @@ export default defineConfig({
         "typescript/only-throw-error": "error",
         "typescript/no-for-in-array": "error",
         "no-console": ["error", { allow: ["warn", "error", "info", "debug"] }],
-        "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions, ...mediaOwnershipRestrictions],
+        "conclave/no-restricted-syntax": [
+          "error",
+          ...callSafetyRestrictions,
+          ...mediaOwnershipRestrictions,
+          ...clientServerImportRestrictions,
+        ],
         "prefer-const": ["error", { destructuring: "all" }],
         "no-unused-vars": [
           "error",
@@ -99,10 +121,33 @@ export default defineConfig({
     },
     {
       files: ["src/app/lib/media-captures.ts"],
-      rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions] },
+      rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions, ...clientServerImportRestrictions] },
     },
     {
       files: ["src/**/*.{js,jsx}"],
+      rules: { "conclave/no-restricted-syntax": ["error", ...mediaOwnershipRestrictions, ...clientServerImportRestrictions] },
+    },
+    {
+      files: clientFolders,
+      rules: {
+        "no-restricted-imports": [
+          "error",
+          {
+            paths: [
+              { name: "@conclave/ai/server", message: serverEntryMessage },
+              { name: "@conclave/ai/room-server", message: serverEntryMessage },
+            ],
+            patterns: sdkImportPatterns,
+          },
+        ],
+      },
+    },
+    {
+      files: clientFolders.map((folder) => `${folder}/*.{ts,tsx}`),
+      rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions, ...mediaOwnershipRestrictions] },
+    },
+    {
+      files: clientFolders.map((folder) => `${folder}/*.{js,jsx}`),
       rules: { "conclave/no-restricted-syntax": ["error", ...mediaOwnershipRestrictions] },
     },
   ],

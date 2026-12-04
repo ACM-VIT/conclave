@@ -36,6 +36,20 @@ const typedRules = {
   "typescript/no-unsafe-return": "error",
 } as const;
 
+const sdkMessage = "Only packages/ai constructs AI SDK clients; add or reuse a helper there. Type-only imports are fine.";
+
+export const sdkImportPatterns = [
+  { regex: "^(openai|@anthropic-ai/sdk)(/|$)", message: sdkMessage, allowTypeImports: true },
+];
+
+const rootTokensMessage =
+  "The root @conclave/ui-tokens entry stays platform-agnostic. Put React code in src/web and import it from @conclave/ui-tokens/web.";
+
+const rootTokensPatterns = [
+  { regex: "^react(-dom)?(/|$)", message: rootTokensMessage },
+  { regex: "^((\\.\\.?/)+|@conclave/ui-tokens/)web(/|$)", message: rootTokensMessage },
+];
+
 export default defineConfig({
   options: { typeAware: true },
   plugins: ["typescript"],
@@ -54,7 +68,10 @@ export default defineConfig({
     "apps/conclave-skip/Tests/*",
     "!apps/conclave-skip/Tests/Rig/",
   ],
-  rules: { "conclave/no-comments": "error" },
+  rules: {
+    "conclave/no-comments": "error",
+    "no-restricted-imports": ["error", { patterns: sdkImportPatterns }],
+  },
   overrides: [
     {
       files: [
@@ -70,6 +87,14 @@ export default defineConfig({
     {
       files: ["packages/ui-tokens/src/**/*.{ts,tsx}"],
       rules: baseRules,
+    },
+    {
+      files: ["packages/ai/**"],
+      rules: { "no-restricted-imports": "off" },
+    },
+    {
+      files: ["packages/ui-tokens/src/{index,tokens}.{ts,js}", "packages/ui-tokens/src/core/**"],
+      rules: { "no-restricted-imports": ["error", { patterns: [...sdkImportPatterns, ...rootTokensPatterns] }] },
     },
   ],
 });

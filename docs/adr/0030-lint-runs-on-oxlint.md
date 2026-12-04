@@ -44,4 +44,5 @@ Oxlint is the only JS/TS linter. `oxlint.config.mts` covers the workspace and `a
 - `scripts/quality/oxlint.mjs`: `verdict`, `STALE_SUPPRESSIONS`
 - `scripts/quality/comments/lint-suppressions.test.mjs`
 - `scripts/quality/oxlint-fixtures.mjs`: `lintFixtures`
+- `scripts/quality/oxlint-config.test.mjs`
 - `apps/web/test/oxlint-config.test.ts`
