@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { badSubjects, commitRange } from "./check-commit-messages.mjs";
+import { badSubjects, commitRange, shallowCommitsInRange } from "./check-commit-messages.mjs";
 
 const CHECK = fileURLToPath(new URL("./check-commit-messages.mjs", import.meta.url));
 
@@ -57,4 +57,39 @@ test("an empty subject fails and every failure names its commit", (t) => {
   assert.match(result.stderr, new RegExp(`${empty} \\(empty subject\\)`));
   assert.match(result.stderr, new RegExp(`${plain} Add polls`));
   assert.doesNotMatch(result.stderr, /feat: add polls/);
+});
+
+test("a shallow clone whose history stops inside the range fails instead of passing", (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "commit-messages-shallow-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const origin = path.join(root, "origin");
+  const clone = path.join(root, "clone");
+  const git = (cwd, ...args) =>
+    execFileSync("git", ["-C", cwd, "-c", "user.name=check", "-c", "user.email=check@example.com", "-c", "commit.gpgsign=false", ...args], { encoding: "utf8" }).trim();
+  execFileSync("git", ["init", "-q", "-b", "base", origin]);
+  git(origin, "commit", "-q", "--allow-empty", "-m", "chore: start");
+  const base = git(origin, "rev-parse", "HEAD");
+  git(origin, "commit", "-q", "--allow-empty", "-m", "Add polls");
+  git(origin, "commit", "-q", "--allow-empty", "-m", "feat: add votes");
+  git(origin, "commit", "-q", "--allow-empty", "-m", "fix: count votes");
+  execFileSync("git", ["clone", "-q", "--depth", "2", `file://${origin}`, clone]);
+
+  const missingBase = spawnSync(process.execPath, [CHECK, base, "HEAD"], { cwd: clone, encoding: "utf8" });
+  assert.equal(missingBase.status, 1, missingBase.stdout);
+  assert.match(missingBase.stderr, /does not have .*git fetch --unshallow/);
+
+  git(clone, "fetch", "-q", `file://${origin}`, base);
+  const cut = spawnSync(process.execPath, [CHECK, base, "HEAD"], { cwd: clone, encoding: "utf8" });
+  assert.equal(cut.status, 1, cut.stdout);
+  assert.match(cut.stderr, /history stops at .*git fetch --unshallow/);
+
+  git(clone, "fetch", "-q", "--unshallow");
+  const full = spawnSync(process.execPath, [CHECK, base, "HEAD"], { cwd: clone, encoding: "utf8" });
+  assert.equal(full.status, 1, full.stdout);
+  assert.match(full.stderr, /Add polls/);
+});
+
+test("only commits listed as shallow boundaries inside the range count", () => {
+  assert.deepEqual(shallowCommitsInRange(["a1", "b2", "c3"], new Set(["b2", "z9"])), ["b2"]);
+  assert.deepEqual(shallowCommitsInRange(["a1"], new Set(["z9"])), []);
 });
