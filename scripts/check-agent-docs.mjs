@@ -200,12 +200,12 @@ const main = () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const git = (args) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
   const exists = (file) => existsSync(path.join(root, file));
-  const tracked = (pathspecs) => git(["ls-files", "--", ...pathspecs]).split("\n").filter((file) => file !== "" && exists(file));
+  const tracked = (pathspecs) => [...new Set(git(["ls-files", "--cached", "--others", "--exclude-standard", "--", ...pathspecs]).split("\n"))].filter((file) => file !== "" && exists(file));
   const read = (file) => readFileSync(path.join(root, file), "utf8");
   const knownSymbols = (symbols) => {
     if (symbols.length === 0) return new Set();
     try {
-      const matches = git(["grep", "-h", "-o", "-I", "-w", "-F", ...symbols.flatMap((symbol) => ["-e", symbol]), "--", ".", ":!*.md", `:!${SELF_TEST}`]);
+      const matches = git(["grep", "--untracked", "-h", "-o", "-I", "-w", "-F", ...symbols.flatMap((symbol) => ["-e", symbol]), "--", ".", ":!*.md", `:!${SELF_TEST}`]);
       return new Set(matches.split("\n"));
     } catch (error) {
       if (error.status === 1) return new Set();
