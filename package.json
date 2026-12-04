@@ -46,7 +46,7 @@
     "konsistent": "konsistent",
     "lint:packages": "eslint packages",
     "lint:workspace": "eslint . --pass-on-unpruned-suppressions",
-    "lint:web": "pnpm -C apps/web run lint --pass-on-unpruned-suppressions",
+    "lint:web": "pnpm -C apps/web run typegen && pnpm -C apps/web run lint --pass-on-unpruned-suppressions",
     "lint:comments": "node scripts/quality/comments/ratchet.mjs",
     "lint:native": "node scripts/lint-native.mjs",
     "check:commit-messages": "node scripts/check-commit-messages.mjs",
