@@ -76,6 +76,17 @@ for (const [file, , lines, reason] of cases) {
   });
 }
 
+test("game modules take randomness from ctx.rng, not Math.random", () => {
+  const code = "export const pick = (n: number) => Math.floor(Math.random() * n);\nexport const { random } = Math;\n";
+  const files = { "packages/sfu/server/games/modules/probe.ts": code, "packages/sfu/server/games/zipProbe.ts": code };
+  const found = lintFixtures(config, files).filter(({ code: rule }) => rule === "eslint(no-restricted-properties)");
+  assert.deepEqual(found.map(({ filename, labels: [{ span }] }) => `${filename}:${span.line}`).sort(), [
+    "packages/sfu/server/games/modules/probe.ts:1",
+    "packages/sfu/server/games/modules/probe.ts:2",
+  ]);
+  for (const { help, message } of found) assert.match(help ?? message, /ctx\.rng/);
+});
+
 test("type-aware rules report unawaited promises and awaited non-promises", () => {
   const file = "packages/sfu/server/typed.ts";
   const code = "const work = async () => 1;\nwork();\nvoid work();\nexport const value = await 1;\n";
