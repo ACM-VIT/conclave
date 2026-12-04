@@ -14,6 +14,8 @@ import {
 
 export const MAX_MOVE_HOLD_MS = 8_000;
 
+export type GameMoveResult = { ok: true } | { ok: false; error: string; changed: boolean };
+
 export class GameSession {
   readonly module: GameModule;
   readonly hostId: string;
@@ -228,12 +230,17 @@ export class GameSession {
     type: string,
     payload: unknown,
     extras: { verified?: unknown; receivedAt?: number } = {},
-  ): { ok: true } | { ok: false; error: string } {
+  ): GameMoveResult {
     if (this.finished) {
-      return { ok: false, error: "Game has ended" };
+      return { ok: false, error: "Game has ended", changed: false };
+    }
+    const now = Date.now();
+    const changed = this.tick(Math.min(extras.receivedAt ?? now, now));
+    if (this.finished) {
+      return { ok: false, error: "Game has ended", changed };
     }
     if (!this.hasPlayer(playerId)) {
-      return { ok: false, error: "You are not a player in this game" };
+      return { ok: false, error: "You are not a player in this game", changed };
     }
     const previousPhase = this.module.getPhase(this.state);
     try {
@@ -246,7 +253,7 @@ export class GameSession {
           ...(extras.verified !== undefined && extras.verified !== null ? { verified: extras.verified } : {}),
           ...(typeof extras.receivedAt === "number" ? { receivedAt: extras.receivedAt } : {}),
         },
-        this.context(),
+        this.context(now),
       );
       this.state = next;
       this.finished = this.module.isFinished?.(next) ?? false;
@@ -254,7 +261,7 @@ export class GameSession {
       return { ok: true };
     } catch (error) {
       if (error instanceof GameMoveError) {
-        return { ok: false, error: error.message };
+        return { ok: false, error: error.message, changed };
       }
       throw error;
     }
