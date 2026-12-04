@@ -18,7 +18,7 @@ const LANGUAGE_BY_EXTENSION = {
   ".py": "python",
 };
 
-export const ESLINT_LANGUAGE = "script";
+export const LINT_LANGUAGE = "script";
 
 export const VENDORED_PREFIXES = [
   "apps/web/public/_/",
@@ -113,8 +113,8 @@ const isNoticePart = (line) => isNoticeLine(line) || LICENSE_TITLE.test(line) ||
 const licenseMatches = (text) =>
   LICENSE_PATTERNS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => [match.index, match.index + match[0].length]));
 
-const ESLINT_DIRECTIVE = /^(?:\/\/|\/\*)\s*eslint-(disable|enable)(?:-next-line|-line)?(?=\s|\*\/|$)/;
-const ESLINT_INLINE_CONFIG = /^\/\*\s*eslint(?:-env)?\s/;
+const LINT_DIRECTIVE = /^(?:\/\/|\/\*)\s*(?:eslint|oxlint)-(disable|enable)(?:-next-line|-line)?(?=\s|\*\/|$)/;
+const LINT_INLINE_CONFIG = /^\/\*\s*eslint(?:-env)?\s/;
 
 const decodeInlineConfig = (text) =>
   text.replace(/\\u\{([0-9a-fA-F]+)\}|\\u([0-9a-fA-F]{4})|\\x([0-9a-fA-F]{2})|\\(.)/g, (_, braced, unicode, hex, other) =>
@@ -122,7 +122,7 @@ const decodeInlineConfig = (text) =>
   );
 
 const ENABLING_SEVERITY = /^\[?\s*(["']?)(?:error|warn|1|2)\1\s*(?:[,\]}]|\*\/|$)/;
-const ESLINT_REASON = /\s-{2,}\s+\S/;
+const LINT_REASON = /\s-{2,}\s+\S/;
 const TS_EXPECT_ERROR = /^(?:\/\/|\/\*)\s*@ts-expect-error\b([\s\S]*?)(?:\*\/)?$/;
 
 const SOURCE_MAP_URL = /^(?:\/\/|\/\*)[#@]\s*sourceMappingURL=\S+\s*(?:\*\/)?$/;
@@ -153,14 +153,14 @@ const scriptDirectives = [
 ];
 
 export const disablesNoComments = (text) => {
-  const match = ESLINT_DIRECTIVE.exec(text);
+  const match = LINT_DIRECTIVE.exec(text);
   if (!match || match[1] === "enable") return false;
   const rules = text.slice(match[0].length).split(/\s-{2,}\s/)[0].replace(/\*\/$/, "").trim();
   return rules === "" || rules.split(/[\s,]+/).includes(NO_COMMENTS_RULE);
 };
 
 export const configuresNoComments = (text) => {
-  if (!ESLINT_INLINE_CONFIG.test(text)) return false;
+  if (!LINT_INLINE_CONFIG.test(text)) return false;
   const decoded = decodeInlineConfig(text);
   let from = decoded.indexOf(NO_COMMENTS_RULE);
   if (from === -1) return false;
@@ -174,11 +174,11 @@ export const configuresNoComments = (text) => {
 
 export const switchesOffNoComments = (text) => disablesNoComments(text) || configuresNoComments(text);
 
-const eslintDirectiveKind = (text) => {
+const lintDirectiveKind = (text) => {
   if (configuresNoComments(text)) return { problem: "selfDisable" };
-  if (!ESLINT_DIRECTIVE.test(text)) return undefined;
+  if (!LINT_DIRECTIVE.test(text)) return undefined;
   if (disablesNoComments(text)) return { problem: "selfDisable" };
-  return ESLINT_REASON.test(text) ? { kind: "eslint-directive" } : { problem: "directiveReason" };
+  return LINT_REASON.test(text) ? { kind: "lint-directive" } : { problem: "directiveReason" };
 };
 
 const tsExpectErrorKind = (text) => {
@@ -191,7 +191,7 @@ const tsExpectErrorKind = (text) => {
 const directiveKind = (language, text, start, lineOfStart) => {
   if (start === 0 && text.startsWith("#!")) return { kind: "shebang" };
   if (language === "script") {
-    const found = eslintDirectiveKind(text) ?? tsExpectErrorKind(text);
+    const found = lintDirectiveKind(text) ?? tsExpectErrorKind(text);
     if (found) return found;
     const match = scriptDirectives.find(([, pattern]) => pattern.test(text));
     return match ? { kind: match[0] } : undefined;

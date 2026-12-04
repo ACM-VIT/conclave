@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { STALE_SUPPRESSIONS, verdict } from "../oxlint.mjs";
+
+const wrapper = fileURLToPath(new URL("../oxlint.mjs", import.meta.url));
+const plugin = fileURLToPath(new URL("../oxlint-plugin.mjs", import.meta.url));
+
+const project = (t, files, suppressions) => {
+  const root = mkdtempSync(path.join(tmpdir(), "lint-suppressions-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  writeFileSync(
+    path.join(root, ".oxlintrc.json"),
+    JSON.stringify({ plugins: [], categories: { correctness: "off" }, jsPlugins: [plugin], rules: { "conclave/no-comments": "error" } }),
+  );
+  for (const [file, code] of Object.entries(files)) writeFileSync(path.join(root, file), code);
+  if (suppressions) writeFileSync(path.join(root, "oxlint-suppressions.json"), JSON.stringify(suppressions));
+  return root;
+};
+
+const lint = (root) => spawnSync(process.execPath, [wrapper, "--disable-nested-config", "."], { cwd: root, encoding: "utf8" });
+
+const counted = (count) => ({ "a.ts": { "conclave/no-comments": { count } } });
+
+test("a clean tree passes and says so", (t) => {
+  const result = lint(project(t, { "a.ts": "export const a = 1;\n" }));
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /oxlint: no problems in 1 files with 1 rules\./);
+});
+
+test("suppressions that no longer occur pass, with a note to prune", (t) => {
+  const root = project(t, { "a.ts": "// one\nexport const a = 1;\n" }, counted(3));
+  const result = lint(root);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /no longer occur\. Lint passes; `pnpm comments:prune` lowers them\./);
+  assert.deepEqual(JSON.parse(readFileSync(path.join(root, "oxlint-suppressions.json"), "utf8")), counted(3));
+});
+
+test("a comment over the suppressed count fails and lists every comment in the file", (t) => {
+  const result = lint(project(t, { "a.ts": "// one\n// two\nexport const a = 1;\n" }, counted(1)));
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /a\.ts:1:1/);
+  assert.match(result.stdout, /a\.ts:2:1/);
+});
+
+test("a new file with a comment fails even when other entries are stale", (t) => {
+  const result = lint(project(t, { "a.ts": "export const a = 1;\n", "b.ts": "// new\nexport const b = 1;\n" }, counted(2)));
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /b\.ts:1:1/);
+});
+
+test("only the stale-suppression summary is forgiven", () => {
+  const stale = { message: STALE_SUPPRESSIONS, severity: "error", filename: "", labels: [] };
+  const finding = { message: "Delete this comment.", severity: "error", filename: "a.ts", labels: [] };
+  const warning = { ...finding, severity: "warning" };
+  assert.equal(verdict({ status: 1, diagnostics: [stale] }).exitCode, 0);
+  assert.equal(verdict({ status: 1, diagnostics: [stale, finding] }).exitCode, 1);
+  assert.equal(verdict({ status: 0, diagnostics: [warning] }).exitCode, 0);
+  assert.equal(verdict({ status: 1, diagnostics: [warning] }).exitCode, 1);
+  assert.equal(verdict({ status: 1, diagnostics: [{ ...stale, filename: "a.ts" }] }).exitCode, 1);
+});

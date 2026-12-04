@@ -5,7 +5,7 @@
 
 ## Context
 
-The TypeScript workspace packages (the SFU, ai, meeting-core, apps-sdk, shared-browser and ui-tokens) share one ESLint config. `apps/web` has its own config that follows the same approach. A broad stylistic preset would flood a codebase this size with noise and bury the findings that matter.
+The TypeScript workspace packages (the SFU, ai, meeting-core, apps-sdk, shared-browser and ui-tokens) share one Oxlint config. `apps/web` has its own config that follows the same approach. A broad stylistic preset would flood a codebase this size with noise and bury the findings that matter.
 
 The SFU is a long-lived Node process. A promise that nobody awaits there is a silent failure or an unhandled rejection in production, and neither `tsc` nor a grep can see it.
 
@@ -26,5 +26,5 @@ The config is a hand-picked list of rules, each of which catches a bug class or 
 
 ## Code
 
-- `eslint.config.mjs`: `baseRules`, `typedRules`
+- `oxlint.config.mts`: `baseRules`, `typedRules`
 - `packages/sfu/utilities/untrusted.ts`: `asRecord`, `readString`, `readCoercedNumber`

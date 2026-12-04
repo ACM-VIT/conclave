@@ -60,7 +60,7 @@ Keep this table sorted by number. Code lists the paths and symbols, so a search 
 
 | ADR | Title | Status | Code |
 | --- | --- | --- | --- |
-| [0001](0001-workspace-lint-is-a-set-of-bug-catching-rules.md) | Workspace lint is a set of bug-catching rules | Accepted | `eslint.config.mjs`: `baseRules`, `typedRules`; `packages/sfu/utilities/untrusted.ts`: `asRecord`, `readString`, `readCoercedNumber` |
+| [0001](0001-workspace-lint-is-a-set-of-bug-catching-rules.md) | Workspace lint is a set of bug-catching rules | Accepted | `oxlint.config.mts`: `baseRules`, `typedRules`; `packages/sfu/utilities/untrusted.ts`: `asRecord`, `readString`, `readCoercedNumber` |
 | [0002](0002-a-client-host-claim-never-grants-host.md) | A client host claim never grants host | Accepted | `packages/meeting-core/src/host-grant.ts`: `resolveHostGrant`, `HostGrantInput`; `packages/meeting-core/test/host-grant.test.ts` |
 | [0003](0003-ai-credentials-stay-on-trusted-servers.md) | AI credentials stay on trusted servers | Accepted | `packages/ai/src/room-server.ts`: `roomAiEnvironment`, `fetchRoomAiEnvironment`, `describeRoomAiLookupFailure`; `packages/ai/src/catalog-server.ts`: model discovery fetches; `packages/ai/src/errors.ts`: `describeAiError`; `packages/sfu/server/roomAiSettings.ts`: `roomAiFeatureDefaults`; `packages/sfu/server/roomAiCredentials.ts`: `RoomAiCredentials` |
 | [0004](0004-ai-model-discovery-and-provider-adaptation.md) | AI model discovery admits known families and adapts provider output | Accepted | `packages/ai/src/models.ts`: `responseModelProfile`; `packages/ai/src/catalog-server.ts`; `packages/ai/src/providers/anthropic.ts`: `anthropicSchema`, structured output with web search; `packages/ai/src/providers/openai.ts`: Responses input replay |

@@ -10,7 +10,7 @@ export const jobs = {
     before: [{ dir: "apps/web", script: "typegen" }],
     tasks: [
       { dir: ".", script: "lint:workspace" },
-      { dir: "apps/web", script: "lint", args: ["--pass-on-unpruned-suppressions"] },
+      { dir: "apps/web", script: "lint" },
       { dir: ".", script: "konsistent" },
       { dir: ".", script: "lint:agent-docs" },
       { dir: ".", script: "lint:native" },

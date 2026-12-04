@@ -84,7 +84,7 @@ pnpm check
 Individual gates:
 
 ```bash
-pnpm lint       # workspace ESLint, web ESLint, konsistent, comment ratchet
+pnpm lint       # workspace Oxlint, web Oxlint, konsistent, comment ratchet
 pnpm typecheck  # TypeScript checks across web and packages
 pnpm test       # unit tests, quality/deploy tests, and native asset tests
 pnpm build      # production builds for web and shared-browser

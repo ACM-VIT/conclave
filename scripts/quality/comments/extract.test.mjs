@@ -151,7 +151,7 @@ toolTest("only the allowlisted script directives are allowed", [], (t) => {
     [
       "triple-slash-reference",
       "vitest-environment",
-      "eslint-directive",
+      "lint-directive",
       null,
       "ts-expect-error",
       null,
@@ -328,7 +328,7 @@ toolTest("a directive is never part of a license header", [], (t) => {
   const onlyDirectives = ["/* eslint-disable no-console -- SPDX-License-Identifier: MIT */", "// hidden", "export {};"].join("\n");
   assert.deepEqual(
     extract(onlyDirectives, "b.ts").map((comment) => comment.allowed),
-    ["eslint-directive", null],
+    ["lint-directive", null],
   );
 });
 
