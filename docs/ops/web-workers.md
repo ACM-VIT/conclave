@@ -14,7 +14,7 @@ Set secrets with `pnpm -C apps/web exec wrangler secret put <NAME> --config wran
 | `ELEVENLABS_API_KEY`, `TTS_VOICE_TOKEN_SECRET`, `ELEVENLABS_TTS_MODEL` | Voice cloning and `/tts`. Give `TTS_VOICE_TOKEN_SECRET` its own high-entropy value. |
 | `BROWSER_PUBLIC_BASE_URL` or `BROWSER_HOST_ADDRESS` | Build-time; lets `frame-src` allow the shared-browser frame. |
 
-Set AI provider keys, gateway URLs and `CONCLAVE_ASSISTANT_MODEL` on the SFU; routed web chat and notes use that profile, and `AiEnvironment` in `packages/ai/src/models.ts` lists every variable. Chat image uploads also need `OPENAI_API_KEY` (or a room key) on the SFU, or they fail. `CLOUDFLARE_AI_API_KEY` for the Clef decision models takes the form `ACCOUNT_ID:API_TOKEN`; a bare token counts as no Cloudflare credential.
+Set AI provider keys and gateway URLs on the SFU; routed web chat and notes use that profile, and `AiEnvironment` in `packages/ai/src/models.ts` lists every variable. Both services in `docker-compose.sfu.yml` (and staging, which extends `sfu-a`) forward the provider keys, gateway URLs and `SFU_GAME_AI_*`, but not `CONCLAVE_ASSISTANT_MODEL`: to give the SFU a shared assistant model, add `CONCLAVE_ASSISTANT_MODEL: ${CONCLAVE_ASSISTANT_MODEL:-}` to the `environment` of `sfu-a` and `sfu-b`. Games default to `gpt-6-luna`; with only an Anthropic key, also set `SFU_GAME_AI_MODEL=claude-haiku-5-5`, or themed games fail with "Add a key for the selected model". Chat image uploads also need `OPENAI_API_KEY` (or a room key) on the SFU, or they fail. `CLOUDFLARE_AI_API_KEY` for the Clef decision models takes the form `ACCOUNT_ID:API_TOKEN`; a bare token counts as no Cloudflare credential.
 
 ## Telemetry
 
