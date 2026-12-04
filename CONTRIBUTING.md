@@ -3,14 +3,14 @@
 ## Setup
 
 1. Fork and clone the repository, then create a feature branch.
-2. Install Node.js `>=22.22.0` and `pnpm` `12.16.1`.
+2. Install the Node.js and `pnpm` versions named by `engines` and `packageManager` in [`package.json`](./package.json).
 3. Install dependencies:
 
 ```bash
 pnpm install
 ```
 
-Older Corepack and pnpm shims cannot launch pnpm 12's native executable. If your `pnpm` binary fails, install it with `npx get-pnpm 12.16.1` or invoke it via `npm exec --yes --package=pnpm@12.16.1 -- pnpm`.
+Older Corepack and pnpm shims cannot launch the pinned pnpm's native executable. If your `pnpm` binary fails, install it with `npx get-pnpm <version>` or invoke it via `npm exec --yes --package=pnpm@<version> -- pnpm`, using the `packageManager` version.
 
 ### Toolchain Notes
 

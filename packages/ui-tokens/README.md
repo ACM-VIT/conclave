@@ -1,22 +1,8 @@
 # @conclave/ui-tokens
 
-The shared design-system tokens and primitives for Conclave: one flat,
-gradient-free visual language (solid surfaces, hairline borders, a single
-coral accent) consumed by the web app and server-rendered email surfaces.
+One flat token source for web, email and native. The design rules are in [ADR 0006](../../docs/adr/0006-one-flat-design-token-source.md).
 
-## Entry points
-
-| Import | Contents |
-| --- | --- |
-| `@conclave/ui-tokens` | Platform-agnostic tokens (`color`, `font`, `radius`, …) + core helpers |
-| `@conclave/ui-tokens/web` | React DOM primitives (controls, avatars, and tile labels) |
-| `src/tokens.css` | Tailwind v4 bridge kept aligned with `tokens.ts` |
-
-Import React primitives from `/web`; the root entry deliberately exports only
-tokens and platform-agnostic helpers.
-
-## Rules
-
-- No gradients, anywhere. Flat solid surfaces + border + the lone coral
-  accent (`#F95F4A`).
-- Keep the small CSS bridge aligned with `tokens.ts` when changing a token.
+- No gradients anywhere: solid surfaces, borders and the one coral accent. The repo-root `scripts/lint-native.mjs` checks native code only; web has no check.
+- React primitives live in `src/web` and import from `@conclave/ui-tokens/web`. Keep the root entry (`src/index.ts`) free of React.
+- `src/tokens.css` mirrors `src/tokens.ts` by hand. Change both together.
+- Native outputs come from `scripts/gen-native-tokens.mjs` and `scripts/gen-native-icons.py` (icon inputs in [`icons/`](./icons/README.md)). Check drift with `pnpm run check:native-tokens` and `pnpm run check:native-icons` from the repo root.
