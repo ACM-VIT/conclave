@@ -38,6 +38,9 @@ xcodebuild*.log
 !default.perspectivev3
 *.xcscmblueprint
 *.md
+!/AGENTS.md
+!/CLAUDE.md
+!/README.md
 *.xccheckout
 
 *.hmap
