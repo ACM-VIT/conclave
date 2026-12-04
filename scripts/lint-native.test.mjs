@@ -178,6 +178,10 @@ test("en and em dashes fail in code, resources and store text", () => {
 
 test("tests that name a source file fail outside the allowlist", () => {
   assert.deepEqual(fileRules("Tests/ConclaveTests/LobbyTests.swift", "let file = \"Sources/Conclave/Features/Lobby/LobbyView+iOS.swift\"\n"), ["1:source-read-in-test"]);
+  const existing = "let source = try sourceFileContents(\"Sources/Conclave/Core/Networking/SfuEvents.swift\")\n";
+  const added = "let other = try sourceFileContents(\"Sources/Conclave/Features/Meeting/MeetingViewModel.swift\")\n";
+  assert.deepEqual(fileRules("Tests/ConclaveTests/ConclaveTests.swift", existing), []);
+  assert.deepEqual(fileRules("Tests/ConclaveTests/ConclaveTests.swift", existing + added), ["1:source-read-in-test", "2:source-read-in-test"]);
   assert.deepEqual(fileRules("Tests/ConclaveTests/SYS9DeepLinkTests.swift", "let source = try sys9Source(\"Sources/Conclave/Core/Networking/NativeJoinLinkParser.swift\")\n"), []);
   assert.deepEqual(fileRules("Tests/ConclaveTests/A.swift", "let data = try fixture(\"WordleServerViews.json\")\n"), []);
   assert.deepEqual(fileRules("Tests/ConclaveTests/CrashTests.swift", "let frame = Frame(filename: \"MeetingViewModel.kt\", line: 361)\n"), []);

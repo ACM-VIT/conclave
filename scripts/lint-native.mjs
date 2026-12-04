@@ -142,7 +142,10 @@ export const TEXT_RULES = [
   {
     id: "source-read-in-test",
     files: /^Tests\/.*\.(?:swift|kt)$/,
-    allow: new Set(["Tests/ConclaveTests/ConclaveTests.swift", "Tests/ConclaveTests/SYS9DeepLinkTests.swift"]),
+    allow: new Map([
+      ["Tests/ConclaveTests/ConclaveTests.swift", 1],
+      ["Tests/ConclaveTests/SYS9DeepLinkTests.swift", 1],
+    ]),
     pattern: /"[^"\n]*\/[^"\n]*\.(?:swift|kt)"/,
     message: "Tests run code and check what it does; they never read .swift or .kt files and match their text",
   },
@@ -315,10 +318,12 @@ export const lintSource = (source) => {
 export const lintText = (file, text) => {
   const findings = [];
   for (const rule of TEXT_RULES) {
-    if (!rule.files.test(file) || rule.allow?.has(file)) continue;
-    text.split("\n").forEach((line, offset) => {
-      if (rule.pattern.test(line)) findings.push({ line: offset + 1, rule: rule.id, message: rule.message });
-    });
+    if (!rule.files.test(file)) continue;
+    const hits = text.split("\n").flatMap((line, offset) => (rule.pattern.test(line) ? [offset + 1] : []));
+    const allowed = rule.allow?.get(file) ?? 0;
+    if (hits.length <= allowed) continue;
+    const message = allowed > 0 ? `${rule.message} (this file keeps its ${allowed} existing read${allowed === 1 ? "" : "s"}; add no more)` : rule.message;
+    for (const line of hits) findings.push({ line, rule: rule.id, message });
   }
   return findings;
 };
