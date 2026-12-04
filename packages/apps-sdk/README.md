@@ -37,5 +37,6 @@ Read `src/apps/wheel` for a document app, `src/apps/polls` for an authority app,
 - Modules are trusted, so nothing stops a projection reaching the wrong role. Test every app with `packages/sfu/test/authority/harness.ts`, asserting what each audience sees and that a canary private value never leaks.
 - Hold an optimistic UI flag only until `state.revision` reaches the revision the action's answer named.
 - Authority state lives only in SFU memory; a restart or a recreated room loses it. Never promise durability.
+- Authority apps, Polls and meeting Q&A included, run only on SFUs started with `SFU_APPS_AUTHORITY_ENABLED=1`; the value is read at startup, so restart after changing it. With it off the SFU answers the capability request with `unsupported` and the web client lists those apps as "Needs a server update".
 - Flush timing follows room activity, a known and accepted timing leak. A fixed tick was rejected for latency; revisit that decision before adding one.
 - Show an authority app only when the capabilities answer offers it, and a sign-in prompt when `needsIdentity` lists the action. Panel apps (polls, Q&A) are a local selection beside the stage, never stage state. A native client matches `src/sdk/authority/client.ts` exactly.
