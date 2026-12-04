@@ -71,7 +71,7 @@ Open `http://localhost:3000`.
 Local defaults:
 
 - Under `next dev`, the web app connects to `http://localhost:3031` unless `SFU_URL` or `NEXT_PUBLIC_SFU_URL` is set. Production builds fall back to `https://sfu.acmvit.in`.
-- The SFU runs with development defaults locally. Production requires real secrets, CORS origins, and announced IPs (see [`packages/sfu/README.md`](./packages/sfu/README.md)).
+- The SFU runs with development defaults locally. Production requires real secrets, CORS origins, and announced IPs (see [`packages/sfu/config/config.ts`](./packages/sfu/config/config.ts) and [`packages/sfu/README.md`](./packages/sfu/README.md)).
 - PostHog telemetry stays off until a project key is configured. Variables and ingestion rules live in [`apps/web/src/app/lib/telemetry.md`](./apps/web/src/app/lib/telemetry.md).
 
 ## Checks
@@ -113,7 +113,7 @@ pnpm -C packages/apps-sdk run check:apps
 pnpm -C packages/apps-sdk run check:apps:fix
 ```
 
-Start with [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md) or the full docs tree in [`packages/apps-sdk/docs/README.md`](./packages/apps-sdk/docs/README.md).
+Start with [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md); games are in [`packages/sfu/server/games/README.md`](./packages/sfu/server/games/README.md).
 
 ## Optional Services and Deploys
 
@@ -142,7 +142,7 @@ Deploy scripts:
 
 - Architecture decision records: [`docs/adr/README.md`](./docs/adr/README.md)
 - Operations runbooks: [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md), [`docs/ops/backups.md`](./docs/ops/backups.md), [`docs/ops/staging.md`](./docs/ops/staging.md)
-- SFU HTTP and socket reference: [`packages/sfu/API.md`](./packages/sfu/API.md)
+- SFU HTTP routes: [`packages/sfu/server/http/createApp.ts`](./packages/sfu/server/http/createApp.ts); socket events: [`packages/meeting-core/src/sfu-events.ts`](./packages/meeting-core/src/sfu-events.ts)
 - Telemetry: [`apps/web/src/app/lib/telemetry.md`](./apps/web/src/app/lib/telemetry.md)
 
 ## Contributing

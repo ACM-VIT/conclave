@@ -65,12 +65,8 @@ While iterating on a single surface, run its local checks:
 
 If your change adds an in-meeting app, game, or runtime capability, read these first:
 
-- Docs home: [`packages/apps-sdk/docs/README.md`](./packages/apps-sdk/docs/README.md)
-- New collaborative app: [`packages/apps-sdk/docs/guides/add-a-new-app-integration.md`](./packages/apps-sdk/docs/guides/add-a-new-app-integration.md)
-- New authority app: [`packages/apps-sdk/docs/guides/build-an-authority-app.md`](./packages/apps-sdk/docs/guides/build-an-authority-app.md)
-- New server-authoritative game: [`packages/apps-sdk/docs/guides/add-a-game.md`](./packages/apps-sdk/docs/guides/add-a-game.md)
-- Contributor checklist: [`packages/apps-sdk/docs/guides/contributing-to-apps-sdk.md`](./packages/apps-sdk/docs/guides/contributing-to-apps-sdk.md)
-- Troubleshooting: [`packages/apps-sdk/docs/guides/troubleshooting.md`](./packages/apps-sdk/docs/guides/troubleshooting.md)
+- Apps (document and authority): [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md)
+- Server-authoritative games: [`packages/sfu/server/games/README.md`](./packages/sfu/server/games/README.md)
 
 Scaffold and validation commands:
 
