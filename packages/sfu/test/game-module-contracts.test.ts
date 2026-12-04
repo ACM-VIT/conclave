@@ -66,7 +66,8 @@ describe.each(getGameCatalog().map((entry) => entry.id))("game %s", (id) => {
     expect(() => snapshot(module, 1234)).not.toThrow();
   });
 
-  it("takes all randomness from ctx.rng", () => {
+  it("takes all randomness from ctx.rng, hidden state included", () => {
+    expect(module.setup(contextFor(module, 1234))).toEqual(module.setup(contextFor(module, 1234)));
     expect(snapshot(module, 1234)).toBe(snapshot(module, 1234));
   });
 
