@@ -56,6 +56,8 @@ export const clientServerImportRestrictions = [
 const serverEntryLoads = [{ regex: "^@conclave/ai/(room-)?server$", message: serverEntryMessage }];
 
 const clientFolders = ["src/app/components/**", "src/app/hooks/**"];
+const TS = "{ts,tsx,mts,cts}";
+const JS = "{js,jsx,mjs,cjs}";
 
 export default defineConfig({
   options: { typeAware: true },
@@ -81,11 +83,11 @@ export default defineConfig({
   },
   overrides: [
     {
-      files: ["src/**/*.{ts,tsx,js,jsx}"],
+      files: [`src/**/*.${TS}`, `src/**/*.${JS}`],
       rules: { "react/rules-of-hooks": "error" },
     },
     {
-      files: ["src/**/*.{ts,tsx}"],
+      files: [`src/**/*.${TS}`],
       rules: {
         eqeqeq: ["error", "smart"],
         "no-var": "error",
@@ -131,7 +133,7 @@ export default defineConfig({
       rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions, ...clientServerImportRestrictions] },
     },
     {
-      files: ["src/**/*.{js,jsx}"],
+      files: [`src/**/*.${JS}`],
       rules: { "conclave/no-restricted-syntax": ["error", ...mediaOwnershipRestrictions, ...clientServerImportRestrictions] },
     },
     {
@@ -151,11 +153,11 @@ export default defineConfig({
       },
     },
     {
-      files: clientFolders.map((folder) => `${folder}/*.{ts,tsx}`),
+      files: clientFolders.map((folder) => `${folder}/*.${TS}`),
       rules: { "conclave/no-restricted-syntax": ["error", ...callSafetyRestrictions, ...mediaOwnershipRestrictions] },
     },
     {
-      files: clientFolders.map((folder) => `${folder}/*.{js,jsx}`),
+      files: clientFolders.map((folder) => `${folder}/*.${JS}`),
       rules: { "conclave/no-restricted-syntax": ["error", ...mediaOwnershipRestrictions] },
     },
   ],

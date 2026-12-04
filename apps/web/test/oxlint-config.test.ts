@@ -108,6 +108,32 @@ export const e = () => require("@anthropic-ai/sdk");
   const server = "call an API route";
   const sdk = "Only packages/ai constructs AI SDK clients";
 
+  const clientStatic = `"use client";
+import { generateAiText } from "@conclave/ai/server";
+export const load = () => import("@conclave/ai/room-server");
+export const used = generateAiText;
+`;
+  const staticDiagnostics = lint({
+    "src/app/meeting/static.mjs": clientStatic,
+    "src/lib/static.mts": clientStatic,
+    "src/app/components/Static.mts": clientStatic,
+    "src/app/hooks/useStatic.mjs": clientStatic,
+    "src/lib/static.cjs": `"use client";\nmodule.exports = () => require("@conclave/ai/server");\n`,
+  });
+
+  it.each(["src/app/meeting/static.mjs", "src/lib/static.mts", "src/app/components/Static.mts", "src/app/hooks/useStatic.mjs"])(
+    "reports static and string import() server entries once in the client module %s",
+    (file) => {
+      expect(linesIn(staticDiagnostics, file)).toEqual([2, 3]);
+      const found = staticDiagnostics.filter(({ filename }) => filename === file);
+      expect(found.every(({ help, message }) => (help ?? message).includes("call an API route"))).toBe(true);
+    },
+  );
+
+  it("reports require() of a server entry in a CommonJS client module", () => {
+    expect(linesIn(staticDiagnostics, "src/lib/static.cjs")).toEqual([2]);
+  });
+
   it.each([
     ["src/app/components/Loads.tsx", [[1, server], [2, server], [4, sdk], [5, sdk]]],
     ["src/app/meeting/loads.tsx", [[2, server], [3, server], [5, sdk], [6, sdk]]],
