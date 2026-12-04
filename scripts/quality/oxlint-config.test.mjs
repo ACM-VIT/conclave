@@ -43,3 +43,13 @@ for (const [file, , lines, reason] of cases) {
     for (const { help } of found) assert.match(help, new RegExp(`^${reason}`));
   });
 }
+
+test("type-aware rules report unawaited promises and awaited non-promises", () => {
+  const file = "packages/sfu/server/typed.ts";
+  const code = "const work = async () => 1;\nwork();\nvoid work();\nexport const value = await 1;\n";
+  const found = lintFixtures(config, { [file]: code }, { typeAware: true })
+    .filter(({ filename }) => filename === file)
+    .map(({ code: rule, labels: [{ span }] }) => `${span.line} ${rule}`)
+    .sort();
+  assert.deepEqual(found, ["2 typescript(no-floating-promises)", "4 typescript(await-thenable)"]);
+});
