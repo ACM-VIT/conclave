@@ -6,6 +6,16 @@ export const CONVENTIONAL = /^(feat|fix|chore|test|refactor|docs|perf|ci|build|s
 
 export const badSubjects = (subjects) => subjects.filter((subject) => !CONVENTIONAL.test(subject));
 
+export const parseCommits = (out) => {
+  const parts = out.split("\0");
+  const commits = [];
+  for (let index = 0; index + 1 < parts.length; index += 2) {
+    const hash = parts[index].trim();
+    if (hash) commits.push({ hash, subject: parts[index + 1] });
+  }
+  return commits;
+};
+
 export const commitRange = (argv, env) => {
   if (argv[0]) return { base: argv[0], head: argv[1] ?? "HEAD" };
   if (env.GITHUB_EVENT_NAME === "pull_request" && env.GITHUB_BASE_REF) return { base: `origin/${env.GITHUB_BASE_REF}`, head: "HEAD" };
@@ -19,10 +29,11 @@ const main = () => {
     return;
   }
   const { base, head } = range;
-  const out = execFileSync("git", ["log", "--no-merges", "--format=%s", `${base}..${head}`], { encoding: "utf8" });
-  const bad = badSubjects(out.split("\n").filter(Boolean));
+  const out = execFileSync("git", ["log", "-z", "--no-merges", "--format=%h%x00%s", "--abbrev=12", `${base}..${head}`], { encoding: "utf8" });
+  const bad = parseCommits(out).filter(({ subject }) => badSubjects([subject]).length > 0);
   if (bad.length > 0) {
-    console.error(`Use Conventional Commit subjects (type(scope): summary):\n${bad.map((s) => `  ${s}`).join("\n")}`);
+    const lines = bad.map(({ hash, subject }) => `  ${hash} ${subject || "(empty subject)"}`);
+    console.error(`Use Conventional Commit subjects (type(scope): summary):\n${lines.join("\n")}`);
     process.exit(1);
   }
   console.log("commit messages ok");
