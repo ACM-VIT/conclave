@@ -15,10 +15,10 @@ const TSCONFIG = {
   include: ["**/*.ts", "**/*.tsx"],
 };
 
-export const lintFixtures = ({ options: _typeAware, ...config }, files, { typeAware = false } = {}) => {
+export const lintFixtures = ({ options: configOptions, ...config }, files, { typeAware = false } = {}) => {
   const root = mkdtempSync(path.join(tmpdir(), "oxlint-fixtures-"));
   try {
-    const options = typeAware ? { options: { typeAware: true } } : {};
+    const options = typeAware ? { options: configOptions } : {};
     writeFileSync(path.join(root, ".oxlintrc.json"), JSON.stringify({ ...config, ...options, jsPlugins: [plugin] }));
     if (typeAware) writeFileSync(path.join(root, "tsconfig.json"), JSON.stringify(TSCONFIG));
     for (const [file, code] of Object.entries(files)) {
