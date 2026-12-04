@@ -4,7 +4,7 @@ import { Admin } from "../../../config/classes/Admin.js";
 import { config as sfuConfig } from "../../../config/config.js";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import type { Room } from "../../../config/classes/Room.js";
-import { GameSession } from "../../games/engine.js";
+import { GameSession, type GameMoveResult } from "../../games/engine.js";
 import { createGameDecider } from "../../games/decisions.js";
 import type { AiEnvironment } from "@conclave/ai/models";
 import { GameContentGenerationError, gameContentTopic } from "../../games/aiContent.js";
@@ -154,12 +154,23 @@ const collectAdminIds = (room: Room): string[] => {
   return ids;
 };
 
+const collectReconnectingIds = (room: Room): string[] => {
+  const ids: string[] = [];
+  for (const client of room.clients.values()) {
+    if (client.socket.connected === false || room.hasPendingDisconnect(client.id)) {
+      ids.push(client.id);
+    }
+  }
+  return ids;
+};
+
 const syncGameSessionRoomMembership = (room: Room): GameSession | null => {
   const session = room.gameSession;
   if (!session) return null;
   session.updateRoomMembership({
     players: snapshotPlayers(room),
     adminIds: collectAdminIds(room),
+    reconnectingIds: collectReconnectingIds(room),
   });
   return session;
 };
@@ -645,7 +656,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
         verified = prepared.verified;
       }
 
-      let result: { ok: true } | { ok: false; error: string };
+      let result: GameMoveResult;
       try {
         syncGameSessionRoomMembership(room);
         result = session.applyMove(playerId, data.type, data.payload, { verified, receivedAt });
@@ -654,19 +665,16 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
         respond(callback, { success: false, error: "Move failed" });
         return;
       }
-      if (!result.ok) {
-        respond(callback, { success: false, error: result.error });
-        return;
+      if (result.ok || result.changed) {
+        broadcastGame(io, room);
+        if (session.isFinished()) {
+          stopGameLoop(room);
+          maybeCaptureGameFinished(room);
+        } else if (!room.gameTickTimer) {
+          startGameLoop(io, room);
+        }
       }
-
-      broadcastGame(io, room);
-      if (session.isFinished()) {
-        stopGameLoop(room);
-        maybeCaptureGameFinished(room);
-      } else if (!room.gameTickTimer) {
-        startGameLoop(io, room);
-      }
-      respond(callback, { success: true });
+      respond(callback, result.ok ? { success: true } : { success: false, error: result.error });
     },
   );
 

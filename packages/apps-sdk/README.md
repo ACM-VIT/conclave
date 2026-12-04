@@ -1,94 +1,42 @@
 # @conclave/apps-sdk
 
-Runtime SDK for Conclave's in-meeting web apps and server-authoritative games: app registry, room app state (`activeAppId`, `locked`), Yjs document and awareness sync over SFU sockets, authority contracts, and React hooks.
+Web runtime for in-meeting apps: Yjs document apps synced through the SFU (`defineApp`, `useAppDoc`), server-authoritative apps (`defineAuthority`, `useAuthority`), and the client side of games (`useGame`). The native app reimplements this wire in `apps/conclave-skip` and never imports the package, so a wire change needs a native change too.
 
-## Choose Your Runtime
-
-| | Collaborative (Yjs doc) | Authority | Games |
-| --- | --- | --- | --- |
-| State lives | Every client + SFU relay | SFU only | SFU only |
-| Writes | Any unlocked editor | Actions validated by SFU rules | Moves validated by SFU rules |
-| Reads | Everyone sees full doc | Per-connection projection | Per-player private view |
-| Best for | Strokes, notes, shared playback, wheel | Polls, Q&A, draws, one-per-person rules | Turn-based or hidden-info games |
-| Start with | `new:app <id>` | `new:app <id> --runtime authority` | `pnpm -C packages/sfu run new:game` |
-
-Where state belongs:
-
-- Rules participants must not bypass or hidden state: authority app or game.
-- Collaborative content that must survive reconnect: Yjs doc (`useAppDoc`).
-- Ephemeral cursors or selections: awareness (`useAppPresence`).
-- Local UI toggles: React component state.
-
-## Minimal Collaborative App
-
-```tsx
-import { AppsProvider, defineApp } from "@conclave/apps-sdk";
-
-const timerApp = defineApp({
-  id: "timer",
-  name: "Timer",
-  web: TimerWebApp,
-});
-
-<AppsProvider apps={[timerApp]} socket={socket} user={user} isAdmin={isAdmin}>
-  <MeetingUI />
-</AppsProvider>;
+```sh
+pnpm -C packages/apps-sdk run new:app <id> [--runtime authority]
+pnpm -C packages/apps-sdk run check:apps
+pnpm -C packages/apps-sdk run typecheck
+pnpm -C packages/apps-sdk run test:scripts
 ```
 
-When an admin calls `useApps().presentApp(appId)`, the SFU broadcasts `apps:state` with the new `activeAppId`, `AppsProvider` syncs the Yjs doc and awareness, and the app UI reads and writes via `useAppDoc(appId)` and `useAppPresence(appId)`.
+Read `src/apps/wheel` for a document app, `src/apps/polls` for an authority app, and `src/apps/dev-playground` to prototype. The web host lists document apps in `MEETING_APPS` (`apps/web/src/app/meets-client.tsx`) and authority panels in `apps/web/src/app/components/MeetsMainContent.tsx`. Games live in `packages/sfu/server/games/README.md`.
 
-### Permissions and Locking
+## Where state belongs
 
-Admins open, close, and lock apps. Under lock (`locked && !isAdmin`), the SFU drops non-admin Yjs updates. Guard writes in the UI too:
+- State participants must not forge or read (ballots, hidden answers, draws, one per person): an authority app, or a game when it has turns, timers and scores. A Yjs doc reaches every client in full and any unlocked editor can rewrite it.
+- Shared content that must survive a reconnect: the Yjs doc.
+- Cursors and selections: awareness (`useAppPresence`), never canonical content.
+- UI toggles: React state.
 
-```ts
-const canEdit = !locked || Boolean(isAdmin);
-if (!canEdit) return;
-```
+## Document apps
 
-## Authority Apps and Games
+- Treat `locked && !isAdmin` as read-only: disable edit controls, keep showing live state and presence, and never show a write the SFU will drop. Show app controls only to admins and lock state to everyone.
+- Read and write only the doc `useAppDoc` returns; a second `Y.Doc` never syncs.
+- Pass `AppsProvider` a module-level array of definitions; a new array each render churns its callbacks.
+- For timers, store start and pause times and derive the remaining time locally; never write per tick.
+- Key `documents.writeOnce` by the specific change (`result:<spinId>`). Inside `write`, re-check on the copy it is given the state the write was decided against: it may run late.
+- Smoke test with two browsers: edit in both, reload one, lock, close and reopen, reconnect. Content converges and locked non-admin edits drop.
 
-- **Authority apps** define a contract in `core`, rules in `server` (loaded only by the SFU), and a panel in `web` that reads state with `useAuthority(contract)`. See [Build an Authority App](./docs/guides/build-an-authority-app.md) and [Authority Runtime](./docs/reference/authority-runtime.md).
-- **Games** use the Apps SDK game hooks with SFU-owned rules, timers, scoring, and private views. Prompt-based games can generate schema-checked setup content through `@conclave/ai` (default model `gpt-6-luna`). See [Add a Game](./docs/guides/add-a-game.md).
+## Authority apps
 
-## Commands
-
-```bash
-pnpm -C packages/apps-sdk run new:app timer                     # scaffold a collaborative app
-pnpm -C packages/apps-sdk run new:app sign-up --runtime authority # scaffold an authority app
-pnpm -C packages/apps-sdk run new:app timer --dry-run           # preview without writing
-pnpm -C packages/apps-sdk run check:apps                        # validate structure and exports
-pnpm -C packages/apps-sdk run check:apps:fix                    # auto-fix wiring drift
-pnpm -C packages/apps-sdk run typecheck                         # tsc --noEmit
-```
-
-## Built-In Exports
-
-- Core SDK: `@conclave/apps-sdk`, `@conclave/apps-sdk/authority`, `@conclave/apps-sdk/authority/server`, `@conclave/apps-sdk/limits`, `@conclave/apps-sdk/native-embed`
-- Collaborative apps: `whiteboard` (`/core`, `/document`, `/web`), `watch` (`/core`, `/web`), `wheel` (`/core`, `/web`), `dev-playground` (`/core`, `/web`)
-- Authority apps: `polls` (`/core`, `/server`, `/web`), `qa` (`/core`, `/server`, `/web`)
-
-`dev-playground` (`packages/apps-sdk/src/apps/dev-playground`) is a dev-only sample app showing `defineApp`, `createAppDoc`, Yjs primitives, `useAppPresence`, and lock handling.
-
-## Documentation Map
-
-Full index: [`docs/README.md`](./docs/README.md).
-
-| Goal | Doc |
-| --- | --- |
-| Understand architecture and lifecycle | [Core concepts](./docs/reference/core-concepts.md) |
-| Look up hooks and helpers | [Runtime APIs](./docs/reference/runtime-apis.md) |
-| Add a collaborative app | [Add a new app integration](./docs/guides/add-a-new-app-integration.md) |
-| Add an authority app | [Build an authority app](./docs/guides/build-an-authority-app.md) + [Authority runtime](./docs/reference/authority-runtime.md) |
-| Add a server-authoritative game | [Add a game](./docs/guides/add-a-game.md) |
-| Copy a proven schema/UI shape | [App cookbook](./docs/guides/app-cookbook.md) |
-| Walk through `dev-playground` | [Dev playground walkthrough](./docs/guides/dev-playground-walkthrough.md) |
-| Debug permissions, locks, or sync | [Permissions and locking](./docs/reference/permissions-and-locking.md), [Socket events and sync](./docs/reference/socket-events-and-sync.md), [Troubleshooting](./docs/guides/troubleshooting.md) |
-| Contributing rules and checklist | [Contributing guide](./docs/guides/contributing-to-apps-sdk.md) |
-
-## Common Pitfalls
-
-- Mismatched `appId` across `defineApp`, `presentApp`, and `useAppDoc`.
-- Calling SDK hooks outside `AppsProvider`.
-- Forgetting subpath exports in `packages/apps-sdk/package.json` (caught by `check:apps`).
-- Storing durable state in awareness instead of the Yjs doc or an authority store.
+- Enforce one per person with `insertIfAbsent` under `key(..., ctx.subject)`; never check, then put. Set `identity: "any"` only on actions that do not rest on one per person, such as host controls. One per person means one per verified subject: separately issued guest passes may be one human, so promise nothing stronger.
+- Key child rows under their parent and drop them with `tx.clear(prefix)`; per-row delete loops exceed the transaction budget.
+- In `onTimer`, recheck the phase or round first; a timer for a round that moved on does nothing.
+- View `owner` and `project` must be pure functions of the row: a merge commits the results they returned when it was staged.
+- `mergeSubjects` must leave what one person would hold after doing the surviving actions in order. The earlier of two one-per-person actions survives; the later of two writes to one row survives; caps are reapplied in action order against the state at that moment; counts, tallies and leaderboards are rebuilt from survivors; a cross-subject undo cannot be replayed, so both effects stay. Order rows by `nextActionOrder`, never by time. Read only the two subjects' rows so the cost never grows with the room. Prove both with `mergeAgainstOnePerson` and `mergeCost` in `packages/sfu/test/authority/merge-check.ts`.
+- Modules are trusted, so nothing stops a projection reaching the wrong role. Test every app with `packages/sfu/test/authority/harness.ts`, asserting what each audience sees and that a canary private value never leaks.
+- Hold an optimistic UI flag only until `state.revision` reaches the revision the action's answer named.
+- Authority state lives only in SFU memory; a restart or a recreated room loses it. Never promise durability.
+- Authority apps, Polls and meeting Q&A included, run only on SFUs started with `SFU_APPS_AUTHORITY_ENABLED=1`; the value is read at startup, so restart after changing it. With it off the SFU answers the capability request with `unsupported` and the web client lists those apps as "Needs a server update".
+- Flush timing follows room activity, a known and accepted timing leak. A fixed tick was rejected for latency; revisit that decision before adding one.
+- Show an authority app only when the capabilities answer offers it, and a sign-in prompt when `needsIdentity` lists the action. Panel apps (polls, Q&A) are a local selection beside the stage, never stage state. A native client matches `src/sdk/authority/client.ts` exactly.

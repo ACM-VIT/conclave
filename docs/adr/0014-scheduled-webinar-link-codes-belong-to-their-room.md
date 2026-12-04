@@ -17,4 +17,5 @@ A scheduled webinar's link code is reserved for that schedule's room before and 
 
 ## Code
 
-- `packages/sfu/server/socket/handlers/webinarHandlers.ts`: link code update, `getScheduledWebinarBySlug`
+- `packages/sfu/server/socket/handlers/webinarHandlers.ts`: the link code update, which reads the reservation before `setCustomWebinarLinkSlug`
+- `packages/sfu/server/controlPlane/webinarCommands.ts`: `webinarBySlug`

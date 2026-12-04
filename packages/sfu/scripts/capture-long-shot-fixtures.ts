@@ -118,7 +118,7 @@ const everyone = [...seated, watcher];
 
 const captureClassic = async () => {
   const session = startSession({ topic: "", mode: "classic", prompts: 3, pace: "normal" }, 7);
-  session.updateRoomMembership({ players: [...seated, watcher, late], adminIds: [host.id] });
+  session.updateRoomMembership({ players: [...seated, watcher, late], adminIds: [host.id], reconnectingIds: [] });
   snap("classic-lobby", session, everyone);
 
   await move(session, host, "start");
@@ -181,7 +181,7 @@ const captureClassic = async () => {
 
 const captureFuse = async () => {
   const session = startSession({ topic: "", mode: "fuse", lives: 2, pace: "fast" }, 11);
-  session.updateRoomMembership({ players: [...seated, watcher], adminIds: [host.id] });
+  session.updateRoomMembership({ players: [...seated, watcher], adminIds: [host.id], reconnectingIds: [] });
   snap("fuse-lobby", session, everyone);
 
   await move(session, host, "start");
@@ -221,10 +221,10 @@ const captureFuse = async () => {
   }
   snap("fuse-heart", session, everyone);
 
-  session.updateRoomMembership({ players: [host, watcher], adminIds: [host.id] });
+  session.updateRoomMembership({ players: [host, watcher], adminIds: [host.id], reconnectingIds: [] });
   advance(session, 250);
   snap("fuse-paused", session, everyone);
-  session.updateRoomMembership({ players: [...seated, watcher], adminIds: [host.id] });
+  session.updateRoomMembership({ players: [...seated, watcher], adminIds: [host.id], reconnectingIds: [] });
   advance(session, 250);
 
   const burn = () => {

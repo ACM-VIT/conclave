@@ -48,4 +48,3 @@ A turn is one speaker's audio between two flushes. Every turn opens its own Sarv
 - `apps/web/transcript-worker/src/room.ts`: `sendChunk`, `loseLine`, `endOverdueLines`, `replayToLane`, `settleDrain`, `detachConnection`
 - `apps/web/test/transcript-caption-violations.test.ts`: one row per finding
 - `apps/web/test/transcript-caption-oracle.test.ts`: the seeded check, including one turn per socket on the wire, the room-wide socket count, how long held audio may wait, and that audio is held back only as hum
-- `apps/web/README.md`: "Sarvam connections"

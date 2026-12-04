@@ -28,7 +28,7 @@ type CatalogEntry = {
 };
 
 const ADD_GAME_DOCS_URL =
-  "https://github.com/ACM-VIT/conclave/blob/main/packages/apps-sdk/docs/guides/add-a-game.md";
+  "https://github.com/ACM-VIT/conclave/blob/main/packages/sfu/server/games/README.md";
 const CURRENT_TOPIC_PATTERN =
   /\b(latest|recent|current|news|today|this week|this month|this year|breaking|new)\b/i;
 const GENERATION_STEP_MS = 2_200;

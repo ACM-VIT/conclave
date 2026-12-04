@@ -5,6 +5,7 @@ import {
   type GameMove,
 } from "../types.js";
 import { numberOption, selectOption } from "../config.js";
+import { allActivePlayersActed } from "../roundLoop.js";
 import { payloadField } from "../validation.js";
 import {
   generatePuzzle,
@@ -107,8 +108,7 @@ const computeWinnerId = (state: ZipState): string | null => {
 };
 
 const allPlayersFinished = (state: ZipState, ctx: GameContext): boolean =>
-  ctx.activePlayers.length > 0 &&
-  ctx.activePlayers.every((player) => state.players[player.id]?.outcome != null);
+  allActivePlayersActed(ctx, (playerId) => state.players[playerId]?.outcome != null);
 
 const accumulateScores = (state: ZipState): Record<string, number> => {
   const scores = { ...state.scores };

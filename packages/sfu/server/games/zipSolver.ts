@@ -21,7 +21,7 @@ export type SupportedGridSize = keyof typeof ANCHOR_RANGES;
 export interface PuzzleConfig {
   size: SupportedGridSize;
   anchorCount: number;
-  seed?: number;
+  seed: number;
 }
 
 export interface GeneratedPuzzle extends PuzzleConfig {
@@ -36,10 +36,6 @@ export type RandomSource = () => number;
 
 function randomIntInclusive(min: number, max: number, random: RandomSource): number {
   return min + Math.floor(random() * (max - min + 1));
-}
-
-function randomSeed(): number {
-  return Math.floor(Math.random() * 0x1_0000_0000) >>> 0;
 }
 
 export function createSeededRandom(seed: number): RandomSource {
@@ -76,7 +72,7 @@ function validatePuzzleConfig(config: PuzzleConfig): void {
     );
   }
 
-  if (config.seed !== undefined && !Number.isFinite(config.seed)) {
+  if (!Number.isFinite(config.seed)) {
     throw new RangeError("Puzzle seed must be a finite number.");
   }
 }
@@ -85,7 +81,7 @@ export function edgeKey(a: CellIndex, b: CellIndex): string {
   return a < b ? `${a}:${b}` : `${b}:${a}`;
 }
 
-export function generateRandomPuzzleConfig(seed = randomSeed()): PuzzleConfig {
+export function generateRandomPuzzleConfig(seed: number): PuzzleConfig {
   const random = createSeededRandom(seed);
   const size = randomIntInclusive(MIN_GRID_SIZE, MAX_GRID_SIZE, random) as SupportedGridSize;
   const range = ANCHOR_RANGES[size];
@@ -208,7 +204,7 @@ function isCentralCell(cell: CellIndex, size: SupportedGridSize): boolean {
 
 export function generateSolutionPath(
   size: SupportedGridSize,
-  random: RandomSource = Math.random,
+  random: RandomSource,
 ): CellIndex[] {
   const transform = randomIntInclusive(0, 7, random);
   const path = baseSerpentinePath(size).map((cell) => transformCell(cell, size, transform));
@@ -236,7 +232,7 @@ function canSkipSegment(
 export function carveDeadCells(
   path: CellIndex[],
   size: SupportedGridSize,
-  random: RandomSource = Math.random,
+  random: RandomSource,
 ): CellIndex[] {
   if (random() < 0.5) return [];
 
@@ -262,7 +258,7 @@ export function carveDeadCells(
 export function chooseAnchors(
   path: readonly CellIndex[],
   requestedCount: number,
-  random: RandomSource = Math.random,
+  random: RandomSource,
 ): AnchorMap {
   const count = Math.min(path.length, Math.max(2, Math.trunc(requestedCount)));
   const offsets = new Set<number>([0, path.length - 1]);
@@ -284,7 +280,7 @@ export function generateBarriers(
   path: readonly CellIndex[],
   size: SupportedGridSize,
   deadCells: readonly CellIndex[] = [],
-  random: RandomSource = Math.random,
+  random: RandomSource,
 ): BarrierEdge[] {
   if (random() < 0.45) return [];
   const solutionEdges = new Set<string>();
@@ -320,10 +316,10 @@ export function generateBarriers(
   return barriers;
 }
 
-export function generatePuzzle(config: PuzzleConfig = generateRandomPuzzleConfig()): GeneratedPuzzle {
+export function generatePuzzle(config: PuzzleConfig): GeneratedPuzzle {
   validatePuzzleConfig(config);
 
-  const seed = config.seed ?? randomSeed();
+  const { seed } = config;
   const random = createSeededRandom(seed);
   const solutionPath = generateSolutionPath(config.size, random);
   const deadCells = carveDeadCells(solutionPath, config.size, random);

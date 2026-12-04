@@ -1,6 +1,7 @@
+import { ROOM_AI_ENV_FIELDS } from "@conclave/ai/room-server";
 import { parseRoomAiFeatureSettings } from "@conclave/ai/room-settings";
 import { createServer, type Server } from "node:http";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
 import { Admin } from "../config/classes/Admin.js";
 import type { Room } from "../config/classes/Room.js";
@@ -14,6 +15,9 @@ import { createChatImageUploadToken } from "../server/chatImages.js";
 import type { ModerateChatImageOptions } from "../server/chatImageModeration.js";
 
 const servers: Server[] = [];
+beforeEach(() => {
+  for (const field of ROOM_AI_ENV_FIELDS) vi.stubEnv(field, "");
+});
 afterEach(async () => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();

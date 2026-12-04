@@ -12085,7 +12085,7 @@ final class MeetingViewModel {
         }
     }
 
-    func executeChatCommand(_ parsedCommand: ParsedCommand) {
+    func executeChatCommand(_ parsedCommand: ParsedCommand, suppressEmbeds: Bool = false) {
         let commandContext = currentCallActionContext()
         Task {
             guard isCurrentJoinedCall(commandContext) else { return }
@@ -12114,7 +12114,8 @@ final class MeetingViewModel {
                         addSystemMessage(.info("Private messages are disabled by the host."))
                         return
                     }
-                    try await sendChatContentOptimistically(parsedCommand.originalText, context: commandContext)
+                    try await sendChatContentOptimistically(parsedCommand.originalText, suppressEmbeds: suppressEmbeds,
+                                                            context: commandContext)
 
                 case .tts:
                     if state.isTtsDisabled {
@@ -12398,6 +12399,7 @@ final class MeetingViewModel {
         gif: ChatGifAttachment? = nil,
         image: ChatImageAttachment? = nil,
         replyTo: ChatReplyPreview? = nil,
+        suppressEmbeds: Bool = false,
         replacingOptimisticMessageId optimisticMessageId: String? = nil,
         context: CallActionContext? = nil
     ) async throws -> ChatMessage {
@@ -12409,7 +12411,8 @@ final class MeetingViewModel {
         guard isCurrentJoinedCall(actionContext) else {
             throw MeetingActionResponseError(message: "Reconnect before sending chat.")
         }
-        let message = try await socketManager.sendChat(content: content, gif: gif, image: image, replyTo: replyTo)
+        let message = try await socketManager.sendChat(content: content, gif: gif, image: image, replyTo: replyTo,
+                                                       suppressEmbeds: suppressEmbeds)
         guard isCurrentJoinedCall(actionContext) else {
             if let optimisticMessageId {
                 removeOptimisticChatMessage(id: optimisticMessageId)
@@ -12433,6 +12436,7 @@ final class MeetingViewModel {
         gif: ChatGifAttachment? = nil,
         image: ChatImageAttachment? = nil,
         replyTo: ChatReplyPreview? = nil,
+        suppressEmbeds: Bool = false,
         context: CallActionContext
     ) async throws -> ChatMessage {
         try validateCanSendChatContent()
@@ -12440,7 +12444,8 @@ final class MeetingViewModel {
             throw MeetingActionResponseError(message: "Reconnect before sending chat.")
         }
         let outgoing = EmojiShortcodes.outgoing(content, hasGif: gif != nil)
-        let optimisticMessage = appendOptimisticChatMessage(content: outgoing, gif: gif, image: image, replyTo: replyTo)
+        let optimisticMessage = appendOptimisticChatMessage(content: outgoing, gif: gif, image: image, replyTo: replyTo,
+                                                            suppressEmbeds: suppressEmbeds)
         do {
             guard isCurrentJoinedCall(context) else {
                 if let optimisticMessage {
@@ -12453,6 +12458,7 @@ final class MeetingViewModel {
                 gif: gif,
                 image: image,
                 replyTo: replyTo,
+                suppressEmbeds: suppressEmbeds,
                 replacingOptimisticMessageId: optimisticMessage?.id,
                 context: context
             )
@@ -12535,26 +12541,20 @@ final class MeetingViewModel {
         let shouldKeepExistingContent =
             !existing.content.isEmpty &&
             (incoming.content.isEmpty || incoming.content.count < existing.content.count)
-        return ChatMessage(
-            id: incoming.id,
-            userId: incoming.userId,
-            displayName: incoming.displayName,
-            content: shouldKeepExistingContent ? existing.content : incoming.content,
-            timestamp: existing.timestamp,
-            gif: incoming.gif ?? existing.gif,
-            image: incoming.image ?? existing.image,
-            isDirect: incoming.isDirect,
-            dmTargetUserId: incoming.dmTargetUserId,
-            dmTargetDisplayName: incoming.dmTargetDisplayName,
-            roomId: incoming.roomId ?? existing.roomId,
-            replyTo: incoming.replyTo ?? existing.replyTo,
-            clientId: incoming.clientId ?? existing.clientId,
-            sendStatus: incoming.sendStatus ?? existing.sendStatus,
-            reactions: incoming.reactions.isEmpty ? existing.reactions : incoming.reactions,
-            isTts: incoming.isTts || existing.isTts,
-            ttsVoiceToken: incoming.ttsVoiceToken ?? existing.ttsVoiceToken,
-            suppressEmbeds: incoming.suppressEmbeds || existing.suppressEmbeds
-        )
+        var merged = incoming
+        merged.content = shouldKeepExistingContent ? existing.content : incoming.content
+        merged.timestamp = existing.timestamp
+        merged.gif = incoming.gif ?? existing.gif
+        merged.image = incoming.image ?? existing.image
+        merged.roomId = incoming.roomId ?? existing.roomId
+        merged.replyTo = incoming.replyTo ?? existing.replyTo
+        merged.clientId = incoming.clientId ?? existing.clientId
+        merged.sendStatus = incoming.sendStatus ?? existing.sendStatus
+        merged.reactions = incoming.reactions.isEmpty ? existing.reactions : incoming.reactions
+        merged.isTts = incoming.isTts || existing.isTts
+        merged.ttsVoiceToken = incoming.ttsVoiceToken ?? existing.ttsVoiceToken
+        merged.suppressEmbeds = incoming.suppressEmbeds || existing.suppressEmbeds
+        return merged
     }
 
     @discardableResult
@@ -12662,56 +12662,18 @@ final class MeetingViewModel {
     }
 
     private func normalizedChatMessage(_ message: ChatMessage) -> ChatMessage {
-        let displayName = resolvedChatDisplayName(
+        var normalized = message
+        normalized.displayName = resolvedChatDisplayName(
             userId: message.userId,
             payloadDisplayName: message.displayName
         )
-        let targetDisplayName = resolvedDirectMessageTargetDisplayName(message)
-        let replyTo = resolvedReplyPreview(message.replyTo)
-        let content: String
-        guard !message.isDirect, let text = VoiceMessageText.fullText(from: message.content) else {
-            return ChatMessage(
-                id: message.id,
-                userId: message.userId,
-                displayName: displayName,
-                content: message.content,
-                timestamp: message.timestamp,
-                gif: message.gif,
-                image: message.image,
-                isDirect: message.isDirect,
-                dmTargetUserId: message.dmTargetUserId,
-                dmTargetDisplayName: targetDisplayName,
-                roomId: message.roomId,
-                replyTo: replyTo,
-                clientId: message.clientId,
-                sendStatus: message.sendStatus,
-                reactions: message.reactions,
-                isTts: message.isTts,
-                ttsVoiceToken: message.ttsVoiceToken,
-                suppressEmbeds: message.suppressEmbeds
-            )
+        normalized.dmTargetDisplayName = resolvedDirectMessageTargetDisplayName(message)
+        normalized.replyTo = resolvedReplyPreview(message.replyTo)
+        if !message.isDirect, let text = VoiceMessageText.fullText(from: message.content) {
+            normalized.content = VoiceMessageText.normalizedContent(text: text)
+            normalized.isTts = true
         }
-        content = VoiceMessageText.normalizedContent(text: text)
-        return ChatMessage(
-            id: message.id,
-            userId: message.userId,
-            displayName: displayName,
-            content: content,
-            timestamp: message.timestamp,
-            gif: message.gif,
-            image: message.image,
-            isDirect: message.isDirect,
-            dmTargetUserId: message.dmTargetUserId,
-            dmTargetDisplayName: targetDisplayName,
-            roomId: message.roomId,
-            replyTo: replyTo,
-            clientId: message.clientId,
-            sendStatus: message.sendStatus,
-            reactions: message.reactions,
-            isTts: true,
-            ttsVoiceToken: message.ttsVoiceToken,
-            suppressEmbeds: message.suppressEmbeds
-        )
+        return normalized
     }
 
     private func refreshChatDisplayNames() {
@@ -12720,37 +12682,14 @@ final class MeetingViewModel {
     }
 
     private func refreshChatDisplayName(_ message: ChatMessage) -> ChatMessage {
-        let displayName = resolvedChatDisplayName(
+        var refreshed = message
+        refreshed.displayName = resolvedChatDisplayName(
             userId: message.userId,
             payloadDisplayName: message.displayName
         )
-        let targetDisplayName = resolvedDirectMessageTargetDisplayName(message)
-        let replyTo = resolvedReplyPreview(message.replyTo)
-        guard displayName != message.displayName ||
-            targetDisplayName != message.dmTargetDisplayName ||
-            replyTo != message.replyTo else {
-            return message
-        }
-        return ChatMessage(
-            id: message.id,
-            userId: message.userId,
-            displayName: displayName,
-            content: message.content,
-            timestamp: message.timestamp,
-            gif: message.gif,
-            image: message.image,
-            isDirect: message.isDirect,
-            dmTargetUserId: message.dmTargetUserId,
-            dmTargetDisplayName: targetDisplayName,
-            roomId: message.roomId,
-            replyTo: replyTo,
-            clientId: message.clientId,
-            sendStatus: message.sendStatus,
-            reactions: message.reactions,
-            isTts: message.isTts,
-            ttsVoiceToken: message.ttsVoiceToken,
-            suppressEmbeds: message.suppressEmbeds
-        )
+        refreshed.dmTargetDisplayName = resolvedDirectMessageTargetDisplayName(message)
+        refreshed.replyTo = resolvedReplyPreview(message.replyTo)
+        return refreshed
     }
 
     private func resolvedChatDisplayName(userId: String, payloadDisplayName: String?) -> String {
@@ -12995,6 +12934,7 @@ final class MeetingViewModel {
         _ originalMessage: String,
         question: String,
         replyTo: ChatReplyPreview?,
+        suppressEmbeds: Bool = false,
         recapRequestId: String = ""
     ) {
         let actionContext = currentCallActionContext()
@@ -13003,6 +12943,7 @@ final class MeetingViewModel {
                 let questionMessage = try await self.sendChatContentOptimistically(
                     originalMessage,
                     replyTo: replyTo,
+                    suppressEmbeds: suppressEmbeds,
                     context: actionContext
                 )
                 guard self.isCurrentJoinedCall(actionContext) else { return }
@@ -13890,11 +13831,11 @@ final class MeetingViewModel {
         case .command:
 
             if let parsed = ChatCommandParser.parse(trimmed) {
-                executeChatCommand(parsed)
+                executeChatCommand(parsed, suppressEmbeds: suppressEmbeds)
             }
         case .assistant:
             if let question = ChatCommandParser.parseConclaveMention(trimmed) {
-                sendConclaveQuestion(trimmed, question: question, replyTo: replyTo)
+                sendConclaveQuestion(trimmed, question: question, replyTo: replyTo, suppressEmbeds: suppressEmbeds)
             }
         case .privateText:
             let wire = EmojiShortcodes.outgoing(trimmed, hasGif: false)
@@ -14170,26 +14111,11 @@ final class MeetingViewModel {
         sendStatus: ChatSendStatus?,
         reactions: [ChatMessageReaction]
     ) -> ChatMessage {
-        ChatMessage(
-            id: message.id,
-            userId: message.userId,
-            displayName: message.displayName,
-            content: message.content,
-            timestamp: message.timestamp,
-            gif: message.gif,
-            image: message.image,
-            isDirect: message.isDirect,
-            dmTargetUserId: message.dmTargetUserId,
-            dmTargetDisplayName: message.dmTargetDisplayName,
-            roomId: message.roomId,
-            replyTo: message.replyTo,
-            clientId: clientId,
-            sendStatus: sendStatus,
-            reactions: reactions,
-            isTts: message.isTts,
-            ttsVoiceToken: message.ttsVoiceToken,
-            suppressEmbeds: message.suppressEmbeds
-        )
+        var rebuilt = message
+        rebuilt.clientId = clientId
+        rebuilt.sendStatus = sendStatus
+        rebuilt.reactions = reactions
+        return rebuilt
     }
 
     private func chatReplyPreview(forMessageId messageId: String) -> ChatReplyPreview? {
