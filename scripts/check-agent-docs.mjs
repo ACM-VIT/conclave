@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { fromMarkdown } from "mdast-util-from-markdown";
 
 export const CLAUDE_POINTER = "@AGENTS.md\n";
 
@@ -28,51 +29,16 @@ const LINK_PATTERNS = [
   /\b(?:href|src)\s*=\s*["']([^"'\n]+)["']/gi,
 ];
 
-const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const LIST_ITEM = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:\s|$)/;
-const INDENTED = /^(?: {4}|\t)/;
-const HEADING = /^ {0,3}#{1,6}(?:\s|$)/;
-
-const stripCodeBlocks = (text) => {
-  const out = [];
-  let fence = null;
-  let context = "none";
-  let blankBefore = true;
-  for (const line of text.split("\n")) {
-    if (fence) {
-      if (fence.test(line)) {
-        fence = null;
-        context = "none";
-        blankBefore = true;
-      }
-      out.push("");
-      continue;
-    }
-    const open = FENCE_OPEN.exec(line);
-    if (open && !(open[1][0] === "`" && open[2].includes("`"))) {
-      fence = new RegExp(`^ {0,3}${open[1][0]}{${open[1].length},}\\s*$`);
-      out.push("");
-      continue;
-    }
-    if (line.trim() === "") {
-      out.push(line);
-      blankBefore = true;
-      continue;
-    }
-    const isCode = INDENTED.test(line) && (context === "code" || (context !== "list" && (blankBefore || context === "none")));
-    if (isCode) {
-      context = "code";
-      out.push("");
-    } else {
-      if (LIST_ITEM.test(line)) context = "list";
-      else if (HEADING.test(line)) context = "none";
-      else if (context !== "list" || (blankBefore && !/^\s/.test(line))) context = "paragraph";
-      out.push(line);
-    }
-    blankBefore = false;
-  }
-  return out.join("\n");
+const codeBlockRanges = (node, ranges = []) => {
+  if (node.type === "code") ranges.push([node.position.start.offset, node.position.end.offset]);
+  else for (const child of node.children ?? []) codeBlockRanges(child, ranges);
+  return ranges;
 };
+
+const stripCodeBlocks = (text) =>
+  codeBlockRanges(fromMarkdown(text))
+    .reverse()
+    .reduce((out, [start, end]) => out.slice(0, start) + out.slice(start, end).replace(/[^\n]/g, "") + out.slice(end), text);
 
 const stripInlineCode = (text) => text.replace(/``[^\n]*?``|`[^`\n]*`/g, "");
 

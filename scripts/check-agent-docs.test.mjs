@@ -120,6 +120,31 @@ test("indented lines inside a list or right after a paragraph are still prose", 
   assert.deepEqual(runLinks(files), ["docs/b.md: links to missing `gone-one.md`", "docs/b.md: links to missing `gone-two.md`"]);
 });
 
+test("a fence left open inside a list ends with the list, so a link after it is checked", () => {
+  const files = { "docs/c.md": ["- item", "", "  ```md", "  example", "", "[broken](missing.md)", ""].join("\n") };
+  assert.deepEqual(runLinks(files), ["docs/c.md: links to missing `missing.md`"]);
+});
+
+test("fences nested in list items and quotes are code, whatever their indent", () => {
+  const files = {
+    "docs/d.md": [
+      "- item",
+      "",
+      "    ```md",
+      "    [example](gone-one.md)",
+      "    `gone/one.ts`",
+      "    ```",
+      "",
+      "> ```md",
+      "> [quoted](gone-two.md)",
+      "> ```",
+      "",
+    ].join("\n"),
+  };
+  assert.deepEqual(runLinks(files), []);
+  assert.deepEqual(inlineCodeTokens(files["docs/d.md"]), []);
+});
+
 test("relative links that resolve against the linking file's folder pass", () => {
   const files = {
     "README.md": "See [web](./apps/web/README.md#setup), [ADRs](docs/adr/README.md?plain=1), [top](#top), [site](https://example.com/x) and [mail](mailto:a@b.c).\n",

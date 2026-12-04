@@ -79,6 +79,7 @@
     "@csstools/css-tokenizer": "4.0.3",
     "eslint": "^10.15.0",
     "konsistent": "1.0.0-beta.13",
+    "mdast-util-from-markdown": "2.1.0",
     "sh-syntax": "0.8.7",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "typescript-eslint": "^8.73.0",
