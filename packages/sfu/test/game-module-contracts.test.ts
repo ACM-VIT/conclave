@@ -90,15 +90,29 @@ describe.each(getGameCatalog().map((entry) => entry.id))("game %s", (id) => {
     expect(() => module.onMove(state, { playerId, type: "not-a-move", payload: null }, ctx)).toThrow(GameMoveError);
   });
 
-  it.runIf(Boolean(module.hasLeaderboard))("publishes a scoreboard of { id, name, score }", () => {
-    const ctx = contextFor(module);
-    const view = module.publicView(module.setup(ctx), ctx) as { scoreboard?: unknown };
-    expect(Array.isArray(view.scoreboard)).toBe(true);
-    for (const row of view.scoreboard as Array<Record<string, unknown>>) {
-      expect(typeof row.id).toBe("string");
-      expect(typeof row.name).toBe("string");
-      expect(typeof row.score).toBe("number");
+  it.runIf(Boolean(module.hasLeaderboard))("publishes a scoreboard of { id, name, score } in every phase through results when nobody moves", () => {
+    const base = contextFor(module);
+    let ctx = base;
+    let state = module.setup(ctx);
+    const expectScoreboard = () => {
+      const phase = module.getPhase(state);
+      const view = module.publicView(state, ctx) as { scoreboard?: unknown };
+      expect(Array.isArray(view.scoreboard), `scoreboard in ${phase}`).toBe(true);
+      for (const row of view.scoreboard as Array<Record<string, unknown>>) {
+        expect(typeof row.id, `scoreboard id in ${phase}`).toBe("string");
+        expect(typeof row.name, `scoreboard name in ${phase}`).toBe("string");
+        expect(typeof row.score, `scoreboard score in ${phase}`).toBe("number");
+      }
+    };
+    expectScoreboard();
+    state = module.onMove(state, { playerId: "p1", type: "start", payload: null }, ctx);
+    for (let step = 1; step <= 1000 && !module.isFinished?.(state); step += 1) {
+      expectScoreboard();
+      ctx = { ...base, now: base.now + step * 5_000 };
+      state = module.onTick?.(state, ctx) ?? state;
     }
+    expect(module.isFinished?.(state), "finishes on its own timers").toBe(true);
+    expectScoreboard();
   });
 
   it.runIf(module.tickMs !== undefined)("publishes serverNow so clients can correct their clocks", () => {
