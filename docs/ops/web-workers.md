@@ -32,7 +32,21 @@ To roll the web Worker back to a checkout from before a Durable Object migration
 
 ## Security headers
 
-The CSP in `apps/web/src/lib/security-headers.ts` is report-only, so a missing origin shows up only as `[csp-report]` Worker logs. Static files skip the Worker and take their headers from `apps/web/public/_headers`. Move the CSP to enforcement only after two weeks of clean `[csp-report]` logs. Per-request nonces would need a Next `proxy.ts`, which returns 500 under workerd for requests with cookies.
+The CSP in `apps/web/src/lib/security-headers.ts` is report-only. Browsers post violations to `/api/csp-report`, which logs one `[csp-report]` line per report and answers 204. The route rate-limits through the `CSP_REPORT_RATE_LIMITER` binding in `apps/web/wrangler.jsonc`; a production Worker without it answers 503 and logs nothing, so silence means nothing until reports are proven to arrive. Static files skip the Worker and take their headers from `apps/web/public/_headers`. Allowlist a new external origin in `security-headers.ts`.
+
+Moving the CSP to enforcement:
+
+1. Prove reports arrive: post a known report to the deployed Worker, expect `204`, and find its `[csp-report]` line in the Worker logs.
+
+   ```bash
+   curl -si -X POST https://conclave.acmvit.in/api/csp-report -H 'content-type: application/csp-report' \
+     --data '{"csp-report":{"document-uri":"https://conclave.acmvit.in/","violated-directive":"script-src","blocked-uri":"https://example.com/probe.js"}}'
+   ```
+
+2. Wait two weeks, including a release, with no real-page `[csp-report]` lines (ignore browser extensions).
+3. Rename the header to `Content-Security-Policy`, fold in `frame-ancestors`, keep `report-uri`, mirror the policy in the `/*` block of `apps/web/public/_headers`, and watch the logs for a day.
+
+Dropping `'unsafe-inline'` from `script-src` needs per-request nonces from a Next `proxy.ts`, which returns 500 under workerd for requests with cookies.
 
 ## Transcript Worker
 
