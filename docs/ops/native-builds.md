@@ -25,6 +25,7 @@ ALLOW_DEBUG_RELEASE_SIGNING=true ./gradlew :app:assembleRelease --console=plain
 - Output APK: `apps/conclave-skip/.build/Android/app/outputs/apk/release/app-release.apk`.
 - `ALLOW_DEBUG_RELEASE_SIGNING=true` signs with the debug key when `Android/app/keystore.properties` is absent. Use it only for local throwaway builds.
 - Both `Android/fastlane` and Xcode's "Run skip gradle" phase invoke the checked-in Gradle wrapper and use Homebrew JDK 21 when `JAVA_HOME` is unset and it is installed, so a separate Gradle install is not required.
+- Run one Gradle invocation per checkout at a time, counting `pnpm native:gates` and Xcode builds that run the "Run skip gradle" phase: concurrent runs share the Skip prebuild and `.build` outputs and fail spuriously.
 - Robolectric tests in `Tests/ConclaveTests/Skip` run only through `:Conclave:testDebugUnitTest` with an init script adding that folder, or `CONCLAVE_RUN_SKIP_GRADLE_TESTS=1` for `XCSkipTests`.
 
 ## iOS
