@@ -5,10 +5,6 @@ import Testing
 
 @MainActor
 struct S1bLobbyStatusTests {
-    static let policyFile = "Sources/Conclave/Features/Lobby/LobbyStatusPolicy.swift"
-    static let rowsFile = "Sources/Conclave/Features/Lobby/LobbyStatusRow+iOS.swift"
-    static let entryFile = "Sources/Conclave/Features/Lobby/EntryStatusBlock+iOS.swift"
-    static let lobbyFile = "Sources/Conclave/Features/Lobby/LobbyView+iOS.swift"
     static let link = "https://conclave.acmvit.in/rose-sora-luffy"
 
     static let permissionConfigs: [(MediaPermissionState, Bool)] = [

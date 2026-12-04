@@ -383,11 +383,6 @@ struct ENT7AccountTests {
         let firstBlock = try #require(blocks.first)
         #expect(firstBlock.text.contains("the c0nclav3 app"), "OQ9: the product name stays until the legal update")
     }
-
-    static let kotlinFiles = [
-        "Sources/Conclave/Skip/ui/account/AccountScreen.kt",
-        "Sources/Conclave/Skip/ui/account/PrivacyPolicyScreen.kt"
-    ]
 }
 
 @MainActor

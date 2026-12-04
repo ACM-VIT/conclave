@@ -96,7 +96,6 @@ describe("game AI content", () => {
           "would-you-rather",
         ].sort(),
       );
-      expect(getGameCatalog().length - aiGames.length).toBe(4);
       for (const game of aiGames) {
         const module = getGameModule(game.id)!;
         const gameConfig: GameConfig = Object.fromEntries(

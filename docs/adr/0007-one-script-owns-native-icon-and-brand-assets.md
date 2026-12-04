@@ -31,4 +31,4 @@
 
 - `packages/ui-tokens/scripts/gen-native-icons.py`: `DRAWABLES`, `APP_ICON`, `ADDITIVE_24PX`, `WHITE`, `GENERATED_MARK`
 - `packages/ui-tokens/scripts/gen-native-icons.test.py`
-- `scripts/quality/comments/policy.mjs`: `isProvenanceHash`
+- `scripts/quality/comments/policy.mjs`: `iconProvenanceIndexes`, `generatedIconOutput`

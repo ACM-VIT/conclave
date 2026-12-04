@@ -5,8 +5,6 @@ import Testing
 
 @MainActor
 struct S1bStageMomentsTests {
-    static let policyFile = "Sources/Conclave/Features/Meeting/Stage/ChromeAutoHidePolicy.swift"
-
     private func count(_ needle: String, in text: String) -> Int {
         text.components(separatedBy: needle).count - 1
     }

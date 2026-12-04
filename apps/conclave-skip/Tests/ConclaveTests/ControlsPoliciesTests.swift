@@ -523,12 +523,4 @@ struct ControlsViewModelWiringTests {
     }
 }
 #endif
-
-private func controlsPackageRoot() -> URL {
-    URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-}
-
-func controlsSource(_ packageRelativePath: String) throws -> String {
-    try String(contentsOf: controlsPackageRoot().appendingPathComponent(packageRelativePath).standardizedFileURL, encoding: .utf8)
-}
 #endif

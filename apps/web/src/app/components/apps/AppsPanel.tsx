@@ -48,7 +48,7 @@ const commandFailureCopy = (result: AppsCommandResult): string | null => {
 };
 
 const APPS_SDK_DOCS_URL =
-  "https://github.com/ACM-VIT/conclave/blob/main/packages/apps-sdk/docs/guides/add-a-new-app-integration.md";
+  "https://github.com/ACM-VIT/conclave/blob/main/packages/apps-sdk/README.md";
 
 export function AppsPanel({
   onClose,

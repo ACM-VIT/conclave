@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/unbound-method -- mediasoup methods are Vitest mocks in this unit harness. */
+/* oxlint-disable typescript/unbound-method -- mediasoup methods are Vitest mocks in this unit harness. */
 import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type { Consumer } from "mediasoup/types";

@@ -180,7 +180,7 @@ test("pre and post hooks of an expanded script are CI steps too", async () => {
         precheck: "node pre.js",
         check: "pnpm run lint && pnpm -C packages/sfu run test",
         postcheck: "pnpm -C packages/sfu run fixtures",
-        lint: "eslint .",
+        lint: "oxlint .",
         prelint: "node leaf-hook.js",
       },
     }));
@@ -224,7 +224,7 @@ test("a step added to pnpm check that CI does not run is reported", async () => 
     await writeFile(path.join(root, "package.json"), JSON.stringify({
       scripts: {
         check: "pnpm run lint && pnpm --filter web --filter sfu run typecheck && pnpm -C packages/sfu run fixtures --check",
-        lint: "eslint . && konsistent",
+        lint: "oxlint . && konsistent",
       },
     }));
     await writeFile(path.join(root, "apps/web/package.json"), JSON.stringify({ name: "web", scripts: { typecheck: "tsc" } }));

@@ -1,84 +1,66 @@
 #!/usr/bin/env node
 
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const __dirname = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(__dirname, "../../..");
+const USAGE = 'Usage: node packages/sfu/scripts/new-game.mjs <kebab-id> "Display Name"';
 
-const [, , rawId, ...nameParts] = process.argv;
-if (!rawId || !/^[a-z][a-z0-9-]*$/.test(rawId)) {
-  console.error('Usage: node packages/sfu/scripts/new-game.mjs <kebab-id> "Display Name"');
-  process.exit(1);
-}
-const id = rawId;
-const name = nameParts.join(" ") || id;
-const camel = id.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
-const Pascal = camel.charAt(0).toUpperCase() + camel.slice(1);
+const insertOnce = (text, pattern, replacement, file) => {
+  if (!pattern.test(text)) throw new Error(`${file}: cannot find ${pattern}; update new-game.mjs to match the file`);
+  return text.replace(pattern, replacement);
+};
 
-const modulePath = resolve(repoRoot, `packages/sfu/server/games/modules/${camel}.ts`);
-const rendererPath = resolve(repoRoot, `apps/web/src/app/components/games/${Pascal}Game.tsx`);
-const serverRegistry = resolve(repoRoot, "packages/sfu/server/games/registry.ts");
-const webRegistry = resolve(repoRoot, "apps/web/src/app/components/games/registry.tsx");
-
-if (existsSync(modulePath) || existsSync(rendererPath)) {
-  console.error(`Refusing to overwrite existing files for "${id}".`);
-  process.exit(1);
-}
-
-const moduleTemplate = `import {
-  GameMoveError,
-  type GameContext,
-  type GameModule,
-  type GameMove,
-} from "../types.js";
-
-type Phase = "lobby" | "active" | "results";
+const moduleSource = ({ id, name, camel, Pascal }) => `import { GameMoveError, type GameModule, type GameMove } from "../types.js";
 
 type ${Pascal}State = {
-  phase: Phase;
-  // TODO: model your authoritative state here.
+  phase: "lobby" | "active" | "results";
+};
+
+export type ${Pascal}Move = { type: "start" } | { type: "finish" };
+
+const decode${Pascal}Move = (move: GameMove): ${Pascal}Move => {
+  switch (move.type) {
+    case "start":
+    case "finish":
+      return { type: move.type };
+    default:
+      throw new GameMoveError(\`Unknown move: \${move.type}\`);
+  }
 };
 
 export const ${camel}Module: GameModule<${Pascal}State> = {
-  id: "${id}",
-  name: "${name}",
-  description: "TODO: one-line description shown in the launcher.",
+  id: ${JSON.stringify(id)},
+  name: ${JSON.stringify(name)},
+  description: ${JSON.stringify(name)},
   minPlayers: 1,
   maxPlayers: 24,
-  tickMs: 500,
 
-  setup(ctx: GameContext): ${Pascal}State {
+  setup(): ${Pascal}State {
     return { phase: "lobby" };
   },
 
-  onMove(state, move: GameMove, ctx): ${Pascal}State {
-    switch (move.type) {
-      case "start": {
-        if (!ctx.isAdmin(move.playerId)) throw new GameMoveError("Only the host can start");
+  onMove(state, move, ctx): ${Pascal}State {
+    const decoded = decode${Pascal}Move(move);
+    if (!ctx.isAdmin(move.playerId)) throw new GameMoveError("Only the host can do that");
+    switch (decoded.type) {
+      case "start":
         if (state.phase !== "lobby") throw new GameMoveError("Already running");
         return { ...state, phase: "active" };
-      }
-      default:
-        throw new GameMoveError(\`Unknown move: \${move.type}\`);
+      case "finish":
+        if (state.phase !== "active") throw new GameMoveError("Not running");
+        return { ...state, phase: "results" };
     }
-  },
-
-  onTick(state, ctx): ${Pascal}State {
-    // TODO: drive deadlines / countdowns here, or delete onTick + tickMs.
-    return state;
   },
 
   getPhase: (state) => state.phase,
 
-  // Never leak secrets here - this goes to everyone.
   publicView(state, ctx) {
-    return { phase: state.phase, serverNow: ctx.now, totalPlayers: ctx.players.length };
+    return { phase: state.phase, totalPlayers: ctx.activePlayers.length };
   },
 
-  // This player's private slice (hidden information lives here).
-  playerView(state, playerId, ctx) {
+  playerView() {
     return {};
   },
 
@@ -86,66 +68,138 @@ export const ${camel}Module: GameModule<${Pascal}State> = {
 };
 `;
 
-const rendererTemplate = `"use client";
+const rendererSource = ({ id, name, Pascal }) => `"use client";
 
-import React from "react";
+import { createTypedMove } from "@conclave/apps-sdk";
 import { color } from "@conclave/ui-tokens";
-import { HEAD_FONT, PrimaryButton, type GameViewProps } from "./gameUi";
+import { GameLobby, PrimaryButton, type GameViewProps } from "./gameUi";
+import type { ${Pascal}Move } from "./moves";
 
 type ${Pascal}Public = { phase: "lobby" | "active" | "results"; totalPlayers: number };
-type ${Pascal}Me = Record<string, never>;
 
 export default function ${Pascal}Game({
   pub,
+  players,
+  userId,
   isAdmin,
+  readOnly = false,
   move,
-}: GameViewProps<${Pascal}Public, ${Pascal}Me>) {
+}: GameViewProps<${Pascal}Public>) {
+  const send = createTypedMove<${Pascal}Move>(move);
+
   if (pub.phase === "lobby") {
     return (
+      <GameLobby
+        gameId=${JSON.stringify(id)}
+        title={${JSON.stringify(name)}}
+        blurb={${JSON.stringify(name)}}
+        players={players}
+        userId={userId}
+        isAdmin={isAdmin}
+        readOnly={readOnly}
+        onStart={() => {
+          void send({ type: "start" });
+        }}
+      />
+    );
+  }
+
+  if (pub.phase === "active") {
+    return (
       <div style={{ textAlign: "center", padding: "12px 4px" }}>
-        <p style={{ fontFamily: HEAD_FONT, fontSize: 17, color: color.text, margin: "0 0 16px" }}>
-          ${name}
+        <p style={{ fontSize: 13, color: color.textMuted, margin: "0 0 16px" }}>
+          {pub.totalPlayers} playing
         </p>
-        {isAdmin ? (
-          <PrimaryButton full onClick={() => move("start")}>Start</PrimaryButton>
-        ) : (
-          <p style={{ fontSize: 13, color: color.textFaint }}>Waiting for the host</p>
-        )}
+        {isAdmin && !readOnly ? (
+          <PrimaryButton
+            full
+            onClick={() => {
+              void send({ type: "finish" });
+            }}
+          >
+            Finish
+          </PrimaryButton>
+        ) : null}
       </div>
     );
   }
 
-  // TODO: render the active and results phases.
-  return <p style={{ fontSize: 13, color: color.textMuted }}>TODO: build ${name}.</p>;
+  return <p style={{ fontSize: 13, color: color.textMuted }}>Game over</p>;
 }
 `;
 
-writeFileSync(modulePath, moduleTemplate);
-writeFileSync(rendererPath, rendererTemplate);
+export const scaffoldGame = ({ root, id, name = id }) => {
+  if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(id ?? "")) throw new Error(USAGE);
+  const camel = id.replace(/-([a-z0-9])/g, (_, c) => c.toUpperCase());
+  const Pascal = camel.charAt(0).toUpperCase() + camel.slice(1);
+  const names = { id, name, camel, Pascal };
 
-let server = readFileSync(serverRegistry, "utf8");
-server = server.replace(
-  /(import type \{ GameCatalogEntry)/,
-  `import { ${camel}Module } from "./modules/${camel}.js";\n$1`,
-);
-server = server.replace(
-  /(\n\];\n\nconst REGISTRY)/,
-  `\n  ${camel}Module as GameModule,$1`,
-);
-writeFileSync(serverRegistry, server);
+  const paths = {
+    module: `packages/sfu/server/games/modules/${camel}.ts`,
+    renderer: `apps/web/src/app/components/games/${Pascal}Game.tsx`,
+    serverRegistry: "packages/sfu/server/games/registry.ts",
+    webRegistry: "apps/web/src/app/components/games/registry.tsx",
+    webMoves: "apps/web/src/app/components/games/moves.ts",
+  };
+  const at = (file) => resolve(root, file);
+  const read = (file) => readFileSync(at(file), "utf8");
 
-let web = readFileSync(webRegistry, "utf8");
-web = web.replace(
-  /(export const GAME_RENDERERS)/,
-  `import ${Pascal}Game from "./${Pascal}Game";\n\n$1`,
-);
-web = web.replace(
-  /(\n};\n\nexport const getGameRenderer)/,
-  `\n  "${id}": ${Pascal}Game as React.ComponentType<GameViewProps>,$1`,
-);
-writeFileSync(webRegistry, web);
+  for (const file of [paths.module, paths.renderer]) {
+    if (existsSync(at(file))) throw new Error(`Refusing to overwrite ${file}`);
+  }
 
-console.log(`Created game "${id}" (${name}).`);
-console.log(`  server: packages/sfu/server/games/modules/${camel}.ts`);
-console.log(`  web:    apps/web/src/app/components/games/${Pascal}Game.tsx`);
-console.log("Both registries updated. Fill in the reducer + renderer, then run a typecheck.");
+  let server = read(paths.serverRegistry);
+  if (new RegExp(`\\b${camel}Module\\b`).test(server)) throw new Error(`${paths.serverRegistry} already registers ${camel}Module`);
+  server = insertOnce(
+    server,
+    /^(import type \{ GameCatalogEntry)/m,
+    `import { ${camel}Module } from "./modules/${camel}.js";\n$1`,
+    paths.serverRegistry,
+  );
+  server = insertOnce(server, /(\n\];\n\nconst REGISTRY)/, `\n  ${camel}Module,$1`, paths.serverRegistry);
+
+  let web = read(paths.webRegistry);
+  web = insertOnce(
+    web,
+    /((?:^import \w+ from "\.\/\w+Game";\n)+)/m,
+    `$1import ${Pascal}Game from "./${Pascal}Game";\n`,
+    paths.webRegistry,
+  );
+  web = insertOnce(
+    web,
+    /(\n};\n\nexport const getGameRenderer)/,
+    `\n  ${JSON.stringify(id)}: ${Pascal}Game as React.ComponentType<GameViewProps>,$1`,
+    paths.webRegistry,
+  );
+
+  const moves = read(paths.webMoves);
+  if (moves.includes(`export type ${Pascal}Move `)) throw new Error(`${paths.webMoves} already declares ${Pascal}Move`);
+  const movesNext = `${moves.trimEnd()}\n\nexport type ${Pascal}Move = { type: "start" } | { type: "finish" };\n`;
+
+  writeFileSync(at(paths.module), moduleSource(names));
+  writeFileSync(at(paths.renderer), rendererSource(names));
+  writeFileSync(at(paths.serverRegistry), server);
+  writeFileSync(at(paths.webRegistry), web);
+  writeFileSync(at(paths.webMoves), movesNext);
+
+  const manifestScript = at("packages/sfu/scripts/gen-source-manifest.mjs");
+  if (existsSync(manifestScript)) execFileSync(process.execPath, [manifestScript], { stdio: "inherit" });
+
+  return paths;
+};
+
+const main = () => {
+  const [, , id, ...nameParts] = process.argv;
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
+  try {
+    const paths = scaffoldGame({ root, id, name: nameParts.join(" ") || id });
+    console.log(`Created game "${id}":`);
+    for (const file of Object.values(paths)) console.log(`  ${file}`);
+    console.log("Write packages/sfu/test/<module>.test.ts for its rules, then read packages/sfu/server/games/README.md.");
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+};
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

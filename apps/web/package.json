@@ -24,11 +24,12 @@
     "test:transcript-oracle": "vitest run test/transcript-caption-oracle.test.ts",
     "test": "pnpm run test:unit && pnpm run test:transcript-oracle",
     "test:outbox-model:extended": "OUTBOX_SIM_RUNS=10000 vitest run test/telemetry-outbox-model.test.ts",
+    "typegen": "next typegen",
     "typecheck": "next typegen && tsc --noEmit && pnpm run scheduling-email:typecheck && pnpm run transcript:typecheck",
     "sync:noise-suppressor": "node scripts/sync-noise-suppressor-assets.mjs",
     "sync:mediapipe": "node scripts/sync-mediapipe-assets.mjs",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "next typegen && node ../../scripts/quality/oxlint.mjs --disable-nested-config --type-aware ."
   },
   "dependencies": {
     "@conclave/ai": "workspace:*",
@@ -74,12 +75,11 @@
     "@types/react-dom": "^19.3.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "babel-plugin-react-compiler": "^1.0.0",
-    "eslint": "^10.15.0",
-    "eslint-plugin-react-hooks": "^7.1.1",
     "happy-dom": "^21.0.4",
+    "oxlint": "1.96.0",
+    "oxlint-tsgolint": "7.0.2009",
     "tailwindcss": "^4.3.5",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.73.0",
     "vitest": "^5.1.1",
     "wrangler": "^4.166.0",
     "yjs": "13.6.33"

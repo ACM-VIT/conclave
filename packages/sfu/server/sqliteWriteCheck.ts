@@ -40,7 +40,7 @@ export const assertSqliteWritable = (db: SqliteDatabase, path: string): void => 
     const reason = error instanceof Error ? error.message : String(error);
     if (!PERMISSION_ERROR.test(reason)) throw error;
     throw new Error(
-      `${path} is not writable by uid ${process.getuid?.() ?? "unknown"} (${reason}). Hand the recordings volume to the SFU user with the ownership step in packages/sfu/README.md; scripts/deploy-sfu.sh runs it before starting each container.`,
+      `${path} is not writable by uid ${process.getuid?.() ?? "unknown"} (${reason}). Hand the recordings volume to the SFU user (node:node): the ownership step in scripts/deploy-sfu.sh does this before starting each container.`,
       { cause: error },
     );
   }
