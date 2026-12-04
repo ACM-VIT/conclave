@@ -16,7 +16,7 @@ Two gaps needed code of our own:
 
 ## Decision
 
-Oxlint is the only JS/TS linter. `oxlint.config.mts` covers the workspace and `apps/web/oxlint.config.mts` covers the web app, both with `options.typeAware`. The local JS plugin `scripts/quality/oxlint-plugin.mjs` provides `conclave/no-comments` and `conclave/no-restricted-syntax`, a selector rule with ESLint's option shape. Lint runs through `scripts/quality/oxlint.mjs`, which reads Oxlint's JSON report and forgives only the stale-suppression summary.
+Oxlint is the only JS/TS linter. `oxlint.config.mts` covers the workspace with `options.typeAware`, and `apps/web/oxlint.config.mts` covers the web app, whose lint script passes `--type-aware` because Oxlint's language server rejects that option in a nested config. The local JS plugin `scripts/quality/oxlint-plugin.mjs` provides `conclave/no-comments`, `conclave/no-restricted-syntax`, a selector rule with ESLint's option shape, and `conclave/no-restricted-loads`, which applies the import-boundary patterns to template-literal `import()` and `require()`. Lint runs through `scripts/quality/oxlint.mjs`, which reads Oxlint's JSON report and forgives only the stale-suppression summary.
 
 ## Consequences
 
