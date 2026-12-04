@@ -247,6 +247,7 @@ describe("long shot with an answer judge", () => {
     const ctx = (now: number) => ({
       players: roster,
       activePlayers: roster,
+      reconnectingPlayers: [],
       rng: { next: () => 0, int: () => 0, shuffle: <T,>(items: readonly T[]) => items.slice(), pick: <T,>(items: readonly T[]) => items[0] },
       config: { mode: "classic", prompts: 3, lives: 2, pace: "normal" },
       content: null,
@@ -305,7 +306,7 @@ describe("long shot with an answer judge", () => {
   it("does not judge an answer sent while the fuse is paused", async () => {
     const session = fuseSession();
     const holder = view(session).turnPlayerId;
-    session.updateRoomMembership({ players: players.filter((player) => player.id === holder), adminIds: ["host"] });
+    session.updateRoomMembership({ players: players.filter((player) => player.id === holder), adminIds: ["host"], reconnectingIds: [] });
     session.tick(Date.now());
     const decide = fakeDecider();
     await submit(session, holder, offList, decide);
@@ -316,6 +317,7 @@ describe("long shot with an answer judge", () => {
     let state = longShotModule.setup({
       players,
       activePlayers: players,
+      reconnectingPlayers: [],
       rng: { next: () => 0, int: () => 0, shuffle: <T,>(items: readonly T[]) => items.slice(), pick: <T,>(items: readonly T[]) => items[0] },
       config: { mode: "classic", prompts: 3, lives: 2, pace: "normal" },
       content: null,
@@ -325,6 +327,7 @@ describe("long shot with an answer judge", () => {
     const ctx = (now: number) => ({
       players,
       activePlayers: players,
+      reconnectingPlayers: [],
       rng: { next: () => 0, int: () => 0, shuffle: <T,>(items: readonly T[]) => items.slice(), pick: <T,>(items: readonly T[]) => items[0] },
       config: { mode: "classic", prompts: 3, lives: 2, pace: "normal" },
       content: null,

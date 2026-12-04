@@ -154,12 +154,23 @@ const collectAdminIds = (room: Room): string[] => {
   return ids;
 };
 
+const collectReconnectingIds = (room: Room): string[] => {
+  const ids: string[] = [];
+  for (const client of room.clients.values()) {
+    if (client.socket.connected === false || room.hasPendingDisconnect(client.id)) {
+      ids.push(client.id);
+    }
+  }
+  return ids;
+};
+
 const syncGameSessionRoomMembership = (room: Room): GameSession | null => {
   const session = room.gameSession;
   if (!session) return null;
   session.updateRoomMembership({
     players: snapshotPlayers(room),
     adminIds: collectAdminIds(room),
+    reconnectingIds: collectReconnectingIds(room),
   });
   return session;
 };

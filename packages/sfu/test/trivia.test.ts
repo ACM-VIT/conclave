@@ -22,6 +22,7 @@ const context = (
 ): GameContext => ({
   players,
   activePlayers: options?.activePlayers ?? players,
+  reconnectingPlayers: [],
   rng,
   config: { questions: 3, pace: "normal" },
   content: null,

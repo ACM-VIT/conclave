@@ -4,6 +4,7 @@ import {
   type GameModule,
   type GameMove,
 } from "../types.js";
+import { allActivePlayersActed } from "../roundLoop.js";
 import { payloadField, requirePlayerTarget } from "../validation.js";
 import { selectOption } from "../config.js";
 import {
@@ -115,8 +116,7 @@ const tallyVotes = (state: ImposterState): ImposterResult => {
 };
 
 const everyoneVoted = (state: ImposterState, ctx: GameContext): boolean =>
-  ctx.activePlayers.length > 0 &&
-  ctx.activePlayers.every((player) => Boolean(state.votes[player.id]));
+  allActivePlayersActed(ctx, (playerId) => Boolean(state.votes[playerId]));
 
 export type ImposterMove =
   | { type: "start" }

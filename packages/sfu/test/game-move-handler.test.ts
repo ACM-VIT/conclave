@@ -121,4 +121,32 @@ describe("game:move", () => {
     expect(f.lastBroadcast()).toBeUndefined();
     clearInterval(f.room.gameTickTimer ?? undefined);
   });
+
+  it("settles a question without waiting on a player whose socket is in disconnect grace", async () => {
+    const f = fixture();
+    expect(await f.move(f.host.client, "start", null)).toEqual({ success: true });
+    f.ben.socket.connected = false;
+    f.pendingDisconnects.add("ben");
+
+    expect(await f.move(f.host.client, "answer", { choice: 0 })).toEqual({ success: true });
+    expect(await f.move(f.ana.client, "answer", { choice: 1 })).toEqual({ success: true });
+
+    const session = f.room.gameSession!;
+    expect(session.tick()).toBe(true);
+    expect(session.getPublicState().phase).toBe("reveal");
+    clearInterval(f.room.gameTickTimer ?? undefined);
+  });
+
+  it("still waits on a seat whose socket is connected", async () => {
+    const f = fixture();
+    expect(await f.move(f.host.client, "start", null)).toEqual({ success: true });
+
+    expect(await f.move(f.host.client, "answer", { choice: 0 })).toEqual({ success: true });
+    expect(await f.move(f.ana.client, "answer", { choice: 1 })).toEqual({ success: true });
+
+    const session = f.room.gameSession!;
+    expect(session.tick()).toBe(false);
+    expect(session.getPublicState().phase).toBe("question");
+    clearInterval(f.room.gameTickTimer ?? undefined);
+  });
 });

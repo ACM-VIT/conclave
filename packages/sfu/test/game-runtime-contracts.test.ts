@@ -74,8 +74,14 @@ const roundModule: GameModule<State> = {
     return loop.tick(state, ctx);
   },
   getPhase: (state) => state.phase,
-  publicView: (state) => ({ round: state.round, picks: state.picks }),
-  playerView: () => ({}),
+  publicView: (state, ctx) => ({
+    round: state.round,
+    picks: state.picks,
+    activePlayers: ctx.activePlayers.map((player) => player.id),
+  }),
+  playerView: (_state, _playerId, ctx) => ({
+    reconnectingPlayers: ctx.reconnectingPlayers.map((player) => player.id),
+  }),
   isFinished: (state) => state.phase === "results",
 };
 
@@ -191,6 +197,75 @@ describe("ADR 0018: a move is applied after the tick that was due when it arrive
     const result = session.applyMove("p2", "answer", { choice: 0 });
 
     expect(result).toEqual({ ok: false, error: "Not accepting answers right now", changed: true });
+    expect(session.getPublicState().phase).toBe("reveal");
+  });
+});
+
+describe("ADR 0018: a round never waits on a seat in reconnect grace", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ now: T0 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const inGrace = (session: GameSession, ids: string[]) =>
+    session.updateRoomMembership({ players, adminIds: ["p1"], reconnectingIds: ids });
+
+  it("keeps a seat in grace in activePlayers and lists it in reconnectingPlayers", () => {
+    const session = startedInPick();
+    inGrace(session, ["p3"]);
+
+    expect(session.getPublicState().view).toMatchObject({ activePlayers: ["p1", "p2", "p3"] });
+    expect(session.getPlayerView("p1")).toEqual({ reconnectingPlayers: ["p3"] });
+  });
+
+  it("settles a round once every connected seat acted while another seat is in grace", () => {
+    const session = startedInPick();
+    inGrace(session, ["p3"]);
+
+    expect(session.applyMove("p1", "pick", 1)).toEqual({ ok: true });
+    expect(session.applyMove("p2", "pick", 2)).toEqual({ ok: true });
+    expect(session.tick()).toBe(true);
+
+    expect(session.getPublicState().phase).toBe("reveal");
+  });
+
+  it("settles a round on the next tick when the last seat yet to act drops into grace", () => {
+    const session = startedInPick();
+    expect(session.applyMove("p1", "pick", 1)).toEqual({ ok: true });
+    expect(session.applyMove("p2", "pick", 2)).toEqual({ ok: true });
+    vi.setSystemTime(T0 + READY_MS + 1_000);
+    expect(session.tick()).toBe(false);
+
+    inGrace(session, ["p3"]);
+    expect(session.tick()).toBe(true);
+
+    expect(session.getPublicState().phase).toBe("reveal");
+  });
+
+  it("rides the deadline when every seat is in grace", () => {
+    const session = startedInPick();
+    inGrace(session, ["p1", "p2", "p3"]);
+    vi.setSystemTime(pickDeadline - 1);
+
+    expect(session.tick()).toBe(false);
+    expect(session.getPublicState().phase).toBe("pick");
+  });
+
+  it("waits again for a seat that comes back from grace before the round settles", () => {
+    const session = startedInPick();
+    inGrace(session, ["p3"]);
+    expect(session.applyMove("p1", "pick", 1)).toEqual({ ok: true });
+    inGrace(session, []);
+
+    expect(session.applyMove("p2", "pick", 2)).toEqual({ ok: true });
+    expect(session.tick()).toBe(false);
+    expect(session.getPublicState().phase).toBe("pick");
+
+    expect(session.applyMove("p3", "pick", 3)).toEqual({ ok: true });
+    expect(session.tick()).toBe(true);
     expect(session.getPublicState().phase).toBe("reveal");
   });
 });

@@ -21,6 +21,7 @@ export class GameSession {
   readonly hostId: string;
   private players: GamePlayer[];
   private activePlayers: GamePlayer[];
+  private reconnectingIds = new Set<string>();
   private readonly playerIds: Set<string>;
   private readonly rng: GameRng;
   private adminIds: Set<string>;
@@ -77,6 +78,7 @@ export class GameSession {
   updateRoomMembership(options: {
     players: GamePlayer[];
     adminIds: Iterable<string>;
+    reconnectingIds: Iterable<string>;
   }): void {
     const roomPlayers = dedupePlayers(options.players);
     const roomPlayerIds = new Set(roomPlayers.map((player) => player.id));
@@ -87,12 +89,16 @@ export class GameSession {
       this.playerIds.has(player.id),
     );
     this.adminIds = new Set(options.adminIds);
+    this.reconnectingIds = new Set(options.reconnectingIds);
   }
 
   private context(now: number = Date.now()): GameContext {
     return {
       players: this.players.slice(),
       activePlayers: this.activePlayers.slice(),
+      reconnectingPlayers: this.activePlayers.filter((player) =>
+        this.reconnectingIds.has(player.id),
+      ),
       rng: this.rng,
       config: this.config,
       content: this.content,

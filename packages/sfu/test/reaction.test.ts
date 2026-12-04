@@ -17,6 +17,7 @@ const rng: GameRng = {
 const context = (now: number): GameContext => ({
   players,
   activePlayers: players,
+  reconnectingPlayers: [],
   rng,
   config: { rounds: 3 },
   content: null,

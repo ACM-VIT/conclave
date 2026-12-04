@@ -199,6 +199,7 @@ describe("game AI content", () => {
         const state = module.setup({
           players,
           activePlayers: players,
+          reconnectingPlayers: [],
           rng: {
             next: () => 0,
             int: () => 0,

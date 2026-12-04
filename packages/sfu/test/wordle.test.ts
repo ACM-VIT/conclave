@@ -22,6 +22,7 @@ const context = (
 ): GameContext => ({
   players,
   activePlayers: options?.currentPlayers ?? players,
+  reconnectingPlayers: [],
   rng: rng(options?.pickIndex),
   config: { timeLimitMinutes: 3, wordSource: "setter", rounds: 1 },
   content: null,
@@ -57,6 +58,7 @@ describe("wordle game", () => {
     session.updateRoomMembership({
       players: remainingPlayers,
       adminIds: ["host"],
+      reconnectingIds: [],
     });
 
     expect(session.tick(1_500)).toBe(true);
@@ -232,6 +234,7 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id !== first),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     expect(s.tick(1_000)).toBe(true);
     expect(pub(s, 1_000).team!.currentTurnId).toBe(first);
@@ -247,9 +250,10 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id !== first),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     expect(s.tick(1_000)).toBe(true);
-    s.updateRoomMembership({ players: team, adminIds: ["host"] });
+    s.updateRoomMembership({ players: team, adminIds: ["host"], reconnectingIds: [] });
     expect(s.tick(2_000)).toBe(true);
     expect(s.tick(7_000)).toBe(false);
     expect(pub(s, 7_000).team!.currentTurnId).toBe(first);
@@ -263,6 +267,7 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id === setterId),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     for (const now of [500, 1_000, 30_000, 60_000, 100_000]) {
       expect(s.tick(now)).toBe(false);
@@ -277,6 +282,7 @@ describe("wordle team modes", () => {
     s.updateRoomMembership({
       players: team.filter((player) => player.id !== second),
       adminIds: ["host"],
+      reconnectingIds: [],
     });
     expect(s.applyMove(first, "passTurn", undefined)).toEqual({
       ok: false,
