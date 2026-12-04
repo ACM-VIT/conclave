@@ -14,7 +14,7 @@ Older Corepack and pnpm shims cannot launch the pinned pnpm's native executable.
 
 ### Toolchain Notes
 
-- Type checking uses TypeScript 7 through the `@typescript/native` alias. The `typescript` alias keeps TypeScript 6 available for ESLint until ESLint supports the native compiler API. Keep both aliases when upgrading dependencies.
+- Type checking uses TypeScript 7 through the `@typescript/native` alias. The `typescript` alias keeps TypeScript 6 available for the scripts and tests that load the JavaScript compiler API (`import ts from "typescript"`). Oxlint's type-aware rules run on tsgolint, which ships its own TypeScript 7. Keep both aliases when upgrading dependencies.
 - Conclave enforces a no-comments policy behind a ratchet (`pnpm run lint:comments`). When a choice needs explanation, write an ADR in [`docs/adr/`](./docs/adr/README.md) instead of a code comment.
 - Android native builds require JDK 21 and Android SDK Platform 37 (for OkHttp 5.5). Google Sign-In uses Android Credential Manager with the existing web OAuth client ID.
 

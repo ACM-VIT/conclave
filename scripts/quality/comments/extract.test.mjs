@@ -151,7 +151,7 @@ toolTest("only the allowlisted script directives are allowed", [], (t) => {
     [
       "triple-slash-reference",
       "vitest-environment",
-      "eslint-directive",
+      "lint-directive",
       null,
       "ts-expect-error",
       null,
@@ -328,7 +328,7 @@ toolTest("a directive is never part of a license header", [], (t) => {
   const onlyDirectives = ["/* eslint-disable no-console -- SPDX-License-Identifier: MIT */", "// hidden", "export {};"].join("\n");
   assert.deepEqual(
     extract(onlyDirectives, "b.ts").map((comment) => comment.allowed),
-    ["eslint-directive", null],
+    ["lint-directive", null],
   );
 });
 
@@ -934,4 +934,11 @@ toolTest("a fixture whose language needs an undeclared tool fails in every envir
   assert.throws(() => extract("x = 1\n", "a.py"), /a\.py needs python312, which this test does not declare/);
   assert.throws(() => extract("let a = 1\n", "A.swift"), /A\.swift needs swift, which this test does not declare/);
   assert.throws(() => extract("val a = 1\n", "A.kt"), /A\.kt needs jdk, which this test does not declare/);
+});
+
+test("JSX in plain JavaScript files is parsed and its comments are found", () => {
+  for (const file of ["view.js", "view.mjs", "view.cjs", "view.jsx"]) {
+    const comments = extractComments("export const View = () => <div>{/* note */}</div>;\n", file);
+    assert.deepEqual(comments.map(({ line, allowed }) => ({ line, allowed })), [{ line: 1, allowed: null }], file);
+  }
 });

@@ -2,7 +2,7 @@
 
 An ADR records one decision the code cannot express: why the code is shaped this way, what we rejected, or an outside constraint (a protocol, browser, vendor or platform rule) the code has to obey. A careful new maintainer who has not read it would get the code wrong.
 
-New code takes no comments. `conclave/no-comments` and the comment ratchet (`scripts/quality/comments/`) block new ones, so these records are where the reasons live. Older files still hold thousands of grandfathered comments, counted per file in `eslint-suppressions.json`, `apps/web/eslint-suppressions.json` and `scripts/quality/comments/baseline.json`; a file's count may fall but never rise.
+New code takes no comments. `conclave/no-comments` and the comment ratchet (`scripts/quality/comments/`) block new ones, so these records are where the reasons live. Older files still hold thousands of grandfathered comments, counted per file in `oxlint-suppressions.json`, `apps/web/oxlint-suppressions.json` and `scripts/quality/comments/baseline.json`; a file's count may fall but never rise.
 
 ## When to write one
 
@@ -60,7 +60,7 @@ Keep this table sorted by number. Code lists the paths and symbols, so a search 
 
 | ADR | Title | Status | Code |
 | --- | --- | --- | --- |
-| [0001](0001-workspace-lint-is-a-set-of-bug-catching-rules.md) | Workspace lint is a set of bug-catching rules | Accepted | `eslint.config.mjs`: `baseRules`, `typedRules`; `packages/sfu/utilities/untrusted.ts`: `asRecord`, `readString`, `readCoercedNumber` |
+| [0001](0001-workspace-lint-is-a-set-of-bug-catching-rules.md) | Workspace lint is a set of bug-catching rules | Accepted | `oxlint.config.mts`: `baseRules`, `typedRules`; `packages/sfu/utilities/untrusted.ts`: `asRecord`, `readString`, `readCoercedNumber` |
 | [0002](0002-a-client-host-claim-never-grants-host.md) | A client host claim never grants host | Accepted | `packages/meeting-core/src/host-grant.ts`: `resolveHostGrant`, `HostGrantInput`; `packages/meeting-core/test/host-grant.test.ts` |
 | [0003](0003-ai-credentials-stay-on-trusted-servers.md) | AI credentials stay on trusted servers | Accepted | `packages/ai/src/room-server.ts`: `roomAiEnvironment`, `fetchRoomAiEnvironment`, `describeRoomAiLookupFailure`; `packages/ai/src/catalog-server.ts`: model discovery fetches; `packages/ai/src/errors.ts`: `describeAiError`; `packages/sfu/server/roomAiSettings.ts`: `roomAiFeatureDefaults`; `packages/sfu/server/roomAiCredentials.ts`: `RoomAiCredentials` |
 | [0004](0004-ai-model-discovery-and-provider-adaptation.md) | AI model discovery admits known families and adapts provider output | Accepted | `packages/ai/src/models.ts`: `responseModelProfile`; `packages/ai/src/catalog-server.ts`; `packages/ai/src/providers/anthropic.ts`: `anthropicSchema`, structured output with web search; `packages/ai/src/providers/openai.ts`: Responses input replay |
@@ -89,3 +89,4 @@ Keep this table sorted by number. Code lists the paths and symbols, so a search 
 | [0027](0027-one-lifecycle-model-for-a-meeting-room.md) | One lifecycle model for a meeting room | Accepted | `packages/sfu/config/classes/Room.ts`: `publishRoles`, `grantHost`, `mayGrantHost`; `packages/sfu/server/admin/controlPlane.ts`: `applyHostGrant`, `ensureHost`; `packages/sfu/server/rooms.ts`: `writeSharedRoomState`, `settleOwnership`, `cleanupRoom`; `packages/sfu/server/roomLease.ts`: `holdsRoomLease`; `packages/sfu/test/room-lifecycle-model.test.ts` |
 | [0028](0028-stage-placement-owns-overlays-and-download-hints.md) | One stage placement owns tiles, the self-view overlay and the download hints | Accepted | `apps/web/src/app/lib/stage-overlay.ts`: `placeStageOverlay`; `apps/web/src/app/lib/meeting-stage-layout.ts`: `resolveMeetingStageLayout`; `apps/web/src/app/hooks/usePublishStagePlacement.ts`: `usePublishStagePlacement` |
 | [0029](0029-one-sarvam-socket-per-turn.md) | Every Sarvam turn gets its own socket | Accepted | `apps/web/transcript-worker/src/transcription/sarvam.ts`: `SarvamTurn`, `SarvamTranscriptionSession`; `apps/web/transcript-worker/src/transcription/socket-budget.ts`: `SocketBudget`; `apps/web/transcript-worker/src/room.ts` |
+| [0030](0030-lint-runs-on-oxlint.md) | Lint runs on Oxlint, with type-aware rules and a forgiving suppression check | Accepted | `oxlint.config.mts`; `apps/web/oxlint.config.mts`: `callSafetyRestrictions`, `mediaOwnershipRestrictions`; `scripts/quality/oxlint-plugin.mjs`: `noComments`, `noRestrictedSyntax`; `scripts/quality/oxlint.mjs`: `verdict`, `STALE_SUPPRESSIONS` |

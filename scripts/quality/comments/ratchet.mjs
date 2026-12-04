@@ -4,10 +4,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { countDisallowed, extractComments, extractFiles, listSourceFiles, prepareFiles } from "./extract.mjs";
-import { ESLINT_LANGUAGE, NO_COMMENTS_RULE, configuresNoComments, isFirstPartySource, languageOf, switchesOffNoComments } from "./policy.mjs";
+import { LINT_LANGUAGE, NO_COMMENTS_RULE, configuresNoComments, isFirstPartySource, languageOf, switchesOffNoComments } from "./policy.mjs";
 
 export const BASELINE_FILE = "scripts/quality/comments/baseline.json";
-export const ESLINT_SUPPRESSION_FILES = ["eslint-suppressions.json", "apps/web/eslint-suppressions.json"];
+export const LINT_SUPPRESSION_FILES = ["oxlint-suppressions.json", "apps/web/oxlint-suppressions.json"];
 const DEFAULT_BASE = "origin/staging";
 const UPDATE_COMMAND = "node scripts/quality/comments/ratchet.mjs --update";
 
@@ -27,7 +27,7 @@ const tryGit = (repo, args) => {
 };
 
 const ratchetedRecords = (repo, files = listSourceFiles(repo)) =>
-  extractFiles(repo, files.filter((file) => languageOf(file) !== ESLINT_LANGUAGE));
+  extractFiles(repo, files.filter((file) => languageOf(file) !== LINT_LANGUAGE));
 
 export const changedSince = (repo, bases) => {
   const files = new Set();
@@ -61,7 +61,7 @@ const flattenSuppressions = (suppressions) =>
 
 const RATCHET_FILES = [
   { file: BASELINE_FILE, flatten: (counts) => counts },
-  ...ESLINT_SUPPRESSION_FILES.map((file) => ({ file, flatten: flattenSuppressions })),
+  ...LINT_SUPPRESSION_FILES.map((file) => ({ file, flatten: flattenSuppressions })),
 ];
 
 const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
@@ -166,7 +166,7 @@ const openingCounts = (repo) => {
   const baseline = path.join(repo, BASELINE_FILE);
   if (!existsSync(baseline)) return new Map();
   const counts = new Map(Object.entries(readJson(baseline)));
-  for (const file of ESLINT_SUPPRESSION_FILES) {
+  for (const file of LINT_SUPPRESSION_FILES) {
     const local = path.join(repo, file);
     if (!existsSync(local)) continue;
     const dir = path.posix.dirname(file);
@@ -198,7 +198,7 @@ export const growthSinceBase = (repo, baseRef, mode) => {
 };
 
 export const inlineNoCommentsDisables = (repo) => {
-  const candidates = tryGit(repo, ["grep", "-l", "-z", "-E", "eslint", "--", "*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"]);
+  const candidates = tryGit(repo, ["grep", "-l", "-z", "-E", "(es|ox)lint", "--", "*.ts", "*.tsx", "*.mts", "*.cts", "*.js", "*.jsx", "*.mjs", "*.cjs"]);
   if (!candidates) return [];
   const files = new Set(listSourceFiles(repo));
   return candidates
