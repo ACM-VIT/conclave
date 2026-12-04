@@ -24,7 +24,7 @@ export const verdict = ({ status, signal = null, error = null, diagnostics, deny
   const finished = error === null && signal === null && (status === 0 || status === 1);
   const unexplained = status !== 0 && errors === 0 && !stale;
   const tooManyWarnings = (denyWarnings && warnings > 0) || warnings > maxWarnings;
-  return { findings, stale, exitCode: !finished || errors > 0 || unexplained || tooManyWarnings ? 1 : 0 };
+  return { findings, stale, warnings, tooManyWarnings, exitCode: !finished || errors > 0 || unexplained || tooManyWarnings ? 1 : 0 };
 };
 
 export const warningLimits = (args) => {
@@ -34,7 +34,8 @@ export const warningLimits = (args) => {
 };
 
 export const lint = (args, options = {}) => {
-  const result = runOxlint([...args, "--format=json"], options);
+  const quiet = args.includes("--quiet");
+  const result = runOxlint([...args.filter((arg) => arg !== "--quiet"), "--format=json"], options);
   if (result.error || result.signal) {
     process.stderr.write(result.stderr ?? "");
     console.error(`oxlint did not finish: ${result.error?.message ?? `stopped by ${result.signal}`}`);
@@ -49,15 +50,17 @@ export const lint = (args, options = {}) => {
     return result.status || 2;
   }
   process.stderr.write(result.stderr);
-  const { findings, stale, exitCode } = verdict({
+  const { findings, stale, warnings, tooManyWarnings, exitCode } = verdict({
     status: result.status,
     signal: result.signal,
     error: result.error ?? null,
     diagnostics: report.diagnostics,
     ...warningLimits(args),
   });
-  if (findings.length > 0) runOxlint(args, { ...options, stdio: "inherit" });
-  else console.log(`oxlint: no problems in ${report.number_of_files} files with ${report.number_of_rules} rules.`);
+  const shown = quiet ? findings.filter((diagnostic) => diagnostic.severity === "error") : findings;
+  if (shown.length > 0) runOxlint(args, { ...options, stdio: "inherit" });
+  else if (!tooManyWarnings) console.log(`oxlint: no problems in ${report.number_of_files} files with ${report.number_of_rules} rules.`);
+  if (tooManyWarnings) console.error(`oxlint: ${warnings} warning(s) exceed the --deny-warnings or --max-warnings limit.`);
   if (stale) {
     console.log("oxlint: oxlint-suppressions.json has entries that no longer occur. Lint passes; `pnpm comments:prune` lowers them.");
   }

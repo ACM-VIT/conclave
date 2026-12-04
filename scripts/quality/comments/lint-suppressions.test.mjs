@@ -97,6 +97,9 @@ test("--deny-warnings and --max-warnings still fail on warnings when stale entri
   assert.equal(run("--max-warnings", "0").status, 1);
   assert.equal(run("--max-warnings=0").status, 1);
   assert.equal(run("--max-warnings", "1").status, 0);
+  assert.equal(run("--quiet").status, 0);
+  assert.equal(run("--quiet", "--deny-warnings").status, 1);
+  assert.equal(run("--quiet", "--max-warnings=0").status, 1);
 });
 
 test("warning limits are counted in the verdict", () => {
