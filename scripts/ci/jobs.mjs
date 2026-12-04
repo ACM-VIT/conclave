@@ -12,6 +12,7 @@ export const jobs = {
       { dir: ".", script: "lint:workspace" },
       { dir: "apps/web", script: "lint", args: ["--pass-on-unpruned-suppressions"] },
       { dir: ".", script: "konsistent" },
+      { dir: ".", script: "lint:agent-docs" },
       { dir: ".", script: "lint:native" },
     ],
   },
