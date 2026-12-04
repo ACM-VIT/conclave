@@ -136,6 +136,21 @@ test("control-flow headers that span lines keep shorthand arguments in the closu
   assert.deepEqual(rules(source), [1, 8, 17].map((line) => `${line}:two-value-on-change`));
 });
 
+test("a control-flow header whose condition holds a closure still keeps the closure's scope", () => {
+  const source = [
+    ".onChange(of: markdown) { if markdown.contains(where: { $0 == \" \" }) { update($1) } }",
+    ".onChange(of: markdown) {",
+    "    if rows.contains(where: {",
+    "        $0.isEmpty",
+    "    }) {",
+    "        update($1)",
+    "    }",
+    "}",
+    ".onChange(of: markdown) { rows.first(where: { $0.ok }).map { use($0, $1) } }",
+  ].join("\n");
+  assert.deepEqual(rules(source), [1, 2].map((line) => `${line}:two-value-on-change`));
+});
+
 test("a one-value or no-value onChange passes in every closure form", () => {
   const source = [
     ".onChange(of: value) { [weak self] next in self?.apply(next) }",

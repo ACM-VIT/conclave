@@ -29,7 +29,25 @@ const CONTINUES_BELOW = /(?:[,([=]|&&|\|\|)\s*$/;
 const CONTINUES_ABOVE = /^\s*(?:&&|\|\||[.,)\]])/;
 
 const statementBefore = (before) => {
-  const lines = before.slice(Math.max(before.lastIndexOf(";"), before.lastIndexOf("{"), before.lastIndexOf("}")) + 1).split("\n");
+  let depth = 0;
+  let start = 0;
+  const breaks = [];
+  for (let index = before.length - 1; index >= 0; index -= 1) {
+    const char = before[index];
+    if (depth > 0) {
+      if (")]}".includes(char)) depth += 1;
+      else if ("([{".includes(char)) depth -= 1;
+    } else if (char === ")" || char === "]") {
+      depth = 1;
+    } else if ("([{};".includes(char)) {
+      start = index + 1;
+      break;
+    } else if (char === "\n") {
+      breaks.push(index);
+    }
+  }
+  const cuts = [start, ...breaks.reverse().map((index) => index + 1), before.length + 1];
+  const lines = cuts.slice(0, -1).map((cut, index) => before.slice(cut, cuts[index + 1] - 1));
   let first = lines.length - 1;
   while (first > 0 && (CONTINUES_BELOW.test(lines[first - 1]) || CONTINUES_ABOVE.test(lines[first]))) first -= 1;
   return lines.slice(first).join("\n");
