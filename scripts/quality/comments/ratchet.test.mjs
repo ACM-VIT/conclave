@@ -99,18 +99,18 @@ test("a baseline raised by hand since the base commit fails", (t) => {
   const repo = repoWith(t, {
     "app.css": "/* one */\na { z-index: 1 }\n",
     [BASELINE]: { "app.css": 1 },
-    "eslint-suppressions.json": { "src/a.ts": { "conclave/no-comments": { count: 1 } } },
+    "oxlint-suppressions.json": { "src/a.ts": { "conclave/no-comments": { count: 1 } } },
   });
   write(repo, {
     "app.css": "/* one */\n/* two */\na { z-index: 1 }\n",
     [BASELINE]: { "app.css": 2 },
-    "eslint-suppressions.json": { "src/a.ts": { "conclave/no-comments": { count: 3 } }, "src/b.ts": { "conclave/no-comments": { count: 1 } } },
+    "oxlint-suppressions.json": { "src/a.ts": { "conclave/no-comments": { count: 3 } }, "src/b.ts": { "conclave/no-comments": { count: 1 } } },
   });
   const result = ratchet(repo);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /baseline\.json: app\.css rose from 1 to 2 since/);
-  assert.match(result.stderr, /eslint-suppressions\.json: src\/a\.ts conclave\/no-comments rose from 1 to 3/);
-  assert.match(result.stderr, /eslint-suppressions\.json: src\/b\.ts conclave\/no-comments rose from 0 to 1/);
+  assert.match(result.stderr, /oxlint-suppressions\.json: src\/a\.ts conclave\/no-comments rose from 1 to 3/);
+  assert.match(result.stderr, /oxlint-suppressions\.json: src\/b\.ts conclave\/no-comments rose from 0 to 1/);
 });
 
 test("a base ref that is missing and cannot be fetched fails with a clear message", (t) => {
@@ -123,18 +123,53 @@ test("a base ref that is missing and cannot be fetched fails with a clear messag
   assert.match(result.stderr, /base ref no-such-ref is missing/);
 });
 
+const ratchetWithDefaultBase = (repo) =>
+  spawnSync(process.execPath, [RATCHET, "--repo", repo], { encoding: "utf8", env: cleanEnv() });
+
+test("with no base requested, a clone without origin/staging still checks the last commit and uncommitted changes", (t) => {
+  const repo = repoWith(t, { "app.css": "/* one */\na { z-index: 1 }\n", "src/view.ts": "export const v = 1;\n", [BASELINE]: { "app.css": 1 } });
+  write(repo, { "src/view.ts": "export const v = 2;\n" });
+  git(repo, "commit", "-q", "-m", "web only");
+  const clean = ratchetWithDefaultBase(repo);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(clean.stdout, /origin\/staging is missing, so comparing with HEAD\^1 \([0-9a-f]{8}\) only: run git fetch origin staging to check the whole branch/);
+  write(repo, { "app.css": "/* one */\na { z-index: 1 } /* two */\n" });
+  const commented = ratchetWithDefaultBase(repo);
+  assert.equal(commented.status, 1);
+  assert.match(commented.stderr, /app\.css: comments rose from 1 to 2/);
+});
+
+test("with no base requested, a single-commit clone without origin/staging checks uncommitted changes", (t) => {
+  const repo = repoWith(t, { "app.css": "/* one */\na { z-index: 1 }\n", [BASELINE]: { "app.css": 1 } });
+  write(repo, { "app.css": "/* one */\na { z-index: 1 } /* two */\n" });
+  const result = ratchetWithDefaultBase(repo);
+  assert.equal(result.status, 1);
+  assert.match(result.stdout, /HEAD has no parent, so checking uncommitted changes only/);
+  assert.match(result.stderr, /app\.css: comments rose from 1 to 2/);
+});
+
 test("an inline directive that switches the rule off fails", (t) => {
   const repo = repoWith(t, { [BASELINE]: {} });
   write(repo, {
     "src/block.ts": "/* eslint-disable conclave/no-comments -- quiet */\n// hidden\nexport {};\n",
     "src/blanket.ts": "/* eslint-disable -- everything */\n// hidden\nexport {};\n",
     "src/named.ts": "/* eslint-disable no-console -- prints a report */\nexport {};\n",
+    "src/ox-block.ts": "// oxlint-disable-next-line conclave/no-comments -- quiet\n// hidden\nexport {};\n",
+    "src/ox-named.ts": "/* oxlint-disable no-console -- prints a report */\nexport {};\n",
+    "src/ox-comma.ts": "/* oxlint-disable , -- temporary exception */\n// hidden\nexport {};\n",
+    "src/ox-commas.ts": "// oxlint-disable-next-line ,, -- temporary exception\nexport {};\n",
+    "src/ox-tight.ts": "/* oxlint-disable --temporary exception */\n// hidden\nexport {};\n",
   });
   const result = ratchet(repo);
   assert.equal(result.status, 1);
   assert.match(result.stderr, /src\/block\.ts:1: this directive switches off conclave\/no-comments/);
   assert.match(result.stderr, /src\/blanket\.ts:1: this directive switches off conclave\/no-comments/);
+  assert.match(result.stderr, /src\/ox-block\.ts:1: this directive switches off conclave\/no-comments/);
+  assert.match(result.stderr, /src\/ox-comma\.ts:1: this directive switches off conclave\/no-comments/);
+  assert.match(result.stderr, /src\/ox-commas\.ts:1: this directive switches off conclave\/no-comments/);
+  assert.match(result.stderr, /src\/ox-tight\.ts:1: this directive switches off conclave\/no-comments/);
   assert.doesNotMatch(result.stderr, /src\/named\.ts/);
+  assert.doesNotMatch(result.stderr, /src\/ox-named\.ts/);
 });
 
 test("an inline config comment that switches the rule off fails", (t) => {
@@ -192,7 +227,7 @@ test("push mode compares a commit on the base branch with its parent", (t) => {
 test("a deletion that was never pruned cannot be refilled later", (t) => {
   const repo = repoWith(t, {
     "src/a.ts": "// one\n// two\nexport const a = 1;\n",
-    "eslint-suppressions.json": { "src/a.ts": { "conclave/no-comments": { count: 2 } } },
+    "oxlint-suppressions.json": { "src/a.ts": { "conclave/no-comments": { count: 2 } } },
     [BASELINE]: {},
   });
   git(repo, "checkout", "-q", "base");
@@ -227,8 +262,8 @@ test("the first promotion accepts only comments covered by the opening inventory
     "packages/new.ts": "// existing package comment\nexport {};\n",
     "apps/web/src/new.ts": "// existing web comment\nexport {};\n",
     "scripts/run.sh": "# existing shell comment\nrun\n",
-    "eslint-suppressions.json": { "packages/new.ts": { "conclave/no-comments": { count: 1 } } },
-    "apps/web/eslint-suppressions.json": { "src/new.ts": { "conclave/no-comments": { count: 1 } } },
+    "oxlint-suppressions.json": { "packages/new.ts": { "conclave/no-comments": { count: 1 } } },
+    "apps/web/oxlint-suppressions.json": { "src/new.ts": { "conclave/no-comments": { count: 1 } } },
     [BASELINE]: { "scripts/run.sh": 1 },
   });
   git(repo, "commit", "-q", "-m", "adopt ratchet with inherited files");
@@ -239,7 +274,7 @@ test("the first promotion accepts only comments covered by the opening inventory
   write(repo, {
     "packages/new.ts": "// existing package comment\n// above opening inventory\nexport {};\n",
     "packages/uncovered.ts": "// not part of the opening inventory\nexport {};\n",
-    "eslint-suppressions.json": {
+    "oxlint-suppressions.json": {
       "packages/new.ts": { "conclave/no-comments": { count: 1 } },
       "packages/uncovered.ts": { "no-console": { count: 1 } },
     },
@@ -258,7 +293,7 @@ test("a branch cut before adoption cannot use an opening inventory after the tar
   git(repo, "checkout", "-q", "feature");
   write(repo, {
     "packages/new.ts": "// not inherited\nexport {};\n",
-    "eslint-suppressions.json": { "packages/new.ts": { "conclave/no-comments": { count: 1 } } },
+    "oxlint-suppressions.json": { "packages/new.ts": { "conclave/no-comments": { count: 1 } } },
     [BASELINE]: {},
   });
   git(repo, "commit", "-q", "-m", "add a comment from a stale branch");

@@ -17,12 +17,13 @@ const rng: GameRng = {
 
 const context = (
   now: number,
-  options?: { activePlayers?: GamePlayer[]; roster?: GamePlayer[] },
+  options?: { activePlayers?: GamePlayer[]; roster?: GamePlayer[]; reconnectingPlayers?: GamePlayer[] },
 ): GameContext => {
   const roster = options?.roster ?? players;
   return {
     players: roster,
     activePlayers: options?.activePlayers ?? roster,
+    reconnectingPlayers: options?.reconnectingPlayers ?? [],
     rng,
     config: { category: "surprise" },
     content: null,
@@ -34,6 +35,7 @@ const context = (
 const inVote = (options?: {
   activePlayers?: GamePlayer[];
   roster?: GamePlayer[];
+  reconnectingPlayers?: GamePlayer[];
 }) => {
   let state = imposterModule.setup(context(0, options));
   state = imposterModule.onMove(
@@ -194,5 +196,37 @@ describe("imposter game", () => {
     };
     expect(view.totalPlayers).toBe(3);
     expect(view.result?.crewWon).toBe(true);
+  });
+
+  it("resolves once every connected player votes, without waiting on a seat in reconnect grace", () => {
+    const roster: GamePlayer[] = [...players, { id: "p4", name: "Sam" }];
+    const options = { roster, reconnectingPlayers: roster.filter((player) => player.id === "p4") };
+
+    let state = inVote(options);
+    for (const [playerId, target] of [["host", "p2"], ["p2", "host"]]) {
+      state = imposterModule.onMove(state, { playerId, type: "vote", payload: { target } }, context(8_000, options));
+    }
+    expect(imposterModule.getPhase(state)).toBe("vote");
+
+    state = imposterModule.onMove(
+      state,
+      { playerId: "p3", type: "vote", payload: { target: "host" } },
+      context(8_000, options),
+    );
+    expect(imposterModule.getPhase(state)).toBe("result");
+    expect(state.votes.p4).toBeUndefined();
+  });
+
+  it("closes the vote on the next tick when the last voter drops into reconnect grace", () => {
+    let state = inVote();
+    for (const [playerId, target] of [["host", "p2"], ["p2", "host"]]) {
+      state = imposterModule.onMove(state, { playerId, type: "vote", payload: { target } }, context(8_000));
+    }
+    expect(imposterModule.getPhase(imposterModule.onTick!(state, context(8_500)))).toBe("vote");
+
+    const options = { reconnectingPlayers: players.filter((player) => player.id === "p3") };
+    const closed = imposterModule.onTick!(state, context(8_500, options));
+    expect(imposterModule.getPhase(closed)).toBe("result");
+    expect(closed.result).toMatchObject({ tie: true, votedOutId: null });
   });
 });

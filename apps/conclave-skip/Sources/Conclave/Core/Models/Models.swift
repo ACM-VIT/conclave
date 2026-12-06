@@ -359,30 +359,30 @@ struct ChatSendStatus: Equatable {
 
 struct ChatMessage: Identifiable, Equatable {
     let id: String
-    let userId: String
-    let displayName: String
-    let content: String
-    let timestamp: Date
-    let gif: ChatGifAttachment?
-    let image: ChatImageAttachment?
+    var userId: String
+    var displayName: String
+    var content: String
+    var timestamp: Date
+    var gif: ChatGifAttachment?
+    var image: ChatImageAttachment?
 
-    let isDirect: Bool
-    let dmTargetUserId: String?
-    let dmTargetDisplayName: String?
-    let roomId: String?
-    let replyTo: ChatReplyPreview?
+    var isDirect: Bool
+    var dmTargetUserId: String?
+    var dmTargetDisplayName: String?
+    var roomId: String?
+    var replyTo: ChatReplyPreview?
 
-    let clientId: String?
+    var clientId: String?
 
-    let sendStatus: ChatSendStatus?
+    var sendStatus: ChatSendStatus?
 
-    let reactions: [ChatMessageReaction]
+    var reactions: [ChatMessageReaction]
 
-    let isTts: Bool
+    var isTts: Bool
 
-    let ttsVoiceToken: String?
+    var ttsVoiceToken: String?
 
-    let suppressEmbeds: Bool
+    var suppressEmbeds: Bool
 
     init(
         id: String = UUID().uuidString,

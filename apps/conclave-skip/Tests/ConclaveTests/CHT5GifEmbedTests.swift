@@ -278,4 +278,41 @@ struct CHT5GifEmbedTests {
         #expect(driver.chat === shell.chat, "the local keeps the driver alive through the search")
     }
 }
+
+#if os(macOS)
+@MainActor
+struct ChatSuppressedEmbedsSendTests {
+    private let dismissedURL = "https://a.example/x"
+
+    private func joinedViewModel() -> MeetingViewModel {
+        let viewModel = isolatedViewModel()
+        viewModel.state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
+        viewModel.state.sfuUserId = "local@example.com"
+        viewModel.state.displayName = "Local"
+        viewModel.state.roomId = "room-a"
+        viewModel.state.connectionState = ConnectionState.joined
+        return viewModel
+    }
+
+    private func sentMessage(_ viewModel: MeetingViewModel) -> ChatMessage? {
+        viewModel.state.chatMessages.first { $0.content.contains(dismissedURL) }
+    }
+
+    @Test func aTypedDirectMessageSendsWithoutTheDismissedPreview() async {
+        let viewModel = joinedViewModel()
+        #expect(viewModel.chat.send(text: "/dm Avery look " + dismissedURL, suppressEmbedsFor: dismissedURL) == .dispatched)
+        #expect(await settle { sentMessage(viewModel)?.delivery == .delivered })
+        #expect(viewModel.socketManager.testLastSendSuppressedEmbeds)
+        #expect(sentMessage(viewModel)?.suppressEmbeds == true)
+    }
+
+    @Test func aConclaveQuestionSendsWithoutTheDismissedPreview() async {
+        let viewModel = joinedViewModel()
+        #expect(viewModel.chat.send(text: "@Conclave what is " + dismissedURL, suppressEmbedsFor: dismissedURL) == .dispatched)
+        #expect(await settle { sentMessage(viewModel)?.delivery == .delivered })
+        #expect(viewModel.socketManager.testLastSendSuppressedEmbeds)
+        #expect(sentMessage(viewModel)?.suppressEmbeds == true)
+    }
+}
+#endif
 #endif

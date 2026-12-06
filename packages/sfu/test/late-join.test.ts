@@ -174,7 +174,7 @@ describe("late-join seats", () => {
     expect(session.requestSeat({ id: "late", name: "Late Joiner" })).toEqual({
       ok: true,
     });
-    session.updateRoomMembership({ players, adminIds: ["host"] });
+    session.updateRoomMembership({ players, adminIds: ["host"], reconnectingIds: [] });
 
     expect(session.hasPendingPlayer("late")).toBe(false);
     expect(session.getPublicState(0).pendingJoiners).toEqual([]);

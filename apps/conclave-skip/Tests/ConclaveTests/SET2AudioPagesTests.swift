@@ -152,10 +152,5 @@ struct SET2AudioPagesTests {
     nonisolated static func freshDefaults() -> UserDefaults {
         IsolatedDefaults.make()
     }
-
-    static func source(_ path: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-    }
 }
 #endif

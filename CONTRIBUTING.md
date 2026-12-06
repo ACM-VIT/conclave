@@ -3,18 +3,18 @@
 ## Setup
 
 1. Fork and clone the repository, then create a feature branch.
-2. Install Node.js `>=22.22.0` and `pnpm` `12.16.1`.
+2. Install the Node.js and `pnpm` versions named by `engines` and `packageManager` in [`package.json`](./package.json).
 3. Install dependencies:
 
 ```bash
 pnpm install
 ```
 
-Older Corepack and pnpm shims cannot launch pnpm 12's native executable. If your `pnpm` binary fails, install it with `npx get-pnpm 12.16.1` or invoke it via `npm exec --yes --package=pnpm@12.16.1 -- pnpm`.
+Older Corepack and pnpm shims cannot launch the pinned pnpm's native executable. If your `pnpm` binary fails, install it with `npx get-pnpm <version>` or invoke it via `npm exec --yes --package=pnpm@<version> -- pnpm`, using the `packageManager` version.
 
 ### Toolchain Notes
 
-- Type checking uses TypeScript 7 through the `@typescript/native` alias. The `typescript` alias keeps TypeScript 6 available for ESLint until ESLint supports the native compiler API. Keep both aliases when upgrading dependencies.
+- Type checking uses TypeScript 7 through the `@typescript/native` alias. The `typescript` alias keeps TypeScript 6 available for the scripts and tests that load the JavaScript compiler API (`import ts from "typescript"`). Oxlint's type-aware rules run on tsgolint, which ships its own TypeScript 7. Keep both aliases when upgrading dependencies.
 - Conclave enforces a no-comments policy behind a ratchet (`pnpm run lint:comments`). When a choice needs explanation, write an ADR in [`docs/adr/`](./docs/adr/README.md) instead of a code comment.
 - Android native builds require JDK 21 and Android SDK Platform 37 (for OkHttp 5.5). Google Sign-In uses Android Credential Manager with the existing web OAuth client ID.
 
@@ -59,18 +59,14 @@ While iterating on a single surface, run its local checks:
 - SFU: `pnpm -C packages/sfu run typecheck`, `pnpm -C packages/sfu run test`
 - Apps SDK: `pnpm -C packages/apps-sdk run typecheck`, `pnpm -C packages/apps-sdk run check:apps`
 - Shared browser: `pnpm -C packages/shared-browser run typecheck`, `pnpm -C packages/shared-browser run test`
-- Native: `swift build --package-path apps/conclave-skip && swift test --package-path apps/conclave-skip` (plus Android/iOS builds from [`apps/conclave-skip/README.md`](./apps/conclave-skip/README.md) when touching platform code)
+- Native: `pnpm native:gates` (plus the iOS and release builds in [`docs/ops/native-builds.md`](./docs/ops/native-builds.md) when touching platform code)
 
 ## Apps SDK Changes
 
 If your change adds an in-meeting app, game, or runtime capability, read these first:
 
-- Docs home: [`packages/apps-sdk/docs/README.md`](./packages/apps-sdk/docs/README.md)
-- New collaborative app: [`packages/apps-sdk/docs/guides/add-a-new-app-integration.md`](./packages/apps-sdk/docs/guides/add-a-new-app-integration.md)
-- New authority app: [`packages/apps-sdk/docs/guides/build-an-authority-app.md`](./packages/apps-sdk/docs/guides/build-an-authority-app.md)
-- New server-authoritative game: [`packages/apps-sdk/docs/guides/add-a-game.md`](./packages/apps-sdk/docs/guides/add-a-game.md)
-- Contributor checklist: [`packages/apps-sdk/docs/guides/contributing-to-apps-sdk.md`](./packages/apps-sdk/docs/guides/contributing-to-apps-sdk.md)
-- Troubleshooting: [`packages/apps-sdk/docs/guides/troubleshooting.md`](./packages/apps-sdk/docs/guides/troubleshooting.md)
+- Apps (document and authority): [`packages/apps-sdk/README.md`](./packages/apps-sdk/README.md)
+- Server-authoritative games: [`packages/sfu/server/games/README.md`](./packages/sfu/server/games/README.md)
 
 Scaffold and validation commands:
 

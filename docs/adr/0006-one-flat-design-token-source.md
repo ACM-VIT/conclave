@@ -9,8 +9,8 @@
 
 ## Decision
 
-- Web colors are solid hex so Tailwind opacity modifiers such as `bg-accent/15` work. There are no shadow, glow or elevation tokens.
-- `tokens.css` mirrors the web values in `tokens.ts` by hand. Keep the two in sync.
+- The Tailwind theme colors in `tokens.css` are solid hex so Tailwind opacity modifiers such as `bg-accent/15` work. The `color` export in `tokens.ts` also holds translucent `rgba` values (muted and faint text, the soft accent and danger fills, borders and scrims), and those have no theme entry. There are no shadow, glow or elevation tokens.
+- `tokens.css` mirrors the solid web values in `tokens.ts` by hand. Keep the two in sync.
 - Spacing on the web is Tailwind's own scale. The tokens do not override it, so existing utilities keep working.
 - PolySans is the single sans face. Bulky Wide is the only expressive face and is used for headings only. There is no mono font token.
 - Motion has an instant tier and one fast tier, and no slow or decorative duration.

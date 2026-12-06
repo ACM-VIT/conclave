@@ -299,6 +299,9 @@ const enterReady = (state: LongShotState, index: number, ctx: GameContext): Long
 
 const classicLocked = (entry: ClassicEntry | undefined): boolean => Boolean(entry?.answer);
 
+const everyoneLocked = (state: LongShotState, ctx: GameContext): boolean =>
+  allActivePlayersActed(ctx, (playerId) => classicLocked(state.entries[playerId]));
+
 const scoreClassicRound = (state: LongShotState, ctx: GameContext): LongShotState => {
   const prompt = currentPrompt(state);
   if (!prompt) return { ...state, phase: "reveal", deadline: ctx.now + REVEAL_MS };
@@ -698,7 +701,7 @@ const answerClassic = (
         at: ctx.now,
       };
   const entries = { ...state.entries, [playerId]: entry };
-  const everyone = allActivePlayersActed(ctx, (id) => classicLocked(entries[id]));
+  const everyone = everyoneLocked({ ...state, entries }, ctx);
   return { ...state, entries, deadline: everyone ? ctx.now : state.deadline };
 };
 
@@ -1021,7 +1024,7 @@ const longShotRules: GameModule<LongShotState> = {
           ? { ...state, phase: "prompt", deadline: ctx.now + state.promptMs }
           : state;
       case "prompt":
-        return ctx.now >= state.deadline ? scoreClassicRound(state, ctx) : state;
+        return ctx.now >= state.deadline || everyoneLocked(state, ctx) ? scoreClassicRound(state, ctx) : state;
       case "reveal": {
         if (ctx.now < state.deadline) return state;
         const nextIndex = state.promptIndex + 1;

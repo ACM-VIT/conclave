@@ -17,10 +17,11 @@ const rng = (pickIndex = 0): GameRng => ({
 
 const context = (
   now: number,
-  options?: { currentPlayers?: GamePlayer[]; pickIndex?: number },
+  options?: { currentPlayers?: GamePlayer[]; pickIndex?: number; reconnectingPlayers?: GamePlayer[] },
 ): GameContext => ({
   players,
   activePlayers: options?.currentPlayers ?? players,
+  reconnectingPlayers: options?.reconnectingPlayers ?? [],
   rng: rng(options?.pickIndex),
   config: { gridSize: "6", rounds: 1, timeLimitMinutes: 3 },
   content: null,
@@ -340,10 +341,36 @@ describe("zip game module", () => {
     expect(completed.players.bob.outcome).toBeNull();
     expect(completed.phase).toBe("results");
   });
+
+  it("finishes when every connected player has completed while another is in reconnect grace", () => {
+    const inGrace = { reconnectingPlayers: players.filter((player) => player.id === "bob") };
+    const playing = zipModule.onMove(
+      zipModule.setup(context(0)),
+      { playerId: "host", type: "start", payload: undefined },
+      context(1000),
+    );
+    const withHostFinished = zipModule.onMove(
+      playing,
+      { playerId: "host", type: "move", payload: { cells: playing.solutionPath } },
+      context(2000, inGrace),
+    );
+    expect(withHostFinished.phase).toBe("playing");
+
+    const completed = zipModule.onMove(
+      withHostFinished,
+      { playerId: "alice", type: "move", payload: { cells: playing.solutionPath } },
+      context(3000, inGrace),
+    );
+
+    expect(completed.players.bob.outcome).toBeNull();
+    expect(completed.phase).toBe("results");
+  });
+
   it("supports nextRound for multi-round games", () => {
     const ctx = (now: number): GameContext => ({
       players,
       activePlayers: players,
+      reconnectingPlayers: [],
       rng: rng(),
       config: { gridSize: "6", rounds: 3 },
       content: null,
@@ -376,6 +403,7 @@ describe("zip game module", () => {
     const ctx = (now: number): GameContext => ({
       players,
       activePlayers: players,
+      reconnectingPlayers: [],
       rng: rng(),
       config: { gridSize: "6", rounds: 1 },
       content: null,

@@ -40,7 +40,7 @@ The join card is #310's. The reducer and the camera session own media from the m
 ## Code
 
 - `apps/web/src/app/components/JoinScreen.tsx`: `captureSlotsRef`, `replacePreviewTracks`, `settlePreviewForEntry`, `commitPrejoinMedia`, `dropReleasedPreview`
-- `apps/web/src/app/meets-client.tsx`: `handlePrejoinMediaCommit`, `rejoinMedia`, `pageTenant`
+- `apps/web/src/app/meets-client.tsx`: `handlePrejoinMediaCommit`, `rejoinMedia`, `resolveMeetingClientId` (the tenant the rejoin store is keyed by)
 - `apps/web/src/app/hooks/useMeetSocket.ts`: `getJoinMediaNeeds`, `resolveMediaPublishIntent`
 - `apps/web/src/app/hooks/useMeetRefs.ts`: `deviceIntents`, `skipMutedMicWarmupRef`
 - `apps/web/src/app/lib/device-intent.ts`, `apps/web/src/app/lib/camera-session.ts`, `apps/web/src/app/lib/rejoin-intent.ts`

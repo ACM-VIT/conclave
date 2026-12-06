@@ -189,7 +189,5 @@ struct FND3ContentComponentsTests {
         }
         #expect(Array(ComponentGalleryCatalog.contrastPairs.suffix(14).map { $0.id }) == expected.map { $0.0 })
     }
-
-    static let composerGlassFile = "Sources/Conclave/DesignSystem/iOS/Components/ConclaveComposerGlass+iOS.swift"
 }
 #endif

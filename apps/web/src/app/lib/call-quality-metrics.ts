@@ -5,7 +5,7 @@ import type { ConnectionState, MeetError, MeetFailureReason, VideoQuality } from
 /**
  * Call-quality metrics for one browser tab, sent as at most three PostHog
  * events per call: `call_join`, `call_first_media` and `call_summary`
- * (documented in telemetry.md). Raw getStats counters are folded into
+ * (fields in telemetry-schema.ts). Raw getStats counters are folded into
  * totals here, so a 12-person call costs the same three events per client
  * as a 2-person one.
  */

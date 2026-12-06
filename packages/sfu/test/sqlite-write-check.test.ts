@@ -46,7 +46,7 @@ describe.skipIf(runsAsRoot)("SQLite write check at startup", () => {
       await store.open().close?.();
       chmodSync(join(dir, "conclave.sqlite"), 0o444);
 
-      expect(() => store.open()).toThrow(/conclave\.sqlite is not writable[\s\S]*ownership step in packages\/sfu\/README\.md/);
+      expect(() => store.open()).toThrow(/conclave\.sqlite is not writable[\s\S]*ownership step in scripts\/deploy-sfu\.sh/);
     });
 
     it(`refuses a ${store.name} database whose directory the SFU cannot write`, async () => {

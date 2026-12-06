@@ -247,6 +247,7 @@ describe("long shot with an answer judge", () => {
     const ctx = (now: number) => ({
       players: roster,
       activePlayers: roster,
+      reconnectingPlayers: [],
       rng: { next: () => 0, int: () => 0, shuffle: <T,>(items: readonly T[]) => items.slice(), pick: <T,>(items: readonly T[]) => items[0] },
       config: { mode: "classic", prompts: 3, lives: 2, pace: "normal" },
       content: null,
@@ -305,17 +306,29 @@ describe("long shot with an answer judge", () => {
   it("does not judge an answer sent while the fuse is paused", async () => {
     const session = fuseSession();
     const holder = view(session).turnPlayerId;
-    session.updateRoomMembership({ players: players.filter((player) => player.id === holder), adminIds: ["host"] });
+    session.updateRoomMembership({ players: players.filter((player) => player.id === holder), adminIds: ["host"], reconnectingIds: [] });
     session.tick(Date.now());
     const decide = fakeDecider();
     await submit(session, holder, offList, decide);
     expect(decide).not.toHaveBeenCalled();
   });
 
+  it("pauses instead of scoring a holder's answer when the last opponent left since the last tick", async () => {
+    const session = fuseSession();
+    const holder = view(session).turnPlayerId;
+    const listed = bankPrompt(promptText(session)).answers[0].display;
+    session.updateRoomMembership({ players: players.filter((player) => player.id === holder), adminIds: ["host"], reconnectingIds: [] });
+
+    expect(await submit(session, holder, listed, null)).toEqual({ ok: false, error: "Waiting for players", changed: true });
+    expect(view(session).chain).toHaveLength(0);
+    expect(view(session).turnPlayerId).toBe(holder);
+  });
+
   it("does not reuse a verdict for text the judge never saw", () => {
     let state = longShotModule.setup({
       players,
       activePlayers: players,
+      reconnectingPlayers: [],
       rng: { next: () => 0, int: () => 0, shuffle: <T,>(items: readonly T[]) => items.slice(), pick: <T,>(items: readonly T[]) => items[0] },
       config: { mode: "classic", prompts: 3, lives: 2, pace: "normal" },
       content: null,
@@ -325,6 +338,7 @@ describe("long shot with an answer judge", () => {
     const ctx = (now: number) => ({
       players,
       activePlayers: players,
+      reconnectingPlayers: [],
       rng: { next: () => 0, int: () => 0, shuffle: <T,>(items: readonly T[]) => items.slice(), pick: <T,>(items: readonly T[]) => items[0] },
       config: { mode: "classic", prompts: 3, lives: 2, pace: "normal" },
       content: null,
@@ -468,6 +482,25 @@ describe("answer judging while the clock runs", () => {
     expect(session.applyMove("host", "answer", { text: offList }, { verified: prepared.ok ? prepared.verified : null, receivedAt })).toEqual({ ok: true });
     expect(me(session, "host").answer).toMatchObject({ tier: "rare" });
     expect(session.tick(deadline + 1_500)).toBe(true);
+    expect(session.getPublicState().phase).toBe("reveal");
+  });
+
+  it("scores an on-time answer whose player drops into reconnect grace while it is judged", async () => {
+    const session = classicSession();
+    const listed = bankPrompt(promptText(session)).answers;
+    const { decide, release } = gate();
+    const receivedAt = Date.now() - 1_000;
+    const pending = session.prepareMove("p3", "answer", { text: offList }, { decide, signal: new AbortController().signal, receivedAt });
+    session.updateRoomMembership({ players, adminIds: ["host"], reconnectingIds: ["p3"] });
+    expect(await submit(session, "host", listed[0].display, decide)).toEqual({ ok: true });
+    expect(await submit(session, "p2", listed[1].display, decide)).toEqual({ ok: true });
+    expect(session.tick()).toBe(false);
+    expect(session.getPublicState().phase).toBe("prompt");
+    release();
+    const prepared = await pending;
+    expect(session.applyMove("p3", "answer", { text: offList }, { verified: prepared.ok ? prepared.verified : null, receivedAt })).toEqual({ ok: true });
+    expect(me(session, "p3").answer).toMatchObject({ tier: "rare", points: 600 });
+    expect(session.tick()).toBe(true);
     expect(session.getPublicState().phase).toBe("reveal");
   });
 

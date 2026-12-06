@@ -287,8 +287,6 @@ struct TypographyHapticsGalleryContractsTests {
         #expect(ComponentGalleryCatalog.compactBarMoveOrder == ["shareScreen"])
     }
 
-    static let composerGlassFile = "Sources/Conclave/DesignSystem/iOS/Components/ConclaveComposerGlass+iOS.swift"
-
     @Test func controlSurfaceFallbackUsesGeneratedToken() throws {
         let standard = ConclaveControlSurfaceMapping.spec(.on, glassAvailable: false, reduceTransparency: false, forceOpaque: false,
                                                           increasedContrast: false, isEnabled: true)

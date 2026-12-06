@@ -106,7 +106,7 @@ class Run {
   }
 
   present(label: string | null, players: GamePlayer[]): this {
-    this.session.updateRoomMembership({ players, adminIds: [HOST] });
+    this.session.updateRoomMembership({ players, adminIds: [HOST], reconnectingIds: [] });
     clock += 500;
     this.session.tick(clock);
     if (label) this.record(label);
