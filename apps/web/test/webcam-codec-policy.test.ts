@@ -6,12 +6,17 @@ import {
   classifyVp9CodecFailure,
   createVp9EncoderNegativeCapabilityCache,
   createVp9ZeroFrameProof,
+  detectBrowserWebcamCodecCapabilities,
   detectLoadedDeviceWebcamCodecCapabilities,
   getProvenVp9ZeroFrameStall,
   isNewerWebcamCodecPolicy,
   normalizeWebcamCodecPolicy,
   resolveWebcamCodecRecoveryOverride,
 } from "../src/app/lib/webcam-codec-policy";
+import {
+  normalizeClientMediaCapabilities,
+  selectRoomWebcamCodec,
+} from "../../../packages/sfu/server/webcamCodecPolicy";
 
 const capabilities = (...codecs: Array<[string, string?]>) => ({
   codecs: codecs.map(([mimeType, sdpFmtpLine]) => ({
@@ -37,6 +42,65 @@ afterEach(() => {
 });
 
 describe("browser webcam codec negotiation", () => {
+  it.each(["Firefox120", "Firefox60", "firefox120"])(
+    "keeps %s on baseline codecs even when the browser lists VP9",
+    (handlerName) => {
+      const rtpCapabilities = capabilities(
+        ["video/VP8"],
+        ["video/H264", "packetization-mode=1;profile-level-id=42e01f"],
+        ["video/VP9", "profile-id=0"],
+      );
+      installStaticVideoCapabilities({
+        sender: rtpCapabilities,
+        receiver: rtpCapabilities,
+      });
+      const expected = {
+        negotiationVersion: 3,
+        receive: ["vp8", "h264-cb"],
+        send: ["vp8", "h264-cb"],
+        preferredBaseline: "vp8",
+      };
+      const detected = detectBrowserWebcamCodecCapabilities(handlerName);
+      expect(detected.webcam).toEqual(expected);
+      expect(
+        detectLoadedDeviceWebcamCodecCapabilities({
+          handlerName,
+          sendRtpCapabilities: rtpCapabilities,
+          rtpCapabilities,
+        }).webcam,
+      ).toEqual(expected);
+    },
+  );
+
+  it.each([false, true])(
+    "selects VP8 for a Chrome room with a Firefox participant (observer=%s)",
+    (isObserver) => {
+      const rtpCapabilities = capabilities(
+        ["video/VP8"],
+        ["video/VP9", "profile-id=0"],
+      );
+      const participant = (handlerName: string) => ({
+        id: handlerName,
+        isObserver: false,
+        capabilities: normalizeClientMediaCapabilities(
+          buildBrowserWebcamCodecCapabilities({
+            handlerName,
+            senderCapabilities: rtpCapabilities,
+            receiverCapabilities: rtpCapabilities,
+          }),
+        ),
+      });
+      const chrome = participant("Chrome111");
+      expect(selectRoomWebcamCodec([chrome], { vp9Enabled: true })).toBe("vp9");
+      expect(
+        selectRoomWebcamCodec(
+          [chrome, { ...participant("Firefox120"), isObserver }],
+          { vp9Enabled: true },
+        ),
+      ).toBe("vp8");
+    },
+  );
+
   it("advertises VP9 SVC only for a mediasoup handler that supports it", () => {
     const rtpCapabilities = capabilities(
       ["video/VP8"],
