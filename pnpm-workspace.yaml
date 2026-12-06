@@ -10,6 +10,8 @@ overrides:
   "esbuild@>=0.27.3 <0.28.2": "0.28.2"
   "brace-expansion@>=2.0.0 <2.1.7": "2.1.7"
   "socket.io-parser@>=4.0.0 <4.2.7": "4.2.7"
+  "ws@>=8.0.0 <8.23.1": "8.23.1"
+  "terser@>=5.0.0 <5.51.4": "5.51.4"
   protobufjs: "8.8.1"
   mediasoup-client: "3.26.0"
   yjs: "13.6.33"
@@ -55,5 +57,6 @@ minimumReleaseAgeExclude:
   - react@19.3.1
   - wrangler@4.151.0
   - "@anthropic-ai/sdk@1.1.0"
+  - mediasoup@3.34.0
 patchedDependencies:
   '@mediapipe/tasks-vision@1.2.3': patches/@mediapipe__tasks-vision@1.2.3.patch
