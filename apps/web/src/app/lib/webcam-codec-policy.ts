@@ -288,7 +288,7 @@ const hasCodec = (
   }) === true;
 
 const supportsVp9SvcHandler = (handlerName: string): boolean =>
-  /^(Chrome|Firefox)\d+$/i.test(handlerName);
+  /^Chrome\d+$/i.test(handlerName);
 
 export const buildBrowserWebcamCodecCapabilities = (options: {
   handlerName: string;
@@ -305,7 +305,10 @@ export const buildBrowserWebcamCodecCapabilities = (options: {
   if (hasCodec(options.receiverCapabilities, "h264-cb")) {
     receive.push("h264-cb");
   }
-  if (hasCodec(options.receiverCapabilities, "vp9-p0")) {
+  if (
+    !/^Firefox\d+$/i.test(options.handlerName) &&
+    hasCodec(options.receiverCapabilities, "vp9-p0")
+  ) {
     receive.push("vp9-p0");
   }
 
