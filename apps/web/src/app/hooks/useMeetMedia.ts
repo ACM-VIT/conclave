@@ -855,7 +855,7 @@ export function useMeetMedia({
     isScreenSharingRef.current = isScreenSharing;
   }, [isScreenSharing]);
   const toggleMuteInFlightRef = useRef(false);
-  const { claimDevice, claimIsCurrent, claimHolds, settleClaim } = useMemo(
+  const { claimDevice, claimIdleDevice, claimIsCurrent, claimHolds, settleClaim } = useMemo(
     () => deviceClaims(deviceIntents),
     [deviceIntents],
   );
@@ -2193,9 +2193,10 @@ export function useMeetMedia({
       setShowPermissionHint(true);
     }, 450);
 
-    const videoClaim = claimDevice("video");
+    const audioClaim = claimIdleDevice("audio");
+    const videoClaim = claimIdleDevice("video");
     try {
-      const generation = videoClaim.generation;
+      const { generation } = videoClaim;
       const wantsAudio = options.audio ?? true;
       const wantsVideo = options.video ?? cameraChosen();
       const audioRequired = options.audioRequired ?? microphoneChosen();
@@ -2207,8 +2208,8 @@ export function useMeetMedia({
       const reusableVideoTrack = wantsVideo
         ? getFirstLiveTrack(currentStream?.getVideoTracks() ?? [])
         : null;
-      const shouldRequestAudio = wantsAudio && !reusableAudioTrack;
-      const shouldRequestVideo = wantsVideo && !reusableVideoTrack;
+      const shouldRequestAudio = wantsAudio && !reusableAudioTrack && claimIsCurrent(audioClaim);
+      const shouldRequestVideo = wantsVideo && !reusableVideoTrack && claimIsCurrent(videoClaim);
 
       if (!wantsAudio && !wantsVideo) {
         setMediaState({
@@ -2270,9 +2271,9 @@ export function useMeetMedia({
         return null;
       }
       const nextAudioTrack = settled.audio;
-      const currentVideoIntent = deviceIntents.get().video;
-      const cameraRequestIsCurrent = currentVideoIntent.request === videoClaim.request;
-      const cameraWanted = cameraRequestIsCurrent && currentVideoIntent.chosen;
+      const ownsMicrophone = claimIsCurrent(audioClaim);
+      const ownsCamera = claimIsCurrent(videoClaim);
+      const cameraWanted = claimHolds(videoClaim);
       if (
         !cameraWanted &&
         settled.video &&
@@ -2290,20 +2291,20 @@ export function useMeetMedia({
       );
 
       setMediaState((current) => ({
-        hasAudioPermission: hasAudio,
-        hasVideoPermission: cameraRequestIsCurrent ? hasVideo : current.hasVideoPermission,
+        hasAudioPermission: hasAudio || (!ownsMicrophone && current.hasAudioPermission),
+        hasVideoPermission: hasVideo || (!ownsCamera && current.hasVideoPermission),
       }));
 
       const requiredFailures: MediaDeviceFailures = {};
-      if (audioRequired && !hasAudio) {
+      if (ownsMicrophone && audioRequired && !hasAudio) {
         requiredFailures.microphone =
           failures.microphone ?? new Error("Microphone access was unavailable");
-        setIsMuted(true);
+        settleClaim(audioClaim, false);
       }
       if (videoRequired && cameraWanted && !hasVideo) {
         requiredFailures.camera =
           failures.camera ?? new Error("Camera access was unavailable");
-        setIsCameraOff(true);
+        settleClaim(videoClaim, false);
       }
       const requiredError = createMediaDeviceError(requiredFailures, "PERMISSION_DENIED");
       setMediaError((current) => {
@@ -2332,9 +2333,10 @@ export function useMeetMedia({
       return liveTracks.length > 0 ? new MediaStream(liveTracks) : null;
     } catch (err) {
       logCallError("[Meets] Local media setup failed", err);
+      const failedClaims = [audioClaim, videoClaim].filter(claimIsCurrent);
+      if (failedClaims.length === 0) return null;
       setMeetError((current) => current ?? createMeetError(err, "MEDIA_ERROR"));
-      if (claimHolds(videoClaim)) setIsCameraOff(true);
-      setIsMuted(true);
+      failedClaims.forEach((claim) => settleClaim(claim, false));
       return null;
     } finally {
       if (permissionHintTimeoutRef.current) {
@@ -2347,9 +2349,10 @@ export function useMeetMedia({
     selectedAudioInputDeviceId,
     microphoneChosen,
     cameraChosen,
-    claimDevice,
+    claimIdleDevice,
+    claimIsCurrent,
     claimHolds,
-    deviceIntents,
+    settleClaim,
     attachLocalAudioTrackHandlers,
     attachLocalVideoTrackHandlers,
     buildAudioConstraints,
@@ -2360,8 +2363,6 @@ export function useMeetMedia({
     permissionHintTimeoutRef,
     setMeetError,
     setMediaError,
-    setIsCameraOff,
-    setIsMuted,
     stopLocalTrack,
   ]);
 

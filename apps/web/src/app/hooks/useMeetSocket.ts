@@ -312,6 +312,7 @@ import { captureGeneration, releaseAllCaptures } from "../lib/media-captures";
 import { installProducer } from "../lib/producer-slot";
 import { publishIntent } from "../lib/device-intent";
 import { deviceClaims } from "../lib/device-claim";
+import { fillEmptySlots } from "../lib/media-acquisition";
 import { logCallError } from "../lib/call-error-capture";
 import {
   RESUME_FAILURE,
@@ -926,9 +927,6 @@ type JoinMediaNeeds = {
   requiredAudio: boolean;
   requiredVideo: boolean;
 };
-
-const hasRequiredJoinMediaNeed = (mediaNeeds: JoinMediaNeeds): boolean =>
-  mediaNeeds.requiredAudio || mediaNeeds.requiredVideo;
 
 const buildRequestMediaPermissionsOptions = (
   mediaNeeds: JoinMediaNeeds,
@@ -2615,6 +2613,17 @@ export function useMeetSocket({
     [deviceIntents],
   );
 
+  const claimRequiredJoinMedia = useCallback(
+    (mediaNeeds: JoinMediaNeeds) => {
+      const claims = [
+        ...(mediaNeeds.requiredAudio ? [claimIdleDevice("audio")] : []),
+        ...(mediaNeeds.requiredVideo ? [claimIdleDevice("video")] : []),
+      ];
+      return () => claims.some(claimIsCurrent);
+    },
+    [claimIdleDevice, claimIsCurrent],
+  );
+
   const dropVideoTracksForCameraOff = useCallback(
     (stream: MediaStream | null, reason: string): MediaStream | null => {
       const videoTracks = stream?.getVideoTracks() ?? [];
@@ -2689,35 +2698,24 @@ export function useMeetSocket({
         });
         return null;
       }
+      const committedStream = localStreamRef.current ?? candidateStream;
+      const joinTracks = fillEmptySlots(
+        committedStream,
+        refreshedStream?.getTracks() ?? [],
+        stopLocalTrack,
+      );
       if (!refreshedStream) {
         console.warn("[Meets] Local media refresh failed before join:", {
           reason,
           previousStream: summarizeStreamForLog(candidateStream),
           mediaNeeds,
         });
-        return candidateStream?.getTracks().some(
-          (track) => track.readyState === "live",
-        )
-          ? candidateStream
-          : null;
+        return joinTracks.length > 0 ? committedStream : null;
       }
 
       const previousTracks = candidateStream?.getTracks() ?? [];
-      const committedMeanwhile = (localStreamRef.current?.getTracks() ?? []).filter(
-        (track) => track.readyState === "live" && !previousTracks.includes(track),
-      );
-      const joinTracks = refreshedStream.getTracks().filter((track) => {
-        if (committedMeanwhile.some((committed) => committed.kind === track.kind)) {
-          stopLocalTrack(track);
-          return false;
-        }
-        return true;
-      });
-      const joinStream =
-        committedMeanwhile.length === 0
-          ? refreshedStream
-          : new MediaStream([...committedMeanwhile, ...joinTracks]);
-      const joinTrackIds = new Set(joinStream.getTracks().map((track) => track.id));
+      const joinStream = new MediaStream(joinTracks);
+      const joinTrackIds = new Set(joinTracks.map((track) => track.id));
       localStreamRef.current = joinStream;
       setLocalStream(joinStream);
       previousTracks.forEach((track) => {
@@ -9663,6 +9661,7 @@ export function useMeetSocket({
               const joinOptions = joinOptionsRef.current;
               let stream = localStreamRef.current;
               const mediaNeeds = getJoinMediaNeeds();
+              const stillRequiresMedia = claimRequiredJoinMedia(mediaNeeds);
               const shouldRequestMedia =
                 !joinOptions.isRecorder &&
                 joinOptions.joinMode !== "webinar_attendee" &&
@@ -9684,7 +9683,7 @@ export function useMeetSocket({
               if (
                 currentRoomIdRef.current &&
                 (stream ||
-                  !hasRequiredJoinMediaNeed(mediaNeeds) ||
+                  !stillRequiresMedia() ||
                   !shouldRequestMedia ||
                   joinOptions.isRecorder ||
                   bypassMediaPermissions ||
@@ -10098,6 +10097,7 @@ export function useMeetSocket({
       getVideoPublishTrack,
       getJoinInfo,
       getJoinMediaNeeds,
+      claimRequiredJoinMedia,
       joinMode,
       isCameraOff,
       isMuted,
@@ -11013,6 +11013,7 @@ export function useMeetSocket({
       joinOptionsRef.current = joinOptions;
       const candidateStream = localStreamRef.current ?? localStream;
       const mediaNeeds = getJoinMediaNeeds();
+      const stillRequiresMedia = claimRequiredJoinMedia(mediaNeeds);
       const shouldRequestMedia =
         !joinOptions.isRecorder &&
         joinOptions.joinMode !== "webinar_attendee" &&
@@ -11048,7 +11049,7 @@ export function useMeetSocket({
         if (
           shouldRequestMedia &&
           !stream &&
-          hasRequiredJoinMediaNeed(mediaNeeds)
+          stillRequiresMedia()
         ) {
           refuseEntry(null);
           return;
@@ -11180,6 +11181,7 @@ export function useMeetSocket({
       isAdmin,
       ensureLiveLocalMediaForJoin,
       getJoinMediaNeeds,
+      claimRequiredJoinMedia,
       joinOptionsRef,
       joinRoomInternal,
       localStream,

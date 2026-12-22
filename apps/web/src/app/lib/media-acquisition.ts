@@ -65,3 +65,18 @@ export async function settleLocalTracks({ acquired, reusable, prepareAudio }: Se
     return { audio: null, video, audioFailure };
   }
 }
+
+export function fillEmptySlots(
+  committed: MediaStream | null,
+  requested: MediaStreamTrack[],
+  release: (track: MediaStreamTrack) => void,
+): MediaStreamTrack[] {
+  const kept = (committed?.getTracks() ?? []).filter((track) => track.readyState === "live");
+  const added = requested.filter((track) => {
+    if (kept.includes(track)) return false;
+    if (!kept.some((other) => other.kind === track.kind)) return true;
+    release(track);
+    return false;
+  });
+  return [...kept, ...added];
+}
