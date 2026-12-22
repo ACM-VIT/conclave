@@ -71,12 +71,11 @@ export function fillEmptySlots(
   requested: MediaStreamTrack[],
   release: (track: MediaStreamTrack) => void,
 ): MediaStreamTrack[] {
-  const kept = (committed?.getTracks() ?? []).filter((track) => track.readyState === "live");
-  const added = requested.filter((track) => {
-    if (kept.includes(track)) return false;
-    if (!kept.some((other) => other.kind === track.kind)) return true;
-    release(track);
-    return false;
+  const filled = (committed?.getTracks() ?? []).filter((track) => track.readyState === "live");
+  requested.forEach((track) => {
+    if (track.readyState !== "live" || filled.includes(track)) return;
+    if (filled.some((other) => other.kind === track.kind)) release(track);
+    else filled.push(track);
   });
-  return [...kept, ...added];
+  return filled;
 }
