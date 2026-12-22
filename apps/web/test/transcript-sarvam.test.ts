@@ -74,8 +74,9 @@ describe("Sarvam transcription provider helpers", () => {
       pcm16Base64([6000, 9000, 12000, 15000]),
     );
 
-    expect(first).toBe("");
-    expect(decodePcm16Base64(second)).toEqual([0, 4500, 9000, 13500]);
+    expect(first).toEqual({ audio: "", durationMs: 0 });
+    expect(second.durationMs).toBe(0.25);
+    expect(decodePcm16Base64(second.audio)).toEqual([0, 4500, 9000, 13500]);
   });
 
   it("formats Sarvam audio messages and parses transcript responses", () => {

@@ -9,7 +9,10 @@ type Listener = (event: { data?: unknown }) => void;
 
 export class FakeProviderSocket {
   sent: Record<string, unknown>[] = [];
-  closed = false;
+  closedAt: number | null = null;
+  get closed() {
+    return this.closedAt !== null;
+  }
   sendsBeforeFailing = Number.POSITIVE_INFINITY;
   requestIndex = -1;
   onSend: ((socket: FakeProviderSocket, message: Record<string, unknown>) => void) | null = null;
@@ -23,7 +26,7 @@ export class FakeProviderSocket {
     this.onSend?.(this, message);
   }
   close() {
-    this.closed = true;
+    this.closedAt ??= Date.now();
   }
   addEventListener(type: string, listener: Listener) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);

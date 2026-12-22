@@ -205,12 +205,8 @@ const encodePcm16Base64 = (samples: Int16Array): string => {
 export class Pcm24To16Downsampler {
   private carry = new Int16Array(0);
 
-  downsample(base64: string): string {
-    return this.downsampleSamples(decodePcm16Base64(base64));
-  }
-
-  downsampleSamples(input: Int16Array): string {
-    if (input.length === 0) return "";
+  downsample(base64: string): { audio: string; durationMs: number } {
+    const input = decodePcm16Base64(base64);
 
     const samples =
       this.carry.length === 0
@@ -225,7 +221,6 @@ export class Pcm24To16Downsampler {
     const groupCount = Math.floor(samples.length / 3);
     const consumed = groupCount * 3;
     this.carry = samples.slice(consumed);
-    if (groupCount === 0) return "";
 
     const output = new Int16Array(groupCount * 2);
     for (let group = 0; group < groupCount; group += 1) {
@@ -238,7 +233,7 @@ export class Pcm24To16Downsampler {
       output[outputOffset + 1] = Math.round((second + third) / 2);
     }
 
-    return encodePcm16Base64(output);
+    return { audio: encodePcm16Base64(output), durationMs: (output.length * 1_000) / SARVAM_SAMPLE_RATE };
   }
 
   reset(): void {
@@ -431,12 +426,14 @@ type TurnHost = {
   turnLost(turn: SarvamTurn, message: string, fromProvider: boolean): void;
   turnAlive(turn: SarvamTurn): void;
   turnSpoke(turn: SarvamTurn): void;
+  quietSent(turn: SarvamTurn, durationMs: number, playsAt: number): void;
   turnFree(): void;
 };
 
 class SarvamTurn {
   private closed = false;
   private readonly downsampler = new Pcm24To16Downsampler();
+  private playbackEndsAt = 0;
   private readonly connectionId = crypto.randomUUID();
   private window: TurnWindow | null = null;
   private lastAnswer: { itemId: string; transcript: string } | null = null;
@@ -498,8 +495,13 @@ class SarvamTurn {
 
   appendAudio(audioBase64: string, context?: AudioContext): string | null {
     if (!this.ready || !this.speaker) throw new AudioNotSent();
-    const downsampled = this.downsampler.downsample(audioBase64);
-    if (downsampled) this.socket.send(buildSarvamAudioMessage(downsampled));
+    const { audio, durationMs } = this.downsampler.downsample(audioBase64);
+    if (audio) {
+      this.socket.send(buildSarvamAudioMessage(audio));
+      const playsAt = Math.max(this.playbackEndsAt, Date.now());
+      this.playbackEndsAt = playsAt + durationMs;
+      if (context?.voice === "quiet" && context.lineId === undefined) this.host.quietSent(this, durationMs, playsAt);
+    }
     this.armQuiet();
     if (!context) return null;
     const heard = context.voice !== "quiet";
@@ -684,18 +686,31 @@ class SarvamTurn {
   }
 }
 
+class QuietRun {
+  readonly turns = new Set<SarvamTurn>();
+  sarvamSpoke = false;
+  private sentMs = 0;
+  private playbackEndsAt = 0;
+
+  constructor(public lastAt: number, readonly withheldUntil = 0) {}
+
+  sent(turn: SarvamTurn, durationMs: number, playsAt: number): void {
+    this.turns.add(turn);
+    this.sentMs += durationMs;
+    this.playbackEndsAt = Math.max(this.playbackEndsAt, playsAt) + durationMs;
+  }
+
+  heardMs(now: number): number {
+    return this.sentMs - Math.max(0, this.playbackEndsAt - now);
+  }
+}
+
 class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudgetMember {
   readonly provider = "sarvam" as const;
   private readonly turns = new Set<SarvamTurn>();
   private readonly accepting = new Map<string, SarvamTurn>();
   private readonly backoff = new Map<string, { attempts: number; until: number }>();
-  private readonly quiet = new Map<string, {
-    sentMs: number;
-    sendingSince: number | null;
-    lastAt: number;
-    sarvamSpoke: boolean;
-    withheldUntil: number;
-  }>();
+  private readonly quiet = new Map<string, QuietRun>();
   private spare: SarvamTurn | null = null;
   private heardFromSarvam = false;
   private closed = false;
@@ -745,6 +760,10 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudg
     if (run) run.sarvamSpoke = true;
   }
 
+  quietSent(turn: SarvamTurn, durationMs: number, playsAt: number): void {
+    if (turn.key !== null) this.quiet.get(turn.key)?.sent(turn, durationMs, playsAt);
+  }
+
   turnFree(): void {
     this.budget.offer();
   }
@@ -777,22 +796,19 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudg
       return false;
     }
     const now = Date.now();
-    let run = this.quiet.get(key);
-    if (!run || at - run.lastAt > SARVAM_WINDOW_QUIET_MS) {
-      run = { sentMs: 0, sendingSince: null, lastAt: at, sarvamSpoke: false, withheldUntil: 0 };
-      this.quiet.set(key, run);
+    const run = this.quiet.get(key);
+    if (!run || at - run.lastAt > SARVAM_WINDOW_QUIET_MS || (run.withheldUntil > 0 && now >= run.withheldUntil)) {
+      this.quiet.set(key, new QuietRun(at));
+      return false;
     }
     run.lastAt = at;
     if (now < run.withheldUntil) return true;
-    const offeredAgain = run.withheldUntil > 0;
-    const sentMs = run.sentMs + (run.sendingSince === null ? 0 : now - run.sendingSince);
-    if (!offeredAgain && sentMs < SARVAM_HUM_MS) return false;
-    const hum = !offeredAgain && !run.sarvamSpoke;
-    if (!offeredAgain) this.accepting.get(key)?.flush();
-    run.sentMs = 0;
-    run.sendingSince = null;
-    run.sarvamSpoke = false;
-    run.withheldUntil = hum ? now + SARVAM_HUM_RETRY_MS : 0;
+    if (run.heardMs(now) < SARVAM_HUM_MS) return false;
+    const hum = !run.sarvamSpoke;
+    this.quiet.set(key, new QuietRun(at, hum ? now + SARVAM_HUM_RETRY_MS : 0));
+    const turn = this.accepting.get(key);
+    if (hum && turn?.itemId === null) this.forget(turn);
+    else turn?.flush();
     return hum;
   }
 
@@ -812,10 +828,7 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudg
     if (!speaker) return null;
     const turn = this.turnFor(speaker);
     if (!turn) throw new AudioNotSent();
-    const itemId = turn.appendAudio(audioBase64, context);
-    const run = context?.voice === "quiet" ? this.quiet.get(speakerKey(speaker)) : undefined;
-    if (run) run.sendingSince ??= Date.now();
-    return itemId;
+    return turn.appendAudio(audioBase64, context);
   }
 
   private turnFor(speaker: TranscriptSpeaker): SarvamTurn | null {
@@ -852,11 +865,6 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudg
     const key = turn.key;
     if (key === null || this.accepting.get(key) !== turn) return;
     this.accepting.delete(key);
-    const run = this.quiet.get(key);
-    if (run && run.sendingSince !== null) {
-      run.sentMs += Date.now() - run.sendingSince;
-      run.sendingSince = null;
-    }
   }
 
   private backOff(key: string): void {
@@ -872,6 +880,7 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudg
     if (!this.turns.delete(turn)) return;
     if (this.spare === turn) this.spare = null;
     this.stopAccepting(turn);
+    if (turn.key !== null && this.quiet.get(turn.key)?.turns.has(turn)) this.quiet.delete(turn.key);
     turn.close();
     this.budget.give();
   }
