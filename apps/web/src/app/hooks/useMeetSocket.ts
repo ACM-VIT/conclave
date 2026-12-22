@@ -4802,17 +4802,14 @@ export function useMeetSocket({
               endedVideoTracks: endedVideoTracks.map(summarizeTrackForLog),
             });
             publicationWarnings.push("camera track ended");
+            settleClaim(cameraClaim, false);
           } else {
-            publicationWarnings.push("camera track missing");
+            publicationWarnings.push("camera track missing, retry scheduled");
+            requestCameraProducerRecovery();
           }
-          settleClaim(cameraClaim, false);
         }
 
-        if (publicationWarnings.length > 0) {
-          console.warn(
-            `[Meets] Continuing join without some local media: ${publicationWarnings.join(", ")}`
-          );
-        }
+        reportPublicationWarnings();
       });
     },
     [
