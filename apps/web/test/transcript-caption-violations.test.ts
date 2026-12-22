@@ -1117,6 +1117,19 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     expect(shown(rig)).toEqual([["Still here.", "ada"]]);
   });
 
+  it("quiet audio starts playing after speech already sent on the same socket", async () => {
+    const rig = await startRig(SARVAM);
+    for (let i = 0; i < 5; i += 1) await sendNamed(rig, named(150), ada);
+    for (let i = 0; i < 52; i += 1) {
+      await sendNamed(rig, quietChunks[i % quietChunks.length], ada);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    const last = pcmBase64(voicedPcm(-58, 200, 193));
+    await sendNamed(rig, last, ada);
+
+    expect(carried(rig, last)).toBe(true);
+  });
+
   it("a slow open after sparse quiet audio still delivers the whole turn and its caption", async () => {
     const rig = await startRig(SARVAM);
     for (const chunk of quietChunks.slice(0, 5)) {
