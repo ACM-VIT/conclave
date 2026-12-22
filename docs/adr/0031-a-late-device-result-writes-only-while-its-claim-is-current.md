@@ -26,7 +26,7 @@ An operation takes a claim on a device before it waits. After every wait it writ
 2. `claimIdleDevice` is for work that nobody pressed for: the join, the reconnect and the device retry. If a press is already opening the device, the claim is never current and that work leaves the device alone.
 3. A failure settles its own claim. It never makes a new choice, because a new choice would look like a newer press.
 4. Tracks follow a different rule, `fillEmptySlots`: a live track in the call's stream stays, and a returned track only fills a kind that has none. The rest are stopped.
-5. A camera that opens while the call has no way to send is kept, stays on, and is published by camera recovery after the rejoin. Only a fault of the camera itself turns it off.
+5. A camera that opens while the call has no way to send is kept, stays on, and is published by camera recovery after the rejoin. A send transport request that fails after its connection was replaced is asked again on the new one. Only a fault of the camera itself turns it off.
 
 ## Consequences
 
