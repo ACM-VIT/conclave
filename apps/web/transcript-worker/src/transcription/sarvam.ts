@@ -500,7 +500,7 @@ class SarvamTurn {
       this.socket.send(buildSarvamAudioMessage(audio));
       const playsAt = Math.max(this.playbackEndsAt, Date.now());
       this.playbackEndsAt = playsAt + durationMs;
-      if (context?.voice === "quiet") this.host.quietSent(this, durationMs, playsAt);
+      if (context?.voice === "quiet" && context.lineId === undefined) this.host.quietSent(this, durationMs, playsAt);
     }
     this.armQuiet();
     if (!context) return null;
@@ -806,7 +806,9 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudg
     if (run.heardMs(now) < SARVAM_HUM_MS) return false;
     const hum = !run.sarvamSpoke;
     this.quiet.set(key, new QuietRun(at, hum ? now + SARVAM_HUM_RETRY_MS : 0));
-    this.accepting.get(key)?.flush();
+    const turn = this.accepting.get(key);
+    if (hum && turn?.itemId === null) this.forget(turn);
+    else turn?.flush();
     return hum;
   }
 
