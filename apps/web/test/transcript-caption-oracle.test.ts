@@ -12,7 +12,7 @@ import { Pcm24To16Downsampler } from "../transcript-worker/src/transcription/sar
 import { VOICE_HANGOVER_MS, VoiceActivity } from "../transcript-worker/src/transcription/voice-activity";
 import { orderTranscriptSegments } from "../src/app/lib/transcript-reducer";
 import { clicksPcm, noisePcm, pcmBase64, silencePcm, voicedPcm } from "./transcript-audio-fixtures";
-import { FakeProviderSocket, OPENAI, SARVAM, transcriptRoomRig } from "./transcript-room-rig";
+import { FakeProviderSocket, OPENAI, SARVAM, sarvamSpeechStart, settle, transcriptRoomRig } from "./transcript-room-rig";
 
 const { lookup, limit } = vi.hoisted(() => ({ lookup: vi.fn(), limit: { bytes: 0, real: 0 } }));
 vi.mock("../transcript-worker/src/constants", async (original) => {
@@ -199,7 +199,7 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
   const lastChunkAt = new Map<string, number>();
   const lastChunkEvent = new Map<string, number>();
   const reached = new Set<string>();
-  const reachedAt = new Map<string, number>();
+  const quietFrames = new Map<string, { socket: FakeProviderSocket; sentAt: number; durationMs: number }[]>();
   const quietRuns = new Map<string, { first: string; lastAt: number }>();
   const quietRunOf = new Map<string, string>();
   const heldBack = new Set<string>();
@@ -471,7 +471,12 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
     const turn = wireTurns.get(socket) ?? { epoch: null, bounded: true };
     if (rig) noteWhatBlocksSending();
     const quietRunOnWire = tag ? quietRunOf.get(`${tag.utterance.uid}.${tag.chunk}`) : undefined;
-    if (quietRunOnWire !== undefined && !reachedAt.has(quietRunOnWire)) reachedAt.set(quietRunOnWire, Date.now());
+    if (quietRunOnWire !== undefined && !openaiSocket(socket)) {
+      const frames = quietFrames.get(quietRunOnWire) ?? [];
+      const rate = (message.audio as { sample_rate: number }).sample_rate;
+      frames.push({ socket, sentAt: Date.now(), durationMs: Buffer.byteLength(audio, "base64") * 1_000 / (2 * rate) });
+      quietFrames.set(quietRunOnWire, frames);
+    }
     if (tag) reached.add(`${tag.utterance.uid}.${tag.chunk}`);
     if (tag) {
       if (turn.epoch !== null && turn.epoch !== tag.utterance.pauseEpoch && !turn.bounded) {
@@ -545,6 +550,7 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
     audio: Store;
     ledger: { get(id: string): { state: string; epoch: number | null } | undefined };
     liveConnection: { epoch: number } | null;
+    sarvamSockets: { inUse: number };
   };
   const internals = rig.room as unknown as Internals;
   const enforce = internals.audio.enforceBudget.bind(internals.audio);
@@ -763,14 +769,22 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
       heldBack.add(key);
       const decidedAt = chunk.sentAt ?? Date.now();
       const run = quietRunOf.get(key);
-      const quiet = decidedAt - (run === undefined ? decidedAt : (reachedAt.get(run) ?? decidedAt));
+      let quiet = 0;
+      let nextFrameAt = 0;
+      for (const { socket, sentAt, durationMs } of quietFrames.get(run ?? "") ?? []) {
+        if (socket.closedAt !== null && socket.closedAt < decidedAt) continue;
+        const start = Math.max(sentAt, nextFrameAt);
+        if (start >= decidedAt) break;
+        quiet += Math.min(durationMs, decidedAt - start);
+        nextFrameAt = start + durationMs;
+      }
       const order = sentBy.get(whoOf(tag.utterance.speaker)) ?? [];
       const before = order[order.indexOf(key) - 1];
       const firstHeldBack = before === undefined || reached.has(before);
       const heardInThisAudio = (run === undefined ? [] : (sarvamSpoke.get(run) ?? [])).find(
         ({ at, epoch }) => epoch === (internals.liveConnection?.epoch ?? null) && at > decidedAt - SARVAM_HUM_MS && at <= decidedAt,
       )?.at;
-      if (openai || quiet < SARVAM_HUM_MS) {
+      if (openai || run === undefined || (firstHeldBack && quiet < SARVAM_HUM_MS)) {
         report(`${stage}: the room held U${key} back from its provider after only ${quiet} ms of quiet audio`);
       } else if (firstHeldBack && heardInThisAudio !== undefined) {
         report(`${stage}: the room held U${key} back as hum ${decidedAt - heardInThisAudio} ms after Sarvam heard speech in that audio`);
@@ -801,6 +815,9 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
       if (boundaries > queuedChunks + 1) report(`${stage}: ${key} has ${boundaries} turn boundaries held around ${queuedChunks} queued chunks`);
     }
     const sarvamSockets = openai ? 0 : openSarvamSockets() + rig.openingProviderSockets();
+    if (internals.sarvamSockets.inUse !== sarvamSockets) {
+      report(`${stage}: the room counts ${internals.sarvamSockets.inUse} Sarvam sockets but ${sarvamSockets} are open or opening`);
+    }
     if (sarvamSockets > SARVAM_MAX_LANES) {
       report(`${stage}: the room holds ${sarvamSockets} Sarvam sockets, open or opening, over the cap of ${SARVAM_MAX_LANES}`);
     }
@@ -1206,6 +1223,66 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
   return problems;
 };
 
+const checkSarvamRestart = async (seed: number) => {
+  const random = randomFrom(seed);
+  vi.useFakeTimers();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  const rig = await transcriptRoomRig(lookup, SARVAM);
+  const open = () => rig.providerSockets().filter((socket) => !socket.closed);
+  const fourSpeakers = async () => {
+    for (const person of crowd.slice(0, SARVAM_MAX_LANES)) await rig.speak(person);
+    await settle();
+    const heard = open().filter((socket) => socket.sent.some((message) => message.audio));
+    expect(heard, `seed ${seed}: speakers with a socket`).toHaveLength(SARVAM_MAX_LANES);
+    return heard;
+  };
+  const scenario = ["start", "switch", "queued switch", "reconnect"][seed % 4];
+  if (scenario !== "start") await rig.start("hi");
+  if (scenario === "queued switch") {
+    for (const socket of await fourSpeakers()) socket.emit(sarvamSpeechStart());
+  }
+  rig.connectPlans.push({ lateMs: 20_000 });
+  if (scenario === "start") void rig.start("hi");
+  else if (scenario === "reconnect") open()[0].emit({ type: "error", message: "Too many requests." });
+  else void rig.switchTo("ta");
+  await settle();
+  expect(rig.openingProviderSockets(), `seed ${seed}: pending open`).toBe(scenario === "queued switch" ? 0 : 1);
+  if (scenario === "queued switch") {
+    expect(open().filter((socket) => socket.sentTypes().includes("flush")), `seed ${seed}: turns draining`).toHaveLength(SARVAM_MAX_LANES);
+  }
+  rig.connectPlans.length = 0;
+  await rig.stop();
+  await settle();
+  expect([open().length, rig.openingProviderSockets()], `seed ${seed}: sockets after stop`).toEqual([0, 0]);
+  await rig.start("hi");
+  await fourSpeakers();
+  await rig.stop();
+
+  await rig.start("hi");
+  const speaker = speakers[Math.floor(random() * speakers.length)];
+  const audio = poolOf("whisper");
+  const send = (index: number) => rig.send({ type: "audio.chunk", speaker, audio: audio.wire24[index] });
+  const prefix = 4 + Math.floor(random() * 4);
+  for (let i = 0; i < prefix; i += 1) {
+    await send(i);
+    await vi.advanceTimersByTimeAsync(1_200 + Math.floor(random() * 700));
+  }
+  await rig.clear(speaker);
+  rig.connectPlans.push({ lateMs: 5_000 + Math.floor(random() * 4_000) });
+  for (let i = prefix; i < 60; i += 1) {
+    await send(i);
+    await vi.advanceTimersByTimeAsync(200);
+  }
+  const received = open().flatMap((socket) =>
+    socket.sent.map(({ audio }) => (audio as { data?: string } | undefined)?.data).filter(Boolean),
+  );
+  expect(received.length, `seed ${seed}: quiet frames delivered after a slow open`).toBe(60);
+  expect(received.every((data, i) => data === audio.wire16[i]), `seed ${seed}: quiet frames in order`).toBe(true);
+  await rig.stop();
+  vi.useRealTimers();
+};
+
 const sweep = async (mode: Mode) => {
   const failures: string[] = [];
   for (let seed = FIRST; seed < FIRST + RUNS && failures.length < MAX_FAILURES; seed += 1) {
@@ -1230,6 +1307,10 @@ describe("captions against an independent speech script", () => {
 
   it(`the same holds for six sources that join, leave and wait for a capped Sarvam lane, across ${RUNS} runs`, async () => {
     expect(await sweep({ crowd: true })).toEqual([]);
+  }, Math.max(600_000, RUNS * 2_000));
+
+  it(`a restart returns all four sockets and a slow open preserves quiet speech across ${RUNS} runs`, async () => {
+    for (let seed = FIRST; seed < FIRST + RUNS; seed += 1) await checkSarvamRestart(seed);
   }, Math.max(600_000, RUNS * 2_000));
 
   it("each hard transition happened in the runs above", () => {
