@@ -1193,6 +1193,52 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     expect([shown(rig).filter(([, speaker]) => speaker === "ada"), carried(rig, heldBack)]).toEqual([[["Ada.", "ada"]], false]);
   });
 
+  it("a hold that starts while the speaker's next connection is still opening gives its slot to a speaker who talks", async () => {
+    const rig = await startRig(SARVAM);
+    for (let step = 0; step < 49; step += 1) {
+      await sendNamed(rig, quietChunks[step % 5], ada);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    await sendNamed(rig, quietChunks[4], ada);
+    await vi.advanceTimersByTimeAsync(50);
+    await rig.clear(ada);
+    rig.connectPlans.push({ lateMs: 1_000 });
+    await vi.advanceTimersByTimeAsync(50);
+    await sendNamed(rig, quietChunks[0], ada);
+    await settle();
+    expect(rig.openingProviderSockets()).toBe(1);
+    await vi.advanceTimersByTimeAsync(200);
+    const heldBack = pcmBase64(voicedPcm(-58, 200, 195));
+    await sendNamed(rig, heldBack, ada);
+    const voices = [grace, lin, mo, kit].map((person, index) => [person, named(210 + index * 20)] as const);
+    for (const [person, voice] of voices) await sendNamed(rig, voice, person);
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(carried(rig, heldBack)).toBe(false);
+    expect(voices.map(([, voice]) => carried(rig, voice))).toEqual([true, true, true, true]);
+  });
+
+  it("an older turn replayed after its connection dropped does not count toward hum in the speaker's newer quiet audio", async () => {
+    const rig = await startRig(SARVAM);
+    for (let step = 0; step < 48; step += 1) {
+      await sendNamed(rig, quietChunks[step % 5], ada);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+    const first = await laneOf(rig, ada);
+    first.emit(sarvamSpeechStart());
+    await rig.clear(ada);
+    await vi.advanceTimersByTimeAsync(4_000);
+    const newer = Array.from({ length: 12 }, (_, index) => pcmBase64(voicedPcm(-58, 200, 200 + index)));
+    for (const [index, chunk] of newer.entries()) {
+      await sendNamed(rig, chunk, ada);
+      if (index === 0) first.disconnect();
+      await vi.advanceTimersByTimeAsync(2_000);
+    }
+
+    expect(newer.filter((chunk) => !carried(rig, chunk))).toEqual([]);
+    expect(rig.providerSockets().filter((socket) => carriesAudio(socket, quietChunks[0]))).toHaveLength(2);
+  });
+
   it.each([false, true])("hum Sarvam hears nothing in is held back and offered again a minute later (clears: %s)", async (clears) => {
     const rig = await startRig(SARVAM);
     const during = pcmBase64(voicedPcm(-58, 200, 171));
