@@ -1511,6 +1511,13 @@ export function useMeetMedia({
     return transport;
   }, [ensureProducerTransportRef, producerTransportRef]);
 
+  const isSendPathDown = useCallback(
+    () =>
+      (isMediaRecoveryBlocked() || connectionStateRef.current !== "joined") &&
+      (!socketRef.current?.connected || !getUsableProducerTransport(producerTransportRef.current)),
+    [isMediaRecoveryBlocked, producerTransportRef, socketRef],
+  );
+
   const detachNoiseCancellationSourceHandler = useCallback(
     (track?: MediaStreamTrack | null) => {
       if (!track) return;
@@ -4308,12 +4315,28 @@ export function useMeetMedia({
       discardCreatedTrack();
       settleClaim(claim, false);
     };
+    const publishOnceRejoined = () => {
+      createdTrack = null;
+      settleClaim(claim, true);
+      setMediaError((current) => clearMediaDeviceError(current, "camera"));
+      requestCameraProducerRecovery();
+    };
+    const openSendPath = async () => {
+      if (isSendPathDown()) return null;
+      try {
+        return await prepareCameraProducerTransport();
+      } catch (error) {
+        if (isSendPathDown()) return null;
+        throw error;
+      }
+    };
 
     await runCameraTrackOperation(async () => {
       if (!claimHolds(claim)) {
         toggleCameraInFlightRef.current = false;
         return;
       }
+      let publishTransport: Transport | null = null;
       try {
         const producer = videoProducerRef.current;
         if (producer) {
@@ -4353,7 +4376,7 @@ export function useMeetMedia({
           });
         }
 
-        await prepareCameraProducerTransport();
+        await openSendPath();
         if (!claimHolds(claim)) return;
 
         const stream = await getUserMediaWithTimeout(
@@ -4415,7 +4438,15 @@ export function useMeetMedia({
           deviceRef.current,
           webcamCodecPolicyRef.current,
         );
-        const publishTransport = await prepareCameraProducerTransport();
+        publishTransport = await openSendPath();
+        if (!claimHolds(claim)) {
+          discardCreatedTrack();
+          return;
+        }
+        if (!publishTransport) {
+          publishOnceRejoined();
+          return;
+        }
         const videoProducer = await produceCameraTrackWithRawFallback({
           transport: publishTransport,
           publishTrack,
@@ -4464,6 +4495,10 @@ export function useMeetMedia({
           discardCreatedTrack();
           return;
         }
+        if (createdTrack?.readyState === "live" && (publishTransport?.closed || isSendPathDown())) {
+          publishOnceRejoined();
+          return;
+        }
         logCallError("[Meets] Failed to restart video", err);
         refuse();
         setMediaError((current) =>
@@ -4488,6 +4523,7 @@ export function useMeetMedia({
     deviceRef,
     videoProducerRef,
     prepareCameraProducerTransport,
+    isSendPathDown,
     setLocalStream,
     commitLocalStream,
     localStreamRef,
