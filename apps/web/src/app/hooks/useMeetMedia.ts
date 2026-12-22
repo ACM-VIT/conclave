@@ -4322,13 +4322,15 @@ export function useMeetMedia({
       requestCameraProducerRecovery();
     };
     const openSendPath = async () => {
-      if (isSendPathDown()) return null;
-      try {
-        return await prepareCameraProducerTransport();
-      } catch (error) {
-        if (isSendPathDown()) return null;
-        throw error;
+      while (!isSendPathDown()) {
+        const connectionId = socketRef.current?.id;
+        try {
+          return await prepareCameraProducerTransport();
+        } catch (error) {
+          if (!isSendPathDown() && socketRef.current?.id === connectionId) throw error;
+        }
       }
+      return null;
     };
 
     await runCameraTrackOperation(async () => {
