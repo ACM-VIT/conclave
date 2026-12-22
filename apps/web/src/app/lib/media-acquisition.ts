@@ -65,3 +65,17 @@ export async function settleLocalTracks({ acquired, reusable, prepareAudio }: Se
     return { audio: null, video, audioFailure };
   }
 }
+
+export function fillEmptySlots(
+  committed: MediaStream | null,
+  requested: MediaStreamTrack[],
+  release: (track: MediaStreamTrack) => void,
+): MediaStreamTrack[] {
+  const filled = (committed?.getTracks() ?? []).filter((track) => track.readyState === "live");
+  requested.forEach((track) => {
+    if (track.readyState !== "live" || filled.includes(track)) return;
+    if (filled.some((other) => other.kind === track.kind)) release(track);
+    else filled.push(track);
+  });
+  return filled;
+}

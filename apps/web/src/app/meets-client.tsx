@@ -6,7 +6,8 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
-import { captureGeneration } from "./lib/media-captures";
+import { fillEmptySlots } from "./lib/media-acquisition";
+import { deviceClaims } from "./lib/device-claim";
 import { publishIntent } from "./lib/device-intent";
 import { HOTKEYS } from "./lib/hotkeys";
 import type { Socket } from "socket.io-client";
@@ -1397,10 +1398,11 @@ export default function MeetsClient({
     const device = mediaError?.device;
     if (!device) return;
     if (mediaRetryRef.current) return;
-    const generation = captureGeneration();
+    const { claimIdleDevice, claimIsCurrent } = deviceClaims(refs.deviceIntents);
+    const claims = { microphone: claimIdleDevice("audio"), camera: claimIdleDevice("video") };
     mediaRetryRef.current = retryFailedMediaDevices({
       device,
-      callEnded: () => generation !== captureGeneration(),
+      stillAsked: (target) => claimIsCurrent(claims[target]),
       isOn: (target) => {
         const intent = publishIntent(refs.deviceIntents.get());
         return target === "camera"
@@ -1427,16 +1429,11 @@ export default function MeetsClient({
           });
           const fresh = stream?.getTracks().filter((track) => track.kind === kind) ?? [];
           if (fresh.length === 0) return;
-          const current = refs.localStreamRef.current;
-          current?.getTracks().forEach((track) => {
-            if (track.kind === kind && !fresh.includes(track)) stopLocalTrack(track);
-          });
-          setLocalStream(
-            new MediaStream([
-              ...(current?.getTracks().filter((track) => track.kind !== kind) ?? []),
-              ...fresh,
-            ]),
+          const filled = new MediaStream(
+            fillEmptySlots(refs.localStreamRef.current, fresh, stopLocalTrack),
           );
+          refs.localStreamRef.current = filled;
+          setLocalStream(filled);
           return;
         }
         await (target === "camera"

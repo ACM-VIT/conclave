@@ -112,20 +112,24 @@ describe("retrying failed media devices", () => {
     expect(calls).toEqual(["turn on microphone", "recovered camera"]);
   });
 
-  it("asks for no further device once the call has ended", async () => {
+  it.each<[string, "camera" | "microphone" | "both", string[]]>([
+    ["the camera was pressed", "camera", ["turn on microphone"]],
+    ["the microphone was pressed", "microphone", ["turn on microphone", "turn on camera"]],
+    ["the call ended", "both", ["turn on microphone"]],
+  ])("skips a device the retry no longer owns: %s while the microphone was opening", async (_what, taken, expected) => {
     const { calls, on } = setup({ microphone: false, camera: false });
-    let ended = false;
+    let waited = false;
     await retryFailedMediaDevices({
       device: "both",
       isOn: (d) => on[d],
       turnOn: async (d) => {
         calls.push(`turn on ${d}`);
-        ended = true;
+        waited = true;
       },
       markRecovered: (d) => void calls.push(`recovered ${d}`),
-      callEnded: () => ended,
+      stillAsked: (d) => !waited || (taken !== "both" && taken !== d),
     });
-    expect(calls).toEqual(["turn on microphone"]);
+    expect(calls).toEqual(expected);
   });
 
   it("only marks a device recovered when it is already live, without requesting it", async () => {
