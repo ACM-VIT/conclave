@@ -4619,31 +4619,35 @@ export function useMeetSocket({
         settleClaim(micClaim, false);
       }
 
+      const reportPublicationWarnings = () => {
+        if (publicationWarnings.length === 0) return;
+        console.warn(
+          `[Meets] Continuing join without some local media: ${publicationWarnings.join(", ")}`
+        );
+      };
+
+      if (!claimIsCurrent(cameraClaim)) {
+        reportPublicationWarnings();
+        return;
+      }
+
+      if (shouldPauseVideo) {
+        dropVideoTracksForCameraOff(
+          committedStream(),
+          mediaIntent.isCameraOn
+            ? "host-disabled camera publish intent"
+            : "camera-off publish intent",
+        );
+        if (mediaIntent.isCameraOn) {
+          setIsCameraOff(true);
+        }
+        reportPublicationWarnings();
+        return;
+      }
+
       await runCameraTrackOperation(async () => {
         if (!claimIsCurrent(cameraClaim)) {
-          if (publicationWarnings.length > 0) {
-            console.warn(
-              `[Meets] Continuing join without some local media: ${publicationWarnings.join(", ")}`
-            );
-          }
-          return;
-        }
-
-        if (shouldPauseVideo) {
-          dropVideoTracksForCameraOff(
-            committedStream(),
-            mediaIntent.isCameraOn
-              ? "host-disabled camera publish intent"
-              : "camera-off publish intent",
-          );
-          if (mediaIntent.isCameraOn) {
-            setIsCameraOff(true);
-          }
-          if (publicationWarnings.length > 0) {
-            console.warn(
-              `[Meets] Continuing join without some local media: ${publicationWarnings.join(", ")}`
-            );
-          }
+          reportPublicationWarnings();
           return;
         }
 
