@@ -780,7 +780,7 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
       }
       const order = sentBy.get(whoOf(tag.utterance.speaker)) ?? [];
       const before = order[order.indexOf(key) - 1];
-      const firstHeldBack = before === undefined || reached.has(before);
+      const firstHeldBack = before === undefined || reached.has(before) || quietRunOf.get(before) !== run;
       const heardInThisAudio = (run === undefined ? [] : (sarvamSpoke.get(run) ?? [])).find(
         ({ at, epoch }) => epoch === (internals.liveConnection?.epoch ?? null) && at > decidedAt - SARVAM_HUM_MS && at <= decidedAt,
       )?.at;
