@@ -1398,8 +1398,8 @@ export default function MeetsClient({
     const device = mediaError?.device;
     if (!device) return;
     if (mediaRetryRef.current) return;
-    const { claimDevice, claimIsCurrent } = deviceClaims(refs.deviceIntents);
-    const claims = { microphone: claimDevice("audio"), camera: claimDevice("video") };
+    const { claimIdleDevice, claimIsCurrent } = deviceClaims(refs.deviceIntents);
+    const claims = { microphone: claimIdleDevice("audio"), camera: claimIdleDevice("video") };
     mediaRetryRef.current = retryFailedMediaDevices({
       device,
       stillAsked: (target) => claimIsCurrent(claims[target]),
@@ -1429,9 +1429,11 @@ export default function MeetsClient({
           });
           const fresh = stream?.getTracks().filter((track) => track.kind === kind) ?? [];
           if (fresh.length === 0) return;
-          setLocalStream(
-            new MediaStream(fillEmptySlots(refs.localStreamRef.current, fresh, stopLocalTrack)),
+          const filled = new MediaStream(
+            fillEmptySlots(refs.localStreamRef.current, fresh, stopLocalTrack),
           );
+          refs.localStreamRef.current = filled;
+          setLocalStream(filled);
           return;
         }
         await (target === "camera"
