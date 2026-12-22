@@ -185,8 +185,9 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
 
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             isDebuggable = false
             manifestPlaceholders["CONCLAVE_DEBUG_VIEWER_PROFILE"] = "false"
             manifestPlaceholders["CONCLAVE_AUTH_BASE_URL"] = productionConclaveBaseUrl
