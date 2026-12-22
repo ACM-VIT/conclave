@@ -12,7 +12,7 @@ import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellati
 type Kind = "audio" | "video";
 type Listener = (event: Event) => void;
 
-export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "consumerTransport" | "toggleMute" | "resume";
+export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints";
 
 export class World {
   tracks: FakeTrack[] = [];
@@ -26,6 +26,7 @@ export class World {
   roundTripsInFlight = 0;
   sent: Array<{ producer: string; source: string | null }> = [];
   refusals = new Map<string, number>();
+  captureRefusalName = "NotReadableError";
   cameraRefusesConstraints = false;
   contextsStartSuspended = false;
   deviceListeners = new Set<() => void>();
@@ -131,6 +132,7 @@ export class FakeTrack {
   }
 
   async applyConstraints() {
+    if (this.world.holds.has("applyConstraints")) await this.world.wait("applyConstraints");
     if (this.kind === "video" && (this.world.cameraRefusesConstraints || this.world.refuse("applyConstraints"))) {
       const error = new Error("the rig camera refuses new constraints");
       error.name = "OverconstrainedError";
@@ -462,6 +464,7 @@ class FakeTransport {
       );
     }
     await this.world.wait("produce");
+    if (this.closed) throw new Error("transport closed");
     const id = await new Promise<string>((resolve, reject) =>
       this.handlers.get("produce")?.(
         { kind: options.track.kind, rtpParameters: {}, appData: options.appData ?? {} },
@@ -667,7 +670,7 @@ export const installMediaWorld = (world: World) => {
       await world.wait("capture");
       if (world.refuse("getUserMedia")) {
         const error = new Error("the rig refused getUserMedia");
-        error.name = "NotReadableError";
+        error.name = world.captureRefusalName;
         throw error;
       }
       const kinds: Kind[] = [];
