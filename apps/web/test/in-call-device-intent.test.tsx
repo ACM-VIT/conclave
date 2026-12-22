@@ -1352,7 +1352,7 @@ type Model = {
   effects: boolean;
   effectsUsed: boolean;
   deviceFaults: boolean;
-  lostWhileOpening: boolean;
+  lostWhileOpening: Set<"audio" | "video">;
   lastPress: { audio?: boolean; video?: boolean };
   log: string[];
 };
@@ -1375,11 +1375,12 @@ const press = (model: Model, kind: "audio" | "video") => {
 const loseLive = (model: Model, kind: "audio" | "video") => {
   const { refs, state } = model.rig.rig();
   model.lastPress[kind] = undefined;
-  if (state.connectionState !== "joined" || refs.reconnectInFlightRef.current) model.lostWhileOpening = true;
   const tracks = (model.rig.rig().refs.localStreamRef.current?.getTracks() ?? []) as unknown as FakeTrack[];
   const raw = tracks.find((track) => track.kind === kind && track.readyState === "live" && track.source === "device");
   const source = world.tracks.find((track) => track.kind === kind && track.readyState === "live" && track.source === "device");
-  (raw ?? source)?.lose();
+  const lost = raw ?? source;
+  if (lost && (state.connectionState !== "joined" || refs.reconnectInFlightRef.current)) model.lostWhileOpening.add(kind);
+  lost?.lose();
 };
 
 const HOLDS: Hold[] = ["capture", "noiseSetup", "replaceTrack", "produce"];
@@ -1519,7 +1520,7 @@ const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.p
   const random = mulberry32(seed);
   const noiseCancellation = random() < 0.5;
   current = await createInCallRig(world, { noiseCancellation });
-  const model: Model = { rig: current, random, running: new Set(), noiseCancellation, effects: false, effectsUsed: false, deviceFaults: false, lostWhileOpening: false, lastPress: {}, log: [] };
+  const model: Model = { rig: current, random, running: new Set(), noiseCancellation, effects: false, effectsUsed: false, deviceFaults: false, lostWhileOpening: new Set(), lastPress: {}, log: [] };
   const mic = random() < 0.6;
   const camera = random() < 0.6;
   model.log.push(`join with microphone ${mic ? "on" : "off"}, camera ${camera ? "on" : "off"}, noise cancellation ${noiseCancellation ? "on" : "off"}`);
@@ -1586,7 +1587,13 @@ const runSeed = async (seed: number, steps: number, produceRoundTripMs = world.p
         fail(seed, model, `after step ${index}, with no device call refused`, overridden);
       }
       const reported = current.rig().state.mediaError;
-      if (reported?.code === "PERMISSION_DENIED" && !model.deviceFaults && !model.lostWhileOpening) {
+      const reportedKinds = (["audio", "video"] as const).filter(
+        (kind) => reported?.code === "PERMISSION_DENIED" && reported.device !== (kind === "audio" ? "camera" : "microphone"),
+      );
+      model.lostWhileOpening.forEach((kind) => {
+        if (!reportedKinds.includes(kind)) model.lostWhileOpening.delete(kind);
+      });
+      if (reported && reportedKinds.some((kind) => !model.lostWhileOpening.has(kind)) && !model.deviceFaults) {
         fail(seed, model, `after step ${index}, with no device call refused`, [`the call reported that a device could not be opened: ${reported.message}`]);
       }
     }
