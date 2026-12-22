@@ -4322,7 +4322,7 @@ export function useMeetMedia({
       requestCameraProducerRecovery();
     };
     const openSendPath = async () => {
-      while (!isSendPathDown()) {
+      while (claimHolds(claim) && !isSendPathDown()) {
         const connectionId = socketRef.current?.id;
         try {
           return await prepareCameraProducerTransport();
