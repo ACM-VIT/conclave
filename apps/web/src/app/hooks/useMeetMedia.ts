@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import type { Device } from "mediasoup-client";
 import {
@@ -42,7 +42,8 @@ import {
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
 import { installProducer } from "../lib/producer-slot";
-import type { Device as IntentDevice, DeviceIntentStore } from "../lib/device-intent";
+import type { DeviceIntentStore } from "../lib/device-intent";
+import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
 import {
   clearMediaDeviceError,
   createMediaDeviceError,
@@ -854,28 +855,8 @@ export function useMeetMedia({
     isScreenSharingRef.current = isScreenSharing;
   }, [isScreenSharing]);
   const toggleMuteInFlightRef = useRef(false);
-  const claimDevice = useCallback(
-    (device: IntentDevice, startCapture = false) => {
-      const generation = captureGeneration();
-      if (startCapture) {
-        const intents = deviceIntents.dispatch({ type: "capture", device });
-        return { device, request: intents[device].request, generation };
-      }
-      return { device, request: deviceIntents.get()[device].request, generation };
-    },
-    [deviceIntents],
-  );
-  const claimHolds = useCallback(
-    (claim: { device: IntentDevice; request: number; generation: number }) => {
-      const intent = deviceIntents.get()[claim.device];
-      return claim.generation === captureGeneration() && intent.request === claim.request && intent.chosen;
-    },
-    [deviceIntents],
-  );
-  const settleClaim = useCallback(
-    (claim: { device: IntentDevice; request: number }, chosen: boolean) => {
-      deviceIntents.dispatch({ type: "settle", device: claim.device, request: claim.request, chosen });
-    },
+  const { claimDevice, claimIsCurrent, claimHolds, settleClaim } = useMemo(
+    () => deviceClaims(deviceIntents),
     [deviceIntents],
   );
   const microphoneChosen = useCallback(() => deviceIntents.get().audio.chosen, [deviceIntents]);
@@ -1232,15 +1213,14 @@ export function useMeetMedia({
   );
 
   const confirmAudioProducerMuted = useCallback(
-    async (producer: Producer, muteClaim: { request: number; generation: number }) => {
+    async (producer: Producer, muteClaim: DeviceClaim) => {
       const toggleResult = await emitToggleMute(producer.id, true, {
         timeoutMs: TOGGLE_MUTE_STRICT_ACK_TIMEOUT_MS,
       });
       if (toggleResult.ok) return;
       console.warn("[Meets] toggleMute failed, rolling back mute:", toggleResult.error);
       if (
-        muteClaim.generation !== captureGeneration() ||
-        deviceIntents.get().audio.request !== muteClaim.request ||
+        !claimIsCurrent(muteClaim) ||
         producer.closed ||
         audioProducerRef.current?.id !== producer.id
       ) {
@@ -1260,7 +1240,7 @@ export function useMeetMedia({
         device: "microphone",
       });
     },
-    [audioProducerRef, deviceIntents, emitToggleMute, localStreamRef, setIsMuted, setMeetError],
+    [audioProducerRef, claimIsCurrent, emitToggleMute, localStreamRef, setIsMuted, setMeetError],
   );
 
   const confirmAudioProducerUnmuted = useCallback(

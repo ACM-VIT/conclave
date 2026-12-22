@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createCoalescedRunner } from "../lib/coalesced-run";
 import {
   holdJoinInfo,
@@ -311,6 +311,7 @@ import type {
 import { captureGeneration, releaseAllCaptures } from "../lib/media-captures";
 import { installProducer } from "../lib/producer-slot";
 import { publishIntent } from "../lib/device-intent";
+import { deviceClaims } from "../lib/device-claim";
 import { logCallError } from "../lib/call-error-capture";
 import {
   RESUME_FAILURE,
@@ -2609,6 +2610,11 @@ export function useMeetSocket({
     [resolveMediaPublishIntent, skipMutedMicWarmupRef],
   );
 
+  const { claimIdleDevice, claimIsCurrent, claimHolds } = useMemo(
+    () => deviceClaims(deviceIntents),
+    [deviceIntents],
+  );
+
   const dropVideoTracksForCameraOff = useCallback(
     (stream: MediaStream | null, reason: string): MediaStream | null => {
       const videoTracks = stream?.getVideoTracks() ?? [];
@@ -4505,17 +4511,8 @@ export function useMeetSocket({
       const mediaIntent = resolveMediaPublishIntent();
       const pauseAudioNow = () =>
         !deviceIntents.get().audio.chosen || !participantMediaPermissions.unmuteAllowed;
-      const intentsAtStart = deviceIntents.get();
-      const requestAtStart = (device: "audio" | "video") =>
-        intentsAtStart[device].capturing ? -1 : intentsAtStart[device].request;
-      const micRequest = requestAtStart("audio");
-      const cameraRequest = requestAtStart("video");
-      const ownsMic = () =>
-        deviceIntents.get().audio.request === micRequest && generation === captureGeneration();
-      const ownsCamera = () =>
-        deviceIntents.get().video.request === cameraRequest && generation === captureGeneration();
-      const cameraWantedNow = () =>
-        ownsCamera() && deviceIntents.get().video.chosen && participantMediaPermissions.videoAllowed;
+      const micClaim = claimIdleDevice("audio");
+      const cameraClaim = claimIdleDevice("video");
       const discardJoinProducer = (producer: Producer) => {
         socketRef.current?.emit("closeProducer", { producerId: producer.id }, () => {});
         try {
@@ -4600,7 +4597,7 @@ export function useMeetSocket({
         } catch (err) {
           logCallError("[Meets] Failed to produce audio", err);
           const liveMic = committedMic();
-          if (mediaIntent.isMicOn && ownsMic() && !pauseAudioNow()) {
+          if (mediaIntent.isMicOn && claimIsCurrent(micClaim) && !pauseAudioNow()) {
             if (liveMic) {
               publicationWarnings.push("microphone publish retry scheduled");
               setNoiseCancellationTrackEnabled(liveMic, true);
@@ -4612,7 +4609,7 @@ export function useMeetSocket({
             }
           }
         }
-      } else if (mediaIntent.isMicOn && ownsMic()) {
+      } else if (mediaIntent.isMicOn && claimIsCurrent(micClaim)) {
         const endedAudioTracks = committedStream()
           .getAudioTracks()
           .filter((track) => track.readyState !== "live");
@@ -4629,7 +4626,7 @@ export function useMeetSocket({
       }
 
       await runCameraTrackOperation(async () => {
-        if (!ownsCamera()) {
+        if (!claimIsCurrent(cameraClaim)) {
           if (publicationWarnings.length > 0) {
             console.warn(
               `[Meets] Continuing join without some local media: ${publicationWarnings.join(", ")}`
@@ -4696,7 +4693,7 @@ export function useMeetSocket({
               publishSettings: cameraPublishSettings,
             });
 
-            if (!cameraWantedNow()) {
+            if (!claimHolds(cameraClaim)) {
               closeJoinVideoProducer(videoProducer, committedStream());
               return;
             }
@@ -4757,7 +4754,7 @@ export function useMeetSocket({
                   publishSettings: cameraPublishSettings,
                 });
 
-                if (!cameraWantedNow()) {
+                if (!claimHolds(cameraClaim)) {
                   closeJoinVideoProducer(fallbackVideoProducer, committedStream());
                   return;
                 }
@@ -4786,9 +4783,9 @@ export function useMeetSocket({
               reportCurrentWebcamCodecFailure(err);
             }
 
-            if (mediaIntent.isCameraOn && ownsCamera()) {
+            if (mediaIntent.isCameraOn && claimIsCurrent(cameraClaim)) {
               const liveVideoTrack = getFirstLiveTrack(committedStream().getVideoTracks());
-              if (liveVideoTrack && cameraWantedNow()) {
+              if (liveVideoTrack && claimHolds(cameraClaim)) {
                 publicationWarnings.push("camera publish retry scheduled");
                 requestCameraProducerRecovery();
               } else {
@@ -4846,6 +4843,9 @@ export function useMeetSocket({
       reportCurrentWebcamCodecFailure,
       runCameraTrackOperation,
       webcamCodecPolicyRef,
+      claimIdleDevice,
+      claimIsCurrent,
+      claimHolds,
     ],
   );
 
