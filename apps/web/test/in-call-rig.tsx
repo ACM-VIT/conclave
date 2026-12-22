@@ -12,7 +12,7 @@ import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellati
 type Kind = "audio" | "video";
 type Listener = (event: Event) => void;
 
-export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints";
+export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "producerTransport" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints";
 
 export class World {
   tracks: FakeTrack[] = [];
@@ -581,6 +581,7 @@ const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) 
 };
 
 const ACK_HOLDS: Partial<Record<string, Hold>> = {
+  createProducerTransport: "producerTransport",
   createConsumerTransport: "consumerTransport",
   toggleMute: "toggleMute",
 };
@@ -732,8 +733,11 @@ const withDefaults = <T extends object>(supplied: T) =>
 
 export const createInCallRig = async (world: World, { noiseCancellation = false } = {}) => {
   const { socket, dispatch } = createSocket(world);
+  let connections = 0;
   const io = vi.fn(() => {
     setTimeout(() => {
+      connections += 1;
+      socket.id = `socket-${connections}`;
       socket.connected = true;
       dispatch("connect");
     }, 0);

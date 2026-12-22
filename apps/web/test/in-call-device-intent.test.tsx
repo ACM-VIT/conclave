@@ -1134,6 +1134,40 @@ describe("a camera turned on just before the connection drops", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
+  it.each([
+    ["before the camera opens", false],
+    ["after the camera opens", true],
+  ])("stays on when a transport request made %s fails once the new connection can send", async (_when, cameraOpensFirst) => {
+    const rig = await joinWithCameraOff();
+    const { producerTransportRef } = rig.rig().refs;
+    const holdNextTransport = () => {
+      producerTransportRef.current = null;
+      world.holds.add("producerTransport");
+      world.refusals.set("createProducerTransport", 1);
+    };
+    if (cameraOpensFirst) world.holds.add("capture");
+    else holdNextTransport();
+    let turningOn: Promise<unknown> = Promise.resolve();
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { turningOn = rig.rig().media.toggleCamera(); });
+    if (cameraOpensFirst) {
+      await until("the camera request", () => pendingOf("capture") === 1);
+      holdNextTransport();
+      await act(async () => world.releaseOne(0));
+    }
+    await until("the held transport request", () => pendingOf("producerTransport") === 1);
+    world.holds.clear();
+    await act(async () => { reconnecting = reconnectAfterDrop(rig, false); });
+    await until("the new connection's send transport", () => producerTransportRef.current !== null);
+    await releaseAll(rig, turningOn, reconnecting);
+
+    expect(rig.rig().state.connectionState).toBe("joined");
+    expect(rig.rig().state.isCameraOff).toBe(false);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
   it("turns off when the camera itself is refused during the reconnect", async () => {
     const rig = await joinWithCameraOff();
     world.holds.add("capture");
