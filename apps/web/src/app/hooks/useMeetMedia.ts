@@ -2301,8 +2301,8 @@ export function useMeetMedia({
       );
 
       setMediaState((current) => ({
-        hasAudioPermission: hasAudio || (!ownsMicrophone && current.hasAudioPermission),
-        hasVideoPermission: hasVideo || (!ownsCamera && current.hasVideoPermission),
+        hasAudioPermission: ownsMicrophone ? hasAudio : current.hasAudioPermission,
+        hasVideoPermission: ownsCamera ? hasVideo : current.hasVideoPermission,
       }));
 
       const requiredFailures: MediaDeviceFailures = {};
@@ -2319,7 +2319,7 @@ export function useMeetMedia({
       const requiredError = createMediaDeviceError(requiredFailures, "PERMISSION_DENIED");
       setMediaError((current) => {
         let next = current;
-        if (hasAudio) next = clearMediaDeviceError(next, "microphone");
+        if (ownsMicrophone && hasAudio) next = clearMediaDeviceError(next, "microphone");
         if (hasVideo) next = clearMediaDeviceError(next, "camera");
         return requiredError ? mergeMediaDeviceError(next, requiredError) : next;
       });
