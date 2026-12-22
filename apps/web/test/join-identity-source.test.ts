@@ -276,6 +276,20 @@ describe("a socket that is still open after a join failed", () => {
 });
 
 describe("a join that starts over under the identity its token named", () => {
+  class PageStream {
+    constructor(private readonly tracks: Array<{ kind: string }> = []) {}
+    getTracks() {
+      return this.tracks;
+    }
+    getAudioTracks() {
+      return this.tracks.filter((track) => track.kind === "audio");
+    }
+    getVideoTracks() {
+      return this.tracks.filter((track) => track.kind === "video");
+    }
+  }
+  beforeEach(() => vi.stubGlobal("MediaStream", PageStream));
+
   const capture = (id: string) => {
     const track = { id, kind: "audio", readyState: "live", stop: vi.fn() };
     const stream = {

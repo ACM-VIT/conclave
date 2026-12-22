@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { acquireLocalTracks, settleLocalTracks } from "../src/app/lib/media-acquisition";
+import { acquireLocalTracks, fillEmptySlots, settleLocalTracks } from "../src/app/lib/media-acquisition";
 
 const track = (kind: "audio" | "video", id: string) =>
   ({ kind, id, readyState: "live" }) as unknown as MediaStreamTrack;
@@ -76,5 +76,30 @@ describe("acquiring one device while the other is already live", () => {
     expect(settled.audio).toBeNull();
     expect(settled.video).toBe(camera);
     expect(settled.audioFailure).toBe(failure);
+  });
+});
+
+describe("committing what a request returns", () => {
+  const ended = (kind: "audio" | "video", id: string) =>
+    ({ kind, id, readyState: "ended" }) as unknown as MediaStreamTrack;
+  const fill = (committed: MediaStreamTrack[] | null, requested: MediaStreamTrack[]) => {
+    const released: string[] = [];
+    const tracks = fillEmptySlots(committed && stream(...committed), requested, (stopped) => released.push(stopped.id));
+    return { tracks: tracks.map((kept) => kept.id), released };
+  };
+  const mic = track("audio", "mic");
+  const cam = track("video", "cam");
+
+  it.each([
+    ["nothing is committed", null, [mic, cam], ["mic", "cam"], []],
+    ["the committed tracks are the ones it reused", [mic, cam], [mic, cam], ["mic", "cam"], []],
+    ["a newer camera is already committed", [track("video", "newer-cam")], [mic, cam], ["newer-cam", "mic"], ["cam"]],
+    ["a newer microphone and camera are already committed", [track("audio", "newer-mic"), track("video", "newer-cam")], [mic, cam], ["newer-mic", "newer-cam"], ["mic", "cam"]],
+    ["the committed camera has ended", [ended("video", "old-cam"), mic], [cam], ["mic", "cam"], []],
+    ["it returns nothing", [mic, cam], [], ["mic", "cam"], []],
+    ["a returned camera has already ended", [mic], [ended("video", "dead-cam")], ["mic"], []],
+    ["it returns two cameras", [mic], [cam, track("video", "second-cam")], ["mic", "cam"], ["second-cam"]],
+  ] as const)("when %s", (_name, committed, requested, tracks, released) => {
+    expect(fill(committed && [...committed], [...requested])).toEqual({ tracks, released });
   });
 });
