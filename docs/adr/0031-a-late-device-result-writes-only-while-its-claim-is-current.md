@@ -27,6 +27,7 @@ An operation takes a claim on a device before it waits. After every wait it writ
 3. A failure settles its own claim. It never makes a new choice, because a new choice would look like a newer press.
 4. Tracks follow a different rule, `fillEmptySlots`: a live track in the call's stream stays, and a returned track only fills a kind that has none. The rest are stopped.
 5. A camera that opens while the call has no way to send is kept, stays on, and is published by camera recovery after the rejoin. A send transport request that fails after its connection was replaced is asked again on the new one. Only a fault of the camera itself turns it off.
+6. A rejoin does not wait for camera work it will not use. If the camera is off, or a press is already opening it, the join finishes and that press publishes the camera. If the join finds a camera chosen but never asked for, because a device switch held it and then failed, camera recovery opens it.
 
 ## Consequences
 
