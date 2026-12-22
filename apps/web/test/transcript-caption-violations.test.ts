@@ -220,7 +220,7 @@ describe("one row per violation in the caption ownership design read", () => {
     await sendNamed(rig, adaAudio, ada);
     await sendNamed(rig, graceAudio, grace);
     await settle();
-    const down = (audio: string) => new Pcm24To16Downsampler().downsample(audio);
+    const down = (audio: string) => new Pcm24To16Downsampler().downsample(audio).audio;
     const carries = (socket: FakeProviderSocket, audio: string) =>
       socket.sent.some((message) => (message.audio as { data?: string } | undefined)?.data === down(audio));
 
@@ -236,7 +236,7 @@ const kit = { userId: "kit", displayName: "Kit" };
 const clicks = pcmBase64(clicksPcm(-12, 200, 5));
 const openSockets = (rig: Rig) => rig.providerSockets().filter(({ closed }) => !closed);
 const carriesAudio = (socket: FakeProviderSocket, audio: string) => {
-  const wire = new Pcm24To16Downsampler().downsample(audio);
+  const wire = new Pcm24To16Downsampler().downsample(audio).audio;
   return socket.sent.some((message) => (message.audio as { data?: string } | undefined)?.data === wire);
 };
 const answerTurn = async (rig: Rig, speaker: Speaker, requestId: string, text: string) => {

@@ -85,7 +85,7 @@ const poolOf = (kind: Kind) => {
     const wire24 = pcm.map(pcmBase64);
     pool = {
       wire24,
-      wire16: wire24.map((audio) => new Pcm24To16Downsampler().downsample(audio)),
+      wire16: wire24.map((audio) => new Pcm24To16Downsampler().downsample(audio).audio),
       heard: pcm.map((samples) => new VoiceActivity().push(samples, 0) !== "quiet"),
     };
     pools.set(kind, pool);
