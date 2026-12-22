@@ -1168,6 +1168,30 @@ describe("a camera turned on just before the connection drops", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
+  it("does not ask a new connection for a transport after the camera was turned off again", async () => {
+    const rig = await joinWithCameraOff();
+    const { producerTransportRef, skipMutedMicWarmupRef } = rig.rig().refs;
+    skipMutedMicWarmupRef.current = true;
+    producerTransportRef.current = null;
+    world.holds.add("producerTransport");
+    world.refusals.set("createProducerTransport", 1);
+    let turningOn: Promise<unknown> = Promise.resolve();
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { turningOn = rig.rig().media.toggleCamera(); });
+    await until("the held transport request", () => pendingOf("producerTransport") === 1);
+    await act(async () => { await rig.rig().media.toggleCamera(); });
+    world.holds.clear();
+    await act(async () => { reconnecting = reconnectAfterDrop(rig); });
+    await until("the rejoin", () => rig.rig().state.connectionState === "joined");
+    const requests = () => world.socketEvents.filter(({ event }) => event === "createProducerTransport").length;
+    const before = requests();
+    await releaseAll(rig, turningOn, reconnecting);
+
+    expect(requests()).toBe(before);
+    expect(rig.rig().state.isCameraOff).toBe(true);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
   it("turns off when the camera itself is refused during the reconnect", async () => {
     const rig = await joinWithCameraOff();
     world.holds.add("capture");
@@ -1188,8 +1212,84 @@ describe("a camera turned on just before the connection drops", () => {
   });
 });
 
+describe("a rejoin while a camera request is still waiting", () => {
+  it("finishes while a camera pressed on during the reconnect is still opening", async () => {
+    const { rig, requesting } = await reconnectWhile("consumerTransport", { camera: false });
+    world.holds.add("capture");
+    let turningOn: Promise<unknown> = Promise.resolve();
+    await act(async () => { turningOn = rig.rig().media.toggleCamera(); });
+    await until("the camera request", () => pendingOf("capture") === 1);
+    world.holds.delete("consumerTransport");
+    await act(async () => world.releaseOne(world.pending.findIndex((entry) => entry.hold === "consumerTransport")));
+    await rig.settle();
+
+    expect(pendingOf("capture")).toBe(1);
+    expect(rig.rig().state.connectionState).toBe("joined");
+    await releaseAll(rig, requesting, turningOn);
+    expect(rig.rig().state.isCameraOff).toBe(false);
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("finishes while a cancelled camera press still waits on the old connection", async () => {
+    const rig = await join({ camera: false });
+    rig.rig().refs.producerTransportRef.current = null;
+    world.holds.add("producerTransport");
+    let turningOn: Promise<unknown> = Promise.resolve();
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { turningOn = rig.rig().media.toggleCamera(); });
+    await until("the held transport request", () => pendingOf("producerTransport") === 1);
+    await act(async () => { await rig.rig().media.toggleCamera(); });
+    world.holds.clear();
+    await act(async () => { reconnecting = reconnectAfterDrop(rig); });
+    await rig.settle();
+
+    expect(pendingOf("producerTransport")).toBe(1);
+    expect(rig.rig().state.connectionState).toBe("joined");
+    await releaseAll(rig, turningOn, reconnecting);
+    expect(rig.rig().state.isCameraOff).toBe(true);
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("keeps the camera on when a camera switch fails during the reconnect", async () => {
+    const rig = await join();
+    world.holds.add("capture");
+    let switching: Promise<unknown> = Promise.resolve();
+    let reconnecting: Promise<unknown> = Promise.resolve();
+    await act(async () => { switching = rig.rig().media.handleVideoInputDeviceChange("cam-2"); });
+    await until("the switch's camera request", () => pendingOf("capture") === 1);
+    await act(async () => { reconnecting = reconnectAfterDrop(rig); });
+    await until("the reconnect's microphone request", () => pendingOf("capture") === 2);
+    world.refusals.set("getUserMedia", 1);
+    await act(async () => world.releaseOne(0));
+    await rig.settle();
+    await releaseAll(rig, switching, reconnecting);
+
+    expect(rig.rig().state.connectionState).toBe("joined");
+    expect(rig.rig().state.isCameraOff).toBe(false);
+    expect(rig.rig().state.mediaError).toBeNull();
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+});
+
 describe("ADR 0031: a result that arrives after a newer press", () => {
   const audioProducers = () => world.producers.filter((producer) => producer.kind === "audio");
+
+  it("a reconnect that gets its microphone after a newer unmute was denied keeps that error", async () => {
+    const { rig, requesting } = await reconnectWhile("noiseSetup", { camera: false, noiseCancellation: true });
+    await act(async () => { await rig.rig().media.toggleMute(); });
+    world.captureRefusalName = "NotAllowedError";
+    world.refusals.set("getUserMedia", 1);
+    await act(async () => { await rig.rig().media.toggleMute(); });
+    expect(rig.rig().state.mediaError).toMatchObject({ code: "PERMISSION_DENIED", device: "microphone" });
+    await releaseAll(rig, requesting);
+
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(rig.rig().state.mediaError).toMatchObject({ code: "PERMISSION_DENIED", device: "microphone" });
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
 
   it("a quality change that settles after the camera was turned off does not open it again", async () => {
     const rig = await join({ mic: false });
@@ -1215,6 +1315,7 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     world.refusals.set("getUserMedia", 1);
     await act(async () => world.releaseOne(0));
     await rig.settle();
+    expect(rig.rig().state.mediaError).toBeNull();
     await releaseAll(rig, requesting, unmuting);
 
     expect(rig.rig().state.connectionState).toBe("joined");
@@ -1328,6 +1429,9 @@ describe("ADR 0031: a result that arrives after a newer press", () => {
     await act(async () => { unmuting = rig.rig().media.toggleMute(); });
     world.captureRefusalName = "NotFoundError";
     world.refusals.set("getUserMedia", 1);
+    await act(async () => world.releaseOne(0));
+    await until("the unmute's microphone request", () => pendingOf("capture") === 1);
+    expect(rig.rig().state.mediaError).toBeNull();
     await releaseAll(rig, unmuting);
 
     expect(rig.rig().state.isMuted).toBe(false);

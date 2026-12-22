@@ -97,6 +97,8 @@ describe("committing what a request returns", () => {
     ["a newer microphone and camera are already committed", [track("audio", "newer-mic"), track("video", "newer-cam")], [mic, cam], ["newer-mic", "newer-cam"], ["mic", "cam"]],
     ["the committed camera has ended", [ended("video", "old-cam"), mic], [cam], ["mic", "cam"], []],
     ["it returns nothing", [mic, cam], [], ["mic", "cam"], []],
+    ["a returned camera has already ended", [mic], [ended("video", "dead-cam")], ["mic"], []],
+    ["it returns two cameras", [mic], [cam, track("video", "second-cam")], ["mic", "cam"], ["second-cam"]],
   ] as const)("when %s", (_name, committed, requested, tracks, released) => {
     expect(fill(committed && [...committed], [...requested])).toEqual({ tracks, released });
   });
