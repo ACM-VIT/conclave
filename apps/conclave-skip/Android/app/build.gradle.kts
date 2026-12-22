@@ -383,15 +383,17 @@ androidComponents {
             val outputs = checkNotNull(loader.load(directory)) { "Missing APK metadata in $directory" }
             outputs.elements.map { File(it.outputFile) }
         }
-        tasks.register<VerifyCrashCodeFramesTask>("verify${name}PackageCrashFrames") {
+        val verifyApks = tasks.register<VerifyCrashCodeFramesTask>("verify${name}PackageCrashFrames") {
             archives.from(apks)
             dexdump.set(tool)
         }
         val bundle = variant.artifacts.get(SingleArtifact.BUNDLE)
-        tasks.register<VerifyCrashCodeFramesTask>("verify${name}BundleCrashFrames") {
+        val verifyBundle = tasks.register<VerifyCrashCodeFramesTask>("verify${name}BundleCrashFrames") {
             archives.from(bundle)
             dexdump.set(tool)
         }
+        tasks.named { it == "assemble$name" }.configureEach { dependsOn(verifyApks) }
+        tasks.named { it == "bundle$name" }.configureEach { dependsOn(verifyBundle) }
     }
 }
 

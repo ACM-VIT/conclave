@@ -11,25 +11,27 @@ With renaming enabled, R8 replaced source filenames with mapping IDs even when w
 
 ## Decision
 
-Enable code and resource shrinking for Android release builds. Apply the existing Skip, WebRTC and native bridge rules, keep SourceFile and LineNumberTable, and disable both optimization and obfuscation.
+Shrink code and resources in Android release builds with the existing Skip, WebRTC and native bridge rules, keep SourceFile and LineNumberTable, and disable both optimization and obfuscation. Require Gradle to check the packaged crash frame hashes before either release command can succeed.
 
 ## Consequences
 
 - Matched local universal release APKs went from 140,965,325 to 84,142,968 bytes. Both matched all 14,341 hashes. Play download sizes depend on device splits and compression.
+- Direct Gradle builds and Fastlane use the same checks. Each release command reads its own variant outputs and runs `dexdump` from the configured Android SDK build tools. Debug builds skip this work.
 - Kotlin inline and synthetic code can still have different position tables. Check actual crash locations again when changing R8, Kotlin, Skip or the keep rules.
 - The nine Compose group mapping warnings also occur when parsing the input classes before shrinking. They can omit locations in Compose hierarchy traces. The crash reporter checks Java stack frames separately.
 
 ## Verification
 
-In a disposable checkout without Android upload signing files, run the following from `apps/conclave-skip/Android` with the Android SDK build tools on PATH.
+In a disposable checkout without Android upload signing files, run both release tasks from `apps/conclave-skip/Android`.
 
 ```sh
 test ! -e app/keystore.properties && test ! -L app/keystore.properties &&
-  ALLOW_DEBUG_RELEASE_SIGNING=true ./gradlew :app:assembleRelease &&
-  python3 check-release-frames.py ../.build/Android/app/outputs/apk/release/app-release.apk
+  ALLOW_DEBUG_RELEASE_SIGNING=true ./gradlew :app:assembleRelease :app:bundleRelease
 ```
 
-Every hash in the packaged manifest must match. This command builds a production-linked APK for static inspection only. Keep it off test devices.
+Expect a full match count for each APK and the signed bundle. Gradle reads the APK's DEX files and `assets/crash-code-frames.bin` together. For a bundle it compares `base/dex/` against `base/assets/crash-code-frames.bin`. A missing or incomplete manifest or an unmatched hash fails the build. These artifacts use production routing. Keep them off test devices.
+
+To test rejection in that disposable checkout, temporarily remove `-dontobfuscate` from `app/proguard-rules.pro`. Repeat the two tasks with `--continue` so Gradle reports both failures. Restore the rule and confirm both succeed again.
 
 For a device comparison, make two isolated, debug-signed release probes with local auth, SFU, analytics, crash receiver and media fixtures. Override release URL selectors and fallbacks in both probes. Changing the bundled URL alone leaves release routing on production. Confirm the packaged URLs before installing, monitor outbound hosts and stop on any production contact. Disable shrinking in the control. Keep the probes and forced crash out of distribution builds.
 
@@ -43,6 +45,5 @@ Trigger the same exception in MainActivity.handleIncomingDeepLink and compare th
 
 ## Code
 
-- [Release build and crash manifest](../../apps/conclave-skip/Android/app/build.gradle.kts)
+- [Release build, CrashCodeManifestTask and VerifyCrashCodeFramesTask](../../apps/conclave-skip/Android/app/build.gradle.kts)
 - [Rules for R8](../../apps/conclave-skip/Android/app/proguard-rules.pro)
-- [Packaged frame check](../../apps/conclave-skip/Android/check-release-frames.py)
