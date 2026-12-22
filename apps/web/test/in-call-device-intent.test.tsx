@@ -1183,6 +1183,7 @@ describe("a camera turned on just before the connection drops", () => {
     world.holds.clear();
     await act(async () => { reconnecting = reconnectAfterDrop(rig); });
     await until("the rejoin", () => rig.rig().state.connectionState === "joined");
+    producerTransportRef.current = null;
     const requests = () => world.socketEvents.filter(({ event }) => event === "createProducerTransport").length;
     const before = requests();
     await releaseAll(rig, turningOn, reconnecting);
