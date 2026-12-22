@@ -1117,6 +1117,69 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     expect(shown(rig)).toEqual([["Still here.", "ada"]]);
   });
 
+  it("a slow open after sparse quiet audio still delivers the whole turn and its caption", async () => {
+    const rig = await startRig(SARVAM);
+    for (const chunk of quietChunks.slice(0, 5)) {
+      await sendNamed(rig, chunk, ada);
+      await vi.advanceTimersByTimeAsync(1_600);
+    }
+    await rig.clear(ada);
+    rig.connectPlans.push({ lateMs: 3_800 });
+    const waiting = Array.from({ length: 35 }, (_, index) => pcmBase64(voicedPcm(-58, 200, 200 + index)));
+    for (const chunk of waiting) {
+      await sendNamed(rig, chunk, ada);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+
+    const replacement = rig.providerSockets()[1];
+    expect(waiting.filter((chunk) => carriesAudio(replacement, chunk))).toHaveLength(waiting.length);
+    await answerTurn(rig, ada, "quiet", "I am still here.");
+    await rig.clear(ada);
+    await settle();
+    expect(shown(rig)).toEqual([["I am still here.", "ada"]]);
+  });
+
+  it("quiet audio sent on a connection that then dropped does not count toward hum", async () => {
+    const rig = await startRig(SARVAM);
+    const afterTheDrop = pcmBase64(voicedPcm(-58, 200, 179));
+    for (let step = 0; step < 75; step += 1) {
+      if (step === 45) (await laneOf(rig, ada)).disconnect();
+      await sendNamed(rig, step === 70 ? afterTheDrop : quietChunks[step % 5], ada);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+
+    expect(carried(rig, afterTheDrop)).toBe(true);
+  });
+
+  it("quiet audio sent on a connection a full room then closed does not count toward hum", async () => {
+    const rig = await startRig(SARVAM);
+    const afterTheClose = pcmBase64(voicedPcm(-58, 200, 187));
+    for (let step = 0; step < 65; step += 1) {
+      if (step === 30) await rig.clear(ada);
+      if (step === 35) for (const [index, person] of [grace, lin, mo].entries()) await sendNamed(rig, named(210 + index * 20), person);
+      await sendNamed(rig, step === 60 ? afterTheClose : quietChunks[step % 5], ada);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+
+    expect(carried(rig, afterTheClose)).toBe(true);
+  });
+
+  it("an earlier connection of the same speaker closing does not restart the count of their quiet audio", async () => {
+    const rig = await startRig(SARVAM);
+    await sendNamed(rig, named(150), ada);
+    await answerTurn(rig, ada, "a", "Ada.");
+    await rig.clear(ada);
+    await vi.advanceTimersByTimeAsync(4_000);
+    const heldBack = pcmBase64(voicedPcm(-58, 200, 185));
+    for (let step = 0; step < 60; step += 1) {
+      if (step === 25) for (const [index, person] of [grace, lin, mo].entries()) await sendNamed(rig, named(210 + index * 20), person);
+      await sendNamed(rig, step === 55 ? heldBack : quietChunks[step % 5], ada);
+      await vi.advanceTimersByTimeAsync(200);
+    }
+
+    expect([shown(rig).filter(([, speaker]) => speaker === "ada"), carried(rig, heldBack)]).toEqual([[["Ada.", "ada"]], false]);
+  });
+
   it.each([false, true])("hum Sarvam hears nothing in is held back and offered again a minute later (clears: %s)", async (clears) => {
     const rig = await startRig(SARVAM);
     const during = pcmBase64(voicedPcm(-58, 200, 171));
