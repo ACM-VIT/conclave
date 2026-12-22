@@ -2608,7 +2608,7 @@ export function useMeetSocket({
     [resolveMediaPublishIntent, skipMutedMicWarmupRef],
   );
 
-  const { claimIdleDevice, claimIsCurrent, claimHolds } = useMemo(
+  const { claimIdleDevice, claimIsCurrent, claimHolds, settleClaim } = useMemo(
     () => deviceClaims(deviceIntents),
     [deviceIntents],
   );
@@ -4517,10 +4517,6 @@ export function useMeetSocket({
           producer.close();
         } catch {}
       };
-      const closeJoinVideoProducer = (producer: Producer, joinStream: MediaStream) => {
-        discardJoinProducer(producer);
-        dropVideoTracksForCameraOff(joinStream, "camera turned off while joining");
-      };
       const shouldPauseAudio =
         !mediaIntent.isMicOn || !participantMediaPermissions.unmuteAllowed;
       const shouldPauseVideo =
@@ -4599,11 +4595,11 @@ export function useMeetSocket({
             if (liveMic) {
               publicationWarnings.push("microphone publish retry scheduled");
               setNoiseCancellationTrackEnabled(liveMic, true);
-              setIsMuted(false);
+              settleClaim(micClaim, true);
               requestAudioProducerRecovery();
             } else {
               publicationWarnings.push("microphone publish failed");
-              setIsMuted(true);
+              settleClaim(micClaim, false);
             }
           }
         }
@@ -4620,7 +4616,7 @@ export function useMeetSocket({
         } else {
           publicationWarnings.push("microphone track missing");
         }
-        setIsMuted(true);
+        settleClaim(micClaim, false);
       }
 
       await runCameraTrackOperation(async () => {
@@ -4692,7 +4688,7 @@ export function useMeetSocket({
             });
 
             if (!claimHolds(cameraClaim)) {
-              closeJoinVideoProducer(videoProducer, committedStream());
+              discardJoinProducer(videoProducer);
               return;
             }
 
@@ -4753,7 +4749,7 @@ export function useMeetSocket({
                 });
 
                 if (!claimHolds(cameraClaim)) {
-                  closeJoinVideoProducer(fallbackVideoProducer, committedStream());
+                  discardJoinProducer(fallbackVideoProducer);
                   return;
                 }
 
@@ -4788,7 +4784,7 @@ export function useMeetSocket({
                 requestCameraProducerRecovery();
               } else {
                 publicationWarnings.push("camera publish failed");
-                setIsCameraOff(true);
+                settleClaim(cameraClaim, false);
               }
             }
           }
@@ -4805,7 +4801,7 @@ export function useMeetSocket({
           } else {
             publicationWarnings.push("camera track missing");
           }
-          setIsCameraOff(true);
+          settleClaim(cameraClaim, false);
         }
 
         if (publicationWarnings.length > 0) {
@@ -4844,6 +4840,7 @@ export function useMeetSocket({
       claimIdleDevice,
       claimIsCurrent,
       claimHolds,
+      settleClaim,
     ],
   );
 

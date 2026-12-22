@@ -1232,7 +1232,7 @@ export function useMeetMedia({
       try {
         producer.resume();
       } catch {}
-      setIsMuted(false);
+      settleClaim(muteClaim, true);
       setMeetError({
         code: "TRANSPORT_ERROR",
         message: toggleResult.error || "Failed to mute microphone",
@@ -1240,11 +1240,12 @@ export function useMeetMedia({
         device: "microphone",
       });
     },
-    [audioProducerRef, claimIsCurrent, emitToggleMute, localStreamRef, setIsMuted, setMeetError],
+    [audioProducerRef, claimIsCurrent, emitToggleMute, localStreamRef, setMeetError, settleClaim],
   );
 
   const confirmAudioProducerUnmuted = useCallback(
     (producerId: string) => {
+      const claim = claimDevice("audio");
       void (async () => {
         const firstResult = await emitToggleMute(producerId, false, {
           timeoutMs: TOGGLE_MUTE_FAST_ACK_TIMEOUT_MS,
@@ -1253,7 +1254,7 @@ export function useMeetMedia({
 
         let currentProducer = audioProducerRef.current;
         if (
-          !microphoneChosen() ||
+          !claimHolds(claim) ||
           !currentProducer ||
           currentProducer.id !== producerId ||
           currentProducer.closed
@@ -1276,7 +1277,7 @@ export function useMeetMedia({
 
         currentProducer = audioProducerRef.current;
         if (
-          !microphoneChosen() ||
+          !claimHolds(claim) ||
           !currentProducer ||
           currentProducer.id !== producerId ||
           currentProducer.closed
@@ -1294,6 +1295,8 @@ export function useMeetMedia({
     },
     [
       audioProducerRef,
+      claimDevice,
+      claimHolds,
       closeLocalAudioProducerForReplacement,
       emitToggleMute,
       requestAudioProducerRecovery,
@@ -2812,6 +2815,7 @@ export function useMeetMedia({
               err,
             );
           }
+          if (!claimHolds(claim)) return;
         }
 
         let nextVideoTrack = getFirstLiveTrack(currentStream.getVideoTracks());
@@ -3893,7 +3897,8 @@ export function useMeetMedia({
     };
     audioRecoveryInFlightRef.current = true;
 
-    const generation = captureGeneration();
+    const claim = claimDevice("audio");
+    const { generation } = claim;
     const recoveryHolds = () =>
       generation === captureGeneration() &&
       connectionStateRef.current === "joined" &&
@@ -4029,7 +4034,7 @@ export function useMeetMedia({
         });
       } catch (err) {
         removeCreatedTrackFromLocalStream();
-        if (isCaptureReleased(err)) return;
+        if (isCaptureReleased(err) || !claimIsCurrent(claim)) return;
         logCallError("[Meets] Audio producer recovery failed", err);
         if (recoveryHolds()) {
           if (microphoneUnmuteDisabledRef.current) {
@@ -4042,7 +4047,7 @@ export function useMeetMedia({
             !hadLiveAudioTrackBeforeRecovery &&
             shouldDisableMediaIntentAfterRecoveryFailure(err, meetErr)
           ) {
-            setIsMuted(true);
+            settleClaim(claim, false);
             setMediaState((current) => ({
               ...current,
               hasAudioPermission: false,
@@ -4086,6 +4091,8 @@ export function useMeetMedia({
     setIsMuted,
     microphoneChosen,
     claimDevice,
+    claimIsCurrent,
+    settleClaim,
     confirmAudioProducerMuted,
     confirmAudioProducerUnmuted,
   ]);
@@ -5740,7 +5747,7 @@ export function useMeetMedia({
             !hadLiveCameraTrackBeforeRecovery &&
             shouldDisableMediaIntentAfterRecoveryFailure(err, meetErr)
           ) {
-            setIsCameraOff(true);
+            settleClaim(claim, false);
           }
           setMediaError((current) => mergeMediaDeviceError(current, meetErr));
         }
@@ -5789,6 +5796,7 @@ export function useMeetMedia({
     finishCameraRecovery,
     claimDevice,
     claimHolds,
+    settleClaim,
   ]);
 
   const stopScreenShareStream = useCallback(
