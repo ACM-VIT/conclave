@@ -134,6 +134,8 @@ export const APP_ROUTE_SEGMENTS = [
   "schedule",
   "sfu-admin",
   "sign-in",
+  "support",
+  "terms",
   "w",
 ] as const;
 const NOT_ROOM_CODES = new Set<string>(["null", "undefined", ...APP_ROUTE_SEGMENTS]);

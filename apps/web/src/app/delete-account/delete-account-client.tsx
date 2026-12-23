@@ -119,75 +119,82 @@ export default function DeleteAccountClient() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#0a0a0b] px-4 py-10 text-[#fafafa]">
-      <div className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#111111] p-6 shadow-2xl shadow-black/40">
-        <h1 className="text-2xl font-semibold">Delete account</h1>
-
+    <div className="mt-5 max-w-sm rounded-2xl border border-white/10 bg-[#131316] p-5 text-[#fafafa] print:hidden">
+      <noscript>
+        <p className="mb-4 text-sm leading-6">
+          Turn on JavaScript to delete your account here, or email conclave@acmvit.in.
+        </p>
+      </noscript>
+      <div role="status">
         {notice ? (
-          <div className="mt-4 rounded-2xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
+          <p className="mb-4 rounded-xl border border-emerald-400/25 bg-emerald-400/10 px-4 py-3 text-sm text-emerald-100">
             {notice}
-          </div>
+          </p>
         ) : null}
-
-        {error ? (
-          <div className="mt-4 rounded-2xl border border-[#f95f4a]/30 bg-[#f95f4a]/10 px-4 py-3 text-sm text-[#ffd2cc]">
-            {error}
-          </div>
-        ) : null}
-
-        {isSignedIn ? (
-          <div className="mt-5 space-y-4">
-            <div className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[#fafafa]/80">
-              {signedInEmail || "Current account"}
-            </div>
-
-            <button
-              type="button"
-              onClick={handleDeleteAccount}
-              disabled={isDeleting}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#f95f4a] px-5 py-3 text-sm font-medium text-white transition hover:bg-[#ff755e] disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {isDeleting ? "Deleting..." : "Delete account"}
-            </button>
-          </div>
-        ) : (
-          <div className="mt-5 space-y-3">
-            <button
-              type="button"
-              onClick={() => handleSignIn("google")}
-              disabled={activeProvider !== null}
-              className="inline-flex w-full items-center justify-center gap-3 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-[#fafafa] transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {activeProvider === "google" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <GoogleIcon />
-              )}
-              {activeProvider === "google" ? "Redirecting..." : "Continue with Google"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleSignIn("apple")}
-              disabled={activeProvider !== null}
-              className="inline-flex w-full items-center justify-center gap-3 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-[#fafafa] transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {activeProvider === "apple" ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <img
-                  src="/assets/apple-50.png"
-                  alt=""
-                  aria-hidden="true"
-                  className="h-5 w-5 shrink-0 object-contain"
-                />
-              )}
-              {activeProvider === "apple" ? "Redirecting..." : "Continue with Apple"}
-            </button>
-          </div>
-        )}
       </div>
-    </main>
+      <div role="alert">
+        {error ? (
+          <p className="mb-4 rounded-xl border border-[#f95f4a]/30 bg-[#f95f4a]/10 px-4 py-3 text-sm text-[#ffd2cc]">
+            {error}
+          </p>
+        ) : null}
+      </div>
+
+      {isSignedIn ? (
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-white/10 bg-black/20 px-4 py-3 text-sm text-[#fafafa]/80">
+            {signedInEmail || "Current account"}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleDeleteAccount}
+            disabled={isDeleting}
+            className="inline-flex w-full items-center justify-center gap-2 rounded-full bg-[#f95f4a] px-5 py-3 text-sm font-medium text-white transition hover:bg-[#ff755e] disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isDeleting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+            {isDeleting ? "Deleting..." : "Delete account"}
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <p className="text-sm leading-6 text-[#fafafa]/80">
+            Sign in to the account you want to delete.
+          </p>
+          <button
+            type="button"
+            onClick={() => handleSignIn("google")}
+            disabled={activeProvider !== null}
+            className="inline-flex w-full items-center justify-center gap-3 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-[#fafafa] transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {activeProvider === "google" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <GoogleIcon />
+            )}
+            {activeProvider === "google" ? "Redirecting..." : "Continue with Google"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleSignIn("apple")}
+            disabled={activeProvider !== null}
+            className="inline-flex w-full items-center justify-center gap-3 rounded-full border border-white/10 bg-white/5 px-5 py-3 text-sm font-medium text-[#fafafa] transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {activeProvider === "apple" ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <img
+                src="/assets/apple-50.png"
+                alt=""
+                aria-hidden="true"
+                className="h-5 w-5 shrink-0 object-contain"
+              />
+            )}
+            {activeProvider === "apple" ? "Redirecting..." : "Continue with Apple"}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }

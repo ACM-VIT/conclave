@@ -42,7 +42,7 @@ export const chunkPathForm = z
   .regex(/^\/_next\/static\/[A-Za-z0-9_./-]+\.js$/)
   .refine((path) => !path.split("/").some((segment) => segment === "." || segment === ".."));
 
-export const STATIC_PAGES = ["schedule", "sfu-admin", "privacy", "delete-account", "sign-in"] as const;
+export const STATIC_PAGES = ["schedule", "sfu-admin", "privacy", "delete-account", "sign-in", "support", "terms"] as const;
 /** Every path a URL is sent as: the route it belongs to, never the room code or slug. */
 export const ROUTES = [
   "/",
