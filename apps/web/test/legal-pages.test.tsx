@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,6 +16,7 @@ vi.mock("../src/app/delete-account/delete-account-client", () => ({
 }));
 
 const LEGAL = path.resolve(__dirname, "../../../legal");
+const APP = path.resolve(__dirname, "../src/app");
 const CONTACT = "conclave@acmvit.in";
 
 const PAGES = [
@@ -92,6 +93,10 @@ describe.each(PAGES)("/$route", ({ route, render, approvedSha256 }) => {
     for (const heading of main.querySelectorAll("h2")) {
       expect(heading.querySelector("a")?.getAttribute("href")).toBe(`#${heading.id}`);
     }
+  });
+
+  it("has no loading screen that would hide the text without JavaScript", () => {
+    expect(["", route].filter((segment) => existsSync(path.join(APP, segment, "loading.tsx")))).toEqual([]);
   });
 
   it("is reported as its own page, not as a meeting code", () => {
