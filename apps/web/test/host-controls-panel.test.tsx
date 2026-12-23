@@ -159,13 +159,7 @@ describe("the webinar page", () => {
 
   it("warns that the current link stops working before it changes the ending", async () => {
     const onUpdateWebinarConfig = vi.fn().mockResolvedValue(null);
-    const onGenerateWebinarLink = vi.fn();
-    await show({
-      webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" },
-      webinarLink: LINK,
-      onUpdateWebinarConfig,
-      onGenerateWebinarLink,
-    });
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" }, webinarLink: LINK, onUpdateWebinarConfig });
     await press(/^Webinar/);
     expect(container.textContent).toContain(LINK);
     await type("Link ending", "Tea Party");
@@ -173,8 +167,29 @@ describe("the webinar page", () => {
     expect(container.querySelector('[role="status"]')?.textContent).toBe("The current link will stop working.");
     await press("Save");
     expect(onUpdateWebinarConfig).toHaveBeenCalledExactlyOnceWith({ linkSlug: "teaparty" });
-    expect(onGenerateWebinarLink).not.toHaveBeenCalled();
     expect(alertText()).toBe("That didn't save. Try another ending.");
+  });
+
+  it("offers only a link that still opens this webinar", async () => {
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: "set-by-another-host" }, webinarLink: LINK });
+    await press(/^Webinar/);
+    expect(container.textContent).toContain("https://conclave.test/w/set-by-another-host");
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: null }, webinarLink: LINK });
+    expect(container.textContent).not.toContain("https://conclave.test/w/");
+    expect(button("Copy link")).toBeUndefined();
+    expect(button("Get link")).toBeDefined();
+  });
+
+  it("reads the new link ending after it gets a link", async () => {
+    const onGetWebinarConfig = vi.fn().mockResolvedValue({ ...WEBINAR, linkSlug: "tea-talk" });
+    const onSetWebinarLink = vi.fn();
+    const onGenerateWebinarLink = vi.fn().mockResolvedValue({ slug: "tea-talk", link: LINK, publicAccess: false, linkVersion: 1 });
+    await show({ onGetWebinarConfig, onSetWebinarLink, onGenerateWebinarLink });
+    await press(/^Webinar/);
+    onGetWebinarConfig.mockClear();
+    await press("Get link");
+    expect(onSetWebinarLink).toHaveBeenCalledExactlyOnceWith(LINK);
+    expect(onGetWebinarConfig).toHaveBeenCalledOnce();
   });
 
   it("replaces the link only after a second press", async () => {
