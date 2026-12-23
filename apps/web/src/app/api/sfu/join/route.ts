@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { resolveHostGrant } from "@conclave/meeting-core";
+import { publicUserKey } from "@conclave/meeting-core/meeting-identity.server";
 import { resolveConclaveMinNativeVersion } from "@/app/lib/site-version";
 import { auth } from "@/lib/auth";
 import { resolveGuestJoinIdentity } from "@/lib/guest-pass";
@@ -24,6 +25,7 @@ import {
   type SfuRoomAssignment,
   type SfuRoutingCandidate,
 } from "@/lib/sfu-routing-policy";
+import { z } from "zod";
 
 
 let loggedSecretFingerprint = false;
@@ -91,6 +93,11 @@ const SFU_ROUTING_REQUEST_TIMEOUT_MS = 1000;
 const SFU_STATUS_REQUEST_TIMEOUT_MS = 1000;
 const SFU_PLACEMENT_REQUEST_TIMEOUT_MS = 1500;
 
+const routedRoomSchema = z.object({
+  requestedRoomId: z.string(),
+  roomId: z.string().trim().min(1),
+});
+
 type RoomRoutingResponse = {
   registryMode?: "local" | "redis";
   local?: boolean;
@@ -148,12 +155,13 @@ const fetchWithTimeout = async (
   });
 };
 
-const resolveRoomOwnerSfuUrl = async (options: {
+const resolveRoomOwner = async (options: {
   candidateSfuUrls: string[];
   secret: string;
   clientId: string;
   roomId: string;
-}): Promise<string | null> => {
+}): Promise<{ url: string | null; roomId: string }> => {
+  let roomId = options.roomId;
   const lookups = await Promise.allSettled(
     options.candidateSfuUrls.map(async (candidateSfuUrl) => {
       const routingUrl =
@@ -176,7 +184,10 @@ const resolveRoomOwnerSfuUrl = async (options: {
         return null;
       }
 
-      const data = (await response.json()) as RoomRoutingResponse;
+      const answer: unknown = await response.json();
+      const routed = routedRoomSchema.safeParse(answer).data;
+      if (routed && routed.roomId !== routed.requestedRoomId) roomId = routed.roomId;
+      const data = answer as RoomRoutingResponse;
       const assignment = data.owner ?? data.placement;
       if (
         data.placement &&
@@ -206,7 +217,7 @@ const resolveRoomOwnerSfuUrl = async (options: {
       continue;
     }
     if (lookup.value) {
-      return lookup.value;
+      return { url: lookup.value, roomId };
     }
   }
 
@@ -217,7 +228,7 @@ const resolveRoomOwnerSfuUrl = async (options: {
     roomRoutingWarningLogged = true;
   }
 
-  return null;
+  return { url: null, roomId };
 };
 
 const resolveNonDrainingSfuUrl = async (options: {
@@ -288,15 +299,14 @@ const resolveNonDrainingSfuUrl = async (options: {
   return selection;
 };
 
+type SfuUnavailable = {
+  ok: false;
+  reason: "all-draining" | "placement-unavailable" | "unsafe-local-registry";
+};
+type SfuReservation = { ok: true; url: string } | SfuUnavailable;
 type RoutedSfuResolution =
-  | { ok: true; url: string }
-  | {
-      ok: false;
-      reason:
-        | "all-draining"
-        | "placement-unavailable"
-        | "unsafe-local-registry";
-    };
+  | { ok: true; url: string; roomId: string }
+  | SfuUnavailable;
 
 const reserveRoomPlacement = async (options: {
   candidate: SfuRoutingCandidate;
@@ -304,7 +314,7 @@ const reserveRoomPlacement = async (options: {
   secret: string;
   clientId: string;
   roomId: string;
-}): Promise<RoutedSfuResolution> => {
+}): Promise<SfuReservation> => {
   const placementUrl =
     `${options.candidate.url}/routing/placements/` +
     `${encodeURIComponent(options.clientId)}/` +
@@ -368,8 +378,8 @@ const resolveRoutedSfuUrl = async (options: {
   const candidateSfuUrls = options.candidateSfuUrls
     .map((url) => normalizeSfuUrl(url))
     .filter(Boolean);
-  const [ownerSfuUrl, selection] = await Promise.all([
-    resolveRoomOwnerSfuUrl({
+  const [{ url: ownerSfuUrl, roomId }, selection] = await Promise.all([
+    resolveRoomOwner({
       candidateSfuUrls,
       secret: options.secret,
       clientId: options.clientId,
@@ -382,7 +392,7 @@ const resolveRoutedSfuUrl = async (options: {
     }),
   ]);
   if (ownerSfuUrl) {
-    return { ok: true, url: ownerSfuUrl };
+    return { ok: true, url: ownerSfuUrl, roomId };
   }
   if (selection.kind === "selected") {
     if (selection.availability === "unknown" && !sfuStatusWarningLogged) {
@@ -405,7 +415,7 @@ const resolveRoutedSfuUrl = async (options: {
         roomId: options.roomId,
       });
       if (reservation.ok) {
-        return reservation;
+        return { ...reservation, roomId };
       }
       if (reservation.reason === "unsafe-local-registry") {
         return reservation;
@@ -641,7 +651,6 @@ export async function POST(request: Request) {
   if (guest && !guest.ok) {
     return NextResponse.json({ error: guest.error }, { status: guest.status });
   }
-  const baseUserId = email || providedId || guest?.userKey;
   const isWebinarAttendeeJoin = joinMode === "webinar_attendee";
   const isScheduledHostRoom = isScheduledRoomId(roomId);
   const isSuperAdmin = isSfuSuperAdminEmail(normalizedSessionEmail);
@@ -698,9 +707,16 @@ export async function POST(request: Request) {
   }
   const routedSfuUrl = routedSfu.url;
   logSecretFingerprint(secret);
+  const userId = normalizedSessionEmail
+    ? publicUserKey(
+        secret,
+        { clientId, roomId: isWebinarAttendeeJoin ? routedSfu.roomId : roomId },
+        normalizedSessionEmail,
+      )
+    : providedId || guest?.userKey;
   const token = jwt.sign(
     {
-      userId: baseUserId,
+      userId,
       email,
       name,
       isForcedHost,

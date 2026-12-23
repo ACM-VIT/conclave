@@ -1,3 +1,4 @@
+import { publicUserKey } from "@conclave/meeting-core/meeting-identity.server";
 import jwt from "jsonwebtoken";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/sfu/join/route";
@@ -106,7 +107,30 @@ describe("join token identity", () => {
   it("uses the session identity over a different body identity", async () => {
     getSession.mockResolvedValue({ user: { id: "u1", email: "me@example.com", name: "Me" } });
     expect(await join({ email: "someone-else@example.com" })).toMatchObject({
-      email: "me@example.com", userId: "me@example.com",
+      email: "me@example.com",
+      userId: publicUserKey("super-admin-test-secret", { clientId: "conclave", roomId: "room" }, "me@example.com"),
     });
+  });
+
+  it("names a webinar attendee as in the webinar's room, so a move on stage keeps the seat", async () => {
+    getSession.mockResolvedValue({ user: { id: "u1", email: "Me@Example.com", name: "Me" } });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json({
+      local: true,
+      requestedRoomId: url.split("/").at(-1),
+      roomId: "sched-0a1b2c3d",
+      owner: { instanceUrl: "http://localhost:3031" },
+      draining: false,
+    })));
+    const userIdIn = async (body: { roomId: string; joinMode?: string }) => {
+      const response = await POST(new Request("http://localhost/api/sfu/join", {
+        method: "POST",
+        body: JSON.stringify({ sessionId: "session", ...body }),
+      }));
+      const { token } = await response.json() as { token: string };
+      return (jwt.verify(token, "super-admin-test-secret") as { userId: string }).userId;
+    };
+    const onStage = await userIdIn({ roomId: "sched-0a1b2c3d" });
+    expect(await userIdIn({ roomId: "town-hall", joinMode: "webinar_attendee" })).toBe(onStage);
+    expect(await userIdIn({ roomId: "another-room" })).not.toBe(onStage);
   });
 });

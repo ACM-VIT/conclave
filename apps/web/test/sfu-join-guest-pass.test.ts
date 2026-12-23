@@ -1,3 +1,4 @@
+import { publicUserKey } from "@conclave/meeting-core/meeting-identity.server";
 import jwt from "jsonwebtoken";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as askForPass } from "../src/app/api/guest-pass/route";
@@ -687,7 +688,11 @@ describe("signed-in identity", () => {
     getSession.mockResolvedValue({ user: { id: "u1", email: "me@example.com", name: "Me" } });
 
     const joined = await browser().join({ sessionId: "tab-1", guestId: "" });
-    expect(joined.claims).toMatchObject({ userId: "me@example.com", email: "me@example.com", sessionId: "tab-1" });
+    expect(joined.claims).toMatchObject({
+      userId: publicUserKey(SECRET, { clientId: "conclave", roomId: "room" }, "me@example.com"),
+      email: "me@example.com",
+      sessionId: "tab-1",
+    });
     expect(joined.claims!.guestProof).toBeUndefined();
     expect(joined.body.guestId).toBeUndefined();
     expect(joined.setCookies).toHaveLength(0);
