@@ -725,7 +725,8 @@ function ControlsPage({
 export default function MeetSettingsPanel(props: MeetSettingsPanelProps) {
   const { onGetMeetingConfig, onGetWebinarConfig, onUpdateMeetingConfig, webinarConfig, onClose } = props;
   const [view, setView] = useState<{ page: HostPage; returnedFrom?: HostPage }>({ page: "controls" });
-  const page = view.page === "webinar" && !webinarConfig ? "controls" : view.page;
+  if (view.page === "webinar" && !webinarConfig) setView({ page: "controls" });
+  const { page } = view;
   const saves = useSettingSaves<HostSetting>();
 
   useEffect(() => {
