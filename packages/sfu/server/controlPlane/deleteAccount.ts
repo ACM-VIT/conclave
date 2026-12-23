@@ -1,6 +1,7 @@
 import { clientNamespaceIncludes, resolveDefaultClientId } from "../clientIds.js";
+import { CALENDAR_TASK_LEASE_MS } from "./calendarTaskCommands.js";
 import { updateMeeting } from "./meetingCommands.js";
-import { done, type DeletionAction } from "./model.js";
+import { done, fail, type DeletionAction } from "./model.js";
 import type { Command } from "./tx.js";
 
 export const deleteAccount = (email: string): Command<string[]> => (tx) => {
@@ -50,7 +51,13 @@ export const deleteAccount = (email: string): Command<string[]> => (tx) => {
     const eventIds = [];
     for (const task of tasks) {
       if (task.profileId !== profile.id) continue;
-      if (connection && task.grantId === connection.grantId && task.action === "delete") eventIds.push(task.eventId);
+      const insert = task.action === "create" && task.state === "open" && task.attempts > 0;
+      if (insert && tx.now < Math.min(task.nextAttemptAt, task.updatedAt + CALENDAR_TASK_LEASE_MS)) {
+        return fail("conflict", "A booking is syncing. Try again in a minute.");
+      }
+      if (connection && task.grantId === connection.grantId && (task.action === "delete" || insert)) {
+        eventIds.push(task.eventId);
+      }
       tx.remove("calendarTask", task.id);
     }
     if (connection) {
