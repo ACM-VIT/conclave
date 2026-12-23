@@ -1,0 +1,373 @@
+import jwt from "jsonwebtoken";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { POST } from "../src/app/api/conclave/assistant/route";
+import { TranscriptRoom } from "../transcript-worker/src/room";
+import type {
+  LiveTranscriptionConnectOptions,
+  LiveTranscriptionSession,
+} from "../transcript-worker/src/transcription/types";
+import type { Env, Viewer } from "../transcript-worker/src/types";
+import { pcmBase64, voicedPcm } from "./transcript-audio-fixtures";
+
+const { lookup, createSession, connectProvider, generate, answer } = vi.hoisted(() => ({
+  lookup: vi.fn(),
+  createSession: vi.fn(),
+  connectProvider: vi.fn(),
+  generate: vi.fn(),
+  answer: vi.fn(),
+}));
+vi.mock("@conclave/ai/room-server", async (original) => ({
+  ...(await original<typeof import("@conclave/ai/room-server")>()),
+  fetchRoomAiEnvironment: lookup,
+}));
+vi.mock("@conclave/ai/server", async (original) => ({
+  ...(await original<typeof import("@conclave/ai/server")>()),
+  createAiTextSession: createSession,
+}));
+vi.mock("../transcript-worker/src/transcription", async (original) => ({
+  ...(await original<typeof import("../transcript-worker/src/transcription")>()),
+  connectLiveTranscriptionProvider: connectProvider,
+}));
+vi.mock("../transcript-worker/src/ai", async (original) => ({
+  ...(await original<typeof import("../transcript-worker/src/ai")>()),
+  generateMinutes: generate,
+  streamQuestionAnswer: answer,
+}));
+
+const OPENAI_SPEECH = "gpt-live-transcribe";
+const SARVAM_SPEECH = "saaras:v3";
+const OPENAI = "gpt-6.1-sol";
+const ANTHROPIC = "claude-haiku-5-5";
+
+const useModels = (features: Record<string, object>) =>
+  lookup.mockResolvedValue({
+    OPENAI_API_KEY: "sk-room",
+    SARVAM_API_KEY: "sarvam-room",
+    ANTHROPIC_API_KEY: "sk-ant-room",
+    CONCLAVE_AI_SETTINGS: JSON.stringify(features),
+  });
+const openAiOnly = {
+  transcription: { model: OPENAI_SPEECH },
+  minutes: { model: OPENAI },
+  questions: { model: OPENAI },
+  assistant: { model: OPENAI },
+};
+const refusal = (...companies: string[]) => ({ code: "ai_consent_required", companies });
+
+beforeEach(() => useModels(openAiOnly));
+afterEach(() => {
+  vi.resetAllMocks();
+  vi.unstubAllEnvs();
+  vi.useRealTimers();
+});
+
+describe("a question to Conclave AI", () => {
+  const ask = (body: object) => {
+    const token = jwt.sign(
+      {
+        tokenUse: "conclave:assistant",
+        answerId: "answer",
+        questionMessageId: "question",
+        userId: "sam",
+        roomId: "room",
+        clientId: "conclave",
+        channelId: "room",
+        sfuUrl: "https://sfu.example",
+      },
+      "fixture-secret",
+      { algorithm: "HS256", audience: "conclave-web", issuer: "conclave-sfu", expiresIn: "1m" },
+    );
+    return POST(
+      new Request("http://localhost/api/conclave/assistant", {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ answerId: "answer", question: "When is the launch?", ...body }),
+      }),
+    );
+  };
+
+  const stream = vi.fn();
+  beforeEach(() => {
+    vi.stubEnv("SFU_SECRET", "fixture-secret");
+    createSession.mockReturnValue({ stream });
+    stream.mockImplementation(async function* () {
+      yield { type: "complete", text: "Friday", calls: [] };
+    });
+  });
+
+  it("goes to nobody when the room moved to a company the person did not agree to", async () => {
+    useModels({ assistant: { model: ANTHROPIC } });
+    const refused = await ask({ agreedCompanies: ["openai"] });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual(refusal("anthropic"));
+    expect(createSession).not.toHaveBeenCalled();
+
+    const answered = await ask({ agreedCompanies: ["openai", "anthropic"] });
+    expect(answered.status).toBe(200);
+    await answered.text();
+    expect(createSession).toHaveBeenCalledTimes(1);
+    expect(createSession).toHaveBeenCalledWith(expect.objectContaining({ model: ANTHROPIC }));
+  });
+
+  it("goes to nobody when the request does not say what the person agreed to", async () => {
+    const refused = await ask({});
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual(refusal("openai"));
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it("asks for a missing key first, because without one nothing can be sent", async () => {
+    useModels({ assistant: { model: ANTHROPIC } });
+    const refused = await ask({ apiKey: "sk-personal-openai" });
+    expect(refused.status).toBe(428);
+    expect(createSession).not.toHaveBeenCalled();
+  });
+
+  it("needs no agreement to answer an issue's approval, which goes to no AI company", async () => {
+    const answered = await ask({ githubIssueApproval: { decision: "deny" } });
+    expect(answered.status).toBe(200);
+    await answered.body!.cancel();
+    expect(stream).not.toHaveBeenCalled();
+  });
+});
+
+describe("live notes", () => {
+  type Provider = LiveTranscriptionConnectOptions & LiveTranscriptionSession;
+  type Sent = { type: string; status?: string; session?: { status: string } };
+  let providers: Provider[];
+
+  const open = async () => {
+    const room = new TranscriptRoom(
+      {
+        storage: {
+          get: async () => undefined,
+          put: async () => {},
+          delete: async () => true,
+          setAlarm: async () => {},
+        },
+        waitUntil: () => undefined,
+      } as unknown as DurableObjectState,
+      {
+        TRANSCRIPT_TOKEN_SECRET: "fixture",
+        TRANSCRIPT_TRANSCRIPTION_LANGUAGE: "en",
+        TRANSCRIPT_SARVAM_LANGUAGE_CODE: "en-IN",
+      } as Env,
+    ) as unknown as {
+      loaded: Promise<void>;
+      viewers: Map<WebSocket, Viewer>;
+      segments: object[];
+      hasAiMinutes: boolean;
+      scheduleMinutes: () => void;
+      handleMessage: (viewer: Viewer, raw: string) => Promise<void>;
+    };
+    await room.loaded;
+    const join = (userId: string) => {
+      const sent: Sent[] = [];
+      const viewer = {
+        id: userId,
+        userId,
+        displayName: userId,
+        socket: { send: (raw: string) => sent.push(JSON.parse(raw)) },
+        sfuUrl: "https://sfu.example",
+        clientId: "conclave",
+        channelId: "room",
+        capabilities: { start: true, stop: true, takeover: true, ask: true },
+        rateLimits: {},
+      } as unknown as Viewer;
+      room.viewers.set(viewer.socket, viewer);
+      return {
+        say: async (message: object) => {
+          sent.length = 0;
+          await room.handleMessage(viewer, JSON.stringify(message));
+          return [...sent];
+        },
+        begin: (type: "session.start" | "session.takeover", agreedCompanies?: string[], more = {}) => {
+          sent.length = 0;
+          return room
+            .handleMessage(
+              viewer,
+              JSON.stringify({
+                type,
+                requestId: "request-1",
+                transcriptModel: OPENAI_SPEECH,
+                qaModel: OPENAI,
+                transportMode: "sfu",
+                agreedCompanies,
+                ...more,
+              }),
+            )
+            .then(() => [...sent]);
+        },
+      };
+    };
+    return { room, host: join("host"), guest: join("guest") };
+  };
+  const running = async () => {
+    const meeting = await open();
+    await meeting.host.begin("session.start", ["openai"]);
+    meeting.room.segments = [
+      { text: "The launch is on Friday.", startMs: Date.now(), speakerDisplayName: "Ada" },
+    ];
+    return meeting;
+  };
+  const statuses = (sent: Sent[]) => sent.flatMap(({ session }) => (session ? [session.status] : []));
+
+  beforeEach(() => {
+    providers = [];
+    connectProvider.mockImplementation(async (options: LiveTranscriptionConnectOptions) => {
+      const provider = {
+        ...options,
+        provider: options.transcriptModel === SARVAM_SPEECH ? "sarvam" : "openai",
+        appendAudio: vi.fn(),
+        commitAudio: vi.fn(),
+        clearAudio: vi.fn(),
+        finishAudio: vi.fn(),
+        close: vi.fn(),
+      } as Provider;
+      providers.push(provider);
+      return provider;
+    });
+    generate.mockResolvedValue(null);
+    answer.mockImplementation(async function* () {
+      yield "Friday";
+    });
+  });
+
+  it("do not start with a company the person did not agree to", async () => {
+    const { host } = await open();
+    useModels({ ...openAiOnly, transcription: { model: SARVAM_SPEECH }, minutes: { model: ANTHROPIC } });
+    expect(await host.begin("session.start", ["openai"])).toEqual([
+      {
+        type: "consent.required",
+        request: "session.start",
+        requestId: "request-1",
+        ...refusal("sarvam", "anthropic", "openai"),
+      },
+    ]);
+    expect(providers).toEqual([]);
+
+    const started = await host.begin("session.start", ["openai", "sarvam", "anthropic"]);
+    expect(statuses(started).at(-1)).toBe("live");
+    expect(providers.map(({ provider }) => provider)).toEqual(["sarvam"]);
+  });
+
+  it("do not start for a request that does not say what the person agreed to", async () => {
+    const { host } = await open();
+    expect(await host.begin("session.start")).toEqual([
+      expect.objectContaining({ type: "consent.required", ...refusal("openai") }),
+    ]);
+    expect(providers).toEqual([]);
+  });
+
+  it("do not name a company whose feature is off", async () => {
+    const { host } = await open();
+    useModels({ ...openAiOnly, minutes: { model: ANTHROPIC, enabled: false } });
+    expect(statuses(await host.begin("session.start", ["openai"])).at(-1)).toBe("live");
+  });
+
+  it("start with the new company in a language it knows, although the request was made for the old one", async () => {
+    const { host } = await open();
+    useModels({ ...openAiOnly, transcription: { model: SARVAM_SPEECH } });
+    const forOpenAi = { language: "hi", providerLanguage: "hi" };
+    expect(await host.begin("session.start", ["openai"], forOpenAi)).toEqual([
+      expect.objectContaining({ type: "consent.required", ...refusal("sarvam", "openai") }),
+    ]);
+    const started = await host.begin("session.start", ["openai", "sarvam"], forOpenAi);
+    expect(statuses(started).at(-1)).toBe("live");
+    expect(providers.map(({ providerLanguage }) => providerLanguage)).toEqual(["hi-IN"]);
+  });
+
+  it("keep running as they are when a language change would move them to a new company", async () => {
+    const { host } = await running();
+    useModels({ ...openAiOnly, transcription: { model: SARVAM_SPEECH } });
+    const change = { language: "hi", providerLanguage: "hi" };
+    expect(await host.begin("session.takeover", ["openai"], change)).toEqual([
+      {
+        type: "consent.required",
+        request: "session.takeover",
+        requestId: "request-1",
+        ...refusal("sarvam", "openai"),
+      },
+    ]);
+    expect(providers).toHaveLength(1);
+    expect(providers[0]!.close).not.toHaveBeenCalled();
+    await host.say({ type: "audio.chunk", audio: pcmBase64(voicedPcm(-26)) });
+    expect(providers[0]!.appendAudio).toHaveBeenCalled();
+  });
+
+  it("stay paused when somebody resumes them who agreed to nothing", async () => {
+    const { host, guest } = await running();
+    await host.say({ type: "session.pause" });
+    useModels({ ...openAiOnly, minutes: { model: ANTHROPIC } });
+    expect(await guest.say({ type: "session.resume" })).toEqual([
+      { type: "consent.required", request: "session.resume", ...refusal("openai", "anthropic") },
+    ]);
+    await host.say({ type: "audio.chunk", audio: pcmBase64(voicedPcm(-26)) });
+    expect(providers[0]!.appendAudio).not.toHaveBeenCalled();
+
+    const resumed = await guest.say({ type: "session.resume", agreedCompanies: ["openai", "anthropic"] });
+    expect(statuses(resumed)).toEqual(["live"]);
+  });
+
+  it("stay paused when the room's AI settings cannot be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { host } = await running();
+    await host.say({ type: "session.pause" });
+    lookup.mockRejectedValue(new Error("Unavailable"));
+    expect(await host.say({ type: "session.resume", agreedCompanies: ["openai"] })).toEqual([
+      expect.objectContaining({ type: "error" }),
+    ]);
+  });
+
+  it("send a question to nobody when questions moved to a new company", async () => {
+    const { guest } = await running();
+    useModels({ ...openAiOnly, questions: { model: ANTHROPIC } });
+    const question = { type: "qa.ask", id: "qa-1", question: "When is the launch?" };
+    expect(await guest.say({ ...question, agreedCompanies: ["openai"] })).toEqual([
+      { type: "consent.required", request: "qa.ask", requestId: "qa-1", ...refusal("anthropic") },
+    ]);
+    expect(answer).not.toHaveBeenCalled();
+
+    const answered = await guest.say({ ...question, agreedCompanies: ["openai", "anthropic"] });
+    expect(answered.at(-1)).toMatchObject({ type: "qa.final", status: "done", answer: "Friday" });
+    expect(answer).toHaveBeenCalledWith(expect.objectContaining({ model: ANTHROPIC }));
+  });
+
+  it("are not sent to a new company when somebody refreshes the minutes", async () => {
+    const { guest } = await running();
+    useModels({ ...openAiOnly, minutes: { model: ANTHROPIC } });
+    expect(await guest.say({ type: "minutes.refresh", agreedCompanies: ["openai"] })).toEqual([
+      { type: "consent.required", request: "minutes.refresh", ...refusal("anthropic") },
+    ]);
+    expect(generate).not.toHaveBeenCalled();
+
+    await guest.say({ type: "minutes.refresh", agreedCompanies: ["anthropic"] });
+    expect(generate).toHaveBeenCalledWith(expect.objectContaining({ model: ANTHROPIC }));
+  });
+
+  it("write the minutes that were already due when a refresh is refused", async () => {
+    const { room, guest } = await running();
+    vi.useFakeTimers();
+    room.hasAiMinutes = true;
+    room.scheduleMinutes();
+    await guest.say({ type: "minutes.refresh" });
+    expect(generate).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a question", { type: "qa.ask", id: "qa-1", question: "When?" }, () => answer],
+    ["a refresh", { type: "minutes.refresh" }, () => generate],
+  ])("send %s to the company that was compared, also when the room moves right after", async (_what, request, sentTo) => {
+    const { guest } = await running();
+    lookup.mockResolvedValueOnce({
+      OPENAI_API_KEY: "sk-room",
+      CONCLAVE_AI_SETTINGS: JSON.stringify(openAiOnly),
+    });
+    useModels({ ...openAiOnly, minutes: { model: ANTHROPIC }, questions: { model: ANTHROPIC } });
+    await guest.say({ ...request, agreedCompanies: ["openai"] });
+    expect(sentTo()).toHaveBeenCalledTimes(1);
+    expect(sentTo()).toHaveBeenCalledWith(expect.objectContaining({ model: OPENAI }));
+  });
+});
