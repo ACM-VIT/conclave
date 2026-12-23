@@ -7,11 +7,13 @@
 
 The web and phone apps post to `/api/auth/delete-user`. A Conclave session can last a year. Better Auth's built-in delete handler rejects it after a day, even when the person can still cancel bookings and delete their meetings. The account has no separate password or permanent account row.
 
-We override only that handler. Better Auth still checks the origin and the authoritative session. The web server takes the verified email from the session. There are two exceptions to verification: the loopback development sign-in, and the `placeholder.invalid` address Better Auth derives from the provider account when a provider gives none. The existing confirmation identifies the signed-in person. This avoids another provider sign-in and keeps freshness checks on other endpoints. Anyone with control of a valid session can delete the account.
+We override only that handler. Better Auth still checks the origin and the authoritative session. The web server deletes the data of the address the session has [proven](0046-a-session-acts-only-as-an-address-its-provider-verified.md) and refuses a session that has none. The existing confirmation identifies the signed-in person. This avoids another provider sign-in and keeps freshness checks on other endpoints. Anyone with control of a valid session can delete the account.
 
 ## What the SFU removes
 
 The web server sends one POST to `/account/delete` with the configured SFU secret and the normalized email. The SFU uses its deployment namespace and its aliases. The caller cannot select an account, a tenant or an admin override. The meeting seat ID plays no part.
+
+All SFUs share one store, so any of them can do this. The web server asks them in order, for at most 20 seconds each. It goes on when one is unreachable, too slow or broken, and stops when one refuses, since the next would refuse too. An SFU that seemed silent may have finished the work. Repeating it is safe: the records are already gone, and each notice was queued once with them.
 
 One [control-plane transaction](0024-one-atomic-control-plane-store.md) removes the person's hosted meetings and webinars, booking profiles, hours, event types, bookings, calendar connections and associated tasks. Removing a meeting also removes its invitee state. An attendee's email matches only a booking, never an unrelated host's manual meeting. For a future scheduled booking we run the cancellation command first, then queue a notice to the other person. The existing cancel command handles calendar work but sends no mail itself. When the attendee deletes, the host's calendar keeps its normal cleanup task.
 
