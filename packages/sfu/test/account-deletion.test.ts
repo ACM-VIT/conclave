@@ -326,3 +326,26 @@ it.each([
   const reasons = warned.mock.calls.map(([, reason]) => (reason as Error).message);
   expect(reasons).toEqual(tasksLeft ? ["Google Calendar revocation failed"] : []);
 });
+
+it("leaves Google access in place while another tenant's calendar uses the same Google account", async () => {
+  const revoked: string[] = [];
+  mail.mockImplementation(async (url, options) => {
+    if (url === "https://oauth2.googleapis.com/revoke") revoked.push(String(new URLSearchParams(String(options?.body)).get("token")));
+    return Response.json({ ok: true });
+  });
+  const connect = async (tenant: string) => {
+    const profile = await store.commit(ensureHostProfile(
+      { clientId: tenant, userId: "owner", email: owner, name: "Owner", timeZone: "UTC" }, { syncIdentity: true },
+    ));
+    if (!profile.ok) throw new Error(profile.message);
+    expect((await store.commit(connectHostCalendar(profile.value.id, { email: owner, refreshToken: `${tenant}-token` }))).ok).toBe(true);
+    return profile.value.id;
+  };
+  await connect(clientId);
+  const elsewhere = await connect("acme");
+  expect((await remove()).status).toBe(200);
+  await settle();
+  expect(revoked).toEqual([]);
+  expect(data.records.deletionTask.size).toBe(0);
+  expect(await store.read((view) => view.all("calendar").map(({ value }) => value.profileId))).toEqual([elsewhere]);
+});
