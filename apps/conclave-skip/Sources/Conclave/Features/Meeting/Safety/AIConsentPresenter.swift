@@ -91,11 +91,12 @@ final class AIConsentPresenter {
     }
 
     func confirmsAssistant() async -> Bool {
-        await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
+        let agreed: Bool = await withCheckedContinuation { continuation in
             decide(AIConsentRequest(kind: AIConsentKind.assistant, host: nil,
                                     companies: { room in AIProviderPolicy.assistant(room: room) },
-                                    finish: { agreed in continuation.resume(returning: agreed) }))
+                                    finish: { answer in continuation.resume(returning: answer) }))
         }
+        return agreed
     }
 
     func prompt(on host: AIConsentHost) -> AIConsentPrompt? {
