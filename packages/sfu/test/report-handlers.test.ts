@@ -11,9 +11,11 @@ import { REPORTS_PER_PERSON, RATE_LIMITS } from "../server/socket/rateLimit.js";
 import { registerConnectionHandlers } from "../server/socket/registerConnectionHandlers.js";
 import { createSfuState } from "../server/state.js";
 import { MAIL_WORKER_SECRET, startMailWorker } from "./support/mailWorker.js";
+import { seatOfAccount } from "./support/seat.js";
 
 type Listener = (...args: unknown[]) => unknown;
 
+const ROOM = "abc-defg-hij";
 const asha = {
   email: "asha@example.test",
   userId: "asha@example.test",
@@ -29,12 +31,13 @@ const guest = (name: string, letter: string) =>
     clientId: "conclave",
     sessionId: `${name.toLowerCase()}-tab`,
     guestProof: `proof-of-${name}`,
-    guestRoom: "abc-defg-hij",
+    guestRoom: ROOM,
   }) satisfies SfuAuthPayload;
 const sam = guest("Sam", "S");
 const mo = guest("Mo", "M");
 
-const seatOf = (user: SfuAuthPayload) => `${user.userId}#${user.sessionId}`;
+const seatOf = ({ userId, sessionId }: { userId: string; sessionId: string }) =>
+  seatOfAccount(userId, sessionId, { roomId: ROOM });
 
 let mail: Awaited<ReturnType<typeof startMailWorker>>;
 const conclavePolicy = config.clientPolicies.conclave;
@@ -136,14 +139,14 @@ const meeting = () => {
   const enter = async (user: SfuAuthPayload) => {
     const tab = connect(user);
     expect(
-      await tab.ask("joinRoom", { roomId: "abc-defg-hij", sessionId: user.sessionId }),
+      await tab.ask("joinRoom", { roomId: ROOM, sessionId: user.sessionId }),
     ).toMatchObject({ status: "joined" });
     return tab;
   };
-  return { state, toRoom, connect, enter, room: () => state.rooms.get("conclave:abc-defg-hij")! };
+  return { state, toRoom, connect, enter, room: () => state.rooms.get(`conclave:${ROOM}`)! };
 };
 
-const person = (user: SfuAuthPayload) => ({ kind: "participant", userId: seatOf(user) });
+const person = (user: Parameters<typeof seatOf>[0]) => ({ kind: "participant", userId: seatOf(user) });
 const message = (messageId: string) => ({ kind: "message", messageId });
 
 describe("reporting a person", () => {

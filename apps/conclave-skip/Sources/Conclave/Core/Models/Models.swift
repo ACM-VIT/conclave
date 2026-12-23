@@ -68,26 +68,60 @@ enum AdminNoticeLevel: String, Equatable {
 
 enum NativeDisplayNameNormalizer {
     static let maxLength = 40
+    static let unnamed = "Participant"
+
+    static func publicName(_ value: String?) -> String {
+        holdsEmailAddress(value) ? "" : normalize(value)
+    }
+
+    static func capped(_ value: String) -> String {
+        value.count > maxLength && !holdsEmailAddress(value) ? String(value.prefix(maxLength)) : value
+    }
 
     static func normalize(_ value: String?) -> String {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmed.isEmpty else { return "" }
+        let limit = trimmed.count > maxLength && holdsEmailAddress(trimmed) ? trimmed.count : maxLength
         var normalized = ""
+        var length = 0
         var needsSeparator = false
         for character in trimmed {
             if character.isWhitespace || character.isNewline {
                 needsSeparator = !normalized.isEmpty
             } else {
                 if needsSeparator {
-                    guard normalized.count < maxLength else { return normalized }
+                    guard length < limit else { return normalized }
                     normalized += " "
+                    length += 1
                     needsSeparator = false
                 }
-                guard normalized.count < maxLength else { return normalized }
+                guard length < limit else { return normalized }
                 normalized += String(character)
+                length += 1
             }
         }
         return normalized
+    }
+
+    static func holdsEmailAddress(_ value: String?) -> Bool {
+        var followsName = false
+        var domainLength = -1
+        var domainHasDot = false
+        for character in value ?? "" {
+            if character == "@" || character.isWhitespace || character.isNewline {
+                domainLength = character == "@" && followsName ? 0 : -1
+                domainHasDot = false
+                followsName = false
+                continue
+            }
+            if domainHasDot { return true }
+            if domainLength >= 0 {
+                domainHasDot = domainLength > 0 && character == "."
+                domainLength += 1
+            }
+            followsName = true
+        }
+        return false
     }
 }
 

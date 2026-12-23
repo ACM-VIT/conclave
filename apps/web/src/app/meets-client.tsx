@@ -16,6 +16,7 @@ import type { ReportRequest } from "@conclave/meeting-core/report";
 import { SFU_EVENTS } from "@conclave/meeting-core/sfu-events";
 import type { RoomInfo } from "@/lib/sfu-types";
 import { useSession } from "@/lib/auth-client";
+import { publicName, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import { readJoinTokenUserKey } from "./lib/join-token-identity";
 import type { JoinInfoAnswer } from "./lib/join-info-request";
 import { shouldRetainMeetingSurface } from "./lib/meeting-surface-policy";
@@ -419,7 +420,7 @@ const normalizeSessionUser = (user: {
     id: user.id,
     email,
     name: sanitizeInstitutionDisplayName(
-      user.name || user.email || "User",
+      user.name || UNNAMED_PARTICIPANT,
       email,
     ),
   };
@@ -1051,33 +1052,22 @@ export default function MeetsClient({
       : currentUser?.name;
 
   const sessionId = refs.sessionIdRef.current;
-  const userEmail =
-    normalizedCurrentUserName ||
-    currentUser?.email ||
-    currentUser?.id ||
-    "You";
-  const isGuestIdentity = !currentUser || isGuestUser(currentUser);
-  // Who a guest is, the join route decides, and it decides per room. Before
-  // the first join token arrives this tab goes by its session id.
-  const [issuedGuestKey, setIssuedGuestKey] = useState<string | null>(null);
+  const userEmail = normalizedCurrentUserName || "You";
+  const [issuedUserKey, setIssuedUserKey] = useState<string | null>(null);
   const [roomToJoinAsIssued, setRoomToJoinAsIssued] = useState<string | null>(
     null,
   );
-  const guestUserKey = issuedGuestKey ?? `guest-${sessionId}`;
-  const userKey = isGuestIdentity
-    ? guestUserKey
-    : currentUser.email || currentUser.id || guestUserKey;
+  const userKey = issuedUserKey ?? `guest-${sessionId}`;
   const userId = `${userKey}#${sessionId}`;
   const adoptJoinIdentity = useCallback(
     (token: string, targetRoomId: string): boolean => {
-      if (!isGuestIdentity) return false;
       const issuedKey = readJoinTokenUserKey(token);
       if (!issuedKey || issuedKey === userKey) return false;
-      setIssuedGuestKey(issuedKey);
+      setIssuedUserKey(issuedKey);
       setRoomToJoinAsIssued(targetRoomId);
       return true;
     },
-    [isGuestIdentity, userKey],
+    [userKey],
   );
 
   useEffect(() => {
@@ -1113,14 +1103,11 @@ export default function MeetsClient({
     () => ({
       id: userId,
       name:
-        displayNameInput ||
+        publicName(displayNameInput) ||
         normalizedCurrentUserName ||
-        currentUser?.email ||
-        currentUser?.id ||
-        "You",
-      email: currentUser?.email ?? null,
+        UNNAMED_PARTICIPANT,
     }),
-    [userId, displayNameInput, normalizedCurrentUserName, currentUser],
+    [userId, displayNameInput, normalizedCurrentUserName],
   );
 
   const { availableRooms, refreshRooms } = useMeetRooms({
@@ -1228,8 +1215,6 @@ export default function MeetsClient({
     currentUserDisplayName:
       displayNameInput ||
       normalizedCurrentUserName ||
-      currentUser?.email ||
-      currentUser?.id ||
       "You",
     isObserverMode: isWebinarAttendee,
     isChatLocked,
@@ -1401,7 +1386,6 @@ export default function MeetsClient({
       roster.push({
         id: participant.userId,
         name: resolveDisplayName(participant.userId),
-        email: null,
       });
     });
     return roster;
@@ -2635,8 +2619,6 @@ export default function MeetsClient({
     currentDisplayName:
       displayNameInput ||
       normalizedCurrentUserName ||
-      currentUser?.email ||
-      currentUser?.id ||
       "You",
     isMuted,
     localStream,
@@ -3591,7 +3573,7 @@ export default function MeetsClient({
         onClonedTtsVoiceClear={clearClonedVoice}
         canCloneTtsVoice={Boolean(currentUser?.id && currentUser?.email)}
         ttsVoiceOwnerName={
-          normalizedCurrentUserName || currentUser?.email || displayNameInput || "My voice"
+          normalizedCurrentUserName || displayNameInput || "My voice"
         }
         selectedVideoInputDeviceId={selectedVideoInputDeviceId}
         onAudioInputDeviceChange={handleAudioInputDeviceChange}

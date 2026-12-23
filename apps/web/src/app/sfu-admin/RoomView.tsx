@@ -448,7 +448,9 @@ export function RoomView({
                       <div className="flex flex-wrap gap-1.5">
                         {keys.map((key) => (
                           <Tag key={key} tone={tone}>
-                            {key}
+                            {room.access.names[key]
+                              ? `${room.access.names[key]} · ${key}`
+                              : key}
                           </Tag>
                         ))}
                       </div>

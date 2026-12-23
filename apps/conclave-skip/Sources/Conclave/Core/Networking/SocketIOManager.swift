@@ -1478,25 +1478,25 @@ final class SocketIOManager {
         return try JSONDecoder().decode(AdminAccessListsResponse.self, from: data).access
     }
 
-    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessListSnapshot {
+    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessMutationResponse {
         let request = AdminAllowUsersRequest(userKeys: userKeys, allowWhenLocked: allowWhenLocked)
         let data = try await emit(event: SocketEvent.adminAllowUsers, payload: request)
         return try decodeAdminAccessMutation(data)
     }
 
-    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessListSnapshot {
+    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessMutationResponse {
         let request = AdminBlockUsersRequest(userKeys: userKeys, kickPresent: kickPresent, reason: reason)
         let data = try await emit(event: SocketEvent.adminBlockUsers, payload: request)
         return try decodeAdminAccessMutation(data)
     }
 
-    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessListSnapshot {
+    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessMutationResponse {
         let request = AdminUserKeysRequest(userKeys: userKeys)
         let data = try await emit(event: SocketEvent.adminUnblockUsers, payload: request)
         return try decodeAdminAccessMutation(data)
     }
 
-    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessListSnapshot {
+    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessMutationResponse {
         let request = AdminRevokeAllowedUsersRequest(userKeys: userKeys, revokeLocked: revokeLocked)
         let data = try await emit(event: SocketEvent.adminRevokeAllowedUsers, payload: request)
         return try decodeAdminAccessMutation(data)
@@ -1545,15 +1545,15 @@ final class SocketIOManager {
         return try JSONDecoder().decode(RoomPolicyMutationResponse.self, from: data)
     }
 
-    private func decodeAdminAccessMutation(_ data: Data) throws -> AdminAccessListSnapshot {
+    private func decodeAdminAccessMutation(_ data: Data) throws -> AdminAccessMutationResponse {
         let response = try JSONDecoder().decode(AdminAccessMutationResponse.self, from: data)
         if response.success == false {
             throw SocketError.serverError(response.error ?? "Access list update failed.")
         }
-        guard let access = response.access else {
+        guard response.access != nil else {
             throw SocketError.serverError("Access list update did not return access state.")
         }
-        return access
+        return response
     }
 
     func emitAckOnly(event: String, timeoutSeconds: TimeInterval = 30) async throws -> Data {

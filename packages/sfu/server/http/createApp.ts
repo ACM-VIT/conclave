@@ -25,6 +25,8 @@ import {
   closeProducerById,
   admitWaitingGuest,
   allowUserKeys,
+  resolveUserKey,
+  resolveUserKeys,
   blockUserKey,
   emitPendingUsersSnapshot,
   ensureHost,
@@ -67,7 +69,8 @@ import { bookingInvites } from "../controlPlane/inviteeCommands.js";
 import { registerSchedulingRoutes } from "./schedulingRoutes.js";
 import type { SfuState } from "../state.js";
 import type { RedisPublisherHealth } from "../socket/redisPublisher.js";
-import { resolveWebinarLinkTarget } from "../webinar.js";
+import { webinarBySlug } from "../controlPlane/webinarCommands.js";
+import { attendeeRoomIdOf } from "../scheduledWebinarScheduler.js";
 import { canonicalizeClientId } from "../clientIds.js";
 import {
   consumeChatImageUploadToken,
@@ -112,8 +115,6 @@ const MAX_OPERATOR_NOTICE_LENGTH = 2000;
 const MAX_OPERATOR_REASON_LENGTH = 256;
 const MAX_ID_LENGTH = 256;
 const MAX_USER_ID_LENGTH = 512;
-const MAX_USER_KEY_LENGTH = 256;
-const MAX_BULK_USER_KEYS = 100;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
 const DEFAULT_END_ROOM_MESSAGE =
@@ -145,10 +146,6 @@ const normalizeIdentifier = (
     return null;
   }
   return text;
-};
-
-const normalizeUserKey = (value: unknown): string | null => {
-  return normalizeIdentifier(value, MAX_USER_KEY_LENGTH);
 };
 
 const normalizeOperatorReason = (
@@ -266,31 +263,6 @@ const parseMediaTypes = (value: unknown): ProducerType[] | null | undefined => {
     return null;
   }
   return types;
-};
-
-const parseUserKeys = (value: unknown): string[] | null => {
-  if (typeof value === "string") {
-    const normalized = normalizeUserKey(value);
-    return normalized ? [normalized] : null;
-  }
-
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  if (value.length > MAX_BULK_USER_KEYS) {
-    return null;
-  }
-
-  const keys: string[] = [];
-  for (const entry of value) {
-    const normalized = normalizeUserKey(entry);
-    if (!normalized) {
-      return null;
-    }
-    keys.push(normalized);
-  }
-
-  return Array.from(new Set(keys));
 };
 
 export const createSfuApp = ({
@@ -857,6 +829,15 @@ export const createSfuApp = ({
     });
   });
 
+  const routedRoomOf = async (req: Request, requestedClientId: string, requestedRoomId: string) => {
+    const clientId = canonicalizeClientId(requestedClientId);
+    const attendeeRoomId = req.query.joinMode === "webinar_attendee"
+      ? attendeeRoomIdOf(state, await state.controlPlane.read(webinarBySlug(requestedRoomId)), requestedRoomId, clientId)
+      : null;
+    const roomId = attendeeRoomId ?? requestedRoomId;
+    return { clientId, roomId, channelId: getRoomChannelId(clientId, roomId) };
+  };
+
   app.get("/routing/rooms/:clientId/:roomId", async (req, res) => {
     if (!requireSecret(req, res)) {
       return;
@@ -874,23 +855,8 @@ export const createSfuApp = ({
     }
 
     try {
-      const resolvedClientId = canonicalizeClientId(clientId);
-      let roomId = requestedRoomId;
-      let channelId = getRoomChannelId(resolvedClientId, roomId);
-      let assignment = await state.roomRegistry.getAssignment(channelId);
-
-      if (!assignment) {
-        const webinarTarget = resolveWebinarLinkTarget(
-          state.webinarLinks,
-          requestedRoomId,
-          resolvedClientId,
-        );
-        if (webinarTarget) {
-          roomId = webinarTarget.roomId;
-          channelId = webinarTarget.roomChannelId;
-          assignment = await state.roomRegistry.getAssignment(channelId);
-        }
-      }
+      const { roomId, channelId, clientId: resolvedClientId } = await routedRoomOf(req, clientId, requestedRoomId);
+      const assignment = await state.roomRegistry.getAssignment(channelId);
 
       const owner = assignment?.kind === "placement" ? null : assignment;
       const placement = assignment?.kind === "placement" ? assignment : null;
@@ -917,30 +883,18 @@ export const createSfuApp = ({
     }
 
     const clientId = normalizeIdentifier(req.params.clientId);
-    const roomId = normalizeIdentifier(req.params.roomId);
+    const requestedRoomId = normalizeIdentifier(req.params.roomId);
     if (!clientId) {
       res.status(400).json({ error: "Client ID is required" });
       return;
     }
-    if (!roomId) {
+    if (!requestedRoomId) {
       res.status(400).json({ error: "Room ID is required" });
       return;
     }
 
-    const resolvedClientId = canonicalizeClientId(clientId);
-    let resolvedRoomId = roomId;
-    let channelId = getRoomChannelId(resolvedClientId, resolvedRoomId);
-    const webinarTarget = resolveWebinarLinkTarget(
-      state.webinarLinks,
-      roomId,
-      resolvedClientId,
-    );
-    if (webinarTarget) {
-      resolvedRoomId = webinarTarget.roomId;
-      channelId = webinarTarget.roomChannelId;
-    }
-
     try {
+      const { roomId, channelId, clientId: resolvedClientId } = await routedRoomOf(req, clientId, requestedRoomId);
       // Draining instances keep routing established owners/placements but must
       // not become the first assignment for a new room. The deploy canary asks
       // with allowDraining: it calls a fresh build that stays out of rotation
@@ -963,14 +917,14 @@ export const createSfuApp = ({
       const result = await state.roomRegistry.reservePlacement({
         channelId,
         clientId: resolvedClientId,
-        roomId: resolvedRoomId,
+        roomId,
       });
       const assignment = result.ok ? result.placement : result.assignment;
       res.set("Cache-Control", "no-store");
       res.json({
         clientId: resolvedClientId,
-        requestedRoomId: roomId,
-        roomId: resolvedRoomId,
+        requestedRoomId,
+        roomId,
         channelId,
         registryMode: state.roomRegistry.mode,
         local: state.roomRegistry.isLocalOwner(assignment),
@@ -1388,7 +1342,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1439,7 +1393,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1460,7 +1414,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      revoked: userKeys,
+      revoked: userKeys.map(lookup.room.publicUserKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1481,7 +1435,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1519,7 +1473,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      blocked: userKeys,
+      blocked: userKeys.map(lookup.room.publicUserKey),
       rejectedPending,
       kickedUserIds: Array.from(kickedUserIds.values()),
       access: toRoomSnapshot(lookup.room).access,
@@ -1537,7 +1491,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1554,7 +1508,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      unblocked: userKeys,
+      unblocked: userKeys.map(lookup.room.publicUserKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1651,7 +1605,7 @@ export const createSfuApp = ({
       success: true,
       roomId: lookup.room.id,
       userId,
-      userKey,
+      userKey: lookup.room.publicUserKey(userKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1672,7 +1626,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const bodyUserKey = normalizeUserKey(requestBody(req).userKey) ?? "";
+    const bodyUserKey = resolveUserKey(lookup.room, requestBody(req).userKey) ?? "";
     const userKey = lookup.room.userKeysById.get(userId) || bodyUserKey;
     if (!userKey) {
       res.status(404).json({ error: "User identity not found" });
@@ -1684,7 +1638,7 @@ export const createSfuApp = ({
       success: true,
       roomId: lookup.room.id,
       userId,
-      userKey,
+      userKey: lookup.room.publicUserKey(userKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1704,7 +1658,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const userKey = normalizeUserKey(req.params.userKey);
+    const userKey = resolveUserKey(lookup.room, req.params.userKey);
     if (!userKey) {
       res.status(400).json({ error: "Pending user key is required" });
       return;
@@ -1721,7 +1675,7 @@ export const createSfuApp = ({
     }
 
     emitPendingUsersSnapshot(lookup.room);
-    res.json({ success: true, roomId: lookup.room.id, userKey });
+    res.json({ success: true, roomId: lookup.room.id, userKey: lookup.room.publicUserKey(userKey) });
   });
 
   app.post("/admin/rooms/:roomId/pending/:userKey/reject", (req, res) => {
@@ -1739,7 +1693,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const userKey = normalizeUserKey(req.params.userKey);
+    const userKey = resolveUserKey(lookup.room, req.params.userKey);
     if (!userKey) {
       res.status(400).json({ error: "Pending user key is required" });
       return;
@@ -1751,7 +1705,7 @@ export const createSfuApp = ({
     }
 
     emitPendingUsersSnapshot(lookup.room);
-    res.json({ success: true, roomId: lookup.room.id, userKey });
+    res.json({ success: true, roomId: lookup.room.id, userKey: lookup.room.publicUserKey(userKey) });
   });
 
   app.post("/admin/rooms/:roomId/pending/admit-all", (req, res) => {

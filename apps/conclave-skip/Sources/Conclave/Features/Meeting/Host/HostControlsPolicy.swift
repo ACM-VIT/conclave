@@ -89,7 +89,14 @@ enum HostControlsPolicy {
         return HostAccessSummary(requiresCode: inputs.meetingRequiresInviteCode, allowedCount: allowed.count,
                                  lockedAllowedCount: locked.count, blockedCount: blocked.count,
                                  isRefreshing: inputs.isAccessListRefreshing, allowed: allowed, lockedAllowed: locked,
-                                 blocked: blocked)
+                                 blocked: blocked, names: inputs.accessNames)
+    }
+
+    static func accessTitle(_ key: String, names: [String: String], account: String, guest: String) -> String {
+        if let name = names[key], !name.isEmpty { return name }
+        if key.hasPrefix("person_") { return account }
+        if key.hasPrefix("guest-") { return guest }
+        return key
     }
 
     static func normalizedAccessKey(_ value: String) -> String? {

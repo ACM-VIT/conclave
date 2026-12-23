@@ -414,14 +414,10 @@ const getMentionTokenForParticipant = (
   userId: string,
   displayName: string,
 ): string => {
-  const displayNameToken = normalizeMentionToken(displayName);
-  if (displayNameToken) {
-    return displayNameToken;
-  }
-
-  const base = userId.split("#")[0] || userId;
-  const handle = base.split("@")[0] || base;
-  return normalizeMentionToken(handle) || normalizeMentionToken(base);
+  return (
+    normalizeMentionToken(displayName) ||
+    normalizeMentionToken(userId.split("#")[0] ?? "")
+  );
 };
 
 type PipCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";

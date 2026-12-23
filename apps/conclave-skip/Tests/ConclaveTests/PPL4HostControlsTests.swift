@@ -266,6 +266,19 @@ struct PPL4HostControlsTests {
         #expect(log.commands.last?.targetId == "new@x.org")
     }
 
+    @Test func accessListsNamePeopleWithoutTheirKeys() {
+        let title = { (key: String) in
+            HostControlsPolicy.accessTitle(key, names: ["person_1": "Ana Lee"], account: "Signed-in person", guest: "Guest")
+        }
+        #expect(title("person_1") == "Ana Lee")
+        #expect(title("person_2") == "Signed-in person")
+        #expect(title("guest-71a2") == "Guest")
+        #expect(title("u-priya") == "u-priya")
+        let (people, _) = makeHost(host: HostControlsInputs.make(callSession: 1, allowedKeys: ["person_1"],
+                                                                 accessNames: ["person_1": "Ana Lee"]))
+        #expect(people.host.snapshot.access.names == ["person_1": "Ana Lee"])
+    }
+
     @MainActor
     private final class LinkGate {
         var calls = 0

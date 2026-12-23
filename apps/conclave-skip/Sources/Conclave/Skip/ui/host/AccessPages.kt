@@ -352,18 +352,18 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
                     )
                     AccessItemKind.Allowed -> AccessKeyRow(
-                        key = item.value,
+                        title = accessTitle(item.value, access),
                         supporting = if (access.lockedAllowed.contains(item.value)) conclaveString("hst_also_locked") else null,
-                        actionLabel = conclaveString("hst_revoke_label", item.value),
+                        actionLabel = conclaveString("hst_revoke_label", accessTitle(item.value, access)),
                         pending = snapshot.pendingAccessKeys.contains(item.value),
                         enabled = !blocked,
                         identifier = "host.access.allowed.${item.value}",
                         onAction = { host.revoke(item.value) },
                     )
                     AccessItemKind.Blocked -> AccessKeyRow(
-                        key = item.value,
+                        title = accessTitle(item.value, access),
                         supporting = null,
-                        actionLabel = conclaveString("hst_unblock_label", item.value),
+                        actionLabel = conclaveString("hst_unblock_label", accessTitle(item.value, access)),
                         pending = snapshot.pendingAccessKeys.contains(item.value),
                         enabled = !blocked,
                         identifier = "host.access.blocked.${item.value}",
@@ -376,13 +376,18 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
 }
 
 @Composable
+private fun accessTitle(key: String, access: HostAccessSummary): String =
+    HostControlsPolicy.accessTitle(key, names = access.names, account = conclaveString("hst_account"),
+        guest = conclaveString("hst_guest"))
+
+@Composable
 private fun AccessKeyRow(
-    key: String, supporting: String?, actionLabel: String, pending: Boolean, enabled: Boolean, identifier: String,
+    title: String, supporting: String?, actionLabel: String, pending: Boolean, enabled: Boolean, identifier: String,
     onAction: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     ListItem(
-        headlineContent = { ConclaveText(key, line = "$identifier.key") },
+        headlineContent = { ConclaveText(title, line = "$identifier.key") },
         supportingContent = if (supporting == null) null else { { ConclaveText(supporting, line = "$identifier.value") } },
         trailingContent = {
             if (pending) {

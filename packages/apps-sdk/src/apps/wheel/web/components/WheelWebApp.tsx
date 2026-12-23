@@ -186,7 +186,7 @@ export function WheelWebApp() {
       turns: SPIN_MIN_TURNS + Math.floor(Math.random() * SPIN_TURNS_SPREAD),
       jitter: 0.15 + Math.random() * 0.7,
       spunById: user?.id ?? "unknown",
-      spunByName: user?.name ?? user?.email ?? "Someone",
+      spunByName: user?.name ?? "Someone",
     };
     startSpin(doc, record);
   }, [canEdit, isLive, isSpinning, doc, user]);
@@ -241,7 +241,7 @@ export function WheelWebApp() {
     const seen = new Set<string>();
     const labels: string[] = [];
     for (const member of participants ?? []) {
-      const name = (member.name ?? member.email ?? "").trim();
+      const name = (member.name ?? "").trim();
       if (!name) continue;
       const key = name.toLowerCase();
       if (seen.has(key)) continue;
