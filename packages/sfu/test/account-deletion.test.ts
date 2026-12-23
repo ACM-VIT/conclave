@@ -1,0 +1,116 @@
+import { createServer } from "node:http";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { config } from "../config/config.js";
+import { createMemoryBackend, createMemoryData, runOnMemory } from "../server/controlPlane/backends/memory.js";
+import { createMeeting } from "../server/controlPlane/meetingCommands.js";
+import { createHostEventType, ensureHostProfile } from "../server/controlPlane/schedulingCommands.js";
+import { controlPlaneStore } from "../server/controlPlane/store.js";
+import { createWebinar } from "../server/controlPlane/webinarCommands.js";
+import { createSfuApp } from "../server/http/createApp.js";
+import { createSfuState } from "../server/state.js";
+import { createMemoryRoomRecoveryStore } from "../server/roomRecoveryLedger.js";
+
+const owner = "owner@example.test";
+const other = "other@example.test";
+const clientId = "conclave";
+const data = createMemoryData();
+let failWrite = false;
+const backend = createMemoryBackend(data);
+const store = controlPlaneStore({
+  ...backend,
+  commit: async (command, now) => runOnMemory(data, command, now, () => {
+    if (failWrite) throw new Error("Disk full");
+  }),
+});
+const ledger = createMemoryRoomRecoveryStore();
+const state = createSfuState({ controlPlane: store, roomRecoveryStore: ledger });
+const server = createServer(createSfuApp({ state, config, getIo: () => null }));
+const localFetch = globalThis.fetch;
+const mail = vi.fn();
+const remove = async (secret = config.sfuSecret, email = owner, body = {}) => {
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Server unavailable");
+  return localFetch(`http://127.0.0.1:${address.port}/account/delete`, {
+    method: "POST",
+    headers: { "x-sfu-secret": secret, "x-user-email": email, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+};
+
+const records = () => store.read((view) => ({
+  profiles: view.all("profile").map(({ value }) => value.email),
+  events: view.all("eventType").map(({ value }) => value.userId),
+  meetings: view.all("meeting").map(({ value }) => value.hostEmail),
+  webinars: view.all("webinar").map(({ value }) => value.hostEmail),
+}));
+
+beforeEach(async () => {
+  Object.assign(data, createMemoryData());
+  failWrite = false;
+  vi.stubEnv("SCHEDULING_EMAIL_WORKER_URL", "http://localhost/mail");
+  vi.stubEnv("SCHEDULING_EMAIL_WORKER_SECRET", "test");
+  mail.mockReset().mockResolvedValue(Response.json({ ok: true }));
+  vi.stubGlobal("fetch", mail);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  for (const email of [owner, other]) {
+    const userId = email.split("@")[0];
+    const profile = await store.commit(ensureHostProfile({ clientId, userId, email, name: userId, timeZone: "UTC" }, { syncIdentity: true }));
+    if (!profile.ok) throw new Error(profile.message);
+    const event = await store.commit(createHostEventType(profile.value.id, { title: "Office hours", isActive: true }));
+    if (!event.ok) throw new Error(event.message);
+    const schedule = { title: "Office hours", scheduledStartAt: Date.now() + 86_400_000, scheduledEndAt: Date.now() + 90_000_000 };
+    const options = { clientId, createdBy: userId, defaultHostEmail: email, defaultHostUserId: userId };
+    const meeting = await store.commit(createMeeting({
+      ...schedule, source: "booking_link", eventTypeId: event.value.id, attendeeEmail: "guest@example.test", attendeeName: "Guest",
+    }, options));
+    if (!meeting.ok) throw new Error(meeting.message);
+    const webinar = await store.commit(createWebinar(schedule, options));
+    if (!webinar.ok) throw new Error(webinar.message);
+    await state.roomRecovery.fence({ channelId: email, incarnationId: userId, takesOverRecordOf: null }, 1, email);
+  }
+});
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+it("requires server authentication and ignores a supplied identity", async () => {
+  const before = await records();
+  expect((await remove("wrong")).status).toBe(401);
+  expect((await remove(config.sfuSecret, "", { email: owner })).status).toBe(400);
+  expect(await records()).toEqual(before);
+  expect((await remove(config.sfuSecret, owner, { email: other, userId: "other" })).status).toBe(200);
+  expect(await records()).toEqual({ profiles: [other], events: ["other"], meetings: [other], webinars: [other] });
+});
+
+it("forgets only this owner, notifies the guest once and permits a repeat", async () => {
+  expect((await remove()).status).toBe(200);
+  expect((await remove()).status).toBe(200);
+  expect(await records()).toEqual({ profiles: [other], events: ["other"], meetings: [other], webinars: [other] });
+  expect((await state.roomRecovery.recall(owner)).owner?.email).toBeNull();
+  expect((await state.roomRecovery.recall(other)).owner?.email).toBe(other);
+  expect(mail).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(mail.mock.calls[0][1].body).messages).toMatchObject([
+    { to: { email: "guest@example.test" }, subject: expect.stringMatching(/cancel/i) },
+  ]);
+});
+
+it("rolls back a failed store write before sending mail or changing the ledger", async () => {
+  const before = await records();
+  failWrite = true;
+  expect((await remove()).status).toBe(503);
+  expect(await records()).toEqual(before);
+  expect((await state.roomRecovery.recall(owner)).owner?.email).toBe(owner);
+  expect(mail).not.toHaveBeenCalled();
+  failWrite = false;
+  expect((await remove()).status).toBe(200);
+});
+
+it("resumes the pending cancellation after delivery fails", async () => {
+  mail.mockResolvedValueOnce(new Response(null, { status: 503 }));
+  expect((await remove()).status).toBe(503);
+  expect((await remove()).status).toBe(200);
+  expect(mail).toHaveBeenCalledTimes(2);
+});
