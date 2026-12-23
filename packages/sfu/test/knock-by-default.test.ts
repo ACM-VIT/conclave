@@ -27,6 +27,7 @@ import { bookingInvites, roomBooking, roomInviteeDecision } from "../server/cont
 import { createSqliteBackend } from "../server/controlPlane/backends/sqlite.js";
 import { createMemoryBackend } from "../server/controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "../server/controlPlane/store.js";
+import { seatOfAccount } from "./support/seat.js";
 import { installInviteeStoreProbes, observeInviteeStore } from "./controlPlaneInviteeProbes.js";
 import { ROOM_LEASE_UNCONFIRMED_ERROR } from "@conclave/meeting-core/host-commands";
 import {
@@ -181,6 +182,8 @@ const askAgain = async (member: Awaited<ReturnType<typeof join>>, roomId = "abc-
 };
 
 const CHANNEL = "conclave:abc-mnop-xyz";
+const accountSeatId = (email: string, session: string) =>
+  seatOfAccount(email, session, { roomId: "abc-mnop-xyz" });
 const roomOf = (state: SfuState) => state.rooms.get(CHANNEL)!;
 const hangUp = async (peer: ReturnType<typeof makeSocket>) => {
   await peer.handlers.get("disconnect")?.(...(["client namespace disconnect"] as never[]));
@@ -307,7 +310,7 @@ describe("new meetings make people knock", () => {
     };
     expect((await join(state, invitee)).status).toBe("joined");
 
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
     expect((await join(state, invitee)).status).toBe("waiting");
 
     await send(created.peer, "admitUser", { userId: "invitee@example.com" });
@@ -860,7 +863,7 @@ describe("a call whose server lost the room", () => {
     const onPhone = await join(state, phone);
     const stopRefreshing = startRoomRecoveryPassRefresh(state, config.sfuSecret);
 
-    await send(created.peer, "kickUser", { userId: "sam@example.com#laptop" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("sam@example.com", "laptop") });
     const kept = passesHeldBy(onPhone);
     vi.advanceTimersByTime(3 * MINUTE_MS);
     stopRefreshing();
@@ -1385,7 +1388,7 @@ describe("an invited attendee the host removed, after a restart", () => {
     const created = await join(before, host);
     const invited = await join(before, invitee);
     expect(invited.status).toBe("joined");
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
 
     const after = await restart(before);
     const hostBack = await join(after, host);
@@ -1405,7 +1408,7 @@ describe("an invited attendee the host removed, after a restart", () => {
     await schedule(before);
     const created = await join(before, host);
     await join(before, invitee);
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
 
     const after = await restart(before);
     expect(
@@ -1457,7 +1460,7 @@ describe("the account a code belongs to", () => {
 
     expect(back.status).toBe("joined");
     expect(back.context.currentClient).toBeInstanceOf(Admin);
-    expect(roomOf(state).getHostUserId()).toBe("owner@example.com#o");
+    expect(roomOf(state).getHostUserId()).toBe(accountSeatId("owner@example.com", "o"));
     expect(opener.context.currentClient).not.toBeInstanceOf(Admin);
     expect(toldTheyNoLongerHost(opener)).toBe(true);
     expect(
@@ -1735,7 +1738,7 @@ describe("an invited attendee a host removed, once that meeting is over", () => 
     await schedule(state);
     const created = await join(state, host);
     const invited = await join(state, invitee);
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
     const knocking = await join(state, invitee);
     expect(knocking.status).toBe("waiting");
     if (ending === "ended") await send(created.peer, "admin:endRoom", {});
@@ -1754,7 +1757,7 @@ describe("an invited attendee a host removed, once that meeting is over", () => 
       const reopened = await join(state, host);
       expect((await join(state, invitee)).status).toBe("joined");
 
-      await send(reopened.peer, "kickUser", { userId: "invitee@example.com#i" });
+      await send(reopened.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
       expect((await join(state, invitee)).status).toBe("waiting");
     },
   );
@@ -1783,7 +1786,7 @@ describe("a meeting whose last participant leaves while someone is still knockin
     const created = await join(state, host);
     const invited = await join(state, invitee);
     expect(invited.status).toBe("joined");
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
     const knocking = await join(state, knocker);
     expect(knocking.status).toBe("waiting");
     await hangUp(invited.peer);
@@ -2164,7 +2167,7 @@ describe.skipIf(!redisServerPath)("knockers waiting on an SFU when the next meet
       const hostOnB = await join(b, { ...host, userId: "host@example.com", email: "host@example.com", sessionId: "hb" });
       expect(hostOnB.status).toBe("joined");
 
-      expect(await send(hostOnA.peer, "kickUser", { userId: "invitee@example.com#i" })).toEqual({
+      expect(await send(hostOnA.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") })).toEqual({
         error: ROOM_LEASE_UNCONFIRMED_ERROR,
       });
       expect(bookingInvites(await store.read(roomBooking("conclave", "abc-mnop-xyz")), "invitee@example.com")).toBe(true);
@@ -2194,7 +2197,7 @@ describe.skipIf(!redisServerPath)("knockers waiting on an SFU when the next meet
       const first = await join(a, scheduledHost);
       const generation = roomOf(a).ownershipGeneration;
       expect((await join(a, invitee)).status).toBe("joined");
-      expect(await send(first.peer, "kickUser", { userId: "invitee@example.com#i" })).toEqual({ success: true });
+      expect(await send(first.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") })).toEqual({ success: true });
       expect(await invited(firstStore)).toBe(false);
       expect((await join(a, invitee)).status).toBe("waiting");
       expect(await send(first.peer, "admitUser", { userId: invitee.email })).toEqual({ success: true });
@@ -2207,7 +2210,7 @@ describe.skipIf(!redisServerPath)("knockers waiting on an SFU when the next meet
       const second = await join(b, { ...scheduledHost, sessionId: "hb" });
       expect(roomOf(b).ownershipGeneration).toBeGreaterThan(generation!);
       expect((await join(b, invitee)).status).toBe("joined");
-      expect(await send(second.peer, "kickUser", { userId: "invitee@example.com#i" })).toEqual({ success: true });
+      expect(await send(second.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") })).toEqual({ success: true });
       expect(await invited(firstStore)).toBe(false);
       expect((await secondStore.read(decision))?.at).toBeGreaterThan(earlierStamp!);
     } finally {
@@ -2459,7 +2462,7 @@ describe("an invited attendee a host removed from a call the server lost", () =>
     await schedule(before);
     const created = await join(before, host);
     expect((await join(before, invitee)).status).toBe("joined");
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
     const after = await restart(before);
     const opener = await join(after, { ...knocker, allowRoomCreation: true });
     expect(opener.status).toBe("waiting");
@@ -2499,7 +2502,7 @@ describe("an invited attendee a host lets back in after a failover", () => {
     const sfuB = await restart(sfuA);
     const created = await join(sfuA, host);
     expect((await join(sfuA, invitee)).status).toBe("joined");
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
 
     // SFU A loses the call. SFU B's fresh read of the schedule finds nothing,
     // while the recovery record brings the removal back with the call.
@@ -2530,7 +2533,7 @@ describe("an invited attendee removed on one SFU", () => {
     const sfuB = makeState(shared);
     const created = await join(sfuA, host);
     await join(sfuA, invitee);
-    await send(created.peer, "kickUser", { userId: "invitee@example.com#i" });
+    await send(created.peer, "kickUser", { userId: accountSeatId("invitee@example.com", "i") });
 
     await join(sfuB, host);
     expect((await join(sfuB, invitee)).status).toBe("waiting");
@@ -2760,8 +2763,7 @@ describe("account privacy across admission and recovery", () => {
     expect(await send(started.peer, "admitUser", { userId: row.userId })).toMatchObject({ success: true });
     const admitted = await askAgain(first);
     const id = first.context.currentClient!.id;
-    expect(id.split("#")[0]).toBe(row.userId);
-    expect(id.split("#")[1]).not.toBe(account.sessionId);
+    expect(id).toBe(`${row.userId}#${account.sessionId}`);
     expect(await send(started.peer, "promoteHost", { userId: id })).toMatchObject({ success: true });
     const second = await join(state, { ...account, sessionId: "second-tab" });
     expect(second.response.hostUserIds).toContain(second.context.currentClient!.id);

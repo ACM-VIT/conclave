@@ -21,6 +21,7 @@ import {
   buildUserIdentity,
   isGuestUserKey,
   seatIdOf,
+  userKeyShownIn,
   normalizeDisplayName,
 } from "../../identity.js";
 import {
@@ -337,7 +338,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           respond(callback, { error: "Session mismatch" });
           return;
         }
-        const { userKey, userId } = identity;
+        const { userKey } = identity;
         const guestClaims = isGuestUserKey(userKey)
           ? parseGuestJoinClaims(user)
           : null;
@@ -358,7 +359,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           return;
         }
 
-        endJoinTurn = await takeJoinTurn(state, userId);
+        endJoinTurn = await takeJoinTurn(state, seatIdOf(userKey, identity.sessionId));
         if (overtaken()) return;
         let roomId = requestedRoomId;
         let changedWebinarConfig: string | undefined;
@@ -411,6 +412,10 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           }
           roomId = webinarTarget.roomId;
         }
+        const userId = seatIdOf(
+          userKeyShownIn({ clientId, roomId }, userKey),
+          identity.sessionId,
+        );
 
         let scheduledWebinarForRoom: ScheduledWebinar | null = null;
         if (!isWebinarAttendeeJoin) {
@@ -867,7 +872,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         const guestClaim = room.claimGuestIdentity(userKey, guestProof);
         if (!guestClaim.ok) {
           Logger.warn(
-            `Join as ${userKey} in room ${roomId} refused: guest pass does not match`,
+            `Join as ${userId} in room ${roomId} refused: guest pass does not match`,
           );
           respond(callback, { error: GUEST_NOT_VERIFIED_ERROR });
           return;
@@ -1031,7 +1036,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           user?.isSuperAdmin !== true &&
           room.isBlocked(userKey, guestProof, guestLink)
         ) {
-          Logger.info(`Blocked identity ${userKey} denied access to room ${roomId}`);
+          Logger.info(`Blocked identity ${userId} denied access to room ${roomId}`);
           respond(callback, { error: "You are not allowed to join this meeting." });
           return;
         }
@@ -1177,7 +1182,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           isGuestUserKey(userKey)
         ) {
           Logger.info(
-            `Guest ${userKey} blocked from room ${roomId} (no guests allowed).`,
+            `Guest ${userId} blocked from room ${roomId} (no guests allowed).`,
           );
           respond(callback, { error: "Guests are not allowed in this meeting." });
           return;
@@ -1261,7 +1266,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         redeemAdmission?.();
         if (restoreAdmission?.()) {
           Logger.info(
-            `Recovered ${userKey}'s admission to recreated room ${roomId} (${clientId})`,
+            `Recovered ${userId}'s admission to recreated room ${roomId} (${clientId})`,
           );
         }
         if (committedLink?.linked) answerSettledRequests(room, committedLink.settleWaiting());
@@ -1269,7 +1274,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         for (const request of formerWaits.values()) request.socket.disconnect(true);
 
         if (waitingReason) {
-          Logger.info(`User ${userKey} added to waiting room ${roomId} (${waitingReason})`);
+          Logger.info(`User ${userId} added to waiting room ${roomId} (${waitingReason})`);
           room.addPendingClient(userKey, userId, socket, displayName, guestClaim.bindTo);
           context.pendingRoomId = roomId;
           context.pendingRoomChannelId = roomChannelId;
@@ -1329,7 +1334,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
 
         for (const stale of staleSameIdentitySeats) {
           Logger.warn(
-            `Reclaiming stale session ${stale.userId} for identity ${userKey} in room ${roomId}`,
+            `Reclaiming stale session ${stale.userId} for identity ${userId} in room ${roomId}`,
           );
           removeClientForRejoin(stale.userId, { notifyPeers: true });
         }
@@ -1480,7 +1485,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
                 emitToHost(client, "webinar:stageInviteUsed", {
                   roomId: context.currentRoom.id,
                   userId,
-                  invitedUserKeys: usedStageInvites,
+                  invitedUserKeys: usedStageInvites.map(room.publicUserKey),
                 });
               }
               if (client.isWebinarAttendee) {

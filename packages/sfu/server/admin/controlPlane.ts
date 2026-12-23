@@ -11,6 +11,8 @@ import type {
 import type { AdmissionScope } from "../../config/classes/AdmissionLedger.js";
 import type { HostBasis, Room, SettledWaitingRequest, WaitingRequest } from "../../config/classes/Room.js";
 import type { AppsAwarenessData } from "../../types.js";
+import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
+import { z } from "zod";
 import { isGuestUserKey } from "../identity.js";
 import { cleanupRoom, forceCloseRoom, getRoomChannelId, markRoomEnded, withDeadline } from "../rooms.js";
 import { holdsRoomLease } from "../roomLease.js";
@@ -89,6 +91,7 @@ export type RoomSnapshot = {
     allowedUserKeys: string[];
     lockedAllowedUserKeys: string[];
     blockedUserKeys: string[];
+    names: Record<string, string>;
   };
   counts: {
     participants: number;
@@ -359,7 +362,7 @@ const toParticipantRole = (room: Room, client: Client): ParticipantRole => {
 };
 
 const toDisplayName = (room: Room, userId: string): string => {
-  return room.getDisplayNameForUser(userId) || userId;
+  return room.getDisplayNameForUser(userId) || UNNAMED_PARTICIPANT;
 };
 
 const toParticipantSnapshot = (
@@ -381,7 +384,7 @@ const toParticipantSnapshot = (
   );
   return {
     userId: client.id,
-    userKey: room.userKeysById.get(client.id) ?? null,
+    userKey: client.id.split("#")[0],
     displayName: toDisplayName(room, client.id),
     role: toParticipantRole(room, client),
     mode: client.mode,
@@ -397,12 +400,49 @@ const toParticipantSnapshot = (
   };
 };
 
+const keyInput = z.string().trim().min(1).max(256).regex(/^[^\u0000-\u001f\u007f]+$/);
+const keyList = z.union([keyInput.transform((key) => [key]), z.array(keyInput).max(100)]);
+
+export const resolveUserKey = (room: Room, value: unknown): string | null => {
+  const key = keyInput.safeParse(value).data;
+  return key ? room.namedUserKey(key) : null;
+};
+
+export const resolveUserKeys = (room: Room, value: unknown): string[] | null => {
+  const keys = keyList.safeParse(value).data;
+  if (!keys) return null;
+  const result = new Set<string>();
+  for (const key of keys) {
+    const resolved = room.namedUserKey(key);
+    if (!resolved) return null;
+    result.add(resolved);
+  }
+  return [...result];
+};
+
+const toAccessLists = (room: Room): RoomSnapshot["access"] => {
+  const allowed = room.admittedUserKeys("waitingRoom");
+  const lockedAllowed = room.admittedUserKeys("lock");
+  const blocked = [...room.blockedUsers].sort();
+  const names: Record<string, string> = {};
+  for (const userKey of [...allowed, ...lockedAllowed, ...blocked]) {
+    const name = room.lastNameOf(userKey);
+    if (name) names[room.publicUserKey(userKey)] = name;
+  }
+  return {
+    allowedUserKeys: allowed.map(room.publicUserKey),
+    lockedAllowedUserKeys: lockedAllowed.map(room.publicUserKey),
+    blockedUserKeys: blocked.map(room.publicUserKey),
+    names,
+  };
+};
+
 export const toPendingUserSnapshots = (room: Room): PendingUserSnapshot[] => {
   return room.waitingGuests().map((pending) => ({
-    userId: pending.userKey,
+    userId: room.publicUserKey(pending.userKey),
     participantUserId: pending.userId,
-    userKey: pending.userKey,
-    displayName: pending.displayName || pending.userKey,
+    userKey: room.publicUserKey(pending.userKey),
+    displayName: pending.displayName || UNNAMED_PARTICIPANT,
     socketId: pending.socket?.id ?? null,
   }));
 };
@@ -460,11 +500,7 @@ export const toRoomSnapshot = (room: Room): RoomSnapshot => {
       participantVideoAllowed: room.isParticipantVideoAllowed,
       requiresMeetingInviteCode: room.requiresMeetingInviteCode,
     },
-    access: {
-      allowedUserKeys: room.admittedUserKeys("waitingRoom"),
-      lockedAllowedUserKeys: room.admittedUserKeys("lock"),
-      blockedUserKeys: Array.from(room.blockedUsers.values()).sort(),
-    },
+    access: toAccessLists(room),
     counts: {
       participants: participants.length,
       activeParticipants: room.getMeetingParticipantCount(),
@@ -981,13 +1017,13 @@ export const publishLobby = (
         : row.outcome === "rejected"
           ? "userRejected"
           : "pendingUserLeft",
-      { userId: row.userKey, roomId: room.id },
+      { userId: room.publicUserKey(row.userKey), roomId: room.id },
     );
   }
   for (const request of added) {
     emitToHosts(room, "userRequestedJoin", {
-      userId: request.userKey,
-      displayName: request.displayName || request.userKey,
+      userId: room.publicUserKey(request.userKey),
+      displayName: request.displayName || UNNAMED_PARTICIPANT,
       roomId: room.id,
       ...(options.reason ? { reason: options.reason } : {}),
     });
@@ -1059,7 +1095,7 @@ export const allowUserKeys = (
     ...userKeys.map((userKey) => ({ userKey, scopes: keyScopes })),
   ]);
   if (result.status === "full") {
-    return { ok: false, code: DECISION_RECORD_FULL, refused: result.refused };
+    return { ok: false, code: DECISION_RECORD_FULL, refused: result.refused.map(room.publicUserKey) };
   }
   for (const request of requests.values()) {
     request.socket.emit("joinApproved", { roomId: room.id });
@@ -1067,9 +1103,9 @@ export const allowUserKeys = (
   publishLobby(room);
   return {
     ok: true,
-    allowed: userKeys.filter((userKey) => result.admitted.includes(userKey)),
-    refused: userKeys.filter((userKey) => !result.admitted.includes(userKey)),
-    admitted: userKeys.filter((userKey) => (waiting.get(userKey) ?? []).length > 0),
+    allowed: userKeys.filter((userKey) => result.admitted.includes(userKey)).map(room.publicUserKey),
+    refused: userKeys.filter((userKey) => !result.admitted.includes(userKey)).map(room.publicUserKey),
+    admitted: userKeys.filter((userKey) => (waiting.get(userKey) ?? []).length > 0).map(room.publicUserKey),
   };
 };
 
@@ -1119,7 +1155,7 @@ export const admitAllPendingUsers = (
     ok: true,
     users: requests.map((request) => ({
       userId: request.userId,
-      userKey: request.userKey,
+      userKey: room.publicUserKey(request.userKey),
     })),
   };
 };
@@ -1138,7 +1174,7 @@ export const rejectAllPendingUsers = (
   for (const pending of pendingUsers) {
     room.denyWaitingRequest(pending.userKey);
     pending.socket.emit("joinRejected", { roomId: room.id });
-    rejected.push({ userId: pending.userId, userKey: pending.userKey });
+    rejected.push({ userId: pending.userId, userKey: room.publicUserKey(pending.userKey) });
   }
   publishLobby(room);
 
@@ -1290,7 +1326,7 @@ export const blockUserKey = (
     ? removeSeats(room, seatsUnder(room, userKeys), options.reason, options)
     : [];
   if (!options.kickPresent) ensureHost(options.io, options.state, room);
-  return { rejectedPendingUserKeys, kickedUserIds };
+  return { rejectedPendingUserKeys: rejectedPendingUserKeys.map(room.publicUserKey), kickedUserIds };
 };
 
 /**

@@ -25,6 +25,8 @@ import {
   closeProducerById,
   admitWaitingGuest,
   allowUserKeys,
+  resolveUserKey,
+  resolveUserKeys,
   blockUserKey,
   emitPendingUsersSnapshot,
   ensureHost,
@@ -112,8 +114,6 @@ const MAX_OPERATOR_NOTICE_LENGTH = 2000;
 const MAX_OPERATOR_REASON_LENGTH = 256;
 const MAX_ID_LENGTH = 256;
 const MAX_USER_ID_LENGTH = 512;
-const MAX_USER_KEY_LENGTH = 256;
-const MAX_BULK_USER_KEYS = 100;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
 const DEFAULT_END_ROOM_MESSAGE =
@@ -145,10 +145,6 @@ const normalizeIdentifier = (
     return null;
   }
   return text;
-};
-
-const normalizeUserKey = (value: unknown): string | null => {
-  return normalizeIdentifier(value, MAX_USER_KEY_LENGTH);
 };
 
 const normalizeOperatorReason = (
@@ -266,31 +262,6 @@ const parseMediaTypes = (value: unknown): ProducerType[] | null | undefined => {
     return null;
   }
   return types;
-};
-
-const parseUserKeys = (value: unknown): string[] | null => {
-  if (typeof value === "string") {
-    const normalized = normalizeUserKey(value);
-    return normalized ? [normalized] : null;
-  }
-
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  if (value.length > MAX_BULK_USER_KEYS) {
-    return null;
-  }
-
-  const keys: string[] = [];
-  for (const entry of value) {
-    const normalized = normalizeUserKey(entry);
-    if (!normalized) {
-      return null;
-    }
-    keys.push(normalized);
-  }
-
-  return Array.from(new Set(keys));
 };
 
 export const createSfuApp = ({
@@ -1388,7 +1359,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1439,7 +1410,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1460,7 +1431,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      revoked: userKeys,
+      revoked: userKeys.map(lookup.room.publicUserKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1481,7 +1452,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1519,7 +1490,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      blocked: userKeys,
+      blocked: userKeys.map(lookup.room.publicUserKey),
       rejectedPending,
       kickedUserIds: Array.from(kickedUserIds.values()),
       access: toRoomSnapshot(lookup.room).access,
@@ -1537,7 +1508,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1554,7 +1525,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      unblocked: userKeys,
+      unblocked: userKeys.map(lookup.room.publicUserKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1651,7 +1622,7 @@ export const createSfuApp = ({
       success: true,
       roomId: lookup.room.id,
       userId,
-      userKey,
+      userKey: lookup.room.publicUserKey(userKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1672,7 +1643,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const bodyUserKey = normalizeUserKey(requestBody(req).userKey) ?? "";
+    const bodyUserKey = resolveUserKey(lookup.room, requestBody(req).userKey) ?? "";
     const userKey = lookup.room.userKeysById.get(userId) || bodyUserKey;
     if (!userKey) {
       res.status(404).json({ error: "User identity not found" });
@@ -1684,7 +1655,7 @@ export const createSfuApp = ({
       success: true,
       roomId: lookup.room.id,
       userId,
-      userKey,
+      userKey: lookup.room.publicUserKey(userKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1704,7 +1675,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const userKey = normalizeUserKey(req.params.userKey);
+    const userKey = resolveUserKey(lookup.room, req.params.userKey);
     if (!userKey) {
       res.status(400).json({ error: "Pending user key is required" });
       return;
@@ -1721,7 +1692,7 @@ export const createSfuApp = ({
     }
 
     emitPendingUsersSnapshot(lookup.room);
-    res.json({ success: true, roomId: lookup.room.id, userKey });
+    res.json({ success: true, roomId: lookup.room.id, userKey: lookup.room.publicUserKey(userKey) });
   });
 
   app.post("/admin/rooms/:roomId/pending/:userKey/reject", (req, res) => {
@@ -1739,7 +1710,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const userKey = normalizeUserKey(req.params.userKey);
+    const userKey = resolveUserKey(lookup.room, req.params.userKey);
     if (!userKey) {
       res.status(400).json({ error: "Pending user key is required" });
       return;
@@ -1751,7 +1722,7 @@ export const createSfuApp = ({
     }
 
     emitPendingUsersSnapshot(lookup.room);
-    res.json({ success: true, roomId: lookup.room.id, userKey });
+    res.json({ success: true, roomId: lookup.room.id, userKey: lookup.room.publicUserKey(userKey) });
   });
 
   app.post("/admin/rooms/:roomId/pending/admit-all", (req, res) => {

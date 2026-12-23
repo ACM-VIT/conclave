@@ -32,6 +32,7 @@ import {
   getOrCreateWebinarRoomConfig,
   setCustomWebinarLinkSlug,
 } from "../server/webinar.js";
+import { seatOfAccount } from "./support/seat.js";
 
 type Handler = (...args: never[]) => void | Promise<void>;
 
@@ -238,16 +239,17 @@ describe("signed-in host identity", () => {
     } satisfies SfuAuthPayload;
     const state = makeState();
     const host = await join(state, signedIn);
+    const originalId = host.context.currentClient!.id;
     const room = state.rooms.get("conclave:room")!;
     dropConnection(host.peer);
 
     const back = await join(state, signedIn);
 
     expect(back.ack).toHaveBeenCalledWith(
-      expect.objectContaining({ status: "joined", hostUserId: "host@example.com#s1" }),
+      expect.objectContaining({ status: "joined", hostUserId: originalId }),
     );
     expect(back.context.currentClient).toBeInstanceOf(Admin);
-    expect(room.getClient("host@example.com#s1")).toBe(back.context.currentClient);
+    expect(room.getClient(originalId)).toBe(back.context.currentClient);
   });
 });
 
@@ -847,7 +849,7 @@ describe("a host action that names a guest the room does not know", () => {
       const allowed = await allowUsers(host, [email]);
 
       expect(allowed).toHaveBeenCalledWith(
-        expect.objectContaining({ success: true, allowed: [email], refused: [] }),
+        expect.objectContaining({ success: true, allowed: [expect.stringMatching(/^person_[a-f0-9]{32}$/)], refused: [] }),
       );
       const account = await join(state, {
         email,
@@ -882,7 +884,7 @@ describe("a host action that names a guest the room does not know", () => {
     expect(allowed).toHaveBeenCalledWith(
       expect.objectContaining({
         success: true,
-        allowed: ["alex@example.com"],
+        allowed: [expect.stringMatching(/^person_[a-f0-9]{32}$/)],
         refused: [older.userId],
       }),
     );
@@ -3123,7 +3125,8 @@ describe("what ending a seat releases", () => {
       guestProof,
       guestRoom: "room",
     }) satisfies SfuAuthPayload;
-  const seatOf = (user: SfuAuthPayload) => `${user.userId}#${user.sessionId}`;
+  const seatOf = (user: SfuAuthPayload) =>
+    seatOfAccount(user.email ?? user.userId!, user.sessionId!, { roomId: "room" });
   const relayRun = async (state: SfuState, room: Room, controller: SfuAuthPayload) => {
     const started = await state.transcriptRelays.start({
       room,
@@ -4139,7 +4142,7 @@ describe("what a participant's own action adds to the decision record", () => {
 
     await inTheAudience(state, { ...meetingTab, sessionId: "alice-2", joinMode: "webinar_attendee" });
 
-    expect(room.pendingClients.get(meetingTab.userId)?.userId).toBe(seatOf(meetingTab));
+    expect(room.pendingClients.get(meetingTab.userId)?.userId).toBe(toPendingUserSnapshots(room)[0].participantUserId);
     expect(admitWaitingGuest(room, meetingTab.userId)).toEqual({ ok: true, admitted: [meetingTab.userId] });
     expect(waiting.peer.emit).toHaveBeenCalledWith("joinApproved", { roomId: "room" });
   });

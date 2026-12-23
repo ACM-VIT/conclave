@@ -1,3 +1,10 @@
+import {
+  isAccountKey,
+  publicUserKey,
+  type MeetingScope,
+} from "@conclave/meeting-core/meeting-identity.server";
+import { publicName, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
+import { config } from "../config/config.js";
 import { MAX_DISPLAY_NAME_LENGTH } from "./constants.js";
 
 const MAX_USER_KEY_LENGTH = 320;
@@ -5,17 +12,18 @@ const MAX_SESSION_ID_LENGTH = 128;
 const MAX_USER_ID_LENGTH = MAX_USER_KEY_LENGTH + MAX_SESSION_ID_LENGTH + 1;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
-export const normalizeDisplayName = (value?: string): string => {
-  if (!value) return "";
-  return value.trim().replace(/\s+/g, " ").slice(0, MAX_DISPLAY_NAME_LENGTH);
-};
+export const normalizeDisplayName = (value?: string): string =>
+  publicName(value).slice(0, MAX_DISPLAY_NAME_LENGTH);
 
 // An account is keyed by its email. The join route never issues a guest key
 // with an `@` in it, so an email that starts with `guest-` is still an account.
 export const isGuestUserKey = (userKey?: string | null): boolean => {
   if (!userKey) return false;
-  return userKey.startsWith("guest-") && !userKey.includes("@");
+  return userKey.startsWith("guest-") && !isAccountKey(userKey);
 };
+
+export const userKeyShownIn = (scope: MeetingScope, userKey: string): string =>
+  publicUserKey(config.sfuSecret, scope, userKey);
 
 /** The id of the seat a user key takes in one tab. Every participant sees it. */
 export const seatIdOf = (userKey: string, sessionId: string): string =>
@@ -28,7 +36,6 @@ export const buildUserIdentity = (
   displayNameOverride?: string,
 ): {
   userKey: string;
-  userId: string;
   sessionId: string;
   displayName: string;
 } | null => {
@@ -52,19 +59,17 @@ export const buildUserIdentity = (
   if (!effectiveSessionId) {
     return null;
   }
-  const userId = seatIdOf(baseId, effectiveSessionId);
-  if (userId.length > MAX_USER_ID_LENGTH) {
+  if (seatIdOf(baseId, effectiveSessionId).length > MAX_USER_ID_LENGTH) {
     return null;
   }
 
   return {
     userKey: baseId,
-    userId,
     sessionId: effectiveSessionId,
     displayName:
       normalizeDisplayName(displayNameOverride) ||
       normalizeDisplayName(user?.name) ||
-      baseId,
+      (isGuestUserKey(baseId) ? baseId : UNNAMED_PARTICIPANT),
   };
 };
 

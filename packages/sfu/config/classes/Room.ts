@@ -2,7 +2,8 @@ import {
   GUEST_SEAT_KEY_PREFIX,
   MAX_BROWSER_GUEST_PASSES,
 } from "@conclave/meeting-core/guest-join-claims";
-import { isGuestUserKey } from "../../server/identity.js";
+import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identity.server";
+import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
 import { RoomAiCredentials } from "../../server/roomAiCredentials.js";
 import { RoomApps } from "../../server/roomApps.js";
@@ -1563,6 +1564,7 @@ export class Room {
   }
 
   private stopWaiting(userKey: string): void {
+    this.keepNameOf(userKey, this.pendingClients.get(userKey)?.displayName);
     this.pendingClients.delete(userKey);
     const filed = this.waitingGuestByKey.get(userKey);
     if (!filed) return;
@@ -1669,12 +1671,52 @@ export class Room {
     this.trimGuestRecords();
   }
 
+  private readonly publicKeysByAccount = new Map<string, string>();
+  private readonly accountsByPublicKey = new Map<string, string>();
+
+  readonly publicUserKey = (userKey: string): string => {
+    if (!isAccountKey(userKey)) return userKey;
+    const known = this.publicKeysByAccount.get(userKey);
+    if (known !== undefined) return known;
+    const publicKey = userKeyShownIn({ clientId: this.clientId, roomId: this.id }, userKey);
+    this.publicKeysByAccount.set(userKey, publicKey);
+    this.accountsByPublicKey.set(publicKey, userKey);
+    return publicKey;
+  };
+
+  namedUserKey(name: string): string | null {
+    if (isPersonKey(name)) return this.accountsByPublicKey.get(name) ?? null;
+    return isAccountKey(name) ? name.toLowerCase() : name;
+  }
+
+  private readonly namesOfThoseWhoLeft = new Map<string, string>();
+
+  private keepNameOf(userKey: string, displayName: string | undefined): void {
+    if (!displayName) return;
+    this.namesOfThoseWhoLeft.delete(userKey);
+    this.namesOfThoseWhoLeft.set(userKey, displayName);
+    if (this.namesOfThoseWhoLeft.size <= config.lobbyDecisionRecordLimit) return;
+    for (const oldest of this.namesOfThoseWhoLeft.keys()) {
+      this.namesOfThoseWhoLeft.delete(oldest);
+      return;
+    }
+  }
+
+  lastNameOf(userKey: string): string | undefined {
+    return (
+      this.displayNamesByKey.get(userKey) ??
+      this.pendingClients.get(userKey)?.displayName ??
+      this.namesOfThoseWhoLeft.get(userKey)
+    );
+  }
+
   setUserIdentity(
     userId: string,
     userKey: string,
     displayName: string,
     options?: { forceDisplayName?: boolean; guestProof?: string },
   ): void {
+    this.publicUserKey(userKey);
     this.userKeysById.set(userId, userKey);
     if (options?.guestProof) {
       this.bindGuestProof(userKey, options.guestProof);
@@ -1756,6 +1798,7 @@ export class Room {
         }
       }
       if (!stillPresent) {
+        this.keepNameOf(departingUserKey, this.displayNamesByKey.get(departingUserKey));
         this.displayNamesByKey.delete(departingUserKey);
         this.releaseGuestIdentity(departingUserKey);
       }
@@ -3528,6 +3571,9 @@ export class Room {
       this.router.close();
     }
     this.userKeysById.clear();
+    this.publicKeysByAccount.clear();
+    this.accountsByPublicKey.clear();
+    this.namesOfThoseWhoLeft.clear();
     this.hostReasonsByKey.clear();
     this.primaryHostUserKey = null;
     this.displayNamesByKey.clear();
@@ -3839,6 +3885,7 @@ export class Room {
     const report = this.onRecoverableChange;
     this.onRecoverableChange = null;
     this.restoreGuestPasses(lost.guestPasses);
+    [...lost.adminUserKeys, ...lost.readmissionRequiredUserKeys].forEach(this.publicUserKey);
     for (const userKey of lost.readmissionRequiredUserKeys) {
       this.readmissionRequiredUserKeys.add(userKey);
     }
