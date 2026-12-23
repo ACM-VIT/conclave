@@ -38,6 +38,11 @@ const parseScoreValue = (value: unknown): number | null =>
  * score among its encodings, or the aggregate when no per-encoding scores
  * came. Zero means the server gets nothing from that sender.
  */
+export const readConsumerScore = (score: unknown): number | null => {
+  if (!isRecord(score)) return null;
+  return parseScoreValue(score.score);
+};
+
 export const readProducerScore = (score: unknown): number | null => {
   if (!isRecord(score)) return null;
   const perEncoding = Array.isArray(score.producerScores)

@@ -27,9 +27,16 @@ import {
   advanceConsumerScoreAdaptation,
   getConsumerScoreSample,
   getEffectiveConsumerReceiveQuality,
+  readConsumerScore,
+  readProducerScore,
   type ConsumerScoreAdaptationState,
   type ConsumerScoreQuality,
 } from "../lib/adaptive-consumer-score";
+import {
+  stepDownlinkVideoProtection,
+  type DownlinkVideoProtectionMode,
+  type DownlinkVideoProtectionState,
+} from "../lib/downlink-video-protection";
 import {
   applyVideoReceiverJitterBufferTarget,
   getAdaptiveVideoJitterBufferTargetMs,
@@ -100,6 +107,8 @@ interface UseAdaptiveConsumerPreferencesOptions {
   connectionQuality: ConnectionQuality;
   emergencyMode: boolean;
   receiveContinuityRisk: boolean;
+  receiveRttMs?: number | null;
+  receivePacketLoss?: number | null;
   browserAllowsFairWebcamLayerRecovery?: boolean;
   availableIncomingBitrateBps?: number | null;
   activeSpeakerId: string | null;
@@ -204,6 +213,7 @@ export type AdaptiveConsumerPreferenceDebugEntry = {
   currentLayers?: ConsumerLayerPreference;
   consumerScore: number | null;
   consumerScoreQuality: ConsumerScoreQuality;
+  downlinkVideoProtectionMode: DownlinkVideoProtectionMode | null;
   receiveRecoveryProbePhase: WebcamReceiveRecoveryProbeState["phase"] | null;
   receiveRecoveryProbeActive: boolean;
   bounds: LayerBounds | null;
@@ -735,6 +745,7 @@ export const getDesiredPreferences = (
     availableIncomingBitrateBps: number | null;
     consumerScoreQuality: ConsumerScoreQuality;
     previousSpatialLayer: number | null;
+    downlinkVideoProtectionMode?: DownlinkVideoProtectionMode;
   },
 ): DesiredConsumerPreferences | null => {
   if (info.kind === "audio") {
@@ -850,6 +861,26 @@ export const getDesiredPreferences = (
     };
   }
 
+  if (options.downlinkVideoProtectionMode === "paused") {
+    return {
+      preferredLayers: bounds
+        ? buildWebcamLayerPreference(0, bounds)
+        : undefined,
+      priority: 8,
+      paused: true,
+    };
+  }
+
+  if (options.downlinkVideoProtectionMode === "probing") {
+    return {
+      preferredLayers: bounds
+        ? buildWebcamLayerPreference(0, bounds)
+        : undefined,
+      priority: isFocus ? 145 : 90,
+      paused: false,
+    };
+  }
+
   if (options.emergencyMode) {
     if (isHidden && !isWarm && !isFocus && !options.emergencyKeepVideo) {
       return {
@@ -867,7 +898,7 @@ export const getDesiredPreferences = (
           ? buildWebcamLayerPreference(0, bounds)
           : undefined,
         priority: 8,
-        paused: false,
+        paused: true,
       };
     }
 
@@ -1087,6 +1118,8 @@ export function useAdaptiveConsumerPreferences({
   connectionQuality,
   emergencyMode,
   receiveContinuityRisk,
+  receiveRttMs = null,
+  receivePacketLoss = null,
   browserAllowsFairWebcamLayerRecovery = false,
   availableIncomingBitrateBps = null,
   activeSpeakerId,
@@ -1117,6 +1150,9 @@ export function useAdaptiveConsumerPreferences({
   >(new Map());
   const consumerScoreAdaptationRef = useRef<
     Map<string, ConsumerScoreAdaptationState>
+  >(new Map());
+  const downlinkVideoProtectionRef = useRef<
+    Map<string, DownlinkVideoProtectionState>
   >(new Map());
   const receiveRecoveryProbeStateRef = useRef<
     Map<string, WebcamReceiveRecoveryProbeState>
@@ -1530,6 +1566,7 @@ export function useAdaptiveConsumerPreferences({
       ...preferenceDebugRef.current.keys(),
       ...videoJitterBufferTargetsRef.current.keys(),
       ...consumerScoreAdaptationRef.current.keys(),
+      ...downlinkVideoProtectionRef.current.keys(),
       ...receiveRecoveryProbeStateRef.current.keys(),
     ]);
     for (const producerId of trackedProducerIds) {
@@ -1543,6 +1580,7 @@ export function useAdaptiveConsumerPreferences({
       preferenceDebugRef.current.delete(producerId);
       videoJitterBufferTargetsRef.current.delete(producerId);
       consumerScoreAdaptationRef.current.delete(producerId);
+      downlinkVideoProtectionRef.current.delete(producerId);
       receiveRecoveryProbeStateRef.current.delete(producerId);
       refs.adaptivelyPausedConsumerProducerIdsRef.current.delete(producerId);
     }
@@ -1561,6 +1599,7 @@ export function useAdaptiveConsumerPreferences({
         preferenceDebugRef.current.delete(producerId);
         videoJitterBufferTargetsRef.current.delete(producerId);
         consumerScoreAdaptationRef.current.delete(producerId);
+        downlinkVideoProtectionRef.current.delete(producerId);
         receiveRecoveryProbeStateRef.current.delete(producerId);
         refs.adaptivelyPausedConsumerProducerIdsRef.current.delete(producerId);
         return;
@@ -1609,6 +1648,35 @@ export function useAdaptiveConsumerPreferences({
       const consumerScoreQuality = consumerScoreState.quality;
       const fallbackRank = fallbackWebcamRanks.get(producerId) ?? null;
       const previousLayers = lastLayersRef.current.get(producerId);
+      let downlinkVideoProtectionMode: DownlinkVideoProtectionMode | undefined;
+      if (info.kind === "video" && info.type === "webcam") {
+        const protectionState = stepDownlinkVideoProtection(
+          downlinkVideoProtectionRef.current.get(producerId),
+          {
+            consumerId: consumer.id,
+            nowMs: now,
+            hasTelemetry: Boolean(
+              consumerTelemetry && consumerTelemetry.consumerId === consumer.id,
+            ),
+            producerPaused: consumerTelemetry?.producerPaused === true,
+            consumerOnlyScore: consumerTelemetry
+              ? readConsumerScore(consumerTelemetry.score)
+              : null,
+            producerScore: consumerTelemetry
+              ? readProducerScore(consumerTelemetry.score)
+              : null,
+            hasCurrentLayers: Boolean(consumerTelemetry?.currentLayers),
+            receiveRttMs,
+            receivePacketLoss,
+            availableIncomingBitrateBps,
+            emergencyMode,
+          },
+        );
+        downlinkVideoProtectionRef.current.set(producerId, protectionState);
+        downlinkVideoProtectionMode = protectionState.mode;
+      } else {
+        downlinkVideoProtectionRef.current.delete(producerId);
+      }
       let receiveRecoveryProbeState: WebcamReceiveRecoveryProbeState | null =
         null;
       if (info.kind === "video" && info.type === "webcam") {
@@ -1660,6 +1728,7 @@ export function useAdaptiveConsumerPreferences({
         availableIncomingBitrateBps,
         consumerScoreQuality,
         previousSpatialLayer: previousLayers?.spatialLayer ?? null,
+        downlinkVideoProtectionMode,
       });
       if (!desired) return;
 
@@ -1752,6 +1821,7 @@ export function useAdaptiveConsumerPreferences({
             : null,
         consumerScore,
         consumerScoreQuality,
+        downlinkVideoProtectionMode: downlinkVideoProtectionMode ?? null,
         receiveRecoveryProbePhase:
           receiveRecoveryProbeState?.phase ?? null,
         receiveRecoveryProbeActive:
@@ -2334,6 +2404,8 @@ export function useAdaptiveConsumerPreferences({
     dataSaverMode,
     emergencyMode,
     receiveContinuityRisk,
+    receiveRttMs,
+    receivePacketLoss,
     enabled,
     isDocumentVisible,
     refs.adaptivelyPausedConsumerProducerIdsRef,
@@ -2380,6 +2452,7 @@ export function useAdaptiveConsumerPreferences({
       unsupportedLayerPreferencesRef.current.clear();
       preferenceDebugRef.current.clear();
       consumerScoreAdaptationRef.current.clear();
+      downlinkVideoProtectionRef.current.clear();
       receiveRecoveryProbeStateRef.current.clear();
       lastRoomTilingEventSignatureRef.current = null;
       refs.adaptivelyPausedConsumerProducerIdsRef.current.clear();
