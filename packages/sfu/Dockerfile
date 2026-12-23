@@ -1,7 +1,7 @@
 # Build stage: the compiler toolchain and pnpm exist only here.
 # Using debian-slim instead of alpine because mediasoup ships pre-built for glibc only.
 # Trixie supplies the glibc/libstdc++ versions required by current mediasoup worker prebuilds.
-FROM node:22-trixie-slim AS build
+FROM node:22.24.0-trixie-slim AS build
 
 WORKDIR /app
 
@@ -11,8 +11,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHON=/usr/bin/python3
-
-RUN npm install --global pnpm@12.16.1
+ENV pnpm_config_node_linker=isolated
+RUN npm install --global pnpm@12.30.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
@@ -22,18 +22,18 @@ COPY packages/meeting-core/package.json packages/meeting-core/package.json
 COPY packages/sfu/package.json packages/sfu/package.json
 COPY packages/shared-browser/package.json packages/shared-browser/package.json
 COPY packages/ui-tokens/package.json packages/ui-tokens/package.json
-RUN pnpm install --filter @conclave/sfu... --frozen-lockfile --node-linker=isolated --prod
+RUN pnpm install --filter @conclave/sfu... --frozen-lockfile --prod
 
 COPY packages ./packages
 RUN node packages/sfu/scripts/ensure-mediasoup-worker.mjs
 FROM build AS canary
-RUN pnpm install --filter @conclave/sfu... --frozen-lockfile --node-linker=isolated
+RUN pnpm install --filter @conclave/sfu... --frozen-lockfile
 RUN pnpm --filter @conclave/sfu run build:canary
 
 # Runtime stage: Node, the installed production dependencies (including the
 # mediasoup worker binary) and the SFU sources, all owned by root and read-only
 # to the unprivileged `node` user. Only /var/lib/conclave is writable.
-FROM node:22-trixie-slim
+FROM node:22.24.0-trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends dumb-init ca-certificates \
     && rm -rf /var/lib/apt/lists/* \

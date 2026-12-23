@@ -18,6 +18,7 @@ import type {
   ImageSegmenterResult,
   Matrix as TasksMatrix,
 } from "@mediapipe/tasks-vision";
+import { TASKS_VISION_WASM_LOCAL_PATH, TASKS_VISION_WASM_CDN } from "../lib/tasks-vision-assets";
 import {
   BACKGROUND_ASSET_PATHS,
   DEFAULT_VIDEO_EFFECTS,
@@ -52,9 +53,6 @@ const SELFIE_SEGMENTATION_CDN =
   "https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747";
 const FACE_MESH_CDN =
   "https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619";
-const TASKS_VISION_VERSION = "1.1.0";
-const TASKS_VISION_WASM_LOCAL_PATH = `/mediapipe/tasks-vision/${TASKS_VISION_VERSION}/wasm`;
-const TASKS_VISION_WASM_CDN = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}/wasm`;
 const TASKS_SELFIE_SEGMENTER_SQUARE_MODEL_LOCAL_PATH =
   "/mediapipe/models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite";
 const TASKS_SELFIE_SEGMENTER_SQUARE_MODEL_CDN =

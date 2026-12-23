@@ -9,7 +9,7 @@ The vendored `@mediapipe/tasks-vision` bundle that powers background effects shi
 
 ## Decision
 
-The privacy check runs a negative control that restores the upstream initialization, and intercepts every reporting request before it leaves Chrome, so the check proves it can see the traffic it forbids. The patch and the check address the logger by its minified names in `@mediapipe/tasks-vision` 1.2.3.
+The privacy check runs a negative control that restores the upstream initialization, and intercepts every reporting request before it leaves Chrome, so the check proves it can see the traffic it forbids. The patch and the check address the logger by its minified names in `@mediapipe/tasks-vision` 1.5.0.
 
 ## Consequences
 

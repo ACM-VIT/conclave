@@ -1,4 +1,4 @@
-FROM debian:bookworm-slim
+FROM debian:trixie-20261218-slim
 
 LABEL org.conclave.browser.vnc-auth="per-session-password"
 
@@ -21,7 +21,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     fonts-noto-color-emoji \
     libnss3 \
     libxss1 \
-    libasound2 \
+    libasound2t64 \
     pulseaudio \
     pulseaudio-utils \
     ffmpeg \

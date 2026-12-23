@@ -1482,7 +1482,7 @@ export async function produceWebcamTrack({
         codecOptions: buildWebcamCodecOptions(quality, networkProfile),
         stopTracks: false,
         codec: preferredCodec,
-        appData: { type: "webcam" as ProducerType, paused },
+        appData: { type: "webcam", paused },
       }),
     );
   }
