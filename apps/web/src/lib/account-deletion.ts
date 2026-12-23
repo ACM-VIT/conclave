@@ -2,12 +2,10 @@ import { APIError, createAuthEndpoint, sensitiveSessionMiddleware } from "better
 import { deleteSessionCookie, getAccountCookie } from "better-auth/cookies";
 import { z } from "zod";
 import { appleAppBundleIdentifier, appleAppSecret } from "./native-apple";
+import { provenEmail } from "./proven-email";
 import { revokeAppleAuthorizationForDeletion } from "@/lib/apple-token-revocation";
-import { isLocalDevAuthRequest } from "@/lib/dev-auth";
 import { resolveSfuUrl } from "@/lib/sfu-url";
 import { deleteInstantVoiceClone, ownsVoice, verifyVoiceToken } from "@/lib/tts-voice";
-
-const PLACEHOLDER_EMAIL_SUFFIX = ".placeholder.invalid";
 
 const eraseScheduledData = async (email: string) => {
   const secret = process.env.SFU_SECRET?.trim();
@@ -72,10 +70,8 @@ export const accountDeletion = {
       body: z.object({ voiceToken: z.string().max(8192).optional() }),
     }, async (ctx) => {
       const { user } = ctx.context.session;
-      const email = user.email?.trim().toLowerCase();
-      const proven = user.emailVerified || email?.endsWith(PLACEHOLDER_EMAIL_SUFFIX) ||
-        (ctx.request && isLocalDevAuthRequest(ctx.request));
-      if (!email || !proven) {
+      const email = await provenEmail(ctx, user);
+      if (!email) {
         throw new APIError("FORBIDDEN", { message: "Sign in with a verified email address to delete your account." });
       }
       const notes = ["Account deleted."];

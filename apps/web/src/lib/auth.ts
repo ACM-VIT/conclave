@@ -2,6 +2,7 @@ import { betterAuth } from "better-auth";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { appleAppBundleIdentifier, bindNativeAppleGrant } from "./native-apple";
 import { accountDeletion } from "./account-deletion";
+import { provenSessionEmail, signInAddress } from "./proven-email";
 import { isLocalDevAuthRuntimeEnabled } from "@/lib/dev-auth";
 import {
   getAuthBaseUrl,
@@ -13,6 +14,7 @@ const appleProvider =
   process.env.APPLE_CLIENT_ID && process.env.APPLE_CLIENT_SECRET
     ? {
         apple: {
+          ...signInAddress("apple"),
           clientId: process.env.APPLE_CLIENT_ID,
           clientSecret: process.env.APPLE_CLIENT_SECRET,
           appBundleIdentifier: appleAppBundleIdentifier,
@@ -35,6 +37,7 @@ const vercelProvider =
   process.env.VERCEL_CLIENT_ID && process.env.VERCEL_CLIENT_SECRET
     ? {
         vercel: {
+          ...signInAddress("vercel"),
           clientId: process.env.VERCEL_CLIENT_ID,
           clientSecret: process.env.VERCEL_CLIENT_SECRET,
         },
@@ -89,7 +92,7 @@ export const auth = betterAuth({
       maxAge: AUTH_SESSION_MAX_AGE_SECONDS,
     },
   },
-  plugins: [accountDeletion],
+  plugins: [provenSessionEmail, accountDeletion],
   hooks: { after: bindNativeAppleGrant },
   emailAndPassword: {
     enabled: isDevAuthEnabled,
@@ -99,6 +102,7 @@ export const auth = betterAuth({
 
   socialProviders: {
     google: {
+      ...signInAddress("google"),
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
       verifyIdToken: async (token, nonce) => {
