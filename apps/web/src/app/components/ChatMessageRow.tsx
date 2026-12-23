@@ -228,7 +228,12 @@ const ChatMessageRow = memo(function ChatMessageRow({
       <div
         className={`${animateOnMount ? "web-chat-action-new" : ""} group relative px-2 py-1.5 text-center text-[12px] leading-relaxed text-[#a1a1aa]`}
       >
-        <ChatMessageActions isOwn={isOwn} reactions={[]} onReport={reportMessage} />
+        <ChatMessageActions
+          isOwn={isOwn}
+          isBeside
+          reactions={[]}
+          onReport={reportMessage}
+        />
         {directMessageLabel ? (
           <p className="mb-0.5 text-[11px] font-medium text-amber-300/80">
             {directMessageLabel}
