@@ -83,18 +83,21 @@ enum NativeDisplayNameNormalizer {
         guard !trimmed.isEmpty else { return "" }
         let limit = trimmed.count > maxLength && holdsEmailAddress(trimmed) ? trimmed.count : maxLength
         var normalized = ""
+        var length = 0
         var needsSeparator = false
         for character in trimmed {
             if character.isWhitespace || character.isNewline {
                 needsSeparator = !normalized.isEmpty
             } else {
                 if needsSeparator {
-                    guard normalized.count < limit else { return normalized }
+                    guard length < limit else { return normalized }
                     normalized += " "
+                    length += 1
                     needsSeparator = false
                 }
-                guard normalized.count < limit else { return normalized }
+                guard length < limit else { return normalized }
                 normalized += String(character)
+                length += 1
             }
         }
         return normalized
