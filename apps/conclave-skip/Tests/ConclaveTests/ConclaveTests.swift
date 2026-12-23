@@ -8446,11 +8446,18 @@ final class ConclaveTests: XCTestCase {
             ""
         ].joined(separator: "\n")
 
-        let result = try NativeConclaveAssistantService.parseAssistantStream(body: body)
+        let result = try assistantResult(of: body)
 
         XCTAssertEqual(result.content, "Final native answer.")
         XCTAssertEqual(result.relay?.id, "answer-1")
         XCTAssertEqual(result.relay?.signature, "signed-packet")
+    }
+
+    private func assistantResult(of body: String) throws -> NativeConclaveAssistantResult {
+        let parser = NativeConclaveAssistantStreamParser()
+        let collector = NativeConclaveAssistantStreamCollector()
+        for event in parser.append(body) + parser.finish() { collector.apply(event) }
+        return try collector.result()
     }
 
     func testNativeConclaveAssistantStreamSurfacesServerError() throws {
@@ -8460,7 +8467,7 @@ final class ConclaveTests: XCTestCase {
         ])
         let body = "data: \(String(data: errorData, encoding: .utf8)!)\n\n"
 
-        XCTAssertThrowsError(try NativeConclaveAssistantService.parseAssistantStream(body: body)) { error in
+        XCTAssertThrowsError(try assistantResult(of: body)) { error in
             XCTAssertEqual(error.localizedDescription, "Enter an OpenAI API key to use Conclave AI.")
         }
     }
