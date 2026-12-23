@@ -1,4 +1,4 @@
-import { clientNamespaceIncludes, resolveDefaultClientId } from "../clientIds.js";
+import { deploymentTenants, isInTenants, resolveDefaultClientId } from "../clientIds.js";
 import { CALENDAR_TASK_LEASE_MS } from "./calendarTaskCommands.js";
 import { updateMeeting } from "./meetingCommands.js";
 import { done, fail, type CalendarEventToDelete, type DeletionAction } from "./model.js";
@@ -8,15 +8,17 @@ const REQUEST_RUNS_IT_FOR_MS = 60_000;
 
 export const deleteAccount = (email: string): Command<string> => (tx) => {
   const clientId = resolveDefaultClientId();
-  const local = (stored: string) => clientNamespaceIncludes(clientId, stored);
+  const tenants = deploymentTenants();
+  const local = (stored: string) => isInTenants(tenants, stored);
   const enqueue = (action: DeletionAction, nextAttemptAt = tx.now): string => {
     const id = tx.entropy.uuid();
     tx.put("deletionTask", { id, action, lease: null, attempts: 0, nextAttemptAt });
     return id;
   };
   const pending = tx.all("deletionTask").map(({ value }) => value)
-    .find(({ action }) => action.kind === "ownership" && action.email === email);
-  const ownershipId = pending?.id ?? enqueue({ kind: "ownership", email }, tx.now + REQUEST_RUNS_IT_FOR_MS);
+    .find(({ action }) => action.kind === "ownership" && action.email === email &&
+      action.tenants.join() === tenants.join());
+  const ownershipId = pending?.id ?? enqueue({ kind: "ownership", email, tenants }, tx.now + REQUEST_RUNS_IT_FOR_MS);
 
   const profiles = tx.all("profile").map(({ value }) => value)
     .filter((profile) => local(profile.clientId) && profile.email.toLowerCase() === email);

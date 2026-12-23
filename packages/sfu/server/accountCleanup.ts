@@ -15,7 +15,7 @@ const perform = async (
   const { action } = task;
   switch (action.kind) {
     case "ownership":
-      return state.roomRecovery.forgetOwner(action.email);
+      return state.roomRecovery.forgetOwner(action.email, action.tenants);
     case "cancellation":
       return sendBookingCancellation(action);
     case "calendar":

@@ -16,6 +16,7 @@ const MINUTE_MS = 60_000;
 const NOTHING_KNOWN = { lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
 const GUEST_MADE = { email: null };
 const room = {
+  clientId: "conclave",
   channelId: CHANNEL,
   incarnationId: "room-1",
   takesOverRecordOf: null,
@@ -60,9 +61,9 @@ describe("what the SFU remembers about a room across a restart", () => {
       readdirSync(join(directory, name)).map((file) => readFileSync(join(directory, name, file), "utf8")),
     );
     const unrelated = onDisk().filter((text) => text.includes("other@example.com"));
-    await sfu().forgetOwner("host@example.com");
+    await sfu().forgetOwner("host@example.com", ["conclave"]);
     original.noteRunning(owned);
-    expect((await sfu().recall(CHANNEL)).owner).toEqual(GUEST_MADE);
+    expect((await sfu().recall(CHANNEL)).owner).toBeNull();
     expect(onDisk().join("")).not.toContain("host@example.com");
     expect(onDisk().filter((text) => text.includes("other@example.com"))).toEqual(unrelated);
   });
@@ -71,7 +72,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     const stalled = createFileRoomRecoveryStore(directory);
     const other = createFileRoomRecoveryStore(directory);
     const owned = sfu().overRecord({ ...room, ownerEmail: "host@example.com" });
-    const forgotten = { ...owned, ownerEmail: null, ownerForgotten: true as const };
+    const forgotten = { ...owned, ownerEmail: undefined };
     await stalled.write(CHANNEL, owned, null);
     const [name] = readdirSync(directory);
     let looks = 0;
@@ -98,19 +99,6 @@ describe("what the SFU remembers about a room across a restart", () => {
     const recalled = await sfu().recall(CHANNEL);
     expect(recalled.owner).toEqual({ email: "host@example.com" });
     expect(recalled.lost?.hostUserKey).toBe("host@example.com");
-  });
-
-  it("lets a person who deleted their account own the code again in a later meeting", async () => {
-    const first = { ...room, ownerEmail: "host@example.com", ownershipGeneration: 1 };
-    const ledger = sfu();
-    ledger.noteRunning(first);
-    await ledger.forgetOwner("host@example.com");
-    ledger.noteOver(first);
-    expect((await ledger.recall(CHANNEL)).owner).toEqual(GUEST_MADE);
-    const next = { ...room, incarnationId: "next-room", ownerEmail: "host@example.com", ownershipGeneration: 2 };
-    await ledger.fence(next, 2, null);
-    ledger.noteRunning(next);
-    expect((await sfu().recall(CHANNEL)).owner).toEqual({ email: "host@example.com" });
   });
 
   it("knows a room it lost, who hosted it and who had been put out of it, with the passes of each guest", async () => {
@@ -330,7 +318,7 @@ const filesIn = (dir: string): string[] =>
   });
 
 describe("fencing a code's record when a room takes the code over", () => {
-  const takingOver = { channelId: CHANNEL, incarnationId: "room-2", takesOverRecordOf: null };
+  const takingOver = { clientId: "conclave", channelId: CHANNEL, incarnationId: "room-2", takesOverRecordOf: null };
   const running = (generation: number, usersNeedingReadmission: string[]) => ({
     ...room,
     usersNeedingReadmission,

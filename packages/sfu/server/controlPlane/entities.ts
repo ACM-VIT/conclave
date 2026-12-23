@@ -111,8 +111,11 @@ const decodeDeletionTask = (raw: unknown): DeletionTask | null => {
   if (typeof id !== "string" || typeof attempts !== "number" || typeof nextAttemptAt !== "number") return null;
   if (lease !== null && typeof lease !== "string") return null;
   const task = { id, lease, attempts, nextAttemptAt };
-  const { kind, email, meetingId, recipient, startAt, timeZone, events, connection } = asRecord(action);
-  if (kind === "ownership" && typeof email === "string") return { ...task, action: { kind, email } };
+  const { kind, email, meetingId, recipient, startAt, timeZone, events, connection, tenants } = asRecord(action);
+  if (kind === "ownership" && typeof email === "string" && Array.isArray(tenants) &&
+      tenants.every((tenant) => typeof tenant === "string")) {
+    return { ...task, action: { kind, email, tenants } };
+  }
   if (kind === "cancellation" && typeof meetingId === "string" && typeof recipient === "string" &&
       typeof startAt === "number" && typeof timeZone === "string") {
     return { ...task, action: { kind, meetingId, recipient, startAt, timeZone } };

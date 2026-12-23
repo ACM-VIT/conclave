@@ -72,7 +72,7 @@ beforeEach(async () => {
     if (!meeting.ok) throw new Error(meeting.message);
     const webinar = await store.commit(createWebinar(schedule, options));
     if (!webinar.ok) throw new Error(webinar.message);
-    await state.roomRecovery.fence({ channelId: email, incarnationId: userId, takesOverRecordOf: null }, 1, email);
+    await state.roomRecovery.fence({ clientId, channelId: email, incarnationId: userId, takesOverRecordOf: null }, 1, email);
   }
 });
 
@@ -96,7 +96,7 @@ it("forgets only this owner, notifies the guest once and permits a repeat", asyn
   expect((await remove()).status).toBe(200);
   expect((await remove()).status).toBe(200);
   expect(await records()).toEqual({ profiles: [other], events: ["other"], meetings: [other], webinars: [other] });
-  expect((await state.roomRecovery.recall(owner)).owner?.email).toBeNull();
+  expect((await state.roomRecovery.recall(owner)).owner).toBeNull();
   expect((await state.roomRecovery.recall(other)).owner?.email).toBe(other);
   await settle();
   await settle();
@@ -170,7 +170,7 @@ it("keeps retrying the meeting code records and does not report success before t
   expect(data.records.deletionTask.size).toBeGreaterThan(0);
   forget.mockRestore();
   expect((await remove()).status).toBe(200);
-  expect((await state.roomRecovery.recall(owner)).owner?.email).toBeNull();
+  expect((await state.roomRecovery.recall(owner)).owner).toBeNull();
 });
 
 it("keeps only encrypted credentials for a failed revocation and retries the original grant", async () => {

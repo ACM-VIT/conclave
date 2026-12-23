@@ -109,7 +109,7 @@ export type CalendarTask = {
 export type CalendarEventToDelete = { id: string; awaitingCreate: boolean };
 
 export type DeletionAction =
-  | { kind: "ownership"; email: string }
+  | { kind: "ownership"; email: string; tenants: string[] }
   | { kind: "cancellation"; meetingId: string; recipient: string; startAt: number; timeZone: string }
   | { kind: "calendar"; connection: SchedulingCalendarConnection; events: CalendarEventToDelete[] };
 

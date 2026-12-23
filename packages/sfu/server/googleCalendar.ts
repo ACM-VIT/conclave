@@ -302,6 +302,9 @@ export const revokeGoogleCalendar = async (
     if (!lastAttempt) throw failure;
     Logger.warn(`Ending Google access with ${left.length} calendar events left in place`, failure);
   }
+  const usedElsewhere = await state.controlPlane.read((view) =>
+    view.all("calendar").some(({ value }) => value.email === connection.email));
+  if (usedElsewhere) return;
   const response = await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
     body: new URLSearchParams({ token }),
