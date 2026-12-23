@@ -46,6 +46,14 @@ export const liveNotesCompanies = (
   ]),
 ];
 
+export const companiesInUse = (
+  { status, hearingModel, transcriptModel, qaModel }: TranscriptSessionState,
+  room: NotesRoomAi | undefined,
+): ConsentCompany[] => {
+  const model = hearingModel ?? (status === "live" ? transcriptModel : null);
+  return model ? liveNotesCompanies({ transcriptModel: model, qaModel }, room) : [];
+};
+
 export const nextNotesModels = (
   session: NotesModels,
   room: NotesRoomAi | undefined,

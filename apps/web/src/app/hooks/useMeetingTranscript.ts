@@ -296,6 +296,7 @@ export function useMeetingTranscript({
   const [session, setSession] = useState<TranscriptSessionState>(() =>
     buildIdleSession(roomId),
   );
+  const [isSessionKnown, setIsSessionKnown] = useState(false);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [partials, setPartials] = useState<Map<string, TranscriptSegment>>(
     () => new Map(),
@@ -661,6 +662,7 @@ export function useMeetingTranscript({
       }
       sessionRef.current = nextSession;
       setSession(nextSession);
+      setIsSessionKnown(true);
       if (
         nextSession.status === "idle" ||
         nextSession.status === "error" ||
@@ -1534,6 +1536,7 @@ export function useMeetingTranscript({
       startedRelayTokensRef.current.clear();
       clearSfuRelayStartTokenWaiters();
       setSession(idleSession);
+      setIsSessionKnown(false);
       setSegments([]);
       setPartials(new Map());
       setMinutes(createEmptyTranscriptMinutes());
@@ -1680,6 +1683,7 @@ export function useMeetingTranscript({
   return {
     connectionStatus,
     session,
+    isSessionKnown,
     segments,
     partialSegments,
     allSegments,

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import { readToldCompanies, saveToldCompanies, type ConsentCompany } from "../lib/ai-consent";
 
-const NONE: readonly ConsentCompany[] = [];
+type Companies = readonly ConsentCompany[];
+const NONE: Companies = [];
 
 export function useLiveNotesNotice({
   roomId,
@@ -18,29 +19,37 @@ export function useLiveNotesNotice({
   hasLeft: boolean;
   session: TranscriptSessionState;
   currentUserId: string;
-  companies: readonly ConsentCompany[] | null;
-  agreedCompanies: readonly ConsentCompany[];
-}): { isShown: boolean; accept: () => void } {
-  const [told, setTold] = useState<{ roomId: string; companies: readonly ConsentCompany[] } | null>(null);
-  const isLive = session.status === "live" && !hasLeft;
+  companies: Companies | null;
+  agreedCompanies: Companies;
+}): { isShown: boolean; companies: Companies; accept: () => void } {
+  const [meeting, setMeeting] = useState({ roomId, told: NONE, inUse: NONE });
+  const { told, inUse: lastInUse } =
+    meeting.roomId === roomId && !hasLeft ? meeting : { told: NONE, inUse: NONE };
+  const isOn = !hasLeft && companies !== null && companies.length > 0;
   const startedAt = session.startedAt ?? 0;
-  const startedByMe = session.controller?.userId === currentUserId;
-  const toldHere = told?.roomId === roomId ? told.companies : NONE;
+  const startedByMe = isOn && session.controller?.userId === currentUserId;
   const toldBefore = useMemo(
-    () => (isLive ? readToldCompanies(roomId, startedAt) : NONE),
-    [isLive, roomId, startedAt],
+    () => (isOn ? readToldCompanies(roomId, startedAt) : NONE),
+    [isOn, roomId, startedAt],
   );
-  const known = [...new Set([...toldHere, ...toldBefore, ...(startedByMe ? agreedCompanies : NONE)])];
+  const known = [...new Set([...told, ...toldBefore, ...(startedByMe ? agreedCompanies : NONE)])];
+  const inUse = hasLeft ? NONE : companies ?? lastInUse;
 
-  if (told !== null && (hasLeft || told.roomId !== roomId)) setTold(null);
-  else if (isLive && known.length > toldHere.length) setTold({ roomId, companies: known });
+  if (
+    meeting.roomId !== roomId ||
+    meeting.told.length !== known.length ||
+    meeting.inUse.join() !== inUse.join()
+  ) {
+    setMeeting({ roomId, told: known, inUse });
+  }
 
   useEffect(() => {
-    if (isLive && toldHere.length > 0) saveToldCompanies(roomId, startedAt, toldHere);
-  }, [isLive, roomId, startedAt, toldHere]);
+    if (isOn && told.length > 0) saveToldCompanies(roomId, startedAt, told);
+  }, [isOn, roomId, startedAt, told]);
 
   return {
-    isShown: isLive && companies !== null && companies.some((company) => !known.includes(company)),
-    accept: () => setTold({ roomId, companies: [...new Set([...known, ...(companies ?? NONE)])] }),
+    isShown: inUse.some((company) => !known.includes(company)),
+    companies: inUse,
+    accept: () => setMeeting({ roomId, told: [...new Set([...known, ...inUse])], inUse }),
   };
 }

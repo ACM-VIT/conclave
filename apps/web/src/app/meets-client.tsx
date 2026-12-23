@@ -80,7 +80,7 @@ import { MeetVolumeProvider } from "./hooks/useMeetVolume";
 import { useAiConsent } from "./hooks/useAiConsent";
 import { useHiddenSenders } from "./hooks/useHiddenSenders";
 import { useLiveNotesNotice } from "./hooks/useLiveNotesNotice";
-import { liveNotesCompanies, liveNotesNoticeText, nextNotesModels } from "./lib/ai-consent";
+import { companiesInUse, liveNotesCompanies, liveNotesNoticeText, nextNotesModels } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
 import {
@@ -2676,13 +2676,15 @@ export default function MeetsClient({
 
   const roomAi = useRoomAi(appsSocket, connectionState === "joined" && !isWebinarAttendee, userId, canModerateMeeting, roomId);
   useEffect(() => { roomAiRef.current = roomAi; }, [roomAi]);
-  const notesCompanies = roomAi.ready ? liveNotesCompanies(transcript.session, roomAi.state) : null;
   const liveNotesNotice = useLiveNotesNotice({
     roomId,
     hasLeft: connectionState === "disconnected",
     session: transcript.session,
     currentUserId: userId,
-    companies: notesCompanies,
+    companies:
+      transcript.isSessionKnown && roomAi.ready
+        ? companiesInUse(transcript.session, roomAi.state)
+        : null,
     agreedCompanies: agreedAiCompanies.liveNotes,
   });
   const voiceAgent = useVoiceAgentParticipant({
@@ -3624,10 +3626,10 @@ export default function MeetsClient({
         sendChat={sendChat}
         confirmAiUse={confirmAiUse}
         liveNotesNotice={
-          liveNotesNotice.isShown && notesCompanies ? (
+          liveNotesNotice.isShown ? (
             <InCallNoticeCard
               icon={NotebookText}
-              title={liveNotesNoticeText(notesCompanies)}
+              title={liveNotesNoticeText(liveNotesNotice.companies)}
               choices={[
                 { label: "OK", onSelect: liveNotesNotice.accept },
                 { label: "Leave", onSelect: leaveRoom },
