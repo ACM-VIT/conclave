@@ -379,6 +379,28 @@ describe("a person who changes the company in the room's AI settings", () => {
     });
   });
 
+  it("is not told about their own pick made while a notice about another company was open", async () => {
+    const captions = { features: { transcription: { model: "saaras:v3" } } };
+    await newPage();
+    window.sessionStorage.clear();
+    await during({ hearingModel: "gpt-live-transcribe", transcriptModel: "gpt-live-transcribe" });
+    await act(async () => notice.accept());
+    await somebodyPicks(ANTHROPIC);
+    expect(notice.isShown).toBe(true);
+    await act(async () => {
+      void saveMinutes!("transcription", { model: "saaras:v3" });
+      answerSaved({
+        ...emptyRoomAiState(),
+        features: { ...captions.features, minutes: { model: ANTHROPIC } },
+      });
+    });
+    expect(notice.isShown).toBe(true);
+    await act(async () => roomHears({ ...emptyRoomAiState(), ...captions }));
+    await during({});
+    expect(notice.companies).toEqual(["sarvam", "openai"]);
+    expect(notice.isShown).toBe(false);
+  });
+
   it("is still told that notes are on when they picked every company before they pressed OK", async () => {
     await newPage();
     window.sessionStorage.clear();
