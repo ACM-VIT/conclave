@@ -197,10 +197,12 @@ export const deleteInstantVoiceClone = async (voiceId: string): Promise<void> =>
     `${ELEVENLABS_API_BASE}/voices/${encodeURIComponent(voiceId)}`,
     {
       method: "DELETE",
+      signal: AbortSignal.timeout(10_000),
+      redirect: "error",
       headers: { "xi-api-key": requireElevenLabsApiKey() },
     },
   );
-  if (!response.ok) {
+  if (!response.ok && response.status !== 404) {
     throw await providerError(response, "Voice deletion failed");
   }
 };
