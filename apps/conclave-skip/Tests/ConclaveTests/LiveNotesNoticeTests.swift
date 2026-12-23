@@ -8,7 +8,7 @@ struct LiveNotesNoticeTests {
     private func inputs(_ notes: LiveNotesState = .live, providers: String = "Sarvam,Anthropic", isAttendee: Bool = false,
                         isScreenSharing: Bool = false, agreed: String = "") -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isAttendee: isAttendee, localUserId: "you", participantCount: 4,
-                               hasInitialPresenceSnapshot: true, isScreenSharing: isScreenSharing, liveNotes: notes,
+                               hasInitialPresenceSnapshot: true, isScreenSharing: isScreenSharing,
                                liveNotesProviders: notes == .live ? providers : "", agreedLiveNotesProviders: agreed)
     }
 

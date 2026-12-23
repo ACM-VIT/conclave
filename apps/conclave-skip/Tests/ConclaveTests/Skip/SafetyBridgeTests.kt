@@ -119,8 +119,8 @@ class SafetyBridgeTests {
 
     @Test fun theLiveNotesNoticeWaitsForAnAnswerAndShowsOnce() {
         val center = MeetingNoticeCenter(platform = NoticePlatform.android)
-        fun inputs(providers: String, notes: LiveNotesState = LiveNotesState.live) = StageNoticeInputs.make(callSession = 1,
-            localUserId = "you", isScreenSharing = true, liveNotes = notes, liveNotesProviders = providers)
+        fun inputs(providers: String) = StageNoticeInputs.make(callSession = 1,
+            localUserId = "you", isScreenSharing = true, liveNotesProviders = providers)
         center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 0.0)
         val notice = center.banner!!
         assertEquals(NoticeKind.liveNotesStarted, notice.kind)
@@ -130,7 +130,7 @@ class SafetyBridgeTests {
         assertFalse(center.expireIfDue(nowMillis = 3_600_000.0))
         center.dismiss(id = notice.id, nowMillis = 3_600_001.0)
         assertEquals(NoticeKind.sharing, center.banner?.kind)
-        center.applyState(inputs("", LiveNotesState.off), nowMillis = 3_600_002.0)
+        center.applyState(inputs(""), nowMillis = 3_600_002.0)
         center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 3_600_003.0)
         assertEquals(NoticeKind.sharing, center.banner?.kind)
         center.applyState(inputs("Sarvam"), nowMillis = 3_600_004.0)
@@ -141,7 +141,7 @@ class SafetyBridgeTests {
 
     @Test fun whoeverStartedTheNotesHearsOnlyAboutCompaniesOthersAdd() {
         val center = MeetingNoticeCenter(platform = NoticePlatform.android)
-        fun mine(providers: String) = StageNoticeInputs.make(callSession = 1, localUserId = "you", liveNotes = LiveNotesState.live,
+        fun mine(providers: String) = StageNoticeInputs.make(callSession = 1, localUserId = "you",
             liveNotesProviders = providers, agreedLiveNotesProviders = "Sarvam,OpenAI")
         center.applyState(mine("Sarvam,OpenAI"), nowMillis = 0.0)
         assertNull(center.banner)

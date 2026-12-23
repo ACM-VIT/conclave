@@ -8510,7 +8510,6 @@ final class MeetingViewModel {
             pendingUserIds: pendingIds,
             pendingFirstName: state.pendingUserRows.first?.displayName ?? "",
             isScreenSharing: state.isScreenSharing,
-            liveNotes: transcriptState.liveNotes,
             liveNotesProviders: liveNotesProviders(),
             agreedLiveNotesProviders: agreedLiveNotesProviders(),
             catchUpMinutes: CatchUpPolicy.minutes(phase: transcriptState.phase,
@@ -8528,14 +8527,14 @@ final class MeetingViewModel {
     }
 
     private func liveNotesProviders() -> String {
-        guard transcriptState.liveNotes == LiveNotesState.live else { return "" }
+        guard transcriptState.phase.sendsSpeech else { return "" }
         return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: shell.aiConsent.room,
                                                                    transcriptModel: transcriptState.sessionTranscriptModel,
                                                                    qaModel: transcriptState.sessionQaModel))
     }
 
     private func agreedLiveNotesProviders() -> String {
-        guard transcriptState.liveNotes == LiveNotesState.live, !state.userId.isEmpty,
+        guard transcriptState.phase.sendsSpeech, !state.userId.isEmpty,
               transcriptState.controllerUserId == state.userId else { return "" }
         return AIProviderPolicy.encoded(shell.aiConsent.agreedLiveNotes)
     }

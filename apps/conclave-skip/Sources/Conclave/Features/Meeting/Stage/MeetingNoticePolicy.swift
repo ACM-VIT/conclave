@@ -254,7 +254,6 @@ struct StageNoticeInputs: Equatable {
 
     let shareIssue: String
     let shareIssueSerial: Int
-    let liveNotes: LiveNotesState
     let liveNotesProviders: String
     let agreedLiveNotesProviders: String
 
@@ -277,8 +276,7 @@ struct StageNoticeInputs: Equatable {
                      hasServerRestartNotice: Bool = false, serverRestartText: String = "", isRecapPosting: Bool = false,
                      isOnHold: Bool = false, isAudioPaused: Bool = false, pendingUserIds: [String] = [],
                      pendingFirstName: String = "", isScreenSharing: Bool = false, shareIssue: String = "",
-                     shareIssueSerial: Int = 0, liveNotes: LiveNotesState = LiveNotesState.off,
-                     liveNotesProviders: String = "", agreedLiveNotesProviders: String = "",
+                     shareIssueSerial: Int = 0, liveNotesProviders: String = "", agreedLiveNotesProviders: String = "",
                      catchUpMinutes: Int = 0, isAudioOnly: Bool = false,
                      connectionQuality: ConnectionQuality = ConnectionQuality.unknown,
                      cameraPermissionRevoked: Bool = false, microphonePermissionRevoked: Bool = false,
@@ -292,7 +290,7 @@ struct StageNoticeInputs: Equatable {
                           hasServerRestartNotice: hasServerRestartNotice, serverRestartText: serverRestartText,
                           isRecapPosting: isRecapPosting, isOnHold: isOnHold, isAudioPaused: isAudioPaused,
                           pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName, isScreenSharing: isScreenSharing,
-                          shareIssue: shareIssue, shareIssueSerial: shareIssueSerial, liveNotes: liveNotes,
+                          shareIssue: shareIssue, shareIssueSerial: shareIssueSerial,
                           liveNotesProviders: liveNotesProviders, agreedLiveNotesProviders: agreedLiveNotesProviders,
                           catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly,
                           connectionQuality: connectionQuality,
@@ -425,7 +423,7 @@ enum MeetingNoticePolicy {
                                              announcement: peopleShown ? NoticeAnnouncement.none : NoticeAnnouncement.assertiveOnce))
         }
         let untold = AIProviderPolicy.decoded(inputs.liveNotesProviders).filter { provider in !toldProviders.contains(provider) }
-        if inputs.liveNotes == LiveNotesState.live && !untold.isEmpty {
+        if !untold.isEmpty {
             result.append(MeetingNotice.make(id: NoticeKind.liveNotesStarted + ":" + AIProviderPolicy.encoded(untold),
                                              kind: NoticeKind.liveNotesStarted, lane: NoticeLane.banner, priority: 9,
                                              severity: NoticeSeverity.info,

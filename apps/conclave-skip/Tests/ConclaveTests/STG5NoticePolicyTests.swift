@@ -18,13 +18,13 @@ struct STG5NoticePolicyTests {
     private func host(pending: [String] = [], count: Int = 4, isOffline: Bool = false, isCaptivePortal: Bool = false,
                       isOnHold: Bool = false, isAudioOnly: Bool = false, quality: ConnectionQuality = .good,
                       isRecovering: Bool = false, attempt: Int = 0, inFlight: Bool = false, snapshot: Bool = true,
-                      isHost: Bool = true, isAttendee: Bool = false, catchUp: Int = 0, liveNotes: LiveNotesState = .off,
+                      isHost: Bool = true, isAttendee: Bool = false, catchUp: Int = 0, liveNotes: String = "",
                       knockSound: Bool = false, handSound: Bool = false) -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isAttendee: isAttendee, isHost: isHost, localUserId: "you", participantCount: count,
                                hasInitialPresenceSnapshot: snapshot, isOffline: isOffline, isCaptivePortal: isCaptivePortal,
                                isRecovering: isRecovering, reconnectAttempt: attempt, reconnectAttemptLimit: 5,
                                isRecoveryAttemptInFlight: inFlight, isOnHold: isOnHold, pendingUserIds: pending,
-                               pendingFirstName: pending.isEmpty ? "" : "Sam", liveNotes: liveNotes, catchUpMinutes: catchUp,
+                               pendingFirstName: pending.isEmpty ? "" : "Sam", liveNotesProviders: liveNotes, catchUpMinutes: catchUp,
                                isAudioOnly: isAudioOnly, connectionQuality: quality, knockSoundOn: knockSound,
                                handSoundOn: handSound)
     }
@@ -51,7 +51,7 @@ struct STG5NoticePolicyTests {
                                            isRecovering: true, reconnectAttempt: 2, hasServerRestartNotice: true,
                                            isRecapPosting: true, isOnHold: true, pendingUserIds: ["w1"], pendingFirstName: "Sam",
                                            isScreenSharing: true, shareIssue: MeetingNoticePolicy.shareIssueRestoreFailed,
-                                           shareIssueSerial: 1, liveNotes: .live, liveNotesProviders: "Sarvam", catchUpMinutes: 3, isAudioOnly: true,
+                                           shareIssueSerial: 1, liveNotesProviders: "Sarvam", catchUpMinutes: 3, isAudioOnly: true,
                                            connectionQuality: .emergency, cameraPermissionRevoked: true,
                                            microphonePermissionRevoked: true, showsNotificationsPrime: true)
         let android = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, currentPanel: "",
@@ -354,9 +354,9 @@ struct STG5NoticePolicyTests {
 
     @Test func attendeesSeeOnlyRecoveryBannersAndTheirHandResults() {
         let center = MeetingNoticeCenter()
-        _ = center.applyState(host(pending: ["w1"], isRecovering: true, isHost: false, isAttendee: true, liveNotes: .live), nowMillis: 0)
+        _ = center.applyState(host(pending: ["w1"], isRecovering: true, isHost: false, isAttendee: true, liveNotes: "Sarvam"), nowMillis: 0)
         #expect(center.banner?.kind == NoticeKind.reconnecting)
-        _ = center.applyState(host(pending: ["w1"], isHost: false, isAttendee: true, liveNotes: .live), nowMillis: 5_000)
+        _ = center.applyState(host(pending: ["w1"], isHost: false, isAttendee: true, liveNotes: "Sarvam"), nowMillis: 5_000)
         #expect(center.banner == nil)
         _ = center.post(join("a", "Avery"), nowMillis: 10_000)
         _ = center.post(StageEvent.make(kind: StageEventKind.chatPreview, userId: "r1", name: "Avery", messageId: "m1"), nowMillis: 10_001)

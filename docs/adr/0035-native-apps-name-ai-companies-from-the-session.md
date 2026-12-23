@@ -15,7 +15,7 @@ The transcript session names two models, one for captions and one for text. That
 
 `AIConsentStore` remembers one answer for each use (live notes or assistant) and each company. A sheet appears when any company in the current set has no answer yet, and it names the whole set. Accepting repeats the action that was held back, so nothing is typed or tapped twice.
 
-`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or they agreed to it when they started the notes that now run. So a company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. The notice stays until the person taps OK or Leave.
+`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or they agreed to it when they started the notes that now run. So a company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. Whether speech goes out is read from the session's phase alone. The state on the stage also turns to "needs attention" for a problem on this phone, and the speech still goes out then. The notice stays until the person taps OK or Leave.
 
 ## Consequences
 
