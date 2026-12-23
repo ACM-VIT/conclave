@@ -4,17 +4,19 @@ import { updateMeeting } from "./meetingCommands.js";
 import { done, fail, type DeletionAction } from "./model.js";
 import type { Command } from "./tx.js";
 
-export const deleteAccount = (email: string): Command<string[]> => (tx) => {
+const REQUEST_RUNS_IT_FOR_MS = 60_000;
+
+export const deleteAccount = (email: string): Command<string> => (tx) => {
   const clientId = resolveDefaultClientId();
   const local = (stored: string) => clientNamespaceIncludes(clientId, stored);
-  const pending = tx.all("deletionTask").map(({ value }) => value).filter((task) => task.email === email);
-  const ids = pending.map(({ id }) => id);
-  const enqueue = (action: DeletionAction) => {
+  const enqueue = (action: DeletionAction, nextAttemptAt = tx.now): string => {
     const id = tx.entropy.uuid();
-    tx.put("deletionTask", { id, email, action, lease: null, nextAttemptAt: tx.now });
-    ids.push(id);
+    tx.put("deletionTask", { id, action, lease: null, attempts: 0, nextAttemptAt });
+    return id;
   };
-  if (!pending.some(({ action }) => action.kind === "ownership")) enqueue({ kind: "ownership" });
+  const pending = tx.all("deletionTask").map(({ value }) => value)
+    .find(({ action }) => action.kind === "ownership" && action.email === email);
+  const ownershipId = pending?.id ?? enqueue({ kind: "ownership", email }, tx.now + REQUEST_RUNS_IT_FOR_MS);
 
   const profiles = tx.all("profile").map(({ value }) => value)
     .filter((profile) => local(profile.clientId) && profile.email.toLowerCase() === email);
@@ -68,5 +70,5 @@ export const deleteAccount = (email: string): Command<string[]> => (tx) => {
     tx.remove("profile", profile.id);
   }
   for (const page of pages) tx.remove("eventType", page.id);
-  return done(ids);
+  return done(ownershipId);
 };

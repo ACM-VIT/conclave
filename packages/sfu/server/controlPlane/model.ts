@@ -107,15 +107,15 @@ export type CalendarTask = {
 };
 
 export type DeletionAction =
-  | { kind: "ownership" }
+  | { kind: "ownership"; email: string }
   | { kind: "cancellation"; meetingId: string; recipient: string; startAt: number; timeZone: string }
   | { kind: "calendar"; connection: SchedulingCalendarConnection; eventIds: string[] };
 
 export type DeletionTask = {
   id: string;
-  email: string;
   action: DeletionAction;
   lease: string | null;
+  attempts: number;
   nextAttemptAt: number;
 };
 

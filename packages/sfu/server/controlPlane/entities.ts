@@ -101,12 +101,12 @@ const decodeCalendarTask = (raw: unknown): CalendarTask | null => {
 };
 
 const decodeDeletionTask = (raw: unknown): DeletionTask | null => {
-  const { id, email, action, lease, nextAttemptAt } = asRecord(raw);
-  if (typeof id !== "string" || typeof email !== "string" || typeof nextAttemptAt !== "number") return null;
+  const { id, action, lease, attempts, nextAttemptAt } = asRecord(raw);
+  if (typeof id !== "string" || typeof attempts !== "number" || typeof nextAttemptAt !== "number") return null;
   if (lease !== null && typeof lease !== "string") return null;
-  const task = { id, email, lease, nextAttemptAt };
-  const { kind, meetingId, recipient, startAt, timeZone, eventIds, connection } = asRecord(action);
-  if (kind === "ownership") return { ...task, action: { kind } };
+  const task = { id, lease, attempts, nextAttemptAt };
+  const { kind, email, meetingId, recipient, startAt, timeZone, eventIds, connection } = asRecord(action);
+  if (kind === "ownership" && typeof email === "string") return { ...task, action: { kind, email } };
   if (kind === "cancellation" && typeof meetingId === "string" && typeof recipient === "string" &&
       typeof startAt === "number" && typeof timeZone === "string") {
     return { ...task, action: { kind, meetingId, recipient, startAt, timeZone } };

@@ -2015,7 +2015,7 @@ export const createSfuApp = ({
       sendFailure(res, result);
       return;
     }
-    await drainAccountCleanup(state, result.value);
+    await drainAccountCleanup(state, [result.value]);
     res.json({ success: true });
   }));
 
