@@ -51,6 +51,9 @@ const recordCookieWrites = () => {
   return writes;
 };
 
+const setUrl = (url: string) =>
+  (window as unknown as { happyDOM: { setURL: (url: string) => void } }).happyDOM.setURL(url);
+
 const refuseCookies = () =>
   Object.defineProperty(document, "cookie", { configurable: true, get: () => "", set: () => {} });
 
@@ -89,6 +92,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(document, "cookie");
+  setUrl("http://localhost:3000/");
 });
 
 it("keeps the browser's id in one cookie and nowhere else", async () => {
@@ -109,6 +113,14 @@ it("ends the cookie 365 days after the last visit, and keeps the id until then",
   expect(writes.filter((write) => write.startsWith(`${ID_COOKIE}=`))).toEqual([
     `${ID_COOKIE}=${OLD_ID}; Max-Age=${YEAR_SECONDS}; Path=/; SameSite=Lax`,
   ]);
+});
+
+it("marks the cookie Secure on https, for this host only", async () => {
+  setUrl("https://conclave.example.org/mira-secret-room");
+  const writes = recordCookieWrites();
+  const { distinct_id } = await reportOnAPageLoad();
+
+  expect(writes).toEqual([`${ID_COOKIE}=${String(distinct_id)}; Max-Age=${YEAR_SECONDS}; Path=/; SameSite=Lax; Secure`]);
 });
 
 it("never brings an ended id back from what posthog-js left in localStorage", async () => {
