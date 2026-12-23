@@ -3,6 +3,7 @@ import {
   FilesetResolver,
   type Matrix,
 } from "@mediapipe/tasks-vision";
+import { TASKS_VISION_WASM_LOCAL_PATH } from "../lib/tasks-vision-assets";
 
 type MediaPipeDelegate = "GPU" | "CPU";
 type ModelWorkerInputSource = "video-frame" | "image-bitmap";
@@ -42,8 +43,6 @@ type FaceProcessorRequest =
     }
   | { type: "CLOSE" };
 
-const TASKS_VISION_VERSION = "1.1.0";
-const TASKS_VISION_WASM_LOCAL_PATH = `/mediapipe/tasks-vision/${TASKS_VISION_VERSION}/wasm`;
 const TASKS_FACE_LANDMARKER_MODEL_LOCAL_PATH =
   "/mediapipe/models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task";
 const TASKS_FACE_LANDMARKER_MODEL_CDN =
