@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NotebookText } from "lucide-react";
+import { emptyRoomAiState } from "@conclave/ai/room";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import InCallNoticeCard from "../src/app/components/InCallNoticeCard";
 import { useLiveNotesNotice } from "../src/app/hooks/useLiveNotesNotice";
@@ -10,7 +11,11 @@ import {
   InCallNoticeLaneContext,
   type InCallNoticeLane,
 } from "../src/app/lib/in-call-notice-lane";
-import { liveNotesNoticeText } from "../src/app/lib/ai-consent";
+import {
+  liveNotesCompanies,
+  liveNotesNoticeText,
+  type ConsentCompany,
+} from "../src/app/lib/ai-consent";
 
 let container: HTMLDivElement;
 let root: Root;
@@ -52,7 +57,16 @@ describe("the notice that live notes are on", () => {
     notice = useLiveNotesNotice(props);
     return null;
   }
-  const meet = (current: TranscriptSessionState, patch: { hasLeft?: boolean; me?: string; roomId?: string } = {}) =>
+  const meet = (
+    current: TranscriptSessionState,
+    patch: {
+      hasLeft?: boolean;
+      me?: string;
+      roomId?: string;
+      companies?: ConsentCompany[] | null;
+      agreed?: ConsentCompany[];
+    } = {},
+  ) =>
     act(async () =>
       root.render(
         <Person
@@ -60,6 +74,8 @@ describe("the notice that live notes are on", () => {
           hasLeft={patch.hasLeft ?? false}
           session={current}
           currentUserId={patch.me ?? "sam"}
+          companies={patch.companies === undefined ? ["sarvam", "openai"] : patch.companies}
+          agreedCompanies={patch.agreed ?? []}
         />,
       ),
     );
@@ -115,10 +131,56 @@ describe("the notice that live notes are on", () => {
   });
 
   it("is not for the person who started the notes, also after someone else takes over", async () => {
-    await meet(session(), { me: "asha" });
+    await meet(session(), { me: "asha", agreed: ["sarvam", "openai"] });
     expect(notice.isShown).toBe(false);
     await meet(session({ controller: { userId: "ravi" } as TranscriptSessionState["controller"] }), { me: "asha" });
     expect(notice.isShown).toBe(false);
+  });
+
+  it("tells the person who started the notes about a company they did not agree to", async () => {
+    const starter = { me: "asha", agreed: ["sarvam", "openai"] satisfies ConsentCompany[] };
+    await meet(session(), starter);
+    await meet(session(), { ...starter, companies: ["sarvam", "anthropic"] });
+    expect(notice.isShown).toBe(true);
+    await act(async () => notice.accept());
+    expect(notice.isShown).toBe(false);
+  });
+
+  it("comes back for a company that was added, and not for one that was removed", async () => {
+    await meet(session());
+    await act(async () => notice.accept());
+    await meet(session(), { companies: ["sarvam"] });
+    expect(notice.isShown).toBe(false);
+    await meet(session(), { companies: ["sarvam", "openai"] });
+    expect(notice.isShown).toBe(false);
+    await meet(session(), { companies: ["sarvam", "anthropic"] });
+    expect(notice.isShown).toBe(true);
+    await act(async () => notice.accept());
+
+    await newPage();
+    await meet(session(), { companies: ["anthropic", "openai"] });
+    expect(notice.isShown).toBe(false);
+  });
+
+  it("waits until the room's AI settings have loaded, also after the connection drops", async () => {
+    await meet(session(), { companies: null });
+    expect(notice.isShown).toBe(false);
+    await meet(session());
+    expect(notice.isShown).toBe(true);
+    await act(async () => notice.accept());
+    await meet(session(), { companies: null });
+    await meet(session());
+    expect(notice.isShown).toBe(false);
+  });
+
+  it("names the company the captions run on, not the one the room picked for next time", () => {
+    const nextTime = {
+      ...emptyRoomAiState(),
+      features: { transcription: { model: "gpt-live-transcribe" } },
+    };
+    expect(
+      liveNotesCompanies({ transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" }, nextTime),
+    ).toEqual(["sarvam", "anthropic"]);
   });
 });
 
