@@ -4,23 +4,34 @@ import { z } from "zod";
 import { appleAppBundleIdentifier, appleAppSecret } from "./native-apple";
 import { provenEmail } from "./proven-email";
 import { revokeAppleAuthorizationForDeletion } from "@/lib/apple-token-revocation";
-import { resolveSfuUrl } from "@/lib/sfu-url";
+import { resolveSfuUrls } from "@/lib/sfu-url";
 import { deleteInstantVoiceClone, ownsVoice, verifyVoiceToken } from "@/lib/tts-voice";
+
+const SFU_DEADLINE_MS = 20_000;
+
+const askSfu = async (url: string, secret: string, email: string) => {
+  const response = await fetch(`${url}/account/delete`, {
+    method: "POST",
+    headers: { "x-sfu-secret": secret, "x-user-email": email },
+    redirect: "manual",
+    signal: AbortSignal.timeout(SFU_DEADLINE_MS),
+  });
+  const erased = response.ok && z.object({ success: z.literal(true) }).safeParse(await response.json()).success;
+  return { erased, refused: response.status >= 400 && response.status < 500, reason: `status ${response.status}` };
+};
 
 const eraseScheduledData = async (email: string) => {
   const secret = process.env.SFU_SECRET?.trim();
   if (!secret && process.env.NODE_ENV === "production") throw new Error("Missing SFU configuration");
-  const response = await fetch(`${resolveSfuUrl()}/account/delete`, {
-    method: "POST",
-    headers: {
-      "x-sfu-secret": secret || "development-secret",
-      "x-user-email": email,
-    },
-    redirect: "manual",
-    signal: AbortSignal.timeout(45_000),
-  });
-  if (!response.ok) throw new Error("Account cleanup failed");
-  z.object({ success: z.literal(true) }).parse(await response.json());
+  for (const url of resolveSfuUrls()) {
+    const { erased, refused, reason } = await askSfu(url, secret || "development-secret", email).catch((error: unknown) => ({
+      erased: false, refused: false, reason: error instanceof Error ? error.message : "unknown",
+    }));
+    if (erased) return;
+    console.warn("[auth] SFU did not delete the account data", { url, reason });
+    if (refused) break;
+  }
+  throw new Error("Account cleanup failed");
 };
 
 const VOICE_REMAINS =
