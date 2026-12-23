@@ -21,15 +21,17 @@ The answer is checked where a message leaves the phone, not only where a person 
 
 The server has the last word (ADR 0034), because a host can change a model after the check on the phone. Every request carries `agreedCompanies`, the companies this person agreed to for that use. If the server or the notes worker needs another one, it sends nothing and names the companies. `NativeConclaveAssistantService` and `TranscriptService` then ask for those names and repeat the same captured request, a question with a new permit from the SFU. If the refusal names only companies that were already on the list, another yes solves nothing, so the app shows an error.
 
-`knowsRoom` says whether the room settings of the current connection have arrived. Until then nothing is sent and no company is guessed: `AIConsentPresenter` holds the action and decides when `applyRoom` runs. The app asks for the settings again every second until they come. An action from an open panel is held for ten seconds or until the panel closes, so an old tap does not start notes later. A held start is dropped when the server has changed the session meanwhile. The last room settings stay readable after a lost connection, but only for the notice.
+A yes is about the notes it was asked for. The worker says with each refusal when those notes started, and the repeated request sends the same `notesStartedAt` back, so the worker can refuse it when other notes, or none, run by then. On the phone, `applyNotes` closes a sheet and drops a held request as soon as the notes they ask about end or others start. A start, a takeover and a resume also depend on the state of the notes, so they go when that state changes. A chat question is not about the notes and stays. Leaving the meeting drops everything.
 
-`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or they agreed to it when they last started or resumed the notes. So a company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. The notice stays until the person taps OK or Leave.
+`knowsRoom` says whether the room settings of the current connection have arrived. Until then nothing is sent and no company is guessed: `AIConsentPresenter` holds the action and decides when `applyRoom` runs. The app asks for the settings again every second until they come. An action from an open panel is held for ten seconds or until the panel closes, so an old tap does not start notes later. The last room settings stay readable after a lost connection, but only for the notice.
+
+`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or the worker accepted their own request to start, take over or resume these notes, which they sent after a yes to that company. A start or a takeover is accepted when the session carries its request ID, and a resume when paused notes go live. So the yes also counts when somebody else controls the notes, and a yes to a chat question or for other notes does not count. A company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. The notice stays until the person taps OK or Leave.
 
 `aiNotice` is not one of the banners that compete for the one banner place. It has its own place above them, so a waiting guest or a lost connection cannot hide it and it hides nothing. When both do not fit above the call controls, they scroll.
 
 Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It is set once for each session message: `hearingModel`, or the session's caption model while the status is live and a lost connection opens again. `sessionStatus` also changes on the phone, for a tap that has no answer yet or for a failed request, and the phase of the notes turns to unavailable when this phone cannot reconnect. The server can still send speech in all of these cases, so none of them may hide the notice. It goes away when the server says that nobody hears people, or when the person leaves the meeting.
 
-A recap before the end of a call has 30 seconds, and then the call ends without it. `RecapCoordinator` holds that time while a consent sheet is open and gives the recap all of it after the answer. A no drops the recap and the call goes on.
+"Post recap and end" ends the call only when the finished recap is in the chat. If the recap cannot be sent, is refused, fails or takes longer than 30 seconds, the call stays open. A notice says so, and its Retry opens the question about ending again, with and without a recap. A recap that arrives after that ends nothing. `RecapCoordinator` holds the 30 seconds while a consent sheet is open and gives the recap all of them after the answer. A no drops the recap and the call goes on.
 
 ## Consequences
 
@@ -37,7 +39,7 @@ A recap before the end of a call has 30 seconds, and then the call ends without 
 - A new model family needs a rule in `AIProviderPolicy`, or the app names the wrong company.
 - If the room settings cannot be loaded, this phone sends nothing to an AI company, and the notice waits too.
 - A new message to an AI company needs its own check in the service that sends it, and it has to carry the list.
-- The wire format has one source, `packages/meeting-core/src/ai-consent.ts`. The app decodes and sends what `gen-ai-consent-fixture.mjs` writes from it, so a change there fails the native tests once the file is generated again.
+- The wire format has one source, `packages/meeting-core/src/ai-consent.ts`. The app decodes and sends what `gen-safety-fixture.mjs` writes from it, so a change there fails the native tests once the file is generated again.
 - Webinar attendees do not get the notice, because they cannot speak.
 
 ## Alternatives considered
@@ -47,19 +49,20 @@ A recap before the end of a call has 30 seconds, and then the call ends without 
 - **Send the draft again after a yes:** the person may have typed another message meanwhile, and that one went out instead.
 - **A higher priority for the notice among the banners:** it would hide the waiting guest, and each new banner would raise the question again.
 - **The session's models until the room settings arrive:** a question could go to a company the person never heard of.
+- **End the call without the recap when it fails:** the host asked for a recap, and nobody can write one after the call.
 - **The provider field of the start form:** it covers captions only and says nothing to people who join later.
 - **Check the settings again right before sending:** it makes the gap shorter and never closes it, because the server picks the company after the request arrives.
 
 ## Code
 
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentModels.swift`: `AIProviderPolicy`, `AIConsentStore`, `AIConsentRefusal`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `knowsRoom`, `allows`, `settle`, `accept`, `agreed`, `confirmsAssistant`, `agreedLiveNotes`
-- `apps/conclave-skip/Sources/Conclave/Core/Networking/NotesRequest.swift`: `NotesRequest`, `NotesConsentRefusal`
-- `apps/conclave-skip/Sources/Conclave/Core/Networking/TranscriptService.swift`: `send`, `handleRefusal`, `startRelay`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `knowsRoom`, `allows`, `settle`, `accept`, `agreed`, `confirmsAssistant`, `applyNotes`, `notesAccepted`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/NotesRequest.swift`: `NotesRequest`, `NotesMark`, `NotesConsentRefusal`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/TranscriptService.swift`: `send`, `handleRefusal`, `noteAcceptance`, `startRelay`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/NativeConclaveAssistantService.swift`: `ask`
 - `apps/conclave-skip/Sources/Conclave/Core/State/TranscriptState.swift`: `applyServerSession`, `captionModelInUse`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ChatPresenter.swift`: `allowsQuestion`, `takeReturnedMessage`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Transcript/TranscriptRecap.swift`: `holdTime`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Transcript/TranscriptRecap.swift`: `noteAssistantAnswerSettled`, `keepCallOpen`, `holdTime`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `aiNotice`, `toldProviders`
-- `packages/meeting-core/scripts/gen-ai-consent-fixture.mjs`
+- `packages/meeting-core/scripts/gen-safety-fixture.mjs`
 - `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `AISendGateTests.swift`, `AIHeldMessageTests.swift`, `AIConsentWireTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`
