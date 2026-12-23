@@ -139,16 +139,6 @@ function ParticipantVideo({
     onVideoAspectChange?.(isRenderingScreenShare ? null : videoAspect);
   }, [isRenderingScreenShare, videoAspect, onVideoAspectChange]);
 
-  useEffect(() => {
-    const backdrop = backdropRef.current;
-    if (!backdrop || !videoStream) return;
-    backdrop.srcObject = videoStream;
-    backdrop.play().catch(() => {});
-    return () => {
-      backdrop.srcObject = null;
-    };
-  }, [videoStream, showsPortraitBackdrop]);
-
   useLayoutEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -254,6 +244,16 @@ function ParticipantVideo({
     : isVideoStalled || isWaitingForFirstFrame
       ? "opacity-0 pointer-events-none"
       : "";
+
+  useEffect(() => {
+    const backdrop = backdropRef.current;
+    if (!backdrop || !videoStream || showPlaceholder) return;
+    backdrop.srcObject = videoStream;
+    backdrop.play().catch(() => {});
+    return () => {
+      backdrop.srcObject = null;
+    };
+  }, [videoStream, showsPortraitBackdrop, showPlaceholder]);
 
   const handleClick = () => {
     if (isAdmin && onAdminClick) {
@@ -392,7 +392,6 @@ function ParticipantVideo({
           }`}
         >
           <div
-            className="flex flex-col items-center"
             style={
               avatarLift > 0
                 ? { transform: `translateY(-${avatarLift}px)` }
@@ -405,11 +404,6 @@ function ParticipantVideo({
               name={displayName}
               size={avatarSize}
             />
-            {isPausedForAudio && !compact && !dense && (
-              <span className="mt-3 text-xs font-medium text-[#a1a1aa]">
-                Video paused for audio
-              </span>
-            )}
           </div>
         </div>
       )}

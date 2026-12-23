@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useLayoutEffect, useState, type RefObject } from "react";
 
 export const REMOTE_VIDEO_STALL_MS = 3_500;
 const REMOTE_VIDEO_STALL_CHECK_MS = 500;
@@ -10,31 +10,40 @@ export type RemoteVideoPlaybackState = {
   isWaitingForFirstFrame: boolean;
 };
 
+const supportsRequestVideoFrameCallback = (): boolean =>
+  typeof HTMLVideoElement !== "undefined" &&
+  typeof HTMLVideoElement.prototype.requestVideoFrameCallback === "function";
+
 export function useRemoteVideoStall(
   videoRef: RefObject<HTMLVideoElement | null>,
   videoStream: MediaStream | null,
   isScreenShare: boolean,
 ): RemoteVideoPlaybackState {
-  const [isStalled, setIsStalled] = useState(false);
-  const [hasRenderedFrame, setHasRenderedFrame] = useState(true);
+  const [stalledStream, setStalledStream] = useState<MediaStream | null>(null);
+  const [renderedStream, setRenderedStream] = useState<MediaStream | null>(
+    null,
+  );
 
-  useEffect(() => {
-    setIsStalled(false);
+  useLayoutEffect(() => {
     const video = videoRef.current;
     if (!video || !videoStream || isScreenShare) {
-      setHasRenderedFrame(true);
+      setRenderedStream((current) => (current === null ? current : null));
+      setStalledStream((current) => (current === null ? current : null));
       return;
     }
     if (typeof video.requestVideoFrameCallback !== "function") {
-      setHasRenderedFrame(true);
       return;
     }
 
     const alreadyHasFrame =
+      video.srcObject === videoStream &&
       video.videoWidth > 0 &&
       video.videoHeight > 0 &&
       video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
-    setHasRenderedFrame(alreadyHasFrame);
+    if (alreadyHasFrame) {
+      setRenderedStream(videoStream);
+      setStalledStream((current) => (current === videoStream ? null : current));
+    }
 
     let cancelled = false;
     let lastFrameAtMs = Date.now();
@@ -43,8 +52,8 @@ export function useRemoteVideoStall(
     const markFrameRendered = () => {
       if (cancelled) return;
       lastFrameAtMs = Date.now();
-      setHasRenderedFrame(true);
-      setIsStalled(false);
+      setRenderedStream(videoStream);
+      setStalledStream((current) => (current === videoStream ? null : current));
     };
 
     const scheduleFrameCallback = () => {
@@ -72,7 +81,7 @@ export function useRemoteVideoStall(
         return;
       }
       if (Date.now() - lastFrameAtMs >= REMOTE_VIDEO_STALL_MS) {
-        setIsStalled(true);
+        setStalledStream(videoStream);
       }
     }, REMOTE_VIDEO_STALL_CHECK_MS);
 
@@ -90,8 +99,10 @@ export function useRemoteVideoStall(
   }, [videoRef, videoStream, isScreenShare]);
 
   const active = Boolean(videoStream && !isScreenShare);
+  const rvfcSupported = supportsRequestVideoFrameCallback();
   return {
-    isStalled: active && isStalled,
-    isWaitingForFirstFrame: active && !hasRenderedFrame,
+    isStalled: active && rvfcSupported && stalledStream === videoStream,
+    isWaitingForFirstFrame:
+      active && rvfcSupported && renderedStream !== videoStream,
   };
 }
