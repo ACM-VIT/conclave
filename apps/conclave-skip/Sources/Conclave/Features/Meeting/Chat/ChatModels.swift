@@ -399,7 +399,6 @@ struct ChatPlaybackSnapshot: Equatable {
 }
 
 struct ChatReturnedMessage: Equatable {
-    let id: Int
     let draftKey: String
     let text: String
     let replyRowId: String

@@ -370,10 +370,10 @@ private struct TranscriptPanelStartCard: View {
         let options = TranscriptKeyPolicy.options(provider: provider, assistantModel: assistantModel,
                                                   openAICovered: snapshot.openAICovered, sarvamCovered: snapshot.sarvamCovered,
                                                   providerKey: providerKey, assistantKey: assistantKey)
-        if transcript.start(options: options, afterConsent: start) {
+        transcript.start(options: options, started: {
             providerKey = ""
             assistantKey = ""
-        }
+        })
     }
 
     private func seed() {
@@ -771,6 +771,7 @@ private struct TranscriptPanelAskView: View {
             }
         }
         .onChange(of: draft) { _, value in transcript.drafts.ask = value }
+        .onChange(of: transcript.askReturns) { draft = transcript.drafts.ask }
     }
 
     private func suggest(_ text: String) {
@@ -1014,7 +1015,7 @@ private struct TranscriptPanelAskComposer: View {
     }
 
     private func send() {
-        if transcript.askQuestion(draft, afterConsent: send) { draft = "" }
+        if transcript.askQuestion(draft) { draft = "" }
     }
 }
 

@@ -128,6 +128,11 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
         chatSwitchDraft(draftState, presenter.drafts, loadedKey, hasLoaded, composer.draftKey)
         loadedKey = composer.draftKey
         hasLoaded = true
+        chatTakeReturned(draftState, presenter, loadedKey)
+    }
+
+    LaunchedEffect(presenter.returnedMessage) {
+        if (loadedKey == presenter.composer.draftKey) chatTakeReturned(draftState, presenter, loadedKey)
     }
 
     LaunchedEffect(draftState) {
@@ -204,9 +209,9 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
     val haptics = rememberConclaveHaptics()
     fun dispatch(): ChatSendResult {
         val text = draftState.text.toString()
-        val result = presenter.send(text = text, suppressEmbedsFor = dismissedPreviewUrl, afterConsent = { dispatch() })
-        if (result == ChatSendResult.dispatched) {
-            haptics.gesture(FeedbackKind.messageSent)
+        val result = presenter.send(text = text, suppressEmbedsFor = dismissedPreviewUrl)
+        if (result == ChatSendResult.dispatched) haptics.gesture(FeedbackKind.messageSent)
+        if (result == ChatSendResult.dispatched || result == ChatSendResult.held) {
             draftState.clearText()
             dismissedPreviewUrl = ""
             presenter.drafts.setText("", loadedKey)
@@ -319,6 +324,11 @@ internal fun chatSwitchDraft(state: TextFieldState, drafts: ChatDraftStore, load
     } else {
         state.setTextAndPlaceCursorAtEnd(stored)
     }
+}
+
+internal fun chatTakeReturned(state: TextFieldState, presenter: ChatPresenter, key: String) {
+    val text = presenter.takeReturnedMessage(draft = state.text.toString(), key = key)
+    if (text.isNotEmpty()) state.setTextAndPlaceCursorAtEnd(text)
 }
 
 internal fun chatAppendInsert(state: TextFieldState, insert: String) {

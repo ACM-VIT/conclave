@@ -555,7 +555,7 @@ private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: Transcr
         val options = TranscriptKeyPolicy.options(provider = page.provider, assistantModel = page.assistantModel,
             openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = page.providerKey,
             assistantKey = page.assistantKey)
-        if (presenter.start(options = options, afterConsent = { start() })) page.clearKeys()
+        presenter.start(options = options, started = { page.clearKeys() })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ConclaveButton(
@@ -579,7 +579,7 @@ private fun TranscriptRestartBar(presenter: TranscriptPresenter, snapshot: Trans
         val options = TranscriptKeyPolicy.options(provider = current.provider, assistantModel = current.assistantModel,
             openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = current.providerKey,
             assistantKey = current.assistantKey)
-        if (presenter.start(options = options, afterConsent = { start() })) page.clearKeys()
+        presenter.start(options = options, started = { page.clearKeys() })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ConclaveButton(
