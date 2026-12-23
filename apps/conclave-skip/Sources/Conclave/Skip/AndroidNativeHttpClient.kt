@@ -83,41 +83,6 @@ object AndroidNativeHttpClient {
         }
     }
 
-    fun requestAssistant(
-        method: String,
-        url: String,
-        body: String?,
-        accept: String?,
-        contentType: String?,
-        authorization: String?,
-        origin: String?,
-        cookieHeader: String?,
-        callback: (String?, String?) -> Unit
-    ) {
-        thread(name = "ConclaveAssistantHttp") {
-            try {
-                callback(
-                    requestJsonBlocking(
-                        method = method,
-                        url = url,
-                        body = body,
-                        accept = accept,
-                        contentType = contentType,
-                        authorization = authorization,
-                        origin = origin,
-                        clientId = null,
-                        cookieHeader = cookieHeader,
-                        httpClient = assistantClient
-                    ),
-                    null
-                )
-            } catch (error: Throwable) {
-                debugLog("[HTTP] Android native assistant request failed: ${error}")
-                callback(null, error.localizedMessage ?: error.toString())
-            }
-        }
-    }
-
     fun requestAssistantStream(
         requestId: String,
         method: String,
