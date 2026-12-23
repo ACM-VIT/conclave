@@ -7,6 +7,8 @@ import { isLocalDevAuthRequest } from "@/lib/dev-auth";
 import { resolveSfuUrl } from "@/lib/sfu-url";
 import { deleteInstantVoiceClone, ownsVoice, verifyVoiceToken } from "@/lib/tts-voice";
 
+const PLACEHOLDER_EMAIL_SUFFIX = ".placeholder.invalid";
+
 const eraseScheduledData = async (email: string) => {
   const secret = process.env.SFU_SECRET?.trim();
   if (!secret && process.env.NODE_ENV === "production") throw new Error("Missing SFU configuration");
@@ -71,7 +73,9 @@ export const accountDeletion = {
     }, async (ctx) => {
       const { user } = ctx.context.session;
       const email = user.email?.trim().toLowerCase();
-      if (!email || (!user.emailVerified && !(ctx.request && isLocalDevAuthRequest(ctx.request)))) {
+      const proven = user.emailVerified || email?.endsWith(PLACEHOLDER_EMAIL_SUFFIX) ||
+        (ctx.request && isLocalDevAuthRequest(ctx.request));
+      if (!email || !proven) {
         throw new APIError("FORBIDDEN", { message: "Sign in with a verified email address to delete your account." });
       }
       const notes = ["Account deleted."];
