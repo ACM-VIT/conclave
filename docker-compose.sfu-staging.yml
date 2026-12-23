@@ -58,7 +58,7 @@ services:
   # staging SFU on the production Redis would join production's socket.io
   # channels even on another database.
   redis:
-    image: redis:7.2
+    image: redis:8.12.2
     network_mode: "host"
     environment:
       REDIS_PASSWORD: "${STAGING_REDIS_PASSWORD:?set STAGING_REDIS_PASSWORD in .env}"
