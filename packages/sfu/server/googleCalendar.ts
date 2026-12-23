@@ -309,6 +309,6 @@ export const revokeGoogleCalendar = async (
     redirect: "error",
   });
   if (response.ok) return;
-  if (response.status === 400 && googleErrorCode(await response.json()) === "invalid_token") return;
+  if (response.status === 400 && googleErrorCode(await response.json().catch(() => null)) === "invalid_token") return;
   throw new Error("Google Calendar revocation failed");
 };
