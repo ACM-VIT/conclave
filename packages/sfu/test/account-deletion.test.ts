@@ -256,6 +256,41 @@ it("keeps its hold on a slow calendar cleanup so that no other worker repeats it
   expect(data.records.deletionTask.size).toBe(0);
 });
 
+it("waits for a timed out booking insert that lands late before it ends Google access", async () => {
+  const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
+  if (!profile) throw new Error("Missing profile");
+  await store.commit(connectHostCalendar(profile.id, {
+    accessToken: "access-token", accessTokenExpiresAt: Date.now() + 172_800_000, refreshToken: "private-token",
+  }));
+  await store.commit((tx) => {
+    const meeting = tx.all("meeting").find(({ value }) => value.hostEmail === owner)?.value;
+    const calendar = tx.get("calendar", profile.id)?.value;
+    if (!meeting || !calendar) throw new Error("Missing booking");
+    putCreateTask(tx, { meeting, profileId: profile.id, grantId: calendar.grantId,
+      appOrigin: "http://localhost", timeZone: "UTC", claimedForMs: 60_000 });
+    return done(null);
+  });
+  vi.setSystemTime(Date.now() + 61_000);
+  let landed = false;
+  const calls: string[] = [];
+  mail.mockImplementation(async (url, options) => {
+    if (options?.method === "DELETE") {
+      calls.push(landed ? "deleted" : "missing");
+      return new Response(null, { status: landed ? 204 : 404 });
+    }
+    if (url === "https://oauth2.googleapis.com/revoke") calls.push("revoked");
+    return Response.json({ ok: true });
+  });
+  expect((await remove()).status).toBe(200);
+  await settle();
+  expect(calls).toEqual(["missing"]);
+  landed = true;
+  vi.setSystemTime(Date.now() + 60_000);
+  await settle();
+  expect(calls).toEqual(["missing", "deleted", "revoked"]);
+  expect(data.records.deletionTask.size).toBe(0);
+});
+
 it("does not revoke a calendar while a booking insert can still land", async () => {
   const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
   if (!profile) throw new Error("Missing profile");
