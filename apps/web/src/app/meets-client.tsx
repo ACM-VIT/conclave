@@ -80,7 +80,13 @@ import { MeetVolumeProvider } from "./hooks/useMeetVolume";
 import { useAiConsent } from "./hooks/useAiConsent";
 import { useHiddenSenders } from "./hooks/useHiddenSenders";
 import { useLiveNotesNotice } from "./hooks/useLiveNotesNotice";
-import { companiesInUse, liveNotesCompanies, liveNotesNoticeText, nextNotesModels } from "./lib/ai-consent";
+import {
+  chosenNotesCompanies,
+  companiesInUse,
+  liveNotesCompanies,
+  liveNotesNoticeText,
+  nextNotesModels,
+} from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
 import {
@@ -2686,6 +2692,7 @@ export default function MeetsClient({
         ? companiesInUse(transcript.session, roomAi.state)
         : null,
     agreedCompanies: agreedAiCompanies.liveNotes,
+    chosenCompanies: chosenNotesCompanies(transcript.session, roomAi.ownChanges),
   });
   const voiceAgent = useVoiceAgentParticipant({
     roomAi,

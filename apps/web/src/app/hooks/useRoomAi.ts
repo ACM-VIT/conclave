@@ -15,6 +15,7 @@ import {
   type RoomAiProvider,
   type RoomAiState,
 } from "@conclave/ai/room";
+import type { RoomAiChange } from "../lib/ai-consent";
 import { ServerError } from "../lib/server-error";
 
 export function parseRoomAiState(value: unknown): RoomAiState | null {
@@ -49,6 +50,7 @@ export type RoomAiController = {
   state: RoomAiState;
   ready: boolean;
   whenReady: () => Promise<RoomAiState | null>;
+  ownChanges: readonly RoomAiChange[];
   connected: boolean;
   currentUserId: string;
   isAdmin: boolean;
@@ -106,6 +108,7 @@ export function useRoomAi(
   const [state, setState] = useState(emptyRoomAiState);
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [ownChanges, setOwnChanges] = useState<readonly RoomAiChange[]>([]);
   const epoch = useRef(0);
   const loadedRef = useRef<RoomAiState | null>(null);
   const waitingRef = useRef(new Set<(state: RoomAiState | null) => void>());
@@ -120,6 +123,7 @@ export function useRoomAi(
     for (const settle of waitingRef.current) settle(null);
     let active = true;
     load(null);
+    setOwnChanges([]);
     setConnected(Boolean(joined && socket?.connected));
     if (!socket || !joined) return;
     const refresh = () => {
@@ -212,6 +216,8 @@ export function useRoomAi(
               resolve(result?.error || "Room AI settings could not be saved.");
               return;
             }
+            const before = loadedRef.current;
+            if (before) setOwnChanges((changes) => [...changes, { before, after: next }]);
             load(next);
             resolve(null);
           },
@@ -280,6 +286,7 @@ export function useRoomAi(
     state,
     ready,
     whenReady,
+    ownChanges,
     connected,
     currentUserId,
     isAdmin,

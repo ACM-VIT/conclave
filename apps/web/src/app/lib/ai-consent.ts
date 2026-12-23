@@ -62,6 +62,22 @@ export const nextNotesModels = (
   qaModel: room?.features?.questions?.model ?? session.qaModel,
 });
 
+export type RoomAiChange = { before: NotesRoomAi; after: NotesRoomAi };
+
+export const chosenNotesCompanies = (
+  session: NotesModels,
+  changes: readonly RoomAiChange[],
+): ConsentCompany[] => {
+  const companies = (room: NotesRoomAi) => [
+    ...liveNotesCompanies(session, room),
+    ...liveNotesCompanies(nextNotesModels(session, room), room),
+  ];
+  return changes.flatMap(({ before, after }) => {
+    const had = companies(before);
+    return companies(after).filter((company) => !had.includes(company));
+  });
+};
+
 export const notesQuestionCompanies = (
   session: NotesModels,
   room: NotesRoomAi | undefined,

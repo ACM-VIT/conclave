@@ -14,6 +14,7 @@ export function useLiveNotesNotice({
   currentUserId,
   companies,
   agreedCompanies,
+  chosenCompanies,
 }: {
   roomId: string;
   hasLeft: boolean;
@@ -21,6 +22,7 @@ export function useLiveNotesNotice({
   currentUserId: string;
   companies: Companies | null;
   agreedCompanies: Companies;
+  chosenCompanies: Companies;
 }): { isShown: boolean; companies: Companies; accept: () => void } {
   const [meeting, setMeeting] = useState({ roomId, told: NONE, inUse: NONE });
   const { told, inUse: lastInUse } =
@@ -32,7 +34,14 @@ export function useLiveNotesNotice({
     () => (isOn ? readToldCompanies(roomId, startedAt) : NONE),
     [isOn, roomId, startedAt],
   );
-  const known = [...new Set([...told, ...toldBefore, ...(startedByMe ? agreedCompanies : NONE)])];
+  const known = [
+    ...new Set([
+      ...told,
+      ...toldBefore,
+      ...(startedByMe ? agreedCompanies : NONE),
+      ...(told.length > 0 ? chosenCompanies : NONE),
+    ]),
+  ];
   const inUse = hasLeft ? NONE : companies ?? lastInUse;
 
   if (
