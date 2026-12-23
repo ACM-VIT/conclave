@@ -6,7 +6,7 @@ import type {
   LiveTranscriptionConnectOptions,
   LiveTranscriptionSession,
 } from "../transcript-worker/src/transcription/types";
-import type { Env, Viewer } from "../transcript-worker/src/types";
+import type { Env, PersistedSnapshot, Viewer } from "../transcript-worker/src/types";
 import { pcmBase64, voicedPcm } from "./transcript-audio-fixtures";
 
 const { lookup, createSession, connectProvider, generate, answer } = vi.hoisted(() => ({
@@ -140,26 +140,36 @@ describe("live notes", () => {
     notesStartedAt?: number | null;
   };
   let providers: Provider[];
+  let saved: PersistedSnapshot;
 
-  const open = async () => {
+  const open = async ({
+    snapshot,
+    env = {},
+    hasRoute = true,
+  }: { snapshot?: PersistedSnapshot; env?: Partial<Env>; hasRoute?: boolean } = {}) => {
+    const pending: Promise<unknown>[] = [];
     const room = new TranscriptRoom(
       {
         storage: {
-          get: async () => undefined,
-          put: async () => {},
+          get: async () => snapshot,
+          put: async (_key: string, value: PersistedSnapshot) => {
+            saved = structuredClone(value);
+          },
           delete: async () => true,
           setAlarm: async () => {},
         },
-        waitUntil: () => undefined,
+        waitUntil: (promise: Promise<unknown>) => pending.push(promise),
       } as unknown as DurableObjectState,
       {
         TRANSCRIPT_TOKEN_SECRET: "fixture",
         TRANSCRIPT_TRANSCRIPTION_LANGUAGE: "en",
         TRANSCRIPT_SARVAM_LANGUAGE_CODE: "en-IN",
+        ...env,
       } as Env,
     ) as unknown as {
       loaded: Promise<void>;
       viewers: Map<WebSocket, Viewer>;
+      minutes: { summary: string };
       segments: object[];
       session: { status: string };
       hasAiMinutes: boolean;
@@ -167,6 +177,7 @@ describe("live notes", () => {
       handleMessage: (viewer: Viewer, raw: string) => Promise<void>;
     };
     await room.loaded;
+    await Promise.all(pending);
     const join = (userId: string) => {
       const sent: Sent[] = [];
       const viewer = {
@@ -174,7 +185,7 @@ describe("live notes", () => {
         userId,
         displayName: userId,
         socket: { send: (raw: string) => sent.push(JSON.parse(raw)) },
-        sfuUrl: "https://sfu.example",
+        sfuUrl: hasRoute ? "https://sfu.example" : undefined,
         clientId: "conclave",
         channelId: "room",
         capabilities: { start: true, stop: true, takeover: true, ask: true },
@@ -182,6 +193,7 @@ describe("live notes", () => {
       } as unknown as Viewer;
       room.viewers.set(viewer.socket, viewer);
       return {
+        leave: () => room.viewers.delete(viewer.socket),
         heard: () => [...sent],
         say: async (message: object) => {
           sent.length = 0;
@@ -209,8 +221,8 @@ describe("live notes", () => {
     };
     return { room, host: join("host"), guest: join("guest") };
   };
-  const running = async () => {
-    const meeting = await open();
+  const running = async (options: Parameters<typeof open>[0] = {}) => {
+    const meeting = await open(options);
     await meeting.host.begin("session.start", ["openai"]);
     meeting.room.segments = [
       { text: "The launch is on Friday.", startMs: Date.now(), speakerDisplayName: "Ada" },
@@ -391,6 +403,137 @@ describe("live notes", () => {
     await guest.say({ ...request, agreedCompanies: ["openai"] });
     expect(sentTo()).toHaveBeenCalledTimes(1);
     expect(sentTo()).toHaveBeenCalledWith(expect.objectContaining({ model: OPENAI }));
+  });
+
+  describe("read the room's AI settings as somebody who is in the meeting", () => {
+    const UNREADABLE = {
+      type: "error",
+      message: "Room AI settings could not be loaded. Please reconnect and try again.",
+    };
+    const workerKeys = { OPENAI_API_KEY: "sk-worker", ANTHROPIC_API_KEY: "sk-ant-worker" };
+    const LONG_ENOUGH = "We talked about the launch and agreed that it is on Friday. ".repeat(20);
+    const restored = async (
+      status: "live" | "takeover_needed",
+      options: Parameters<typeof open>[0] = {},
+    ) => {
+      const { host } = await running(options);
+      await host.say({ type: "session.pause" });
+      const snapshot = structuredClone(saved);
+      snapshot.segments = [
+        { text: LONG_ENOUGH, startMs: Date.now(), speakerDisplayName: "Ada", isFinal: true },
+      ] as PersistedSnapshot["segments"];
+      Object.assign(snapshot.session, { status, keySource: status === "live" ? "global" : "controller" });
+      const meeting = await open({ ...options, env: workerKeys, snapshot });
+      expect(meeting.room.session.status).toBe(status);
+      return meeting;
+    };
+    const writeInBackground = async (room: Awaited<ReturnType<typeof open>>["room"]) => {
+      vi.useFakeTimers();
+      room.scheduleMinutes();
+      await vi.advanceTimersByTimeAsync(60_000);
+    };
+    const onlyFor = (...userIds: string[]) =>
+      lookup.mockImplementation(async ({ identity }: { identity: { userId: string } }) => {
+        if (!userIds.includes(identity.userId)) throw Object.assign(new Error("Gone"), { status: 403 });
+        return {
+          OPENAI_API_KEY: "sk-room",
+          ANTHROPIC_API_KEY: "sk-ant-room",
+          CONCLAVE_AI_SETTINGS: JSON.stringify({ ...openAiOnly, minutes: { model: ANTHROPIC } }),
+        };
+      });
+
+    beforeEach(() => {
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      vi.spyOn(console, "info").mockImplementation(() => {});
+    });
+
+    it.each(["live", "takeover_needed"] as const)(
+      "for a refresh after the worker restarted, with notes that are %s",
+      async (status) => {
+        const { guest } = await restored(status);
+        useModels({ ...openAiOnly, minutes: { model: ANTHROPIC } });
+        expect(await guest.say({ type: "minutes.refresh", agreedCompanies: ["openai"] })).toEqual([
+          expect.objectContaining({ type: "consent.required", ...refusal("anthropic") }),
+        ]);
+        expect(generate).not.toHaveBeenCalled();
+
+        await guest.say({ type: "minutes.refresh", agreedCompanies: ["anthropic"] });
+        expect(generate).toHaveBeenCalledWith(
+          expect.objectContaining({ model: ANTHROPIC, apiKey: "sk-ant-room" }),
+        );
+      },
+    );
+
+    it("for a refresh after the person who started the notes left", async () => {
+      const { host, guest } = await running();
+      host.leave();
+      onlyFor("guest");
+      expect(await guest.say({ type: "minutes.refresh", agreedCompanies: ["anthropic"] })).not.toContainEqual(
+        expect.objectContaining({ type: "error" }),
+      );
+      expect(generate).toHaveBeenCalledWith(expect.objectContaining({ model: ANTHROPIC }));
+    });
+
+    it("for the minutes the worker writes by itself after that person left", async () => {
+      const { room, host } = await running();
+      host.leave();
+      onlyFor("guest");
+      room.hasAiMinutes = true;
+      await writeInBackground(room);
+      expect(generate).toHaveBeenCalledWith(expect.objectContaining({ model: ANTHROPIC }));
+    });
+
+    it("for the minutes the worker writes by itself while a person is there who may not read them", async () => {
+      const { room } = await running();
+      onlyFor("guest");
+      room.hasAiMinutes = true;
+      await writeInBackground(room);
+      expect(generate).toHaveBeenCalledWith(expect.objectContaining({ model: ANTHROPIC }));
+    });
+
+    it("for the minutes the worker writes by itself after it restarted", async () => {
+      const { room } = await restored("live");
+      useModels({ ...openAiOnly, minutes: { model: ANTHROPIC } });
+      await writeInBackground(room);
+      expect(generate).toHaveBeenCalledWith(
+        expect.objectContaining({ model: ANTHROPIC, apiKey: "sk-ant-room" }),
+      );
+    });
+
+    it("and answer a refresh with an error when they cannot be read", async () => {
+      const { room, guest } = await running({ env: workerKeys });
+      lookup.mockRejectedValue(new Error("Unavailable"));
+      expect(await guest.say({ type: "minutes.refresh", agreedCompanies: ["openai"] })).toEqual([UNREADABLE]);
+      expect(generate).not.toHaveBeenCalled();
+      expect(room.minutes.summary).toBe("");
+    });
+
+    it("and write no minutes at all when they cannot be read", async () => {
+      const { room } = await restored("live");
+      lookup.mockRejectedValue(new Error("Unavailable"));
+      await writeInBackground(room);
+      expect(generate).not.toHaveBeenCalled();
+      expect(room.minutes.summary).toBe("");
+    });
+
+    it("and write no minutes after a restart while nobody is there to read them for", async () => {
+      const { room, host, guest } = await restored("live");
+      host.leave();
+      guest.leave();
+      await writeInBackground(room);
+      expect(generate).not.toHaveBeenCalled();
+      expect(room.minutes.summary).toBe("");
+    });
+
+    it("and use the worker's own settings only where the meeting has none, also after a restart", async () => {
+      const { room, guest } = await restored("live", { env: workerKeys, hasRoute: false });
+      lookup.mockClear();
+      await guest.say({ type: "minutes.refresh", agreedCompanies: ["openai", "anthropic"] });
+      expect(generate).toHaveBeenCalledTimes(1);
+      await writeInBackground(room);
+      expect(generate).toHaveBeenCalledTimes(2);
+      expect(lookup).not.toHaveBeenCalled();
+    });
   });
 
   describe("a yes that comes after other notes took their place", () => {
