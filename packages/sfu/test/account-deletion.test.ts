@@ -11,6 +11,7 @@ import { controlPlaneStore } from "../server/controlPlane/store.js";
 import { createWebinar } from "../server/controlPlane/webinarCommands.js";
 import { createSfuApp } from "../server/http/createApp.js";
 import { createSfuState } from "../server/state.js";
+import { Logger } from "../utilities/loggers.js";
 import { createMemoryRoomRecoveryStore, createRoomRecoveryLedger } from "../server/roomRecoveryLedger.js";
 
 const owner = "owner@example.test";
@@ -307,4 +308,21 @@ it("does not revoke a calendar while a booking insert can still land", async () 
   expect((await remove()).status).toBe(409);
   expect(await records()).toEqual(before);
   expect(mail).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["a web page", "<html>Bad Request</html>", 1],
+  ["a revoked token", JSON.stringify({ error: "invalid_token" }), 0],
+])("reads a refused Google revocation that answers with %s", async (_, body, tasksLeft) => {
+  const warned = vi.spyOn(Logger, "warn").mockImplementation(() => {});
+  const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)!.value);
+  const connected = await store.commit(connectHostCalendar(profile.id, { refreshToken: "private-token" }));
+  expect(connected.ok).toBe(true);
+  mail.mockImplementation(async (url) =>
+    url === "https://oauth2.googleapis.com/revoke" ? new Response(body, { status: 400 }) : Response.json({ ok: true }));
+  expect((await remove()).status).toBe(200);
+  await settle();
+  expect(data.records.deletionTask.size).toBe(tasksLeft);
+  const reasons = warned.mock.calls.map(([, reason]) => (reason as Error).message);
+  expect(reasons).toEqual(tasksLeft ? ["Google Calendar revocation failed"] : []);
 });
