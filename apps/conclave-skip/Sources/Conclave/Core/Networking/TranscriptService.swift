@@ -22,6 +22,8 @@ final class TranscriptService {
     private let state: TranscriptState
     private let socketManager: SocketIOManager
 
+    var makeSocket: () -> TranscriptWebSocket = { TranscriptWebSocket() }
+
     private var webSocket: TranscriptWebSocket?
     private var roomId = ""
     private var startAfterConnect = false
@@ -69,7 +71,7 @@ final class TranscriptService {
 
             webSocket?.close()
             webSocket = nil
-            let ws = TranscriptWebSocket()
+            let ws = makeSocket()
             ws.onOpen = { [weak self] in self?.handleOpen(generation: generation) }
             ws.onMessage = { [weak self] text in self?.handleMessage(text, generation: generation) }
             ws.onClosed = { [weak self] reason in self?.handleClosed(reason, generation: generation) }

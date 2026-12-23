@@ -557,7 +557,7 @@ final class MeetingViewModel {
     let socketManager = SocketIOManager()
     let webRTCClient = WebRTCClient()
     let transcriptState = TranscriptState()
-    private var transcriptService: TranscriptService?
+    private(set) var transcriptService: TranscriptService?
     private let ttsSpeaker: TtsSpeaker
     private let networkMonitor = NetworkReachabilityMonitor()
     var lastJoinContext: JoinContext?

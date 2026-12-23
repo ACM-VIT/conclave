@@ -103,6 +103,10 @@ final class SocketIOManager {
     var testChatReactionResult: [ChatMessageReaction]?
     var testReports: [ReportSubmitRequest] = []
     var testReportDelivers = true
+    var testTranscriptToken: TranscriptTokenResponse?
+    var testRoomAI: (@MainActor () async throws -> RoomAIState)?
+    var testConclaveAuthorization: (@MainActor () async throws -> ConclaveAuthorizeResponse)?
+    var testRelayTokens: [String] = []
 
     func connect(sfuURL: String, token: String) async throws {
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
@@ -197,6 +201,7 @@ final class SocketIOManager {
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse {
+        if let testConclaveAuthorization { return try await testConclaveAuthorization() }
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
     func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { }
@@ -366,7 +371,7 @@ final class SocketIOManager {
         GameActionResponse(success: true, gameId: nil, error: nil)
     }
     func getTranscriptToken() async throws -> TranscriptTokenResponse {
-        TranscriptTokenResponse(
+        testTranscriptToken ?? TranscriptTokenResponse(
             roomId: "",
             workerUrl: "",
             token: "",
@@ -374,7 +379,10 @@ final class SocketIOManager {
             capabilities: TranscriptTokenCapabilities(start: false, takeover: false, stop: false, ask: false, relayAudio: false)
         )
     }
-    func getRoomAIState() async throws -> RoomAIState { RoomAIState(assistantModel: nil, features: nil) }
+    func getRoomAIState() async throws -> RoomAIState {
+        if let testRoomAI { return try await testRoomAI() }
+        return RoomAIState(assistantModel: nil, features: nil)
+    }
     func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
         testReports.append(request)
         return testReportDelivers
@@ -383,7 +391,8 @@ final class SocketIOManager {
         TranscriptSfuRelayStatusResponse(mode: "sfu", status: "unsupported", available: false, reason: nil, updatedAt: 0)
     }
     func startTranscriptSfuRelay(relayStartToken: String) async throws -> TranscriptSfuRelayStartResponse {
-        TranscriptSfuRelayStartResponse(mode: "sfu", success: false, status: "unsupported", reason: nil, updatedAt: 0)
+        testRelayTokens.append(relayStartToken)
+        return TranscriptSfuRelayStartResponse(mode: "sfu", success: false, status: "unsupported", reason: nil, updatedAt: 0)
     }
     func stopTranscriptSfuRelay() async throws -> TranscriptSfuRelayStopResponse {
         TranscriptSfuRelayStopResponse(success: true)
