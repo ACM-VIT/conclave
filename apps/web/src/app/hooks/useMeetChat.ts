@@ -50,6 +50,7 @@ import {
   type StreamConclaveAssistantResult,
 } from "../lib/conclave-assistant";
 import { logCallError } from "../lib/call-error-capture";
+import { emitWithAckTimeout } from "../lib/socket-ack";
 import type { AiConsentController } from "./useAiConsent";
 
 export interface ConclaveAssistantContext {
@@ -67,6 +68,7 @@ export interface ConclaveAssistantApiKeyPromptState {
 const DIRECT_MESSAGE_INTENT_PATTERN =
   /^(?:@\S+\s+[\s\S]+|\/dm\s+\S+\s+[\s\S]+)$/i;
 const CONCLAVE_AUTHORIZATION_TIMEOUT_MS = 8000;
+const CHAT_ACK_TIMEOUT_MS = 10_000;
 const CHAT_IMAGE_AUTHORIZATION_TIMEOUT_MS = 8000;
 const CHAT_IMAGE_UPLOAD_TIMEOUT_MS = 30_000;
 
@@ -721,7 +723,17 @@ export function useMeetChat({
       setChatMessages((prev) => [...prev, optimisticMessage]);
 
       return new Promise((resolve) => {
-        socket.emit(
+        const loseMessage = () => {
+          setChatMessages((prev) =>
+            prev.filter((message) => message.id !== optimisticMessage.id),
+          );
+          appendLocalMessage(`This message may not have been sent: "${messageContent}"`);
+          resolve(null);
+        };
+        emitWithAckTimeout(
+          socket,
+          CHAT_ACK_TIMEOUT_MS,
+          loseMessage,
           "sendChat",
           {
             content: messageContent,

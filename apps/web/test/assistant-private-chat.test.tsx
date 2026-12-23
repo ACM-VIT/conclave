@@ -33,12 +33,19 @@ it("sends the public chat with a question to Conclave AI and never a private mes
   let chat!: ReturnType<typeof useMeetChat>;
   const socketRef = {
     current: {
-      emit: (event: string, data: { content?: string }, callback: (result: unknown) => void) => {
-        if (event === "conclave:authorize") callback({ token: "fixture-token" });
-        if (event === "sendChat" && !data.content?.startsWith("/dm")) {
-          callback({ success: true, message: said("question", data.content ?? "", { userId: "me", displayName: "Me" }) });
-        }
-      },
+      emit: (_event: string, _data: object, callback: (result: unknown) => void) =>
+        callback({ token: "fixture-token" }),
+      timeout: () => ({
+        emit: (
+          _event: string,
+          data: { content: string },
+          callback: (error: null, result: unknown) => void,
+        ) => {
+          if (data.content.startsWith("/dm")) return;
+          const message = said("question", data.content, { userId: "me", displayName: "Me" });
+          callback(null, { success: true, message });
+        },
+      }),
     } as unknown as Socket,
   };
   function Harness() {
