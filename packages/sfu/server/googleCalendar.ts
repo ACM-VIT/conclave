@@ -277,7 +277,7 @@ export const revokeGoogleCalendar = async (
   const token = connection.refreshToken || connection.accessToken;
   if (!token) return;
   let left = eventIds;
-  let failure: unknown = null;
+  let failure: Error | null = null;
   try {
     for (const eventId of eventIds) {
       try {
@@ -288,7 +288,7 @@ export const revokeGoogleCalendar = async (
           failure = null;
           break;
         }
-        failure = error;
+        failure = error instanceof Error ? error : new Error("Google event cleanup failed", { cause: error });
       }
       await onProgress(left);
     }
