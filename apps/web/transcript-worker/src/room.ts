@@ -980,8 +980,8 @@ export class TranscriptRoom {
       normalizeModel(message.transcriptModel, DEFAULT_TRANSCRIPT_MODEL),
       DEFAULT_TRANSCRIPT_MODEL,
     );
-    let transcriptionProvider =
-      getTranscriptTranscriptionProvider(transcriptModel);
+    const requestedProvider = getTranscriptTranscriptionProvider(transcriptModel);
+    let transcriptionProvider = requestedProvider;
     let qaModel = isResponseModel(message.qaModel || "")
       ? message.qaModel!
       : DEFAULT_QA_MODEL;
@@ -1080,7 +1080,8 @@ export class TranscriptRoom {
       return;
     }
     const locale = normalizeLocale(this.env.TRANSCRIPT_TRANSCRIPTION_LOCALE);
-    const sentProviderLanguage = message.providerLanguage?.trim();
+    const sentProviderLanguage =
+      requestedProvider === transcriptionProvider ? message.providerLanguage?.trim() : undefined;
     if (
       sentProviderLanguage &&
       !isTranscriptionProviderLanguage(transcriptionProvider, sentProviderLanguage)
