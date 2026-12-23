@@ -177,7 +177,7 @@ class SafetyBridgeTests {
         sockets[0].onClosed?.invoke("gone")
         wire.push("ai:changed", room(captions = "saaras:v3"))
         waitFor("the notes service is connected again") { sockets.size == 2 }
-        assertTrue("the server did not say that the notes ended", state.serverSaysNotesAreLive)
+        assertEquals("the server did not say that the notes ended", "gpt-live-transcribe", state.captionModelInUse)
         sockets[1].session("takeover_needed")
         assertTrue(sockets[1].sent.isEmpty())
         assertEquals(listOf("Sarvam", "OpenAI"), consent.prompt!!.providers.toList())

@@ -461,8 +461,8 @@ final class TranscriptService {
     }
 
     private func startRelay(token: String, automatic: Bool, serial: Int) {
-        guard consent.allowsAudioRelay(transcriptModel: state.sessionTranscriptModel, proceed: { [weak self] in
-            guard let self, serial == self.relaySerial, self.state.serverSaysNotesAreLive else { return }
+        guard consent.allowsAudioRelay(transcriptModel: state.captionModelInUse ?? state.sessionTranscriptModel, proceed: { [weak self] in
+            guard let self, serial == self.relaySerial, self.state.serverSessionStatus == "live" else { return }
             self.startRelay(token: token, automatic: automatic, serial: serial)
         }) else { return }
         Task { @MainActor [weak self] in
@@ -525,7 +525,7 @@ final class TranscriptService {
             state.sessionQaModel = qaModel
         }
         if let status = session["status"] as? String, !status.isEmpty {
-            state.applyServerSessionStatus(status)
+            state.applyServerSession(status: status, hearingModel: session["hearingModel"] as? String)
             if status == "error" || status == "idle" {
                 pendingRelayStart = false
             }

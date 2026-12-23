@@ -86,7 +86,7 @@ struct LiveNotesNoticeTests {
         viewModel.transcriptState.sessionQaModel = "claude-opus-5-5"
         #expect(viewModel.makeStageNoticeInputs().liveNotesProviders.isEmpty)
         viewModel.transcriptState.markSessionSnapshot()
-        viewModel.transcriptState.applyServerSessionStatus("live")
+        viewModel.transcriptState.applyServerSession(status: "live")
         viewModel.transcriptState.connectionStatus = .connected
         #expect(viewModel.transcriptState.liveNotes == .live)
         #expect(viewModel.makeStageNoticeInputs().liveNotesProviders == "Sarvam,Anthropic")

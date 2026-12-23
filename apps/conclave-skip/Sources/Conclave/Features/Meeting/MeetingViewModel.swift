@@ -8492,14 +8492,14 @@ final class MeetingViewModel {
     }
 
     private func liveNotesProviders() -> String {
-        guard transcriptState.serverSaysNotesAreLive, let room = shell.aiConsent.room else { return "" }
+        guard let captions = transcriptState.captionModelInUse, let room = shell.aiConsent.room else { return "" }
         return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: room,
-                                                                   transcriptModel: transcriptState.sessionTranscriptModel,
+                                                                   transcriptModel: captions,
                                                                    qaModel: transcriptState.sessionQaModel))
     }
 
     private func agreedLiveNotesProviders() -> String {
-        guard transcriptState.serverSaysNotesAreLive, !state.userId.isEmpty,
+        guard transcriptState.captionModelInUse != nil, !state.userId.isEmpty,
               transcriptState.controllerUserId == state.userId else { return "" }
         return AIProviderPolicy.encoded(shell.aiConsent.agreedLiveNotes)
     }
