@@ -122,6 +122,26 @@ describe("the report dialog", () => {
     expect(hiddenFrom(sam.userId)).toBe(false);
   });
 
+  it("keeps the Tab key inside, whichever reason is chosen", async () => {
+    await open(sam);
+    const radio = (reason: string) => host.querySelector<HTMLInputElement>(`input[value=${reason}]`);
+    const tabFrom = async (element: HTMLElement | null | undefined, shiftKey: boolean) => {
+      element?.focus();
+      const event = new KeyboardEvent("keydown", { key: "Tab", shiftKey, cancelable: true });
+      await act(async () => window.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    expect(await tabFrom(radio("other"), true)).toBe(true);
+    expect(document.activeElement).toBe(button("Cancel"));
+
+    await choose("hate");
+    expect(await tabFrom(radio("hate"), true)).toBe(true);
+    expect(document.activeElement).toBe(button("Send Report"));
+    expect(await tabFrom(button("Send Report"), false)).toBe(true);
+    expect(document.activeElement).toBe(radio("hate"));
+    expect(await tabFrom(radio("hate"), false)).toBe(false);
+  });
+
   it("closes on Escape before anything behind it can react", async () => {
     const behind = vi.fn();
     window.addEventListener("keydown", behind);
