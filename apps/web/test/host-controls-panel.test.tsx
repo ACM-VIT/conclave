@@ -75,6 +75,10 @@ const type = (label: string, value: string) =>
   });
 const heading = () => container.querySelector("h2")?.textContent;
 const alertText = () => container.querySelector('[role="alert"]')?.textContent;
+const pressEnterIn = (label: string) =>
+  act(async () => {
+    field(label).closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
 const isBlocked = (name: string) => {
   const target = button(name)!;
   return target.disabled || target.getAttribute("aria-disabled") === "true";
@@ -291,6 +295,37 @@ describe("an armed second press", () => {
     await show({ webinarConfig: { ...LINKED, linkSlug: "set-by-another-host" }, webinarLink: LINK });
     expect(button("Yes, replace")).toBeUndefined();
     expect(container.textContent).toContain("https://conclave.test/w/set-by-another-host");
+  });
+});
+
+describe("a form with nothing to save", () => {
+  it.each([
+    { label: "Invite code", page: /^Invite code/, text: "  " },
+    { label: "Attendee code", page: /^Webinar/, text: "" },
+    { label: "Max attendees", page: /^Webinar/, text: "0500" },
+    { label: "Link ending", page: /^Webinar/, text: "tea-talk" },
+  ])("sends nothing for $label", async ({ label, page, text }) => {
+    const send = vi.fn().mockResolvedValue(WEBINAR);
+    await show({
+      meetingRequiresInviteCode: true,
+      webinarConfig: { ...WEBINAR, requiresInviteCode: true, linkSlug: "tea-talk" },
+      webinarLink: "https://conclave.test/w/tea-talk",
+      onUpdateMeetingConfig: send,
+      onUpdateWebinarConfig: send,
+    });
+    await press(page);
+    await type(label, text);
+    await pressEnterIn(label);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("shows the attendee cap again when the same number was typed another way", async () => {
+    await show();
+    await press(/^Webinar/);
+    await type("Max attendees", "0500");
+    await press("Save");
+    expect(field("Max attendees").value).toBe("500");
+    expect(button("Save")).toBeUndefined();
   });
 });
 
