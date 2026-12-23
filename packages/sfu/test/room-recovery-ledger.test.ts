@@ -67,6 +67,31 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(onDisk().filter((text) => text.includes("other@example.com"))).toEqual(unrelated);
   });
 
+  it("remembers the host of a code a guest made once that code is booked", async () => {
+    const guestMade = { ...room, incarnationId: "guest-room", ownerEmail: null, hostUserKey: null, adminUserKeys: new Set<string>() };
+    sfu().noteRunning(guestMade);
+    const booked = { ...room, incarnationId: "booked-room", ownerEmail: "host@example.com" };
+    const restarted = sfu();
+    await restarted.fence(booked, 1, null);
+    restarted.noteRunning({ ...booked, ownershipGeneration: 1 });
+    const recalled = await sfu().recall(CHANNEL);
+    expect(recalled.owner).toEqual({ email: "host@example.com" });
+    expect(recalled.lost?.hostUserKey).toBe("host@example.com");
+  });
+
+  it("lets a person who deleted their account own the code again in a later meeting", async () => {
+    const first = { ...room, ownerEmail: "host@example.com", ownershipGeneration: 1 };
+    const ledger = sfu();
+    ledger.noteRunning(first);
+    await ledger.forgetOwner("host@example.com");
+    ledger.noteOver(first);
+    expect((await ledger.recall(CHANNEL)).owner).toEqual(GUEST_MADE);
+    const next = { ...room, incarnationId: "next-room", ownerEmail: "host@example.com", ownershipGeneration: 2 };
+    await ledger.fence(next, 2, null);
+    ledger.noteRunning(next);
+    expect((await sfu().recall(CHANNEL)).owner).toEqual({ email: "host@example.com" });
+  });
+
   it("knows a room it lost, who hosted it and who had been put out of it, with the passes of each guest", async () => {
     sfu().noteRunning(room);
 
