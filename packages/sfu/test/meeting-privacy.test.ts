@@ -5,6 +5,7 @@ import { pollsContract } from "@conclave/apps-sdk/polls/core";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { config } from "../config/config.js";
+import { MAIL_WORKER_SECRET, startMailWorker } from "./support/mailWorker.js";
 import { closeRecordedCalls, leaks, letIn, operate, person, reads, sit, startSfu } from "./support/recordedCall.js";
 
 vi.mock("../utilities/createWorkers.js", async (original) => ({
@@ -31,12 +32,18 @@ const video = {
   rtcp: {},
 };
 
-beforeEach(() => {
+let mail: Awaited<ReturnType<typeof startMailWorker>>;
+
+beforeEach(async () => {
+  mail = await startMailWorker();
   vi.stubEnv("TRANSCRIPT_WORKER_URL", "http://127.0.0.1:9");
+  vi.stubEnv("SCHEDULING_EMAIL_WORKER_URL", mail.url);
+  vi.stubEnv("SCHEDULING_EMAIL_WORKER_SECRET", MAIL_WORKER_SECRET);
 });
 
 afterEach(async () => {
   await closeRecordedCalls();
+  await mail.stop();
   vi.unstubAllEnvs();
 });
 
@@ -105,8 +112,28 @@ describe("what each device in a meeting receives", () => {
     await guest.ask("sendReaction", { emoji: "👍" });
     await member.ask("setHandRaised", { raised: true });
     await member.tell("updateDisplayName", { displayName: "Ben ben.ortega@example.test" });
-    await member.heard("chatMessage", (sent) => sent.isDirect === true);
+    const whisper = await member.heard("chatMessage", (sent) => sent.isDirect === true);
     expect(JSON.stringify(guest.person.received)).not.toContain("only for Ben");
+
+    const report = (target: object) => ({ target, reason: "harassment" });
+    await guest.ask("report:submit", report({ kind: "participant", userId: memberId }));
+    await visitor.ask("report:submit", report({ kind: "message", messageId: said.id }));
+    await member.ask("report:submit", report({ kind: "message", messageId: whisper.id }));
+    expect(mail.mailed.map(({ text }) => text.match(/[^\s(]+@example\.test/g))).toEqual([
+      ["ben.ortega@example.test"],
+      ["ben.ortega@example.test"],
+      ["ada.quill+call@example.test", "ben.ortega@example.test", "ben.ortega@example.test"],
+    ]);
+    expect(JSON.stringify(mail.mailed)).not.toContain("person_");
+    for (const [seat, target] of [
+      [member, { kind: "participant", userId: memberId }],
+      [guest, { kind: "message", messageId: whisper.id }],
+      [visitor, { kind: "participant", userId: "ben.ortega@example.test#tab-ben" }],
+    ] as const) {
+      expect((await seat.tell("report:submit", report(target))).error).toBeTruthy();
+    }
+    mail.answerWith("refuse");
+    expect((await host.tell("report:submit", report({ kind: "participant", userId: memberId }))).error).toBeTruthy();
 
     for (const [seat, tracks] of [[member, [audio, video]], [host, [audio]]] as const) {
       await seat.ask("createProducerTransport");

@@ -15,7 +15,7 @@ Live notes send everyone's speech to a transcription company, and the text to th
 
 **A report is one email, written by the SFU.** `report:submit` names a participant or a message, a reason and optional details. The SFU takes everything else from its own room, so a client cannot invent the text of a message or the name of a person. The mail goes to `REPORT_EMAIL_ADDRESS`, `conclave@acmvit.in` by default, through the scheduling mail worker.
 
-The mail holds the reason, the details, the meeting code, the tenant, the time, and the name and account of both people. The account is the key the SFU holds: the email address of a signed-in person, the pass ID of a guest. That is why the sheet says "account details". It goes into this mail and nowhere else. The seat ID the meeting sees is not used, because it need not say who the person is. A report about a message also holds the first 2000 characters of its text, its time, who it was sent to and the kind of attachment. The attachment itself is not sent.
+The mail holds the reason, the details, the meeting code, the tenant, the time, and the name and account of both people. The account is the key the SFU holds: the email address of a signed-in person, the pass ID of a guest. That is why the sheet says "account details". It goes into this mail and nowhere else. The seat ID the meeting sees is not used, because it does not say who the person is ([ADR 0037](0037-a-seat-id-never-shows-the-account-behind-it.md)). A report about a message also holds the first 2000 characters of its text, its time, who it was sent to and the kind of attachment. The attachment itself is not sent.
 
 1. The answer is `{ ok: true }` only after the mail worker accepted the mail. Anything else is an error, and the sheet then gives the address to write to.
 2. Nobody in the meeting is told, the host included.
@@ -60,7 +60,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `packages/sfu/server/socket/handlers/reportHandlers.ts`: `registerReportHandlers`
 - `packages/sfu/server/reportEmails.ts`: `buildReportEmailMessage`, `reportEmailAddress`
 - `packages/sfu/server/emailWorker.ts`: `sendEmailMessages`
-- `packages/sfu/test/report-handlers.test.ts`
+- `packages/sfu/test/report-handlers.test.ts`, `packages/sfu/test/meeting-privacy.test.ts`
 - `packages/meeting-core/src/transcript-types.ts`: `TranscriptSessionState`
 - `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`
 - `apps/web/src/app/lib/ai-consent.ts`: `companiesInUse`, `chosenNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
