@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { ReportRequest } from "@conclave/meeting-core/report";
+import type { ReportAck, ReportRequest } from "@conclave/meeting-core/report";
 import type { HiddenSendersController } from "../hooks/useHiddenSenders";
 import { isHiddenSender } from "../lib/hidden-senders";
 import { isAssistantSubject, type ReportSubject } from "../lib/report";
@@ -28,7 +28,7 @@ export const usePersonSafety = (): PersonSafety | null =>
 
 interface PersonSafetyProviderProps {
   senders: HiddenSendersController;
-  submitReport: (request: ReportRequest) => Promise<boolean>;
+  submitReport: (request: ReportRequest) => Promise<ReportAck>;
   children: ReactNode;
 }
 

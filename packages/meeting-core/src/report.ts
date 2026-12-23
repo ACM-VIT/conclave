@@ -46,16 +46,11 @@ export const reportRequestSchema = z.strictObject({
 });
 export type ReportRequest = z.infer<typeof reportRequestSchema>;
 
-const reportSentSchema = z.strictObject({ ok: z.literal(true) });
-
 export const reportAckSchema = z.union([
-  reportSentSchema,
+  z.strictObject({ ok: z.literal(true) }),
   z.strictObject({
     error: z.string(),
     retryAfterMs: z.number().nonnegative().optional(),
   }),
 ]);
 export type ReportAck = z.infer<typeof reportAckSchema>;
-
-export const reportWasSent = (answer: unknown): boolean =>
-  reportSentSchema.safeParse(answer).success;

@@ -7,6 +7,7 @@ import {
   REPORT_DETAILS_MAX_LENGTH,
   REPORT_REASONS,
   REPORT_REASON_LABELS,
+  type ReportAck,
   type ReportReason,
   type ReportRequest,
 } from "@conclave/meeting-core/report";
@@ -21,11 +22,17 @@ import MeetingDialog, {
   dialogSecondaryButtonClass,
 } from "./MeetingDialog";
 
-type Step = "form" | "sending" | "failed" | "sent";
+type Step = "form" | "sending" | "sent";
+type Failure = Extract<ReportAck, { error: string }>;
+
+const waitText = (retryAfterMs: number): string => {
+  const minutes = Math.max(1, Math.ceil(retryAfterMs / 60_000));
+  return minutes === 1 ? "a minute" : `${minutes} minutes`;
+};
 
 interface ReportDialogProps {
   subject: ReportSubject;
-  onSubmit: (request: ReportRequest) => Promise<boolean>;
+  onSubmit: (request: ReportRequest) => Promise<ReportAck>;
   onHideMessages?: () => void;
   onClose: () => void;
 }
@@ -37,6 +44,7 @@ export default function ReportDialog({
   onClose,
 }: ReportDialogProps) {
   const [step, setStep] = useState<Step>("form");
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [details, setDetails] = useState("");
   const formId = useId();
@@ -58,8 +66,15 @@ export default function ReportDialog({
     event.preventDefault();
     if (!reason || step === "sending") return;
     setStep("sending");
-    const sent = await onSubmit(reportRequest(subject, reason, details));
-    if (openRef.current) setStep(sent ? "sent" : "failed");
+    setFailure(null);
+    const answer = await onSubmit(reportRequest(subject, reason, details));
+    if (!openRef.current) return;
+    if ("ok" in answer) {
+      setStep("sent");
+      return;
+    }
+    setFailure(answer);
+    setStep("form");
   };
 
   if (step === "sent") {
@@ -170,16 +185,18 @@ export default function ReportDialog({
           {reportDisclosure(subject)}
         </p>
         <div role="alert" className="px-2">
-          {step === "failed" ? (
+          {failure ? (
             <p className="mt-3 text-[13px] leading-relaxed text-[#fca5a5]">
-              Couldn&apos;t send the report. Email{" "}
+              {failure.retryAfterMs === undefined
+                ? "Couldn't send the report. Email "
+                : `Too many reports right now. Try again in ${waitText(failure.retryAfterMs)}, or email `}
               <a
                 href={`mailto:${REPORT_CONTACT_EMAIL}`}
                 className="font-medium text-[#fafafa] underline underline-offset-2"
               >
                 {REPORT_CONTACT_EMAIL}
-              </a>{" "}
-              instead.
+              </a>
+              {failure.retryAfterMs === undefined ? " instead." : "."}
             </p>
           ) : null}
         </div>

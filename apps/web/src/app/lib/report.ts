@@ -1,6 +1,7 @@
 import {
   REPORT_SUBMIT_EVENT,
-  reportWasSent,
+  reportAckSchema,
+  type ReportAck,
   type ReportReason,
   type ReportRequest,
 } from "@conclave/meeting-core/report";
@@ -42,19 +43,22 @@ export const reportRequest = (
   ...(details.trim() ? { details: details.trim() } : {}),
 });
 
+const NOT_SENT: ReportAck = { error: "The report was not sent" };
+
 export const submitReport = (
   socket: Socket | null,
   request: ReportRequest,
-): Promise<boolean> => {
-  if (!socket?.connected) return Promise.resolve(false);
+): Promise<ReportAck> => {
+  if (!socket?.connected) return Promise.resolve(NOT_SENT);
   return new Promise((resolve) => {
     emitWithAckTimeout(
       socket,
       REPORT_ACK_TIMEOUT_MS,
-      () => resolve(false),
+      () => resolve(NOT_SENT),
       REPORT_SUBMIT_EVENT,
       request,
-      (answer: unknown) => resolve(reportWasSent(answer)),
+      (answer: unknown) =>
+        resolve(reportAckSchema.safeParse(answer).data ?? NOT_SENT),
     );
   });
 };
