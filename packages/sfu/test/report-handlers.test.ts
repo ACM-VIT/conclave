@@ -35,6 +35,11 @@ const guest = (name: string, letter: string) =>
   }) satisfies SfuAuthPayload;
 const sam = guest("Sam", "S");
 const mo = guest("Mo", "M");
+const samInTab = (tab: number) => ({
+  ...sam,
+  userId: `guest-gp_${"S".repeat(21)}${tab}`,
+  sessionId: `sam-tab-${tab}`,
+});
 
 const seatOf = ({ userId, sessionId }: { userId: string; sessionId: string }) =>
   seatOfAccount(userId, sessionId, { roomId: ROOM });
@@ -202,6 +207,17 @@ describe("reporting a person", () => {
     expect(mail.mailed).toEqual([]);
   });
 
+  it("refuses a guest's own second tab, and takes a report about another guest", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const samTab = await call.enter(sam);
+    await call.enter(samInTab(2));
+    await call.enter(mo);
+
+    expect(await samTab.report(person(samInTab(2)))).toEqual({ error: "You cannot report yourself" });
+    expect(await samTab.report(person(mo))).toEqual({ ok: true });
+  });
+
   it("refuses a seat that was never in this meeting", async () => {
     const call = meeting();
     const ashaTab = await call.enter(asha);
@@ -345,19 +361,23 @@ describe("who may send a report", () => {
     expect(mail.mailed).toHaveLength(RATE_LIMITS.report.capacity);
   });
 
-  it("limits one person across every tab they open, and nobody else", async () => {
+  it.each([
+    ["a signed-in person", (tab: number) => ({ ...asha, sessionId: `asha-tab-${tab}` })],
+    ["a guest", samInTab],
+  ])("limits %s across every tab they open, and nobody else", async (_who, inTab) => {
     const call = meeting();
-    await call.enter(asha);
-    await call.enter(sam);
+    const host = { ...asha, email: "ivy@example.test", userId: "ivy@example.test", sessionId: "ivy-tab" };
+    const ivyTab = await call.enter(host);
+    await call.enter(mo);
     const accepted = [];
     for (let tab = 0; tab < 4; tab += 1) {
-      const ashaTab = await call.enter({ ...asha, sessionId: `asha-tab-${tab}` });
+      const oneTab = await call.enter(inTab(tab));
       for (let index = 0; index < RATE_LIMITS.report.capacity; index += 1) {
-        if ((await ashaTab.report(person(sam))).ok) accepted.push(tab);
+        if ((await oneTab.report(person(mo))).ok) accepted.push(tab);
       }
     }
     expect(accepted).toHaveLength(REPORTS_PER_PERSON.burst);
-    expect(await (await call.enter(mo)).report(person(sam))).toEqual({ ok: true });
+    expect(await ivyTab.report(person(mo))).toEqual({ ok: true });
   });
 });
 
