@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { Env } from "../transcript-worker/src/types";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 
 vi.mock("@conclave/ai/room-server", async (original) => ({
@@ -36,7 +37,7 @@ it.each([
       setAlarm,
     },
     waitUntil: vi.fn(),
-  } as unknown as DurableObjectState, { CF_VERSION_METADATA: { id, tag: "", timestamp: "" } });
+  } as unknown as DurableObjectState, { CF_VERSION_METADATA: { id, tag: "", timestamp: "" } } as Env);
 
   vi.setSystemTime(start + hour / 3);
   await restart().alarm();

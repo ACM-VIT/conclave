@@ -78,7 +78,6 @@ import { getTranscriptServiceVersion } from "./service-version";
 import {
   recoverPersistedTranscriptSession,
   shouldAutomaticallyRecoverPersistedTranscriptSession,
-  shouldRetainRecoverableTranscriptSnapshot,
 } from "./session-recovery";
 import {
   CaptionLedger,
@@ -200,6 +199,7 @@ export class TranscriptRoom {
   private pendingAudioSamples = 0;
   private session: TranscriptSessionState | null = null;
   private sessionRevision = 0;
+  private lastActivityAt = Date.now();
   private segments: TranscriptSegment[] = [];
   private minutes: TranscriptMinutesSnapshot = createEmptyMinutes();
   private sequence = 0;
@@ -249,6 +249,7 @@ export class TranscriptRoom {
 
   async fetch(request: Request): Promise<Response> {
     await this.loaded;
+    await this.expireSnapshot();
 
     const url = new URL(request.url);
     const roomId = normalizeRoomIdFromPath(url.pathname);
@@ -323,9 +324,29 @@ export class TranscriptRoom {
     return new Response(null, { status: 101, webSocket: client });
   }
 
+  private retentionMs(): number {
+    return Math.min(
+      DEFAULT_RECOVERY_RETENTION_MS,
+      parsePositiveInt(this.env.TRANSCRIPT_RECOVERY_RETENTION_MS, DEFAULT_RECOVERY_RETENTION_MS),
+    );
+  }
+
+  private async expireSnapshot(): Promise<boolean> {
+    if (!this.session || Date.now() < this.lastActivityAt + this.retentionMs()) return false;
+    this.resetInMemorySession(this.session.roomId, this.session.qaModel);
+    await this.state.storage.delete("snapshot");
+    this.lastActivityAt = Date.now();
+    for (const viewer of this.viewers.values()) this.send(viewer.socket, this.snapshotMessage(viewer));
+    return true;
+  }
+
   async alarm(): Promise<void> {
     await this.loaded;
-    if (this.viewers.size !== 0) return;
+    if (!this.session || await this.expireSnapshot()) return;
+    if (this.viewers.size !== 0) {
+      await this.state.storage.setAlarm(this.lastActivityAt + this.retentionMs());
+      return;
+    }
 
     if (
       this.session?.status === "live" ||
@@ -336,36 +357,23 @@ export class TranscriptRoom {
       await this.persist();
       return;
     }
-    if (!this.session) return;
-    const recoveryRetentionMs = parsePositiveInt(
-      this.env.TRANSCRIPT_RECOVERY_RETENTION_MS,
-      DEFAULT_RECOVERY_RETENTION_MS,
-    );
-    if (
-      shouldRetainRecoverableTranscriptSnapshot(
-        this.session,
-        Date.now(),
-        recoveryRetentionMs,
-      )
-    ) {
-      await this.state.storage.setAlarm(
-        this.session.updatedAt + recoveryRetentionMs,
-      );
+    if (this.session.status !== "idle") {
+      await this.state.storage.setAlarm(this.lastActivityAt + this.retentionMs());
       return;
     }
-    if (
-      this.session.status === "idle" ||
-      this.session.status === "takeover_needed" ||
-      this.session.status === "error"
-    ) {
-      await this.state.storage.delete("snapshot");
-      this.resetInMemorySession(this.session.roomId, this.session.qaModel);
-    }
+    await this.state.storage.delete("snapshot");
+    this.resetInMemorySession(this.session.roomId, this.session.qaModel);
   }
 
   private async load(): Promise<void> {
     const snapshot = await this.state.storage.get<PersistedSnapshot>("snapshot");
     if (!snapshot) return;
+    this.lastActivityAt = snapshot.lastActivityAt ?? snapshot.session.updatedAt;
+    if (Date.now() >= this.lastActivityAt + this.retentionMs()) {
+      await this.state.storage.delete("snapshot");
+      this.lastActivityAt = Date.now();
+      return;
+    }
     const shouldRecoverAutomatically =
       shouldAutomaticallyRecoverPersistedTranscriptSession(snapshot.session);
     this.session = recoverPersistedTranscriptSession(
@@ -3197,7 +3205,9 @@ export class TranscriptRoom {
           locale: this.transcriptionConnectionOptions.locale,
         }
       : undefined;
-    await this.state.storage.put("snapshot", {
+    if (this.viewers.size) this.lastActivityAt = Date.now();
+    const snapshot = {
+      lastActivityAt: this.lastActivityAt,
       session: this.session,
       segments: this.segmentsForSnapshot(),
       minutes: this.minutes,
@@ -3206,23 +3216,15 @@ export class TranscriptRoom {
       serviceVersion: this.serviceVersion(),
       transcriptionConfig,
       providerLanguage: this.sessionProviderLanguage,
-    } satisfies PersistedSnapshot);
-    await this.armCleanupAlarm();
+    } satisfies PersistedSnapshot;
+    await Promise.all([this.state.storage.put("snapshot", snapshot), this.armCleanupAlarm()]);
   }
 
   private async armCleanupAlarm(): Promise<void> {
-    const ttlMs =
-      this.session?.status === "takeover_needed" ||
-      this.session?.status === "error"
-        ? parsePositiveInt(
-            this.env.TRANSCRIPT_RECOVERY_RETENTION_MS,
-            DEFAULT_RECOVERY_RETENTION_MS,
-          )
-        : parsePositiveInt(
-            this.env.TRANSCRIPT_IDLE_TTL_MS,
-            DEFAULT_IDLE_TTL_MS,
-          );
-    await this.state.storage.setAlarm(Date.now() + ttlMs);
+    const expiresAt = this.lastActivityAt + this.retentionMs();
+    const idleAt = Date.now() + parsePositiveInt(this.env.TRANSCRIPT_IDLE_TTL_MS, DEFAULT_IDLE_TTL_MS);
+    const recovering = this.session?.status === "takeover_needed" || this.session?.status === "error";
+    await this.state.storage.setAlarm(recovering ? expiresAt : Math.min(idleAt, expiresAt));
   }
 
   private resetInMemorySession(
