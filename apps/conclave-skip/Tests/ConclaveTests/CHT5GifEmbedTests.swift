@@ -286,6 +286,7 @@ struct ChatSuppressedEmbedsSendTests {
 
     private func joinedViewModel() -> MeetingViewModel {
         let viewModel = isolatedViewModel(defaults: AIConsentFixtures.acceptedDefaults())
+        viewModel.shell.aiConsent.applyRoom(AIConsentFixtures.room)
         viewModel.state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
         viewModel.state.sfuUserId = "local@example.com"
         viewModel.state.displayName = "Local"

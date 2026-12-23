@@ -369,6 +369,7 @@ struct CHT7AssistantRowTests {
         await ChatFixtureTestGate.acquire()
         defer { ChatFixtureTestGate.release() }
         let shell = MeetingShellPresenter(defaults: AIConsentFixtures.acceptedDefaults())
+        shell.aiConsent.applyRoom(AIConsentFixtures.room)
         let driver = ChatFixtureDriver.installOnStage(state: .busy, shell: shell)
         #expect(shell.chat.rows.entry(for: "s-a1").assistant?.state == .thinking)
         #expect(shell.chat.rows.entry(for: "s-a2").assistant?.state == .streaming)

@@ -90,6 +90,11 @@ final class MeetingShellPresenter {
         panels.afterSnapshotChanged = { [weak self] in
             self?.syncChatWithPanels()
         }
+        consent.openHost = { [weak self] in
+            guard let self else { return AIConsentHost.stage }
+            if self.chatPanelIsCurrent { return AIConsentHost.chat }
+            return self.transcript.isPanelOpen ? AIConsentHost.transcript : AIConsentHost.stage
+        }
     }
 
     var currentInputs: MeetingShellInputs { inputs }

@@ -2,6 +2,8 @@ import Foundation
 
 @MainActor
 enum AIConsentFixtures {
+    static let room = RoomAIState(assistantModel: nil, features: nil)
+
     static func acceptedDefaults() -> UserDefaults {
         let defaults = IsolatedDefaults.make()
         let store = AIConsentStore(defaults: defaults)
@@ -12,6 +14,8 @@ enum AIConsentFixtures {
     }
 
     static func accepted() -> AIConsentPresenter {
-        AIConsentPresenter(defaults: acceptedDefaults())
+        let consent = AIConsentPresenter(defaults: acceptedDefaults())
+        consent.applyRoom(room)
+        return consent
     }
 }

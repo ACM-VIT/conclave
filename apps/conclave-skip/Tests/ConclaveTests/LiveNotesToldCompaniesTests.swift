@@ -16,6 +16,7 @@ struct LiveNotesToldCompaniesTests {
 
         init() {
             viewModel.state.userId = "me"
+            viewModel.shell.aiConsent.applyRoom(AIConsentFixtures.room)
         }
 
         func notes(captions: String, controller: String = "bob") {

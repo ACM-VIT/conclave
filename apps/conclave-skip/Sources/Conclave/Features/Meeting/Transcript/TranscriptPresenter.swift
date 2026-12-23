@@ -476,7 +476,7 @@ final class TranscriptPresenter {
         let resume: () -> Void = afterConsent ?? { [weak self] in
             _ = self?.start(options: options)
         }
-        guard aiConsent.allowsLiveNotes(options: options, proceed: resume) else { return false }
+        guard aiConsent.allowsLiveNotes(options: options, host: AIConsentHost.transcript, proceed: resume) else { return false }
         let kind = current.startKind == TranscriptStartKind.takeover ? TranscriptCommandKind.takeover : TranscriptCommandKind.start
         let accepted = dispatch(TranscriptCommand.make(kind, options: options))
         if accepted { drafts.clearKeys() }
@@ -550,7 +550,7 @@ final class TranscriptPresenter {
 
     private func allowsQuestion(_ resume: @escaping () -> Void) -> Bool {
         aiConsent.allowsTranscriptQuestion(qaModel: state?.sessionQaModel ?? TranscriptConfiguration.defaultAssistantModel,
-                                           proceed: resume)
+                                           host: AIConsentHost.transcript, proceed: resume)
     }
 
     @discardableResult

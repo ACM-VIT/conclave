@@ -21,6 +21,8 @@ struct NativeConclaveAssistantError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
+struct AIConsentRefused: Error {}
+
 struct ConclaveAssistantRelayTask: Codable, Equatable {
     let id: String
     let kind: String
@@ -266,9 +268,11 @@ enum NativeConclaveAssistantService {
         history: [ConclaveAssistantHistoryItem],
         transcript: String = "",
         transcriptActive: Bool = false,
+        consent: AIConsentPresenter,
         baseURL: URL? = NativeAuthService.resolveAppBaseURL(),
         onEvent: @escaping NativeConclaveAssistantEventHandler
     ) async throws -> NativeConclaveAssistantResult {
+        guard await consent.confirmsAssistant() else { throw AIConsentRefused() }
         let request = try makeRequest(answerId: answerId, question: question, relayToken: relayToken, history: history,
                                       transcript: transcript, transcriptActive: transcriptActive, baseURL: baseURL)
         guard let url = request.url else {

@@ -1258,7 +1258,7 @@ final class MeetingViewModel {
         #if SKIP
         webRTCClient.prewarmMediaStack()
         #endif
-        transcriptService = TranscriptService(state: transcriptState, socketManager: socketManager)
+        transcriptService = TranscriptService(state: transcriptState, socketManager: socketManager, consent: shell.aiConsent)
 
         transcriptState.onStageInputChanged = { [weak self] in
             self?.requestStageRefresh()
@@ -1827,6 +1827,7 @@ final class MeetingViewModel {
                     self.webRTCClient.invalidateWebcamReceiverCapacityAuthority()
                 }
                 if !self.isIntentionalLeave {
+                    self.shell.aiConsent.roomConnectionLost()
                     if self.state.connectionState == .joined ||
                         self.state.isRecoveringConnection ||
                         CallSessionCoordinator.shared.isInCall {
@@ -3007,6 +3008,7 @@ final class MeetingViewModel {
     }
 
     private func beginConnectionRecovery() {
+        shell.aiConsent.roomConnectionLost()
         state.isRecoveringConnection = true
         state.connectionState = .reconnecting
         if recoveryStartedAt == nil {
@@ -8527,8 +8529,8 @@ final class MeetingViewModel {
     }
 
     private func liveNotesProviders() -> String {
-        guard transcriptState.phase.sendsSpeech else { return "" }
-        return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: shell.aiConsent.room,
+        guard transcriptState.phase.sendsSpeech, let room = shell.aiConsent.room else { return "" }
+        return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: room,
                                                                    transcriptModel: transcriptState.sessionTranscriptModel,
                                                                    qaModel: transcriptState.sessionQaModel))
     }
@@ -8545,8 +8547,13 @@ final class MeetingViewModel {
 
     private func refreshRoomAI() async {
         let context = currentSocketEventContext()
-        guard let next = try? await socketManager.getRoomAIState(), isCurrentSocketEvent(context) else { return }
-        applyRoomAI(next)
+        repeat {
+            if let next = try? await socketManager.getRoomAIState() {
+                if isCurrentSocketEvent(context) { applyRoomAI(next) }
+                return
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        } while isCurrentSocketEvent(context) && !shell.aiConsent.knowsRoom
     }
 
     func makeStageDetailsInputs() -> StageDetailsInputs {
@@ -13051,6 +13058,7 @@ final class MeetingViewModel {
                 history: history,
                 transcript: transcriptContext.transcript,
                 transcriptActive: transcriptContext.isActive,
+                consent: shell.aiConsent,
                 onEvent: { [weak self] event in
                     guard let self, self.isCurrentJoinedCall(context) else { return }
                     if let relay = self.conclaveAssistant.handle(event, answerId: answerId) {
@@ -13079,6 +13087,12 @@ final class MeetingViewModel {
         } catch {
 
             guard isSameCallContext(context), conclaveAssistant.hasAnswer(answerId) else { return }
+            if error is AIConsentRefused {
+                conclaveAssistant.remove(answerId: answerId)
+                removeOptimisticChatMessage(id: answerId)
+                if !recapRequestId.isEmpty { recapCoordinator.reset() }
+                return
+            }
             conclaveAssistant.fail(answerId: answerId, kind: ConclaveAssistantFailurePolicy.kind(for: error))
             recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0, failed: true)
             appendConclaveAssistantAnswer(

@@ -325,6 +325,11 @@ final class TranscriptState {
             onPanelChanged?(TranscriptPanelChange.session)
         }
     }
+    private(set) var serverSessionStatus: String = "idle" {
+        didSet {
+            if oldValue != serverSessionStatus { onStageInputChanged?() }
+        }
+    }
     var errorMessage: String?
     var controllerName: String? {
         didSet {
@@ -446,6 +451,11 @@ final class TranscriptState {
         onPanelChanged?(TranscriptPanelChange.session)
     }
 
+    func applyServerSessionStatus(_ status: String) {
+        if serverSessionStatus != status { serverSessionStatus = status }
+        if sessionStatus != status { sessionStatus = status }
+    }
+
     func markSessionSnapshot() {
         guard !hasSessionSnapshot else { return }
         hasSessionSnapshot = true
@@ -473,6 +483,7 @@ final class TranscriptState {
     }
 
     var isLive: Bool { sessionStatus == "live" }
+    var serverSaysNotesAreLive: Bool { serverSessionStatus == "live" }
     var isBusy: Bool { sessionStatus == "starting" || sessionStatus == "stopping" }
     var isRunning: Bool {
         sessionStatus == "starting" ||
@@ -660,7 +671,7 @@ final class TranscriptState {
     func resetAll() {
         clearSegments()
         connectionStatus = .idle
-        sessionStatus = "idle"
+        applyServerSessionStatus("idle")
         errorMessage = nil
         controllerName = nil
         sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel

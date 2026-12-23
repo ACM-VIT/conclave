@@ -15,7 +15,9 @@ struct AIConsentTests {
     }
 
     private func consent(_ defaults: UserDefaults = IsolatedDefaults.make()) -> AIConsentPresenter {
-        AIConsentPresenter(defaults: defaults)
+        let presenter = AIConsentPresenter(defaults: defaults)
+        presenter.applyRoom(AIConsentFixtures.room)
+        return presenter
     }
 
     private func options(_ transcript: String, _ qa: String) -> TranscriptStartOptions {
@@ -24,9 +26,10 @@ struct AIConsentTests {
 
     @Test func everyCompanyThatGetsTheSpeechOrTheTextIsNamedOnce() throws {
         let policy = AIProviderPolicy.self
-        #expect(policy.liveNotes(room: nil, transcriptModel: openAITranscribe, qaModel: gpt) == ["OpenAI"])
-        #expect(policy.liveNotes(room: nil, transcriptModel: sarvam, qaModel: claude) == ["Sarvam", "Anthropic"])
-        #expect(policy.liveNotes(room: nil, transcriptModel: sarvam, qaModel: gpt) == ["Sarvam", "OpenAI"])
+        let plain = AIConsentFixtures.room
+        #expect(policy.liveNotes(room: plain, transcriptModel: openAITranscribe, qaModel: gpt) == ["OpenAI"])
+        #expect(policy.liveNotes(room: plain, transcriptModel: sarvam, qaModel: claude) == ["Sarvam", "Anthropic"])
+        #expect(policy.liveNotes(room: plain, transcriptModel: sarvam, qaModel: gpt) == ["Sarvam", "OpenAI"])
         let host = try room(#"{"assistantModel":"claude-opus-5-5","features":{"assistant":null,"transcription":{"model":"saaras:v3","enabled":true},"minutes":{"model":"claude-opus-5-5","enabled":true},"questions":{"model":"gpt-5.4-mini","enabled":true}}}"#)
         #expect(policy.startingLiveNotes(room: host, options: options(openAITranscribe, gpt)) == ["Sarvam", "Anthropic", "OpenAI"])
         #expect(policy.liveNotes(room: host, transcriptModel: openAITranscribe, qaModel: gpt) == ["OpenAI", "Anthropic"],
@@ -35,7 +38,7 @@ struct AIConsentTests {
         #expect(policy.questions(room: host, qaModel: claude) == ["OpenAI"])
         let quiet = try room(#"{"assistantModel":null,"features":{"minutes":{"model":"claude-opus-5-5","enabled":false},"questions":{"model":"claude-opus-5-5","enabled":false}}}"#)
         #expect(policy.liveNotes(room: quiet, transcriptModel: sarvam, qaModel: gpt) == ["Sarvam"])
-        #expect(policy.assistant(room: nil) == ["OpenAI"])
+        #expect(policy.assistant(room: plain) == ["OpenAI"])
         #expect(policy.decoded(policy.encoded(["Sarvam", "Anthropic"])) == ["Sarvam", "Anthropic"] && policy.decoded("").isEmpty)
     }
 
@@ -49,12 +52,12 @@ struct AIConsentTests {
         let defaults = IsolatedDefaults.make()
         let first = consent(defaults)
         var started = 0
-        #expect(!first.allowsLiveNotes(options: options(openAITranscribe, gpt), proceed: { started += 1 }))
+        #expect(!first.allowsLiveNotes(options: options(openAITranscribe, gpt), host: .transcript, proceed: { started += 1 }))
         let prompt = try #require(first.prompt(on: .transcript))
         #expect(prompt.kind == .liveNotes && prompt.providers == ["OpenAI"] && first.prompt(on: .chat) == nil)
         first.cancel(id: prompt.id)
         #expect(first.prompt == nil && started == 0)
-        #expect(!first.allowsLiveNotes(options: options(openAITranscribe, gpt), proceed: { started += 1 }), "cancel is not a yes")
+        #expect(!first.allowsLiveNotes(options: options(openAITranscribe, gpt), host: .transcript, proceed: { started += 1 }), "cancel is not a yes")
         first.accept(id: prompt.id)
         #expect(started == 0, "a stale sheet cannot accept the next one")
         first.accept(id: try #require(first.prompt).id)
@@ -113,14 +116,31 @@ struct AIConsentTests {
     @Test func closingThePanelDropsAnUnansweredSheet() {
         let gate = consent()
         let transcript = TranscriptPresenter(aiConsent: gate)
-        _ = gate.allowsLiveNotes(options: options(sarvam, gpt), proceed: { Issue.record("nobody said yes") })
+        _ = gate.allowsLiveNotes(options: options(sarvam, gpt), host: .transcript, proceed: { Issue.record("nobody said yes") })
         transcript.panelDidClose()
         #expect(gate.prompt == nil)
         _ = gate.allowsAssistant(host: .stage, proceed: {})
         transcript.panelDidClose()
         #expect(gate.prompt?.host == .stage, "a sheet on the stage outlives the panel")
         gate.reset()
-        #expect(gate.prompt == nil && gate.room == nil)
+        #expect(gate.prompt == nil && gate.room == nil && !gate.knowsRoom)
+    }
+
+    @Test func aTapThatWaitsForTheSettingsEndsWithItsPanelOrAfterTenSeconds() async throws {
+        let gate = AIConsentPresenter(defaults: AIConsentFixtures.acceptedDefaults())
+        var waits: [Double] = []
+        gate.sleep = { waits.append($0) }
+        #expect(!gate.allowsAssistant(host: .chat, proceed: { Issue.record("the tap is out of date") }))
+        #expect(await settle { waits == [AIConsentPresenter.settingsWaitMillis] })
+        gate.sleep = { _ in try? await Task.sleep(for: .seconds(3_600)) }
+        #expect(!gate.allowsAssistant(host: .stage, proceed: { Issue.record("the panel closed") }))
+        gate.hostDidClose(.stage)
+        var sent = 0
+        #expect(!gate.allowsAssistant(host: .transcript, proceed: { Issue.record("a second tap replaces the first") }))
+        #expect(!gate.allowsAssistant(host: .transcript, proceed: { sent += 1 }))
+        await Task.yield()
+        gate.applyRoom(AIConsentFixtures.room)
+        #expect(sent == 1 && gate.prompt == nil)
     }
 
     @Test func aRecapBeforeEndingAsksFirstAndTheMeetingStaysOpen() throws {

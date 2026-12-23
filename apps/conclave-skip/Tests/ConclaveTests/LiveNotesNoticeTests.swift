@@ -81,6 +81,7 @@ struct LiveNotesNoticeTests {
 
     @Test func thePersonIsToldWhoGetsTheirSpeechWhenNotesAreOn() async {
         let viewModel = isolatedViewModel()
+        viewModel.shell.aiConsent.applyRoom(AIConsentFixtures.room)
         viewModel.transcriptState.sessionTranscriptModel = "saaras:v3"
         viewModel.transcriptState.sessionQaModel = "claude-opus-5-5"
         #expect(viewModel.makeStageNoticeInputs().liveNotesProviders.isEmpty)

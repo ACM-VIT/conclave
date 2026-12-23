@@ -904,6 +904,7 @@ final class StageFixtureSession {
         self.pattern = pattern
         self.forceScreenReader = forceScreenReader
         let owner = MeetingShellPresenter(defaults: IsolatedDefaults.make())
+        owner.aiConsent.applyRoom(AIConsentFixtures.room)
         shell = owner
         let stagePresenter = StagePresenter(shell: owner)
         stage = stagePresenter

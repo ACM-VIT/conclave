@@ -39,31 +39,33 @@ enum AIProviderPolicy {
         model.hasPrefix("claude-") ? anthropic : openAI
     }
 
-    static func assistant(room: RoomAIState?) -> [String] {
-        [responseProvider(model: room?.features?.assistant?.model ?? room?.assistantModel ?? "")]
+    static func assistant(room: RoomAIState) -> [String] {
+        [responseProvider(model: room.features?.assistant?.model ?? room.assistantModel ?? "")]
     }
 
-    static func questions(room: RoomAIState?, qaModel: String) -> [String] {
-        [responseProvider(model: room?.features?.questions?.model ?? qaModel)]
+    static func questions(room: RoomAIState, qaModel: String) -> [String] {
+        [responseProvider(model: room.features?.questions?.model ?? qaModel)]
     }
 
-    static func startingLiveNotes(room: RoomAIState?, options: TranscriptStartOptions) -> [String] {
-        liveNotes(room: room, transcriptModel: room?.features?.transcription?.model ?? options.transcriptModel, qaModel: options.qaModel)
+    static func minutes(room: RoomAIState, qaModel: String) -> [String] {
+        let features = room.features
+        guard features?.minutes != nil || features?.questions != nil else { return questions(room: room, qaModel: qaModel) }
+        return [responseProvider(model: features?.minutes?.model ?? room.assistantModel ?? "")]
     }
 
-    static func liveNotes(room: RoomAIState?, transcriptModel: String, qaModel: String) -> [String] {
-        let features = room?.features
+    static func startingLiveNotes(room: RoomAIState, options: TranscriptStartOptions) -> [String] {
+        liveNotes(room: room, transcriptModel: room.features?.transcription?.model ?? options.transcriptModel, qaModel: options.qaModel)
+    }
+
+    static func liveNotes(room: RoomAIState, transcriptModel: String, qaModel: String) -> [String] {
         var result = [transcriptionProvider(model: transcriptModel)]
-        let questionsModel = features?.questions?.model ?? qaModel
-        let hasTextProfiles = features?.minutes != nil || features?.questions != nil
-        let minutesModel = hasTextProfiles ? (features?.minutes?.model ?? room?.assistantModel ?? "") : questionsModel
-        if features?.minutes?.isEnabled ?? true { append(responseProvider(model: minutesModel), to: &result) }
-        if features?.questions?.isEnabled ?? true { append(responseProvider(model: questionsModel), to: &result) }
+        if room.features?.minutes?.isEnabled ?? true { append(minutes(room: room, qaModel: qaModel), to: &result) }
+        if room.features?.questions?.isEnabled ?? true { append(questions(room: room, qaModel: qaModel), to: &result) }
         return result
     }
 
-    private static func append(_ provider: String, to list: inout [String]) {
-        if !list.contains(provider) { list.append(provider) }
+    private static func append(_ providers: [String], to list: inout [String]) {
+        for provider in providers where !list.contains(provider) { list.append(provider) }
     }
 
     static func encoded(_ providers: [String]) -> String {
