@@ -1,5 +1,6 @@
 package conclave.module
 
+import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -18,6 +19,8 @@ import org.mediasoup.droid.SendTransport
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.webrtc.AudioTrack
+import org.webrtc.FakeAudioPeerConnectionFactory
 import org.webrtc.MediaStreamTrack
 import org.webrtc.RtpParameters
 import org.webrtc.ScreenCapturerAndroid
@@ -37,7 +40,11 @@ class VideoProducerRefreshTests {
         @Volatile var closed = false
         override fun getId(): String = fakeId ?: ""
         override fun isClosed(): Boolean = closed
-        override fun close() { closed = true }
+        var onClose: (() -> Unit)? = null
+        override fun close() {
+            closed = true
+            onClose?.invoke()
+        }
         override fun pause() {}
         override fun resume() {}
         override fun setMaxSpatialLayer(spatialLayer: Int) {}
@@ -50,11 +57,19 @@ class VideoProducerRefreshTests {
         override fun state(): MediaStreamTrack.State = MediaStreamTrack.State.LIVE
     }
 
+    class FakeSilentTrack : AudioTrack(0L) {
+        var onEvent: ((String) -> Unit)? = null
+        override fun id(): String = "silent-audio"
+        override fun dispose() { onEvent?.invoke("silent track disposed") }
+    }
+
     class AckingSocket : io.socket.client.Socket(null, "/", null) {
         @Volatile var holdNextClose = false
         @Volatile var heldClose: io.socket.client.Ack? = null
+        @Volatile var onEmit: ((String, List<Any?>) -> Unit)? = null
         override fun emit(event: String?, vararg args: Any?): io.socket.emitter.Emitter {
             val ack = args.lastOrNull() as? io.socket.client.Ack
+            onEmit?.invoke(event.orEmpty(), args.toList())
             if (event == "closeProducer" && holdNextClose) {
                 holdNextClose = false
                 heldClose = ack
@@ -66,10 +81,14 @@ class VideoProducerRefreshTests {
     }
 
     class RecordingSendTransport : SendTransport(0L) {
+        var onProduce: ((List<RtpParameters.Encoding>) -> Unit)? = null
         var maxBitrates: CopyOnWriteArrayList<Int>? = null
         var firstAck: CountDownLatch? = null
         var heldProduce = 1
         var idPrefix: String? = null
+        var session: Listener? = null
+        var onEvent: ((String) -> Unit)? = null
+        var rejectsAudio = false
         override fun isClosed(): Boolean = false
         override fun getId(): String = "send-1"
         override fun close() {}
@@ -81,14 +100,26 @@ class VideoProducerRefreshTests {
             codec: String?,
             appData: String?,
         ): Producer {
+            if (track is AudioTrack && rejectsAudio) error("Audio rejected")
+            val kind = if (track is AudioTrack) "audio" else "video"
+            onEvent?.invoke("negotiate $kind active=${encodings.orEmpty().map { it.active }}")
+            val dtls = "{\"role\":\"client\",\"fingerprints\":[{\"algorithm\":\"sha-256\",\"value\":\"00\"}]}"
+            if (track is AudioTrack) session?.onConnect(this, dtls)
+            session?.onProduce(this, kind, "{}", appData.orEmpty())
+            if (track is AudioTrack) {
+                return newProducer("silent").also { it.onClose = { onEvent?.invoke("silent producer closed") } }
+            }
+            onProduce?.invoke(encodings.orEmpty())
             val produced = maxBitrates!!
             produced.add(encodings.orEmpty().maxOf { it.maxBitrateBps ?: 0 })
             if (produced.size == heldProduce) firstAck!!.await(5, TimeUnit.SECONDS)
-            return (Unsafe::class.java.getDeclaredField("theUnsafe").let {
-                it.isAccessible = true
-                it.get(null) as Unsafe
-            }.allocateInstance(FakeProducer::class.java) as FakeProducer).also { it.fakeId = "${idPrefix}-${produced.size + 1}" }
+            return newProducer("${idPrefix}-${produced.size + 1}")
         }
+
+        private fun newProducer(id: String): FakeProducer = (Unsafe::class.java.getDeclaredField("theUnsafe").let {
+            it.isAccessible = true
+            it.get(null) as Unsafe
+        }.allocateInstance(FakeProducer::class.java) as FakeProducer).also { it.fakeId = id }
     }
 
     private class Call(
@@ -147,6 +178,7 @@ class VideoProducerRefreshTests {
         val socket = unsafe.allocateInstance(SocketIOManager::class.java) as SocketIOManager
         SocketIOManager::class.java.getDeclaredField("socket").apply { isAccessible = true }.set(socket, wire)
         field("socketManager").set(media, socket)
+        field("mainHandler").set(media, Handler(Looper.getMainLooper()))
         field("sendTransport").set(media, transport)
         field("sendTransportLane").set(media, lane)
         field("sendProducerLanes").set(media, java.util.IdentityHashMap<Producer, SendTransportLane>(mapOf(old to lane)))
@@ -181,6 +213,127 @@ class VideoProducerRefreshTests {
         CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).launch(start = CoroutineStart.UNDISPATCHED) {
             media.refreshLocalMediaForQualitySettings()
         }
+    }
+
+    private fun startSendSession(call: Call, onTrackEvent: (String) -> Unit = {}) {
+        val session = call.media.SendSessionListener(field("socketManager").get(call.media) as SocketIOManager)
+        val factory = unsafe.allocateInstance(FakeAudioPeerConnectionFactory::class.java) as FakeAudioPeerConnectionFactory
+        factory.makeTrack = {
+            (unsafe.allocateInstance(FakeSilentTrack::class.java) as FakeSilentTrack).also { it.onEvent = onTrackEvent }
+        }
+        call.transport.session = session
+        field("sendSession").set(call.media, session)
+        field("peerConnectionFactory").set(call.media, factory)
+    }
+
+    private fun diagnosticCount(code: String) = CallDiagnostics.shared.events.toList().count { it.code == code }
+
+    private fun assertCameraPublishesOneLayerWithoutAudioFirst(call: Call) {
+        val layerCounts = CopyOnWriteArrayList<Int>()
+        call.transport.onProduce = { layerCounts.add(it.size) }
+        val before = diagnosticCount("media.silentAudioFailed")
+        call.firstAck.countDown()
+
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
+        settle()
+
+        assertEquals("camera-2", (field("videoProducer").get(call.media) as Producer).id)
+        assertEquals(listOf(1), layerCounts.toList())
+        assertEquals(before + 1, diagnosticCount("media.silentAudioFailed"))
+
+        field("webcamReceiverCapacityRoomId").set(call.media, "room")
+        field("webcamReceiverCapacityProofCache").set(call.media, WebcamReceiverCapacityProofCache("room"))
+        for (quality in listOf(ConnectionQuality.poor, ConnectionQuality.good)) {
+            call.media.applyLocalBandwidthProfile(quality)
+            refresh(call.media, "camera", quality)
+            settle()
+        }
+
+        assertEquals("camera-2", (field("videoProducer").get(call.media) as Producer).id)
+        assertEquals(WebcamProducerTopology.vp8SingleLayer, field("webcamProducerTopology").get(call.media))
+        assertEquals(listOf(1), layerCounts.toList())
+        assertEquals(before + 1, diagnosticCount("media.silentAudioFailed"))
+        assertEquals(0, (field("peerConnectionFactory").get(call.media) as FakeAudioPeerConnectionFactory).openSources)
+    }
+
+    @Test
+    fun aCameraStillPublishesOneLayerWhenTheSilentAudioSectionIsRejected() {
+        val call = publishingCall("camera")
+        startSendSession(call)
+        call.transport.rejectsAudio = true
+        assertCameraPublishesOneLayerWithoutAudioFirst(call)
+    }
+
+    @Test
+    fun aCameraStillPublishesOneLayerWhenNoSilentAudioTrackCanBeMade() {
+        val call = publishingCall("camera")
+        startSendSession(call)
+        (field("peerConnectionFactory").get(call.media) as FakeAudioPeerConnectionFactory).makeTrack = null
+        assertCameraPublishesOneLayerWithoutAudioFirst(call)
+    }
+
+    @Test
+    fun aCameraProducedFirstFollowsOneSilentAudioSectionTheSfuNeverSees() {
+        val call = publishingCall("camera")
+        val events = CopyOnWriteArrayList<String>()
+        startSendSession(call) { events.add(it) }
+        call.transport.onEvent = { events.add(it) }
+        call.socket.onEmit = { event, args ->
+            when (event) {
+                "connectProducerTransport" -> events.add("signal connect")
+                "produce" -> events.add("signal ${(args.first() as JSONObject).getString("kind")}")
+            }
+        }
+        call.firstAck.countDown()
+
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
+        changeSettings(call.media, cameraMaxBitrateBps = 1_200_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-3" }
+
+        assertEquals(
+            listOf(
+                "negotiate audio active=[false]",
+                "silent producer closed",
+                "silent track disposed",
+                "signal connect",
+                "negotiate video active=[true, true, true]",
+                "signal video",
+                "negotiate video active=[true, true, true]",
+                "signal video",
+            ),
+            events.toList(),
+        )
+    }
+
+    @Test
+    fun webcamSimulcastSendsThreeLayersWithOneNetworkPriority() {
+        val call = publishingCall("camera")
+        val attempts = CopyOnWriteArrayList<List<Int>>()
+        call.transport.onProduce = { encodings -> attempts.add(encodings.map { it.networkPriority }) }
+        call.firstAck.countDown()
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { call.maxBitrates.isNotEmpty() }
+
+        assertEquals(listOf(listOf(1, 1, 1)), attempts.toList())
+    }
+
+    @Test
+    fun rejectedWebcamSimulcastRecordsOneDiagnosticAndRetriesOneLayer() {
+        val call = publishingCall("camera")
+        val layerCounts = CopyOnWriteArrayList<Int>()
+        call.transport.onProduce = { encodings ->
+            layerCounts.add(encodings.size)
+            if (encodings.size > 1) error("Simulcast rejected")
+        }
+        val before = diagnosticCount("media.webcamSimulcastFallback")
+        call.firstAck.countDown()
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
+
+        assertEquals(listOf(3, 1), layerCounts.toList())
+        assertEquals(before + 1, diagnosticCount("media.webcamSimulcastFallback"))
     }
 
     @Test
@@ -239,12 +392,12 @@ class VideoProducerRefreshTests {
         field(if (kind == "camera") "videoProducerBandwidthSignature" else "screenProducerBandwidthSignature").set(call.media, null)
     }
 
-    private fun refresh(media: WebRTCClient, kind: String) {
+    private fun refresh(media: WebRTCClient, kind: String, quality: ConnectionQuality = ConnectionQuality.good) {
         CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).launch(start = CoroutineStart.UNDISPATCHED) {
             if (kind == "camera") {
-                media.refreshLocalVideoProducerForBandwidthProfile(ConnectionQuality.good)
+                media.refreshLocalVideoProducerForBandwidthProfile(quality)
             } else {
-                media.refreshLocalScreenProducerForBandwidthProfile(ConnectionQuality.good)
+                media.refreshLocalScreenProducerForBandwidthProfile(quality)
             }
         }
     }
