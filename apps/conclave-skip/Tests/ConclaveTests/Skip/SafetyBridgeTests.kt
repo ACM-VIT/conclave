@@ -110,4 +110,22 @@ class SafetyBridgeTests {
         assertTrue(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI"))))
         assertFalse(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("Anthropic"))))
     }
+
+    @Test fun theLiveNotesNoticeWaitsForAnAnswerAndShowsOnce() {
+        val center = MeetingNoticeCenter(platform = NoticePlatform.android)
+        fun inputs(providers: String, notes: LiveNotesState = LiveNotesState.live) = StageNoticeInputs.make(callSession = 1,
+            localUserId = "you", isScreenSharing = true, liveNotes = notes, liveNotesProviders = providers)
+        center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 0.0)
+        val notice = center.banner!!
+        assertEquals(NoticeKind.liveNotesStarted, notice.kind)
+        assertEquals(listOf("ok", "leave"), notice.actions.toList().map { it.id })
+        assertTrue(notice.needsAnswer)
+        assertFalse(notice.hasCloseButton)
+        assertFalse(center.expireIfDue(nowMillis = 3_600_000.0))
+        center.dismiss(id = notice.id, nowMillis = 3_600_001.0)
+        assertEquals(NoticeKind.sharing, center.banner?.kind)
+        center.applyState(inputs("", LiveNotesState.off), nowMillis = 3_600_002.0)
+        center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 3_600_003.0)
+        assertEquals(NoticeKind.sharing, center.banner?.kind)
+    }
 }
