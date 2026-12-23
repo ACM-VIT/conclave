@@ -1451,7 +1451,7 @@ final class ConclaveTests: XCTestCase {
         )
         let fallback = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "   ",
             minPlayers: 2,
             maxPlayers: 2,
@@ -1483,7 +1483,7 @@ final class ConclaveTests: XCTestCase {
         )
         let wordle = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "Word puzzle",
             minPlayers: 2,
             maxPlayers: 8,
@@ -1506,7 +1506,7 @@ final class ConclaveTests: XCTestCase {
         )
 
         XCTAssertEqual(GameVotePresentationPolicy.leader(in: vote)?.id, "wordle")
-        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Wordle")
+        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Letters")
         XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(noVotes), "Start leader")
         XCTAssertTrue(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 0, total: 2, hasHostActions: false))
         XCTAssertFalse(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 1, total: 2, hasHostActions: false))
