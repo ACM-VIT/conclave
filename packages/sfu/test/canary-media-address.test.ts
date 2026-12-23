@@ -18,6 +18,25 @@ const mediaSourceFor = async (candidateIp: string): Promise<string> => {
   const media = createSocket("udp4");
   media.bind(0, "0.0.0.0");
   await once(media, "listening");
+  const sendTransport = {
+    id: "send",
+    iceParameters: { usernameFragment: "loopback", password: "loopback-password-0123456789", iceLite: true },
+    iceCandidates: [
+      {
+        foundation: "udpcandidate",
+        priority: 1,
+        ip: "192.0.2.10",
+        address: "192.0.2.10",
+        protocol: "udp",
+        port: media.address().port,
+        type: "host",
+      },
+    ],
+    dtlsParameters: {
+      role: "auto",
+      fingerprints: [{ algorithm: "sha-256", value: Array.from({ length: 32 }, () => "AB").join(":") }],
+    },
+  };
   const answers: Record<string, object> = {
     joinRoom: {
       status: "joined",
@@ -26,25 +45,6 @@ const mediaSourceFor = async (candidateIp: string): Promise<string> => {
           { kind: "audio", mimeType: "audio/opus", preferredPayloadType: 100, clockRate: 48_000, channels: 2 },
         ],
         headerExtensions: [],
-      },
-    },
-    createProducerTransport: {
-      id: "send",
-      iceParameters: { usernameFragment: "loopback", password: "loopback-password-0123456789", iceLite: true },
-      iceCandidates: [
-        {
-          foundation: "udpcandidate",
-          priority: 1,
-          ip: "192.0.2.10",
-          address: "192.0.2.10",
-          protocol: "udp",
-          port: media.address().port,
-          type: "host",
-        },
-      ],
-      dtlsParameters: {
-        role: "auto",
-        fingerprints: [{ algorithm: "sha-256", value: Array.from({ length: 32 }, () => "AB").join(":") }],
       },
     },
     connectProducerTransport: { success: true },
@@ -57,10 +57,10 @@ const mediaSourceFor = async (candidateIp: string): Promise<string> => {
   });
   const io = new Server(http);
   io.on("connection", (socket) => {
-    socket.onAny((event: string, ...values: unknown[]) => {
-      const ack = values.at(-1);
-      if (typeof ack === "function") ack(answers[event]);
-    });
+    socket.on("createProducerTransport", (ack: (answer: object) => void) => ack(sendTransport));
+    for (const [event, answer] of Object.entries(answers)) {
+      socket.on(event, (_payload: unknown, ack: (answer: object) => void) => ack(answer));
+    }
   });
   http.listen(0, "127.0.0.1");
   await once(http, "listening");
