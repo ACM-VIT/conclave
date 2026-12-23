@@ -175,8 +175,23 @@ const createIdleSession = (roomId: string): StoredTranscriptSession => ({
   
 
 const NOTES_CHANGED = "The notes changed before you answered. Please try again.";
-const ROOM_AI_UNREADABLE =
-  "Room AI settings could not be loaded. Please reconnect and try again.";
+class RoomAiUnreadable extends Error {
+  constructor(readonly status?: number) {
+    super("Room AI settings could not be loaded. Please reconnect and try again.");
+  }
+}
+
+const NOTES_PROVIDERS = ["openai", "anthropic", "sarvam"] as const;
+
+type SettingsRoute = Pick<Parameters<typeof fetchRoomAiEnvironment>[0], "sfuUrl" | "identity">;
+
+const settingsRoute = (
+  { sfuUrl, userId, clientId, channelId }: Viewer,
+  roomId: string,
+): SettingsRoute | null =>
+  sfuUrl && clientId && channelId
+    ? { sfuUrl, identity: { userId, roomId, clientId, channelId } }
+    : null;
 
 type NotesTextFeature = "minutes" | "questions";
 
@@ -252,7 +267,7 @@ export class TranscriptRoom {
   private responseApiKey: string | null = null;
   private responseEnvironment: Env | null = null;
   private responseAbort = new AbortController();
-  private responseRoute: {sfuUrl: string; identity: {userId: string; roomId: string; clientId: string; channelId: string}} | null = null;
+  private usesRoomSettings = false;
   private personalResponseKeys: Partial<Record<"openai" | "anthropic", string>> = {};
   private transcriptionSession: LiveTranscriptionSession | null = null;
   private readonly providerDrains = new Map<number, ProviderConnection>();
@@ -438,6 +453,7 @@ export class TranscriptRoom {
       this.minutes.updatedAt ??
       Date.now();
     this.sequence = snapshot.sequence ?? this.segments.length;
+    this.usesRoomSettings = snapshot.usesRoomSettings !== false;
     const { providerLanguage } = this.savedTranscription(snapshot);
     this.sessionProviderLanguage = providerLanguage;
     this.session = {
@@ -1024,32 +1040,16 @@ export class TranscriptRoom {
       ? message.qaModel!
       : DEFAULT_QA_MODEL;
     const assistantKeyProvider = getResponseProvider(qaModel);
-    const providers = ["openai", "anthropic", "sarvam"] as const;
-    const routedRoom = Boolean(viewer.sfuUrl && viewer.clientId && viewer.channelId);
-    let effectiveEnv: AiEnvironment = routedRoom ? roomAiEnvironment(this.env, {}) : { ...this.env };
+    const route = settingsRoute(viewer, roomId);
+    let effectiveEnv: AiEnvironment = { ...this.env };
     let usesRoomKey = false;
-    if (
-      viewer.sfuUrl &&
-      viewer.clientId &&
-      viewer.channelId
-    ) {
+    if (route) {
       try {
-        const roomEnv = await fetchRoomAiEnvironment({
-          sfuUrl: viewer.sfuUrl,
-          secret: this.env.TRANSCRIPT_TOKEN_SECRET,
-          identity: {
-            userId: viewer.userId,
-            roomId,
-            clientId: viewer.clientId,
-            channelId: viewer.channelId,
-          },
-          providers: [...providers],
-        });
+        const roomEnv = await this.readRoomSettings(route);
         effectiveEnv = roomAiEnvironment(this.env, roomEnv);
-        usesRoomKey = providers.some((provider) => Boolean(getProviderApiKey(roomEnv, provider)));
+        usesRoomKey = NOTES_PROVIDERS.some((provider) => Boolean(getProviderApiKey(roomEnv, provider)));
       } catch (error) {
-        console.warn("[Transcript] room AI lookup failed:", JSON.stringify(describeRoomAiLookupFailure(error)));
-        refuse(ROOM_AI_UNREADABLE);
+        refuse((error as Error).message);
         return;
       }
       if (
@@ -1155,7 +1155,7 @@ export class TranscriptRoom {
     const transportMode = normalizeTransportMode(message.transportMode);
     const wasIdle = existingStatus === "idle" || existingStatus === "error";
     this.responseApiKey = responseKey.ok ? responseKey.apiKey : null;
-    this.responseRoute = viewer.sfuUrl && viewer.clientId && viewer.channelId ? {sfuUrl: viewer.sfuUrl, identity: {userId: viewer.userId, roomId, clientId: viewer.clientId, channelId: viewer.channelId}} : null;
+    this.usesRoomSettings = route !== null;
     this.personalResponseKeys = personalResponseKeys;
     this.session = {
       roomId,
@@ -1298,7 +1298,6 @@ export class TranscriptRoom {
     this.responseAbort.abort();
     this.responseAbort = new AbortController();
     this.responseEnvironment = null;
-    this.responseRoute = null;
     this.personalResponseKeys = {};
     this.session = {
       ...createIdleSession(roomId),
@@ -1357,8 +1356,7 @@ export class TranscriptRoom {
         !this.refuseWithoutConsent(viewer, message, companies)
       );
     } catch (error) {
-      console.warn("[Transcript] room AI lookup failed:", JSON.stringify(describeRoomAiLookupFailure(error)));
-      this.sendError(viewer, ROOM_AI_UNREADABLE);
+      this.sendError(viewer, (error as Error).message);
       return false;
     }
   }
@@ -2985,7 +2983,6 @@ export class TranscriptRoom {
     this.responseAbort.abort();
     this.responseAbort = new AbortController();
     this.responseEnvironment = null;
-    this.responseRoute = null;
     this.personalResponseKeys = {};
     this.resetTranscriptionAudioState();
     this.voiceChecks.clear();
@@ -3074,8 +3071,14 @@ export class TranscriptRoom {
 
   private async forceRefreshMinutes(viewer: Viewer, message: MinutesRefreshEnvelope): Promise<void> {
     const revision = this.sessionRevision;
-    const lookup = this.segments.length > 0 ? this.responseProfile("minutes") : undefined;
-    const profile = await lookup?.catch(() => null);
+    const lookup = this.segments.length > 0 ? this.responseProfile("minutes", viewer) : undefined;
+    let profile: ResponseProfile | undefined;
+    try {
+      profile = await lookup;
+    } catch (error) {
+      if (revision === this.sessionRevision) this.sendError(viewer, (error as Error).message);
+      return;
+    }
     if (revision !== this.sessionRevision) return;
     if (profile?.enabled && this.refuseWithoutConsent(viewer, message, [profile.provider])) return;
     if (this.minutesTimer !== null) {
@@ -3088,11 +3091,36 @@ export class TranscriptRoom {
     await this.regenerateMinutes(lookup);
   }
 
+  private async readRoomSettings(route: SettingsRoute): Promise<AiEnvironment> {
+    try {
+      return await fetchRoomAiEnvironment({
+        ...route,
+        secret: this.env.TRANSCRIPT_TOKEN_SECRET,
+        providers: [...NOTES_PROVIDERS],
+      });
+    } catch (error) {
+      const failure = describeRoomAiLookupFailure(error);
+      console.warn("[Transcript] room AI lookup failed:", JSON.stringify(failure));
+      throw new RoomAiUnreadable(failure.status);
+    }
+  }
+
   private async responseEnv(viewer?: Viewer): Promise<{ env: Env; isRouted: boolean }> {
-    const route = viewer?.sfuUrl && viewer.clientId && viewer.channelId ? {sfuUrl: viewer.sfuUrl, identity: {userId: viewer.userId, roomId: this.session!.roomId, clientId: viewer.clientId, channelId: viewer.channelId}} : this.responseRoute;
-    if (!route) return { env: this.responseEnvironment ?? this.env, isRouted: false };
-    const room = await fetchRoomAiEnvironment({...route, secret: this.env.TRANSCRIPT_TOKEN_SECRET, providers: ["openai", "anthropic", "sarvam"]});
-    return { env: {...this.env, ...roomAiEnvironment(this.env, room)}, isRouted: true };
+    const { roomId } = this.session!;
+    const own = viewer ? settingsRoute(viewer, roomId) : null;
+    const routes = own
+      ? [own]
+      : [...this.viewers.values()].map((present) => settingsRoute(present, roomId)).filter((route) => route !== null);
+    for (const route of routes) {
+      try {
+        const room = await this.readRoomSettings(route);
+        return { env: { ...this.env, ...roomAiEnvironment(this.env, room) }, isRouted: true };
+      } catch (error) {
+        if ((error as RoomAiUnreadable).status !== 403) throw error;
+      }
+    }
+    if (routes.length > 0 || this.usesRoomSettings) throw new RoomAiUnreadable();
+    return { env: this.responseEnvironment ?? this.env, isRouted: false };
   }
 
   private async responseProfile(feature: NotesTextFeature, viewer?: Viewer, requestedModel?: string): Promise<ResponseProfile> {
@@ -3182,9 +3210,10 @@ export class TranscriptRoom {
         this.broadcast({ type: "minutes.updated", minutes: this.minutes });
         await this.persist();
       }
-    } catch {
+    } catch (error) {
       if (signal.aborted || revision !== this.sessionRevision) return;
       if (
+        !(error instanceof RoomAiUnreadable) &&
         !this.hasAiMinutes &&
         !this.hasMinutesContent(this.minutes) &&
         this.hasEnoughContentForMinutes()
@@ -3381,6 +3410,7 @@ export class TranscriptRoom {
       serviceVersion: this.serviceVersion(),
       transcriptionConfig,
       providerLanguage: this.sessionProviderLanguage,
+      usesRoomSettings: this.usesRoomSettings,
     } satisfies PersistedSnapshot;
     await Promise.all([this.state.storage.put("snapshot", snapshot), this.armCleanupAlarm()]);
   }
@@ -3405,7 +3435,6 @@ export class TranscriptRoom {
     this.responseAbort.abort();
     this.responseAbort = new AbortController();
     this.responseEnvironment = null;
-    this.responseRoute = null;
     this.personalResponseKeys = {};
     this.segments = [];
     this.resetTranscriptionAudioState();

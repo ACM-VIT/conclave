@@ -78,6 +78,7 @@ export type PersistedSnapshot = {
   serviceVersion?: TranscriptServiceVersion;
   transcriptionConfig?: PersistedTranscriptionConfig;
   providerLanguage?: string;
+  usesRoomSettings?: boolean;
 };
 
 export type PersistedTranscriptionConfig = {
