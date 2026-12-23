@@ -13,6 +13,8 @@ type EndFlow =
   | { step: "posting"; answerId: string };
 
 type UseMeetingRecapOptions = {
+  roomId: string;
+  isJoined: boolean;
   askAssistant: (content: string) => Promise<string | null>;
   canPost: boolean;
   chatMessages: ChatMessage[];
@@ -20,6 +22,8 @@ type UseMeetingRecapOptions = {
 };
 
 export function useMeetingRecap({
+  roomId,
+  isJoined,
   askAssistant,
   canPost,
   chatMessages,
@@ -43,6 +47,7 @@ export function useMeetingRecap({
 
   const offerRecap = useCallback(() => setEndFlow({ step: "confirm" }), []);
   const cancelEnd = useCallback(() => setEndFlow({ step: "idle" }), []);
+  useEffect(() => cancelEnd, [cancelEnd, isJoined, roomId]);
   const endNow = useCallback(() => {
     setEndFlow({ step: "idle" });
     void endRoom?.();

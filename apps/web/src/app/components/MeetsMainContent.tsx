@@ -1716,6 +1716,8 @@ export default function MeetsMainContent({
     endNow,
     postRecapAndEnd,
   } = useMeetingRecap({
+    roomId,
+    isJoined,
     askAssistant,
     canPost: canPostRecapToChat,
     chatMessages,
