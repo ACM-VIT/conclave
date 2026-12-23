@@ -684,7 +684,7 @@ describe("a room whose fence did not land", () => {
     const recovery = createMemoryRoomRecoveryStore();
     const ahead = createRoomRecoveryLedger(recovery);
     expect(
-      await ahead.fence({ channelId: CHANNEL, incarnationId: "elsewhere", takesOverRecordOf: null }, Date.now() * 10, null),
+      await ahead.fence({ clientId: "conclave", channelId: CHANNEL, incarnationId: "elsewhere", takesOverRecordOf: null }, Date.now() * 10, null),
     ).toBe(true);
     const leases = sharedLeases();
     const sfuA = await startSfu(leases.forInstance("sfu-a"), { recovery });

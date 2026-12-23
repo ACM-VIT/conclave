@@ -1,3 +1,4 @@
+import { drainAccountCleanup } from "./accountCleanup.js";
 import { runDetached } from "./runDetached.js";
 import { createServer as createHttpServer } from "http";
 import type { Server as HttpServer } from "http";
@@ -128,6 +129,9 @@ export const createSfuServer = (
       });
       sendDueSchedulingEmailReminders(state).catch((error) => {
         Logger.warn("Failed to send scheduling reminders", error);
+      });
+      drainAccountCleanup(state).catch((error) => {
+        Logger.warn("Failed to finish account cleanup", error);
       });
       drainCalendarTasks(state).catch((error) => {
         Logger.warn("Failed to run calendar tasks", error);

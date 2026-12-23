@@ -439,6 +439,7 @@ const boot = async (world: World): Promise<Sfu> => {
     return new Promise<void>((resolve) => world.held.push(resolve));
   };
   const recovery: RoomRecoveryStore = {
+    forgetOwner: world.durable.recovery.forgetOwner,
     read: (channelId) => {
       const held = heldAt("read", channelId);
       return held

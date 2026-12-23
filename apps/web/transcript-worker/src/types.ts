@@ -67,6 +67,7 @@ export type Viewer = {
 };
 
 export type PersistedSnapshot = {
+  lastActivityAt?: number;
   session: TranscriptSessionState;
   segments: TranscriptSegment[];
   minutes: TranscriptMinutesSnapshot;
