@@ -14,6 +14,7 @@
     "./guest-pass-identifiers": "./src/guest-pass-identifiers.ts",
     "./host-commands": "./src/host-commands.ts",
     "./participant-reducer": "./src/participant-reducer.ts",
+    "./report": "./src/report.ts",
     "./room-recovery-pass": "./src/room-recovery-pass.ts",
     "./scheduling": "./src/scheduling.ts",
     "./test-fixtures": "./test/support/token-fixtures.ts",
