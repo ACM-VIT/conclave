@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NotebookText } from "lucide-react";
-import { emptyRoomAiState } from "@conclave/ai/room";
+import { emptyRoomAiState, type RoomAiState } from "@conclave/ai/room";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import InCallNoticeCard from "../src/app/components/InCallNoticeCard";
 import { useLiveNotesNotice } from "../src/app/hooks/useLiveNotesNotice";
@@ -12,7 +12,7 @@ import {
   type InCallNoticeLane,
 } from "../src/app/lib/in-call-notice-lane";
 import {
-  liveNotesCompanies,
+  companiesInUse,
   liveNotesNoticeText,
   type ConsentCompany,
 } from "../src/app/lib/ai-consent";
@@ -57,6 +57,7 @@ describe("the notice that live notes are on", () => {
     notice = useLiveNotesNotice(props);
     return null;
   }
+  const NOBODY: ConsentCompany[] = [];
   const meet = (
     current: TranscriptSessionState,
     patch: {
@@ -74,7 +75,11 @@ describe("the notice that live notes are on", () => {
           hasLeft={patch.hasLeft ?? false}
           session={current}
           currentUserId={patch.me ?? "sam"}
-          companies={patch.companies === undefined ? ["sarvam", "openai"] : patch.companies}
+          companies={
+            patch.companies === undefined
+              ? current.status === "live" ? ["sarvam", "openai"] : NOBODY
+              : patch.companies
+          }
           agreedCompanies={patch.agreed ?? []}
         />,
       ),
@@ -162,26 +167,66 @@ describe("the notice that live notes are on", () => {
     expect(notice.isShown).toBe(false);
   });
 
-  it("waits until the room's AI settings have loaded, also after the connection drops", async () => {
-    await meet(session(), { companies: null });
+  it("waits until the server has said which companies are in use", async () => {
+    await meet(idle, { companies: null });
     expect(notice.isShown).toBe(false);
     await meet(session());
     expect(notice.isShown).toBe(true);
+  });
+
+  it("stays while the browser cannot reach the server, and names the same companies", async () => {
+    await meet(session());
+    await meet(idle, { companies: null });
+    expect(notice.isShown).toBe(true);
+    expect(notice.companies).toEqual(["sarvam", "openai"]);
     await act(async () => notice.accept());
-    await meet(session(), { companies: null });
+    expect(notice.isShown).toBe(false);
+
+    await meet(session());
+    expect(notice.isShown).toBe(false);
+    await newPage();
     await meet(session());
     expect(notice.isShown).toBe(false);
   });
 
-  it("names the company the captions run on, not the one the room picked for next time", () => {
-    const nextTime = {
-      ...emptyRoomAiState(),
-      features: { transcription: { model: "gpt-live-transcribe" } },
-    };
-    expect(
-      liveNotesCompanies({ transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" }, nextTime),
-    ).toEqual(["sarvam", "anthropic"]);
+  it("hides when the server says after a reconnect that the notes have stopped", async () => {
+    await meet(session());
+    await meet(idle, { companies: null });
+    await meet(idle, { companies: [] });
+    expect(notice.isShown).toBe(false);
+    await meet(idle, { companies: null });
+    expect(notice.isShown).toBe(false);
   });
+});
+
+describe("the companies that get the speech and the text now", () => {
+  const OPENAI = "gpt-live-transcribe";
+  const SARVAM = "saaras:v3";
+  const text = "claude-haiku-5-5";
+  const inUse = (notes: Partial<TranscriptSessionState>, room?: Partial<RoomAiState>) =>
+    companiesInUse(
+      { status: "live", hearingModel: SARVAM, transcriptModel: SARVAM, qaModel: text, ...notes } as TranscriptSessionState,
+      { ...emptyRoomAiState(), ...room },
+    );
+
+  it("are those the captions run on, not those the room picked for next time", () => {
+    expect(inUse({}, { features: { transcription: { model: OPENAI } } })).toEqual(["sarvam", "anthropic"]);
+  });
+
+  it("are still those of the old captions while a takeover connects", () => {
+    expect(inUse({ status: "starting", hearingModel: OPENAI })).toEqual(["openai", "anthropic"]);
+  });
+
+  it("stay the same while live captions reconnect, because the held speech goes there", () => {
+    expect(inUse({ hearingModel: null })).toEqual(["sarvam", "anthropic"]);
+  });
+
+  it.each(["idle", "starting", "paused", "takeover_needed", "error"] as const)(
+    "are none when nobody hears people and notes are %s",
+    (status) => {
+      expect(inUse({ status, hearingModel: null })).toEqual([]);
+    },
+  );
 });
 
 describe("a notice with choices", () => {

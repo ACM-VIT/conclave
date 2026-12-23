@@ -43,6 +43,7 @@ async function fixture(getToken = vi.fn(async () => token())) {
   await act(async () => root.render(<Harness />));
   return {
     current: () => controller,
+    rejoin: async () => { await act(async () => root.render(<Harness />)); },
     leave: async () => { await act(async () => root.render(<Harness joined={false} />)); },
     switchIdentity: async () => { await act(async () => root.render(<Harness userId="bob" />)); },
   };
@@ -126,4 +127,35 @@ it("ignores a cancelled retry's continuation after a manual reconnect succeeds",
   await act(async () => { resolveRetry(token()); await vi.advanceTimersByTimeAsync(2000); });
   expect(current().connectionStatus).toBe("connected");
   expect(FakeSocket.sockets).toHaveLength(2);
+});
+
+it("keeps the last session the server sent while the notes worker cannot be reached", async () => {
+  const { current } = await fixture();
+  expect(current().isSessionKnown).toBe(false);
+  await act(async () => FakeSocket.sockets[0].open());
+  expect(current().isSessionKnown).toBe(false);
+  const session = { roomId: "room", status: "live", transcriptModel: "saaras:v3", hearingModel: "saaras:v3", qaModel: "gpt-6.1-sol", transportMode: "sfu", controller: null, startedAt: 1, updatedAt: 1 };
+  await act(async () => FakeSocket.sockets[0].onmessage?.({ data: JSON.stringify({ type: "snapshot", session }) }));
+  expect(current().isSessionKnown).toBe(true);
+  for (let attempt = 0; attempt < 6; attempt += 1) {
+    await act(async () => { FakeSocket.sockets.at(-1)!.close(); await vi.advanceTimersByTimeAsync(11_000); });
+  }
+  expect(FakeSocket.sockets.length).toBeGreaterThan(5);
+  expect(current().connectionStatus).toBe("connecting");
+  expect(current().isSessionKnown).toBe(true);
+  expect(current().session).toEqual(session);
+});
+
+it("does not know the session after the meeting connection drops until the server sends it again", async () => {
+  const { current, leave, rejoin } = await fixture();
+  await act(async () => FakeSocket.sockets[0].open());
+  const session = { roomId: "room", status: "idle", qaModel: "gpt-6.1-sol", updatedAt: 1 };
+  await act(async () => FakeSocket.sockets[0].onmessage?.({ data: JSON.stringify({ type: "session.state", session }) }));
+  await leave();
+  expect(current().isSessionKnown).toBe(false);
+  await rejoin();
+  await act(async () => FakeSocket.sockets.at(-1)!.open());
+  expect(current().isSessionKnown).toBe(false);
+  await act(async () => FakeSocket.sockets.at(-1)!.onmessage?.({ data: JSON.stringify({ type: "session.state", session }) }));
+  expect(current().isSessionKnown).toBe(true);
 });
