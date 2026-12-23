@@ -27,10 +27,12 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 
 6. Whoever is about to start live notes or ask Conclave AI sees a sheet that names each company in use, once per company and per use on that device. A new company asks again.
 7. The names come only from settings the SFU has sent. Until those arrive nothing is asked and nothing goes out, because the empty state would name the default company. The settings are read again after the answer: if a host changed the model while the sheet was open, the sheet comes back with the new names.
-8. Everyone else in the meeting gets a notice when live notes are on, or when they join while they are on. It blocks nothing: the microphone and the call controls keep working while it is open.
-9. The notice goes by company. It comes back when a company is added that the person has not been told about, and not when one is removed. Whoever started the notes is not told about the companies they agreed to, but is told when someone else picks another one.
-10. Speech is named by the model the captions run on, `transcriptModel` in the notes session. A change in the room's settings reaches captions only when they start again. The models that write notes and answers follow the settings at once, so those are named from the settings.
-11. Only public chat goes with a question. A direct message never does, not even one the person asking has sent.
+8. The question about live notes is asked where the request to start or move captions is sent, so a caption language switch and an automatic resume cannot skip it. If every company was agreed to before, nothing is shown.
+9. Each person has one set of companies they have been told about in this meeting. A company joins the set when they press OK on a notice that names it, when they agree to it to start or resume the notes that are running, or when they pick it in the room's AI settings. A yes from an earlier meeting does not count, and neither does a pick made before they knew that notes are on.
+10. The notice shows while a company in use is missing from that set, and at no other time. It names every company in use and blocks nothing: the microphone and the call controls keep working while it is open.
+11. The company that gets speech is that of `hearingModel` in the notes session: the model of the connection that takes audio now, or null when there is none or notes are paused. `transcriptModel` is not enough, because a takeover names the next model while speech still goes to the old one. The transcript worker derives it from the open connection, sends it on every change and never saves it. While live captions reconnect it is null, and the notice stays on `transcriptModel`, because the held speech goes there. The models that write notes and answers follow the room's settings at once, so those are named from the settings.
+12. When the browser cannot reach the meeting or the notes worker, the notice keeps the last companies the server named. Speech may still be going there.
+13. Only public chat goes with a question. A direct message never does, not even one the person asking has sent.
 
 ## Consequences
 
@@ -39,6 +41,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - Direct messages now stay in the memory of the SFU until the room closes. The privacy policy has to say so.
 - A report about a meeting that ended, or about a message older than the last 500, has to be written by hand. The support page says how.
 - Consent is remembered by the browser. Another browser or a cleared one asks again.
+- The transcript worker has to be deployed with the web app, or a person who joins during a takeover gets no notice until it is done.
 - The voice agent sends the room's audio to OpenAI and has no sheet yet.
 - Revisit when reports arrive faster than one mailbox can be read.
 
@@ -58,9 +61,13 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `packages/sfu/server/reportEmails.ts`: `buildReportEmailMessage`, `reportEmailAddress`
 - `packages/sfu/server/emailWorker.ts`: `sendEmailMessages`
 - `packages/sfu/test/report-handlers.test.ts`
-- `apps/web/src/app/lib/ai-consent.ts`: `liveNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
+- `packages/meeting-core/src/transcript-types.ts`: `TranscriptSessionState`
+- `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`
+- `apps/web/src/app/lib/ai-consent.ts`: `companiesInUse`, `chosenNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
 - `apps/web/src/app/hooks/useAiConsent.ts`: `confirmAiUse`
-- `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`
+- `apps/web/src/app/hooks/useMeetingTranscript.ts`: `requestSession`, `isSessionKnown`
+- `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`, `ownChanges`
+- `packages/sfu/server/socket/handlers/roomAiHandlers.ts`: `ai:configure`
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
 - `apps/web/src/app/lib/public-chat.ts`: `publicChatOnly`
-- `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`
+- `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/transcript-hearing-model.test.ts`, `apps/web/test/transcript-takeover-outcome.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`
