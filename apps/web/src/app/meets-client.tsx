@@ -1138,17 +1138,17 @@ export default function MeetsClient({
 
   const roomAiRef = useRef<RoomAiController | null>(null);
   const getRoomAi = useCallback(() => roomAiRef.current, []);
+  const loadRoomAi = useCallback(async () => roomAiRef.current?.whenReady() ?? null, []);
   const {
     request: aiConsentRequest,
     answer: answerAiConsent,
     confirmAiUse,
-  } = useAiConsent(connectionState !== "disconnected");
+  } = useAiConsent(connectionState !== "disconnected", loadRoomAi);
   const confirmLiveNotesResume = useCallback(
     (session: TranscriptSessionState) =>
-      confirmAiUse("liveNotes", () => {
-        const room = roomAiRef.current?.state;
-        return liveNotesCompanies(nextNotesModels(session, room), room);
-      }),
+      confirmAiUse("liveNotes", (room) =>
+        liveNotesCompanies(nextNotesModels(session, room), room),
+      ),
     [confirmAiUse],
   );
   const {
@@ -1239,7 +1239,6 @@ export default function MeetsClient({
     outgoingTtsVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
-    getRoomAi,
     confirmAiUse,
   });
 

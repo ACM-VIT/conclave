@@ -1127,13 +1127,14 @@ export default function TranscriptPanel({
   }, [activeTab, tabs]);
 
   const { ask } = transcript;
-  const questionCompaniesRef = useRef<ConsentCompany[]>([]);
+  const sessionRef = useRef(session);
   useEffect(() => {
-    questionCompaniesRef.current = notesQuestionCompanies(session, roomAi?.state);
-  }, [roomAi?.state, session]);
+    sessionRef.current = session;
+  }, [session]);
   const askAboutNotes = useCallback(
     async (question: string) =>
-      (await confirmAiUse("assistant", () => questionCompaniesRef.current)) && ask(question),
+      (await confirmAiUse("assistant", (room) => notesQuestionCompanies(sessionRef.current, room))) &&
+      ask(question),
     [ask, confirmAiUse],
   );
 

@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getResponseProvider } from "@conclave/ai/models";
 import type { Socket } from "socket.io-client";
 import { assistantCompanies } from "../lib/ai-consent";
 import type {
@@ -50,7 +49,6 @@ import {
 } from "../lib/conclave-assistant";
 import { logCallError } from "../lib/call-error-capture";
 import type { ConfirmAiUse } from "./useAiConsent";
-import type { RoomAiController } from "./useRoomAi";
 
 export interface ConclaveAssistantContext {
   transcript: string;
@@ -108,7 +106,6 @@ interface UseMeetChatOptions {
   isTtsDisabled?: boolean;
   assistantEnabled?: boolean;
   getAssistantContext?: () => ConclaveAssistantContext;
-  getRoomAi?: () => RoomAiController | null;
   confirmAiUse: ConfirmAiUse;
 }
 
@@ -132,7 +129,6 @@ export function useMeetChat({
   isTtsDisabled,
   assistantEnabled = true,
   getAssistantContext,
-  getRoomAi,
   confirmAiUse,
 }: UseMeetChatOptions) {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
@@ -430,11 +426,18 @@ export function useMeetChat({
   );
 
   const confirmAssistantUse = useCallback(
-    () =>
-      confirmAiUse("assistant", () =>
-        assistantCompanies(getRoomAi?.()?.state, chosenAssistantModel()),
-      ),
-    [chosenAssistantModel, confirmAiUse, getRoomAi],
+    async (model?: ConclaveAssistantModel) => {
+      let hasLoaded = false;
+      const accepted = await confirmAiUse("assistant", (room) => {
+        hasLoaded = true;
+        return assistantCompanies(room, model ?? chosenAssistantModel());
+      });
+      if (!accepted && !hasLoaded && socketRef.current?.connected) {
+        appendLocalMessage("Conclave AI hasn't loaded yet. Try again.");
+      }
+      return accepted;
+    },
+    [appendLocalMessage, chosenAssistantModel, confirmAiUse, socketRef],
   );
 
   const resolveAssistantToolApproval = useCallback(
@@ -519,7 +522,7 @@ export function useMeetChat({
 
   const submitAssistantApiKey = useCallback(
     async (apiKey: string, model: ConclaveAssistantModel) => {
-      if (!(await confirmAiUse("assistant", () => [getResponseProvider(model)]))) return;
+      if (!(await confirmAssistantUse(model))) return;
       const trimmed = apiKey.trim();
       assistantApiKeyRef.current = trimmed;
       assistantModelChosenRef.current = true;
@@ -531,7 +534,7 @@ export function useMeetChat({
         startConclaveStream(pendingRequest, trimmed || undefined, model);
       }
     },
-    [confirmAiUse, startConclaveStream],
+    [confirmAssistantUse, startConclaveStream],
   );
 
   const cancelAssistantApiKeyPrompt = useCallback(() => {

@@ -39,6 +39,7 @@ const roomAi = (
 ): RoomAiController => ({
   state: emptyRoomAiState(),
   ready: true,
+  whenReady: async () => emptyRoomAiState(),
   connected: true,
   currentUserId: "alice",
   isAdmin: false,

@@ -1,5 +1,6 @@
 "use client";
 
+import type { RoomAiState } from "@conclave/ai/room";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   noAiConsent,
@@ -17,7 +18,7 @@ export interface AiConsentRequest {
 
 export type ConfirmAiUse = (
   use: AiUse,
-  companiesInUse: () => ConsentCompany[],
+  companiesInUse: (room: RoomAiState) => ConsentCompany[],
   signal?: AbortSignal,
 ) => Promise<boolean>;
 
@@ -27,7 +28,10 @@ export interface AiConsentController {
   confirmAiUse: ConfirmAiUse;
 }
 
-export function useAiConsent(inMeeting: boolean): AiConsentController {
+export function useAiConsent(
+  inMeeting: boolean,
+  loadRoomAi: () => Promise<RoomAiState | null>,
+): AiConsentController {
   const [request, setRequest] = useState<AiConsentRequest | null>(null);
   const answerRef = useRef<((accepted: boolean) => void) | null>(null);
   const acceptedHereRef = useRef(noAiConsent());
@@ -50,7 +54,9 @@ export function useAiConsent(inMeeting: boolean): AiConsentController {
   const confirmAiUse = useCallback<ConfirmAiUse>(
     async (use, companiesInUse, signal) => {
       while (!signal?.aborted) {
-        const companies = companiesInUse();
+        const room = await loadRoomAi();
+        if (!room || signal?.aborted) return false;
+        const companies = companiesInUse(room);
         if (hasAccepted(use, companies)) return true;
         answer(false);
         const accepted = await new Promise<boolean>((resolve) => {
@@ -70,7 +76,7 @@ export function useAiConsent(inMeeting: boolean): AiConsentController {
       }
       return false;
     },
-    [answer, hasAccepted],
+    [answer, hasAccepted, loadRoomAi],
   );
 
   useEffect(() => {

@@ -43,9 +43,12 @@ export function parseRoomAiState(value: unknown): RoomAiState | null {
   return state;
 }
 
+const SETTINGS_WAIT_MS = 8_000;
+
 export type RoomAiController = {
   state: RoomAiState;
   ready: boolean;
+  whenReady: () => Promise<RoomAiState | null>;
   connected: boolean;
   currentUserId: string;
   isAdmin: boolean;
@@ -104,8 +107,11 @@ export function useRoomAi(
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
   const epoch = useRef(0);
+  const loadedRef = useRef<RoomAiState | null>(null);
+  const waitingRef = useRef(new Set<(state: RoomAiState | null) => void>());
   useEffect(() => {
     ++epoch.current;
+    for (const settle of waitingRef.current) settle(null);
     let active = true;
     setState(emptyRoomAiState());
     setReady(false);
@@ -161,6 +167,25 @@ export function useRoomAi(
       socket.off("ai:changed", changed);
     };
   }, [socket, joined, currentUserId, roomId]);
+
+  useEffect(() => {
+    loadedRef.current = ready ? state : null;
+    if (ready) for (const settle of waitingRef.current) settle(state);
+  }, [ready, state]);
+
+  const whenReady = useCallback(async () => {
+    if (loadedRef.current) return loadedRef.current;
+    const waiting = waitingRef.current;
+    return new Promise<RoomAiState | null>((resolve) => {
+      const settle = (loaded: RoomAiState | null) => {
+        clearTimeout(timer);
+        waiting.delete(settle);
+        resolve(loaded);
+      };
+      const timer = setTimeout(() => settle(null), SETTINGS_WAIT_MS);
+      waiting.add(settle);
+    });
+  }, []);
 
   const saveConfiguration = useCallback(
     async (data: Record<string, unknown>): Promise<string | null> => {
@@ -259,6 +284,7 @@ export function useRoomAi(
   return {
     state,
     ready,
+    whenReady,
     connected,
     currentUserId,
     isAdmin,
