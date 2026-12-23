@@ -7,7 +7,6 @@ import android.content.Intent
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,12 +30,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -48,7 +45,12 @@ import java.util.Date
 internal object MeetingDetailsPages {
     const val HOST_CONTROLS = "hostControls"
     const val SETTINGS = "settings"
-    const val PRIVACY = "privacy"
+    private const val LEGAL_PREFIX = "legal."
+
+    fun legal(page: LegalPage): String = LEGAL_PREFIX + page.rawValue
+
+    fun legalPage(top: String?): LegalPage? =
+        if (top != null && top.startsWith(LEGAL_PREFIX)) LegalPage.init(rawValue = top.removePrefix(LEGAL_PREFIX)) else null
 }
 
 internal fun meetingDetailsIsHostPage(top: String?): Boolean = when (top) {
@@ -61,9 +63,9 @@ internal fun meetingDetailsIsHostPage(top: String?): Boolean = when (top) {
 internal fun meetingDetailsTitleName(isAttendee: Boolean, top: String?): String = when {
     top == MeetingDetailsPages.HOST_CONTROLS -> "stg_panel_host_controls"
     top == MeetingDetailsPages.SETTINGS -> "stg_settings"
-    top == MeetingDetailsPages.PRIVACY -> "pm_privacy_policy"
     meetingDetailsIsHostPage(top) -> hostPageTitleName(top)
-    else -> if (isAttendee) "stg_webinar_details" else "stg_panel_meeting_details"
+    else -> MeetingDetailsPages.legalPage(top)?.let { legalPageTitleName(it) }
+        ?: if (isAttendee) "stg_webinar_details" else "stg_panel_meeting_details"
 }
 
 internal enum class MeetingDetailsItemKind { Header, Divider, Row }
@@ -120,6 +122,7 @@ internal fun MeetingDetailsPage(
 ) {
     val pages = LocalPanelPageStack.current
     val top = pages?.top
+    val legalPage = MeetingDetailsPages.legalPage(top)
     val info = stage.meetingInfo
     val isAttendee = info?.isAttendee == true
     val snackbar = remember { SnackbarHostState() }
@@ -147,9 +150,9 @@ internal fun MeetingDetailsPage(
     ) { reservation ->
         when {
             top == MeetingDetailsPages.SETTINGS && settings != null -> SettingsAttendeeContent(settings, reservation, snackbar,
-                onOpenPrivacy = { pages?.push(MeetingDetailsPages.PRIVACY) })
+                onOpenLegalPage = { page -> pages?.push(MeetingDetailsPages.legal(page)) })
             top == MeetingDetailsPages.SETTINGS -> MeetingDetailsAttendeeSettings(reservation, onPush = { pages?.push(it) })
-            top == MeetingDetailsPages.PRIVACY -> MeetingDetailsPrivacyPage(reservation)
+            legalPage != null -> LegalPageContent(legalPage, reservation)
             top != null && meetingDetailsIsHostPage(top) ->
                 MeetingDetailsHostPage(people, top, reservation, snackbar, onPush = { pages?.push(it) })
             else -> MeetingDetailsRoot(info, reservation, snackbar, webinarLinkProvider, onPush = { pages?.push(it) })
@@ -451,41 +454,17 @@ private fun MeetingDetailsHostPage(
 private fun MeetingDetailsAttendeeSettings(reservation: PaddingValues, onPush: (String) -> Unit) {
     val context = LocalContext.current
     val version = remember { meetingDetailsVersionName(context) }
-    val privacy = conclaveString("pm_privacy_policy")
     val versionTitle = conclaveString("set_version")
     val about = conclaveString("set_about")
     LazyColumn(Modifier.fillMaxSize().testTag("meetingInfo.page.settings"), contentPadding = reservation) {
         item(key = "about") { ConclaveSectionHeader(title = about, identifier = "meetingInfo.settings.about") }
-        item(key = "privacy") { ConclaveNavigationRow(title = privacy, identifier = "meetingInfo.settings.privacy", onClick = { onPush(MeetingDetailsPages.PRIVACY) }) }
+        items(LegalPage.allCases.toList(), key = { it.rawValue }) { page ->
+            ConclaveNavigationRow(title = conclaveString(legalPageTitleName(page)), identifier = "meetingInfo.settings.${page.rawValue}",
+                onClick = { onPush(MeetingDetailsPages.legal(page)) })
+        }
         item(key = "version") { ConclaveValueRow(title = versionTitle, value = version, identifier = "meetingInfo.settings.version") }
     }
 }
-
-@Composable
-private fun MeetingDetailsPrivacyPage(reservation: PaddingValues) {
-    val blocks = remember { PrivacyPolicyDocument.blocks.toList() }
-    val typography = MaterialTheme.typography
-    LazyColumn(Modifier.fillMaxSize().testTag("meetingInfo.page.privacy"), contentPadding = reservation) {
-        items(blocks, key = { it.id }) { block ->
-            when (block.kind) {
-                PrivacyPolicyBlockKind.heading -> ConclaveText(block.text, line = "meetingInfo.privacy.${block.id}",
-                    style = typography.titleMedium,
-                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
-                PrivacyPolicyBlockKind.paragraph -> ConclaveText(block.text, line = "meetingInfo.privacy.${block.id}",
-                    style = typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-                PrivacyPolicyBlockKind.bullet -> Row(Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 2.dp),
-                    verticalAlignment = Alignment.Top) {
-                    ConclaveText(MEETING_DETAILS_BULLET, line = "meetingInfo.privacy.bullet.${block.id}", style = typography.bodyLarge,
-                        modifier = Modifier.padding(end = 8.dp).clearAndSetSemantics { })
-                    ConclaveText(block.text, line = "meetingInfo.privacy.${block.id}", style = typography.bodyLarge)
-                }
-                else -> {}
-            }
-        }
-    }
-}
-
-private const val MEETING_DETAILS_BULLET = "•"
 
 private val MeetingDetailsSpinner: @Composable () -> Unit = {
     CircularProgressIndicator(Modifier.size(20.dp).testTag("meetingInfo.spinner"), strokeWidth = 2.dp)

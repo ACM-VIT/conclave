@@ -192,10 +192,10 @@ private fun PremeetingPage(premeeting: PremeetingPresenter, key: PremeetingKey) 
         is PremeetingKey.AccountKey -> AccountScreen(
             account = premeeting.account,
             onBack = { premeetingBack(premeeting) },
-            onOpenPrivacy = { premeeting.openPrivacyPolicy() },
+            onOpenLegalPage = { page -> premeeting.openLegalPage(page) },
             onOpenSettings = { premeeting.openAppSettings() },
         )
-        is PremeetingKey.PrivacyKey -> PrivacyPolicyScreen(onBack = { premeetingBack(premeeting) })
+        is PremeetingKey.LegalKey -> LegalPageScreen(key.page, onBack = { premeetingBack(premeeting) })
         is PremeetingKey.SettingsKey -> AppSettingsScreen(onBack = { premeetingBack(premeeting) })
         is PremeetingKey.OutcomeKey -> OutcomeScreen(premeeting)
     }

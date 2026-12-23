@@ -213,7 +213,8 @@ private fun SettingsRootRow(
                     onClick = onSignOut),
             )
         }
-        SettingsRowID.privacy -> SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), null, tag) { onPush(SettingsRoute.privacy.rawValue) }
+        SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support ->
+            SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), null, tag) { onPush(row.rawValue) }
         SettingsRowID.version -> {
             val context = LocalContext.current
             val version = remember { meetingDetailsVersionName(context) }

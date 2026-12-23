@@ -210,8 +210,8 @@ private struct PremeetingDestination: View {
         case .account:
 
             AccountList(account: premeeting.account, usesRouteLinks: false)
-        case .privacyPolicy:
-            PrivacyPolicyScreen()
+        case .terms, .privacy, .support:
+            if let page = route.kind.legalPage { LegalPageScreen(page: page) }
         case .settings:
 
             EmptyView()

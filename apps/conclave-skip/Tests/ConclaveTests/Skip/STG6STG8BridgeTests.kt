@@ -62,7 +62,13 @@ class STG6STG8BridgeTests {
         assertTrue(meetingDetailsIsHostPage(PeopleRoute.inviteCode.rawValue))
         assertTrue(meetingDetailsIsHostPage(PeopleRoute.notice.rawValue))
         assertFalse(meetingDetailsIsHostPage(MeetingDetailsPages.SETTINGS))
-        assertFalse(meetingDetailsIsHostPage(MeetingDetailsPages.PRIVACY))
+        for (page in LegalPage.allCases.toList()) {
+            val key = MeetingDetailsPages.legal(page)
+            assertFalse(meetingDetailsIsHostPage(key))
+            assertEquals(page, MeetingDetailsPages.legalPage(key))
+            assertEquals(legalPageTitleName(page), meetingDetailsTitleName(isAttendee = true, top = key))
+        }
+        assertNull(MeetingDetailsPages.legalPage(MeetingDetailsPages.SETTINGS))
         assertFalse(meetingDetailsIsHostPage(null))
         assertEquals(hostPageTitleName(PeopleRoute.inviteCode.rawValue),
             meetingDetailsTitleName(isAttendee = false, top = PeopleRoute.inviteCode.rawValue))

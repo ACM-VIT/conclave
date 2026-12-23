@@ -1,7 +1,24 @@
 import Foundation
 
 enum PremeetingRouteKind: String, CaseIterable, Equatable {
-    case lobby, webinarLanding, account, privacyPolicy, settings
+    case lobby, webinarLanding, account, terms, privacy, support, settings
+
+    var legalPage: LegalPage? {
+        switch self {
+        case .terms: return LegalPage.terms
+        case .privacy: return LegalPage.privacy
+        case .support: return LegalPage.support
+        default: return nil
+        }
+    }
+
+    static func legal(_ page: LegalPage) -> PremeetingRouteKind {
+        switch page {
+        case .terms: return PremeetingRouteKind.terms
+        case .privacy: return PremeetingRouteKind.privacy
+        case .support: return PremeetingRouteKind.support
+        }
+    }
 }
 
 struct PremeetingRoute: Hashable {

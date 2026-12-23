@@ -498,10 +498,10 @@ private struct SettingsAboutSection<Route: Hashable>: View {
         Section {
             ForEach(rows, id: \.self) { row in
                 switch row {
-                case .privacy:
-                    if let value = link(SettingsRoute.privacy) {
-                        NavigationLink(value: value) { Text(SettingsCopy.rowTitle(.privacy)) }
-                            .accessibilityIdentifier("settings.row.privacy")
+                case .terms, .privacy, .support:
+                    if let route = SettingsRoute(rawValue: row.rawValue), let value = link(route) {
+                        NavigationLink(value: value) { Text(SettingsCopy.rowTitle(row)) }
+                            .accessibilityIdentifier("settings.row.\(row.rawValue)")
                     }
                 case .version:
                     LabeledContent(SettingsCopy.rowTitle(.version), value: MeetingDetailsCopy.versionText())
@@ -536,8 +536,6 @@ struct SettingsPage: View {
             SettingsVoicePage(settings: settings, link: { route in route })
         case .voiceRecord:
             SettingsVoiceRecordPage(settings: settings)
-        case .privacy:
-            PrivacyPolicyScreen()
         case .cameraQuality, .cameraAdvanced, .screenShareQuality, .screenShareAdvanced, .connection:
             SettingsVideoPage(route: route, settings: settings, link: { route in route })
         default:
@@ -547,6 +545,8 @@ struct SettingsPage: View {
                 } else {
                     PeopleHostPage(route: page)
                 }
+            } else if let page = SettingsRoutePolicy.legalPage(route) {
+                LegalPageScreen(page: page)
             } else {
                 SettingsPendingPage(route: route)
             }

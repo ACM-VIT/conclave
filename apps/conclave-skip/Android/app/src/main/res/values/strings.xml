@@ -517,7 +517,9 @@
     <string name="pm_signed_in_with_google">Signed in with Google</string>
     <string name="pm_signed_in">Signed in</string>
     <string name="pm_sign_out">Sign out</string>
+    <string name="pm_terms_of_use">Terms of use</string>
     <string name="pm_privacy_policy">Privacy policy</string>
+    <string name="pm_support">Support</string>
     <string name="pm_view_on_web">View on the web</string>
     <string name="pm_delete_account">Delete account</string>
     <string name="pm_delete_footer">Deleting your account removes it permanently.</string>
@@ -1442,7 +1444,6 @@
     <string name="set_sign_out_title">Sign out?</string>
     <string name="set_sign_out_host">You’ll stay in this call as a guest and lose host controls.</string>
     <string name="set_sign_out_guest">You’ll stay in this call as a guest.</string>
-    <string name="set_privacy_policy">Privacy policy</string>
     <string name="set_closed_announcement">Settings closed</string>
     <string name="set_microphone_title">Microphone</string>
     <string name="set_speak_to_test">Speak to test</string>
