@@ -1,6 +1,7 @@
 import { Logger } from "../utilities/loggers.js";
 import { patchCalendarToken } from "./controlPlane/schedulingCommands.js";
 import { usesImportedCalendarGrant, type BusyInterval } from "./scheduling.js";
+import type { CalendarEventToDelete } from "./controlPlane/model.js";
 import type { SfuState } from "./state.js";
 import type { SchedulingCalendarConnection, SchedulingEventType } from "../types.js";
 
@@ -8,6 +9,7 @@ const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_FREEBUSY_URL = "https://www.googleapis.com/calendar/v3/freeBusy";
 const GOOGLE_CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 export const GOOGLE_EVENT_DEADLINE_MS = 15_000;
+export const CREATE_NOT_CONFIRMED = "Google did not find the event and a previous insert may still complete.";
 
 export const requireGoogleConfig = (): { clientId: string; clientSecret: string } => {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
@@ -271,18 +273,19 @@ export const deleteGoogleCalendarEvent = async (
 export const revokeGoogleCalendar = async (
   state: SfuState,
   connection: SchedulingCalendarConnection,
-  eventIds: string[],
-  { lastAttempt, onProgress }: { lastAttempt: boolean; onProgress: (eventIds: string[]) => Promise<void> },
+  events: CalendarEventToDelete[],
+  { lastAttempt, onProgress }: { lastAttempt: boolean; onProgress: (events: CalendarEventToDelete[]) => Promise<void> },
 ): Promise<void> => {
   const token = connection.refreshToken || connection.accessToken;
   if (!token) return;
-  let left = eventIds;
+  let left = events;
   let failure: Error | null = null;
   try {
-    for (const eventId of eventIds) {
+    for (const event of events) {
       try {
-        await deleteGoogleCalendarEvent(state, connection, eventId);
-        left = left.filter((id) => id !== eventId);
+        const result = await deleteGoogleCalendarEvent(state, connection, event.id);
+        if (result === "missing" && event.awaitingCreate) throw new Error(CREATE_NOT_CONFIRMED);
+        left = left.filter(({ id }) => id !== event.id);
       } catch (error) {
         if (error instanceof GoogleCalendarApiError && (error.code === "invalid_grant" || error.status === 401)) {
           failure = null;

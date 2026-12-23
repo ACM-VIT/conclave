@@ -1,7 +1,7 @@
 import { clientNamespaceIncludes, resolveDefaultClientId } from "../clientIds.js";
 import { CALENDAR_TASK_LEASE_MS } from "./calendarTaskCommands.js";
 import { updateMeeting } from "./meetingCommands.js";
-import { done, fail, type DeletionAction } from "./model.js";
+import { done, fail, type CalendarEventToDelete, type DeletionAction } from "./model.js";
 import type { Command } from "./tx.js";
 
 const REQUEST_RUNS_IT_FOR_MS = 60_000;
@@ -50,7 +50,7 @@ export const deleteAccount = (email: string): Command<string> => (tx) => {
   const tasks = tx.all("calendarTask").map(({ value }) => value);
   for (const profile of profiles) {
     const connection = tx.get("calendar", profile.id)?.value;
-    const eventIds = [];
+    const events: CalendarEventToDelete[] = [];
     for (const task of tasks) {
       if (task.profileId !== profile.id) continue;
       const insert = task.action === "create" && task.state === "open" && task.attempts > 0;
@@ -58,12 +58,12 @@ export const deleteAccount = (email: string): Command<string> => (tx) => {
         return fail("conflict", "A booking is syncing. Try again in a minute.");
       }
       if (connection && task.grantId === connection.grantId && (task.action === "delete" || insert)) {
-        eventIds.push(task.eventId);
+        events.push({ id: task.eventId, awaitingCreate: insert || task.awaitingCreate === true });
       }
       tx.remove("calendarTask", task.id);
     }
     if (connection) {
-      enqueue({ kind: "calendar", connection, eventIds });
+      enqueue({ kind: "calendar", connection, events });
       tx.remove("calendar", profile.id);
     }
     tx.remove("hours", profile.id);

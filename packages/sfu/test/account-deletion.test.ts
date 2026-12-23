@@ -204,7 +204,7 @@ const cancelEvents = async (eventIds: string[]) => {
   await store.commit((tx) => {
     const task = tx.all("deletionTask").find(({ value }) => value.action.kind === "calendar")?.value;
     if (task?.action.kind !== "calendar") throw new Error("Missing calendar cleanup");
-    tx.put("deletionTask", { ...task, action: { ...task.action, eventIds } });
+    tx.put("deletionTask", { ...task, action: { ...task.action, events: eventIds.map((id) => ({ id, awaitingCreate: false })) } });
     return done(null);
   });
 };

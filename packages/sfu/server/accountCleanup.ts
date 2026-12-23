@@ -19,9 +19,9 @@ const perform = async (
     case "cancellation":
       return sendBookingCancellation(action);
     case "calendar":
-      return revokeGoogleCalendar(state, action.connection, action.eventIds, {
+      return revokeGoogleCalendar(state, action.connection, action.events, {
         lastAttempt: retryDelay(task) === null,
-        onProgress: (eventIds) => onProgress({ ...action, eventIds }),
+        onProgress: (events) => onProgress({ ...action, events }),
       });
   }
 };

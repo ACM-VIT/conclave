@@ -106,10 +106,12 @@ export type CalendarTask = {
   updatedAt: number;
 };
 
+export type CalendarEventToDelete = { id: string; awaitingCreate: boolean };
+
 export type DeletionAction =
   | { kind: "ownership"; email: string }
   | { kind: "cancellation"; meetingId: string; recipient: string; startAt: number; timeZone: string }
-  | { kind: "calendar"; connection: SchedulingCalendarConnection; eventIds: string[] };
+  | { kind: "calendar"; connection: SchedulingCalendarConnection; events: CalendarEventToDelete[] };
 
 export type DeletionTask = {
   id: string;

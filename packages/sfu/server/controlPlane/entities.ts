@@ -27,6 +27,7 @@ import {
   type Removal,
   type UniqueIndex,
   type CalendarTask,
+  type CalendarEventToDelete,
   type DeletionTask,
 } from "./model.js";
 
@@ -100,20 +101,28 @@ const decodeCalendarTask = (raw: unknown): CalendarTask | null => {
   return record as unknown as CalendarTask;
 };
 
+const decodeEventToDelete = (raw: unknown): CalendarEventToDelete | null => {
+  const { id, awaitingCreate } = asRecord(raw);
+  return typeof id === "string" && typeof awaitingCreate === "boolean" ? { id, awaitingCreate } : null;
+};
+
 const decodeDeletionTask = (raw: unknown): DeletionTask | null => {
   const { id, action, lease, attempts, nextAttemptAt } = asRecord(raw);
   if (typeof id !== "string" || typeof attempts !== "number" || typeof nextAttemptAt !== "number") return null;
   if (lease !== null && typeof lease !== "string") return null;
   const task = { id, lease, attempts, nextAttemptAt };
-  const { kind, email, meetingId, recipient, startAt, timeZone, eventIds, connection } = asRecord(action);
+  const { kind, email, meetingId, recipient, startAt, timeZone, events, connection } = asRecord(action);
   if (kind === "ownership" && typeof email === "string") return { ...task, action: { kind, email } };
   if (kind === "cancellation" && typeof meetingId === "string" && typeof recipient === "string" &&
       typeof startAt === "number" && typeof timeZone === "string") {
     return { ...task, action: { kind, meetingId, recipient, startAt, timeZone } };
   }
-  if (kind === "calendar" && Array.isArray(eventIds) && eventIds.every((id) => typeof id === "string")) {
+  if (kind === "calendar" && Array.isArray(events)) {
     const calendar = normalizeStoredCalendar(connection);
-    if (calendar) return { ...task, action: { kind, connection: calendar, eventIds } };
+    const decoded = events.map(decodeEventToDelete).filter((event) => event !== null);
+    if (calendar && decoded.length === events.length) {
+      return { ...task, action: { kind, connection: calendar, events: decoded } };
+    }
   }
   return null;
 };
