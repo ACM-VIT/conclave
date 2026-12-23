@@ -126,7 +126,6 @@ describe("a question to Conclave AI", () => {
   it("needs no agreement to answer an issue's approval, which goes to no AI company", async () => {
     const answered = await ask({ githubIssueApproval: { decision: "deny" } });
     expect(answered.status).toBe(200);
-    await answered.body!.cancel();
     expect(stream).not.toHaveBeenCalled();
   });
 });

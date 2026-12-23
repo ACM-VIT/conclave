@@ -99,11 +99,12 @@ export type ClientEnvelope =
       providerLanguage?: string;
       delay?: string;
       requestId?: string;
+      agreedCompanies?: unknown;
     }
   | { type: "session.stop" }
   | { type: "session.relayFailed"; message?: string }
   | { type: "session.pause" }
-  | { type: "session.resume" }
+  | { type: "session.resume"; agreedCompanies?: unknown }
   | {
       type: "audio.chunk";
       audio?: string;
@@ -111,8 +112,14 @@ export type ClientEnvelope =
     }
   | { type: "audio.commit"; speaker?: Partial<TranscriptSpeaker> }
   | { type: "audio.clear"; speaker?: Partial<TranscriptSpeaker> }
-  | { type: "qa.ask"; id?: string; question?: string; model?: string }
-  | { type: "minutes.refresh" }
+  | {
+      type: "qa.ask";
+      id?: string;
+      question?: string;
+      model?: string;
+      agreedCompanies?: unknown;
+    }
+  | { type: "minutes.refresh"; agreedCompanies?: unknown }
   | { type: "export.snapshot" }
   | { type: "relay.ping"; id?: string }
   | { type: "relay.handoff.prepare"; id?: string };
@@ -123,3 +130,7 @@ export type SessionStartEnvelope = Extract<
 >;
 
 export type QaAskEnvelope = Extract<ClientEnvelope, { type: "qa.ask" }>;
+
+export type SessionResumeEnvelope = Extract<ClientEnvelope, { type: "session.resume" }>;
+
+export type MinutesRefreshEnvelope = Extract<ClientEnvelope, { type: "minutes.refresh" }>;

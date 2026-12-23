@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type { Env, Viewer } from "../transcript-worker/src/types";
 import type {
@@ -40,7 +41,7 @@ type TestRoom = {
   scheduleMinutes: ReturnType<typeof vi.fn>;
   answerQuestion: (
     viewer: Viewer,
-    message: { type: "qa.ask"; question: string },
+    message: { type: "qa.ask"; question: string; agreedCompanies?: unknown },
   ) => Promise<void>;
   viewers: Map<WebSocket, Viewer>;
 };
@@ -67,6 +68,7 @@ async function fixture() {
   room.responseProfile = vi.fn().mockResolvedValue({
     env: {},
     model: "claude-haiku-5-5",
+    provider: "anthropic",
     apiKey: "sk-ant-fixture",
     enabled: true,
   });
@@ -131,6 +133,7 @@ it.each([false, true])(
     const pending = room.answerQuestion(viewer, {
       type: "qa.ask",
       question: "What did we decide?",
+      agreedCompanies: AI_CONSENT_COMPANIES,
     });
     await vi.waitFor(() => expect(stream).toHaveBeenCalledTimes(1));
     room.sessionRevision++;

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import {
   TRANSCRIPTION_COMMIT_ACK_TIMEOUT_MS,
   TRANSCRIPTION_GAP_MARKER as GAP,
@@ -987,7 +988,7 @@ describe("every way one Sarvam connection can fail stays with its own turn", () 
     vi.useFakeTimers();
     const rig = await transcriptRoomRig(lookup, SARVAM);
     const start = (type: "session.start" | "session.takeover", language: string) =>
-      rig.send({ type, language, transcriptModel: SARVAM, transportMode: "sfu" });
+      rig.send({ type, language, transcriptModel: SARVAM, transportMode: "sfu", agreedCompanies: AI_CONSENT_COMPANIES });
     rig.connectPlans.push({ lateMs: 20_000 });
     const abandoned = start("session.start", "hi");
     await settle();

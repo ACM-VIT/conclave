@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import TranscriptPanel from "../src/app/components/TranscriptPanel";
 import type { MeetingTranscriptController } from "../src/app/hooks/useMeetingTranscript";
 import type { RoomAiController } from "../src/app/hooks/useRoomAi";
@@ -125,7 +126,14 @@ async function notesWorker(env: Partial<Env>, snapshot?: PersistedSnapshot) {
     using(provider);
     const fields = typeof request === "object" ? request : { language: request };
     const message = JSON.parse(
-      JSON.stringify({ type, transcriptModel: MODELS[provider], qaModel: "gpt-6.1-sol", transportMode: "sfu", ...fields }),
+      JSON.stringify({
+        type,
+        transcriptModel: MODELS[provider],
+        qaModel: "gpt-6.1-sol",
+        transportMode: "sfu",
+        agreedCompanies: AI_CONSENT_COMPANIES,
+        ...fields,
+      }),
     );
     return room.startSession(viewer, message);
   };

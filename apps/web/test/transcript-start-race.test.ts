@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type {
   Env,
@@ -66,6 +67,7 @@ const message: SessionStartEnvelope = {
   transcriptModel: "gpt-live-transcribe",
   qaModel: "gpt-5.6-terra",
   transportMode: "sfu",
+  agreedCompanies: AI_CONSENT_COMPANIES,
 };
 
 it("uses the room default for inherited Minutes independently of an explicit Questions model", async () => {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type {
@@ -95,6 +96,7 @@ async function notes() {
           transcriptModel: OPENAI,
           qaModel: "gpt-6.1-sol",
           transportMode: "sfu",
+          agreedCompanies: AI_CONSENT_COMPANIES,
           language: "en",
         }),
       latest: () => told().at(-1),
@@ -229,7 +231,7 @@ describe("which model hears the meeting now", () => {
     const { host } = await notes();
     await host.say({ type: "session.pause" });
     expect(host.latest()).toMatchObject({ status: "paused", hearingModel: null });
-    await host.say({ type: "session.resume" });
+    await host.say({ type: "session.resume", agreedCompanies: AI_CONSENT_COMPANIES });
     expect(host.latest()).toMatchObject({ status: "live", hearingModel: OPENAI });
     await host.say({ type: "session.stop" });
     expect(host.latest()).toMatchObject({ status: "idle", hearingModel: null });

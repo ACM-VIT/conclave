@@ -1,10 +1,16 @@
 import { resolveAiFeatureSettings, roomAiFeatureSettingsFromEnvironment } from "@conclave/ai/room-settings";
 import { describeRoomAiLookupFailure, fetchRoomAiEnvironment, roomAiEnvironment } from "@conclave/ai/room-server";
-import { getProviderApiKey, type AiEnvironment } from "@conclave/ai/models";
+import { getProviderApiKey, type AiEnvironment, type AiTextProvider } from "@conclave/ai/models";
 import {
   getResponseProvider,
   isResponseModel,
 } from "@conclave/ai/models";
+import {
+  aiConsentRefusal,
+  NOTES_CONSENT_REQUIRED,
+  type AiConsentCompany,
+  type NotesConsentRefusal,
+} from "@conclave/meeting-core/ai-consent";
 import type {
   TranscriptMinutesSnapshot,
   TranscriptMinutesStatus,
@@ -111,9 +117,11 @@ import {
 import type {
   ClientEnvelope,
   Env,
+  MinutesRefreshEnvelope,
   PersistedSnapshot,
   PersistedTranscriptionConfig,
   QaAskEnvelope,
+  SessionResumeEnvelope,
   SessionStartEnvelope,
   StoredTranscriptSession,
   Viewer,
@@ -163,6 +171,38 @@ const createIdleSession = (roomId: string): StoredTranscriptSession => ({
   error: null,
 });
   
+
+const ROOM_AI_UNREADABLE =
+  "Room AI settings could not be loaded. Please reconnect and try again.";
+
+type NotesTextFeature = "minutes" | "questions";
+
+type ResponseProfile = {
+  env: Env;
+  model: string;
+  provider: AiTextProvider;
+  apiKey: string;
+  enabled: boolean;
+};
+
+const notesTextSettings = (
+  env: AiEnvironment,
+  feature: NotesTextFeature,
+  qaModel: string | undefined,
+) => {
+  const { minutes, questions } = roomAiFeatureSettingsFromEnvironment(env);
+  const usesRoomModel = feature === "minutes" && Boolean(minutes || questions);
+  const { enabled, model } = resolveAiFeatureSettings(
+    usesRoomModel ? env : { ...env, CONCLAVE_ASSISTANT_MODEL: qaModel },
+    feature,
+  );
+  return { enabled, model, provider: getResponseProvider(model) };
+};
+
+const enabledNotesText = (env: AiEnvironment, qaModel: string | undefined) =>
+  (["minutes", "questions"] as const)
+    .map((feature) => notesTextSettings(env, feature, qaModel))
+    .filter(({ enabled }) => enabled);
 
 export class TranscriptRoom {
   private readonly state: DurableObjectState;
@@ -648,6 +688,23 @@ export class TranscriptRoom {
     });
   }
 
+  private refuseWithoutConsent(
+    viewer: Viewer,
+    { type, agreedCompanies }: { type: NotesConsentRefusal["request"]; agreedCompanies?: unknown },
+    companies: readonly AiConsentCompany[],
+    requestId?: string,
+  ): boolean {
+    const refusal = aiConsentRefusal(companies, agreedCompanies);
+    if (!refusal) return false;
+    this.send(viewer.socket, {
+      ...refusal,
+      type: NOTES_CONSENT_REQUIRED,
+      request: type,
+      ...(requestId ? { requestId } : {}),
+    } satisfies NotesConsentRefusal);
+    return true;
+  }
+
   private async handleMessage(viewer: Viewer, raw: string): Promise<void> {
     if (raw.length > MAX_CLIENT_MESSAGE_BYTES) {
       this.sendError(viewer, "Transcript message is too large.");
@@ -699,7 +756,7 @@ export class TranscriptRoom {
         await this.setPaused(viewer, true);
         return;
       case "session.resume":
-        await this.setPaused(viewer, false);
+        if (await this.mayResume(viewer, message)) await this.setPaused(viewer, false);
         return;
       case "audio.chunk":
         if ((message.audio?.length ?? 0) > MAX_AUDIO_CHUNK_BASE64_BYTES) {
@@ -726,7 +783,7 @@ export class TranscriptRoom {
           this.sendError(viewer, "You cannot refresh transcript minutes.");
           return;
         }
-        await this.forceRefreshMinutes();
+        await this.forceRefreshMinutes(viewer, message);
         return;
       case "export.snapshot":
         this.send(viewer.socket, this.snapshotMessage(viewer));
@@ -915,7 +972,6 @@ export class TranscriptRoom {
     const tabTakesOwnNotesBack =
       takeover && message.language === undefined && viewer.userId === this.session?.controller?.userId &&
       existingStatus !== "idle" && existingStatus !== "error";
-    if (!tabTakesOwnNotesBack) this.noteActivity();
 
     const revision = this.sessionRevision;
     const roomId = this.session?.roomId || "unknown";
@@ -955,7 +1011,7 @@ export class TranscriptRoom {
         usesRoomKey = providers.some((provider) => Boolean(getProviderApiKey(roomEnv, provider)));
       } catch (error) {
         console.warn("[Transcript] room AI lookup failed:", JSON.stringify(describeRoomAiLookupFailure(error)));
-        refuse("Room AI settings could not be loaded. Please reconnect and try again.");
+        refuse(ROOM_AI_UNREADABLE);
         return;
       }
       if (
@@ -998,11 +1054,9 @@ export class TranscriptRoom {
       personalResponseKeys[getResponseProvider(qaModel)],
       effectiveEnv,
     );
-    const separateTextProfiles = Boolean(featureSettings.minutes || featureSettings.questions);
-    for (const feature of ["minutes", "questions"] as const) {
-      const settings = resolveAiFeatureSettings(feature === "minutes" && separateTextProfiles ? effectiveEnv : {...effectiveEnv, CONCLAVE_ASSISTANT_MODEL: qaModel}, feature);
-      if (!settings.enabled) continue;
-      const key = this.resolveResponseKey(settings.model, transcriptionProvider, message.apiKey, personalResponseKeys[getResponseProvider(settings.model)], effectiveEnv);
+    const textProfiles = enabledNotesText(effectiveEnv, qaModel);
+    for (const { model, provider } of textProfiles) {
+      const key = this.resolveResponseKey(model, transcriptionProvider, message.apiKey, personalResponseKeys[provider], effectiveEnv);
       if (!key.ok) { refuse(key.message); return; }
     }
 
@@ -1051,6 +1105,9 @@ export class TranscriptRoom {
         locale,
         env: providerEnv,
       });
+    const companies = [transcriptionProvider, ...textProfiles.map(({ provider }) => provider)];
+    if (this.refuseWithoutConsent(viewer, message, companies, requestId)) return;
+    if (!tabTakesOwnNotesBack) this.noteActivity();
 
     this.responseAbort.abort();
     this.responseAbort = new AbortController();
@@ -1230,6 +1287,34 @@ export class TranscriptRoom {
       minutes: this.minutes,
       minutesStatus: this.minutesStatus,
     });
+  }
+
+  private async mayResume(viewer: Viewer, message: SessionResumeEnvelope): Promise<boolean> {
+    if (
+      this.session?.status !== "paused" ||
+      !canStopTranscriptSession({
+        controllerUserId: this.session.controller?.userId,
+        viewerCanStop: viewer.capabilities.stop,
+        viewerUserId: viewer.userId,
+      })
+    ) {
+      return true;
+    }
+    const { transcriptModel, qaModel } = this.session;
+    const revision = this.sessionRevision;
+    try {
+      const { env } = await this.responseEnv(viewer);
+      if (revision !== this.sessionRevision) return false;
+      const companies = [
+        getTranscriptTranscriptionProvider(transcriptModel),
+        ...enabledNotesText(env, qaModel).map(({ provider }) => provider),
+      ];
+      return !this.refuseWithoutConsent(viewer, message, companies);
+    } catch (error) {
+      console.warn("[Transcript] room AI lookup failed:", JSON.stringify(describeRoomAiLookupFailure(error)));
+      this.sendError(viewer, ROOM_AI_UNREADABLE);
+      return false;
+    }
   }
 
   private async setPaused(viewer: Viewer, paused: boolean): Promise<void> {
@@ -2941,7 +3026,12 @@ export class TranscriptRoom {
     }, delay);
   }
 
-  private async forceRefreshMinutes(): Promise<void> {
+  private async forceRefreshMinutes(viewer: Viewer, message: MinutesRefreshEnvelope): Promise<void> {
+    const revision = this.sessionRevision;
+    const lookup = this.segments.length > 0 ? this.responseProfile("minutes") : undefined;
+    const profile = await lookup?.catch(() => null);
+    if (revision !== this.sessionRevision) return;
+    if (profile?.enabled && this.refuseWithoutConsent(viewer, message, [profile.provider])) return;
     if (this.minutesTimer !== null) {
       clearTimeout(this.minutesTimer);
       this.minutesTimer = null;
@@ -2949,26 +3039,25 @@ export class TranscriptRoom {
     this.minutesDirtySince = this.minutesDirtySince || Date.now();
     this.noteActivity();
     this.persistInBackground();
-    await this.regenerateMinutes();
+    await this.regenerateMinutes(lookup);
   }
 
-  private async responseProfile(feature: "minutes" | "questions", viewer?: Viewer, requestedModel?: string) {
-    let env: Env = this.responseEnvironment ?? this.env;
+  private async responseEnv(viewer?: Viewer): Promise<{ env: Env; isRouted: boolean }> {
     const route = viewer?.sfuUrl && viewer.clientId && viewer.channelId ? {sfuUrl: viewer.sfuUrl, identity: {userId: viewer.userId, roomId: this.session!.roomId, clientId: viewer.clientId, channelId: viewer.channelId}} : this.responseRoute;
-    if (route) {
-      const room = await fetchRoomAiEnvironment({...route, secret: this.env.TRANSCRIPT_TOKEN_SECRET, providers: ["openai", "anthropic", "sarvam"]});
-      env = {...this.env, ...roomAiEnvironment(this.env, room)};
-    }
-    const features = roomAiFeatureSettingsFromEnvironment(env);
-    const separateTextProfiles = Boolean(features.minutes || features.questions);
-    const settings = resolveAiFeatureSettings(feature === "minutes" && separateTextProfiles ? env : {...env, CONCLAVE_ASSISTANT_MODEL: requestedModel || this.session?.qaModel}, feature);
-    const provider = getResponseProvider(settings.model);
-    const apiKey = this.personalResponseKeys[provider] || getProviderApiKey(env, provider) || (!route && provider === getResponseProvider(this.session?.qaModel || DEFAULT_QA_MODEL) ? this.responseApiKey : "");
-    if (settings.enabled && !apiKey) throw new Error("Add a key for this feature in Room AI settings.");
-    return {env, model: settings.model, apiKey: apiKey || "", enabled: settings.enabled};
+    if (!route) return { env: this.responseEnvironment ?? this.env, isRouted: false };
+    const room = await fetchRoomAiEnvironment({...route, secret: this.env.TRANSCRIPT_TOKEN_SECRET, providers: ["openai", "anthropic", "sarvam"]});
+    return { env: {...this.env, ...roomAiEnvironment(this.env, room)}, isRouted: true };
   }
 
-  private async regenerateMinutes(): Promise<void> {
+  private async responseProfile(feature: NotesTextFeature, viewer?: Viewer, requestedModel?: string): Promise<ResponseProfile> {
+    const { env, isRouted } = await this.responseEnv(viewer);
+    const { model, provider, enabled } = notesTextSettings(env, feature, requestedModel || this.session?.qaModel);
+    const apiKey = this.personalResponseKeys[provider] || getProviderApiKey(env, provider) || (!isRouted && provider === getResponseProvider(this.session?.qaModel || DEFAULT_QA_MODEL) ? this.responseApiKey : "");
+    if (enabled && !apiKey) throw new Error("Add a key for this feature in Room AI settings.");
+    return { env, model, provider, apiKey: apiKey || "", enabled };
+  }
+
+  private async regenerateMinutes(lookup?: Promise<ResponseProfile>): Promise<void> {
     if (this.segments.length === 0 || !this.session) {
       this.minutesDirtySince = 0;
       this.setMinutesStatus("idle");
@@ -2999,7 +3088,7 @@ export class TranscriptRoom {
     const fallback = fallbackMinutes(this.segments, this.session.qaModel);
 
     try {
-      const profile = await this.responseProfile("minutes");
+      const profile = await (lookup ?? this.responseProfile("minutes"));
       if (signal.aborted || revision !== this.sessionRevision) return;
       if (!profile.enabled) { disabled = true; return; }
       const minutes = await generateMinutes({
@@ -3083,25 +3172,26 @@ export class TranscriptRoom {
     }
     const question = trimText(message.question || "", 800);
     if (!question) return;
-    this.noteActivity();
-    this.persistInBackground();
 
     const revision = this.sessionRevision;
     const signal = this.responseAbort.signal;
     const id = message.id || crypto.randomUUID();
-    this.send(viewer.socket, {
-      type: "qa.delta",
-      id,
-      question,
-      delta: "",
-      answer: "",
-      status: "streaming",
-    });
 
     try {
       const profile = await this.responseProfile("questions", viewer, message.model);
       if (signal.aborted || revision !== this.sessionRevision || !this.viewers.has(viewer.socket)) return;
       if (!profile.enabled) throw new Error("Transcript questions are disabled in Room AI settings.");
+      if (this.refuseWithoutConsent(viewer, message, [profile.provider], id)) return;
+      this.noteActivity();
+      this.persistInBackground();
+      this.send(viewer.socket, {
+        type: "qa.delta",
+        id,
+        question,
+        delta: "",
+        answer: "",
+        status: "streaming",
+      });
       let answer = "";
       for await (const delta of streamQuestionAnswer({
         signal,
