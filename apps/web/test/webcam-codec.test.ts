@@ -10,6 +10,7 @@ import {
   applyWebcamTrackNetworkProfile,
   applyWebcamProducerNetworkProfile,
   buildWebcamCodecOptions,
+  getWebcamProducerAdaptivePublishMode,
   getWebcamSenderRtpPriority,
   getWebcamEncodingCountForQuality,
   getWebcamProducerTopology,
@@ -20,6 +21,8 @@ import {
   produceWebcamTrack,
   requestVideoSenderKeyFrame,
   shouldRecreateWebcamProducerForQuality,
+  UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
+  UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
 } from "../src/app/lib/webcam-codec";
 
 describe("camera capture cadence profiles", () => {
@@ -1482,5 +1485,223 @@ describe("screen-share network profile application", () => {
     ).resolves.toBeUndefined();
     expect(applyConstraints).not.toHaveBeenCalled();
     expect(setParameters).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("ADR 0038: authoritative adaptive publish mode and survival probe caps", () => {
+  const highCameraSettings = {
+    width: 1920,
+    height: 1080,
+    frameRate: 60,
+    maxBitrate: 4_000_000,
+    contentHint: "detail" as const,
+    degradationPreference: "maintain-resolution" as const,
+  };
+
+  it("preserves paused and probing protection across settings updates that omit adaptivePublishMode", async () => {
+    let parameters: RTCRtpSendParameters = {
+      transactionId: "tx",
+      codecs: [],
+      headerExtensions: [],
+      rtcp: {},
+      encodings: [
+        { rid: "q", active: true, scaleResolutionDownBy: 4 },
+        { rid: "h", active: true, scaleResolutionDownBy: 2 },
+        { rid: "f", active: true, scaleResolutionDownBy: 1 },
+      ],
+    } as RTCRtpSendParameters;
+    const setParameters = vi.fn(async (next: RTCRtpSendParameters) => {
+      parameters = structuredClone(next);
+    });
+    const producer = {
+      kind: "video",
+      closed: false,
+      track: { getSettings: () => ({ width: 1280, height: 720 }) },
+      rtpSender: {
+        getParameters: () => structuredClone(parameters),
+        setParameters,
+      },
+      rtpParameters: {
+        codecs: [{ mimeType: "video/VP8", clockRate: 90_000 }],
+        encodings: [{ rid: "q" }, { rid: "h" }, { rid: "f" }],
+      },
+    } as unknown as Producer;
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      adaptivePublishMode: "paused",
+    });
+    expect(getWebcamProducerAdaptivePublishMode(producer)).toBe("paused");
+    expect(parameters.encodings.every((encoding) => encoding.active === false)).toBe(true);
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      publishSettings: highCameraSettings,
+    });
+    expect(getWebcamProducerAdaptivePublishMode(producer)).toBe("paused");
+    expect(parameters.encodings.every((encoding) => encoding.active === false)).toBe(true);
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      adaptivePublishMode: "probing",
+    });
+    expect(getWebcamProducerAdaptivePublishMode(producer)).toBe("probing");
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      publishSettings: highCameraSettings,
+    });
+    expect(getWebcamProducerAdaptivePublishMode(producer)).toBe("probing");
+    expect(parameters.encodings).toMatchObject([
+      {
+        rid: "q",
+        active: true,
+        maxBitrate: UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
+        maxFramerate: UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
+      },
+      { rid: "h", active: false },
+      { rid: "f", active: false },
+    ]);
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      adaptivePublishMode: "active",
+    });
+    expect(getWebcamProducerAdaptivePublishMode(producer)).toBe("active");
+    expect(parameters.encodings.every((encoding) => encoding.active === true)).toBe(true);
+  });
+
+  it("caps single-layer Safari/H.264 probes to survival bitrate, framerate, and 180p scale even under good profile", async () => {
+    let parameters: RTCRtpSendParameters = {
+      transactionId: "tx",
+      codecs: [],
+      headerExtensions: [],
+      rtcp: {},
+      encodings: [{ active: true, scaleResolutionDownBy: 1 }],
+    } as RTCRtpSendParameters;
+    const setParameters = vi.fn(async (next: RTCRtpSendParameters) => {
+      parameters = structuredClone(next);
+    });
+    const producer = {
+      kind: "video",
+      closed: false,
+      track: { getSettings: () => ({ width: 1280, height: 720 }) },
+      rtpSender: {
+        getParameters: () => structuredClone(parameters),
+        setParameters,
+      },
+      rtpParameters: {
+        codecs: [{ mimeType: "video/H264", clockRate: 90_000 }],
+        encodings: [{}],
+      },
+    } as unknown as Producer;
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      publishSettings: highCameraSettings,
+      adaptivePublishMode: "probing",
+    });
+    expect(parameters.encodings).toMatchObject([
+      {
+        active: true,
+        maxBitrate: UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
+        maxFramerate: UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
+        scaleResolutionDownBy: 4,
+        priority: "very-low",
+      },
+    ]);
+  });
+
+  it("caps VP9 SVC probes to survival bitrate, framerate, and 180p scale even under good profile", async () => {
+    let parameters: RTCRtpSendParameters = {
+      transactionId: "tx",
+      codecs: [],
+      headerExtensions: [],
+      rtcp: {},
+      encodings: [{ active: true, scalabilityMode: "L2T1" }],
+    } as RTCRtpSendParameters;
+    const setParameters = vi.fn(async (next: RTCRtpSendParameters) => {
+      parameters = structuredClone(next);
+    });
+    const producer = {
+      kind: "video",
+      closed: false,
+      track: { getSettings: () => ({ width: 1280, height: 720 }) },
+      rtpSender: {
+        getParameters: () => structuredClone(parameters),
+        setParameters,
+      },
+      rtpParameters: {
+        codecs: [{ mimeType: "video/VP9", clockRate: 90_000 }],
+        encodings: [{ scalabilityMode: "L2T1" }],
+      },
+    } as unknown as Producer;
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      publishSettings: highCameraSettings,
+      adaptivePublishMode: "probing",
+    });
+    expect(parameters.encodings).toMatchObject([
+      {
+        active: true,
+        maxBitrate: UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
+        maxFramerate: UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
+        scaleResolutionDownBy: 4,
+        scalabilityMode: "L2T1",
+      },
+    ]);
+  });
+
+  it("enforces paused and probing survival caps on the setRtpEncodingParameters fallback path", async () => {
+    const setRtpEncodingParameters = vi.fn().mockResolvedValue(undefined);
+    const producer = {
+      kind: "video",
+      closed: false,
+      track: { getSettings: () => ({ width: 1280, height: 720 }) },
+      rtpSender: null,
+      rtpParameters: {
+        codecs: [{ mimeType: "video/H264", clockRate: 90_000 }],
+        encodings: [{}],
+      },
+      setRtpEncodingParameters,
+    } as unknown as Producer;
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      adaptivePublishMode: "paused",
+    });
+    expect(setRtpEncodingParameters).toHaveBeenLastCalledWith({ active: false });
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      publishSettings: highCameraSettings,
+    });
+    expect(setRtpEncodingParameters).toHaveBeenLastCalledWith({ active: false });
+
+    await applyWebcamProducerNetworkProfile(producer, "standard", "good", {
+      publishSettings: highCameraSettings,
+      adaptivePublishMode: "probing",
+    });
+    expect(setRtpEncodingParameters).toHaveBeenLastCalledWith({
+      active: true,
+      maxBitrate: UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
+      maxFramerate: UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
+      scaleResolutionDownBy: 4,
+    });
+  });
+
+  it("carries adaptivePublishMode onto newly created producers during quality recreation", async () => {
+    const createdProducer = { id: "new-producer" } as Producer;
+    const produce = vi.fn().mockResolvedValue(createdProducer);
+    const result = await produceWebcamTrack({
+      transport: { produce } as unknown as Transport,
+      track: { getSettings: () => ({ width: 1280, height: 720 }) } as MediaStreamTrack,
+      quality: "standard",
+      networkProfile: "good",
+      paused: false,
+      preferredCodec: videoCodec("video/VP8", 102),
+      forceSimulcast: true,
+      adaptivePublishMode: "paused",
+    });
+
+    expect(result).toBe(createdProducer);
+    expect(getWebcamProducerAdaptivePublishMode(createdProducer)).toBe("paused");
+    expect(
+      produce.mock.calls[0]?.[0]?.encodings?.every(
+        (encoding: { active?: boolean }) => encoding.active === false,
+      ),
+    ).toBe(true);
   });
 });

@@ -788,11 +788,13 @@ export function useAdaptivePublishQuality({
         rawCameraTrack &&
         adaptivePublishMode !== "paused"
       ) {
+        const effectiveCaptureProfile =
+          adaptivePublishMode === "probing" ? "poor" : webcamProfile;
         const targetFrameRate = getWebcamCaptureFrameRateForNetworkProfile(
-          webcamProfile,
+          effectiveCaptureProfile,
           cameraPublishSettings,
         );
-        const cadenceSignature = `${rawCameraTrack.id}:${webcamProfile}:${targetFrameRate}`;
+        const cadenceSignature = `${rawCameraTrack.id}:${effectiveCaptureProfile}:${targetFrameRate}`;
         const previousCadenceApplication =
           cameraCaptureCadenceApplicationRef.current;
         if (
@@ -802,7 +804,7 @@ export function useAdaptivePublishQuality({
           try {
             await applyWebcamTrackNetworkProfile(
               rawCameraTrack,
-              webcamProfile,
+              effectiveCaptureProfile,
               cameraPublishSettings,
             );
             cameraCaptureCadenceApplicationRef.current = {
@@ -1419,7 +1421,8 @@ export function useAdaptivePublishQuality({
         videoQualityRef.current === "standard" &&
         !dataSaverMode &&
         !publishCpuLimited &&
-        !screenShareVideoActive;
+        !screenShareVideoActive &&
+        uplinkVideoProtectionRef.current.mode === "active";
 
       return {
         now: nowMonotonicMs,
@@ -1776,7 +1779,7 @@ export function useAdaptivePublishQuality({
       if (
         startupSettled &&
         !captureCapped &&
-        uplinkProtectionMode !== "paused"
+        uplinkProtectionMode === "active"
       ) {
         void restoreConfiguredCaptureIfNeeded().finally(() => {
           if (!updateInFlightRef.current) {

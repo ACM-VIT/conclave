@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  applyWebcamProducerNetworkProfile,
+  UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
+  UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
+} from "../src/app/lib/webcam-codec";
+import {
   createPublishRig,
   startFakeClock,
   type PublishRig,
@@ -405,5 +410,64 @@ describe("ADR 0038: uplink audio-first video protection", () => {
         .lastSend("webcam")
         ?.encodings.every((encoding) => encoding.active === false),
     ).toBe(true);
+  });
+
+  it("keeps webcam paused when camera settings trigger a profile update without adaptivePublishMode", async () => {
+    const target = await mount({
+      inputs: { availableOutgoingBitrateBps: 2_000_000 },
+    });
+    await target.advance(6_000);
+
+    await target.set({ availableOutgoingBitrateBps: 35_000 });
+    await target.advance(4_000);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.every((encoding) => encoding.active === false),
+    ).toBe(true);
+
+    const webcamProducer = target.refs.videoProducerRef.current!;
+    await applyWebcamProducerNetworkProfile(webcamProducer, "standard", "good", {
+      publishSettings: {
+        width: 1280,
+        height: 720,
+        frameRate: 30,
+        maxBitrate: 1_800_000,
+        contentHint: "detail",
+        degradationPreference: "maintain-resolution",
+      },
+    });
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.every((encoding) => encoding.active === false),
+    ).toBe(true);
+  });
+
+  it("enforces survival probe caps on single-layer H.264 cameras", async () => {
+    const target = await mount({
+      webcamLayers: "single",
+      webcamMimeType: "video/H264",
+      inputs: { availableOutgoingBitrateBps: 2_000_000 },
+    });
+    await target.advance(6_000);
+
+    await target.set({ availableOutgoingBitrateBps: 35_000 });
+    await target.advance(4_000);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.every((encoding) => encoding.active === false),
+    ).toBe(true);
+
+    await target.advance(25_000);
+    expect(target.lastSend("webcam")?.encodings).toMatchObject([
+      {
+        active: true,
+        maxBitrate: UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
+        maxFramerate: UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
+        scaleResolutionDownBy: 4,
+      },
+    ]);
   });
 });

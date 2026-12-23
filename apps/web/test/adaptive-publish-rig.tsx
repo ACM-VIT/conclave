@@ -73,6 +73,8 @@ export type RigConfig = {
   inputs?: Partial<RigInputs>;
   transport?: "supported" | "absent";
   videoQuality?: VideoQuality;
+  webcamLayers?: "standard" | "low" | "single";
+  webcamMimeType?: string;
   networkManagedVideoQuality?: boolean;
   captureSettings?: { width: number; height: number; frameRate: number };
   withWebcam?: boolean;
@@ -182,7 +184,13 @@ export function createPublishRig(config: RigConfig = {}) {
     single: [null],
   } as const;
   const makeWebcam = (layers: keyof typeof webcamRids) =>
-    makeProducer("webcam", "video", "video/VP8", [...webcamRids[layers]], cameraTrack);
+    makeProducer(
+      "webcam",
+      "video",
+      config.webcamMimeType ?? "video/VP8",
+      [...webcamRids[layers]],
+      cameraTrack,
+    );
 
   const screenTrack = {
     id: "screen-track",
@@ -199,7 +207,7 @@ export function createPublishRig(config: RigConfig = {}) {
       current:
         config.withWebcam === false
           ? null
-          : makeWebcam(config.videoQuality ?? "standard"),
+          : makeWebcam(config.webcamLayers ?? config.videoQuality ?? "standard"),
     },
     screenProducerRef: { current: null as Producer | null },
     screenAudioProducerRef: { current: null as Producer | null },

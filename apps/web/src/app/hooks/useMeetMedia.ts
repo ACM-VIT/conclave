@@ -71,6 +71,7 @@ import {
   applyAudioProducerNetworkProfile,
   applyScreenShareProducerNetworkProfile,
   applyWebcamProducerNetworkProfile,
+  getWebcamProducerAdaptivePublishMode,
   applyScreenShareTrackNetworkProfile,
   getFallbackWebcamCodec,
   getPreferredScreenShareCodec,
@@ -1436,6 +1437,7 @@ export function useMeetMedia({
       forceSingleLayer = false,
       forceSimulcast = false,
       receiverCapacityTransition,
+      adaptivePublishMode,
       context,
     }: {
       transport: Transport;
@@ -1448,6 +1450,7 @@ export function useMeetMedia({
       forceSingleLayer?: boolean;
       forceSimulcast?: boolean;
       receiverCapacityTransition?: WebcamReceiverCapacityTransition;
+      adaptivePublishMode?: ReturnType<typeof getWebcamProducerAdaptivePublishMode>;
       context: string;
     }) => {
       return produceWebcamTrackWithRawTrackFallback({
@@ -1467,6 +1470,7 @@ export function useMeetMedia({
             receiverCapacityTransition,
             codecPolicy: webcamCodecPolicyRef.current,
             publishSettings: getCameraPublishSettings(),
+            adaptivePublishMode,
           }),
         onProcessedTrackFailure: (error) => {
           console.warn(
@@ -3010,6 +3014,8 @@ export function useMeetMedia({
           networkProfile: publishNetworkProfile,
           paused: false,
           preferredCodec: preferredWebcamCodec,
+          adaptivePublishMode:
+            getWebcamProducerAdaptivePublishMode(previousProducer),
           context: "quality-switch",
         });
 
@@ -5024,7 +5030,13 @@ export function useMeetMedia({
 
       const producer = videoProducerRef.current;
       const producerTrack = producer?.track ?? null;
-      if (!producer || producer.closed || producer.paused || !producerTrack) {
+      if (
+        !producer ||
+        producer.closed ||
+        producer.paused ||
+        getWebcamProducerAdaptivePublishMode(producer) === "paused" ||
+        !producerTrack
+      ) {
         resetStallState();
         return;
       }
@@ -5045,6 +5057,7 @@ export function useMeetMedia({
             videoProducerRef.current?.id !== producer.id ||
             producer.closed ||
             producer.paused ||
+            getWebcamProducerAdaptivePublishMode(producer) === "paused" ||
             producer.track?.id !== producerTrack.id ||
             producerTrack.readyState !== "live" ||
             !producerTrack.enabled ||
