@@ -3,12 +3,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
 import { createMemoryBackend, createMemoryData, runOnMemory } from "../server/controlPlane/backends/memory.js";
 import { createMeeting } from "../server/controlPlane/meetingCommands.js";
-import { createHostEventType, ensureHostProfile } from "../server/controlPlane/schedulingCommands.js";
+import { connectHostCalendar, createHostEventType, ensureHostProfile } from "../server/controlPlane/schedulingCommands.js";
 import { controlPlaneStore } from "../server/controlPlane/store.js";
 import { createWebinar } from "../server/controlPlane/webinarCommands.js";
 import { createSfuApp } from "../server/http/createApp.js";
 import { createSfuState } from "../server/state.js";
-import { createMemoryRoomRecoveryStore } from "../server/roomRecoveryLedger.js";
+import { createMemoryRoomRecoveryStore, createRoomRecoveryLedger } from "../server/roomRecoveryLedger.js";
 
 const owner = "owner@example.test";
 const other = "other@example.test";
@@ -22,8 +22,7 @@ const store = controlPlaneStore({
     if (failWrite) throw new Error("Disk full");
   }),
 });
-const ledger = createMemoryRoomRecoveryStore();
-const state = createSfuState({ controlPlane: store, roomRecoveryStore: ledger });
+const state = createSfuState({ controlPlane: store });
 const server = createServer(createSfuApp({ state, config, getIo: () => null }));
 const localFetch = globalThis.fetch;
 const mail = vi.fn();
@@ -38,15 +37,16 @@ const remove = async (secret = config.sfuSecret, email = owner, body = {}) => {
 };
 
 const records = () => store.read((view) => ({
-  profiles: view.all("profile").map(({ value }) => value.email),
-  events: view.all("eventType").map(({ value }) => value.userId),
-  meetings: view.all("meeting").map(({ value }) => value.hostEmail),
-  webinars: view.all("webinar").map(({ value }) => value.hostEmail),
+  profiles: view.all("profile").map(({ value }) => value.email).sort(),
+  events: view.all("eventType").map(({ value }) => value.userId).sort(),
+  meetings: view.all("meeting").map(({ value }) => value.hostEmail).sort(),
+  webinars: view.all("webinar").map(({ value }) => value.hostEmail).sort(),
 }));
 
 beforeEach(async () => {
   Object.assign(data, createMemoryData());
   failWrite = false;
+  state.roomRecovery = createRoomRecoveryLedger(createMemoryRoomRecoveryStore());
   vi.stubEnv("SCHEDULING_EMAIL_WORKER_URL", "http://localhost/mail");
   vi.stubEnv("SCHEDULING_EMAIL_WORKER_SECRET", "test");
   mail.mockReset().mockResolvedValue(Response.json({ ok: true }));
@@ -113,4 +113,24 @@ it("resumes the pending cancellation after delivery fails", async () => {
   expect((await remove()).status).toBe(503);
   expect((await remove()).status).toBe(200);
   expect(mail).toHaveBeenCalledTimes(2);
+});
+
+it("retains only encrypted credentials for a failed revocation and retries the original grant", async () => {
+  const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
+  if (!profile) throw new Error("Missing profile");
+  await store.commit(connectHostCalendar(profile.id, { refreshToken: "private-token" }));
+  const revoke = "https://oauth2.googleapis.com/revoke";
+  let attempts = 0;
+  mail.mockImplementation(async (url, options) => {
+    if (url !== revoke) return Response.json({ ok: true });
+    expect(options.body.get("token")).toBe("private-token");
+    attempts++;
+    return new Response(null, { status: attempts === 1 ? 503 : 200 });
+  });
+  expect((await remove()).status).toBe(503);
+  expect(data.records.calendar.size).toBe(0);
+  expect(JSON.stringify([...data.records.deletionTask.values()])).not.toContain("private-token");
+  expect((await remove()).status).toBe(200);
+  expect(attempts).toBe(2);
+  expect(data.records.deletionTask.size).toBe(0);
 });

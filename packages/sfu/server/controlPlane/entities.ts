@@ -27,6 +27,7 @@ import {
   type Removal,
   type UniqueIndex,
   type CalendarTask,
+  type DeletionTask,
 } from "./model.js";
 
 export type EntitySpec<K extends Kind> = {
@@ -99,7 +100,34 @@ const decodeCalendarTask = (raw: unknown): CalendarTask | null => {
   return record as unknown as CalendarTask;
 };
 
+const decodeDeletionTask = (raw: unknown): DeletionTask | null => {
+  const { id, email, action, lease, nextAttemptAt } = asRecord(raw);
+  if (typeof id !== "string" || typeof email !== "string" || typeof nextAttemptAt !== "number") return null;
+  if (lease !== null && typeof lease !== "string") return null;
+  const task = { id, email, lease, nextAttemptAt };
+  const { kind, meetingId, recipient, startAt, timeZone, eventIds, connection } = asRecord(action);
+  if (kind === "ownership") return { ...task, action: { kind } };
+  if (kind === "cancellation" && typeof meetingId === "string" && typeof recipient === "string" &&
+      typeof startAt === "number" && typeof timeZone === "string") {
+    return { ...task, action: { kind, meetingId, recipient, startAt, timeZone } };
+  }
+  if (kind === "calendar" && Array.isArray(eventIds) && eventIds.every((id) => typeof id === "string")) {
+    const calendar = normalizeStoredCalendar(connection);
+    if (calendar) return { ...task, action: { kind, connection: calendar, eventIds } };
+  }
+  return null;
+};
+
 export const entities: Registry = {
+  deletionTask: {
+    id: (task) => task.id,
+    unique: () => [],
+    tags: () => [],
+    encode: (task) => task.action.kind === "calendar"
+      ? { ...task, action: { ...task.action, connection: encodeStoredCalendar(task.action.connection) } }
+      : task,
+    decode: decodeDeletionTask,
+  },
   profile: {
     id: (profile) => profile.id,
     unique: (profile) => [

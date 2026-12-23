@@ -267,3 +267,30 @@ export const deleteGoogleCalendarEvent = async (
   if (shouldMarkCalendarReconnectRequired(error)) await markCalendarError(state, connection, error);
   throw error;
 };
+
+export const revokeGoogleCalendar = async (
+  state: SfuState,
+  connection: SchedulingCalendarConnection,
+  eventIds: string[],
+): Promise<void> => {
+  const token = connection.refreshToken || connection.accessToken;
+  if (!token) return;
+  try {
+    for (const eventId of eventIds) {
+      await deleteGoogleCalendarEvent(state, connection, eventId);
+    }
+  } catch (error) {
+    if (!(error instanceof GoogleCalendarApiError && (error.code === "invalid_grant" || error.status === 401))) throw error;
+  } finally {
+    state.googleAccessTokens.delete(connection.grantId);
+  }
+  const response = await fetch("https://oauth2.googleapis.com/revoke", {
+    method: "POST",
+    body: new URLSearchParams({ token }),
+    signal: AbortSignal.timeout(GOOGLE_EVENT_DEADLINE_MS),
+    redirect: "error",
+  });
+  if (response.ok) return;
+  if (response.status === 400 && googleErrorCode(await response.json()) === "invalid_token") return;
+  throw new Error("Google Calendar revocation failed");
+};

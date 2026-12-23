@@ -1,0 +1,65 @@
+import { clientNamespaceIncludes, resolveDefaultClientId } from "../clientIds.js";
+import { updateMeeting } from "./meetingCommands.js";
+import { done, type DeletionAction } from "./model.js";
+import type { Command } from "./tx.js";
+
+export const deleteAccount = (email: string): Command<string[]> => (tx) => {
+  const clientId = resolveDefaultClientId();
+  const local = (stored: string) => clientNamespaceIncludes(clientId, stored);
+  const pending = tx.all("deletionTask").map(({ value }) => value).filter((task) => task.email === email);
+  const ids = pending.map(({ id }) => id);
+  const enqueue = (action: DeletionAction) => {
+    const id = tx.entropy.uuid();
+    tx.put("deletionTask", { id, email, action, lease: null, nextAttemptAt: tx.now });
+    ids.push(id);
+  };
+  if (!pending.some(({ action }) => action.kind === "ownership")) enqueue({ kind: "ownership" });
+
+  const profiles = tx.all("profile").map(({ value }) => value)
+    .filter((profile) => local(profile.clientId) && profile.email.toLowerCase() === email);
+  const profileIds = new Set(profiles.map(({ id }) => id));
+  const pages = tx.all("eventType").map(({ value }) => value).filter((page) => profileIds.has(page.profileId));
+  const pageIds = new Set(pages.map(({ id }) => id));
+  for (const { value: meeting } of tx.all("meeting")) {
+    if (!local(meeting.clientId)) continue;
+    const booking = meeting.source === "booking_link";
+    const host = meeting.hostEmail.toLowerCase() === email ||
+      (booking && meeting.eventTypeId && pageIds.has(meeting.eventTypeId));
+    if (!host && !(booking && meeting.attendeeEmail?.toLowerCase() === email)) continue;
+    if (booking && meeting.status === "scheduled" && meeting.scheduledStartAt > tx.now) {
+      const cancelled = updateMeeting(meeting.id, { status: "cancelled" }, {
+        email: meeting.hostEmail, clientId, isAdmin: false,
+      })(tx);
+      if (!cancelled.ok) return cancelled;
+      const recipient = host ? meeting.attendeeEmail : meeting.hostEmail;
+      if (recipient && recipient.toLowerCase() !== email) {
+        enqueue({
+          kind: "cancellation", meetingId: meeting.id, recipient,
+          startAt: meeting.scheduledStartAt, timeZone: host ? meeting.attendeeTimeZone || "UTC" : "UTC",
+        });
+      }
+    }
+    tx.remove("meeting", meeting.id);
+  }
+  for (const { value: webinar } of tx.all("webinar")) {
+    if (local(webinar.clientId) && webinar.hostEmail.toLowerCase() === email) tx.remove("webinar", webinar.id);
+  }
+  const tasks = tx.all("calendarTask").map(({ value }) => value);
+  for (const profile of profiles) {
+    const connection = tx.get("calendar", profile.id)?.value;
+    const eventIds = [];
+    for (const task of tasks) {
+      if (task.profileId !== profile.id) continue;
+      if (connection && task.grantId === connection.grantId && task.action === "delete") eventIds.push(task.eventId);
+      tx.remove("calendarTask", task.id);
+    }
+    if (connection) {
+      enqueue({ kind: "calendar", connection, eventIds });
+      tx.remove("calendar", profile.id);
+    }
+    tx.remove("hours", profile.id);
+    tx.remove("profile", profile.id);
+  }
+  for (const page of pages) tx.remove("eventType", page.id);
+  return done(ids);
+};
