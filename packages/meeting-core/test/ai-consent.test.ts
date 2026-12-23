@@ -3,6 +3,7 @@ import {
   AI_CONSENT_COMPANIES,
   aiConsentRefusal,
   aiConsentRefusalSchema,
+  notesConsentAcceptedSchema,
   notesConsentRefusalSchema,
 } from "../src/ai-consent";
 
@@ -60,5 +61,25 @@ describe("the refusal on the wire", () => {
     ["a company the sheet cannot name", { ...refusal, companies: ["typesafe"] }],
   ])("does not take %s", (_what, answer) => {
     expect(aiConsentRefusalSchema.safeParse(answer).success).toBe(false);
+  });
+});
+
+describe("the answer to a yes that notes acted on", () => {
+  const accepted = {
+    type: "consent.accepted",
+    companies: ["sarvam", "openai"],
+    notesStartedAt: 1_766_444_400_000,
+  };
+
+  it("names the companies and the notes", () => {
+    expect(notesConsentAcceptedSchema.parse(accepted)).toEqual(accepted);
+  });
+
+  it.each([
+    ["no notes", { ...accepted, notesStartedAt: null }],
+    ["no company", { ...accepted, companies: [] }],
+    ["a company the sheet cannot name", { ...accepted, companies: ["typesafe"] }],
+  ])("does not take %s", (_what, answer) => {
+    expect(notesConsentAcceptedSchema.safeParse(answer).success).toBe(false);
   });
 });

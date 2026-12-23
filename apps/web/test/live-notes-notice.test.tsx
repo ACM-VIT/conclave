@@ -7,7 +7,6 @@ import { NotebookText } from "lucide-react";
 import { emptyRoomAiState, type RoomAiState } from "@conclave/ai/room";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import InCallNoticeCard from "../src/app/components/InCallNoticeCard";
-import { useAiConsent } from "../src/app/hooks/useAiConsent";
 import { useLiveNotesNotice } from "../src/app/hooks/useLiveNotesNotice";
 import { useRoomAi, type RoomAiController } from "../src/app/hooks/useRoomAi";
 import {
@@ -18,7 +17,6 @@ import {
   chosenNotesCompanies,
   companiesInUse,
   liveNotesNoticeText,
-  saveAiConsent,
   type ConsentCompany,
 } from "../src/app/lib/ai-consent";
 
@@ -68,10 +66,10 @@ describe("the notice that live notes are on", () => {
     current: TranscriptSessionState,
     patch: {
       hasLeft?: boolean;
-      me?: string;
       roomId?: string;
       companies?: ConsentCompany[] | null;
       agreed?: ConsentCompany[];
+      agreedAt?: number;
       chosen?: ConsentCompany[];
     } = {},
   ) =>
@@ -81,13 +79,14 @@ describe("the notice that live notes are on", () => {
           roomId={patch.roomId ?? "kite"}
           hasLeft={patch.hasLeft ?? false}
           session={current}
-          currentUserId={patch.me ?? "sam"}
           companies={
             patch.companies === undefined
               ? current.status === "live" ? ["sarvam", "openai"] : NOBODY
               : patch.companies
           }
-          agreedCompanies={patch.agreed ?? []}
+          agreedNotes={
+            patch.agreed ? { notesStartedAt: patch.agreedAt ?? 1_000, companies: patch.agreed } : null
+          }
           chosenCompanies={patch.chosen ?? []}
         />,
       ),
@@ -108,7 +107,7 @@ describe("the notice that live notes are on", () => {
     expect(notice.isShown).toBe(false);
 
     await newPage();
-    await meet(session(), { me: "ravi", roomId: "other" });
+    await meet(session(), { roomId: "other" });
     expect(notice.isShown).toBe(true);
   });
 
@@ -143,45 +142,63 @@ describe("the notice that live notes are on", () => {
     expect(notice.isShown).toBe(true);
   });
 
-  it("is not for the person who started the notes, also after someone else takes over", async () => {
-    await meet(session(), { me: "asha", agreed: ["sarvam", "openai"] });
-    expect(notice.isShown).toBe(false);
-    await meet(session({ controller: { userId: "ravi" } as TranscriptSessionState["controller"] }), { me: "asha" });
-    expect(notice.isShown).toBe(false);
+  describe("for a person whose yes started, resumed or took over these notes", () => {
+    const agreed: ConsentCompany[] = ["sarvam", "openai"];
+    const takenOver = session({ controller: { userId: "ravi" } as TranscriptSessionState["controller"] });
+
+    it("does not show, whoever controls the notes, also after a reload", async () => {
+      await meet(session({ status: "paused" }), { agreed });
+      await meet(session(), { agreed });
+      expect(notice.isShown).toBe(false);
+      await meet(takenOver, { agreed });
+      expect(notice.isShown).toBe(false);
+
+      await newPage();
+      await meet(takenOver);
+      expect(notice.isShown).toBe(false);
+    });
+
+    it("goes away when the yes comes while it is open", async () => {
+      await meet(session());
+      expect(notice.isShown).toBe(true);
+      await meet(session(), { agreed });
+      expect(notice.isShown).toBe(false);
+    });
+
+    it("shows for a company that the yes did not name", async () => {
+      await meet(session(), { agreed });
+      await meet(session(), { agreed, companies: ["sarvam", "anthropic"] });
+      expect(notice.isShown).toBe(true);
+      await act(async () => notice.accept());
+      expect(notice.isShown).toBe(false);
+    });
+
+    it.each([
+      ["in the same page", false],
+      ["after a reload", true],
+    ])("shows for the next notes, which they did not start, %s", async (_when, isReloaded) => {
+      await meet(session(), { agreed });
+      if (isReloaded) {
+        await newPage();
+        await meet(session());
+        expect(notice.isShown).toBe(false);
+      }
+      await meet(idle, isReloaded ? {} : { agreed });
+      await meet(session({ startedAt: 2_000 }), isReloaded ? {} : { agreed });
+      expect(notice.isShown).toBe(true);
+      await act(async () => notice.accept());
+      await meet(session({ startedAt: 3_000 }));
+      expect(notice.isShown).toBe(false);
+    });
+
+    it("does not show for a company they pick themselves while the notes run", async () => {
+      await meet(session(), { agreed, chosen: ["anthropic"], companies: ["sarvam", "anthropic"] });
+      expect(notice.isShown).toBe(false);
+    });
   });
 
-  it("tells the person who started the notes about a company they did not agree to", async () => {
-    const starter = { me: "asha", agreed: ["sarvam", "openai"] satisfies ConsentCompany[] };
-    await meet(session(), starter);
-    await meet(session(), { ...starter, companies: ["sarvam", "anthropic"] });
-    expect(notice.isShown).toBe(true);
-    await act(async () => notice.accept());
-    expect(notice.isShown).toBe(false);
-  });
-
-  it("tells the person who started the notes about a company they agreed to only in an earlier meeting", async () => {
-    saveAiConsent("liveNotes", ["sarvam", "openai", "anthropic"]);
-    let consent!: ReturnType<typeof useAiConsent>;
-    function Starter({ notes, companies }: { notes: TranscriptSessionState; companies: ConsentCompany[] }) {
-      consent = useAiConsent(true, async () => emptyRoomAiState());
-      notice = useLiveNotesNotice({
-        roomId: "kite",
-        hasLeft: false,
-        session: notes,
-        currentUserId: "asha",
-        companies,
-        agreedCompanies: consent.agreed.liveNotes,
-        chosenCompanies: [],
-      });
-      return null;
-    }
-    await act(async () => root.render(<Starter notes={idle} companies={NOBODY} />));
-    await act(async () => consent.confirmAiUse("liveNotes", () => ["sarvam", "openai"]));
-    await act(async () => root.render(<Starter notes={session()} companies={["sarvam", "openai"]} />));
-    expect(notice.isShown).toBe(false);
-    await act(async () =>
-      root.render(<Starter notes={session()} companies={["sarvam", "openai", "anthropic"]} />),
-    );
+  it("shows to the person who controls the notes when no yes of theirs is known", async () => {
+    await meet(session({ controller: { userId: "sam" } as TranscriptSessionState["controller"] }));
     expect(notice.isShown).toBe(true);
   });
 
@@ -280,9 +297,8 @@ describe("a person who changes the company in the room's AI settings", () => {
       roomId: "kite",
       hasLeft: false,
       session: notes,
-      currentUserId: "ada",
       companies: roomAi.ready ? companiesInUse(notes, roomAi.state) : null,
-      agreedCompanies: [],
+      agreedNotes: null,
       chosenCompanies: chosenNotesCompanies(notes, roomAi.ownChanges),
     });
     saveMinutes = roomAi.configureFeature;

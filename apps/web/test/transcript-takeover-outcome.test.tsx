@@ -899,6 +899,30 @@ describe("a start or a language switch the worker refuses for want of a yes", ()
   });
 });
 
+describe("a yes that the worker acted on", () => {
+  const accept = (socket: FakeSocket, companies: string[], notesStartedAt: number | null) =>
+    act(async () => socket.frame({ type: "consent.accepted", companies, notesStartedAt }));
+
+  it("is kept for the notes it was given for, until the person goes to another room", async () => {
+    const socket = await mount();
+    expect(controller.agreedNotes).toBeNull();
+    await accept(socket, ["sarvam", "openai"], 5);
+    await accept(socket, ["anthropic", "openai"], 5);
+    expect(controller.agreedNotes).toEqual({
+      notesStartedAt: 5,
+      companies: ["sarvam", "openai", "anthropic"],
+    });
+    await accept(socket, ["openai"], 9);
+    expect(controller.agreedNotes).toEqual({ notesStartedAt: 9, companies: ["openai"] });
+    await accept(socket, ["typesafe"], 9);
+    await accept(socket, ["sarvam"], null);
+    expect(controller.agreedNotes).toEqual({ notesStartedAt: 9, companies: ["openai"] });
+
+    await visit({ roomId: "other-room" });
+    expect(controller.agreedNotes).toBeNull();
+  });
+});
+
 describe("a question, a resume or a refresh the worker refuses for want of a yes", () => {
   const live = async (status = "live") => {
     const socket = await mount();

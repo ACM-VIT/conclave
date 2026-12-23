@@ -136,6 +136,7 @@ describe("live notes", () => {
     type: string;
     status?: string;
     session?: { status: string; startedAt: number | null };
+    companies?: string[];
     notesStartedAt?: number | null;
   };
   let providers: Provider[];
@@ -181,6 +182,7 @@ describe("live notes", () => {
       } as unknown as Viewer;
       room.viewers.set(viewer.socket, viewer);
       return {
+        heard: () => [...sent],
         say: async (message: object) => {
           sent.length = 0;
           await room.handleMessage(viewer, JSON.stringify(message));
@@ -465,6 +467,66 @@ describe("live notes", () => {
 
       await host.begin("session.start", ["openai"], { notesStartedAt: null });
       expect(room.session.status).toBe("live");
+    });
+  });
+
+  describe("tell the person whose yes they acted on, and nobody else", () => {
+    const accepted = (sent: Sent[]) => sent.filter(({ type }) => type === "consent.accepted");
+    const startedAt = (sent: Sent[]) => sent.find(({ session }) => session)!.session!.startedAt;
+
+    it("on a start, before anybody hears that notes are on", async () => {
+      const { host, guest } = await open();
+      useModels({ ...openAiOnly, minutes: { model: ANTHROPIC } });
+      expect(accepted(await host.begin("session.start", ["openai"]))).toEqual([]);
+
+      const started = await host.begin("session.start", ["sarvam", "openai", "anthropic"]);
+      expect(accepted(started)).toEqual([
+        {
+          type: "consent.accepted",
+          companies: ["openai", "anthropic"],
+          notesStartedAt: startedAt(started),
+        },
+      ]);
+      expect(started[0]!.type).toBe("consent.accepted");
+      expect(statuses(guest.heard())).toEqual(["starting", "live"]);
+      expect(accepted(guest.heard())).toEqual([]);
+    });
+
+    it("on a takeover, with the companies that get the speech and the text from then on", async () => {
+      const { host, guest } = await running();
+      useModels({ ...openAiOnly, transcription: { model: SARVAM_SPEECH } });
+      const taken = await guest.begin("session.takeover", ["sarvam", "openai"]);
+      expect(taken[0]).toEqual({
+        type: "consent.accepted",
+        companies: ["sarvam", "openai"],
+        notesStartedAt: startedAt(taken),
+      });
+      expect(accepted(host.heard())).toEqual([]);
+    });
+
+    it("on a resume of notes that somebody else controls", async () => {
+      const { host, guest } = await running();
+      await host.say({ type: "session.pause" });
+      const resumed = await guest.say({ type: "session.resume", agreedCompanies: ["openai"] });
+      expect(resumed.map(({ type }) => type)).toEqual(["consent.accepted", "session.state"]);
+      expect(resumed[0]).toMatchObject({ companies: ["openai"], notesStartedAt: startedAt(resumed) });
+      expect(accepted(host.heard())).toEqual([]);
+    });
+
+    it("also when somebody else resumed them a moment earlier", async () => {
+      const { host, guest } = await running();
+      await host.say({ type: "session.pause" });
+      await host.say({ type: "session.resume", agreedCompanies: ["openai"] });
+      expect(await guest.say({ type: "session.resume" })).toEqual([]);
+      const resumed = await guest.say({ type: "session.resume", agreedCompanies: ["openai"] });
+      expect(resumed).toEqual([expect.objectContaining({ type: "consent.accepted", companies: ["openai"] })]);
+    });
+
+    it("but not on a question or a refresh, which send no speech", async () => {
+      const { guest } = await running();
+      const question = { type: "qa.ask", id: "qa-1", question: "When?", agreedCompanies: ["openai"] };
+      expect(accepted(await guest.say(question))).toEqual([]);
+      expect(accepted(await guest.say({ type: "minutes.refresh", agreedCompanies: ["openai"] }))).toEqual([]);
     });
   });
 });
