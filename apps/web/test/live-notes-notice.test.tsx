@@ -291,7 +291,7 @@ describe("a person who changes the company in the room's AI settings", () => {
     },
   };
 
-  function Host() {
+  function Host({ notes }: { notes: TranscriptSessionState }) {
     const roomAi = useRoomAi(socket as unknown as Socket, true, "ada", true, "kite");
     notice = useLiveNotesNotice({
       roomId: "kite",
@@ -306,8 +306,18 @@ describe("a person who changes the company in the room's AI settings", () => {
     return null;
   }
 
+  const during = (session: Partial<TranscriptSessionState>) =>
+    act(async () => root.render(<Host notes={{ ...notes, ...session }} />));
+  const withoutNotes = () => during({ status: "idle", hearingModel: null, startedAt: null });
+  const pickMinutes = (model: string) =>
+    act(async () => {
+      void saveMinutes!("minutes", { model });
+      answerSaved(minutesBy(model));
+    });
+  const somebodyPicks = (model: string) => act(async () => roomHears(minutesBy(model)));
+
   beforeEach(async () => {
-    await act(async () => root.render(<Host />));
+    await during({});
     expect(notice.isShown).toBe(true);
     await act(async () => notice.accept());
     seen.length = 0;
@@ -334,6 +344,52 @@ describe("a person who changes the company in the room's AI settings", () => {
       void saveMinutes!("minutes", { model: "claude-sonnet-5-5" });
       answerSaved(minutesBy("claude-sonnet-5-5"));
     });
+    expect(notice.isShown).toBe(true);
+  });
+
+  describe("is told about a company that somebody else picks", () => {
+    it("after they tried it themselves before the notes started", async () => {
+      await newPage();
+      window.sessionStorage.clear();
+      await withoutNotes();
+      await pickMinutes(ANTHROPIC);
+      await pickMinutes(OPENAI);
+      await during({});
+      await act(async () => notice.accept());
+      expect(notice.isShown).toBe(false);
+      await somebodyPicks(ANTHROPIC);
+      expect(notice.isShown).toBe(true);
+    });
+
+    it("after they tried it themselves while the notes ran", async () => {
+      await pickMinutes(ANTHROPIC);
+      expect(notice.isShown).toBe(false);
+      await pickMinutes(OPENAI);
+      await somebodyPicks(ANTHROPIC);
+      expect(notice.isShown).toBe(true);
+    });
+
+    it("after somebody else took their pick back", async () => {
+      await pickMinutes(ANTHROPIC);
+      await somebodyPicks(OPENAI);
+      expect(notice.isShown).toBe(false);
+      await somebodyPicks(ANTHROPIC);
+      expect(notice.isShown).toBe(true);
+    });
+  });
+
+  it("is told when the next notes use what they picked during the last ones", async () => {
+    await pickMinutes(ANTHROPIC);
+    await withoutNotes();
+    await during({ startedAt: 2_000 });
+    expect(notice.isShown).toBe(true);
+  });
+
+  it("is told when notes start again after a pick they made in between", async () => {
+    await withoutNotes();
+    await pickMinutes(ANTHROPIC);
+    expect(notice.isShown).toBe(false);
+    await during({ startedAt: 2_000 });
     expect(notice.isShown).toBe(true);
   });
 
