@@ -43,7 +43,7 @@ export function parseRoomAiState(value: unknown): RoomAiState | null {
   return state;
 }
 
-const SETTINGS_WAIT_MS = 8_000;
+const SETTINGS_WAIT_MS = 10_000;
 
 export type RoomAiController = {
   state: RoomAiState;
@@ -128,10 +128,13 @@ export function useRoomAi(
             if (
               !active ||
               epoch.current !== generation ||
-              !socket.connected ||
-              error
+              !socket.connected
             )
               return;
+            if (error) {
+              refresh();
+              return;
+            }
             const next = parseRoomAiState(result?.state);
             if (next) {
               setState(next);
