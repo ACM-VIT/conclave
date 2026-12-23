@@ -26,7 +26,7 @@ Web errors and call-quality events go to PostHog through `/ingest` on our own si
 | Web server | `POSTHOG_INGEST_HOST` | PostHog host that `/ingest` forwards to, read at run time from the production `vars` in `apps/web/wrangler.jsonc`. Falls back to `NEXT_PUBLIC_POSTHOG_HOST`; with neither, `/ingest` answers 503. |
 | Web dev | `NEXT_PUBLIC_POSTHOG_DEV=1` | Lets `next dev` send events. |
 | Web deploy | `CI=true`, `POSTHOG_SOURCEMAPS_UPLOAD=1`, `POSTHOG_CLI_API_KEY`, `POSTHOG_CLI_PROJECT_ID`; optional `POSTHOG_CLI_HOST` (default `https://eu.posthog.com`) | `cf:build` uploads source maps only when all four are set (`apps/web/scripts/posthog-sourcemaps-policy.mjs`), and needs `posthog-cli` on `PATH`. Without it the upload warns and the deploy goes on without readable stacks. |
-| SFU | `SFU_POSTHOG_KEY`; optional `SFU_POSTHOG_HOST` (default `https://eu.i.posthog.com`) | Put them in `packages/sfu/.env` on the VM; the next `deploy-sfu.sh` passes them to `sfu-a` and `sfu-b`. Without a key the SFU sends nothing. Staging reads only `STAGING_SFU_POSTHOG_KEY`. |
+| SFU | `SFU_POSTHOG_KEY`; optional `SFU_POSTHOG_HOST` (default `https://eu.i.posthog.com`) | Put them in `packages/sfu/.env` on the VM; the next `deploy-sfu.sh` passes them to `sfu-a` and `sfu-b`. Without a key, or with `SFU_POSTHOG_ENABLED=0`, the SFU sends nothing. Staging reads only `STAGING_SFU_POSTHOG_KEY`. |
 
 To roll the web Worker back to a checkout from before a Durable Object migration, build it with `node apps/web/scripts/worker-recovery.mjs <older checkout>/apps/web`, then run `pnpm -C apps/web cf:deploy` in that tree.
 
