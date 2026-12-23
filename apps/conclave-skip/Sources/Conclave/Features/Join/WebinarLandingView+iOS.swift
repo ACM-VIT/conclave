@@ -29,6 +29,7 @@ struct WebinarLandingView: View {
 private struct WebinarLandingList: View {
     let route: PremeetingRoute
     let premeeting: PremeetingPresenter
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var calendarDraft: WebinarCalendarDraft? = nil
 
     var body: some View {
@@ -43,6 +44,13 @@ private struct WebinarLandingList: View {
                 WebinarStatusSections(snapshot: snapshot, premeeting: premeeting, onAddToCalendar: {
                     calendarDraft = WebinarLandingCopy.calendarDraft(snapshot)
                 })
+                if dynamicTypeSize.isAccessibilitySize && snapshot.action == .startWatching {
+                    Section {
+                        WebinarPrimaryBar(premeeting: premeeting, routeId: route.id)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
             } else {
                 Section {
                     ConclaveLoadingStatus(label: ConclaveStrings.text("Loading Webinar"), identifier: "webinar.loading")
@@ -330,9 +338,13 @@ private struct WebinarStatusMessage: View {
 private struct WebinarLandingBottomBar: ViewModifier {
     let premeeting: PremeetingPresenter
     let routeId: Int
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
+        if dynamicTypeSize.isAccessibilitySize {
+            content
+        } else if #available(iOS 26.0, *) {
             content.safeAreaBar(edge: .bottom) {
                 WebinarPrimaryBar(premeeting: premeeting, routeId: routeId)
             }
@@ -351,11 +363,14 @@ private struct WebinarPrimaryBar: View {
 
     var body: some View {
         if let snapshot = premeeting.webinar, snapshot.routeId == routeId, snapshot.action == .startWatching {
-            ConclaveButton(ConclaveStrings.text("Start Watching"), role: .primary, isEnabled: snapshot.isPrimaryEnabled,
-                           identifier: "webinar.startWatching") {
-                premeeting.startWatching()
+            VStack(spacing: 8) {
+                ConclaveButton(ConclaveStrings.text("Start Watching"), role: .primary, isEnabled: snapshot.isPrimaryEnabled,
+                               identifier: "webinar.startWatching") {
+                    premeeting.startWatching()
+                }
+                .frame(maxWidth: .infinity)
+                LegalAgreementLine(agreement: .joining)
             }
-            .frame(maxWidth: .infinity)
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
         }

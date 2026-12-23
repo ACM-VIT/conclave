@@ -2324,4 +2324,8 @@
     <string name="saf_start_live_notes">Start Live Notes</string>
     <string name="saf_continue">Continue</string>
     <string name="saf_ok">OK</string>
+    <string name="saf_terms">Terms</string>
+    <string name="saf_privacy_policy">Privacy Policy</string>
+    <string name="saf_agree_joining">By joining, you agree to the Terms and Privacy Policy.</string>
+    <string name="saf_agree_starting">By starting, you agree to the Terms and Privacy Policy.</string>
 </resources>

@@ -1234,6 +1234,12 @@
     "Buttons" : {
       "extractionState" : "manual"
     },
+    "By joining, you agree to the Terms and Privacy Policy." : {
+      "extractionState" : "manual"
+    },
+    "By starting, you agree to the Terms and Privacy Policy." : {
+      "extractionState" : "manual"
+    },
     "Call" : {
       "extractionState" : "manual"
     },
@@ -5610,6 +5616,9 @@
       "extractionState" : "manual"
     },
     "Team board" : {
+      "extractionState" : "manual"
+    },
+    "Terms" : {
       "extractionState" : "manual"
     },
     "Test" : {
