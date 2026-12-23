@@ -4,23 +4,20 @@ import { AiTaskLimitError, describeAiError } from "../src/errors.js";
 
 describe("provider error diagnostics", () => {
   it("keeps actionable status and request IDs without exposing credentials", () => {
-    const error = Object.assign(
-      new APIError(
-        401,
-        {
-          type: "error",
-          error: {
-            type: "authentication_error",
-            message: "Rejected sk-ant-private-key and Bearer another-secret",
-          },
-        },
-        "Unauthorized",
-        new Headers({ "request-id": "req_123" }),
-      ),
+    const error = APIError.generate(
+      401,
       {
-        request: { headers: { authorization: "another-secret" } },
+        type: "error",
+        error: {
+          type: "authentication_error",
+          message: "Rejected sk-ant-private-key and Bearer another-secret",
+        },
       },
+      "Unauthorized",
+      new Headers({ "request-id": "req_123", authorization: "Bearer header-secret" }),
+      { request: { method: "post", url: "https://provider.test/messages?key=query-secret" } },
     );
+    expect(error.request?.url).toContain("query-secret");
     const detail = describeAiError(error, "anthropic", "sk-ant-private-key");
     expect(detail).toMatchObject({
       status: 401,
@@ -30,6 +27,8 @@ describe("provider error diagnostics", () => {
     expect(detail.userMessage).toContain("rejected the API key");
     expect(JSON.stringify(detail)).not.toContain("sk-ant-private-key");
     expect(JSON.stringify(detail)).not.toContain("another-secret");
+    expect(JSON.stringify(detail)).not.toContain("query-secret");
+    expect(JSON.stringify(detail)).not.toContain("header-secret");
     expect(detail).not.toHaveProperty("request");
   });
 

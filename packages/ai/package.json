@@ -17,8 +17,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.12.0",
-    "openai": "^7.62.0"
+    "@anthropic-ai/sdk": "^1.24.0",
+    "openai": "^7.80.0"
   },
   "devDependencies": {
     "typescript": "npm:@typescript/typescript6@^6.0.2",
