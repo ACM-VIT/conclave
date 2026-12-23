@@ -5,6 +5,8 @@ import {
   UPLINK_FAST_RESUME_HOLD_MS,
   UPLINK_PROBE_BACKOFF_RESET_AFTER_MS,
   UPLINK_PROBE_COOLDOWN_MS,
+  UPLINK_PROBE_HEALTHY_HOLD_MS,
+  UPLINK_PROBE_MAX_DURATION_MS,
   UPLINK_PROBE_TRIAL_FAIL_HOLD_MS,
   UPLINK_PROBE_TRIAL_PASS_MS,
   UPLINK_PROBE_WARMUP_GRACE_MS,
@@ -224,5 +226,103 @@ describe("ADR 0038: stepUplinkVideoProtection", () => {
     );
     expect(state.mode).toBe("active");
     expect(state.probeAttempts).toBe(0);
+  });
+
+  it("ends recovery probes by the hard deadline under alternating healthy and starved readings", () => {
+    let state = INITIAL_UPLINK_VIDEO_PROTECTION_STATE;
+    const starved = healthySample({
+      availableOutgoingBitrateBps: 33_000,
+      publishRttMs: 900,
+      publishPacketLoss: 0.12,
+      videoBandwidthLimited: true,
+    });
+    const healthyProbe = healthySample({
+      availableOutgoingBitrateBps: 85_000,
+      publishRttMs: 45,
+      publishPacketLoss: 0,
+      videoBandwidthLimited: true,
+    });
+    const quietAudioOnly = healthySample({
+      availableOutgoingBitrateBps: 33_000,
+      publishRttMs: 18,
+      publishPacketLoss: 0,
+      videoBandwidthLimited: false,
+    });
+
+    state = stepUplinkVideoProtection(state, starved, 0);
+    state = stepUplinkVideoProtection(
+      state,
+      starved,
+      UPLINK_SEVERE_STARVATION_HOLD_MS,
+    );
+    const probeAt =
+      UPLINK_SEVERE_STARVATION_HOLD_MS + UPLINK_PROBE_COOLDOWN_MS[0];
+    state = stepUplinkVideoProtection(state, quietAudioOnly, probeAt);
+    expect(state.mode).toBe("probing");
+
+    const schedule: Array<[number, UplinkVideoProtectionSample]> = [
+      [2_000, starved],
+      [3_500, healthyProbe],
+      [5_000, starved],
+      [6_500, healthyProbe],
+      [8_000, starved],
+      [9_500, healthyProbe],
+    ];
+    for (const [offsetMs, sample] of schedule) {
+      state = stepUplinkVideoProtection(state, sample, probeAt + offsetMs);
+      expect(state.mode).toBe("probing");
+    }
+
+    state = stepUplinkVideoProtection(
+      state,
+      healthyProbe,
+      probeAt + UPLINK_PROBE_MAX_DURATION_MS,
+    );
+    expect(state.mode).toBe("paused");
+    expect(state.probeAttempts).toBe(1);
+  });
+
+  it("requires sustained healthy samples after a warmup blip before promoting a probe", () => {
+    let state = INITIAL_UPLINK_VIDEO_PROTECTION_STATE;
+    const starved = healthySample({ availableOutgoingBitrateBps: 30_000 });
+    const quietAudioOnly = healthySample({
+      availableOutgoingBitrateBps: 30_000,
+      publishRttMs: 20,
+      publishPacketLoss: 0,
+    });
+    const recovered = healthySample({
+      availableOutgoingBitrateBps: 90_000,
+      publishRttMs: 35,
+      publishPacketLoss: 0,
+      videoBandwidthLimited: true,
+    });
+
+    state = stepUplinkVideoProtection(state, starved, 0);
+    state = stepUplinkVideoProtection(
+      state,
+      starved,
+      UPLINK_SEVERE_STARVATION_HOLD_MS,
+    );
+    const probeAt =
+      UPLINK_SEVERE_STARVATION_HOLD_MS + UPLINK_PROBE_COOLDOWN_MS[0];
+    state = stepUplinkVideoProtection(state, quietAudioOnly, probeAt);
+    expect(state.mode).toBe("probing");
+
+    state = stepUplinkVideoProtection(state, starved, probeAt + 4_500);
+    expect(state.mode).toBe("probing");
+    state = stepUplinkVideoProtection(state, recovered, probeAt + 5_000);
+    expect(state.mode).toBe("probing");
+    state = stepUplinkVideoProtection(
+      state,
+      recovered,
+      probeAt + UPLINK_PROBE_TRIAL_PASS_MS,
+    );
+    expect(state.mode).toBe("probing");
+    state = stepUplinkVideoProtection(
+      state,
+      recovered,
+      probeAt + 5_000 + UPLINK_PROBE_HEALTHY_HOLD_MS,
+    );
+    expect(state.mode).toBe("active");
   });
 });

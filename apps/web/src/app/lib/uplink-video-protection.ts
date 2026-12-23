@@ -15,6 +15,7 @@ export type UplinkVideoProtectionState = {
   congestionSinceMs: number | null;
   fastResumeSinceMs: number | null;
   probeFailedSinceMs: number | null;
+  probeHealthySinceMs: number | null;
   probeAttempts: number;
 };
 
@@ -31,6 +32,8 @@ export const UPLINK_PROBE_AUDIO_HEALTHY_MAX_RTT_MS = 250;
 export const UPLINK_PROBE_AUDIO_HEALTHY_MAX_LOSS = 0.03;
 export const UPLINK_PROBE_WARMUP_GRACE_MS = 2_000;
 export const UPLINK_PROBE_TRIAL_PASS_MS = 6_000;
+export const UPLINK_PROBE_HEALTHY_HOLD_MS = 3_000;
+export const UPLINK_PROBE_MAX_DURATION_MS = 10_000;
 export const UPLINK_PROBE_TRIAL_FAIL_RTT_MS = 500;
 export const UPLINK_PROBE_TRIAL_FAIL_LOSS = 0.08;
 export const UPLINK_PROBE_TRIAL_FAIL_HOLD_MS = 2_500;
@@ -43,6 +46,7 @@ export const INITIAL_UPLINK_VIDEO_PROTECTION_STATE: UplinkVideoProtectionState =
   congestionSinceMs: null,
   fastResumeSinceMs: null,
   probeFailedSinceMs: null,
+  probeHealthySinceMs: null,
   probeAttempts: 0,
 };
 
@@ -123,6 +127,7 @@ export const stepUplinkVideoProtection = (
       state.congestionSinceMs === null &&
       state.fastResumeSinceMs === null &&
       state.probeFailedSinceMs === null &&
+      state.probeHealthySinceMs === null &&
       state.probeAttempts === 0
     ) {
       return state;
@@ -154,6 +159,7 @@ export const stepUplinkVideoProtection = (
         congestionSinceMs: null,
         fastResumeSinceMs: null,
         probeFailedSinceMs: null,
+        probeHealthySinceMs: null,
         probeAttempts: state.probeAttempts,
       };
     }
@@ -198,6 +204,7 @@ export const stepUplinkVideoProtection = (
         congestionSinceMs: null,
         fastResumeSinceMs: null,
         probeFailedSinceMs: null,
+        probeHealthySinceMs: null,
         probeAttempts: state.probeAttempts,
       };
     }
@@ -214,6 +221,7 @@ export const stepUplinkVideoProtection = (
         congestionSinceMs: null,
         fastResumeSinceMs: null,
         probeFailedSinceMs: null,
+        probeHealthySinceMs: nowMs,
         probeAttempts: state.probeAttempts,
       };
     }
@@ -228,7 +236,9 @@ export const stepUplinkVideoProtection = (
   }
 
   const probeElapsedMs = nowMs - state.enteredAtMs;
+  const failing = isProbeFailing(sample, probeElapsedMs);
   if (
+    !failing &&
     isFinitePositive(sample.availableOutgoingBitrateBps) &&
     sample.availableOutgoingBitrateBps >= UPLINK_FAST_RESUME_BWE_BPS
   ) {
@@ -239,13 +249,16 @@ export const stepUplinkVideoProtection = (
       congestionSinceMs: null,
       fastResumeSinceMs: null,
       probeFailedSinceMs: null,
+      probeHealthySinceMs: null,
       probeAttempts: state.probeAttempts,
     };
   }
 
-  const failing = isProbeFailing(sample, probeElapsedMs);
   const probeFailedSinceMs = failing
     ? (state.probeFailedSinceMs ?? nowMs)
+    : null;
+  const probeHealthySinceMs = !failing
+    ? (state.probeHealthySinceMs ?? nowMs)
     : null;
   if (
     probeFailedSinceMs !== null &&
@@ -258,11 +271,17 @@ export const stepUplinkVideoProtection = (
       congestionSinceMs: null,
       fastResumeSinceMs: null,
       probeFailedSinceMs: null,
+      probeHealthySinceMs: null,
       probeAttempts: state.probeAttempts + 1,
     };
   }
 
-  if (!failing && probeElapsedMs >= UPLINK_PROBE_TRIAL_PASS_MS) {
+  if (
+    !failing &&
+    probeElapsedMs >= UPLINK_PROBE_TRIAL_PASS_MS &&
+    probeHealthySinceMs !== null &&
+    nowMs - probeHealthySinceMs >= UPLINK_PROBE_HEALTHY_HOLD_MS
+  ) {
     return {
       mode: "active",
       enteredAtMs: nowMs,
@@ -270,15 +289,33 @@ export const stepUplinkVideoProtection = (
       congestionSinceMs: null,
       fastResumeSinceMs: null,
       probeFailedSinceMs: null,
+      probeHealthySinceMs: null,
       probeAttempts: state.probeAttempts,
     };
   }
 
-  if (probeFailedSinceMs === state.probeFailedSinceMs) {
+  if (probeElapsedMs >= UPLINK_PROBE_MAX_DURATION_MS) {
+    return {
+      mode: "paused",
+      enteredAtMs: nowMs,
+      severeSinceMs: null,
+      congestionSinceMs: null,
+      fastResumeSinceMs: null,
+      probeFailedSinceMs: null,
+      probeHealthySinceMs: null,
+      probeAttempts: state.probeAttempts + 1,
+    };
+  }
+
+  if (
+    probeFailedSinceMs === state.probeFailedSinceMs &&
+    probeHealthySinceMs === state.probeHealthySinceMs
+  ) {
     return state;
   }
   return {
     ...state,
     probeFailedSinceMs,
+    probeHealthySinceMs,
   };
 };
