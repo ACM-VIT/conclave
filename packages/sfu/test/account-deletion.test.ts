@@ -25,7 +25,7 @@ const store = controlPlaneStore({
 const state = createSfuState({ controlPlane: store });
 const server = createServer(createSfuApp({ state, config, getIo: () => null }));
 const localFetch = globalThis.fetch;
-const mail = vi.fn();
+const mail = vi.fn<typeof fetch>();
 const remove = async (secret = config.sfuSecret, email = owner, body = {}) => {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Server unavailable");
@@ -92,9 +92,10 @@ it("forgets only this owner, notifies the guest once and permits a repeat", asyn
   expect((await state.roomRecovery.recall(owner)).owner?.email).toBeNull();
   expect((await state.roomRecovery.recall(other)).owner?.email).toBe(other);
   expect(mail).toHaveBeenCalledTimes(1);
-  expect(JSON.parse(mail.mock.calls[0][1].body).messages).toMatchObject([
-    { to: { email: "guest@example.test" }, subject: expect.stringMatching(/cancel/i) },
-  ]);
+  const sent: unknown = JSON.parse(String(mail.mock.calls[0][1]?.body));
+  expect(sent).toMatchObject({
+    messages: [{ to: { email: "guest@example.test" }, subject: "Your Conclave booking was cancelled" }],
+  });
 });
 
 it("rolls back a failed store write before sending mail or changing the ledger", async () => {
@@ -123,7 +124,7 @@ it("retains only encrypted credentials for a failed revocation and retries the o
   let attempts = 0;
   mail.mockImplementation(async (url, options) => {
     if (url !== revoke) return Response.json({ ok: true });
-    expect(options.body.get("token")).toBe("private-token");
+    expect(new URLSearchParams(String(options?.body)).get("token")).toBe("private-token");
     attempts++;
     return new Response(null, { status: attempts === 1 ? 503 : 200 });
   });
