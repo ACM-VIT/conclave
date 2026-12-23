@@ -90,5 +90,47 @@ struct LiveNotesNoticeTests {
         #expect(viewModel.transcriptState.liveNotes == .live)
         #expect(viewModel.makeStageNoticeInputs().liveNotesProviders == "Sarvam,Anthropic")
     }
+
+    #if os(macOS)
+    private func companies(_ rig: AISendRig) -> String { rig.viewModel.makeStageNoticeInputs().liveNotesProviders }
+
+    @Test func theNoticeFollowsTheServerAndNotThisPhonesConnection() async throws {
+        let rig = AISendRig()
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room(captions: AISendRig.sarvam))
+        rig.session("live", captions: AISendRig.sarvam)
+        #expect(companies(rig) == "Sarvam,OpenAI")
+        rig.worker.onClosed?("gone")
+        rig.viewModel.transcriptState.recordFailedAttempts(TranscriptPhasePolicy.maxFailedAttempts)
+        #expect(rig.viewModel.transcriptState.phase == .unavailable && companies(rig) == "Sarvam,OpenAI")
+        rig.viewModel.socketManager.onReconnecting?(1)
+        #expect(await settle { rig.viewModel.state.connectionState == .reconnecting })
+        #expect(companies(rig) == "Sarvam,OpenAI")
+        try await rig.connect()
+        rig.session("idle", captions: AISendRig.sarvam)
+        #expect(companies(rig).isEmpty)
+    }
+
+    @Test func aStopThatTheServerRefusesDoesNotHideTheNotice() async throws {
+        let rig = AISendRig()
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        rig.session("live")
+        rig.viewModel.stopTranscription()
+        rig.say(["type": "error", "message": "Only the host can stop."])
+        #expect(rig.viewModel.transcriptState.sessionStatus == "error" && companies(rig) == "OpenAI")
+    }
+
+    @Test func theNoticeWaitsForTheRoomSettingsAndEndsWithTheMeeting() async throws {
+        let rig = AISendRig()
+        try await rig.connect()
+        rig.session("live")
+        #expect(companies(rig).isEmpty, "the room may give the notes to somebody else")
+        try await rig.serverSends(AISendRig.room(text: AISendRig.claude))
+        #expect(companies(rig) == "OpenAI,Anthropic")
+        rig.viewModel.leaveRoom()
+        #expect(await settle { companies(rig).isEmpty })
+    }
+    #endif
 }
 #endif
