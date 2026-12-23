@@ -106,6 +106,16 @@ it("forgets only this owner, notifies the guest once and permits a repeat", asyn
   });
 });
 
+it("cancels the bookings a guest made and tells each host", async () => {
+  expect((await remove(config.sfuSecret, "guest@example.test")).status).toBe(200);
+  await settle();
+  expect(await records()).toMatchObject({ profiles: [other, owner], events: ["other", "owner"], meetings: [], webinars: [other, owner] });
+  const told = mail.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).messages[0].to.email).sort();
+  expect(told).toEqual([other, owner]);
+  const { meeting, deletionTask } = data.records;
+  expect(JSON.stringify([...meeting.values(), ...deletionTask.values()])).not.toContain("guest@example.test");
+});
+
 it("rolls back a failed store write before sending mail or changing the ledger", async () => {
   const before = await records();
   failWrite = true;
