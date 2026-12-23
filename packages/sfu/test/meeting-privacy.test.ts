@@ -235,4 +235,36 @@ describe("what each device in a meeting receives", () => {
     for (const each of people) expect(each.received.length).toBeGreaterThan(10);
     expect(leaks(people)).toEqual([]);
   }, 60_000);
+
+  it("never holds the start of an address that a client cut to the length of a name", async () => {
+    const sfu = await startSfu();
+    const host = await sit(sfu, person("Ada", "ada.quill@example.test"), { roomId: ROOM, sessionId: "tab-ada", opens: true });
+    await host.join();
+    let tab = 0;
+    const nameShown = async (email: string, account: string, sent: string) => {
+      tab += 1;
+      await host.ask("admin:allowUsers", { userKeys: [email] });
+      const seat = await sit(sfu, person(account, email), { roomId: ROOM, sessionId: `tab-${tab}` });
+      await seat.ask("joinRoom", { roomId: ROOM, sessionId: `tab-${tab}`, displayName: sent });
+      const id: string = (await seat.ask("sendChat", { content: "Hello" })).message.userId;
+      const { displayName } = await host.heard("userJoined", (joined) => joined.userId === id);
+      const renamed = await seat.tell("updateDisplayName", { displayName: sent });
+      expect(Boolean(renamed.error), `${sent} as a new name`).toBe(displayName !== sent);
+      return displayName;
+    };
+    const local = "Bartholomew.Montgomery-Fitzgerald.the.Third";
+    const long = `${local}@example.test`;
+    const short = "bartholomew.montgomery-fitzger@example.test";
+
+    expect(await nameShown(long, long, long.slice(0, 40))).toBe("Participant");
+    expect(await nameShown(long.toLowerCase(), "Bart", long.slice(0, 40))).toBe("Bart");
+    expect(await nameShown(short, short, short.slice(0, 40))).toBe("Participant");
+    expect(await nameShown(short, short, short.slice(0, 32))).toBe("Participant");
+    const both = `Bartholomew Montgomery ${long}`;
+    expect(await nameShown(long, both, both.slice(0, 40))).toBe("Participant");
+
+    expect(await nameShown("ada@example.test", "ada@example.test", "Ada")).toBe("Ada");
+    const written = "Bartholomew Montgomery Fitzgerald the 3rd".slice(0, 40);
+    expect(await nameShown(long, written, written)).toBe(written);
+  }, 30_000);
 });

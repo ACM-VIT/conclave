@@ -4,7 +4,7 @@ import {
   isPersonKey,
   publicUserKey,
 } from "../src/meeting-identity.server";
-import { holdsEmailAddress, publicName } from "../src/public-name";
+import { cutName, holdsEmailAddress, publicName } from "../src/public-name";
 
 const secret = "a-server-secret";
 const scope = { clientId: "conclave", roomId: "abc-mnop-xyz" };
@@ -46,6 +46,11 @@ describe("a name others may see", () => {
     [undefined, ""],
   ])("shows %j as %j", (name, shown) => {
     expect(publicName(name)).toBe(shown);
+  });
+
+  it("is cut to a length only when no address can lose its domain", () => {
+    expect(cutName("Ada Lovelace", 3)).toBe("Ada");
+    expect(cutName(`${"a".repeat(40)}@example.com`, 40)).toBe(`${"a".repeat(40)}@example.com`);
   });
 
   it("answers a hostile name in linear time", () => {
