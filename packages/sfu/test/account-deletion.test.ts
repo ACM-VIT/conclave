@@ -1,3 +1,5 @@
+import { putCreateTask } from "../server/controlPlane/calendarTaskCommands.js";
+import { done } from "../server/controlPlane/model.js";
 import { createServer } from "node:http";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
@@ -134,4 +136,22 @@ it("retains only encrypted credentials for a failed revocation and retries the o
   expect((await remove()).status).toBe(200);
   expect(attempts).toBe(2);
   expect(data.records.deletionTask.size).toBe(0);
+});
+
+it("does not revoke a calendar while a booking insert can still land", async () => {
+  const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
+  if (!profile) throw new Error("Missing profile");
+  await store.commit(connectHostCalendar(profile.id, { refreshToken: "private-token" }));
+  await store.commit((tx) => {
+    const meeting = tx.all("meeting").find(({ value }) => value.hostEmail === owner)?.value;
+    const calendar = tx.get("calendar", profile.id)?.value;
+    if (!meeting || !calendar) throw new Error("Missing booking");
+    putCreateTask(tx, { meeting, profileId: profile.id, grantId: calendar.grantId,
+      appOrigin: "http://localhost", timeZone: "UTC", claimedForMs: 60_000 });
+    return done(null);
+  });
+  const before = await records();
+  expect((await remove()).status).toBe(409);
+  expect(await records()).toEqual(before);
+  expect(mail).not.toHaveBeenCalled();
 });
