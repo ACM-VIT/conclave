@@ -444,6 +444,7 @@ function WebinarLink({
   config,
   webinarLink,
   onSetWebinarLink,
+  onGetWebinarConfig,
   onUpdateWebinarConfig,
   onGenerateWebinarLink,
   onRotateWebinarLink,
@@ -451,6 +452,7 @@ function WebinarLink({
   MeetSettingsPanelProps,
   | "webinarLink"
   | "onSetWebinarLink"
+  | "onGetWebinarConfig"
   | "onUpdateWebinarConfig"
   | "onGenerateWebinarLink"
   | "onRotateWebinarLink"
@@ -458,7 +460,8 @@ function WebinarLink({
   const [draftEnding, setDraftEnding] = useState<string | null>(null);
   const [isReplacing, setIsReplacing] = useState(false);
   const { isSaving, hasFailed, clearFailure, save } = useSaving();
-  const link = webinarLink ?? "";
+  const link =
+    config.linkSlug && webinarLink ? webinarLink.replace(/[^/]*$/, config.linkSlug) : "";
   const { status, copy } = useClipboardCopy(link);
   const ending = draftEnding ?? config.linkSlug ?? "";
   const isNewEnding = ending !== config.linkSlug;
@@ -468,7 +471,7 @@ function WebinarLink({
     const response = await request?.();
     if (!response?.link) return false;
     onSetWebinarLink?.(response.link);
-    return true;
+    return Boolean(await onGetWebinarConfig?.());
   };
 
   if (!link) {
@@ -533,11 +536,7 @@ function WebinarLink({
         onSubmit={(event) => {
           event.preventDefault();
           if (!isEndingValid || !isNewEnding) return;
-          void save(
-            async () =>
-              Boolean(await onUpdateWebinarConfig?.({ linkSlug: ending })) &&
-              takeLink(onGenerateWebinarLink),
-          ).then((isSaved) => {
+          void save(async () => onUpdateWebinarConfig?.({ linkSlug: ending })).then((isSaved) => {
             if (isSaved) setDraftEnding(null);
           });
         }}
