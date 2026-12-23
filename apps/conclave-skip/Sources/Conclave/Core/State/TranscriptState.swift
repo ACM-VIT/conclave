@@ -320,7 +320,7 @@ final class TranscriptState {
     var sessionStatus: String = "idle" {
         didSet {
             guard oldValue != sessionStatus else { return }
-            if TranscriptPhasePolicy.isRunning(sessionStatus) { sawSessionThisCall = true }
+            if sessionStatus != "starting" && TranscriptPhasePolicy.isRunning(sessionStatus) { sawSessionThisCall = true }
             onStageInputChanged?()
             onPanelChanged?(TranscriptPanelChange.session)
         }
