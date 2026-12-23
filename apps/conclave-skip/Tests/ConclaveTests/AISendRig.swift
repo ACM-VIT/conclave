@@ -109,9 +109,20 @@ final class AISendRig {
         try #require(await settle { self.consent.room == room })
     }
 
-    func session(_ status: String, captions: String = openAITranscribe, text: String = gpt, controller: String = "bob") {
-        say(["type": "snapshot", "session": ["status": status, "transcriptModel": captions, "qaModel": text, "transportMode": "sfu",
-                                                  "controller": ["userId": controller, "displayName": controller]]])
+    func session(_ status: String, captions: String = openAITranscribe, text: String = gpt, controller: String = "bob",
+                 hearing: Any? = nil) {
+        var session: [String: Any] = ["status": status, "transcriptModel": captions, "qaModel": text, "transportMode": "sfu",
+                                      "controller": ["userId": controller, "displayName": controller]]
+        if let hearing { session["hearingModel"] = hearing }
+        say(["type": "snapshot", "session": session])
+    }
+
+    func switchesAssistantOnTheWay(to room: RoomAIState) {
+        viewModel.socketManager.testConclaveAuthorization = { [weak self] in
+            self?.viewModel.socketManager.onRoomAIChanged?(room)
+            _ = await settle { self?.consent.room == room }
+            return ConclaveAuthorizeResponse(token: "relay", error: nil)
+        }
     }
 
     func say(_ message: [String: Any]) {

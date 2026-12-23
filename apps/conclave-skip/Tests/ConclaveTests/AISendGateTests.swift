@@ -24,12 +24,7 @@ struct AISendGateTests {
         try await AssistantWire.install()
         let rig = AISendRig(assistant: ["OpenAI"])
         try await rig.serverSends(AISendRig.room())
-        let claude = try AISendRig.room(assistant: AISendRig.claude)
-        rig.viewModel.socketManager.testConclaveAuthorization = {
-            rig.viewModel.socketManager.onRoomAIChanged?(claude)
-            _ = await settle { rig.consent.room == claude }
-            return ConclaveAuthorizeResponse(token: "relay", error: nil)
-        }
+        rig.switchesAssistantOnTheWay(to: try AISendRig.room(assistant: AISendRig.claude))
         let question = "switched-" + UUID().uuidString
         #expect(rig.viewModel.chat.send(text: "@Conclave " + question) == .dispatched)
         #expect(await settle { rig.consent.prompt != nil })
@@ -37,6 +32,44 @@ struct AISendGateTests {
         try rig.answer(false)
         #expect(await settle { rig.viewModel.state.chatMessages.count == 1 }, "the question stays and the unwritten answer goes")
         #expect(AssistantWire.bodies(with: question).isEmpty)
+    }
+
+    @Test func readingTheConsentSheetTakesNoTimeFromTheRecap() async throws {
+        try await AssistantWire.install()
+        let rig = AISendRig(assistant: ["OpenAI"])
+        try await rig.serverSends(AISendRig.room())
+        rig.switchesAssistantOnTheWay(to: try AISendRig.room(assistant: AISendRig.claude))
+        let recap = rig.viewModel.recapCoordinator
+        var clock = 1_000.0
+        recap.now = { clock }
+        #expect(rig.viewModel.controls.onRecap?(.postAndEnd) == true)
+        let answerId = recap.requestedAnswerId
+        #expect(await settle { rig.consent.prompt != nil })
+        clock += 2 * RecapPolicy.capMillis
+        recap.expireIfDue()
+        #expect(recap.isPostingBeforeEnd && recap.endCount == 0, "the call goes on while the person reads")
+        clock += RecapPolicy.capMillis / 2
+        try rig.answer(true)
+        #expect(await settle { recap.endCount == 1 })
+        #expect(recap.requestedAtMillis == clock, "the recap has all its time after the yes")
+        #expect(AssistantWire.bodies(with: answerId).count == 1)
+    }
+
+    @Test func aNoToTheRecapNeverEndsTheCallLater() async throws {
+        try await AssistantWire.install()
+        let rig = AISendRig(assistant: ["OpenAI"])
+        try await rig.serverSends(AISendRig.room())
+        rig.switchesAssistantOnTheWay(to: try AISendRig.room(assistant: AISendRig.claude))
+        let recap = rig.viewModel.recapCoordinator
+        var clock = 1_000.0
+        recap.now = { clock }
+        #expect(rig.viewModel.controls.onRecap?(.postAndEnd) == true)
+        #expect(await settle { rig.consent.prompt != nil })
+        try rig.answer(false)
+        #expect(await settle { !recap.isPostingBeforeEnd })
+        clock += 2 * RecapPolicy.capMillis
+        recap.expireIfDue()
+        #expect(recap.endCount == 0 && recap.phase == .idle && !recap.hasCapTimer)
     }
 
     @Test func nothingForAnAICompanyLeavesBeforeTheSettingsAreKnown() async throws {

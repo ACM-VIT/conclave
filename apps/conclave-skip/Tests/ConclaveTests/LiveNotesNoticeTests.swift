@@ -112,6 +112,53 @@ struct LiveNotesNoticeTests {
         #expect(companies(rig).isEmpty)
     }
 
+    @Test func theNoticeNamesTheModelThatHearsPeopleNow() async throws {
+        let rig = AISendRig()
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room(text: AISendRig.claude))
+        rig.session("live", captions: AISendRig.openAITranscribe, hearing: AISendRig.openAITranscribe)
+        rig.session("starting", captions: AISendRig.sarvam, hearing: AISendRig.openAITranscribe)
+        #expect(companies(rig) == "OpenAI,Anthropic", "the old connection hears people until the new one is open")
+        rig.session("live", captions: AISendRig.sarvam, hearing: AISendRig.sarvam)
+        #expect(companies(rig) == "Sarvam,Anthropic")
+        rig.session("live", captions: AISendRig.sarvam, hearing: NSNull())
+        #expect(companies(rig) == "Sarvam,Anthropic", "a lost connection opens again")
+        rig.session("paused", captions: AISendRig.sarvam, hearing: NSNull())
+        #expect(companies(rig).isEmpty)
+    }
+
+    @Test func aMessageFromTheServerIsReadAsAWhole() async throws {
+        let rig = AISendRig()
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        var seen: [String] = []
+        let refresh = rig.viewModel.transcriptState.onStageInputChanged
+        rig.viewModel.transcriptState.onStageInputChanged = {
+            seen.append(rig.viewModel.makeStageNoticeInputs().liveNotesProviders)
+            refresh?()
+        }
+        rig.session("live", hearing: NSNull())
+        rig.session("starting", captions: AISendRig.sarvam, hearing: NSNull())
+        #expect(seen.contains("OpenAI") && seen.last?.isEmpty == true)
+        #expect(!seen.contains { $0.contains("Sarvam") }, "nobody at Sarvam hears anything yet")
+    }
+
+    @Test func whoeverResumesNotesIsNotToldAgainAboutACompanyTheyJustAgreedTo() async throws {
+        let rig = AISendRig(notes: ["OpenAI"])
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        try rig.runNotes()
+        rig.session("paused", controller: "me")
+        try await rig.serverSends(AISendRig.room(text: AISendRig.claude))
+        rig.viewModel.resumeTranscription()
+        try rig.answer(true)
+        #expect(rig.worker.sent.last == "session.resume")
+        rig.session("live", controller: "me")
+        let center = MeetingNoticeCenter()
+        _ = center.applyState(rig.viewModel.makeStageNoticeInputs(), nowMillis: 0)
+        #expect(companies(rig) == "OpenAI,Anthropic" && center.banner == nil)
+    }
+
     @Test func aStopThatTheServerRefusesDoesNotHideTheNotice() async throws {
         let rig = AISendRig()
         try await rig.connect()
