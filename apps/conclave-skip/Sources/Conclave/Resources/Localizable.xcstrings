@@ -5678,6 +5678,9 @@
     "The Imposter Escapes" : {
       "extractionState" : "manual"
     },
+    "The live notes go to %@ to write the minutes." : {
+      "extractionState" : "manual"
+    },
     "The message is included." : {
       "extractionState" : "manual"
     },

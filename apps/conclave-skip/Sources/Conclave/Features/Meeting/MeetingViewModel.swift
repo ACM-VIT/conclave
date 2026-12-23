@@ -13005,28 +13005,14 @@ final class MeetingViewModel {
         }
 
         do {
-            let authorization = try await socketManager.requestConclaveAuthorization(
-                answerId: answerId,
-                questionMessageId: questionMessageId
-            )
-            let relayToken = authorization.token?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) ?? ""
-            guard !relayToken.isEmpty else {
-                throw MeetingActionResponseError(message: authorization.error ?? "Conclave could not authorize this answer.")
-            }
-            guard isCurrentJoinedCall(context) else {
-                conclaveAssistant.remove(answerId: answerId)
-                removeOptimisticChatMessage(id: answerId)
-                return
-            }
-
             let result = try await NativeConclaveAssistantService.ask(
                 answerId: answerId,
                 question: prompt,
-                relayToken: relayToken,
                 history: history,
                 transcript: transcriptContext.transcript,
                 transcriptActive: transcriptContext.isActive,
                 consent: shell.aiConsent,
+                authorize: { try await self.authorizeConclaveAnswer(answerId, questionMessageId: questionMessageId, context: context) },
                 onEvent: { [weak self] event in
                     guard let self, self.isCurrentJoinedCall(context) else { return }
                     if let relay = self.conclaveAssistant.handle(event, answerId: answerId) {
@@ -13055,7 +13041,7 @@ final class MeetingViewModel {
         } catch {
 
             guard isSameCallContext(context), conclaveAssistant.hasAnswer(answerId) else { return }
-            if error is AIConsentRefused {
+            if error is AssistantQuestionDropped {
                 conclaveAssistant.remove(answerId: answerId)
                 removeOptimisticChatMessage(id: answerId)
                 if !recapRequestId.isEmpty { recapCoordinator.reset() }
@@ -13071,6 +13057,19 @@ final class MeetingViewModel {
             )
             debugLog("[Meeting] Conclave assistant error: \(error.localizedDescription)")
         }
+    }
+
+    private func authorizeConclaveAnswer(_ answerId: String, questionMessageId: String, context: CallActionContext) async throws -> String {
+        let authorization = try await socketManager.requestConclaveAuthorization(
+            answerId: answerId,
+            questionMessageId: questionMessageId
+        )
+        let relayToken = authorization.token?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) ?? ""
+        guard !relayToken.isEmpty else {
+            throw MeetingActionResponseError(message: authorization.error ?? "Conclave could not authorize this answer.")
+        }
+        guard isCurrentJoinedCall(context) else { throw AssistantQuestionDropped() }
+        return relayToken
     }
 
     private func nativeConclaveAssistantHistory(excluding answerId: String) -> [ConclaveAssistantHistoryItem] {

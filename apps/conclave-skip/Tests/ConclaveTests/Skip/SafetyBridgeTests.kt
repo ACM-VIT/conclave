@@ -6,10 +6,14 @@ import androidx.compose.ui.text.SpanStyle
 import io.socket.client.Ack
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
+import java.net.ServerSocket
 import java.time.Duration
+import java.util.Collections
+import kotlin.concurrent.thread
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -124,10 +128,11 @@ class SafetyBridgeTests {
     }
 
     private class WorkerSocket : TranscriptWebSocket() {
-        val sent = mutableListOf<String>()
+        val messages = mutableListOf<JSONObject>()
+        val sent get() = messages.map { it.getString("type") }
 
         override fun connect(urlString: String) { onOpen?.invoke() }
-        override fun send(text: String) { sent.add(JSONObject(text).getString("type")) }
+        override fun send(text: String) { messages.add(JSONObject(text)) }
         override fun close() {}
 
         fun session(status: String) {
@@ -135,6 +140,42 @@ class SafetyBridgeTests {
                 .put("controller", JSONObject().put("userId", "me").put("displayName", "Me"))
             onMessage?.invoke(JSONObject().put("type", "snapshot").put("session", session).toString())
         }
+
+        fun refuse(request: String, id: String, companies: List<String>) {
+            onMessage?.invoke(JSONObject().put("type", "consent.required").put("code", "ai_consent_required")
+                .put("request", request).put("requestId", id).put("companies", JSONArray(companies)).toString())
+        }
+    }
+
+    private class AssistantServer(private val answers: List<Pair<Int, String>>) : AutoCloseable {
+        private val socket = ServerSocket(0)
+        val requests: MutableList<Pair<String, JSONObject>> = Collections.synchronizedList(mutableListOf())
+        val url = URL(string = "http://127.0.0.1:${socket.localPort}")
+
+        init {
+            thread(isDaemon = true) {
+                for ((status, body) in answers) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: return@thread
+                    client.use {
+                        val input = it.getInputStream().buffered()
+                        val head = StringBuilder()
+                        while (!head.endsWith("\r\n\r\n")) head.append(input.read().toChar())
+                        val headers = head.lines().associate { line -> line.substringBefore(":").lowercase() to line.substringAfter(": ", "") }
+                        val sent = String(ByteArray(headers["content-length"]!!.toInt()) { input.read().toByte() })
+                        requests.add(headers["authorization"]!! to JSONObject(sent))
+                        it.getOutputStream().write(("HTTP/1.1 $status X\r\nContent-Type: text/event-stream\r\n" +
+                            "Content-Length: ${body.toByteArray().size}\r\nConnection: close\r\n\r\n$body").toByteArray())
+                    }
+                }
+            }
+        }
+
+        override fun close() = socket.close()
+    }
+
+    private fun companies(message: JSONObject): Set<String> {
+        val list = message.getJSONArray("agreedCompanies")
+        return (0 until list.length()).map { list.getString(it) }.toSet()
     }
 
     private fun room(captions: String = "gpt-live-transcribe", text: String = "gpt-5.6-terra"): JSONObject {
@@ -152,18 +193,94 @@ class SafetyBridgeTests {
         assertTrue(what, condition())
     }
 
-    @Test fun notesNeedTheRoomSettingsAndAYesForEveryCompanyAlsoAfterAReconnect() {
-        val token = JSONObject().put("roomId", "room-a").put("workerUrl", "http://127.0.0.1:9").put("token", "t")
-            .put("capabilities", JSONObject().put("start", true).put("takeover", true).put("stop", true).put("ask", true))
-        val (manager, wire) = connect(mapOf("transcript:getToken" to token))
+    private inner class Notes {
         val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
-        manager.onRoomAIChanged = { consent.applyRoom(it) }
         val state = TranscriptState()
         val sockets = mutableListOf<WorkerSocket>()
-        val service = TranscriptService(state = state, socketManager = manager, consent = consent)
-        service.makeSocket = { WorkerSocket().also { sockets.add(it) } }
-        MainScope().launch { service.open() }
-        waitFor("the notes service is connected") { sockets.size == 1 }
+        val wire: Wire
+        val service: TranscriptService
+
+        init {
+            val token = JSONObject().put("roomId", "room-a").put("workerUrl", "http://127.0.0.1:9").put("token", "t")
+                .put("capabilities", JSONObject().put("start", true).put("takeover", true).put("stop", true).put("ask", true))
+            val (manager, wire) = connect(mapOf("transcript:getToken" to token))
+            this.wire = wire
+            manager.onRoomAIChanged = { consent.applyRoom(it) }
+            service = TranscriptService(state = state, socketManager = manager, consent = consent)
+            service.makeSocket = { WorkerSocket().also { sockets.add(it) } }
+            MainScope().launch { service.open() }
+            waitFor("the notes service is connected") { sockets.size == 1 }
+        }
+
+        fun yes() = consent.accept(id = consent.prompt!!.id)
+    }
+
+    @Test fun aRefusalByTheNotesServiceAsksAgainAndRepeatsTheSameRequest() {
+        val notes = Notes()
+        val worker = notes.sockets[0]
+        notes.wire.push("ai:changed", room())
+        notes.service.startTranscription()
+        notes.yes()
+        val start = worker.messages.single()
+        assertEquals(setOf("openai"), companies(start))
+        worker.refuse("session.start", start.getString("requestId"), listOf("anthropic", "sarvam"))
+        assertEquals("idle", notes.state.sessionStatus)
+        assertEquals(listOf("Anthropic", "Sarvam"), notes.consent.prompt!!.providers.toList())
+        notes.yes()
+        assertEquals(listOf("session.start", "session.start"), worker.sent)
+        assertEquals(setOf("openai", "sarvam", "anthropic"), companies(worker.messages.last()))
+        worker.session("live")
+
+        notes.service.ask("What did we decide?")
+        notes.yes()
+        val question = worker.messages.last()
+        val id = question.getString("id")
+        worker.refuse("qa.ask", id, listOf("anthropic"))
+        assertEquals(listOf(id), notes.state.unsentQuestionIds.toList())
+        notes.yes()
+        assertEquals(listOf(id, "What did we decide?"), worker.messages.last().let { listOf(it.getString("id"), it.getString("question")) })
+        assertEquals(setOf("openai", "anthropic"), companies(worker.messages.last()))
+        assertTrue(notes.state.unsentQuestionIds.toList().isEmpty())
+        worker.refuse("qa.ask", id, listOf("anthropic"))
+        assertNull("another yes to the same company solves nothing", notes.consent.prompt)
+        assertEquals(AIConsentRefusal.unsolvedMessage, notes.state.qaMessages.toList().last().error)
+    }
+
+    @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {
+        val refusal = JSONObject().put("code", "ai_consent_required").put("error", "Agree first.")
+            .put("companies", JSONArray(listOf("anthropic"))).toString()
+        val answer = "data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: {\"type\":\"done\"}\n\n"
+        AssistantServer(listOf(403 to refusal, 200 to answer)).use { server ->
+            val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+            val (manager, wire) = connect(emptyMap())
+            manager.onRoomAIChanged = { consent.applyRoom(it) }
+            wire.push("ai:changed", room())
+            var permits = 0
+            var outcome: Result<NativeConclaveAssistantResult>? = null
+            MainScope().launch {
+                outcome = runCatching {
+                    NativeConclaveAssistantService.ask(answerId = "a", question = "What now?", history = skip.lib.Array(emptyList()),
+                        consent = consent, authorize = { permits += 1; "permit-$permits" }, baseURL = server.url) { }
+                }
+            }
+            waitFor("the person is asked first") { consent.prompt != null }
+            assertEquals(0, permits)
+            consent.accept(id = consent.prompt!!.id)
+            waitFor("the server names another company") { consent.prompt != null }
+            assertEquals(listOf("Anthropic"), consent.prompt!!.providers.toList())
+            consent.accept(id = consent.prompt!!.id)
+            waitFor("the question is answered") { outcome != null }
+            assertEquals("Done.", outcome!!.getOrThrow().content)
+            assertEquals(listOf("Bearer permit-1", "Bearer permit-2"), server.requests.map { it.first })
+            assertEquals(listOf(setOf("openai"), setOf("openai", "anthropic")), server.requests.map { companies(it.second) })
+            assertEquals(listOf("What now?", "What now?"), server.requests.map { it.second.getString("question") })
+        }
+    }
+
+    @Test fun notesNeedTheRoomSettingsAndAYesForEveryCompanyAlsoAfterAReconnect() {
+        val notes = Notes()
+        val (consent, state, sockets) = Triple(notes.consent, notes.state, notes.sockets)
+        val (service, wire) = notes.service to notes.wire
 
         service.startTranscription()
         assertNull("nobody knows the company yet", consent.prompt)
@@ -192,8 +309,8 @@ class SafetyBridgeTests {
         var outcome: Result<Any>? = null
         MainScope().launch {
             outcome = runCatching {
-                NativeConclaveAssistantService.ask(answerId = "a", question = "What now?", relayToken = "relay",
-                    history = skip.lib.Array(emptyList()), consent = consent, baseURL = URL(string = "http://127.0.0.1:9")) { }
+                NativeConclaveAssistantService.ask(answerId = "a", question = "What now?", history = skip.lib.Array(emptyList()),
+                    consent = consent, authorize = { "permit" }, baseURL = URL(string = "http://127.0.0.1:9")) { }
             }
         }
         shadowOf(Looper.getMainLooper()).idle()
@@ -204,29 +321,32 @@ class SafetyBridgeTests {
         assertEquals(listOf("Anthropic"), consent.prompt!!.providers.toList())
         consent.cancel(id = consent.prompt!!.id)
         waitFor("the question ends") { outcome != null }
-        assertTrue(outcome!!.exceptionOrNull() is AIConsentRefused)
+        assertTrue(outcome!!.exceptionOrNull() is AssistantQuestionDropped)
     }
 
     @Test fun theLiveNotesNoticeWaitsForAnAnswerAndShowsOnce() {
         val center = MeetingNoticeCenter(platform = NoticePlatform.android)
         fun inputs(providers: String) = StageNoticeInputs.make(callSession = 1,
-            localUserId = "you", isScreenSharing = true, liveNotesProviders = providers)
+            localUserId = "you", isHost = true, pendingUserIds = skip.lib.Array(listOf("w1")), pendingFirstName = "Sam",
+            liveNotesProviders = providers)
         center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 0.0)
-        val notice = center.banner!!
+        assertEquals("a waiting guest and the notice are shown together", NoticeKind.knock, center.banner?.kind)
+        val notice = center.aiNotice!!
         assertEquals(NoticeKind.liveNotesStarted, notice.kind)
         assertEquals(listOf("ok", "leave"), notice.actions.toList().map { it.id })
         assertTrue(notice.needsAnswer)
         assertFalse(notice.hasCloseButton)
         assertFalse(center.expireIfDue(nowMillis = 3_600_000.0))
         center.dismiss(id = notice.id, nowMillis = 3_600_001.0)
-        assertEquals(NoticeKind.sharing, center.banner?.kind)
+        assertNull(center.aiNotice)
         center.applyState(inputs(""), nowMillis = 3_600_002.0)
         center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 3_600_003.0)
-        assertEquals(NoticeKind.sharing, center.banner?.kind)
+        assertNull(center.aiNotice)
         center.applyState(inputs("Sarvam"), nowMillis = 3_600_004.0)
-        assertEquals("a company that leaves is not news", NoticeKind.sharing, center.banner?.kind)
+        assertNull("a company that leaves is not news", center.aiNotice)
         center.applyState(inputs("Sarvam,Anthropic"), nowMillis = 3_600_005.0)
-        assertEquals("Sarvam,Anthropic", center.banner?.detail)
+        assertEquals("Sarvam,Anthropic", center.aiNotice?.detail)
+        assertEquals(NoticeKind.knock, center.banner?.kind)
     }
 
     @Test fun whoeverStartedTheNotesHearsOnlyAboutCompaniesOthersAdd() {
@@ -234,9 +354,9 @@ class SafetyBridgeTests {
         fun mine(providers: String) = StageNoticeInputs.make(callSession = 1, localUserId = "you",
             liveNotesProviders = providers, agreedLiveNotesProviders = "Sarvam,OpenAI")
         center.applyState(mine("Sarvam,OpenAI"), nowMillis = 0.0)
-        assertNull(center.banner)
+        assertNull(center.aiNotice)
         center.applyState(mine("Sarvam,Anthropic,OpenAI"), nowMillis = 1.0)
-        assertEquals("Sarvam,Anthropic,OpenAI", center.banner?.detail)
+        assertEquals("Sarvam,Anthropic,OpenAI", center.aiNotice?.detail)
     }
 
     @Test fun theAgreementLineLinksBothDocuments() {

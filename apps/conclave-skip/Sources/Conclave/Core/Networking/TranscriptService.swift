@@ -27,17 +27,15 @@ final class TranscriptService {
 
     private var webSocket: TranscriptWebSocket?
     private var roomId = ""
-    private var startAfterConnect = false
-
-    private var pendingStartIsTakeover = false
-    private var activeStartOptions = TranscriptStartOptions()
+    private var startAfterConnect: NotesRequest?
+    private var latestStart = NotesRequest(kind: .start)
+    private var sentRequests: [String: NotesRequest] = [:]
     private var pendingRelayStart = false
     private var didRequestClose = false
     private var reconnectTask: Task<Void, Never>?
     private var reconnectAttempt = 0
     private var recoverSessionAfterReconnect = false
     private var startedByThisClient = false
-    private var startSerial = 0
     private var relaySerial = 0
 
     private var openGeneration = 0
@@ -100,13 +98,13 @@ final class TranscriptService {
         state.recordFailedAttempts(0)
         webSocket?.close()
         webSocket = nil
-        startAfterConnect = false
+        startAfterConnect = nil
+        latestStart = NotesRequest(kind: .start)
+        sentRequests = [:]
         pendingRelayStart = false
         recoverSessionAfterReconnect = false
         startedByThisClient = false
-        startSerial += 1
         relaySerial += 1
-        activeStartOptions = TranscriptStartOptions()
         if state.connectionStatus != .idle {
             state.connectionStatus = .idle
         }
@@ -142,23 +140,19 @@ final class TranscriptService {
         state.errorMessage = nil
         state.setIssue(.none)
 
-        pendingStartIsTakeover = isTakeover
-        activeStartOptions = options
         recoverSessionAfterReconnect = false
         state.sessionStatus = "starting"
-        sendSessionStartWhenConnected()
+        begin(NotesRequest(kind: isTakeover ? .takeover : .start, id: Self.newRequestId(), options: options))
     }
 
-    private func sendSessionStartWhenConnected() {
-        switch state.connectionStatus {
-        case .connected:
-            sendSessionStart()
-        case .connecting:
-            startAfterConnect = true
-        default:
-            startAfterConnect = true
-            Task { await open() }
+    private func begin(_ start: NotesRequest) {
+        latestStart = start
+        if state.connectionStatus == .connected {
+            send(start)
+            return
         }
+        startAfterConnect = start
+        if state.connectionStatus != .connecting { Task { await open() } }
     }
 
     func stopTranscription() {
@@ -197,67 +191,32 @@ final class TranscriptService {
 
     @discardableResult
     func resumeTranscription() -> Bool {
-        guard state.canPause else {
-            state.errorMessage = "You do not have permission to resume this transcript."
-            state.setIssue(.noPermission)
-            return false
-        }
-        guard state.connectionStatus == .connected else {
-            state.errorMessage = "Transcript controls are reconnecting. Try again in a moment."
-            state.setIssue(.controlsReconnecting)
-            return false
-        }
-        state.errorMessage = nil
-        state.setIssue(.none)
-        guard consent.allowsResumedNotes(transcriptModel: state.sessionTranscriptModel, qaModel: state.sessionQaModel, proceed: { [weak self] in
-            _ = self?.resumeTranscription()
-        }) else { return false }
-        return sendJSON(["type": "session.resume"])
+        let request = NotesRequest(kind: .resume)
+        return isReady(for: request) && send(request)
     }
 
     @discardableResult
     func ask(_ question: String) -> Bool {
         let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        guard state.canAsk else {
-            state.errorMessage = "You do not have permission to ask about this transcript."
-            state.setIssue(.noPermission)
-            return false
-        }
-        guard state.connectionStatus == .connected else {
-            state.errorMessage = "Transcript controls are reconnecting. Try again in a moment."
-            state.setIssue(.controlsReconnecting)
-            return false
-        }
-        guard consent.allowsTranscriptQuestion(qaModel: state.sessionQaModel, proceed: { [weak self] in
-            _ = self?.ask(trimmed)
-        }) else { return false }
-
-        let id = "qa-\(Int(Date().timeIntervalSince1970 * 1000.0))-\(String(UUID().uuidString.prefix(6)).lowercased())"
         let now = Date().timeIntervalSince1970 * 1000.0
-        state.errorMessage = nil
-        state.setIssue(.none)
+        let id = "qa-\(Int(now))-\(String(UUID().uuidString.prefix(6)).lowercased())"
+        let request = NotesRequest(kind: .question, id: id, question: trimmed)
+        guard isReady(for: request) else { return false }
         state.beginQuestion(id: id, question: trimmed, timestamp: now)
-        let didSend = sendJSON(["type": "qa.ask", "id": id, "question": trimmed])
-        if !didSend {
-
-            state.markQuestionNotSent(id: id)
-            state.applyQuestionUpdate(
-                id: id,
-                question: trimmed,
-                answer: "",
-                status: .error,
-                error: "Question could not be sent.",
-                timestamp: now
-            )
-        }
-        return didSend
+        return send(request)
     }
 
     @discardableResult
     func refreshMinutes() -> Bool {
-        guard state.canAsk else {
-            state.errorMessage = "You do not have permission to refresh meeting minutes."
+        let request = NotesRequest(kind: .refreshMinutes)
+        return isReady(for: request) && send(request)
+    }
+
+    private func isReady(for request: NotesRequest) -> Bool {
+        let isPermitted = request.kind == .resume ? state.canPause : state.canAsk
+        guard isPermitted else {
+            state.errorMessage = request.kind.denial
             state.setIssue(.noPermission)
             return false
         }
@@ -268,25 +227,23 @@ final class TranscriptService {
         }
         state.errorMessage = nil
         state.setIssue(.none)
-        guard consent.allowsMinutes(qaModel: state.sessionQaModel, proceed: { [weak self] in
-            _ = self?.refreshMinutes()
-        }) else { return false }
-        return sendJSON(["type": "minutes.refresh"])
+        return true
     }
 
     private func handleOpen(generation: Int) {
         guard generation == openGeneration, !didRequestClose else { return }
         reconnectTask = nil
         state.connectionStatus = .connected
-        if startAfterConnect {
-            startAfterConnect = false
-            sendSessionStart()
+        if let start = startAfterConnect {
+            startAfterConnect = nil
+            send(start)
         }
     }
 
     private func handleClosed(_ reason: String?, generation: Int) {
         guard generation == openGeneration else { return }
         webSocket = nil
+        sentRequests = [:]
         if didRequestClose {
             state.connectionStatus = .idle
             return
@@ -334,40 +291,88 @@ final class TranscriptService {
         status == "starting" || status == "live" || status == "paused"
     }
 
-    private func sendSessionStart() {
-        let options = activeStartOptions
-        let isTakeover = pendingStartIsTakeover
+    @discardableResult
+    private func send(_ request: NotesRequest) -> Bool {
         let known = state.serverSessionStatus
-        pendingStartIsTakeover = false
-        startSerial += 1
-        let serial = startSerial
-        guard consent.allowsLiveNotes(options: options, proceed: { [weak self] in
-            guard let self, serial == self.startSerial, known == self.state.serverSessionStatus else { return }
-            self.activeStartOptions = options
-            self.pendingStartIsTakeover = isTakeover
-            self.sendSessionStartWhenConnected()
-        }) else {
-            startedByThisClient = false
-            if state.sessionStatus == "starting" { state.sessionStatus = known }
+        guard allows(request, proceed: { [weak self] in self?.sendAgreed(request, known: known) }) else {
+            hold(request)
+            return request.kind == .question
+        }
+        var sending = request
+        sending.agreed = consent.agreed(request.kind.consent)
+        if request.kind.startsNotes {
+            startedByThisClient = true
+            pendingRelayStart = true
+        }
+        if request.kind == .question { state.markQuestionSent(id: request.id) }
+        guard sendJSON(sending.payload) else {
+            if request.kind == .question { state.markQuestionNotSent(id: request.id) }
+            return false
+        }
+        sentRequests[request.slot] = sending
+        return true
+    }
+
+    private func allows(_ request: NotesRequest, proceed: @escaping () -> Void) -> Bool {
+        let named = request.named.map { company in company.label }
+        switch request.kind {
+        case .start, .takeover:
+            return consent.allowsLiveNotes(options: request.options, named: named, proceed: proceed)
+        case .resume:
+            return consent.allowsResumedNotes(transcriptModel: state.sessionTranscriptModel, qaModel: state.sessionQaModel,
+                                              named: named, proceed: proceed)
+        case .refreshMinutes:
+            return consent.allowsMinutes(qaModel: state.sessionQaModel, named: named, proceed: proceed)
+        case .question:
+            return consent.allowsTranscriptQuestion(qaModel: state.sessionQaModel, named: named, proceed: proceed)
+        }
+    }
+
+    private func hold(_ request: NotesRequest) {
+        if request.kind.startsNotes { undoStart() }
+        if request.kind == .question { state.markQuestionNotSent(id: request.id) }
+    }
+
+    private func sendAgreed(_ request: NotesRequest, known: String) {
+        if request.kind.consent == AIConsentKind.liveNotes && known != state.serverSessionStatus { return }
+        if request.kind.startsNotes {
+            guard request.id == latestStart.id else { return }
+            state.sessionStatus = "starting"
+            begin(request)
+        } else if isReady(for: request) {
+            send(request)
+        }
+    }
+
+    private func undoStart() {
+        startedByThisClient = false
+        pendingRelayStart = false
+        if state.sessionStatus == "starting" { state.sessionStatus = state.serverSessionStatus }
+    }
+
+    private func handleRefusal(_ data: Data) {
+        guard let refusal = try? JSONDecoder().decode(NotesConsentRefusal.self, from: data) else { return }
+        let id = refusal.requestId ?? ""
+        let slot = NotesRequest(kind: refusal.request, id: id).slot
+        guard let refused = sentRequests[slot], refused.id == id else { return }
+        sentRequests.removeValue(forKey: slot)
+        var request = refused
+        request.named = AIConsentRefusal.companies(in: data)
+        if AIConsentRefusal.canAskAgain(named: request.named, agreed: request.agreed) {
+            send(request)
             return
         }
-        startedByThisClient = true
-        pendingRelayStart = true
-
-        var payload: [String: Any] = [
-            "type": isTakeover ? "session.takeover" : "session.start",
-            "transportMode": "sfu",
-            "transcriptModel": options.transcriptModel,
-            "qaModel": options.qaModel
-        ]
-        if let apiKey = options.apiKey {
-            payload["apiKey"] = apiKey
+        if request.kind == .question {
+            state.applyQuestionUpdate(id: request.id, question: request.question, answer: "", status: .error,
+                                      error: AIConsentRefusal.unsolvedMessage, timestamp: Date().timeIntervalSince1970 * 1000.0)
+            return
         }
-        if let assistantApiKey = options.assistantApiKey {
-            payload["assistantApiKey"] = assistantApiKey
-        }
-        sendJSON(payload)
+        if request.kind.startsNotes { undoStart() }
+        state.errorMessage = AIConsentRefusal.unsolvedMessage
+        state.setIssue(.server, serverText: AIConsentRefusal.unsolvedMessage)
     }
+
+    private static func newRequestId() -> String { UUID().uuidString.lowercased() }
 
     private func handleMessage(_ text: String, generation: Int) {
         guard generation == openGeneration, !didRequestClose else { return }
@@ -433,6 +438,8 @@ final class TranscriptService {
                 envelope,
                 status: rawStatus == TranscriptQAStatus.error.rawValue ? .error : .done
             )
+        case NotesConsentRefusal.type:
+            handleRefusal(data)
         case "sfu.relayStartToken":
             handleRelayToken(envelope)
         case "error":
@@ -536,8 +543,7 @@ final class TranscriptService {
                       startedByThisClient,
                       state.canStart {
                 recoverSessionAfterReconnect = false
-                pendingStartIsTakeover = true
-                sendSessionStart()
+                begin(NotesRequest(kind: .takeover, id: Self.newRequestId(), options: latestStart.options))
             } else if status == "idle" {
                 recoverSessionAfterReconnect = false
                 startedByThisClient = false

@@ -26,6 +26,18 @@ struct RoomAISettingsResponse: Codable, Equatable {
     let state: RoomAIState
 }
 
+enum AICompany: String, Codable, CaseIterable {
+    case sarvam, openai, anthropic
+
+    var label: String {
+        switch self {
+        case .sarvam: return AIProviderPolicy.sarvam
+        case .openai: return AIProviderPolicy.openAI
+        case .anthropic: return AIProviderPolicy.anthropic
+        }
+    }
+}
+
 enum AIProviderPolicy {
     static let openAI = "OpenAI"
     static let sarvam = "Sarvam"
@@ -81,8 +93,22 @@ enum AIConsentKind: String, CaseIterable, Equatable {
     case liveNotes, assistant, minutes
 }
 
-struct AIConsentRefusal {
+struct AIConsentRefusal: Decodable {
+    static let code = "ai_consent_required"
     static let unsolvedMessage = "Conclave AI could not check what you agreed to. Please try again."
+
+    let code: String
+    let companies: [AICompany]
+
+    static func companies(in data: Data) -> [AICompany] {
+        guard let refusal = try? JSONDecoder().decode(AIConsentRefusal.self, from: data),
+              refusal.code == AIConsentRefusal.code else { return [] }
+        return refusal.companies
+    }
+
+    static func canAskAgain(named: [AICompany], agreed: [AICompany]) -> Bool {
+        named.contains(where: { company in !agreed.contains(company) })
+    }
 }
 
 enum AIConsentHost: String, CaseIterable, Equatable {
@@ -105,7 +131,9 @@ struct AIConsentStore {
 
     func hasAccepted(_ kind: AIConsentKind, providers: [String]) -> Bool {
         for provider in providers {
-            if !defaults.bool(forKey: AIConsentStore.key(kind, provider: provider)) { return false }
+            if defaults.bool(forKey: AIConsentStore.key(kind, provider: provider)) { continue }
+            if kind == AIConsentKind.minutes, hasAccepted(AIConsentKind.liveNotes, providers: [provider]) { continue }
+            return false
         }
         return true
     }

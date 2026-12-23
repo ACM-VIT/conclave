@@ -482,7 +482,19 @@ final class TranscriptState {
     func markQuestionNotSent(id: String) {
         if unsentQuestionIds.contains(id) { return }
         unsentQuestionIds.insert(id)
-        onPanelChanged?(TranscriptPanelChange.ask)
+        updateAnswer(id: id, status: .error, error: "Question could not be sent.")
+    }
+
+    func markQuestionSent(id: String) {
+        if !unsentQuestionIds.contains(id) { return }
+        unsentQuestionIds.remove(id)
+        updateAnswer(id: id, status: .streaming, error: nil)
+    }
+
+    private func updateAnswer(id: String, status: TranscriptQAStatus, error: String?) {
+        let question = qaMessages.first(where: { $0.id == id })?.content ?? ""
+        applyQuestionUpdate(id: id, question: question, answer: "", status: status, error: error,
+                            timestamp: Date().timeIntervalSince1970 * 1000.0)
     }
 
     var isLive: Bool { sessionStatus == "live" }

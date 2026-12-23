@@ -27,11 +27,18 @@ internal fun aiProviderNamesOf(context: Context, providers: List<String>): Strin
     ListFormatter.getInstance(context.resources.configuration.locales[0]).format(providers)
 
 internal fun aiConsentTitleOf(context: Context, kind: AIConsentKind): String =
-    conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "trn_title" else "chat_mention_assistant")
+    conclaveStringOf(context, when (kind) {
+        AIConsentKind.liveNotes -> "trn_title"
+        AIConsentKind.assistant -> "chat_mention_assistant"
+        AIConsentKind.minutes -> "trn_tab_minutes"
+    })
 
 internal fun aiConsentMessageOf(context: Context, prompt: AIConsentPrompt): String =
-    conclaveStringOf(context, if (prompt.kind == AIConsentKind.liveNotes) "saf_consent_live_notes" else "saf_consent_assistant",
-        aiProviderNamesOf(context, prompt.providers.toList()))
+    conclaveStringOf(context, when (prompt.kind) {
+        AIConsentKind.liveNotes -> "saf_consent_live_notes"
+        AIConsentKind.assistant -> "saf_consent_assistant"
+        AIConsentKind.minutes -> "saf_consent_minutes"
+    }, aiProviderNamesOf(context, prompt.providers.toList()))
 
 internal fun aiConsentConfirmOf(context: Context, kind: AIConsentKind): String =
     conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "saf_start_live_notes" else "saf_continue")

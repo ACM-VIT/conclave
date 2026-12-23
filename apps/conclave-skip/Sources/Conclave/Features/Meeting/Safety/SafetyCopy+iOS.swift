@@ -37,7 +37,11 @@ enum AIConsentCopy {
     }
 
     static func title(_ kind: AIConsentKind) -> String {
-        kind == AIConsentKind.liveNotes ? ConclaveStrings.text("Live Notes") : ConclaveStrings.text("Conclave AI")
+        switch kind {
+        case .liveNotes: return ConclaveStrings.text("Live Notes")
+        case .assistant: return ConclaveStrings.text("Conclave AI")
+        case .minutes: return ConclaveStrings.text("Minutes")
+        }
     }
 
     static func message(_ prompt: AIConsentPrompt) -> String {
@@ -45,8 +49,10 @@ enum AIConsentCopy {
         switch prompt.kind {
         case .liveNotes:
             return ConclaveStrings.format("Live notes send everyone’s speech to %@ to write captions, notes and minutes. Everyone in the meeting is told.", names)
-        case .assistant, .minutes:
+        case .assistant:
             return ConclaveStrings.format("Your question, the chat and the live notes go to %@ to write the answer.", names)
+        case .minutes:
+            return ConclaveStrings.format("The live notes go to %@ to write the minutes.", names)
         }
     }
 
