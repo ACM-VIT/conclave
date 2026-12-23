@@ -6,10 +6,10 @@ import Testing
 @MainActor
 struct LiveNotesNoticeTests {
     private func inputs(_ notes: LiveNotesState = .live, providers: String = "Sarvam,Anthropic", isAttendee: Bool = false,
-                        isScreenSharing: Bool = false, startedByMe: Bool = false) -> StageNoticeInputs {
+                        isScreenSharing: Bool = false, agreed: String = "") -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isAttendee: isAttendee, localUserId: "you", participantCount: 4,
                                hasInitialPresenceSnapshot: true, isScreenSharing: isScreenSharing, liveNotes: notes,
-                               liveNotesProviders: notes == .live ? providers : "", startedLiveNotes: startedByMe)
+                               liveNotesProviders: notes == .live ? providers : "", agreedLiveNotesProviders: agreed)
     }
 
     private func stage(_ leaves: @escaping () -> Void = {}) -> StagePresenter {
@@ -46,7 +46,7 @@ struct LiveNotesNoticeTests {
 
     @Test func whoeverStartedTheNotesIsNotToldAgainWhenSomeoneTakesOver() {
         let center = MeetingNoticeCenter()
-        _ = center.applyState(inputs(startedByMe: true), nowMillis: 0)
+        _ = center.applyState(inputs(agreed: "Sarvam,Anthropic"), nowMillis: 0)
         #expect(center.banner == nil)
         _ = center.applyState(inputs(), nowMillis: 10)
         #expect(center.banner == nil)
@@ -89,10 +89,6 @@ struct LiveNotesNoticeTests {
         viewModel.transcriptState.connectionStatus = .connected
         #expect(viewModel.transcriptState.liveNotes == .live)
         #expect(viewModel.makeStageNoticeInputs().liveNotesProviders == "Sarvam,Anthropic")
-        #expect(!viewModel.makeStageNoticeInputs().startedLiveNotes)
-        viewModel.state.userId = "seat-you"
-        viewModel.transcriptState.controllerUserId = "seat-you"
-        #expect(viewModel.makeStageNoticeInputs().startedLiveNotes)
     }
 }
 #endif

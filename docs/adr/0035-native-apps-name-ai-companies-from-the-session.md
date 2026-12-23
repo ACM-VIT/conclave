@@ -7,15 +7,15 @@
 
 App Store Review Guideline 5.1.2 and Google Play's user data policy want a person to know who receives their speech and text before it is sent. In Conclave the receiver is not fixed. Sarvam or OpenAI writes captions, OpenAI or Anthropic writes notes and answers, a host can bring their own key, and a room can give minutes, questions and the assistant different models.
 
-The transcript session names two models, one for captions and one for text. That is not enough: when a room has separate minutes or questions settings, the worker uses those and the session's text model is only a fallback. The SFU sends the room settings through `ai:settings` and `ai:changed`.
+The transcript session names two models, one for captions and one for text. That is not enough: when a room has separate minutes or questions settings, the worker uses those and the session's text model is only a fallback. The two kinds of model also change at different times. The worker picks its caption connection when notes start or somebody takes over, and writes the model it really uses into the session. It reads the text settings again before it writes notes or an answer. The SFU sends the room settings through `ai:settings` and `ai:changed`.
 
 ## Decision
 
-`AIProviderPolicy` derives company names from the room settings first and the session models second, with the same fallbacks the worker uses. Nothing stores or shows a fixed company name.
+`AIProviderPolicy` derives company names with the same rules the worker uses. While notes run, captions come from the session's model and text comes from the room settings first. The question before a start uses the room's caption setting, because the next connection will use it. Nothing stores or shows a fixed company name.
 
 `AIConsentStore` remembers one answer for each use (live notes or assistant) and each company. A sheet appears when any company in the current set has no answer yet, and it names the whole set. Accepting repeats the action that was held back, so nothing is typed or tapped twice.
 
-The live notes notice has the set of companies in its identity. It returns within one meeting only when another company starts to receive the speech. It stays until the person taps OK or Leave, and the person who started the notes does not get it because they have just agreed to the same text.
+`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or they agreed to it when they started the notes that now run. So a company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. The notice stays until the person taps OK or Leave.
 
 ## Consequences
 
@@ -33,6 +33,6 @@ The live notes notice has the set of companies in its identity. It returns withi
 ## Code
 
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentModels.swift`: `AIProviderPolicy`, `AIConsentStore`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `allows`, `accept`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `liveNotesNoticeId`
-- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `LiveNotesNoticeTests.swift`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `allows`, `accept`, `agreedLiveNotes`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `toldProviders`
+- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`

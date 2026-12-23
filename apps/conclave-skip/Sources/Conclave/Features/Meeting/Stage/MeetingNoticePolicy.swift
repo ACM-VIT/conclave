@@ -256,7 +256,7 @@ struct StageNoticeInputs: Equatable {
     let shareIssueSerial: Int
     let liveNotes: LiveNotesState
     let liveNotesProviders: String
-    let startedLiveNotes: Bool
+    let agreedLiveNotesProviders: String
 
     let catchUpMinutes: Int
     let isAudioOnly: Bool
@@ -278,7 +278,7 @@ struct StageNoticeInputs: Equatable {
                      isOnHold: Bool = false, isAudioPaused: Bool = false, pendingUserIds: [String] = [],
                      pendingFirstName: String = "", isScreenSharing: Bool = false, shareIssue: String = "",
                      shareIssueSerial: Int = 0, liveNotes: LiveNotesState = LiveNotesState.off,
-                     liveNotesProviders: String = "", startedLiveNotes: Bool = false,
+                     liveNotesProviders: String = "", agreedLiveNotesProviders: String = "",
                      catchUpMinutes: Int = 0, isAudioOnly: Bool = false,
                      connectionQuality: ConnectionQuality = ConnectionQuality.unknown,
                      cameraPermissionRevoked: Bool = false, microphonePermissionRevoked: Bool = false,
@@ -293,7 +293,7 @@ struct StageNoticeInputs: Equatable {
                           isRecapPosting: isRecapPosting, isOnHold: isOnHold, isAudioPaused: isAudioPaused,
                           pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName, isScreenSharing: isScreenSharing,
                           shareIssue: shareIssue, shareIssueSerial: shareIssueSerial, liveNotes: liveNotes,
-                          liveNotesProviders: liveNotesProviders, startedLiveNotes: startedLiveNotes,
+                          liveNotesProviders: liveNotesProviders, agreedLiveNotesProviders: agreedLiveNotesProviders,
                           catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly,
                           connectionQuality: connectionQuality,
                           cameraPermissionRevoked: cameraPermissionRevoked,
@@ -365,12 +365,9 @@ enum MeetingNoticePolicy {
     static let permissionCamera = "camera"
     static let permissionMicrophone = "microphone"
 
-    static func liveNotesNoticeId(_ inputs: StageNoticeInputs) -> String {
-        NoticeKind.liveNotesStarted + ":" + inputs.liveNotesProviders
-    }
-
     static func bannerCandidates(_ inputs: StageNoticeInputs, hostNotice: MeetingNotice?,
-                                 currentPanel: String, platform: String, knockPending: Bool = false) -> [MeetingNotice] {
+                                 currentPanel: String, platform: String, knockPending: Bool = false,
+                                 toldProviders: Set<String> = []) -> [MeetingNotice] {
         var result: [MeetingNotice] = []
         let android = platform == NoticePlatform.android
         if android && inputs.isCaptivePortal {
@@ -427,8 +424,9 @@ enum MeetingNoticePolicy {
                                              actions: [NoticeAction.make(NoticeAction.view), second], isDismissible: false,
                                              announcement: peopleShown ? NoticeAnnouncement.none : NoticeAnnouncement.assertiveOnce))
         }
-        if inputs.liveNotes == LiveNotesState.live {
-            result.append(MeetingNotice.make(id: liveNotesNoticeId(inputs),
+        let untold = AIProviderPolicy.decoded(inputs.liveNotesProviders).filter { provider in !toldProviders.contains(provider) }
+        if inputs.liveNotes == LiveNotesState.live && !untold.isEmpty {
+            result.append(MeetingNotice.make(id: NoticeKind.liveNotesStarted + ":" + AIProviderPolicy.encoded(untold),
                                              kind: NoticeKind.liveNotesStarted, lane: NoticeLane.banner, priority: 9,
                                              severity: NoticeSeverity.info,
                                              actions: [NoticeAction.make(NoticeAction.acknowledge),
@@ -599,6 +597,7 @@ final class MeetingNoticeCenter {
     private(set) var droppedToasts = 0
 
     private var dismissed: [String: String] = [:]
+    private var toldProviders: Set<String> = []
     private var currentPanel = ""
     private var postedAt: [String: Double] = [:]
     private var senders: [String: [String]] = [:]
@@ -654,9 +653,7 @@ final class MeetingNoticeCenter {
         if next.isAttendee {
             dropToasts { notice in !MeetingNoticePolicy.attendeeSeesToast(notice) }
         }
-        if next.startedLiveNotes && next.liveNotes == LiveNotesState.live {
-            dismissed[NoticeKind.liveNotesStarted] = MeetingNoticePolicy.liveNotesNoticeId(next)
-        }
+        toldProviders.formUnion(AIProviderPolicy.decoded(next.agreedLiveNotesProviders))
         recomputeBanner(nowMillis: nowMillis)
         return chimes
     }
@@ -774,7 +771,11 @@ final class MeetingNoticeCenter {
             return
         }
         if let shown = banner, shown.id == id, shown.isDismissible {
-            dismissed[shown.kind] = shown.id
+            if shown.kind == NoticeKind.liveNotesStarted {
+                toldProviders.formUnion(AIProviderPolicy.decoded(shown.detail))
+            } else {
+                dismissed[shown.kind] = shown.id
+            }
             if shown.kind == NoticeKind.hostNotice { clearHostNotice() }
             recomputeBanner(nowMillis: nowMillis)
             return
@@ -839,6 +840,7 @@ final class MeetingNoticeCenter {
         isToastLaneSuspended = false
         inputs = StageNoticeInputs.empty
         dismissed = [:]
+        toldProviders = []
         currentPanel = ""
         postedAt = [:]
         senders = [:]
@@ -861,7 +863,8 @@ final class MeetingNoticeCenter {
         }
         let candidates = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: hostCandidate,
                                                               currentPanel: currentPanel,
-                                                              platform: platform, knockPending: knockActionsPending)
+                                                              platform: platform, knockPending: knockActionsPending,
+                                                              toldProviders: toldProviders)
         var top: MeetingNotice? = nil
         for candidate in candidates {
             if dismissed[candidate.kind] == candidate.id { continue }

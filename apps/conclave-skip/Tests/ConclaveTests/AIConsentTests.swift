@@ -28,7 +28,9 @@ struct AIConsentTests {
         #expect(policy.liveNotes(room: nil, transcriptModel: sarvam, qaModel: claude) == ["Sarvam", "Anthropic"])
         #expect(policy.liveNotes(room: nil, transcriptModel: sarvam, qaModel: gpt) == ["Sarvam", "OpenAI"])
         let host = try room(#"{"assistantModel":"claude-opus-5-5","features":{"assistant":null,"transcription":{"model":"saaras:v3","enabled":true},"minutes":{"model":"claude-opus-5-5","enabled":true},"questions":{"model":"gpt-5.4-mini","enabled":true}}}"#)
-        #expect(policy.liveNotes(room: host, transcriptModel: openAITranscribe, qaModel: gpt) == ["Sarvam", "Anthropic", "OpenAI"])
+        #expect(policy.startingLiveNotes(room: host, options: options(openAITranscribe, gpt)) == ["Sarvam", "Anthropic", "OpenAI"])
+        #expect(policy.liveNotes(room: host, transcriptModel: openAITranscribe, qaModel: gpt) == ["OpenAI", "Anthropic"],
+                "captions that already run stay with the model they started with")
         #expect(policy.assistant(room: host) == ["Anthropic"])
         #expect(policy.questions(room: host, qaModel: claude) == ["OpenAI"])
         let quiet = try room(#"{"assistantModel":null,"features":{"minutes":{"model":"claude-opus-5-5","enabled":false},"questions":{"model":"claude-opus-5-5","enabled":false}}}"#)

@@ -86,6 +86,9 @@ class SafetyBridgeTests {
         manager.onRoomAIChanged = { seen.add(it) }
         val joined = manager.getRoomAIState()
         assertEquals(listOf("Sarvam", "Anthropic", "OpenAI"),
+            AIProviderPolicy.startingLiveNotes(room = joined,
+                options = TranscriptStartOptions(transcriptModel = "gpt-4o-transcribe", qaModel = "gpt-5.4-mini")).toList())
+        assertEquals(listOf("OpenAI", "Anthropic"),
             AIProviderPolicy.liveNotes(room = joined, transcriptModel = "gpt-4o-transcribe", qaModel = "gpt-5.4-mini").toList())
         assertEquals(listOf("Anthropic"), AIProviderPolicy.assistant(room = joined).toList())
         wire.push("ai:changed", JSONObject().put("assistantModel", "gpt-5.4-mini").put("features", JSONObject.NULL))
@@ -130,6 +133,20 @@ class SafetyBridgeTests {
         center.applyState(inputs("", LiveNotesState.off), nowMillis = 3_600_002.0)
         center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 3_600_003.0)
         assertEquals(NoticeKind.sharing, center.banner?.kind)
+        center.applyState(inputs("Sarvam"), nowMillis = 3_600_004.0)
+        assertEquals("a company that leaves is not news", NoticeKind.sharing, center.banner?.kind)
+        center.applyState(inputs("Sarvam,Anthropic"), nowMillis = 3_600_005.0)
+        assertEquals("Sarvam,Anthropic", center.banner?.detail)
+    }
+
+    @Test fun whoeverStartedTheNotesHearsOnlyAboutCompaniesOthersAdd() {
+        val center = MeetingNoticeCenter(platform = NoticePlatform.android)
+        fun mine(providers: String) = StageNoticeInputs.make(callSession = 1, localUserId = "you", liveNotes = LiveNotesState.live,
+            liveNotesProviders = providers, agreedLiveNotesProviders = "Sarvam,OpenAI")
+        center.applyState(mine("Sarvam,OpenAI"), nowMillis = 0.0)
+        assertNull(center.banner)
+        center.applyState(mine("Sarvam,Anthropic,OpenAI"), nowMillis = 1.0)
+        assertEquals("Sarvam,Anthropic,OpenAI", center.banner?.detail)
     }
 
     @Test fun theAgreementLineLinksBothDocuments() {

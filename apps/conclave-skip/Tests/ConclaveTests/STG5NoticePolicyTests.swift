@@ -51,7 +51,7 @@ struct STG5NoticePolicyTests {
                                            isRecovering: true, reconnectAttempt: 2, hasServerRestartNotice: true,
                                            isRecapPosting: true, isOnHold: true, pendingUserIds: ["w1"], pendingFirstName: "Sam",
                                            isScreenSharing: true, shareIssue: MeetingNoticePolicy.shareIssueRestoreFailed,
-                                           shareIssueSerial: 1, liveNotes: .live, catchUpMinutes: 3, isAudioOnly: true,
+                                           shareIssueSerial: 1, liveNotes: .live, liveNotesProviders: "Sarvam", catchUpMinutes: 3, isAudioOnly: true,
                                            connectionQuality: .emergency, cameraPermissionRevoked: true,
                                            microphonePermissionRevoked: true, showsNotificationsPrime: true)
         let android = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, currentPanel: "",

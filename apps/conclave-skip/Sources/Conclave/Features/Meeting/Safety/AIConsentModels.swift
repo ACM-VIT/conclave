@@ -47,9 +47,13 @@ enum AIProviderPolicy {
         [responseProvider(model: room?.features?.questions?.model ?? qaModel)]
     }
 
+    static func startingLiveNotes(room: RoomAIState?, options: TranscriptStartOptions) -> [String] {
+        liveNotes(room: room, transcriptModel: room?.features?.transcription?.model ?? options.transcriptModel, qaModel: options.qaModel)
+    }
+
     static func liveNotes(room: RoomAIState?, transcriptModel: String, qaModel: String) -> [String] {
         let features = room?.features
-        var result = [transcriptionProvider(model: features?.transcription?.model ?? transcriptModel)]
+        var result = [transcriptionProvider(model: transcriptModel)]
         let questionsModel = features?.questions?.model ?? qaModel
         let hasTextProfiles = features?.minutes != nil || features?.questions != nil
         let minutesModel = hasTextProfiles ? (features?.minutes?.model ?? room?.assistantModel ?? "") : questionsModel
