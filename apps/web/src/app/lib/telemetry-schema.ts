@@ -107,6 +107,9 @@ export const FIRST_PARTY_SCRIPTS: ReadonlySet<string> = new Set([
   "/noise-suppressor/0.3.5/rnnoise-worklet.js",
   "/noise-suppressor/0.4.0/rnnoise-worklet.js",
   "/noise-suppressor/0.4.1/rnnoise-worklet.js",
+  "/noise-suppressor/0.4.2/rnnoise-worklet.js",
+  "/mediapipe/tasks-vision/1.5.0/wasm/vision_wasm_internal.js",
+  "/mediapipe/tasks-vision/1.5.0/wasm/vision_wasm_module_internal.js",
   ...["0.10.35", "1.0.1", "1.1.0"].flatMap((version) =>
     ["vision_wasm_internal.js", "vision_wasm_module_internal.js", "vision_wasm_nosimd_internal.js"].map(
       (file) => `/mediapipe/tasks-vision/${version}/wasm/${file}`,

@@ -249,7 +249,7 @@ function ChatPanel({
     return { length, overLimit: length > TTS_MAX_TEXT_LENGTH };
   }, [chatInput]);
 
-  const mentionContext = useMemo(() => {
+  const mentionContext = useMemo<{ mode: MentionInputMode; query: string } | null>(() => {
     if (isChatDisabled || !isDmEnabled) return null;
     const value = chatInput.trimStart();
 
@@ -257,7 +257,7 @@ function ChatPanel({
       const raw = value.slice(1);
       if (/\s/.test(raw)) return null;
       return {
-        mode: "at" as MentionInputMode,
+        mode: "at",
         query: raw.toLowerCase(),
       };
     }
@@ -265,7 +265,7 @@ function ChatPanel({
     const dmTargetMatch = value.match(/^\/dm\s*([^\s]*)$/i);
     if (!dmTargetMatch) return null;
     return {
-      mode: "dm" as MentionInputMode,
+      mode: "dm",
       query: (dmTargetMatch[1] || "").toLowerCase(),
     };
   }, [chatInput, isChatDisabled, isDmEnabled]);

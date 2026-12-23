@@ -4558,7 +4558,7 @@ export function useMeetSocket({
             ),
             stopTracks: false,
             appData: {
-              type: "webcam" as ProducerType,
+              type: "webcam",
               paused: shouldPauseAudio,
             },
           });
