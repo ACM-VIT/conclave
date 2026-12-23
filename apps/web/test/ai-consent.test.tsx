@@ -383,8 +383,20 @@ describe("a question to Conclave AI in the chat", () => {
     await join("another-room");
     await act(async () => answerSettings(room({ assistantModel: OPENAI })));
     expect(sent).toHaveBeenCalled();
+    expect(chat.chatInput).toBe("");
     expect(send).not.toHaveBeenCalled();
     expect(chat.chatMessages).toEqual([]);
+  });
+
+  it("goes nowhere when the person leaves with the sheet open, not into the next meeting's chat either", async () => {
+    await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
+    const sent = await say(question);
+    expect(sheet()).not.toBeNull();
+    await join("room", false);
+    expect(sheet()).toBeNull();
+    expect(sent).toHaveBeenCalled();
+    expect(chat.chatInput).toBe("");
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("does not replace what the person typed meanwhile", async () => {
