@@ -80,15 +80,16 @@ class SafetyBridgeTests {
         val (manager, _) = connect(mapOf("report:submit" to JSONObject().put("error", "Mail is down")))
         val answer = manager.submitReport(ReportPolicy.request(target = priya, reason = ReportReason.spam, details = ""))
         assertFalse(answer.isSent)
-        assertEquals("Couldn’t send the report. Email conclave@acmvit.in instead.", reportFailureOf(context, answer.waitMinutes))
+        assertEquals("[saf_report_failed]", reportFailureOf(context, answer.waitMinutes))
     }
 
     @Test fun aLimitedReportSaysWhenToTryAgain() = runBlocking {
-        for ((wait, text) in listOf(0.0 to "a minute", 60_000.0 to "a minute", 90_001.0 to "2 minutes", 3_600_000.0 to "60 minutes")) {
+        for ((wait, minutes) in listOf(0.0 to 1, 60_000.0 to 1, 90_001.0 to 2, 3_600_000.0 to 60)) {
             val (manager, _) = connect(mapOf("report:submit" to JSONObject().put("error", "Too many reports.").put("retryAfterMs", wait)))
             val answer = manager.submitReport(ReportPolicy.request(target = priya, reason = ReportReason.spam, details = ""))
             assertFalse(answer.isSent)
-            assertEquals("Too many reports right now. Try again in $text, or email conclave@acmvit.in.",
+            assertEquals(minutes, answer.waitMinutes)
+            assertEquals(if (minutes == 1) "[saf_report_wait_minute]" else "[saf_report_wait_minutes]",
                 reportFailureOf(context, answer.waitMinutes))
         }
     }
