@@ -521,3 +521,20 @@ export const sendSchedulingReminderEmails = async (
   const messages = await buildSchedulingReminderEmailMessages(input);
   return sendSchedulingEmailMessages(messages);
 };
+
+export const sendBookingCancellation = async (input: {
+  meetingId: string;
+  recipient: string;
+  startAt: number;
+  timeZone: string;
+}): Promise<void> => {
+  const to = emailAddress(input.recipient);
+  if (!to) throw new Error("Invalid cancellation recipient");
+  const time = formatEmailTime(input.startAt, input.timeZone);
+  const text = `Your Conclave booking for ${time} has been cancelled. Remove it from your calendar.`;
+  const result = await sendSchedulingEmailMessages([{
+    to, subject: "Your Conclave booking was cancelled", text, html: `<p>${text}</p>`,
+    headers: { "X-Conclave-Email-Type": "booking-cancellation", "X-Conclave-Meeting-Id": input.meetingId },
+  }]);
+  if (result.status !== "sent") throw new Error("Could not send booking cancellation");
+};

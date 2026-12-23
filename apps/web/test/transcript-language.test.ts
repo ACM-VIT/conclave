@@ -137,7 +137,7 @@ describe("caption language in the transcript worker", () => {
         languageChosen: true,
         keySource: "global",
         startedAt: 1,
-        updatedAt: 1,
+        updatedAt: Date.now(),
         error: null,
       },
       segments: [],

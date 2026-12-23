@@ -47,7 +47,7 @@ const VOICE_QUALITY_KEYWORDS = [
 ];
 const MOBILE_USER_AGENT = /android|iphone|ipad|ipod|mobile/i;
 const SYSTEM_VOICE_STORAGE_KEY = "conclave:tts:system-voice";
-const CLONED_VOICE_STORAGE_KEY = "conclave:tts:cloned-voice";
+export const CLONED_VOICE_STORAGE_KEY = "conclave:tts:cloned-voice";
 
 const readStoredValue = (key: string): string | null => {
   if (typeof window === "undefined") return null;
@@ -58,7 +58,7 @@ const readStoredValue = (key: string): string | null => {
   }
 };
 
-const readStoredClonedVoice = (): ClonedTtsVoice | null => {
+export const readStoredClonedVoice = (): ClonedTtsVoice | null => {
   const stored = readStoredValue(CLONED_VOICE_STORAGE_KEY);
   if (!stored) return null;
   try {

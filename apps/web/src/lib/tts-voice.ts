@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { AI_DEFAULT_MODELS, AI_ENDPOINTS, getProviderApiKey, readAiEnvironment } from "@conclave/ai/models";
 import { CompactEncrypt, compactDecrypt } from "jose";
 import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-commands";
@@ -17,6 +18,12 @@ interface VoiceTokenPayload {
   voiceName: string;
   ownerId: string;
 }
+
+export const voiceOwnerId = (email: string): string =>
+  createHash("sha256").update(`conclave-voice:${email.trim().toLowerCase()}`).digest("hex");
+
+export const ownsVoice = (user: { id: string; email: string }, voice: { ownerId: string }): boolean =>
+  voice.ownerId === voiceOwnerId(user.email) || voice.ownerId === user.id;
 
 const requireVoiceTokenSecret = (): Uint8Array => {
   const value =
@@ -197,10 +204,12 @@ export const deleteInstantVoiceClone = async (voiceId: string): Promise<void> =>
     `${ELEVENLABS_API_BASE}/voices/${encodeURIComponent(voiceId)}`,
     {
       method: "DELETE",
+      signal: AbortSignal.timeout(10_000),
+      redirect: "manual",
       headers: { "xi-api-key": requireElevenLabsApiKey() },
     },
   );
-  if (!response.ok) {
+  if (!response.ok && response.status !== 404) {
     throw await providerError(response, "Voice deletion failed");
   }
 };
