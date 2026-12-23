@@ -67,18 +67,20 @@ export const nextNotesModels = (
 
 export type RoomAiChange = { before: NotesRoomAi; after: NotesRoomAi };
 
-export const chosenNotesCompanies = (
+export const selectedNotesCompanies = (
   session: NotesModels,
-  changes: readonly RoomAiChange[],
+  room: NotesRoomAi,
+): ConsentCompany[] => [
+  ...liveNotesCompanies(session, room),
+  ...liveNotesCompanies(nextNotesModels(session, room), room),
+];
+
+export const pickedNotesCompanies = (
+  session: NotesModels,
+  { before, after }: RoomAiChange,
 ): ConsentCompany[] => {
-  const companies = (room: NotesRoomAi) => [
-    ...liveNotesCompanies(session, room),
-    ...liveNotesCompanies(nextNotesModels(session, room), room),
-  ];
-  return changes.flatMap(({ before, after }) => {
-    const had = companies(before);
-    return companies(after).filter((company) => !had.includes(company));
-  });
+  const had = selectedNotesCompanies(session, before);
+  return selectedNotesCompanies(session, after).filter((company) => !had.includes(company));
 };
 
 export const notesQuestionCompanies = (

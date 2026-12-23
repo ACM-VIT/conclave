@@ -3,19 +3,26 @@
 import { useEffect, useMemo, useState } from "react";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import {
+  pickedNotesCompanies,
   readToldCompanies,
   saveToldCompanies,
   type ConsentCompany,
   type ToldCompanies,
 } from "../lib/ai-consent";
 import type { AgreedNotes } from "./useMeetingTranscript";
+import type { RoomAiController } from "./useRoomAi";
 
 type Companies = readonly ConsentCompany[];
-type Meeting = ToldCompanies & { roomId: string; inUse: Companies };
+type Meeting = ToldCompanies & { roomId: string; picked: Companies; inUse: Companies };
 
 const NONE: Companies = [];
 const NOBODY_TOLD: ToldCompanies = { startedAt: 0, told: NONE, agreed: NONE };
-const newMeeting = (roomId: string): Meeting => ({ ...NOBODY_TOLD, roomId, inUse: NONE });
+const newMeeting = (roomId: string): Meeting => ({
+  ...NOBODY_TOLD,
+  roomId,
+  picked: NONE,
+  inUse: NONE,
+});
 const together = (...lists: Companies[]): Companies => [...new Set(lists.flat())];
 
 export function useLiveNotesNotice({
@@ -24,14 +31,16 @@ export function useLiveNotesNotice({
   session,
   companies,
   agreedNotes,
-  chosenCompanies,
+  selectedCompanies,
+  onOwnChange,
 }: {
   roomId: string;
   hasLeft: boolean;
   session: TranscriptSessionState;
   companies: Companies | null;
   agreedNotes: AgreedNotes | null;
-  chosenCompanies: Companies;
+  selectedCompanies: Companies | null;
+  onOwnChange: RoomAiController["onOwnChange"];
 }): { isShown: boolean; companies: Companies; accept: () => void } {
   const [meeting, setMeeting] = useState(() => newMeeting(roomId));
   const last = meeting.roomId === roomId && !hasLeft ? meeting : newMeeting(roomId);
@@ -41,22 +50,29 @@ export function useLiveNotesNotice({
     () => (isOn ? readToldCompanies(roomId, startedAt) : NOBODY_TOLD),
     [isOn, roomId, startedAt],
   );
+  const isSameNotes = last.startedAt === startedAt;
   const agreed = together(
-    last.startedAt === startedAt ? last.agreed : NONE,
+    isSameNotes ? last.agreed : NONE,
     stored.agreed,
     agreedNotes?.notesStartedAt === startedAt ? agreedNotes.companies : NONE,
   );
-  const knowsAboutNotes = last.told.length > 0 || agreed.length > 0;
-  const told = together(last.told, stored.told, knowsAboutNotes ? chosenCompanies : NONE);
+  const told = together(last.told, stored.told);
+  const picked = isSameNotes
+    ? last.picked.filter((company) => selectedCompanies?.includes(company) ?? true)
+    : NONE;
   const now: Meeting = hasLeft
     ? newMeeting(roomId)
-    : { roomId, startedAt, told, agreed, inUse: companies ?? last.inUse };
+    : { roomId, startedAt, told, agreed, picked, inUse: companies ?? last.inUse };
+  const isShown = now.inUse.some(
+    (company) => ![...now.told, ...now.agreed, ...now.picked].includes(company),
+  );
 
   if (
     meeting.roomId !== now.roomId ||
     meeting.startedAt !== now.startedAt ||
     meeting.told.length !== now.told.length ||
     meeting.agreed.length !== now.agreed.length ||
+    meeting.picked.length !== now.picked.length ||
     meeting.inUse.join() !== now.inUse.join()
   ) {
     setMeeting(now);
@@ -66,10 +82,21 @@ export function useLiveNotesNotice({
     if (isOn && meeting.told.length + meeting.agreed.length > 0) saveToldCompanies(roomId, meeting);
   }, [isOn, meeting, roomId]);
 
+  const knowsTheseNotes = isOn && !isShown;
+  const { transcriptModel, qaModel } = session;
+  useEffect(() => {
+    if (!knowsTheseNotes) return;
+    return onOwnChange((change) =>
+      setMeeting((current) => {
+        if (current.startedAt !== startedAt) return current;
+        const added = pickedNotesCompanies({ transcriptModel, qaModel }, change);
+        return { ...current, picked: together(current.picked, added) };
+      }),
+    );
+  }, [knowsTheseNotes, onOwnChange, qaModel, startedAt, transcriptModel]);
+
   return {
-    isShown: now.inUse.some(
-      (company) => !now.told.includes(company) && !now.agreed.includes(company),
-    ),
+    isShown,
     companies: now.inUse,
     accept: () => setMeeting({ ...now, told: together(now.told, now.inUse) }),
   };

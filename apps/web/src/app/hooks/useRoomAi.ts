@@ -50,7 +50,7 @@ export type RoomAiController = {
   state: RoomAiState;
   ready: boolean;
   whenReady: () => Promise<RoomAiState | null>;
-  ownChanges: readonly RoomAiChange[];
+  onOwnChange: (listener: (change: RoomAiChange) => void) => () => void;
   connected: boolean;
   currentUserId: string;
   isAdmin: boolean;
@@ -108,10 +108,10 @@ export function useRoomAi(
   const [state, setState] = useState(emptyRoomAiState);
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [ownChanges, setOwnChanges] = useState<readonly RoomAiChange[]>([]);
   const epoch = useRef(0);
   const loadedRef = useRef<RoomAiState | null>(null);
   const waitingRef = useRef(new Set<(state: RoomAiState | null) => void>());
+  const ownChangeListenersRef = useRef(new Set<(change: RoomAiChange) => void>());
   const load = useCallback((next: RoomAiState | null) => {
     loadedRef.current = next;
     setState(next ?? emptyRoomAiState());
@@ -123,7 +123,6 @@ export function useRoomAi(
     for (const settle of waitingRef.current) settle(null);
     let active = true;
     load(null);
-    setOwnChanges([]);
     setConnected(Boolean(joined && socket?.connected));
     if (!socket || !joined) return;
     const refresh = () => {
@@ -187,6 +186,12 @@ export function useRoomAi(
     });
   }, []);
 
+  const onOwnChange = useCallback((listener: (change: RoomAiChange) => void) => {
+    const listeners = ownChangeListenersRef.current;
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }, []);
+
   const saveConfiguration = useCallback(
     async (data: Record<string, unknown>): Promise<string | null> => {
       if (!socket?.connected || !joined)
@@ -217,7 +222,9 @@ export function useRoomAi(
               return;
             }
             const before = loadedRef.current;
-            if (before) setOwnChanges((changes) => [...changes, { before, after: next }]);
+            if (before) {
+              for (const listener of ownChangeListenersRef.current) listener({ before, after: next });
+            }
             load(next);
             resolve(null);
           },
@@ -286,7 +293,7 @@ export function useRoomAi(
     state,
     ready,
     whenReady,
-    ownChanges,
+    onOwnChange,
     connected,
     currentUserId,
     isAdmin,

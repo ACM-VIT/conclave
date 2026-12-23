@@ -14,9 +14,10 @@ import {
   type InCallNoticeLane,
 } from "../src/app/lib/in-call-notice-lane";
 import {
-  chosenNotesCompanies,
   companiesInUse,
   liveNotesNoticeText,
+  pickedNotesCompanies,
+  selectedNotesCompanies,
   type ConsentCompany,
 } from "../src/app/lib/ai-consent";
 
@@ -62,6 +63,7 @@ describe("the notice that live notes are on", () => {
     return null;
   }
   const NOBODY: ConsentCompany[] = [];
+  const noOwnChanges = () => () => {};
   const meet = (
     current: TranscriptSessionState,
     patch: {
@@ -70,7 +72,6 @@ describe("the notice that live notes are on", () => {
       companies?: ConsentCompany[] | null;
       agreed?: ConsentCompany[];
       agreedAt?: number;
-      chosen?: ConsentCompany[];
     } = {},
   ) =>
     act(async () =>
@@ -87,7 +88,8 @@ describe("the notice that live notes are on", () => {
           agreedNotes={
             patch.agreed ? { notesStartedAt: patch.agreedAt ?? 1_000, companies: patch.agreed } : null
           }
-          chosenCompanies={patch.chosen ?? []}
+          selectedCompanies={null}
+          onOwnChange={noOwnChanges}
         />,
       ),
     );
@@ -190,21 +192,10 @@ describe("the notice that live notes are on", () => {
       await meet(session({ startedAt: 3_000 }));
       expect(notice.isShown).toBe(false);
     });
-
-    it("does not show for a company they pick themselves while the notes run", async () => {
-      await meet(session(), { agreed, chosen: ["anthropic"], companies: ["sarvam", "anthropic"] });
-      expect(notice.isShown).toBe(false);
-    });
   });
 
   it("shows to the person who controls the notes when no yes of theirs is known", async () => {
     await meet(session({ controller: { userId: "sam" } as TranscriptSessionState["controller"] }));
-    expect(notice.isShown).toBe(true);
-  });
-
-  it("still says that notes are on to a person who picked every company before they started", async () => {
-    await meet(idle, { chosen: ["sarvam", "openai"] });
-    await meet(session(), { chosen: ["sarvam", "openai"] });
     expect(notice.isShown).toBe(true);
   });
 
@@ -291,23 +282,24 @@ describe("a person who changes the company in the room's AI settings", () => {
     },
   };
 
-  function Host({ notes }: { notes: TranscriptSessionState }) {
+  function Host({ notes, agreed }: { notes: TranscriptSessionState; agreed?: ConsentCompany[] }) {
     const roomAi = useRoomAi(socket as unknown as Socket, true, "ada", true, "kite");
     notice = useLiveNotesNotice({
       roomId: "kite",
       hasLeft: false,
       session: notes,
       companies: roomAi.ready ? companiesInUse(notes, roomAi.state) : null,
-      agreedNotes: null,
-      chosenCompanies: chosenNotesCompanies(notes, roomAi.ownChanges),
+      agreedNotes: agreed ? { notesStartedAt: 1_000, companies: agreed } : null,
+      selectedCompanies: roomAi.ready ? selectedNotesCompanies(notes, roomAi.state) : null,
+      onOwnChange: roomAi.onOwnChange,
     });
     saveMinutes = roomAi.configureFeature;
     if (notice.isShown) seen.push(liveNotesNoticeText(notice.companies));
     return null;
   }
 
-  const during = (session: Partial<TranscriptSessionState>) =>
-    act(async () => root.render(<Host notes={{ ...notes, ...session }} />));
+  const during = (session: Partial<TranscriptSessionState>, agreed?: ConsentCompany[]) =>
+    act(async () => root.render(<Host notes={{ ...notes, ...session }} agreed={agreed} />));
   const withoutNotes = () => during({ status: "idle", hearingModel: null, startedAt: null });
   const pickMinutes = (model: string) =>
     act(async () => {
@@ -329,6 +321,15 @@ describe("a person who changes the company in the room's AI settings", () => {
       answerSaved(minutesBy(ANTHROPIC));
     });
     await act(async () => roomHears(minutesBy(ANTHROPIC)));
+    expect(notice.companies).toEqual(["sarvam", "anthropic", "openai"]);
+    expect(seen).toEqual([]);
+  });
+
+  it("is not told about it when a yes of theirs started the notes", async () => {
+    await newPage();
+    window.sessionStorage.clear();
+    await during({}, ["sarvam", "openai"]);
+    await pickMinutes(ANTHROPIC);
     expect(notice.companies).toEqual(["sarvam", "anthropic", "openai"]);
     expect(seen).toEqual([]);
   });
@@ -355,8 +356,8 @@ describe("a person who changes the company in the room's AI settings", () => {
       await pickMinutes(ANTHROPIC);
       await pickMinutes(OPENAI);
       await during({});
+      expect(notice.isShown).toBe(true);
       await act(async () => notice.accept());
-      expect(notice.isShown).toBe(false);
       await somebodyPicks(ANTHROPIC);
       expect(notice.isShown).toBe(true);
     });
@@ -378,6 +379,27 @@ describe("a person who changes the company in the room's AI settings", () => {
     });
   });
 
+  it("is still told that notes are on when they picked every company before they pressed OK", async () => {
+    await newPage();
+    window.sessionStorage.clear();
+    await during({ hearingModel: "gpt-live-transcribe", transcriptModel: "gpt-live-transcribe" });
+    const everythingElse = {
+      ...emptyRoomAiState(),
+      features: {
+        transcription: { model: "saaras:v3" },
+        minutes: { model: ANTHROPIC },
+        questions: { model: ANTHROPIC },
+      },
+    };
+    await act(async () => {
+      void saveMinutes!("transcription", { model: "saaras:v3" });
+      answerSaved(everythingElse);
+    });
+    await during({});
+    expect(notice.companies).toEqual(["sarvam", "anthropic"]);
+    expect(notice.isShown).toBe(true);
+  });
+
   it("is told when the next notes use what they picked during the last ones", async () => {
     await pickMinutes(ANTHROPIC);
     await withoutNotes();
@@ -396,14 +418,11 @@ describe("a person who changes the company in the room's AI settings", () => {
   it("chose the next captions too", () => {
     const before = minutesBy(OPENAI);
     const captions = (model: string) => ({ features: { ...before.features, transcription: { model } } });
+    const change = { before, after: { ...before, ...captions("saaras:v3") } };
     expect(
-      chosenNotesCompanies({ transcriptModel: "gpt-live-transcribe", qaModel: OPENAI }, [
-        { before, after: { ...before, ...captions("saaras:v3") } },
-      ]),
+      pickedNotesCompanies({ transcriptModel: "gpt-live-transcribe", qaModel: OPENAI }, change),
     ).toEqual(["sarvam"]);
-    expect(
-      chosenNotesCompanies(notes, [{ before, after: { ...before, ...captions("saaras:v3") } }]),
-    ).toEqual([]);
+    expect(pickedNotesCompanies(notes, change)).toEqual([]);
   });
 });
 
