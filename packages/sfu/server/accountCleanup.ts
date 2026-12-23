@@ -5,14 +5,24 @@ import { revokeGoogleCalendar } from "./googleCalendar.js";
 import { sendBookingCancellation } from "./schedulingEmails.js";
 import type { SfuState } from "./state.js";
 
-const perform = async (state: SfuState, { action }: DeletionTask) => {
+const LEASE_MS = 120_000;
+
+const perform = async (
+  state: SfuState,
+  task: DeletionTask,
+  onProgress: (action: DeletionTask["action"]) => Promise<void>,
+) => {
+  const { action } = task;
   switch (action.kind) {
     case "ownership":
       return state.roomRecovery.forgetOwner(action.email);
     case "cancellation":
       return sendBookingCancellation(action);
     case "calendar":
-      return revokeGoogleCalendar(state, action.connection, action.eventIds);
+      return revokeGoogleCalendar(state, action.connection, action.eventIds, {
+        lastAttempt: retryDelay(task) === null,
+        onProgress: (eventIds) => onProgress({ ...action, eventIds }),
+      });
   }
 };
 
@@ -27,19 +37,29 @@ const runTask = async (state: SfuState, id: string, retry: boolean): Promise<boo
     const current = tx.get("deletionTask", id)?.value;
     if (!current) return done(null);
     if (current.nextAttemptAt > tx.now && (current.lease || !retry)) return fail("conflict");
-    const task = { ...current, lease: tx.entropy.uuid(), nextAttemptAt: tx.now + 120_000 };
+    const task = { ...current, lease: tx.entropy.uuid(), nextAttemptAt: tx.now + LEASE_MS };
     tx.put("deletionTask", task);
     return done(task);
   });
   if (!result.ok) return false;
   const task = result.value;
   if (!task) return true;
-  const failure: unknown = await perform(state, task).then(() => null, (error: unknown) => error);
+  const keepLease = async (action: DeletionTask["action"]) => {
+    const renewed = await store.commit((tx) => {
+      const current = tx.get("deletionTask", id)?.value;
+      if (!current || current.lease !== task.lease) return fail("conflict");
+      tx.put("deletionTask", { ...current, action, nextAttemptAt: tx.now + LEASE_MS });
+      return done(null);
+    });
+    if (!renewed.ok) throw new Error("Another worker took over this account cleanup");
+  };
+  const failure: unknown = await perform(state, task, keepLease).then(() => null, (error: unknown) => error);
   const delay = failure === null ? null : retryDelay(task);
   const settled = await store.commit((tx) => {
-    if (tx.get("deletionTask", id)?.value.lease !== task.lease) return fail("conflict");
+    const current = tx.get("deletionTask", id)?.value;
+    if (!current || current.lease !== task.lease) return fail("conflict");
     if (delay === null) tx.remove("deletionTask", id);
-    else tx.put("deletionTask", { ...task, lease: null, attempts: task.attempts + 1, nextAttemptAt: tx.now + delay });
+    else tx.put("deletionTask", { ...current, lease: null, attempts: current.attempts + 1, nextAttemptAt: tx.now + delay });
     return done(null);
   });
   if (failure !== null) {

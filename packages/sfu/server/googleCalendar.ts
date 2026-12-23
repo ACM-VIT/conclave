@@ -272,17 +272,32 @@ export const revokeGoogleCalendar = async (
   state: SfuState,
   connection: SchedulingCalendarConnection,
   eventIds: string[],
+  { lastAttempt, onProgress }: { lastAttempt: boolean; onProgress: (eventIds: string[]) => Promise<void> },
 ): Promise<void> => {
   const token = connection.refreshToken || connection.accessToken;
   if (!token) return;
+  let left = eventIds;
+  let failure: unknown = null;
   try {
     for (const eventId of eventIds) {
-      await deleteGoogleCalendarEvent(state, connection, eventId);
+      try {
+        await deleteGoogleCalendarEvent(state, connection, eventId);
+        left = left.filter((id) => id !== eventId);
+      } catch (error) {
+        if (error instanceof GoogleCalendarApiError && (error.code === "invalid_grant" || error.status === 401)) {
+          failure = null;
+          break;
+        }
+        failure = error;
+      }
+      await onProgress(left);
     }
-  } catch (error) {
-    if (!(error instanceof GoogleCalendarApiError && (error.code === "invalid_grant" || error.status === 401))) throw error;
   } finally {
     state.googleAccessTokens.delete(connection.grantId);
+  }
+  if (failure !== null) {
+    if (!lastAttempt) throw failure;
+    Logger.warn(`Ending Google access with ${left.length} calendar events left in place`, failure);
   }
   const response = await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
