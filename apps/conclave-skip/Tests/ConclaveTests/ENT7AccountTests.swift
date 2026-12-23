@@ -148,10 +148,11 @@ struct ENT7AccountTests {
         ent7LoadProviders(presenter, recorder, apple: true, google: true)
         #expect(presenter.beginAppleSignIn())
         #expect(presenter.snapshot.pendingProvider == "apple")
-        presenter.signInWithApple(identityToken: " token ", nonce: "raw-nonce", fullName: "Avery Lee", email: "avery@example.com")
+        presenter.signInWithApple(identityToken: " token ", authorizationCode: "one-use", nonce: "raw-nonce",
+                                  fullName: "Avery Lee", email: "avery@example.com")
         let request = try #require(recorder.requests.last)
         #expect(request.kind == .signInWithApple)
-        #expect(request.identityToken == "token" && request.nonce == "raw-nonce")
+        #expect(request.identityToken == "token" && request.nonce == "raw-nonce" && request.authorizationCode == "one-use")
         #expect(request.fullName == "Avery Lee" && request.email == "avery@example.com")
         #expect(presenter.isCurrent(generation: request.generation))
         presenter.finishSignIn(generation: request.generation, outcome: .cancelled)
@@ -216,6 +217,13 @@ struct ENT7AccountTests {
         #expect(presenter.needsOutcomeNotice(id: 2))
         presenter.didDismiss()
         #expect(presenter.snapshot.context == .none)
+    }
+
+    @Test func anAppleCodeIsOptional() {
+        #expect(NativeAppleCode.text(Data(" one-use ".utf8)) == "one-use")
+        #expect(NativeAppleCode.text(nil) == nil)
+        #expect(NativeAppleCode.text(Data()) == nil)
+        #expect(NativeAppleCode.text(Data([0xFF, 0xFE, 0xFD])) == nil)
     }
 
     @Test func contextsFollowTheS10Table() {
