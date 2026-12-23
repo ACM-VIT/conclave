@@ -242,6 +242,14 @@ struct LiveNotesNoticeTests {
         rig.say(["type": "error", "message": "Transcript is already controlled."])
         rig.session("live", controller: "me", startedAt: 1_000)
         #expect(notice(rig) == "OpenAI")
+
+        let host = try await seated()
+        host.session("paused", controller: "bob", startedAt: 1_000)
+        host.viewModel.resumeTranscription()
+        try host.answer(true)
+        host.say(["type": "error", "message": "Only the controller, host, or admin can pause."])
+        host.session("live", controller: "bob", startedAt: 1_000)
+        #expect(notice(host) == "OpenAI", "bob resumed the notes")
     }
 
     @Test func aYesToAChatQuestionSaysNothingAboutTheSpeech() async throws {

@@ -215,8 +215,7 @@ struct AIConsentWireTests {
         send("session.start", from: rig)
         try refuse(refusal, from: rig)
         rig.session("live", controller: "bob")
-        try rig.answer(true)
-        #expect(rig.worker.sent == ["session.start"])
+        #expect(rig.consent.prompt == nil && rig.worker.sent == ["session.start"])
     }
 
     @Test func aYesToTheServersCompanyCountsAsTold() async throws {

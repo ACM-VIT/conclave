@@ -35,13 +35,14 @@ struct LiveNotesToldCompaniesTests {
             viewModel.shell.aiConsent.applyRoom(try JSONDecoder().decode(RoomAIState.self, from: Data(json.utf8)))
         }
 
-        func agreeToStart(captions: String) throws -> [String] {
+        func agreeToStart(captions: String, isAccepted: Bool = true) throws -> [String] {
             let consent = viewModel.shell.aiConsent
             let options = TranscriptStartOptions(transcriptModel: captions, qaModel: LiveNotesToldCompaniesTests.gpt)
             _ = consent.allowsLiveNotes(options: options, proceed: {})
             let prompt = try #require(consent.prompt)
             consent.accept(id: prompt.id)
             #expect(consent.allowsLiveNotes(options: options, proceed: {}))
+            if isAccepted { consent.notesAccepted(prompt.providers) }
             return prompt.providers
         }
 
@@ -90,7 +91,7 @@ struct LiveNotesToldCompaniesTests {
 
     @Test func aStartThatLostToSomebodyElseStillSaysThatNotesAreOn() throws {
         let seat = Seat()
-        _ = try seat.agreeToStart(captions: Self.sarvam)
+        _ = try seat.agreeToStart(captions: Self.sarvam, isAccepted: false)
         seat.notes(captions: Self.sarvam, controller: "bob")
         #expect(seat.notice() == "Sarvam,OpenAI")
     }

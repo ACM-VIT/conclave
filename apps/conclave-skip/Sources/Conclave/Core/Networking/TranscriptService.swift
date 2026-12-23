@@ -293,14 +293,15 @@ final class TranscriptService {
 
     @discardableResult
     private func send(_ request: NotesRequest) -> Bool {
-        let known = state.serverSessionStatus
-        guard allows(request, proceed: { [weak self] in self?.sendAgreed(request, known: known) }) else {
+        guard allows(request, proceed: { [weak self] in self?.sendAgreed(request) }) else {
             hold(request)
             return request.kind == .question
         }
         var sending = request
         sending.agreed = consent.agreed(request.kind.consent)
+        sending.companies = notesCompanies(for: request)
         if request.kind.startsNotes {
+            latestStart = sending
             startedByThisClient = true
             pendingRelayStart = true
         }
@@ -328,13 +329,28 @@ final class TranscriptService {
         }
     }
 
+    private func notesCompanies(for request: NotesRequest) -> [String] {
+        guard request.kind.consent == AIConsentKind.liveNotes, let room = consent.room else { return [] }
+        let named = request.named.map { company in company.label }
+        if request.kind == .resume {
+            return named + AIProviderPolicy.liveNotes(room: room, transcriptModel: state.sessionTranscriptModel,
+                                                      qaModel: state.sessionQaModel)
+        }
+        return named + AIProviderPolicy.startingLiveNotes(room: room, options: request.options)
+    }
+
+    private func noteAcceptance(status: String, requestId: String) {
+        if !requestId.isEmpty && requestId == latestStart.id { consent.notesAccepted(latestStart.companies) }
+        guard status != "paused", let resume = sentRequests.removeValue(forKey: NotesRequestKind.resume.rawValue) else { return }
+        if status == "live" { consent.notesAccepted(resume.companies) }
+    }
+
     private func hold(_ request: NotesRequest) {
         if request.kind.startsNotes { undoStart() }
         if request.kind == .question { state.markQuestionNotSent(id: request.id) }
     }
 
-    private func sendAgreed(_ request: NotesRequest, known: String) {
-        if request.kind.consent == AIConsentKind.liveNotes && known != state.serverSessionStatus { return }
+    private func sendAgreed(_ request: NotesRequest) {
         if request.kind.startsNotes {
             guard request.id == latestStart.id else { return }
             state.sessionStatus = "starting"
@@ -358,6 +374,7 @@ final class TranscriptService {
         sentRequests.removeValue(forKey: slot)
         var request = refused
         request.named = AIConsentRefusal.companies(in: data)
+        request.refusedFor = NotesMark(startedAt: refusal.notesStartedAt)
         if AIConsentRefusal.canAskAgain(named: request.named, agreed: request.agreed) {
             send(request)
             return
@@ -447,6 +464,7 @@ final class TranscriptService {
                 state.errorMessage = message
                 state.setIssue(.server, serverText: message)
             }
+            sentRequests.removeValue(forKey: NotesRequestKind.resume.rawValue)
 
             if state.sessionStatus == "starting" || state.sessionStatus == "stopping" {
                 state.sessionStatus = "error"
@@ -531,8 +549,15 @@ final class TranscriptService {
            state.sessionQaModel != qaModel {
             state.sessionQaModel = qaModel
         }
+        if let startedAt = Self.doubleValue(session["startedAt"]) {
+            state.applySessionStartedAt(startedAt)
+        } else if let status = session["status"] as? String, status == "idle" {
+            state.applySessionStartedAt(0.0)
+        }
         if let status = session["status"] as? String, !status.isEmpty {
             state.applyServerSession(status: status, hearingModel: session["hearingModel"] as? String)
+            consent.applyNotes(NotesMoment(startedAt: state.sessionStartedAtMillis, status: status))
+            noteAcceptance(status: status, requestId: (session["requestId"] as? String) ?? "")
             if status == "error" || status == "idle" {
                 pendingRelayStart = false
             }
@@ -562,12 +587,6 @@ final class TranscriptService {
             } else if state.issue == .server {
                 state.setIssue(.none)
             }
-        }
-
-        if let startedAt = Self.doubleValue(session["startedAt"]) {
-            state.applySessionStartedAt(startedAt)
-        } else if let status = session["status"] as? String, status == "idle" {
-            state.applySessionStartedAt(0.0)
         }
     }
 

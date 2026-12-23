@@ -187,9 +187,9 @@ struct AISendGateTests {
         try await rig.serverSends(AISendRig.room(captions: AISendRig.sarvam))
         try await rig.connect()
         rig.session("takeover_needed", controller: "me")
+        #expect(rig.consent.prompt != nil)
         rig.session("live", captions: AISendRig.sarvam, controller: "bob")
-        try rig.answer(true)
-        #expect(rig.worker.sent.isEmpty)
+        #expect(rig.consent.prompt == nil && rig.worker.sent.isEmpty)
     }
 
     @Test func aStartThatWaitedForItsConnectionIsCheckedWhenItIsSent() async throws {

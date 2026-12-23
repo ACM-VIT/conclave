@@ -8505,9 +8505,7 @@ final class MeetingViewModel {
     }
 
     private func agreedLiveNotesProviders() -> String {
-        guard transcriptState.captionModelInUse != nil, !state.userId.isEmpty,
-              transcriptState.controllerUserId == state.userId else { return "" }
-        return AIProviderPolicy.encoded(shell.aiConsent.agreedLiveNotes)
+        transcriptState.captionModelInUse == nil ? "" : AIProviderPolicy.encoded(shell.aiConsent.agreedLiveNotes)
     }
 
     private func applyRoomAI(_ next: RoomAIState) {

@@ -1,22 +1,34 @@
 import Foundation
 import Observation
 
+struct NotesMoment: Equatable {
+    var startedAt = 0.0
+    var status = "idle"
+}
+
 @MainActor
 final class AIConsentRequest {
     let kind: AIConsentKind
     let host: AIConsentHost?
     let key: String
+    let notes: NotesMoment?
     let companies: (RoomAIState) -> [String]
     let finish: (Bool) -> Void
     var isTimed = false
 
-    init(kind: AIConsentKind, host: AIConsentHost?, key: String, companies: @escaping (RoomAIState) -> [String],
-         finish: @escaping (Bool) -> Void) {
+    init(kind: AIConsentKind, host: AIConsentHost?, key: String, notes: NotesMoment?,
+         companies: @escaping (RoomAIState) -> [String], finish: @escaping (Bool) -> Void) {
         self.kind = kind
         self.host = host
         self.key = key
+        self.notes = notes
         self.companies = companies
         self.finish = finish
+    }
+
+    func isOutOfDate(_ now: NotesMoment) -> Bool {
+        guard let notes else { return false }
+        return notes.startedAt != now.startedAt || (kind == AIConsentKind.liveNotes && notes.status != now.status)
     }
 }
 
@@ -38,6 +50,7 @@ final class AIConsentPresenter {
     @ObservationIgnored private(set) var room: RoomAIState? = nil
     @ObservationIgnored private(set) var knowsRoom = false
     @ObservationIgnored private(set) var agreedLiveNotes: [String] = []
+    @ObservationIgnored private var notes = NotesMoment()
     @ObservationIgnored var onPromptChanged: ((Bool) -> Void)? = nil
     @ObservationIgnored var openHost: () -> AIConsentHost = { AIConsentHost.stage }
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
@@ -66,6 +79,20 @@ final class AIConsentPresenter {
         settle()
     }
 
+    func applyNotes(_ next: NotesMoment) {
+        guard next != notes else { return }
+        if next.startedAt != notes.startedAt { agreedLiveNotes = [] }
+        notes = next
+        let left = held.filter { request in request.isOutOfDate(next) }
+        if let asked, asked.isOutOfDate(next) { close() }
+        drop(left)
+        settle()
+    }
+
+    func notesAccepted(_ companies: [String]) {
+        for company in companies where !agreedLiveNotes.contains(company) { agreedLiveNotes.append(company) }
+    }
+
     func agreed(_ kind: AIConsentKind) -> [AICompany] {
         AICompany.allCases.filter { company in store.hasAccepted(kind, providers: [company.label]) }
     }
@@ -85,27 +112,28 @@ final class AIConsentPresenter {
     }
 
     func allowsAudioRelay(transcriptModel: String, proceed next: @escaping () -> Void) -> Bool {
-        allows(AIConsentKind.liveNotes, host: nil, key: AIConsentPresenter.relayKey, named: [], companies: { _ in
+        allows(AIConsentKind.liveNotes, host: nil, key: AIConsentPresenter.relayKey, named: [], notes: notes, companies: { _ in
             [AIProviderPolicy.transcriptionProvider(model: transcriptModel)]
         }, proceed: next, refused: {})
     }
 
     func allowsAssistant(host: AIConsentHost, key: String = "", proceed next: @escaping () -> Void,
                          refused: @escaping () -> Void = {}) -> Bool {
-        allows(AIConsentKind.assistant, host: host, key: key, named: [], companies: { room in
+        allows(AIConsentKind.assistant, host: host, key: key, named: [], notes: nil, companies: { room in
             AIProviderPolicy.assistant(room: room)
         }, proceed: next, refused: refused)
     }
 
     func allowsTranscriptQuestion(qaModel: String, host: AIConsentHost? = nil, key: String = "", named: [String] = [],
                                   proceed next: @escaping () -> Void, refused: @escaping () -> Void = {}) -> Bool {
-        allows(AIConsentKind.assistant, host: host, key: key, named: named, companies: { room in
+        allows(AIConsentKind.assistant, host: host, key: key, named: named, notes: notes, companies: { room in
             AIProviderPolicy.questions(room: room, qaModel: qaModel)
         }, proceed: next, refused: refused)
     }
 
     func allowsMinutes(qaModel: String, named: [String] = [], proceed next: @escaping () -> Void) -> Bool {
-        allows(AIConsentKind.minutes, host: nil, key: AIConsentPresenter.minutesKey, named: named, companies: { room in
+        allows(AIConsentKind.minutes, host: nil, key: AIConsentPresenter.minutesKey, named: named, notes: notes,
+               companies: { room in
             AIProviderPolicy.minutes(room: room, qaModel: qaModel)
         }, proceed: next, refused: {})
     }
@@ -117,7 +145,7 @@ final class AIConsentPresenter {
 
     func confirmsAssistant(named: [String]) async -> Bool {
         let agreed: Bool = await withCheckedContinuation { continuation in
-            let allowed = allows(AIConsentKind.assistant, host: nil, key: "", named: named, companies: { room in
+            let allowed = allows(AIConsentKind.assistant, host: nil, key: "", named: named, notes: nil, companies: { room in
                 AIProviderPolicy.assistant(room: room)
             }, proceed: { continuation.resume(returning: true) }, refused: { continuation.resume(returning: false) })
             if allowed { continuation.resume(returning: true) }
@@ -160,21 +188,20 @@ final class AIConsentPresenter {
         close()
         drop(held)
         agreedLiveNotes = []
+        notes = NotesMoment()
     }
 
     private func allowsNotes(host: AIConsentHost?, named: [String], companies: @escaping (RoomAIState) -> [String],
                              proceed next: @escaping () -> Void) -> Bool {
-        guard allows(AIConsentKind.liveNotes, host: host, key: AIConsentPresenter.sessionKey, named: named,
-                     companies: companies, proceed: next, refused: {}) else { return false }
-        if let room { agreedLiveNotes = companies(room) + named }
-        return true
+        allows(AIConsentKind.liveNotes, host: host, key: AIConsentPresenter.sessionKey, named: named, notes: notes,
+               companies: companies, proceed: next, refused: {})
     }
 
-    private func allows(_ kind: AIConsentKind, host: AIConsentHost?, key: String, named: [String],
+    private func allows(_ kind: AIConsentKind, host: AIConsentHost?, key: String, named: [String], notes: NotesMoment?,
                         companies: @escaping (RoomAIState) -> [String], proceed next: @escaping () -> Void,
                         refused: @escaping () -> Void) -> Bool {
         let answers = store
-        let request = AIConsentRequest(kind: kind, host: host, key: key, companies: { room in
+        let request = AIConsentRequest(kind: kind, host: host, key: key, notes: notes, companies: { room in
             answers.hasAccepted(kind, providers: named) ? companies(room) : named
         }, finish: { agreed in
             if agreed { next() } else { refused() }

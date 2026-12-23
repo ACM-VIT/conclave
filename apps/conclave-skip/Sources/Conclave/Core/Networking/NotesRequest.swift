@@ -27,6 +27,10 @@ enum NotesRequestKind: String, Codable, CaseIterable {
     }
 }
 
+struct NotesMark {
+    let startedAt: Double?
+}
+
 struct NotesRequest {
     let kind: NotesRequestKind
     var id = ""
@@ -34,6 +38,8 @@ struct NotesRequest {
     var question = ""
     var named: [AICompany] = []
     var agreed: [AICompany] = []
+    var companies: [String] = []
+    var refusedFor: NotesMark? = nil
 
     var slot: String {
         if kind.startsNotes { return NotesRequestKind.start.rawValue }
@@ -45,6 +51,10 @@ struct NotesRequest {
         if kind == NotesRequestKind.question {
             fields["id"] = id
             fields["question"] = question
+        }
+        if let refusedFor {
+            let startedAt: Any = refusedFor.startedAt ?? NSNull()
+            fields["notesStartedAt"] = startedAt
         }
         guard kind.startsNotes else { return fields }
         fields["requestId"] = id
@@ -62,4 +72,5 @@ struct NotesConsentRefusal: Decodable {
 
     let request: NotesRequestKind
     let requestId: String?
+    let notesStartedAt: Double?
 }

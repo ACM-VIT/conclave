@@ -135,16 +135,18 @@ class SafetyBridgeTests {
         override fun send(text: String) { messages.add(JSONObject(text)) }
         override fun close() {}
 
-        fun session(status: String) {
+        fun session(status: String, startedAt: Long? = null, requestId: String? = null) {
             val session = JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe").put("qaModel", "gpt-5.6-terra")
                 .put("controller", JSONObject().put("userId", "me").put("displayName", "Me"))
             onMessage?.invoke(JSONObject().put("type", "snapshot").put("session", session).toString())
         }
 
-        fun refuse(request: String, id: String, companies: List<String>) {
+        fun refuse(request: String, id: String, companies: List<String>, startedAt: Long? = null) {
             onMessage?.invoke(JSONObject().put("type", "consent.required").put("code", "ai_consent_required")
-                .put("request", request).put("requestId", id).put("companies", JSONArray(companies)).toString())
+                .put("request", request).put("requestId", id).put("companies", JSONArray(companies))
+                .put("notesStartedAt", startedAt ?: JSONObject.NULL).toString())
         }
+                .put("startedAt", startedAt ?: JSONObject.NULL).putOpt("requestId", requestId)
     }
 
     private class AssistantServer(private val answers: List<Pair<Int, String>>) : AutoCloseable {
@@ -229,28 +231,42 @@ class SafetyBridgeTests {
         notes.yes()
         assertEquals(listOf("session.start", "session.start"), worker.sent)
         assertEquals(setOf("openai", "sarvam", "anthropic"), companies(worker.messages.last()))
-        worker.session("live")
+        assertFalse(start.has("notesStartedAt"))
+        assertTrue("no notes were running", worker.messages.last().isNull("notesStartedAt") && worker.messages.last().has("notesStartedAt"))
+        val startedAt = 1_766_500_000_123L
+        worker.session("live", startedAt = startedAt, requestId = start.getString("requestId"))
+        assertEquals("the accepted start is remembered", setOf("OpenAI", "Sarvam", "Anthropic"), notes.consent.agreedLiveNotes.toList().toSet())
 
         notes.service.ask("What did we decide?")
         notes.yes()
         val question = worker.messages.last()
         val id = question.getString("id")
-        worker.refuse("qa.ask", id, listOf("anthropic"))
+        worker.refuse("qa.ask", id, listOf("anthropic"), startedAt)
         assertEquals(listOf(id), notes.state.unsentQuestionIds.toList())
         notes.yes()
         assertEquals(listOf(id, "What did we decide?"), worker.messages.last().let { listOf(it.getString("id"), it.getString("question")) })
         assertEquals(setOf("openai", "anthropic"), companies(worker.messages.last()))
         assertTrue(notes.state.unsentQuestionIds.toList().isEmpty())
-        worker.refuse("qa.ask", id, listOf("anthropic"))
+        worker.refuse("qa.ask", id, listOf("anthropic"), startedAt)
         assertNull("another yes to the same company solves nothing", notes.consent.prompt)
         assertEquals(AIConsentRefusal.unsolvedMessage, notes.state.qaMessages.toList().last().error)
     }
+        assertEquals("the same notes", startedAt, worker.messages.last().getLong("notesStartedAt"))
 
     @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {
         val refusal = JSONObject().put("code", "ai_consent_required").put("error", "Agree first.")
             .put("companies", JSONArray(listOf("anthropic"))).toString()
         val answer = "data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: {\"type\":\"done\"}\n\n"
         AssistantServer(listOf(403 to refusal, 200 to answer)).use { server ->
+
+        notes.service.ask("Who owns the deck?")
+        worker.refuse("qa.ask", worker.messages.last().getString("id"), listOf("sarvam"), startedAt)
+        assertEquals(listOf("Sarvam"), notes.consent.prompt!!.providers.toList())
+        val sent = worker.sent.size
+        worker.session("live", startedAt = startedAt + 99_000)
+        assertNull("the question was about other notes", notes.consent.prompt)
+        assertEquals(sent, worker.sent.size)
+        assertTrue("nobody agreed to the new notes", notes.consent.agreedLiveNotes.toList().isEmpty())
             val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
             val (manager, wire) = connect(emptyMap())
             manager.onRoomAIChanged = { consent.applyRoom(it) }
