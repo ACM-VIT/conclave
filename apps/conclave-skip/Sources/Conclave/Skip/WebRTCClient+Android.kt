@@ -4708,9 +4708,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun restoredAdaptiveWebcamEncodings(): List<RtpParameters.Encoding> {
-        if (sendSession?.canSendLayers == false) {
-            return webcamFallbackSingleLayerEncodings(currentVideoQuality, ConnectionQuality.good)
-        }
         return webcamEncodings(currentVideoQuality, ConnectionQuality.good)
     }
 
@@ -4970,7 +4967,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private fun evaluateWebcamTopologyTransition(
         nowMonotonicMs: Double = webcamTopologyMonotonicMs(),
     ) {
-        if (webcamReceiverCapacityRoomId == null) {
+        if (webcamReceiverCapacityRoomId == null || sendSession?.canSendLayers == false) {
             webcamTopologyWakeJob?.cancel()
             webcamTopologyWakeJob = null
             return

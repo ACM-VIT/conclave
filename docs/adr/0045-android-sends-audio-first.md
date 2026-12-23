@@ -26,12 +26,12 @@ Before the first real producer, each Android send transport produces one silent,
 
 The transport's connect message waits until the silent section is closed. If the transport connects while that section is open, WebRTC prepares the recorder, which fails without the microphone permission.
 
-If the silent section fails, the camera is still published, with one layer, and `media.silentAudioFailed` is recorded.
+If the silent section fails, the camera is still published, with one layer, and `media.silentAudioFailed` is recorded. The camera stays at one layer for the life of that transport: the code that switches between one and three layers does not run on a transport that cannot send three.
 
 ## Consequences
 
 - The camera works the same with the microphone on, off or not allowed.
-- In the failure case viewers on weak links get no smaller picture, and a portrait picture is sideways.
+- In the failure case viewers on weak links get no smaller picture, a portrait picture is sideways, and the camera keeps the bitrate limit it was published with.
 - Every send transport negotiates one extra section, on the phone only.
 - Revisit this when the Android library takes its ids from the real offer. Then delete the silent section.
 
@@ -44,5 +44,5 @@ If the silent section fails, the camera is still published, with one layer, and 
 
 ## Code
 
-- `apps/conclave-skip/Sources/Conclave/Skip/WebRTCClient+Android.kt`: `SendSessionListener.negotiateAudioFirst`, `SendSessionListener.canSendLayers`, `produceWebcamVideo`, `restoredAdaptiveWebcamEncodings`
+- `apps/conclave-skip/Sources/Conclave/Skip/WebRTCClient+Android.kt`: `SendSessionListener.negotiateAudioFirst`, `SendSessionListener.canSendLayers`, `produceWebcamVideo`, `evaluateWebcamTopologyTransition`
 - `apps/conclave-skip/Tests/ConclaveTests/Skip/VideoProducerRefreshTests.kt`: `aCameraProducedFirstFollowsOneSilentAudioSectionTheSfuNeverSees`, `aCameraStillPublishesOneLayerWhenTheSilentAudioSectionIsRejected`
