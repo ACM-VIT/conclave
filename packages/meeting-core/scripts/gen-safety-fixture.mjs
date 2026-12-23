@@ -4,10 +4,12 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   AI_CONSENT_COMPANIES,
+  NOTES_CONSENT_ACCEPTED,
   NOTES_CONSENT_REQUIRED,
   agreedCompaniesSchema,
   aiConsentRefusal,
   aiConsentRefusalSchema,
+  notesConsentAcceptedSchema,
   notesConsentRefusalSchema,
 } from "../src/ai-consent.ts";
 import { reportAckSchema } from "../src/report.ts";
@@ -36,6 +38,16 @@ const unreadable = [
 ];
 if (unreadable.some(isRefusal)) throw new Error("The schema reads a refusal that names no known company");
 
+const accepted = { type: NOTES_CONSENT_ACCEPTED, companies: refusal.companies, notesStartedAt: notes.notesStartedAt };
+const unreadableAcceptances = [
+  { ...accepted, notesStartedAt: null },
+  { ...accepted, companies: [] },
+  { ...accepted, companies: ["somebody-new"] },
+];
+if (unreadableAcceptances.some((value) => notesConsentAcceptedSchema.safeParse(value).success)) {
+  throw new Error("The schema reads an acceptance without notes or a known company");
+}
+
 const fixture = {
   companies: AI_CONSENT_COMPANIES,
   agreedLists: [[], ...AI_CONSENT_COMPANIES.map((company) => [company]), [...AI_CONSENT_COMPANIES]].map((list) =>
@@ -51,6 +63,8 @@ const fixture = {
     }),
   ),
   unreadableRefusals: unreadable,
+  notesAccepted: notesConsentAcceptedSchema.parse(accepted),
+  unreadableAcceptances,
   reportSent: reportAckSchema.parse({ ok: true }),
   reportFailed: reportAckSchema.parse({ error: "Couldn't send the report." }),
   reportLimited: reportAckSchema.parse({ error: "Too many reports right now.", retryAfterMs: 90_001 }),

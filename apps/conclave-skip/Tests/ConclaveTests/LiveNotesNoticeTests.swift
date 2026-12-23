@@ -44,14 +44,16 @@ struct LiveNotesNoticeTests {
         #expect(stage.aiNotice?.detail == "OpenAI")
     }
 
-    @Test func whoeverStartedTheNotesIsNotToldAgainWhenSomeoneTakesOver() {
+    @Test func aYesCountsWhileItsNotesRunAndAnOKForTheWholeMeeting() throws {
         let center = MeetingNoticeCenter()
         _ = center.applyState(inputs(agreed: "Sarvam,Anthropic"), nowMillis: 0)
         #expect(center.aiNotice == nil)
-        _ = center.applyState(inputs(), nowMillis: 10)
-        #expect(center.aiNotice == nil)
-        _ = center.applyState(inputs(providers: "OpenAI"), nowMillis: 20)
+        _ = center.applyState(inputs(providers: "OpenAI", agreed: "Sarvam,Anthropic"), nowMillis: 10)
         #expect(center.aiNotice?.detail == "OpenAI")
+        _ = center.applyState(inputs(), nowMillis: 20)
+        center.dismiss(id: try #require(center.aiNotice).id, nowMillis: 30)
+        _ = center.applyState(inputs(), nowMillis: 40)
+        #expect(center.aiNotice == nil)
     }
 
     @Test func leaveOnTheNoticeLeavesTheMeeting() throws {
@@ -192,6 +194,7 @@ struct LiveNotesNoticeTests {
         rig.viewModel.resumeTranscription()
         try rig.answer(true)
         #expect(rig.worker.sent.last == "session.resume")
+        rig.accepts(["openai", "anthropic"], startedAt: 1_000)
         rig.session("live", controller: "me")
         #expect(companies(rig) == "OpenAI,Anthropic" && notice(rig) == nil)
     }
@@ -215,10 +218,31 @@ struct LiveNotesNoticeTests {
         rig.viewModel.resumeTranscription()
         try rig.answer(true)
         #expect(rig.worker.sent == ["session.resume"])
+        rig.accepts(["openai"], startedAt: 1_000)
         rig.session("live", controller: "bob", startedAt: 1_000)
         #expect(companies(rig) == "OpenAI" && notice(rig) == nil, "they just said yes to it for these notes")
         try await rig.serverSends(AISendRig.room(text: AISendRig.claude))
         #expect(notice(rig) == "OpenAI,Anthropic")
+    }
+
+    @Test func aResumeThatCameSecondTakesTheNoticeAway() async throws {
+        let rig = try await seated()
+        rig.session("paused", controller: "bob", startedAt: 1_000)
+        rig.session("live", controller: "bob", startedAt: 1_000)
+        #expect(rig.viewModel.stage.aiNotice?.detail == "OpenAI")
+        rig.accepts(["openai"], startedAt: 1_000)
+        #expect(rig.viewModel.stage.aiNotice == nil, "no other message follows this one")
+    }
+
+    @Test func aYesForEarlierNotesSaysNothingAboutTheNextOnes() async throws {
+        let rig = AISendRig(notes: ["OpenAI"])
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        try rig.runNotes()
+        #expect(companies(rig) == "OpenAI" && rig.viewModel.stage.aiNotice == nil)
+        rig.session("idle", startedAt: NSNull())
+        rig.session("live", controller: "bob", startedAt: 2_000)
+        #expect(rig.viewModel.stage.aiNotice?.detail == "OpenAI", "bob started these")
     }
 
     @Test func whoeverStartedOrTookOverIsNotToldAgainWhenSomebodyElseTakesOver() async throws {
@@ -227,7 +251,8 @@ struct LiveNotesNoticeTests {
             rig.session(status, controller: "bob", startedAt: status == "idle" ? NSNull() : 1_000)
             rig.viewModel.startTranscription()
             try rig.answer(true)
-            rig.session("starting", controller: "me", startedAt: 1_000, accepting: true)
+            rig.accepts(["openai"], startedAt: 1_000)
+            rig.session("starting", controller: "me", startedAt: 1_000)
             rig.session("live", controller: "cai", startedAt: 1_000)
             #expect(companies(rig) == "OpenAI" && notice(rig) == nil, "\(status)")
         }

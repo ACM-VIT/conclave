@@ -89,6 +89,35 @@ struct AISendGateTests {
         #expect(inTheChat == ["Done."] && recap.phase == .posted)
     }
 
+    @Test func theCallStaysOpenUntilTheServerSaysTheRoomHasTheRecap() async throws {
+        try await AssistantWire.install()
+        let rig = AISendRig(assistant: ["OpenAI"])
+        try await rig.serverSends(AISendRig.room())
+        let recap = rig.viewModel.recapCoordinator
+        let socket = rig.viewModel.socketManager
+        for (answer, ends) in [(false, false), (nil, false), (true, true)] {
+            socket.testAnswerIsPosted = {
+                guard let answer else { throw CancellationError() }
+                return answer
+            }
+            #expect(rig.viewModel.controls.onRecap?(.postAndEnd) == true)
+            let answerId = recap.requestedAnswerId
+            #expect(await settle { !recap.isPostingBeforeEnd })
+            #expect((recap.endCount == 1) == ends && recap.phase == (ends ? .posted : .failed))
+            #expect(socket.testPostedAnswers.last?.id == answerId && socket.testPostedAnswers.last?.done == true)
+        }
+        #expect(socket.testPostedAnswers.count == 3 && !socket.testRelayedAnswers.contains { $0.done }, "each one is sent once")
+    }
+
+    @Test func anOrdinaryAnswerDoesNotWaitForTheServer() async throws {
+        try await AssistantWire.install()
+        let rig = AISendRig(assistant: ["OpenAI"])
+        try await rig.serverSends(AISendRig.room())
+        #expect(rig.viewModel.chat.send(text: "@Conclave when do we ship?") == .dispatched)
+        #expect(await settle { rig.viewModel.socketManager.testRelayedAnswers.contains { $0.done } })
+        #expect(rig.viewModel.socketManager.testPostedAnswers.isEmpty)
+    }
+
     @Test func nothingForAnAICompanyLeavesBeforeTheSettingsAreKnown() async throws {
         try await AssistantWire.install()
         let rig = AISendRig(notes: ["OpenAI"], assistant: ["OpenAI"])

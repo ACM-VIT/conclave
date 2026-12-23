@@ -9,7 +9,6 @@ final class AssistantWire: URLProtocol {
     nonisolated(unsafe) private static var bodies: [String] = []
     nonisolated(unsafe) private static var tokens: [String] = []
     nonisolated(unsafe) private static var refusals: [String: [String]] = [:]
-    private static let answer = "data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: {\"type\":\"done\"}\n\n"
     private static let isInstalled = URLProtocol.registerClass(AssistantWire.self)
 
     static func bodies(with text: String) -> [String] {
@@ -31,6 +30,15 @@ final class AssistantWire: URLProtocol {
             guard let text = refusals.keys.first(where: { body.contains($0) }), refusals[text]?.isEmpty == false else { return nil }
             return refusals[text]?.removeFirst()
         }
+    }
+
+    private static func answer(to body: Data) -> String {
+        let question = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let now = (Date().timeIntervalSince1970 * 1000.0).rounded()
+        let relay: [String: Any] = ["id": question?["answerId"] ?? "", "roomId": "room-a", "channelId": "room-a", "requesterUserId": "me",
+                                    "questionMessageId": "q", "content": "Done.", "done": true, "timestamp": now, "expiresAt": now, "signature": "s"]
+        let done = (try? JSONSerialization.data(withJSONObject: ["type": "done", "relay": relay])) ?? Data()
+        return "data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: " + String(decoding: done, as: UTF8.self) + "\n\n"
     }
 
     static func install() async throws {
@@ -62,7 +70,7 @@ final class AssistantWire: URLProtocol {
                                              headerFields: ["Content-Type": refusal == nil ? "text/event-stream" : "application/json"])
         else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data((refusal ?? AssistantWire.answer).utf8))
+        client?.urlProtocol(self, didLoad: Data((refusal ?? AssistantWire.answer(to: body)).utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }
@@ -133,13 +141,16 @@ final class AISendRig {
     }
 
     func session(_ status: String, captions: String = openAITranscribe, text: String = gpt, controller: String = "bob",
-                 hearing: Any? = nil, startedAt: Any? = nil, accepting: Bool = false) {
+                 hearing: Any? = nil, startedAt: Any? = nil) {
         var session: [String: Any] = ["status": status, "transcriptModel": captions, "qaModel": text, "transportMode": "sfu",
                                       "controller": ["userId": controller, "displayName": controller]]
         if let hearing { session["hearingModel"] = hearing }
         if let startedAt { session["startedAt"] = startedAt }
-        if accepting { session["requestId"] = worker.messages.last { $0["requestId"] != nil }?["requestId"] }
         say(["type": "snapshot", "session": session])
+    }
+
+    func accepts(_ companies: [String], startedAt: Double) {
+        say(["type": "consent.accepted", "companies": companies, "notesStartedAt": startedAt])
     }
 
     func switchesAssistantOnTheWay(to room: RoomAIState) {
@@ -158,7 +169,8 @@ final class AISendRig {
     func runNotes(captions: String = openAITranscribe, text: String = gpt) throws {
         viewModel.startTranscription(options: TranscriptStartOptions(transcriptModel: captions, qaModel: text))
         try #require(worker.sent == ["session.start"])
-        session("live", captions: captions, text: text, controller: "me", accepting: true)
+        accepts(consent.agreed(.liveNotes).map(\.rawValue), startedAt: 1_000)
+        session("live", captions: captions, text: text, controller: "me", startedAt: 1_000)
     }
 
     func answer(_ accepted: Bool) throws {

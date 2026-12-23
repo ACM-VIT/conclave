@@ -42,7 +42,7 @@ struct LiveNotesToldCompaniesTests {
             let prompt = try #require(consent.prompt)
             consent.accept(id: prompt.id)
             #expect(consent.allowsLiveNotes(options: options, proceed: {}))
-            if isAccepted { consent.notesAccepted(prompt.providers) }
+            if isAccepted { consent.notesAccepted(prompt.providers, startedAt: 0) }
             return prompt.providers
         }
 

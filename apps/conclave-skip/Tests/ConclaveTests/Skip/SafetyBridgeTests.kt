@@ -94,6 +94,17 @@ class SafetyBridgeTests {
         }
     }
 
+    @Test fun aRecapIsPostedOnlyWhenTheServerSaysSo() = runBlocking {
+        val packet = ConclaveAssistantRelayPacket(id = "conclave-recap-1", roomId = "r", channelId = "c", requesterUserId = "me",
+            questionMessageId = "q", content = "We ship on Monday.", done = true, timestamp = 1.0, expiresAt = 2.0, signature = "s")
+        for (success in listOf(true, false)) {
+            val (manager, wire) = connect(mapOf("conclaveAnswer" to JSONObject().put("success", success)))
+            assertEquals(success, manager.postConclaveAnswer(packet))
+            val sent = wire.requests["conclaveAnswer"]!!
+            assertEquals(listOf("conclave-recap-1", "We ship on Monday.", "true"), listOf("id", "content", "done").map { sent.getString(it) })
+        }
+    }
+
     @Test fun theRoomsModelsNameTheProvidersOnJoinAndOnChange() = runBlocking {
         val claude = JSONObject().put("model", "claude-opus-5-5").put("enabled", true)
         val state = JSONObject().put("assistantModel", "claude-opus-5-5").put("features", JSONObject()
@@ -143,11 +154,16 @@ class SafetyBridgeTests {
         override fun send(text: String) { messages.add(JSONObject(text)) }
         override fun close() {}
 
-        fun session(status: String, startedAt: Long? = null, requestId: String? = null) {
+        fun session(status: String, startedAt: Long? = null) {
             val session = JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe").put("qaModel", "gpt-5.6-terra")
                 .put("controller", JSONObject().put("userId", "me").put("displayName", "Me"))
-                .put("startedAt", startedAt ?: JSONObject.NULL).putOpt("requestId", requestId)
+                .put("startedAt", startedAt ?: JSONObject.NULL)
             onMessage?.invoke(JSONObject().put("type", "snapshot").put("session", session).toString())
+        }
+
+        fun accept(companies: List<String>, startedAt: Long) {
+            onMessage?.invoke(JSONObject().put("type", "consent.accepted").put("companies", JSONArray(companies))
+                .put("notesStartedAt", startedAt).toString())
         }
 
         fun refuse(request: String, id: String, companies: List<String>, startedAt: Long? = null) {
@@ -225,6 +241,9 @@ class SafetyBridgeTests {
         fun yes() = consent.accept(id = consent.prompt!!.id)
     }
 
+    private fun agreed(notes: Notes): Set<String> =
+        notes.consent.agreedLiveNotes(startedAt = notes.state.sessionStartedAtMillis).toList().toSet()
+
     @Test fun aRefusalByTheNotesServiceAsksAgainAndRepeatsTheSameRequest() {
         val notes = Notes()
         val worker = notes.sockets[0]
@@ -242,8 +261,9 @@ class SafetyBridgeTests {
         assertFalse(start.has("notesStartedAt"))
         assertTrue("no notes were running", worker.messages.last().isNull("notesStartedAt") && worker.messages.last().has("notesStartedAt"))
         val startedAt = 1_766_500_000_123L
-        worker.session("live", startedAt = startedAt, requestId = start.getString("requestId"))
-        assertEquals("the accepted start is remembered", setOf("OpenAI", "Sarvam", "Anthropic"), notes.consent.agreedLiveNotes.toList().toSet())
+        worker.accept(listOf("openai", "sarvam", "anthropic"), startedAt)
+        worker.session("live", startedAt = startedAt)
+        assertEquals("the accepted start is remembered", setOf("OpenAI", "Sarvam", "Anthropic"), agreed(notes))
 
         notes.service.ask("What did we decide?")
         notes.yes()
@@ -267,7 +287,7 @@ class SafetyBridgeTests {
         worker.session("live", startedAt = startedAt + 99_000)
         assertNull("the question was about other notes", notes.consent.prompt)
         assertEquals(sent, worker.sent.size)
-        assertTrue("nobody agreed to the new notes", notes.consent.agreedLiveNotes.toList().isEmpty())
+        assertTrue("nobody agreed to the new notes", agreed(notes).isEmpty())
     }
 
     @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {

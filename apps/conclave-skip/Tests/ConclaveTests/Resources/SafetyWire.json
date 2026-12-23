@@ -129,6 +129,36 @@
       "notesStartedAt": 1766500000000
     }
   ],
+  "notesAccepted": {
+    "type": "consent.accepted",
+    "companies": [
+      "anthropic",
+      "sarvam"
+    ],
+    "notesStartedAt": 1766500000000
+  },
+  "unreadableAcceptances": [
+    {
+      "type": "consent.accepted",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "notesStartedAt": null
+    },
+    {
+      "type": "consent.accepted",
+      "companies": [],
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "type": "consent.accepted",
+      "companies": [
+        "somebody-new"
+      ],
+      "notesStartedAt": 1766500000000
+    }
+  ],
   "reportSent": {
     "ok": true
   },

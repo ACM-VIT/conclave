@@ -9,6 +9,8 @@ struct SafetyWire {
     let assistantRefusal: [String: Any]
     let notesRefusals: [[String: Any]]
     let unreadableRefusals: [[String: Any]]
+    let notesAccepted: [String: Any]
+    let unreadableAcceptances: [[String: Any]]
 
     static func reportAnswer(_ name: String) throws -> ReportSubmitResponse {
         let url = try #require(Bundle.module.url(forResource: "SafetyWire", withExtension: "json"))
@@ -23,7 +25,9 @@ struct SafetyWire {
                           agreedLists: try #require(json["agreedLists"] as? [[String]]),
                           assistantRefusal: try #require(json["assistantRefusal"] as? [String: Any]),
                           notesRefusals: try #require(json["notesRefusals"] as? [[String: Any]]),
-                          unreadableRefusals: try #require(json["unreadableRefusals"] as? [[String: Any]]))
+                          unreadableRefusals: try #require(json["unreadableRefusals"] as? [[String: Any]]),
+                          notesAccepted: try #require(json["notesAccepted"] as? [String: Any]),
+                          unreadableAcceptances: try #require(json["unreadableAcceptances"] as? [[String: Any]]))
     }
 }
 
@@ -225,17 +229,18 @@ struct AIConsentWireTests {
     }
 
     @Test func aYesToTheServersCompanyCountsAsTold() async throws {
-        let refusal = try #require(try SafetyWire.load().notesRefusals.first)
-        let rig = try await running()
-        send("session.start", from: rig)
-        try refuse(refusal, from: rig)
-        try rig.answer(true)
-        rig.session("live", controller: "me", hearing: AISendRig.sarvam, accepting: true)
-        try await rig.serverSends(AISendRig.room(captions: AISendRig.sarvam, text: AISendRig.claude))
-        let center = MeetingNoticeCenter()
-        _ = center.applyState(rig.viewModel.makeStageNoticeInputs(), nowMillis: 0)
-        #expect(rig.viewModel.makeStageNoticeInputs().liveNotesProviders == "Sarvam,Anthropic")
-        #expect(center.aiNotice == nil, "they said yes to both a moment ago")
+        let wire = try SafetyWire.load()
+        for (answers, notice) in [([wire.notesAccepted], nil), (wire.unreadableAcceptances, "Sarvam,Anthropic")] {
+            let rig = try await running()
+            send("session.start", from: rig)
+            try refuse(try #require(wire.notesRefusals.first), from: rig)
+            try rig.answer(true)
+            for answer in answers { rig.say(answer) }
+            rig.session("live", controller: "me", hearing: AISendRig.sarvam, startedAt: wire.notesAccepted["notesStartedAt"])
+            try await rig.serverSends(AISendRig.room(captions: AISendRig.sarvam, text: AISendRig.claude))
+            #expect(rig.viewModel.makeStageNoticeInputs().liveNotesProviders == "Sarvam,Anthropic")
+            #expect(rig.viewModel.stage.aiNotice?.detail == notice)
+        }
     }
 
     @Test func aYesToMinutesDoesNotCoverSpeech() {
