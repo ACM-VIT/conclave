@@ -1022,12 +1022,12 @@ export function useMeetChat({
     assistantEnabled && !isObserverMode && (!isChatLocked || isAdmin);
 
   const sendChat = useCallback(
-    async (content: string, options?: SendChatMessageOptions): Promise<boolean> => {
+    async (content: string, options?: SendChatMessageOptions): Promise<void> => {
       const asksConclave =
         canAskConclave && parseConclaveMention(content.trim()) !== null;
-      if (asksConclave && (await confirmAssistantUse()) !== "agreed") return false;
-      deliverChat(content, options);
-      return true;
+      const consent = asksConclave ? await confirmAssistantUse() : "agreed";
+      if (consent === "agreed") deliverChat(content, options);
+      else setChatInput((current) => current || content);
     },
     [canAskConclave, confirmAssistantUse, deliverChat],
   );

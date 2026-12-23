@@ -263,7 +263,7 @@ interface MeetsMainContentProps {
   chatMessages: ChatMessage[];
   chatInput: string;
   setChatInput: Dispatch<SetStateAction<string>>;
-  sendChat: (content: string, options?: SendChatMessageOptions) => Promise<boolean>;
+  sendChat: (content: string, options?: SendChatMessageOptions) => Promise<void>;
   askAssistant: (content: string) => Promise<AssistantOutcome>;
   confirmAiUse: ConfirmAiUse;
   liveNotesNotice: ReactNode;
@@ -1751,11 +1751,9 @@ export default function MeetsMainContent({
   }, [sendChat]);
   const handleSendChat = useCallback(
     (content: string, options?: SendChatMessageOptions) => {
-      void sendChatRef.current(content, options).then((isHandled) => {
-        if (!isHandled) setChatInput((current) => current || content);
-      });
+      void sendChatRef.current(content, options);
     },
-    [setChatInput],
+    [],
   );
   const sendChatGifRef = useRef(sendChatGif);
   useEffect(() => {

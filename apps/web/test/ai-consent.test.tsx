@@ -368,9 +368,9 @@ describe("a question to Conclave AI in the chat", () => {
   it("sends nothing and says so when the settings never load", async () => {
     vi.useFakeTimers();
     saveAiConsent("assistant", ["openai"]);
-    const sent = await say(question);
+    await say(question);
     await act(async () => vi.advanceTimersByTimeAsync(10_000));
-    expect(sent).toHaveBeenCalledWith(false);
+    expect(chat.chatInput).toBe(question);
     expect(send).not.toHaveBeenCalled();
     expect(chat.chatMessages.map(({ content }) => content)).toEqual([
       "Conclave AI hasn't loaded yet. Try again.",
@@ -382,18 +382,26 @@ describe("a question to Conclave AI in the chat", () => {
     const sent = await say(question);
     await join("another-room");
     await act(async () => answerSettings(room({ assistantModel: OPENAI })));
-    expect(sent).toHaveBeenCalledWith(false);
+    expect(sent).toHaveBeenCalled();
     expect(send).not.toHaveBeenCalled();
     expect(chat.chatMessages).toEqual([]);
   });
 
+  it("does not replace what the person typed meanwhile", async () => {
+    await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
+    await say(question);
+    await act(async () => chat.setChatInput("something else"));
+    await press("Cancel");
+    expect(chat.chatInput).toBe("something else");
+  });
+
   it("is not sent to the room or the company when the person cancels", async () => {
     await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
-    const cancelled = await say(question);
+    await say(question);
     expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
     expect(send).not.toHaveBeenCalled();
     await press("Cancel");
-    expect(cancelled).toHaveBeenCalledWith(false);
+    expect(chat.chatInput).toBe(question);
     expect(send).not.toHaveBeenCalled();
 
     await say("no question here");
