@@ -1,12 +1,11 @@
-import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthorityClient } from "@conclave/apps-sdk/authority";
 import { pollsContract } from "@conclave/apps-sdk/polls/core";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { config } from "../config/config.js";
 import { MAIL_WORKER_SECRET, startMailWorker } from "./support/mailWorker.js";
 import { closeRecordedCalls, leaks, letIn, operate, person, reads, sit, startSfu } from "./support/recordedCall.js";
+import { signedAnswer } from "./support/signedAnswer.js";
 
 vi.mock("../utilities/createWorkers.js", async (original) => ({
   ...(await original<object>()),
@@ -45,23 +44,6 @@ afterEach(async () => {
   await closeRecordedCalls();
   await mail.stop();
   vi.unstubAllEnvs();
-});
-
-const signedAnswer = (packet: Record<string, unknown>) => ({
-  ...packet,
-  signature: createHmac("sha256", config.sfuSecret)
-    .update(JSON.stringify({
-      id: packet.id,
-      roomId: packet.roomId,
-      channelId: packet.channelId,
-      requesterUserId: packet.requesterUserId,
-      questionMessageId: packet.questionMessageId,
-      content: packet.content,
-      done: packet.done,
-      timestamp: packet.timestamp,
-      expiresAt: packet.expiresAt,
-    }))
-    .digest("base64url"),
 });
 
 describe("the recorder", () => {

@@ -9,7 +9,10 @@ import { useMeetChat } from "../src/app/hooks/useMeetChat";
 import { useMeetingRecap } from "../src/app/hooks/useMeetingRecap";
 import type { MeetingTranscriptController } from "../src/app/hooks/useMeetingTranscript";
 import type { RoomAiController } from "../src/app/hooks/useRoomAi";
-import { CONCLAVE_ASSISTANT_USER_ID } from "../src/app/lib/conclave-assistant";
+import {
+  CONCLAVE_ASSISTANT_USER_ID,
+  ConclaveAssistantApiKeyRequiredError,
+} from "../src/app/lib/conclave-assistant";
 import type { ChatMessage } from "../src/app/lib/types";
 
 const { stream } = vi.hoisted(() => ({ stream: vi.fn() }));
@@ -44,8 +47,12 @@ describe("post recap and end", () => {
   const sendMessage = vi.fn();
   let chat: ReturnType<typeof useMeetChat>;
   let recap: ReturnType<typeof useMeetingRecap>;
-  let finishRecap: () => void;
+  type Finish = { status: string; text?: string };
+  let finishRecap: (result?: Finish) => void;
+  let failRecap: (error: Error) => void;
   let isAnswerLost: boolean;
+  let isRecapLost: boolean;
+  let isRecapRefused: boolean;
   let dropConnection: () => void;
   const socket = {
     connected: true,
@@ -62,12 +69,13 @@ describe("post recap and end", () => {
         });
       },
     }),
-    emit: (event: string, data: { content?: string }, callback: (result: unknown) => void) => {
-      if (event === "conclave:authorize") callback({ token: "fixture-token" });
+    emit: (event: string, data: { content?: string }, callback?: (result: unknown) => void) => {
+      if (event === "conclave:authorize") callback?.({ token: "fixture-token" });
+      if (event === "conclaveAnswer" && !isRecapLost) callback?.({ success: !isRecapRefused });
       if (event !== "sendChat") return;
       sendMessage(data.content);
       if (isAnswerLost) return;
-      callback({
+      callback?.({
         success: true,
         message: {
           id: `question-${sendMessage.mock.calls.length}`,
@@ -113,14 +121,19 @@ describe("post recap and end", () => {
 
   beforeEach(async () => {
     isAnswerLost = false;
+    isRecapLost = false;
+    isRecapRefused = false;
     dropConnection = () => {};
     endRoom.mockReset();
     sendMessage.mockReset();
     stream.mockReset().mockImplementation(
-      ({ onAccepted }) =>
-        new Promise((resolve) => {
-          onAccepted();
-          finishRecap = () => resolve({ status: "done", text: "We covered the launch" });
+      ({ onRelay }) =>
+        new Promise((resolve, reject) => {
+          failRecap = reject;
+          finishRecap = (result = { status: "done", text: "We covered the launch" }) => {
+            if (result.status === "done") onRelay({ content: result.text, done: true });
+            resolve(result);
+          };
         }),
     );
     await act(async () => root.render(<Meeting />));
@@ -167,9 +180,10 @@ describe("post recap and end", () => {
     isAnswerLost = true;
     await press();
     await agree();
-    expect(recap.endStep).toBe("requesting");
+    expect(recap.endStep).toBe("posting");
     await act(async () => void (await lose()));
     expect(recap.endStep).toBe("confirm");
+    expect(recap.recapOutcome).toBe("failed");
     expect(endRoom).not.toHaveBeenCalled();
     expect(chat.chatMessages.map(({ content }) => content)).toEqual([
       `This message may not have been sent: "${sendMessage.mock.calls[0][0]}"`,
@@ -218,19 +232,136 @@ describe("post recap and end", () => {
     await agree(false);
     expect(sendMessage).not.toHaveBeenCalled();
     expect(recap.endStep).toBe("confirm");
+    expect(recap.recapOutcome).toBe("declined");
     expect(endRoom).not.toHaveBeenCalled();
+  });
+
+  describe("only ends the call when the finished recap is in the chat", () => {
+    const missingKey = () => new ConclaveAssistantApiKeyRequiredError("Enter an OpenAI API key.");
+    const start = async () => {
+      await press();
+      await agree();
+    };
+    const staysOpen = (outcome: string) => {
+      expect(endRoom).not.toHaveBeenCalled();
+      expect(recap.endStep).toBe("confirm");
+      expect(recap.recapOutcome).toBe(outcome);
+    };
+
+    it.each<[string, string, () => void | Promise<void>]>([
+      ["no usable key", "needs_key", () => failRecap(missingKey())],
+      ["an action to approve", "needs_approval", () => finishRecap({ status: "approval_required" })],
+      ["an error", "failed", () => failRecap(new Error("Conclave took too long to answer."))],
+      ["half an answer", "failed", () => finishRecap({ status: "cut_off", text: "We covered" })],
+      ["a recap that the room refused", "failed", () => {
+        isRecapRefused = true;
+        finishRecap();
+      }],
+      ["a recap that never reached the room", "failed", async () => {
+        isRecapLost = true;
+        finishRecap();
+        await vi.advanceTimersByTimeAsync(10_000);
+      }],
+      ["a connection that drops before the recap reaches the room", "failed", async () => {
+        isRecapLost = true;
+        finishRecap();
+        await vi.advanceTimersByTimeAsync(0);
+        dropConnection();
+      }],
+    ])("not after %s, and it can be tried again", async (_what, outcome, happens) => {
+      vi.useFakeTimers();
+      await start();
+      await act(async () => void (await happens()));
+      staysOpen(outcome);
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      staysOpen(outcome);
+
+      isRecapLost = false;
+      isRecapRefused = false;
+      await start();
+      expect(recap.recapOutcome).toBeNull();
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      await act(async () => finishRecap());
+      expect(endRoom).toHaveBeenCalledTimes(1);
+      expect(recap.endStep).toBe("idle");
+    });
+
+    it("not when the host adds the key in chat, which posts the recap", async () => {
+      await start();
+      await act(async () => failRecap(missingKey()));
+      expect(chat.assistantApiKeyPrompt.visible).toBe(true);
+      await act(async () => recap.cancelEnd());
+      await act(async () => chat.submitAssistantApiKey("sk-room", "gpt-6.1-sol"));
+      await act(async () => finishRecap());
+      expect(chat.chatMessages.at(-1)).toMatchObject({
+        content: "We covered the launch",
+        assistantStatus: "done",
+      });
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      expect(endRoom).not.toHaveBeenCalled();
+    });
+
+    it("also when that takes long, and says so in the meantime", async () => {
+      vi.useFakeTimers();
+      await start();
+      expect(recap.isRecapSlow).toBe(false);
+      await act(async () => vi.advanceTimersByTimeAsync(30_000));
+      expect(recap.isRecapSlow).toBe(true);
+      await act(async () => vi.advanceTimersByTimeAsync(300_000));
+      expect(recap.endStep).toBe("posting");
+      expect(endRoom).not.toHaveBeenCalled();
+      await act(async () => finishRecap());
+      expect(endRoom).toHaveBeenCalledTimes(1);
+    });
+
+    it("not when the host stopped waiting, and once when they wait for it again", async () => {
+      await start();
+      await act(async () => recap.cancelEnd());
+      await act(async () => recap.offerRecap());
+      await start();
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+      await act(async () => finishRecap());
+      expect(endRoom).toHaveBeenCalledTimes(1);
+
+      endRoom.mockReset();
+      await act(async () => recap.offerRecap());
+      await start();
+      await act(async () => recap.cancelEnd());
+      await act(async () => finishRecap());
+      expect(recap.endStep).toBe("idle");
+      expect(endRoom).not.toHaveBeenCalled();
+    });
+
+    it("not for a recap that was asked for in the last meeting", async () => {
+      isAnswerLost = true;
+      await start();
+      const loseTheOldAnswer = dropConnection;
+      await act(async () => root.render(<Meeting roomId="other-room" />));
+      isAnswerLost = false;
+      await act(async () => recap.offerRecap());
+      await start();
+      expect(sendMessage).toHaveBeenCalledTimes(2);
+      await act(async () => loseTheOldAnswer());
+      expect(recap.endStep).toBe("posting");
+      await act(async () => finishRecap());
+      expect(endRoom).toHaveBeenCalledTimes(1);
+    });
   });
 });
 
 describe("post recap to chat", () => {
   const postRecap = vi.fn();
+  let settle: (outcome: string) => void;
+  const ends = (outcome: string) => act(async () => settle(outcome));
   const recapButton = () =>
     [...container.querySelectorAll("button")].find((button) => /recap/i.test(button.textContent ?? ""))!;
   const press = () => act(async () => recapButton().click());
 
   beforeEach(async () => {
     postRecap.mockReset().mockImplementation(
-      () => new Promise((resolve) => answerConsent.push(resolve)),
+      () => new Promise((resolve) => {
+        settle = resolve;
+      }),
     );
     const transcript = {
       session: { status: "live", transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" },
@@ -273,15 +404,25 @@ describe("post recap to chat", () => {
     await press();
     expect(postRecap).toHaveBeenCalledTimes(1);
     expect(recapButton().disabled).toBe(true);
-    await agree();
+    expect(recapButton().textContent).toBe("Posting recap");
+    await ends("posted");
     expect(recapButton().textContent).toBe("Recap posted to chat");
   });
 
-  it("can be pressed again when the person did not agree", async () => {
+  it.each([
+    ["declined", null],
+    ["cancelled", null],
+    ["needs_key", "The recap needs an AI key. Add it in chat."],
+    ["needs_approval", "Conclave needs your answer in chat."],
+    ["failed", "The recap could not be posted."],
+  ])("does not say that it is posted when it is %s, and can be pressed again", async (outcome, problem) => {
     await press();
-    await agree(false);
+    await ends(outcome);
+    expect(container.textContent).not.toContain("Recap posted to chat");
+    expect(container.querySelector("[role=alert]")?.textContent ?? null).toBe(problem);
     expect(recapButton().disabled).toBe(false);
     await press();
     expect(postRecap).toHaveBeenCalledTimes(2);
+    expect(container.querySelector("[role=alert]")).toBeNull();
   });
 });
