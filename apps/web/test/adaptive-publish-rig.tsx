@@ -52,6 +52,7 @@ export type PublishEffect =
       expectedProducerId: string;
       quality: VideoQuality;
       networkProfile: WebcamProducerNetworkProfile;
+      adaptivePublishMode?: string;
     }
   | { at: number; type: "refresh-screen-audio"; profile: WebcamProducerNetworkProfile }
   | { at: number; type: "key-frame"; producerId: string };
@@ -59,6 +60,9 @@ export type PublishEffect =
 export type RigInputs = {
   enabled: boolean;
   publishCpuLimited: boolean;
+  publishRttMs?: number | null;
+  publishPacketLoss?: number | null;
+  publishVideoBandwidthLimited?: boolean;
   dataSaverMode: boolean;
   isCameraOff: boolean;
   participantCount: number;
@@ -70,6 +74,8 @@ export type RigConfig = {
   inputs?: Partial<RigInputs>;
   transport?: "supported" | "absent";
   videoQuality?: VideoQuality;
+  webcamLayers?: "standard" | "low" | "single";
+  webcamMimeType?: string;
   networkManagedVideoQuality?: boolean;
   captureSettings?: { width: number; height: number; frameRate: number };
   withWebcam?: boolean;
@@ -179,7 +185,13 @@ export function createPublishRig(config: RigConfig = {}) {
     single: [null],
   } as const;
   const makeWebcam = (layers: keyof typeof webcamRids) =>
-    makeProducer("webcam", "video", "video/VP8", [...webcamRids[layers]], cameraTrack);
+    makeProducer(
+      "webcam",
+      "video",
+      config.webcamMimeType ?? "video/VP8",
+      [...webcamRids[layers]],
+      cameraTrack,
+    );
 
   const screenTrack = {
     id: "screen-track",
@@ -196,7 +208,7 @@ export function createPublishRig(config: RigConfig = {}) {
       current:
         config.withWebcam === false
           ? null
-          : makeWebcam(config.videoQuality ?? "standard"),
+          : makeWebcam(config.webcamLayers ?? config.videoQuality ?? "standard"),
     },
     screenProducerRef: { current: null as Producer | null },
     screenAudioProducerRef: { current: null as Producer | null },
@@ -252,6 +264,9 @@ export function createPublishRig(config: RigConfig = {}) {
       expectedProducerId: request.expectedProducerId,
       quality: request.quality,
       networkProfile: request.networkProfile,
+      ...(request.adaptivePublishMode
+        ? { adaptivePublishMode: request.adaptivePublishMode }
+        : {}),
     });
     const next = makeWebcam(
       request.target === "single-receiver" ? "single" : request.quality,
@@ -290,6 +305,9 @@ export function createPublishRig(config: RigConfig = {}) {
   let inputs: RigInputs = {
     enabled: true,
     publishCpuLimited: false,
+    publishRttMs: null,
+    publishPacketLoss: null,
+    publishVideoBandwidthLimited: false,
     dataSaverMode: false,
     isCameraOff: false,
     participantCount: 2,
@@ -319,6 +337,7 @@ export function createPublishRig(config: RigConfig = {}) {
   return {
     effects,
     refs,
+    makeWebcam,
     async mount() {
       root = createRoot(document.createElement("div"));
       await act(async () => render());

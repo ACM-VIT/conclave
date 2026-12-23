@@ -7,9 +7,16 @@ import {
   applyWebcamTrackNetworkProfile,
   applyWebcamProducerNetworkProfile,
   getWebcamCaptureFrameRateForNetworkProfile,
+  getWebcamProducerAdaptivePublishMode,
   getWebcamProducerTopology,
+  requestVideoSenderKeyFrame,
   type WebcamProducerNetworkProfile,
 } from "../lib/webcam-codec";
+import {
+  INITIAL_UPLINK_VIDEO_PROTECTION_STATE,
+  stepUplinkVideoProtection,
+  type UplinkVideoProtectionMode,
+} from "../lib/uplink-video-protection";
 import {
   getMostConstrainedWebcamProducerNetworkProfile,
   getScreenSharePublishNetworkProfileForAvailableOutgoingBitrate,
@@ -56,6 +63,9 @@ export {
 interface UseAdaptivePublishQualityOptions {
   enabled: boolean;
   availableOutgoingBitrateBps?: number | null;
+  publishRttMs?: number | null;
+  publishPacketLoss?: number | null;
+  publishVideoBandwidthLimited?: boolean;
   publishCpuLimited?: boolean;
   dataSaverMode?: boolean;
   soleReceiverCapacityProof?: ActiveWebcamReceiverCapacityProof | null;
@@ -110,6 +120,7 @@ export const shouldUseProducerTransportNetworkProfile = ({
   producerTopology,
   screenShareVideoActive,
   publishCpuLimited,
+  uplinkVideoProtected = false,
   transportControlAvailable,
   transportControlUnsupported,
   senderParametersPreviouslyMutated,
@@ -117,6 +128,7 @@ export const shouldUseProducerTransportNetworkProfile = ({
   producerTopology: string;
   screenShareVideoActive: boolean;
   publishCpuLimited: boolean;
+  uplinkVideoProtected?: boolean;
   transportControlAvailable: boolean;
   transportControlUnsupported: boolean;
   senderParametersPreviouslyMutated: boolean;
@@ -124,6 +136,7 @@ export const shouldUseProducerTransportNetworkProfile = ({
   producerTopology === "vp8-simulcast" &&
   !screenShareVideoActive &&
   !publishCpuLimited &&
+  !uplinkVideoProtected &&
   transportControlAvailable &&
   !transportControlUnsupported &&
   !senderParametersPreviouslyMutated;
@@ -352,6 +365,7 @@ export type AdaptivePublishQualityDebugSnapshot = {
   timestamp: number;
   availableOutgoingBitrateBps: number | null;
   publishCpuLimited: boolean;
+  uplinkVideoProtectionMode: UplinkVideoProtectionMode;
   dataSaverMode: boolean;
   isCameraOff: boolean;
   participantCount: number;
@@ -513,6 +527,9 @@ const getCpuLimitedLiveProfile = (
 export function useAdaptivePublishQuality({
   enabled,
   availableOutgoingBitrateBps = null,
+  publishRttMs = null,
+  publishPacketLoss = null,
+  publishVideoBandwidthLimited = false,
   publishCpuLimited = false,
   dataSaverMode = false,
   soleReceiverCapacityProof = null,
@@ -540,8 +557,15 @@ export function useAdaptivePublishQuality({
 }: UseAdaptivePublishQualityOptions) {
   const recoveryWindowSinceRef = useRef<number | null>(null);
   const microphoneSendEstimateRef = useRef(INITIAL_MICROPHONE_SEND_ESTIMATE_STATE);
+  const uplinkVideoProtectionRef = useRef(INITIAL_UPLINK_VIDEO_PROTECTION_STATE);
+  const lastAppliedWebcamAdaptivePublishModeRef = useRef<{
+    producerId: string;
+    mode: UplinkVideoProtectionMode;
+  } | null>(null);
   useEffect(() => {
     microphoneSendEstimateRef.current = INITIAL_MICROPHONE_SEND_ESTIMATE_STATE;
+    uplinkVideoProtectionRef.current = INITIAL_UPLINK_VIDEO_PROTECTION_STATE;
+    lastAppliedWebcamAdaptivePublishModeRef.current = null;
   }, [producerTransportId]);
   const cpuLimitedWindowRef = useRef<BooleanWindow>({
     value: false,
@@ -599,6 +623,7 @@ export function useAdaptivePublishQuality({
         timestamp: now,
         availableOutgoingBitrateBps,
         publishCpuLimited,
+        uplinkVideoProtectionMode: uplinkVideoProtectionRef.current.mode,
         dataSaverMode,
         isCameraOff,
         participantCount,
@@ -697,6 +722,9 @@ export function useAdaptivePublishQuality({
         producerTopology: getWebcamProducerTopology(webcamProducer),
         screenShareVideoActive,
         publishCpuLimited,
+        uplinkVideoProtected:
+          uplinkVideoProtectionRef.current.mode !== "active" ||
+          getWebcamProducerAdaptivePublishMode(webcamProducer) !== "active",
         transportControlAvailable: Boolean(
           producerTransportId && setProducerTransportNetworkProfile,
         ),
@@ -756,12 +784,20 @@ export function useAdaptivePublishQuality({
           .find((track) => track.readyState === "live") ??
         webcamProducer?.track ??
         null;
-      if (webcamProducer && !webcamProducer.closed && rawCameraTrack) {
+      const adaptivePublishMode = uplinkVideoProtectionRef.current.mode;
+      if (
+        webcamProducer &&
+        !webcamProducer.closed &&
+        rawCameraTrack &&
+        adaptivePublishMode !== "paused"
+      ) {
+        const effectiveCaptureProfile =
+          adaptivePublishMode === "probing" ? "poor" : webcamProfile;
         const targetFrameRate = getWebcamCaptureFrameRateForNetworkProfile(
-          webcamProfile,
+          effectiveCaptureProfile,
           cameraPublishSettings,
         );
-        const cadenceSignature = `${rawCameraTrack.id}:${webcamProfile}:${targetFrameRate}`;
+        const cadenceSignature = `${rawCameraTrack.id}:${effectiveCaptureProfile}:${targetFrameRate}`;
         const previousCadenceApplication =
           cameraCaptureCadenceApplicationRef.current;
         if (
@@ -771,7 +807,7 @@ export function useAdaptivePublishQuality({
           try {
             await applyWebcamTrackNetworkProfile(
               rawCameraTrack,
-              webcamProfile,
+              effectiveCaptureProfile,
               cameraPublishSettings,
             );
             cameraCaptureCadenceApplicationRef.current = {
@@ -961,9 +997,11 @@ export function useAdaptivePublishQuality({
         const topologyMode = optimizeForSingleReceiver
           ? "single-receiver"
           : "adaptive-layers";
-        const signature = `${webcamProducer.id}:${webcamQuality}:${webcamProfile}:${topologyMode}:${cameraPublishSettings.maxBitrate}:${cameraPublishSettings.frameRate}:${cameraPublishSettings.degradationPreference}`;
+        const signature = `${webcamProducer.id}:${webcamQuality}:${webcamProfile}:${topologyMode}:${adaptivePublishMode}:${cameraPublishSettings.maxBitrate}:${cameraPublishSettings.frameRate}:${cameraPublishSettings.degradationPreference}`;
         if (lastAppliedProfilesRef.current.webcam !== signature) {
           try {
+            const previousMode =
+              getWebcamProducerAdaptivePublishMode(webcamProducer);
             await applyWebcamProducerNetworkProfile(
               webcamProducer,
               webcamQuality,
@@ -971,6 +1009,7 @@ export function useAdaptivePublishQuality({
               {
                 optimizeForSingleReceiver,
                 publishSettings: cameraPublishSettings,
+                adaptivePublishMode,
               },
             );
             lastAppliedProfilesRef.current.webcam = signature;
@@ -978,8 +1017,15 @@ export function useAdaptivePublishQuality({
               producerId: webcamProducer.id,
               profile: webcamProfile,
             };
+            lastAppliedWebcamAdaptivePublishModeRef.current = {
+              producerId: webcamProducer.id,
+              mode: adaptivePublishMode,
+            };
             webcamNetworkProfileAuthorityRef.current = "rtp-sender";
             senderParametersMutatedProducerIdRef.current = webcamProducer.id;
+            if (previousMode === "paused" && adaptivePublishMode !== "paused") {
+              void requestVideoSenderKeyFrame(webcamProducer.rtpSender);
+            }
             writeDebugSnapshot();
           } catch (error) {
             console.warn(
@@ -1375,7 +1421,8 @@ export function useAdaptivePublishQuality({
         videoQualityRef.current === "standard" &&
         !dataSaverMode &&
         !publishCpuLimited &&
-        !screenShareVideoActive;
+        !screenShareVideoActive &&
+        uplinkVideoProtectionRef.current.mode === "active";
 
       return {
         now: nowMonotonicMs,
@@ -1450,11 +1497,13 @@ export function useAdaptivePublishQuality({
       const networkProfile = screenShareVideoActive
         ? getScreenShareAwareWebcamProfile("good")
         : "good";
+      const adaptivePublishMode = uplinkVideoProtectionRef.current.mode;
       const request: WebcamProducerTopologyReplacementRequest = {
         target: command.target,
         expectedProducerId: command.expectedProducerId,
         quality: videoQualityRef.current,
         networkProfile,
+        ...(adaptivePublishMode !== "active" ? { adaptivePublishMode } : {}),
         ...(command.transition
           ? { transition: { ...command.transition } }
           : {}),
@@ -1522,6 +1571,8 @@ export function useAdaptivePublishQuality({
       const now = Date.now();
       recoveryWindowSinceRef.current = now;
       microphoneSendEstimateRef.current = INITIAL_MICROPHONE_SEND_ESTIMATE_STATE;
+      uplinkVideoProtectionRef.current = INITIAL_UPLINK_VIDEO_PROTECTION_STATE;
+      lastAppliedWebcamAdaptivePublishModeRef.current = null;
       cpuLimitedWindowRef.current = {
         value: publishCpuLimited,
         since: now,
@@ -1557,6 +1608,22 @@ export function useAdaptivePublishQuality({
       microphoneSendEstimateRef.current = stepMicrophoneSendEstimate(
         microphoneSendEstimateRef.current,
         availableOutgoingBitrateBps,
+        now,
+      );
+      const webcamProducerForProtection = videoProducerRef.current;
+      uplinkVideoProtectionRef.current = stepUplinkVideoProtection(
+        uplinkVideoProtectionRef.current,
+        {
+          availableOutgoingBitrateBps,
+          publishRttMs,
+          publishPacketLoss,
+          videoBandwidthLimited: publishVideoBandwidthLimited,
+          cameraActive: Boolean(
+            !isCameraOff &&
+              webcamProducerForProtection &&
+              !webcamProducerForProtection.closed,
+          ),
+        },
         now,
       );
       evaluateWebcamTopologyTransition();
@@ -1664,8 +1731,12 @@ export function useAdaptivePublishQuality({
             ),
           ])
         : liveProfile;
+      const uplinkProtectionMode = uplinkVideoProtectionRef.current.mode;
       const authoritativeLiveProfile =
-        effectiveLiveProfile ?? (topologyRefreshDue ? "good" : null);
+        effectiveLiveProfile ??
+        (topologyRefreshDue || uplinkProtectionMode !== "active"
+          ? "good"
+          : null);
       const applyAuthoritativeLiveProfile = () => {
         if (authoritativeLiveProfile && !updateInFlightRef.current) {
           requestLiveProducerProfile(authoritativeLiveProfile);
@@ -1707,7 +1778,11 @@ export function useAdaptivePublishQuality({
       }
       const captureCapped =
         authoritativeLiveProfile !== null && authoritativeLiveProfile !== "good";
-      if (startupSettled && !captureCapped) {
+      if (
+        startupSettled &&
+        !captureCapped &&
+        uplinkProtectionMode === "active"
+      ) {
         void restoreConfiguredCaptureIfNeeded().finally(() => {
           if (!updateInFlightRef.current) {
             requestLiveProducerProfile(authoritativeLiveProfile ?? "good");
@@ -1739,6 +1814,9 @@ export function useAdaptivePublishQuality({
     networkManagedVideoQualityRef,
     participantCount,
     publishCpuLimited,
+    publishPacketLoss,
+    publishRttMs,
+    publishVideoBandwidthLimited,
     requestLiveProducerProfile,
     restoreConfiguredCaptureIfNeeded,
     soleReceiverCapacityProof,

@@ -34,6 +34,7 @@ const makeConsumer = (
   id: string,
   options: {
     producerId?: string;
+    kind?: "audio" | "video";
     paused?: boolean;
     setPreferredLayersImplementation?: () => Promise<void>;
     resumeImplementation?: () => Promise<void>;
@@ -41,11 +42,12 @@ const makeConsumer = (
 ) => {
   const events = new EventEmitter();
   const observer = new EventEmitter();
+  const kind = options.kind ?? "video";
   const consumer = {
     id,
     producerId: options.producerId ?? "producer",
-    kind: "video",
-    type: "simulcast",
+    kind,
+    type: kind === "audio" ? "simple" : "simulcast",
     closed: false,
     paused: options.paused ?? true,
     producerPaused: false,
@@ -85,6 +87,7 @@ const makeHarness = (
     clientMode?: "participant" | "webinar_attendee";
     roomQuality?: "low" | "standard" | "high";
     producerType?: "webcam" | "screen";
+    producerKind?: "audio" | "video";
   } = {},
 ) => {
   const handlers = new Map<string, SocketHandler>();
@@ -111,7 +114,7 @@ const makeHarness = (
     getProducerInfoById: vi.fn().mockReturnValue({
       producerId: "producer",
       producerUserId: "owner",
-      kind: "video",
+      kind: options.producerKind ?? "video",
       type: options.producerType ?? "webcam",
       paused: false,
     }),
@@ -121,7 +124,7 @@ const makeHarness = (
         {
           producerId: "producer",
           producerUserId: "owner",
-          kind: "video",
+          kind: options.producerKind ?? "video",
           type: options.producerType ?? "webcam",
           paused: false,
         },
@@ -942,5 +945,36 @@ describe("planned consumer handoff acknowledgements", () => {
     const response: unknown = callback.mock.calls[0]?.[0];
     expect(response).toMatchObject({ id: consumer.id, producerId: "producer" });
     expect(response).not.toHaveProperty("plannedConsumerHandoffRequestId");
+  });
+
+  it("ADR 0038: enables RTX and NACK feedback when consuming audio producers", async () => {
+    const { client, handlers } = makeHarness({ producerKind: "audio" });
+    const consumer = makeConsumer("consumer-audio", {
+      kind: "audio",
+      paused: false,
+    });
+    client.consumerTransport = {
+      id: "recv-transport",
+      consume: vi.fn().mockResolvedValue(consumer),
+    } as unknown as WebRtcTransport;
+    const handler = handlers.get("consume") as unknown as ConsumeHandler;
+    const callback = vi.fn();
+
+    await handler(
+      {
+        transportId: "recv-transport",
+        producerId: "producer",
+        rtpCapabilities: {},
+      },
+      callback,
+    );
+
+    expect(client.consumerTransport.consume).toHaveBeenCalledWith(
+      expect.objectContaining({
+        producerId: "producer",
+        paused: false,
+        enableRtx: true,
+      }),
+    );
   });
 });

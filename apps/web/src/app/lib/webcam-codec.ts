@@ -23,8 +23,18 @@ import type {
   ResolvedCameraPublishSettings,
   ResolvedScreenSharePublishSettings,
 } from "./media-quality-settings";
+import type { UplinkVideoProtectionMode } from "./uplink-video-protection";
 
 const producerProfileMutationTails = new WeakMap<Producer, Promise<void>>();
+const producerAdaptivePublishModes = new WeakMap<
+  Producer,
+  UplinkVideoProtectionMode
+>();
+
+export const getWebcamProducerAdaptivePublishMode = (
+  producer: Producer | null | undefined,
+): UplinkVideoProtectionMode =>
+  producer ? (producerAdaptivePublishModes.get(producer) ?? "active") : "active";
 
 const serializeProducerProfileMutation = (
   producer: Producer,
@@ -224,6 +234,7 @@ type ProduceWebcamTrackOptions = {
   receiverCapacityTransition?: WebcamReceiverCapacityTransition;
   codecPolicy?: WebcamCodecPolicy | null;
   publishSettings?: ResolvedCameraPublishSettings;
+  adaptivePublishMode?: UplinkVideoProtectionMode;
 };
 
 export type WebcamReceiverCapacityTransition = {
@@ -335,6 +346,13 @@ const SURVIVAL_BANDWIDTH_CAPTURE_TARGETS = {
   poor: { width: 426, height: 240 },
   emergency: { width: 320, height: 180 },
 } as const;
+export const UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS = 80_000;
+export const UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE = 12;
+const UPLINK_PROBE_SURVIVAL_CAPTURE_TARGET = {
+  width: 320,
+  height: 180,
+} as const;
+const UPLINK_PROBE_UNKNOWN_CAPTURE_SCALE = 2;
 const STANDARD_GOOD_START_BITRATE_KBPS = 1_800;
 const LOW_GOOD_START_BITRATE_KBPS = 300;
 const FAIR_START_BITRATE_KBPS = 350;
@@ -610,12 +628,52 @@ export const getWebcamSenderRtpPriority = (
   return getWebcamRtpPriority(profile, 0);
 };
 
+const getProbeSurvivalEncodingCap = (cap: {
+  maxBitrate: number;
+  maxFramerate: number;
+}): { maxBitrate: number; maxFramerate: number } => ({
+  maxBitrate: Math.min(cap.maxBitrate, UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS),
+  maxFramerate: Math.min(cap.maxFramerate, UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE),
+});
+
+const getProbeSurvivalScaleResolutionDownBy = (
+  current: number | undefined,
+  captureSize: CaptureSize,
+): number => {
+  const hasKnownCaptureSize =
+    (captureSize.width !== null && captureSize.width > 0) ||
+    (captureSize.height !== null && captureSize.height > 0);
+  const targetScale = hasKnownCaptureSize
+    ? (getCaptureScaleForTarget(
+        captureSize,
+        UPLINK_PROBE_SURVIVAL_CAPTURE_TARGET,
+      ) ?? 1)
+    : UPLINK_PROBE_UNKNOWN_CAPTURE_SCALE;
+  return typeof current === "number" && Number.isFinite(current)
+    ? Math.max(current, targetScale)
+    : targetScale;
+};
+
+const resolveAdaptiveEncodingActive = (
+  baseActive: boolean,
+  adaptivePublishMode: UplinkVideoProtectionMode,
+  layerRank: number,
+  encodingCount: number,
+): boolean => {
+  if (adaptivePublishMode === "paused") return false;
+  if (adaptivePublishMode === "probing") {
+    return encodingCount > 1 ? (layerRank === 0 ? baseActive : false) : baseActive;
+  }
+  return baseActive;
+};
+
 const applyNetworkProfileToInitialWebcamEncodings = (
   encodings: readonly WebcamProduceEncoding[],
   quality: VideoQuality,
   profile: WebcamProducerNetworkProfile,
   captureSize: CaptureSize,
   publishSettings?: ResolvedCameraPublishSettings,
+  adaptivePublishMode: UplinkVideoProtectionMode = "active",
 ) => {
   const layerRanks = getEncodingRanks(encodings);
   const configuredCaps = getBaseEncodingCaps(
@@ -631,24 +689,39 @@ const applyNetworkProfileToInitialWebcamEncodings = (
       encodings.length > 1
         ? getStableSimulcastProfileCap(base, profile, layerRank)
         : getProfileAdjustedCap(base, quality, profile, layerRank);
+    const effectiveCap =
+      adaptivePublishMode === "probing" &&
+      (encodings.length === 1 || layerRank === 0)
+        ? getProbeSurvivalEncodingCap(adjusted)
+        : adjusted;
+    const baseScale =
+      "scaleResolutionDownBy" in encoding
+        ? encoding.scaleResolutionDownBy
+        : undefined;
+    const nextScale =
+      encodings.length > 1
+        ? baseScale
+        : adaptivePublishMode === "probing"
+          ? getProbeSurvivalScaleResolutionDownBy(baseScale, captureSize)
+          : getCaptureAdjustedScaleResolutionDownBy(
+              baseScale,
+              profile,
+              layerRank,
+              captureSize,
+            );
     return {
       ...encoding,
-      active: base.active,
-      ...("scaleResolutionDownBy" in encoding
-        ? {
-            scaleResolutionDownBy:
-              encodings.length > 1
-                ? encoding.scaleResolutionDownBy
-                : getCaptureAdjustedScaleResolutionDownBy(
-                    encoding.scaleResolutionDownBy,
-                    profile,
-                    layerRank,
-                    captureSize,
-                  ),
-          }
+      active: resolveAdaptiveEncodingActive(
+        base.active,
+        adaptivePublishMode,
+        layerRank,
+        encodings.length,
+      ),
+      ...(typeof nextScale === "number"
+        ? { scaleResolutionDownBy: nextScale }
         : {}),
-      maxBitrate: adjusted.maxBitrate,
-      maxFramerate: adjusted.maxFramerate,
+      maxBitrate: effectiveCap.maxBitrate,
+      maxFramerate: effectiveCap.maxFramerate,
     };
   });
 };
@@ -865,10 +938,12 @@ const applyWebcamEncodingCaps = async (
   profile: WebcamProducerNetworkProfile,
   optimizeForSingleReceiver: boolean,
   publishSettings?: ResolvedCameraPublishSettings,
+  adaptivePublishMode: UplinkVideoProtectionMode = "active",
 ): Promise<void> => {
   const sender = producer.rtpSender;
   const vp9Svc = isVp9SvcWebcamProducer(producer);
   const singleReceiverVp8 =
+    adaptivePublishMode === "active" &&
     optimizeForSingleReceiver &&
     quality === "standard" &&
     profile === "good" &&
@@ -877,16 +952,27 @@ const applyWebcamEncodingCaps = async (
     const parameters = sender.getParameters();
     const encodings = parameters.encodings ?? [];
     if (encodings.length > 0) {
+      const captureSize = getTrackCaptureSize(producer.track);
       if (vp9Svc) {
-        const cap = getVp9SvcEncodingCap(quality, profile, publishSettings);
-        const scaleResolutionDownBy = getVp9SvcScaleResolutionDownBy();
+        const baseCap = getVp9SvcEncodingCap(quality, profile, publishSettings);
+        const cap =
+          adaptivePublishMode === "probing"
+            ? getProbeSurvivalEncodingCap(baseCap)
+            : baseCap;
+        const scaleResolutionDownBy =
+          adaptivePublishMode === "probing"
+            ? getProbeSurvivalScaleResolutionDownBy(
+                getVp9SvcScaleResolutionDownBy(),
+                captureSize,
+              )
+            : getVp9SvcScaleResolutionDownBy();
         await setSenderParametersWithPreferences(
           sender,
           {
             ...parameters,
             encodings: encodings.map((encoding) => ({
               ...encoding,
-              active: true,
+              active: adaptivePublishMode !== "paused",
               maxBitrate: cap.maxBitrate,
               maxFramerate: cap.maxFramerate,
               scaleResolutionDownBy,
@@ -919,7 +1005,6 @@ const applyWebcamEncodingCaps = async (
         );
         throw topologyError;
       }
-      const captureSize = getTrackCaptureSize(producer.track);
       const baseCaps = getBaseEncodingCaps(
         quality,
         encodings.length,
@@ -930,7 +1015,10 @@ const applyWebcamEncodingCaps = async (
       const canMutateSenderPriorityWithoutRebuildingTopology =
         encodings.length === 1;
       const senderPriority = canMutateSenderPriorityWithoutRebuildingTopology
-        ? getWebcamSenderRtpPriority(profile, singleReceiverVp8)
+        ? getWebcamSenderRtpPriority(
+            adaptivePublishMode === "probing" ? "emergency" : profile,
+            singleReceiverVp8,
+          )
         : undefined;
       const nextEncodings = encodings.map((encoding, index) => {
         const layerRank = layerRanks[index] ?? index;
@@ -949,20 +1037,40 @@ const applyWebcamEncodingCaps = async (
             ? (VP8_SINGLE_RECEIVER_STANDBY_CAPS[layerRank] ??
               VP8_SINGLE_RECEIVER_STANDBY_CAPS[highestLayerRank])
             : null;
-        return {
-          ...encoding,
-          active: base.active,
-          maxBitrate: standbyCap?.maxBitrate ?? adjusted.maxBitrate,
-          maxFramerate: standbyCap?.maxFramerate ?? adjusted.maxFramerate,
-          scaleResolutionDownBy:
-            encodings.length > 1
-              ? base.scaleResolutionDownBy
+        const encodingActive = resolveAdaptiveEncodingActive(
+          base.active,
+          adaptivePublishMode,
+          layerRank,
+          encodings.length,
+        );
+        const effectiveCap =
+          adaptivePublishMode === "probing" &&
+          (encodings.length === 1 || layerRank === 0)
+            ? getProbeSurvivalEncodingCap(adjusted)
+            : {
+                maxBitrate: standbyCap?.maxBitrate ?? adjusted.maxBitrate,
+                maxFramerate: standbyCap?.maxFramerate ?? adjusted.maxFramerate,
+              };
+        const scaleResolutionDownBy =
+          encodings.length > 1
+            ? base.scaleResolutionDownBy
+            : adaptivePublishMode === "probing"
+              ? getProbeSurvivalScaleResolutionDownBy(
+                  base.scaleResolutionDownBy,
+                  captureSize,
+                )
               : getCaptureAdjustedScaleResolutionDownBy(
                   base.scaleResolutionDownBy,
                   profile,
                   layerRank,
                   captureSize,
-                ),
+                );
+        return {
+          ...encoding,
+          active: encodingActive,
+          maxBitrate: effectiveCap.maxBitrate,
+          maxFramerate: effectiveCap.maxFramerate,
+          scaleResolutionDownBy,
           ...(index === 0 && senderPriority
             ? {
                 priority: senderPriority,
@@ -985,6 +1093,11 @@ const applyWebcamEncodingCaps = async (
     }
   }
 
+  if (adaptivePublishMode === "paused") {
+    await producer.setRtpEncodingParameters({ active: false });
+    return;
+  }
+
   const [base] = getBaseEncodingCaps(quality, 1, publishSettings);
   const adjusted = vp9Svc
     ? getVp9SvcEncodingCap(quality, profile, publishSettings)
@@ -996,12 +1109,24 @@ const applyWebcamEncodingCaps = async (
     0,
     captureSize,
   );
-  const appliedScaleResolutionDownBy = vp9Svc
+  const baseScaleResolutionDownBy = vp9Svc
     ? getVp9SvcScaleResolutionDownBy()
     : fallbackScaleResolutionDownBy;
+  const effectiveCap =
+    adaptivePublishMode === "probing"
+      ? getProbeSurvivalEncodingCap(adjusted)
+      : adjusted;
+  const appliedScaleResolutionDownBy =
+    adaptivePublishMode === "probing"
+      ? getProbeSurvivalScaleResolutionDownBy(
+          baseScaleResolutionDownBy,
+          captureSize,
+        )
+      : baseScaleResolutionDownBy;
   await producer.setRtpEncodingParameters({
-    maxBitrate: adjusted.maxBitrate,
-    maxFramerate: adjusted.maxFramerate,
+    active: true,
+    maxBitrate: effectiveCap.maxBitrate,
+    maxFramerate: effectiveCap.maxFramerate,
     ...(typeof appliedScaleResolutionDownBy === "number"
       ? { scaleResolutionDownBy: appliedScaleResolutionDownBy }
       : {}),
@@ -1423,6 +1548,7 @@ export async function produceWebcamTrack({
   receiverCapacityTransition,
   codecPolicy = null,
   publishSettings,
+  adaptivePublishMode = "active",
 }: ProduceWebcamTrackOptions): Promise<Producer> {
   const captureSize = getTrackCaptureSize(track);
   const buildOptions = (
@@ -1438,6 +1564,7 @@ export async function produceWebcamTrack({
       networkProfile,
       captureSize,
       publishSettings,
+      adaptivePublishMode,
     ),
     codecOptions: buildWebcamCodecOptions(quality, networkProfile),
     stopTracks: false,
@@ -1456,27 +1583,45 @@ export async function produceWebcamTrack({
     },
   });
 
-  const finishProducer = async (producer: Producer): Promise<Producer> =>
-    producer;
+  const finishProducer = async (producer: Producer): Promise<Producer> => {
+    if (adaptivePublishMode !== "active") {
+      producerAdaptivePublishModes.set(producer, adaptivePublishMode);
+    }
+    return producer;
+  };
 
   if (codecPolicy?.codec === "vp9") {
     if (!preferredCodec) {
       throw new Error("Room requires VP9 profile 0, but the sender codec is unavailable");
     }
-    const cap = getVp9SvcEncodingCap(
+    const baseCap = getVp9SvcEncodingCap(
       quality,
       networkProfile,
       publishSettings,
     );
+    const cap =
+      adaptivePublishMode === "probing"
+        ? getProbeSurvivalEncodingCap(baseCap)
+        : baseCap;
+    const scaleResolutionDownBy =
+      adaptivePublishMode === "probing"
+        ? getProbeSurvivalScaleResolutionDownBy(
+            getVp9SvcScaleResolutionDownBy(),
+            captureSize,
+          )
+        : undefined;
     return finishProducer(
       await transport.produce({
         track,
         encodings: [
           {
-            active: true,
+            active: adaptivePublishMode !== "paused",
             scalabilityMode: VP9_SVC_SCALABILITY_MODE,
             maxBitrate: cap.maxBitrate,
             maxFramerate: cap.maxFramerate,
+            ...(typeof scaleResolutionDownBy === "number"
+              ? { scaleResolutionDownBy }
+              : {}),
           },
         ],
         codecOptions: buildWebcamCodecOptions(quality, networkProfile),
@@ -1542,17 +1687,25 @@ const applyWebcamProducerNetworkProfileNow = async (
   options: {
     optimizeForSingleReceiver?: boolean;
     publishSettings?: ResolvedCameraPublishSettings;
+    adaptivePublishMode?: UplinkVideoProtectionMode;
   } = {},
 ): Promise<void> => {
   if (producer.kind !== "video" || producer.closed) return;
 
+  const adaptivePublishMode =
+    options.adaptivePublishMode ??
+    getWebcamProducerAdaptivePublishMode(producer);
   await applyWebcamEncodingCaps(
     producer,
     quality,
     profile,
     options.optimizeForSingleReceiver === true,
     options.publishSettings,
+    adaptivePublishMode,
   );
+  if (options.adaptivePublishMode !== undefined) {
+    producerAdaptivePublishModes.set(producer, options.adaptivePublishMode);
+  }
 };
 
 export function applyWebcamProducerNetworkProfile(
@@ -1562,6 +1715,7 @@ export function applyWebcamProducerNetworkProfile(
   options: {
     optimizeForSingleReceiver?: boolean;
     publishSettings?: ResolvedCameraPublishSettings;
+    adaptivePublishMode?: UplinkVideoProtectionMode;
   } = {},
 ): Promise<void> {
   return serializeProducerProfileMutation(producer, () =>
