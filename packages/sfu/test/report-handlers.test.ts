@@ -285,7 +285,7 @@ describe("reporting a message", () => {
     expect(mail.mailed[0]?.text).toContain(`Reported person:\n  Sam (${sam.userId}), guest`);
   });
 
-  it("lets only the two people in a direct message report it, and never replays it to a new arrival", async () => {
+  it("lets only the person who got a direct message report it, and never replays it to a new arrival", async () => {
     const call = meeting();
     const ashaTab = await call.enter(asha);
     const samTab = await call.enter(sam);
@@ -293,6 +293,7 @@ describe("reporting a message", () => {
     const id = await samTab.say(`/dm ${seatOf(asha)} meet me outside`);
 
     expect(await moTab.report(message(id))).toEqual({ error: "Message not found" });
+    expect(await samTab.report(message(id))).toEqual({ error: "Message not found" });
     expect(mail.mailed).toEqual([]);
     expect(JSON.stringify(call.room().getChatHistorySnapshot())).not.toContain("meet me outside");
 
@@ -460,6 +461,20 @@ describe("a flood of reports", () => {
     });
     vi.setSystemTime(Date.now() + (refusal.retryAfterMs as number));
     expect(await moTab.report(person(asha))).toEqual({ ok: true });
+  });
+
+  it("tells the same wait to a guest who keeps trying, because a refusal uses up nothing", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const moTab = await call.enter(mo);
+    await flood(call, throwawayGuests(6));
+
+    for (let attempt = 0; attempt < 2 * RATE_LIMITS.report.capacity; attempt += 1) {
+      expect(await moTab.report(person(asha))).toEqual({
+        error: "Too many reports",
+        retryAfterMs: expect.closeTo(60_000, -4) as number,
+      });
+    }
   });
 
   it("limits a room where many accounts report", async () => {
