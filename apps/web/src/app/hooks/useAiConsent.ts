@@ -3,10 +3,10 @@
 import type { RoomAiState } from "@conclave/ai/room";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  noAiConsent,
   readAiConsent,
   saveAiConsent,
   withAiConsent,
+  type AiConsent,
   type AiUse,
   type ConsentCompany,
 } from "../lib/ai-consent";
@@ -26,6 +26,7 @@ export interface AiConsentController {
   request: AiConsentRequest | null;
   answer: (accepted: boolean) => void;
   confirmAiUse: ConfirmAiUse;
+  agreed: AiConsent;
 }
 
 export function useAiConsent(
@@ -34,7 +35,8 @@ export function useAiConsent(
 ): AiConsentController {
   const [request, setRequest] = useState<AiConsentRequest | null>(null);
   const answerRef = useRef<((accepted: boolean) => void) | null>(null);
-  const acceptedHereRef = useRef(noAiConsent());
+  const [agreed, setAgreed] = useState(readAiConsent);
+  const agreedRef = useRef(agreed);
 
   const answer = useCallback((accepted: boolean) => {
     const resolve = answerRef.current;
@@ -45,11 +47,17 @@ export function useAiConsent(
 
   const hasAccepted = useCallback(
     (use: AiUse, companies: readonly ConsentCompany[]) => {
-      const accepted = [...acceptedHereRef.current[use], ...readAiConsent()[use]];
+      const accepted = [...agreedRef.current[use], ...readAiConsent()[use]];
       return companies.every((company) => accepted.includes(company));
     },
     [],
   );
+
+  const remember = useCallback((use: AiUse, companies: readonly ConsentCompany[]) => {
+    agreedRef.current = withAiConsent(agreedRef.current, use, companies);
+    setAgreed(agreedRef.current);
+    saveAiConsent(use, companies);
+  }, []);
 
   const confirmAiUse = useCallback<ConfirmAiUse>(
     async (use, companiesInUse, signal) => {
@@ -57,7 +65,10 @@ export function useAiConsent(
         const room = await loadRoomAi();
         if (!room || signal?.aborted) return false;
         const companies = companiesInUse(room);
-        if (hasAccepted(use, companies)) return true;
+        if (hasAccepted(use, companies)) {
+          remember(use, companies);
+          return true;
+        }
         answer(false);
         const accepted = await new Promise<boolean>((resolve) => {
           answerRef.current = resolve;
@@ -71,12 +82,11 @@ export function useAiConsent(
           );
         });
         if (!accepted) return false;
-        acceptedHereRef.current = withAiConsent(acceptedHereRef.current, use, companies);
-        saveAiConsent(use, companies);
+        remember(use, companies);
       }
       return false;
     },
-    [answer, hasAccepted, loadRoomAi],
+    [answer, hasAccepted, loadRoomAi, remember],
   );
 
   useEffect(() => {
@@ -90,5 +100,5 @@ export function useAiConsent(
     [],
   );
 
-  return { request, answer, confirmAiUse };
+  return { request, answer, confirmAiUse, agreed };
 }

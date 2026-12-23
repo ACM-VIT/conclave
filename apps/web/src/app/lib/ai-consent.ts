@@ -126,3 +126,26 @@ export const saveAiConsent = (use: AiUse, companies: readonly ConsentCompany[]):
     );
   } catch {}
 };
+
+const toldSchema = z.object({ startedAt: z.number(), companies: companiesSchema });
+const toldStorageKey = (roomId: string) => `conclave:live-notes-told:${roomId}`;
+
+export const readToldCompanies = (roomId: string, startedAt: number): ConsentCompany[] => {
+  try {
+    const stored: unknown = JSON.parse(window.sessionStorage.getItem(toldStorageKey(roomId)) ?? "null");
+    const told = toldSchema.safeParse(stored).data;
+    return told?.startedAt === startedAt ? told.companies : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveToldCompanies = (
+  roomId: string,
+  startedAt: number,
+  companies: readonly ConsentCompany[],
+): void => {
+  try {
+    window.sessionStorage.setItem(toldStorageKey(roomId), JSON.stringify({ startedAt, companies }));
+  } catch {}
+};

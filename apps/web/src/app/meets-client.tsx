@@ -1143,6 +1143,7 @@ export default function MeetsClient({
     request: aiConsentRequest,
     answer: answerAiConsent,
     confirmAiUse,
+    agreed: agreedAiCompanies,
   } = useAiConsent(connectionState !== "disconnected", loadRoomAi);
   const confirmLiveNotesResume = useCallback(
     (session: TranscriptSessionState) =>
@@ -2675,11 +2676,14 @@ export default function MeetsClient({
 
   const roomAi = useRoomAi(appsSocket, connectionState === "joined" && !isWebinarAttendee, userId, canModerateMeeting, roomId);
   useEffect(() => { roomAiRef.current = roomAi; }, [roomAi]);
+  const notesCompanies = roomAi.ready ? liveNotesCompanies(transcript.session, roomAi.state) : null;
   const liveNotesNotice = useLiveNotesNotice({
     roomId,
     hasLeft: connectionState === "disconnected",
     session: transcript.session,
     currentUserId: userId,
+    companies: notesCompanies,
+    agreedCompanies: agreedAiCompanies.liveNotes,
   });
   const voiceAgent = useVoiceAgentParticipant({
     roomAi,
@@ -3620,10 +3624,10 @@ export default function MeetsClient({
         sendChat={sendChat}
         confirmAiUse={confirmAiUse}
         liveNotesNotice={
-          liveNotesNotice.isShown ? (
+          liveNotesNotice.isShown && notesCompanies ? (
             <InCallNoticeCard
               icon={NotebookText}
-              title={liveNotesNoticeText(liveNotesCompanies(transcript.session, roomAi.state))}
+              title={liveNotesNoticeText(notesCompanies)}
               choices={[
                 { label: "OK", onSelect: liveNotesNotice.accept },
                 { label: "Leave", onSelect: leaveRoom },
