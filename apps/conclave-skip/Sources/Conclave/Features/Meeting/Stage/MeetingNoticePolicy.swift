@@ -101,8 +101,8 @@ enum NoticeKind {
     static let shareFailed = "shareFailed"
 
     static let bannerKinds: [String] = [offline, captivePortal, reconnecting, serverRestart, recapPosting, onHold, audioPaused,
-                                        knock, sharing, shareRestoreFailed, shareNotSending, hostNotice, liveNotesStarted,
-                                        catchUp, audioOnly, veryPoorConnection, permission, notificationsOff]
+                                        knock, sharing, shareRestoreFailed, shareNotSending, hostNotice, catchUp, audioOnly,
+                                        veryPoorConnection, permission, notificationsOff]
 
     static let eventToastKinds: [String] = [joined, left, handRaised, hostMutedYou, hostCameraOff, hostLoweredHand,
                                             hostStoppedShare, becameHost, lostHost, routeChanged, actionFailed, rateLimited,
@@ -364,8 +364,7 @@ enum MeetingNoticePolicy {
     static let permissionMicrophone = "microphone"
 
     static func bannerCandidates(_ inputs: StageNoticeInputs, hostNotice: MeetingNotice?,
-                                 currentPanel: String, platform: String, knockPending: Bool = false,
-                                 toldProviders: Set<String> = []) -> [MeetingNotice] {
+                                 currentPanel: String, platform: String, knockPending: Bool = false) -> [MeetingNotice] {
         var result: [MeetingNotice] = []
         let android = platform == NoticePlatform.android
         if android && inputs.isCaptivePortal {
@@ -422,22 +421,13 @@ enum MeetingNoticePolicy {
                                              actions: [NoticeAction.make(NoticeAction.view), second], isDismissible: false,
                                              announcement: peopleShown ? NoticeAnnouncement.none : NoticeAnnouncement.assertiveOnce))
         }
-        let untold = AIProviderPolicy.decoded(inputs.liveNotesProviders).filter { provider in !toldProviders.contains(provider) }
-        if !untold.isEmpty {
-            result.append(MeetingNotice.make(id: NoticeKind.liveNotesStarted + ":" + AIProviderPolicy.encoded(untold),
-                                             kind: NoticeKind.liveNotesStarted, lane: NoticeLane.banner, priority: 9,
-                                             severity: NoticeSeverity.info,
-                                             actions: [NoticeAction.make(NoticeAction.acknowledge),
-                                                       NoticeAction.make(NoticeAction.leave)],
-                                             isDismissible: true, detail: inputs.liveNotesProviders))
-        }
         if inputs.isScreenSharing {
-            result.append(banner(NoticeKind.sharing, 10, NoticeSeverity.info, arm: "",
+            result.append(banner(NoticeKind.sharing, 9, NoticeSeverity.info, arm: "",
                                  actions: [NoticeAction.make(NoticeAction.stopSharing)], dismissible: false))
         }
         if inputs.shareIssue == shareIssueRestoreFailed || inputs.shareIssue == shareIssueNotSending {
             let kind = inputs.shareIssue == shareIssueRestoreFailed ? NoticeKind.shareRestoreFailed : NoticeKind.shareNotSending
-            result.append(banner(kind, 11, NoticeSeverity.warning, arm: String(inputs.shareIssueSerial),
+            result.append(banner(kind, 10, NoticeSeverity.warning, arm: String(inputs.shareIssueSerial),
                                  actions: [NoticeAction.make(NoticeAction.shareAgain)], dismissible: true))
         }
         if let notice = hostNotice {
@@ -445,36 +435,46 @@ enum MeetingNoticePolicy {
         }
         if inputs.catchUpMinutes > 0 && currentPanel != MeetingPanel.transcript.rawValue {
             result.append(MeetingNotice.make(id: NoticeKind.catchUp + ":call", kind: NoticeKind.catchUp,
-                                             lane: NoticeLane.banner, priority: 13, severity: NoticeSeverity.info,
+                                             lane: NoticeLane.banner, priority: 12, severity: NoticeSeverity.info,
                                              count: inputs.catchUpMinutes,
                                              actions: [NoticeAction.make(NoticeAction.catchUp)], isDismissible: true))
         }
         if inputs.isAudioOnly {
-            result.append(banner(NoticeKind.audioOnly, 14, NoticeSeverity.info, arm: "",
+            result.append(banner(NoticeKind.audioOnly, 13, NoticeSeverity.info, arm: "",
                                  actions: [NoticeAction.make(NoticeAction.turnOffAudioOnly)], dismissible: false))
         }
         if inputs.connectionQuality == ConnectionQuality.emergency && !inputs.isAudioOnly {
-            result.append(banner(NoticeKind.veryPoorConnection, 15, NoticeSeverity.warning, arm: "",
+            result.append(banner(NoticeKind.veryPoorConnection, 14, NoticeSeverity.warning, arm: "",
                                  actions: [NoticeAction.make(NoticeAction.useAudioOnly)], dismissible: true))
         }
         if inputs.microphonePermissionRevoked {
             result.append(MeetingNotice.make(id: NoticeKind.permission + ":" + permissionMicrophone, kind: NoticeKind.permission,
-                                             lane: NoticeLane.banner, priority: 16, severity: NoticeSeverity.warning,
+                                             lane: NoticeLane.banner, priority: 15, severity: NoticeSeverity.warning,
                                              actions: [NoticeAction.make(NoticeAction.openSettings)], isDismissible: true,
                                              detail: permissionMicrophone))
         }
         if inputs.cameraPermissionRevoked {
             result.append(MeetingNotice.make(id: NoticeKind.permission + ":" + permissionCamera, kind: NoticeKind.permission,
-                                             lane: NoticeLane.banner, priority: 16, severity: NoticeSeverity.warning,
+                                             lane: NoticeLane.banner, priority: 15, severity: NoticeSeverity.warning,
                                              actions: [NoticeAction.make(NoticeAction.openSettings)], isDismissible: true,
                                              detail: permissionCamera))
         }
         if android && inputs.showsNotificationsPrime {
-            result.append(banner(NoticeKind.notificationsOff, 17, NoticeSeverity.info, arm: "session",
+            result.append(banner(NoticeKind.notificationsOff, 16, NoticeSeverity.info, arm: "session",
                                  actions: [NoticeAction.make(NoticeAction.allow), NoticeAction.make(NoticeAction.notNow)],
                                  dismissible: true))
         }
         return result
+    }
+
+    static func aiNotice(_ inputs: StageNoticeInputs, toldProviders: Set<String>) -> MeetingNotice? {
+        if inputs.isAttendee { return nil }
+        let untold = AIProviderPolicy.decoded(inputs.liveNotesProviders).filter { provider in !toldProviders.contains(provider) }
+        if untold.isEmpty { return nil }
+        return MeetingNotice.make(id: NoticeKind.liveNotesStarted + ":" + AIProviderPolicy.encoded(untold),
+                                  kind: NoticeKind.liveNotesStarted, lane: NoticeLane.banner, severity: NoticeSeverity.info,
+                                  actions: [NoticeAction.make(NoticeAction.acknowledge), NoticeAction.make(NoticeAction.leave)],
+                                  isDismissible: true, detail: inputs.liveNotesProviders)
     }
 
     private static func banner(_ kind: String, _ priority: Int, _ severity: NoticeSeverity, arm: String,
@@ -493,7 +493,7 @@ enum MeetingNoticePolicy {
         if text.count > longNoticeCharacters { actions.append(NoticeAction.make(NoticeAction.expand)) }
         let bounded = text.count > maxNoticeCharacters ? String(text.prefix(maxNoticeCharacters)) : text
         return MeetingNotice.make(id: NoticeKind.hostNotice + ":" + String(serial), kind: NoticeKind.hostNotice,
-                                  lane: NoticeLane.banner, priority: 12, severity: severity, userId: senderId, name: senderName,
+                                  lane: NoticeLane.banner, priority: 11, severity: severity, userId: senderId, name: senderName,
                                   serverText: bounded, actions: actions, isDismissible: true, detail: level,
                                   expiresAtMillis: expiresAtMillis)
     }
@@ -653,6 +653,7 @@ final class MeetingNoticeCenter {
             dropToasts { notice in !MeetingNoticePolicy.attendeeSeesToast(notice) }
         }
         toldProviders.formUnion(AIProviderPolicy.decoded(next.agreedLiveNotesProviders))
+        aiNotice = MeetingNoticePolicy.aiNotice(next, toldProviders: toldProviders)
         recomputeBanner(nowMillis: nowMillis)
         return chimes
     }
@@ -769,12 +770,13 @@ final class MeetingNoticeCenter {
             promote()
             return
         }
+        if let shown = aiNotice, shown.id == id {
+            toldProviders.formUnion(AIProviderPolicy.decoded(shown.detail))
+            aiNotice = nil
+            return
+        }
         if let shown = banner, shown.id == id, shown.isDismissible {
-            if shown.kind == NoticeKind.liveNotesStarted {
-                toldProviders.formUnion(AIProviderPolicy.decoded(shown.detail))
-            } else {
-                dismissed[shown.kind] = shown.id
-            }
+            dismissed[shown.kind] = shown.id
             if shown.kind == NoticeKind.hostNotice { clearHostNotice() }
             recomputeBanner(nowMillis: nowMillis)
             return
@@ -834,6 +836,7 @@ final class MeetingNoticeCenter {
 
     func reset() {
         banner = nil
+        aiNotice = nil
         toast = nil
         queue = []
         isToastLaneSuspended = false
@@ -862,8 +865,7 @@ final class MeetingNoticeCenter {
         }
         let candidates = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: hostCandidate,
                                                               currentPanel: currentPanel,
-                                                              platform: platform, knockPending: knockActionsPending,
-                                                              toldProviders: toldProviders)
+                                                              platform: platform, knockPending: knockActionsPending)
         var top: MeetingNotice? = nil
         for candidate in candidates {
             if dismissed[candidate.kind] == candidate.id { continue }

@@ -138,10 +138,9 @@ internal object ConclaveBannerLaneMetrics {
 internal fun ConclaveBannerLane(
     noticeId: String?, identifier: String, modifier: Modifier = Modifier, content: @Composable () -> Unit,
 ) {
-    Box(modifier.fillMaxWidth().padding(horizontal = DesignTokens.space12.dp).padding(top = DesignTokens.space8.dp)
-        .testTag(identifier), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.fillMaxWidth().padding(horizontal = DesignTokens.space12.dp).testTag(identifier), contentAlignment = Alignment.TopCenter) {
         ConclaveBannerPresence(visible = noticeId != null, modifier = Modifier.widthIn(max = ConclaveBannerLaneMetrics.MAX_WIDTH_DP.dp)) {
-            content()
+            Box(Modifier.padding(top = DesignTokens.space8.dp)) { content() }
         }
     }
 }

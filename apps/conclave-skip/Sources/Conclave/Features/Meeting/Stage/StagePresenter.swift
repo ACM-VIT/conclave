@@ -914,6 +914,7 @@ final class StagePresenter {
     func performNoticeAction(noticeId: String, actionId: String) {
         var target: MeetingNotice? = nil
         if let shown = banner, shown.id == noticeId { target = shown }
+        if let shown = aiNotice, shown.id == noticeId { target = shown }
         if let shown = toast, shown.id == noticeId { target = shown }
         guard let notice = target, notice.hasAction(actionId) else { return }
         switch actionId {
@@ -1004,7 +1005,7 @@ final class StagePresenter {
     func noticesReadout() -> String {
         let shownBanner = banner?.kind ?? "none"
         let shownToast = toast?.kind ?? "none"
-        return "banner=" + shownBanner + " toast=" + shownToast + " queued=" + String(queuedToasts) + " dropped="
+        return "banner=" + shownBanner + " ai=" + (aiNotice?.detail ?? "none") + " toast=" + shownToast + " queued=" + String(queuedToasts) + " dropped="
             + String(notices.droppedToasts) + " suspended=" + (notices.isToastLaneSuspended ? "1" : "0") + " chimes="
             + String(sounds.playCount)
     }
@@ -1051,6 +1052,8 @@ final class StagePresenter {
     private func publishNotices() {
         let nextBanner = notices.banner
         if nextBanner != banner { banner = nextBanner }
+        let nextAINotice = notices.aiNotice
+        if nextAINotice != aiNotice { aiNotice = nextAINotice }
         let nextToast = notices.toast
         if nextToast != toast { toast = nextToast }
         let waiting = notices.queue.count

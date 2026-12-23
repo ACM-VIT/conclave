@@ -215,10 +215,10 @@ struct ConclaveBannerLane<Content: View>: View {
             content()
                 .id(noticeID)
                 .frame(maxWidth: ConclaveBannerLaneMetrics.maxWidth)
+                .padding(.top, CGFloat(DesignTokens.space8))
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CGFloat(DesignTokens.space12))
-        .padding(.top, CGFloat(DesignTokens.space8))
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)

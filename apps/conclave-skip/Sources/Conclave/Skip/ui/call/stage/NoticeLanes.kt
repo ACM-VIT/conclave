@@ -35,6 +35,7 @@ private object NoticeLaneDefaults {
 
     const val TOAST_GAP_DP = 8
     const val MAX_TOAST_WIDTH_DP = 560
+    const val MAX_BANNER_LANE_DP = 584
 }
 
 private class RetainedNotice {
@@ -53,28 +54,29 @@ internal fun NoticeLanes(stage: StagePresenter, forceScreenReader: Boolean, inst
         }
     }
     Box(modifier.fillMaxSize()) {
-        NoticeBannerLane(stage)
+        NoticeBanners(stage, Modifier.align(Alignment.TopCenter))
         NoticeBottomLanes(stage)
     }
 }
 
 @Composable
-private fun NoticeBannerLane(stage: StagePresenter) {
+private fun NoticeBanners(stage: StagePresenter, modifier: Modifier = Modifier) {
     val geometry = stage.noticeGeometry
-    val notice = stage.banner
+    Column(modifier.widthIn(max = NoticeLaneDefaults.MAX_BANNER_LANE_DP.dp)
+        .padding(top = geometry.bannerTop.dp, bottom = (geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP).dp)
+        .verticalScroll(rememberScrollState())) {
+        NoticeBannerLane(stage, stage.aiNotice, "stage.aiNotice")
+        NoticeBannerLane(stage, stage.banner, "stage.banner")
+    }
+}
+
+@Composable
+private fun NoticeBannerLane(stage: StagePresenter, notice: MeetingNotice?, identifier: String) {
     val retained = remember { RetainedNotice() }
     if (notice != null) retained.notice = notice
-    val bottom = if (retained.notice?.needsAnswer == true) geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP else 0.0
-    ConclaveBannerLane(noticeId = notice?.id, identifier = "stage.banner",
-        modifier = Modifier.padding(top = geometry.bannerTop.dp, bottom = bottom.dp)) {
+    ConclaveBannerLane(noticeId = notice?.id, identifier = identifier) {
         val shown = retained.notice
-        if (shown != null) key(shown.id) {
-            if (shown.needsAnswer) {
-                Column(Modifier.verticalScroll(rememberScrollState())) { NoticeBanner(stage, shown) }
-            } else {
-                NoticeBanner(stage, shown)
-            }
-        }
+        if (shown != null) key(shown.id) { NoticeBanner(stage, shown) }
     }
 }
 

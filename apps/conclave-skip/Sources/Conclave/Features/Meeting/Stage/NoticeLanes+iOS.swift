@@ -40,32 +40,35 @@ struct NoticeBannerLane: View {
 
     var body: some View {
         let geometry = stage.noticeGeometry
-        let staysAboveControls = stage.banner?.needsAnswer ?? false
-        ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
-            if staysAboveControls {
-                ViewThatFits(in: .vertical) {
-                    NoticeBannerView(stage: stage)
-                    ScrollView {
-                        NoticeBannerView(stage: stage)
-                    }
-                }
-            } else {
-                NoticeBannerView(stage: stage)
-            }
+        ViewThatFits(in: .vertical) {
+            banners
+            ScrollView { banners }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.top, CGFloat(geometry.bannerTop))
-        .padding(.bottom, staysAboveControls ? CGFloat(geometry.toastBottom) + NoticeLaneMetrics.toastGap : 0)
+        .padding(.bottom, CGFloat(geometry.toastBottom) + NoticeLaneMetrics.toastGap)
+    }
+
+    private var banners: some View {
+        VStack(spacing: 0) {
+            ConclaveBannerLane(noticeID: stage.aiNotice?.id, identifier: "stage.aiNotice") {
+                NoticeBannerView(stage: stage, notice: stage.aiNotice)
+            }
+            ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
+                NoticeBannerView(stage: stage, notice: stage.banner)
+            }
+        }
     }
 }
 
 struct NoticeBannerView: View {
     let stage: StagePresenter
+    let notice: MeetingNotice?
     @State private var expanded = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if let notice = stage.banner {
+        if let notice {
             let card = NoticeCard(kind: NoticeCopy.bannerKind(notice), title: NoticeCopy.bannerTitle(notice),
                                   text: NoticeCopy.bannerBody(notice), announcement: NoticeCopy.bannerText(notice),
                                   actions: actions(notice),
