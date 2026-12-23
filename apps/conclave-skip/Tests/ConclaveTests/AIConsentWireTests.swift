@@ -176,9 +176,11 @@ struct AIConsentWireTests {
         for refusal in try SafetyWire.load().notesRefusals {
             let request = try #require(refusal["request"] as? String)
             let rig = try await running()
+            rig.session("idle", startedAt: NSNull())
             send(request, from: rig)
             let before = rig.viewModel.transcriptState.serverSessionStatus
             try refuse(refusal, from: rig)
+            #expect(request != "session.start" || rig.viewModel.transcriptState.phase == .idle, "notes that never ran did not end")
             try rig.answer(false)
             #expect(rig.worker.sent == [request], "\(request)")
             #expect(rig.viewModel.transcriptState.sessionStatus == before, "\(request) changed nothing at the server")
