@@ -66,7 +66,7 @@ enum SettingsRowID: String, CaseIterable, Equatable {
     case hostControls, knockSound, handSound
     case connection, messageNotifications, callNotification, openLinks, alwaysShowControls, haptics
     case name, identity, signOut
-    case privacy, crashReports, exportDiagnostics, version
+    case terms, privacy, support, crashReports, exportDiagnostics, version
 }
 
 struct SettingsRowSection: Equatable, Identifiable {
@@ -597,7 +597,7 @@ enum SettingsRowPolicy {
         }
         result = appended(result, SettingsSection.account, account)
 
-        var about: [SettingsRowID] = [SettingsRowID.privacy, SettingsRowID.crashReports]
+        var about: [SettingsRowID] = [SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support, SettingsRowID.crashReports]
         if capabilities.exportDiagnostics { about.append(SettingsRowID.exportDiagnostics) }
         about.append(SettingsRowID.version)
         result = appended(result, SettingsSection.about, about)

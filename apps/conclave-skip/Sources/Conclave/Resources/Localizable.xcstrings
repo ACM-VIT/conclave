@@ -5496,6 +5496,9 @@
     "Summary" : {
       "extractionState" : "manual"
     },
+    "Support" : {
+      "extractionState" : "manual"
+    },
     "Surfaced" : {
       "extractionState" : "manual"
     },
@@ -5558,6 +5561,9 @@
       "extractionState" : "manual"
     },
     "Team board" : {
+      "extractionState" : "manual"
+    },
+    "Terms of Use" : {
       "extractionState" : "manual"
     },
     "Test" : {

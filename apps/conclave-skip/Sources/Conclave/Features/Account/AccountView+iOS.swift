@@ -4,16 +4,16 @@ import AuthenticationServices
 import CryptoKit
 import SwiftUI
 
-enum AccountRoute: String, Hashable, CaseIterable {
-    case privacy, settings, settingsVoice, settingsCameraQuality, settingsCameraAdvanced
+enum AccountRoute: Hashable {
+    case legal(LegalPage)
+    case settings, settingsVoice, settingsCameraQuality, settingsCameraAdvanced
 
     static func settingsLink(_ route: SettingsRoute) -> AccountRoute? {
         switch route {
-        case .privacy: return AccountRoute.privacy
         case .voice: return AccountRoute.settingsVoice
         case .cameraQuality: return AccountRoute.settingsCameraQuality
         case .cameraAdvanced: return AccountRoute.settingsCameraAdvanced
-        default: return nil
+        default: return SettingsRoutePolicy.legalPage(route).map { AccountRoute.legal($0) }
         }
     }
 }
@@ -37,8 +37,8 @@ struct AccountView: View {
             AccountList(account: account, usesRouteLinks: true)
                 .navigationDestination(for: AccountRoute.self) { route in
                     switch route {
-                    case .privacy:
-                        PrivacyPolicyScreen()
+                    case .legal(let page):
+                        LegalPageScreen(page: page)
                     case .settings:
                         SettingsAppScopeList(settings: appSettings, link: { AccountRoute.settingsLink($0) })
                     case .settingsVoice:
@@ -114,7 +114,7 @@ struct AccountList: View {
                 }
                 Section {
                     AccountSettingsRow(usesRouteLink: usesRouteLinks)
-                    AccountPrivacyRow(usesRouteLink: usesRouteLinks)
+                    AccountLegalRows(usesRouteLink: usesRouteLinks)
                 }
                 Section {
                     AccountPendingButton(title: ConclaveStrings.text("Delete Account"), isPending: snapshot.isDeleting,
@@ -139,7 +139,7 @@ struct AccountList: View {
                                         onCommit: { name in account.setGuestName(name) })
                 Section {
                     AccountSettingsRow(usesRouteLink: usesRouteLinks)
-                    AccountPrivacyRow(usesRouteLink: usesRouteLinks)
+                    AccountLegalRows(usesRouteLink: usesRouteLinks)
                 }
             }
         }
@@ -227,22 +227,24 @@ private struct AccountSettingsRow: View {
     }
 }
 
-private struct AccountPrivacyRow: View {
+private struct AccountLegalRows: View {
     let usesRouteLink: Bool
 
     var body: some View {
-        if usesRouteLink {
-            NavigationLink(value: AccountRoute.privacy) {
-                Text(ConclaveStrings.text("Privacy Policy"))
+        ForEach(LegalPage.allCases, id: \.self) { page in
+            if usesRouteLink {
+                NavigationLink(value: AccountRoute.legal(page)) {
+                    Text(LegalPageCopy.title(page))
+                }
+                .accessibilityIdentifier("account.\(page.rawValue)")
+            } else {
+                NavigationLink {
+                    LegalPageScreen(page: page)
+                } label: {
+                    Text(LegalPageCopy.title(page))
+                }
+                .accessibilityIdentifier("account.\(page.rawValue)")
             }
-            .accessibilityIdentifier("account.privacy")
-        } else {
-            NavigationLink {
-                PrivacyPolicyScreen()
-            } label: {
-                Text(ConclaveStrings.text("Privacy Policy"))
-            }
-            .accessibilityIdentifier("account.privacy")
         }
     }
 }

@@ -34,7 +34,7 @@ Maintainers may:
 Decisions will be guided by fairness, transparency, and consistency.
 
 ## 5. Reporting Issues  
-To report violations, contact **`acm@vit.ac.in`**.  
+To report violations, contact **`conclave@acmvit.in`**.  
 Reports are assessed confidentially and handled with care.
 
 ## 6. Leadership Accountability  

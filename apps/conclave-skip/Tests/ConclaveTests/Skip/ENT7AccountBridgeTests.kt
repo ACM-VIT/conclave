@@ -1,5 +1,7 @@
 package conclave.module
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
 import androidx.credentials.exceptions.NoCredentialException
@@ -190,25 +192,31 @@ class ENT7AccountBridgeTests {
         assertNull(expiredHome.path.last)
     }
 
-    @Test fun privacyDocumentIsTheVerbatimText() {
-        val blocks = PrivacyPolicyDocument.blocks.toList()
-        assertEquals(29, blocks.size)
-        assertEquals(PrivacyPolicyBlockKind.heading, blocks[1].kind)
-        assertEquals("Information Collection and Use", blocks[1].text)
-        assertTrue(blocks[0].text.contains("the c0nclav3 app"))
+    @Test fun legalTextKeepsBoldAndOpensLinks() {
+        val opened = mutableListOf<String>()
+        val block = LegalPage.support.blocks.toList().first { candidate -> candidate.spans.toList().any { it.link.isNotEmpty() } }
+        val span = block.spans.toList().first { it.link.isNotEmpty() }
+        val text = legalAnnotatedText(block.spans.toList(), Color.Red) { opened.add(it) }
+        assertEquals(block.text, text.text)
+        val range = text.getLinkAnnotations(0, text.length).first()
+        assertEquals(span.text, text.text.substring(range.start, range.end))
+        val link = range.item as LinkAnnotation.Url
+        assertEquals(span.link, link.url)
+        link.linkInteractionListener!!.onClick(link)
+        assertEquals(listOf(span.link), opened)
     }
 
-    @Test fun hookTheAccountPageAndPrivacyPageLiveOnThePremeetingBackStack() {
+    @Test fun hookTheAccountPageAndLegalPagesLiveOnThePremeetingBackStack() {
         val premeeting = PremeetingPresenter()
         val recorder = Recorder()
         premeeting.account.onRequest = { request -> recorder.requests.add(request) }
         premeeting.openAccount()
         assertTrue(premeeting.account.isPresented)
         assertEquals(1, recorder.count(AccountRequestKind.loadProviders))
-        premeeting.openPrivacyPolicy()
+        premeeting.openLegalPage(LegalPage.terms)
         val keys = PremeetingBackStack.from(premeeting.path.toList(), premeeting.outcome)
         assertTrue(keys[1] is PremeetingKey.AccountKey)
-        assertTrue(keys[2] is PremeetingKey.PrivacyKey)
+        assertEquals(LegalPage.terms, (keys[2] as PremeetingKey.LegalKey).page)
 
         premeeting.setPath(skip.lib.Array(PremeetingBackStack.popped(premeeting.path.toList())))
         assertTrue(premeeting.account.isPresented)

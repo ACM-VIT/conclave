@@ -372,16 +372,30 @@ struct ENT7AccountTests {
         #expect(responder.handledRequests == [.loadProviders])
     }
 
-    @Test func privacyPolicyKeepsItsBlocksAndHeadings() throws {
-        let blocks = PrivacyPolicyDocument.blocks
-        #expect(blocks.count == 29)
-        #expect(blocks.map { $0.id } == Array(0..<29))
-        #expect(blocks.filter { $0.kind == .heading }.map { $0.text } == [
-            "Information Collection and Use", "Third Party Access", "Opt-Out Rights", "Data Retention Policy", "Children",
-            "Security", "Changes", "Your Consent", "Contact Us",
-        ])
-        let firstBlock = try #require(blocks.first)
-        #expect(firstBlock.text.contains("the c0nclav3 app"), "OQ9: the product name stays until the legal update")
+    @Test func legalPagesCarryTheirHeadingsTablesAndLinks() throws {
+        for page in LegalPage.allCases {
+            let blocks = page.blocks
+            #expect(blocks.map { $0.id } == Array(0..<blocks.count))
+            #expect(!blocks.contains { $0.text.isEmpty })
+            for block in blocks {
+                #expect((block.kind == .bullet || block.kind == .step) == !block.marker.isEmpty)
+                #expect((block.kind == .row) == !block.cells.isEmpty)
+            }
+        }
+        let terms = LegalPage.terms.blocks
+        #expect(try #require(terms.first).text.contains("Effective "))
+        let links = LegalPage.privacy.blocks.flatMap { block in block.spans + block.cells.flatMap { $0.spans } }.map { $0.link }
+        #expect(links.contains("mailto:conclave@acmvit.in"))
+        for link in links where !link.isEmpty {
+            #expect(link.hasPrefix("https://") || link.hasPrefix("mailto:"), "\(link)")
+        }
+    }
+
+    @Test func legalPagesOpenTheMatchingWebPage() {
+        #expect(LegalPage.allCases.map { $0.rawValue } == ["terms", "privacy", "support"])
+        for page in LegalPage.allCases {
+            #expect(page.webURLString.hasPrefix("http") && page.webURLString.hasSuffix("/\(page.rawValue)"))
+        }
     }
 }
 
@@ -423,11 +437,13 @@ struct ENT7AccountHookTests {
         #expect(premeeting.feedbackState.token.kind == .sessionExpired)
     }
 
-    @Test func privacyIsAPushedRouteAndForegroundRefreshesTheSession() throws {
+    @Test func legalPagesArePushedRoutesAndForegroundRefreshesTheSession() throws {
         let premeeting = PremeetingPresenter()
-        premeeting.openPrivacyPolicy()
-        let top = try #require(premeeting.path.last)
-        #expect(top.kind == .privacyPolicy && premeeting.target(forRoute: top.id) != nil)
+        for page in LegalPage.allCases {
+            premeeting.openLegalPage(page)
+            let top = try #require(premeeting.path.last)
+            #expect(top.kind.legalPage == page && premeeting.target(forRoute: top.id) != nil)
+        }
         let recorder = ENT7Recorder()
         premeeting.account.onRequest = { recorder.requests.append($0) }
         premeeting.apply(PremeetingInputs.make(isAppActive: false))

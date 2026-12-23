@@ -469,12 +469,12 @@ final class PremeetingPresenter {
         #endif
     }
 
-    func openPrivacyPolicy() {
-        let privacy = PremeetingRouteTarget(routeId: allocateRouteId(), kind: .privacyPolicy, intent: .join, roomId: "",
-                                            title: "", joinMode: .meeting, meetingInviteCode: nil,
-                                            webinarInviteCode: nil, clientId: nil, allowRoomCreation: false)
-        targets.append(privacy)
-        setPathValue(path + [privacy.route])
+    func openLegalPage(_ page: LegalPage) {
+        let legal = PremeetingRouteTarget(routeId: allocateRouteId(), kind: PremeetingRouteKind.legal(page), intent: .join, roomId: "",
+                                          title: "", joinMode: .meeting, meetingInviteCode: nil,
+                                          webinarInviteCode: nil, clientId: nil, allowRoomCreation: false)
+        targets.append(legal)
+        setPathValue(path + [legal.route])
     }
 
     func openAppSettings() {

@@ -9,7 +9,7 @@ internal sealed interface PremeetingKey {
     data class LobbyKey(val routeId: Int, val roomId: String) : PremeetingKey
     data class WebinarLandingKey(val routeId: Int, val roomId: String) : PremeetingKey
     data class AccountKey(val routeId: Int) : PremeetingKey
-    data class PrivacyKey(val routeId: Int) : PremeetingKey
+    data class LegalKey(val routeId: Int, val page: LegalPage) : PremeetingKey
     data class SettingsKey(val routeId: Int) : PremeetingKey
 
     data class OutcomeKey(val outcomeId: Int) : PremeetingKey
@@ -33,7 +33,9 @@ internal object PremeetingBackStack {
         PremeetingRouteKind.lobby -> PremeetingKey.LobbyKey(route.id, route.roomId)
         PremeetingRouteKind.webinarLanding -> PremeetingKey.WebinarLandingKey(route.id, route.roomId)
         PremeetingRouteKind.account -> PremeetingKey.AccountKey(route.id)
-        PremeetingRouteKind.privacyPolicy -> PremeetingKey.PrivacyKey(route.id)
+        PremeetingRouteKind.terms -> PremeetingKey.LegalKey(route.id, LegalPage.terms)
+        PremeetingRouteKind.privacy -> PremeetingKey.LegalKey(route.id, LegalPage.privacy)
+        PremeetingRouteKind.support -> PremeetingKey.LegalKey(route.id, LegalPage.support)
         PremeetingRouteKind.settings -> PremeetingKey.SettingsKey(route.id)
     }
 

@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -75,7 +77,7 @@ import androidx.compose.ui.unit.dp
 internal fun AccountScreen(
     account: AccountPresenter,
     onBack: () -> Unit,
-    onOpenPrivacy: () -> Unit,
+    onOpenLegalPage: (LegalPage) -> Unit,
     modifier: Modifier = Modifier,
     onOpenSettings: (() -> Unit)? = null,
 ) {
@@ -158,15 +160,7 @@ internal fun AccountScreen(
                             )
                         }
                     }
-                    item("privacy") {
-                        AccountActionItem(
-                            title = conclaveString("pm_privacy_policy"),
-                            identifier = "account.privacy",
-                            pending = false,
-                            enabled = snapshot.canDismiss,
-                            onClick = onOpenPrivacy,
-                        )
-                    }
+                    accountLegalItems(enabled = snapshot.canDismiss, onOpen = onOpenLegalPage)
                     item("divider") { HorizontalDivider(color = scheme.outlineVariant) }
                     item("delete") {
                         AccountActionItem(
@@ -224,15 +218,7 @@ internal fun AccountScreen(
                             )
                         }
                     }
-                    item("privacy") {
-                        AccountActionItem(
-                            title = conclaveString("pm_privacy_policy"),
-                            identifier = "account.privacy",
-                            pending = false,
-                            enabled = true,
-                            onClick = onOpenPrivacy,
-                        )
-                    }
+                    accountLegalItems(enabled = true, onOpen = onOpenLegalPage)
                 }
             }
         }
@@ -432,4 +418,16 @@ private fun AccountGuestNameField(initialName: String, enabled: Boolean, onCommi
                 wasFocused = state.isFocused
             },
     )
+}
+
+private fun LazyListScope.accountLegalItems(enabled: Boolean, onOpen: (LegalPage) -> Unit) {
+    items(LegalPage.allCases.toList(), key = { it.rawValue }) { page ->
+        AccountActionItem(
+            title = conclaveString(legalPageTitleName(page)),
+            identifier = "account.${page.rawValue}",
+            pending = false,
+            enabled = enabled,
+            onClick = { onOpen(page) },
+        )
+    }
 }

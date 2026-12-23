@@ -2,7 +2,7 @@ import Foundation
 
 enum SettingsRoute: String, CaseIterable, Hashable {
     case root, output, microphone, cameraQuality, cameraAdvanced, screenShareQuality, screenShareAdvanced, connection
-    case voice, voiceRecord, privacy
+    case voice, voiceRecord, terms, privacy, support
     case hostControls, hostInviteCode, hostAccessList, hostNotice, hostWebinar, hostAttendeeCode, hostCustomLink
 }
 
@@ -42,6 +42,15 @@ enum SettingsRoutePolicy {
         }
     }
 
+    static func legalPage(_ route: SettingsRoute) -> LegalPage? {
+        switch route {
+        case .terms: return LegalPage.terms
+        case .privacy: return LegalPage.privacy
+        case .support: return LegalPage.support
+        default: return nil
+        }
+    }
+
     static func isHostRoute(_ route: SettingsRoute) -> Bool {
         peopleRoute(route) != nil
     }
@@ -53,7 +62,7 @@ enum SettingsRoutePolicy {
 
     static func isAvailable(_ route: SettingsRoute, canUsePersonalVoice: Bool) -> Bool {
         switch route {
-        case .root, .output, .microphone, .voice, .privacy:
+        case .root, .output, .microphone, .voice, .terms, .privacy, .support:
             return true
         case .voiceRecord:
             return canUsePersonalVoice
