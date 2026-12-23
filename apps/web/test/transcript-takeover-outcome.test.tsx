@@ -46,7 +46,7 @@ let root: Root;
 let controller!: ReturnType<typeof useMeetingTranscript>;
 let startRelay: ReturnType<typeof vi.fn>;
 
-async function mount() {
+async function mount(confirmAutomaticResume?: () => Promise<boolean>) {
   const token = async () => ({
     roomId: "room",
     workerUrl: "https://transcript.test",
@@ -75,6 +75,7 @@ async function mount() {
       getTranscriptToken: token,
       getTranscriptSfuRelayStatus: status,
       startTranscriptSfuRelay: startRelay,
+      confirmAutomaticResume,
     });
     return null;
   }
@@ -687,5 +688,56 @@ describe("a relay start this tab no longer wants", () => {
     expect(await hindi).toBe(false);
     expect(startRelay).toHaveBeenCalledTimes(1);
     expect(controller.sfuRelayStatus).toEqual(statusAtStop);
+  });
+});
+
+describe("picking the notes up again without a click", () => {
+  const dropped = {
+    type: "session.state",
+    globalProviderKeysAvailable: { openai: true },
+    session: {
+      ...liveSession,
+      status: "takeover_needed",
+      controller: { userId: "host", connectionId: "gone" },
+      updatedAt: 2,
+    },
+  };
+  const takeovers = (socket: FakeSocket) =>
+    socket.sent.filter(({ type }) => type === "session.takeover").length;
+  const settle = () =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+
+  it("waits for the person's answer and stays off when they refuse", async () => {
+    let answer!: (accepted: boolean) => void;
+    const confirm = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const socket = await mount(confirm);
+    await act(async () => socket.frame(dropped));
+    await settle();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(takeovers(socket)).toBe(0);
+    await act(async () => answer(false));
+    await settle();
+    expect(takeovers(socket)).toBe(0);
+  });
+
+  it("resumes at once when the person already accepted the companies in use", async () => {
+    const socket = await mount(async () => true);
+    await act(async () => socket.frame(dropped));
+    await settle();
+    expect(takeovers(socket)).toBe(1);
+  });
+
+  it("does not take the notes from someone who resumed them during the question", async () => {
+    let answer!: (accepted: boolean) => void;
+    const socket = await mount(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    await act(async () => socket.frame(dropped));
+    await act(async () =>
+      socket.frame({ type: "session.state", session: { ...liveSession, controller: { userId: "sam" }, updatedAt: 3 } }),
+    );
+    await act(async () => answer(true));
+    await settle();
+    expect(takeovers(socket)).toBe(0);
   });
 });

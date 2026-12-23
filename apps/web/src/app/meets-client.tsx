@@ -13,6 +13,7 @@ import { HOTKEYS } from "./lib/hotkeys";
 import type { Socket } from "socket.io-client";
 import type { ReportRequest } from "@conclave/meeting-core/report";
 import { SFU_EVENTS } from "@conclave/meeting-core/sfu-events";
+import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import type { RoomInfo } from "@/lib/sfu-types";
 import { useSession } from "@/lib/auth-client";
 import { readJoinTokenUserKey } from "./lib/join-token-identity";
@@ -33,6 +34,7 @@ import MeetsMainContent from "./components/MeetsMainContent";
 import MeetsWaitingScreen from "./components/MeetsWaitingScreen";
 import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
+import AiConsentDialog from "./components/AiConsentDialog";
 import { PersonSafetyProvider } from "./components/PersonSafety";
 import {
   reconnectEndedCall,
@@ -73,7 +75,9 @@ import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacit
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
+import { useAiConsent } from "./hooks/useAiConsent";
 import { useHiddenSenders } from "./hooks/useHiddenSenders";
+import { liveNotesCompanies, nextNotesModels } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
 import {
@@ -1132,6 +1136,19 @@ export default function MeetsClient({
   const roomAiRef = useRef<RoomAiController | null>(null);
   const getRoomAi = useCallback(() => roomAiRef.current, []);
   const {
+    request: aiConsentRequest,
+    answer: answerAiConsent,
+    confirmAiUse,
+  } = useAiConsent(connectionState !== "disconnected");
+  const confirmLiveNotesResume = useCallback(
+    (session: TranscriptSessionState) =>
+      confirmAiUse("liveNotes", () => {
+        const room = roomAiRef.current?.state;
+        return liveNotesCompanies(nextNotesModels(session, room), room);
+      }),
+    [confirmAiUse],
+  );
+  const {
     ttsSpeakerId,
     activeTtsMessageId,
     handleTtsMessage,
@@ -1219,6 +1236,8 @@ export default function MeetsClient({
     outgoingTtsVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
+    getRoomAi,
+    confirmAiUse,
   });
 
   const shownChatMessages = useMemo(
@@ -2620,6 +2639,7 @@ export default function MeetsClient({
     getTranscriptSfuRelayStatus: socket.getTranscriptSfuRelayStatus,
     startTranscriptSfuRelay: socket.startTranscriptSfuRelay,
     stopTranscriptSfuRelay: socket.stopTranscriptSfuRelay,
+    confirmAutomaticResume: confirmLiveNotesResume,
   });
 
   const transcriptActive = transcript.isLive || transcript.isPaused;
@@ -3306,6 +3326,7 @@ export default function MeetsClient({
               >
                 {content}
               </PersonSafetyProvider>
+              <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />
             </MeetVolumeProvider>
           </AuthorityProvider>
         </GameProvider>
@@ -3589,6 +3610,7 @@ export default function MeetsClient({
         chatInput={chatInput}
         setChatInput={setChatInput}
         sendChat={sendChat}
+        confirmAiUse={confirmAiUse}
         sendChatGif={sendChatGif}
         sendChatImage={sendChatImage}
         chatOverlayMessages={shownChatOverlayMessages}

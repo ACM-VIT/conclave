@@ -17,6 +17,8 @@ import {
 import type { MeetingTranscriptController } from "../src/app/hooks/useMeetingTranscript";
 import { fakeSecretKey } from "@conclave/meeting-core/test-fixtures";
 
+const agree = async () => true;
+
 const REUSED_AUDIO_KEY = fakeSecretKey("sk", "reused-audio-key-fixture");
 
 let root: Root;
@@ -79,7 +81,7 @@ describe("AI setup UX", () => {
     const controller = roomAi({state, configureFeature: vi.fn().mockResolvedValue("Permission denied")});
     const start = vi.fn().mockResolvedValue(true), takeover = vi.fn().mockResolvedValue(true);
     const notes = {...transcript(start), canTakeover: true, takeover, session: {...transcript().session, status}, globalProviderKeysAvailable: {}} as MeetingTranscriptController;
-    await act(async () => root.render(<TranscriptPanel transcript={notes} roomAi={controller} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={notes} roomAi={controller} onClose={() => {}} />));
     expect(container.textContent).toContain("GPT-6.1 Sol");
     await act(async () => container.querySelector('form')!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})));
     expect(controller.configureFeature).not.toHaveBeenCalled();
@@ -88,7 +90,7 @@ describe("AI setup UX", () => {
 
   it("shows interruption feedback alongside a preserved partial answer", async () => {
     const notes = {...transcript(), session: {...transcript().session, status: "live"}, qaMessages: [{id: "partial", role: "assistant", content: "The incomplete answer", status: "error", error: "Response interrupted. Ask again.", createdAt: 1, updatedAt: 2}]} as MeetingTranscriptController;
-    await act(async () => root.render(<TranscriptPanel transcript={notes} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={notes} onClose={() => {}} />));
     await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === "ask")!.click());
     expect(container.textContent).toContain("The incomplete answer");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Response interrupted. Ask again.");
@@ -119,7 +121,7 @@ describe("AI setup UX", () => {
     if (existing) state.sarvam = {source: "room", ownerId: "alice"};
     const controller = roomAi({state, isAdmin: true});
     const start = vi.fn().mockResolvedValue(true);
-    await act(async () => root.render(<TranscriptPanel roomAi={controller} transcript={{...transcript(start), globalProviderKeysAvailable: {}}} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} roomAi={controller} transcript={{...transcript(start), globalProviderKeysAvailable: {}}} onClose={() => {}} />));
     await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === "Sarvam")!.click());
     if (!existing) {
       const key = container.querySelector<HTMLInputElement>('input[type="password"]')!;
@@ -280,6 +282,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           roomAi={roomAi({ requestModels })}
           transcript={transcript()}
           onClose={() => {}}
@@ -329,6 +332,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           roomAi={roomAi({ configure })}
           transcript={notes}
           onClose={() => {}}
@@ -430,6 +434,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           roomAi={roomAi({ requestModels })}
           transcript={notes}
           onClose={() => {}}
@@ -637,7 +642,7 @@ describe("AI setup UX", () => {
     state.features = {transcription: {model: "saaras:v3"}, questions: {enabled: false, model: "gpt-6.1-sol"}, minutes: {enabled: minutesEnabled, model: "claude-haiku-5-5"}};
     const start = vi.fn().mockResolvedValue(true);
     const notes = {...transcript(start), globalProviderKeysAvailable: {}};
-    await act(async () => root.render(<TranscriptPanel transcript={notes} roomAi={roomAi({state})} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={notes} roomAi={roomAi({state})} onClose={() => {}} />));
     const submit = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit.disabled).toBe(false);
     expect(container.querySelector('input[type="password"]')).toBeNull();
@@ -651,7 +656,7 @@ describe("AI setup UX", () => {
     state.anthropic = {source: "room", ownerId: "alice"};
     state.features = {transcription: {model: "saaras:v3"}, minutes: {model: "gpt-6.1-sol"}, questions: {model: "claude-haiku-5-5"}};
     const configure = vi.fn().mockResolvedValue(null), configureFeature = vi.fn().mockResolvedValue(null), start = vi.fn().mockResolvedValue(true);
-    await act(async () => root.render(<TranscriptPanel transcript={{...transcript(start), globalProviderKeysAvailable: {}}} roomAi={roomAi({state, configure, configureFeature})} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={{...transcript(start), globalProviderKeysAvailable: {}}} roomAi={roomAi({state, configure, configureFeature})} onClose={() => {}} />));
     const key = container.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(key.parentElement?.textContent).toContain("OpenAI");
     await act(async () => {
@@ -671,6 +676,7 @@ describe("AI setup UX", () => {
     const render = () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={notes}
           roomAi={roomAi({ state: { ...state } })}
           onClose={() => {}}
@@ -772,6 +778,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={transcript()}
           roomAi={roomAi({ state })}
           onClose={() => {}}
@@ -785,6 +792,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={transcript()}
           roomAi={roomAi()}
           onClose={() => {}}
@@ -818,6 +826,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={transcript(start)}
           roomAi={roomAi({ state })}
           onClose={() => {}}

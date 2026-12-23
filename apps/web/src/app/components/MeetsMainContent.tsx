@@ -31,6 +31,7 @@ import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
 import JoinScreen from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
+import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
 import CommandPalette from "./CommandPalette";
 import ShortcutsHelpDialog from "./ShortcutsHelpDialog";
@@ -262,7 +263,8 @@ interface MeetsMainContentProps {
   chatMessages: ChatMessage[];
   chatInput: string;
   setChatInput: Dispatch<SetStateAction<string>>;
-  sendChat: (content: string, options?: SendChatMessageOptions) => void;
+  sendChat: (content: string, options?: SendChatMessageOptions) => Promise<boolean>;
+  confirmAiUse: ConfirmAiUse;
   sendChatGif: (gif: ChatGifAttachment) => void;
   sendChatImage: (
     file: File,
@@ -556,6 +558,7 @@ export default function MeetsMainContent({
   chatInput,
   setChatInput,
   sendChat,
+  confirmAiUse,
   sendChatGif,
   sendChatImage,
   chatOverlayMessages,
@@ -1706,13 +1709,14 @@ export default function MeetsMainContent({
   }, [isTranscriptOpen, handleToggleTranscript]);
 
   const canPostRecapToChat = !isChatLocked || isAdmin;
-  const handlePostRecap = useCallback((): boolean => {
-    if (!canPostRecapToChat) return false;
-    sendChat(
-      "@Conclave wrap up the meeting. Post a short recap: what we covered, decisions made, and action items with owners.",
-    );
-    return true;
-  }, [canPostRecapToChat, sendChat]);
+  const handlePostRecap = useCallback(
+    async (): Promise<boolean> =>
+      canPostRecapToChat &&
+      (await sendChat(
+        "@Conclave wrap up the meeting. Post a short recap: what we covered, decisions made, and action items with owners.",
+      )),
+    [canPostRecapToChat, sendChat],
+  );
 
   const handleToggleVideoFraming = useCallback(() => {
     if (!deferVideoEffectsPreload) {
@@ -1737,9 +1741,11 @@ export default function MeetsMainContent({
   }, [sendChat]);
   const handleSendChat = useCallback(
     (content: string, options?: SendChatMessageOptions) => {
-      sendChatRef.current(content, options);
+      void sendChatRef.current(content, options).then((isHandled) => {
+        if (!isHandled) setChatInput((current) => current || content);
+      });
     },
-    [],
+    [setChatInput],
   );
   const sendChatGifRef = useRef(sendChatGif);
   useEffect(() => {
@@ -1896,14 +1902,14 @@ export default function MeetsMainContent({
     endFlowState,
   ]);
 
-  const handlePostRecapAndEnd = useCallback(() => {
+  const handlePostRecapAndEnd = useCallback(async () => {
     recapRequestedAtRef.current = Date.now();
-    if (!handlePostRecap()) {
+    if (!canPostRecapToChat) {
       endRoomNow();
       return;
     }
-    setEndFlowState("posting");
-  }, [endRoomNow, handlePostRecap]);
+    if (await handlePostRecap()) setEndFlowState("posting");
+  }, [canPostRecapToChat, endRoomNow, handlePostRecap]);
 
   useEffect(() => {
     if (endFlowState !== "posting") return;
@@ -2439,7 +2445,7 @@ export default function MeetsMainContent({
                 <div className="mt-4 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={handlePostRecapAndEnd}
+                    onClick={() => void handlePostRecapAndEnd()}
                     className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
                   >
                     Post recap and end
@@ -2994,6 +3000,7 @@ export default function MeetsMainContent({
             roomAi={roomAi}
             onOpenAiSettings={roomAi ? handleOpenAiPanel : undefined}
             transcript={transcript}
+            confirmAiUse={confirmAiUse}
             onClose={handleCloseTranscript}
             initialTab={transcriptInitialTab}
             onPostRecap={canPostRecapToChat ? handlePostRecap : undefined}

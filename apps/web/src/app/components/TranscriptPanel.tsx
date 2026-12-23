@@ -1,6 +1,5 @@
 "use client";
 
-import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import { AI_PROVIDERS, getResponseProvider, getTranscriptResponseModelConfig, type AiTextProvider } from "@conclave/ai/models";
 
 import {
@@ -25,7 +24,7 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   MeetingTranscriptController,
   TranscriptQaMessage,
@@ -80,14 +79,23 @@ import { useAiModels } from "../hooks/useAiModels";
 import RoomAiSettings from "./RoomAiSettings";
 import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRoomAi";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import type { ConfirmAiUse } from "../hooks/useAiConsent";
+import {
+  hasSeparateNotesProfiles,
+  liveNotesCompanies,
+  notesQuestionCompanies,
+  notesTextProfiles,
+  type ConsentCompany,
+} from "../lib/ai-consent";
 
 interface TranscriptPanelProps {
   roomAi?: RoomAiController;
+  confirmAiUse: ConfirmAiUse;
   onOpenAiSettings?: () => void;
   transcript: MeetingTranscriptController;
   onClose: () => void;
   initialTab?: TranscriptTab;
-  onPostRecap?: () => boolean;
+  onPostRecap?: () => Promise<boolean>;
 }
 
 type TranscriptTab = "transcript" | "ask" | "minutes";
@@ -268,10 +276,12 @@ function CaptionLanguageSelect({
 function StartStage({
   transcript,
   roomAi,
+  confirmAiUse,
   onOpenSettings,
 }: {
   transcript: MeetingTranscriptController;
   roomAi?: RoomAiController;
+  confirmAiUse: ConfirmAiUse;
   onOpenSettings: () => void;
 }) {
   const [apiKey, setApiKey] = useState("");
@@ -323,11 +333,19 @@ function StartStage({
   const needsProviderKey = !available(provider);
   const assistantApiKey = textKeys[assistantProvider] ?? "";
   const setTextKey = (name: AiTextProvider, value: string) => setTextKeys(current => ({...current, [name]: value}));
-  const separateTextProfiles = Boolean(roomAi && (roomAi.state.features?.minutes || roomAi.state.features?.questions));
-  const textProfiles = (["minutes", "questions"] as const).map(feature => ({
-    feature, settings: resolveAiFeatureSettings({CONCLAVE_ASSISTANT_MODEL: feature === "minutes" && separateTextProfiles ? roomAi?.state.assistantModel ?? undefined : qaModel}, feature, roomAi?.state.features ?? {}),
-  }));
+  const separateTextProfiles = hasSeparateNotesProfiles(roomAi?.state);
+  const textProfiles = notesTextProfiles(qaModel, roomAi?.state);
   const requiredTextProviders = [...new Set(textProfiles.filter(({settings}) => settings.enabled).map(({settings}) => getResponseProvider(settings.model)))];
+  const companiesInUseRef = useRef<ConsentCompany[]>([]);
+  const unmountRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    companiesInUseRef.current = liveNotesCompanies({ transcriptModel, qaModel }, roomAi?.state);
+  }, [transcriptModel, qaModel, roomAi?.state]);
+  useEffect(() => {
+    const unmount = new AbortController();
+    unmountRef.current = unmount;
+    return () => unmount.abort();
+  }, []);
   const missingTextProviders = requiredTextProviders.filter(name => !available(name) && name !== provider);
   const needsAssistantKey = missingTextProviders.includes(assistantProvider);
   const assistantCatalog = useAiModels(roomAi, {
@@ -361,6 +379,9 @@ function StartStage({
     setIsSubmitting(true);
     setSetupError(null);
     try {
+      const unmounted = unmountRef.current?.signal;
+      const accepted = await confirmAiUse("liveNotes", () => companiesInUseRef.current, unmounted);
+      if (!accepted || unmounted?.aborted) return;
       if (roomAi) {
         const sharedKeys = {
           ...(needsProviderKey ? { [provider]: apiKey } : {}),
@@ -956,7 +977,7 @@ function MinutesView({
   onPostRecap,
 }: {
   transcript: MeetingTranscriptController;
-  onPostRecap?: () => boolean;
+  onPostRecap?: () => Promise<boolean>;
 }) {
   const minutes = transcript.minutes;
   const hasMinutes = hasMinutesContent(minutes);
@@ -1020,9 +1041,9 @@ function MinutesView({
             disabled={recapPosted}
             onClick={() => {
               if (recapPosted) return;
-              if (onPostRecap?.()) {
-                setRecapPosted(true);
-              }
+              void onPostRecap?.().then((isPosted) => {
+                if (isPosted) setRecapPosted(true);
+              });
             }}
             className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12.5px] font-medium transition-colors ${
               recapPosted
@@ -1057,6 +1078,7 @@ export default function TranscriptPanel({
   initialTab,
   onPostRecap,
   roomAi,
+  confirmAiUse,
   onOpenAiSettings,
 }: TranscriptPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1103,6 +1125,17 @@ export default function TranscriptPanel({
       setActiveTab("transcript");
     }
   }, [activeTab, tabs]);
+
+  const { ask } = transcript;
+  const questionCompaniesRef = useRef<ConsentCompany[]>([]);
+  useEffect(() => {
+    questionCompaniesRef.current = notesQuestionCompanies(session, roomAi?.state);
+  }, [roomAi?.state, session]);
+  const askAboutNotes = useCallback(
+    async (question: string) =>
+      (await confirmAiUse("assistant", () => questionCompaniesRef.current)) && ask(question),
+    [ask, confirmAiUse],
+  );
 
   const handleCopy = async () => {
     if (!canExport) return;
@@ -1343,7 +1376,7 @@ export default function TranscriptPanel({
             {activeTab === "transcript" ? (
               <TranscriptView segments={transcript.allSegments} />
             ) : activeTab === "ask" && !transcript.isViewOnly ? (
-              <AskView messages={transcript.qaMessages} onAsk={transcript.ask} />
+              <AskView messages={transcript.qaMessages} onAsk={askAboutNotes} />
             ) : (
               <MinutesView transcript={transcript} onPostRecap={onPostRecap} />
             )}
@@ -1376,6 +1409,7 @@ export default function TranscriptPanel({
         <StartStage
           transcript={transcript}
           roomAi={roomAi}
+          confirmAiUse={confirmAiUse}
           onOpenSettings={() => setSettingsOpen(true)}
         />
       )}

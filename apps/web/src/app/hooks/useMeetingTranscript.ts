@@ -73,6 +73,7 @@ interface UseMeetingTranscriptOptions {
     request: TranscriptSfuRelayStartRequest,
   ) => Promise<TranscriptSfuRelayStartResponse | null>;
   stopTranscriptSfuRelay?: () => Promise<TranscriptSfuRelayStopResponse | null>;
+  confirmAutomaticResume?: (session: TranscriptSessionState) => Promise<boolean>;
 }
 
 interface StartTranscriptOptions {
@@ -184,6 +185,8 @@ type BufferedTranscriptClientMessage = {
   bytes: number;
 };
 
+const resumeWithoutAsking = async () => true;
+
 const buildIdleSession = (roomId: string): TranscriptSessionState => ({
   roomId,
   status: "idle",
@@ -285,6 +288,7 @@ export function useMeetingTranscript({
   getTranscriptSfuRelayStatus,
   startTranscriptSfuRelay,
   stopTranscriptSfuRelay,
+  confirmAutomaticResume = resumeWithoutAsking,
 }: UseMeetingTranscriptOptions) {
   const [connectionStatus, setConnectionStatus] =
     useState<TranscriptConnectionStatus>("idle");
@@ -1369,8 +1373,14 @@ export function useMeetingTranscript({
     ].join(":");
     if (autoTakeoverAttemptRef.current === attemptKey) return;
     autoTakeoverAttemptRef.current = attemptKey;
-    void takeover({});
+    void confirmAutomaticResume(sessionRef.current).then((accepted) => {
+      const { status, controller } = sessionRef.current;
+      if (accepted && status === "takeover_needed" && controller?.userId === currentUserId) {
+        void takeover({});
+      }
+    });
   }, [
+    confirmAutomaticResume,
     currentUserId,
     hasGlobalKeysForTranscriptModel,
     isViewOnly,
