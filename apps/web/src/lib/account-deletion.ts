@@ -5,7 +5,7 @@ import { appleAppBundleIdentifier, appleAppSecret } from "./native-apple";
 import { revokeAppleAuthorizationForDeletion } from "@/lib/apple-token-revocation";
 import { isLocalDevAuthRequest } from "@/lib/dev-auth";
 import { resolveSfuUrl } from "@/lib/sfu-url";
-import { deleteInstantVoiceClone, verifyVoiceToken } from "@/lib/tts-voice";
+import { deleteInstantVoiceClone, ownsVoice, verifyVoiceToken } from "@/lib/tts-voice";
 
 const eraseScheduledData = async (email: string) => {
   const secret = process.env.SFU_SECRET?.trim();
@@ -21,6 +21,27 @@ const eraseScheduledData = async (email: string) => {
   });
   if (!response.ok) throw new Error("Account cleanup failed");
   z.object({ success: z.literal(true) }).parse(await response.json());
+};
+
+const VOICE_REMAINS =
+  "We could not delete your copied voice. Sign in again in this browser, open device settings, go to Voice messages and choose Delete my voice, or email conclave@acmvit.in.";
+
+const removeCopiedVoice = async (
+  token: string | undefined,
+  user: { id: string; email: string },
+): Promise<"deleted" | "failed" | "not-found"> => {
+  if (!token) return "not-found";
+  const voice = await verifyVoiceToken(token, { allowExpired: true }).catch(() => null);
+  if (!voice || !ownsVoice(user, voice)) return "not-found";
+  try {
+    await deleteInstantVoiceClone(voice.voiceId);
+    return "deleted";
+  } catch (error) {
+    console.warn("[auth] Copied voice deletion failed", {
+      reason: error instanceof Error ? error.message : "unknown",
+    });
+    return "failed";
+  }
 };
 
 const APPLE_ACCESS_REMAINS =
@@ -53,17 +74,13 @@ export const accountDeletion = {
       if (!email || (!user.emailVerified && !(ctx.request && isLocalDevAuthRequest(ctx.request)))) {
         throw new APIError("FORBIDDEN", { message: "Sign in with a verified email address to delete your account." });
       }
-      let voiceDeleted = false;
       const notes = ["Account deleted."];
+      let voiceDeleted = false;
       try {
         await eraseScheduledData(email);
-        if (ctx.body.voiceToken) {
-          const voice = await verifyVoiceToken(ctx.body.voiceToken, { allowExpired: true }).catch(() => null);
-          if (voice?.ownerId === user.id) {
-            await deleteInstantVoiceClone(voice.voiceId);
-            voiceDeleted = true;
-          }
-        }
+        const voice = await removeCopiedVoice(ctx.body.voiceToken, { id: user.id, email });
+        voiceDeleted = voice === "deleted";
+        if (voice === "failed") notes.push(VOICE_REMAINS);
         if (!await endAppleAccess(await getAccountCookie(ctx), user.id)) notes.push(APPLE_ACCESS_REMAINS);
         await ctx.context.internalAdapter.deleteUser(user.id);
         await ctx.context.internalAdapter.deleteUserSessions(user.id);

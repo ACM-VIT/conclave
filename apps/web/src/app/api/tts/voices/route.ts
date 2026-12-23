@@ -6,6 +6,7 @@ import {
   deleteInstantVoiceClone,
   MAX_VOICE_SAMPLE_SECONDS,
   MIN_VOICE_SAMPLE_SECONDS,
+  voiceOwnerId,
 } from "@/lib/tts-voice";
 import { readVoiceUpload } from "@/lib/voice-upload";
 
@@ -61,7 +62,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     const token = await createVoiceToken({
       voiceId: clone.voiceId,
       voiceName,
-      ownerId: auth.user.id,
+      ownerId: voiceOwnerId(auth.user.email),
     });
     return NextResponse.json({ token, name: voiceName });
   } catch (error) {

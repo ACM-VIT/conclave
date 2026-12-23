@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { AI_DEFAULT_MODELS, AI_ENDPOINTS, getProviderApiKey, readAiEnvironment } from "@conclave/ai/models";
 import { CompactEncrypt, compactDecrypt } from "jose";
 import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-commands";
@@ -17,6 +18,12 @@ interface VoiceTokenPayload {
   voiceName: string;
   ownerId: string;
 }
+
+export const voiceOwnerId = (email: string): string =>
+  createHash("sha256").update(`conclave-voice:${email.trim().toLowerCase()}`).digest("hex");
+
+export const ownsVoice = (user: { id: string; email: string }, voice: { ownerId: string }): boolean =>
+  voice.ownerId === voiceOwnerId(user.email) || voice.ownerId === user.id;
 
 const requireVoiceTokenSecret = (): Uint8Array => {
   const value =
