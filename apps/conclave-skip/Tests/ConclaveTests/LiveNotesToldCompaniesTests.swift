@@ -47,12 +47,11 @@ struct LiveNotesToldCompaniesTests {
 
         func notice() -> String? {
             _ = center.applyState(viewModel.makeStageNoticeInputs(), nowMillis: 0)
-            guard let banner = center.banner, banner.kind == NoticeKind.liveNotesStarted else { return nil }
-            return banner.detail
+            return center.aiNotice?.detail
         }
 
         func tapOK() throws {
-            center.dismiss(id: try #require(center.banner).id, nowMillis: 0)
+            center.dismiss(id: try #require(center.aiNotice).id, nowMillis: 0)
             #expect(notice() == nil)
         }
     }

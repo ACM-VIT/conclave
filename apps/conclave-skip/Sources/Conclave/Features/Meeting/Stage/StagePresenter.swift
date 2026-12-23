@@ -16,6 +16,7 @@ final class StagePresenter {
     private(set) var pipTarget: PipTargetChoice = PipTargetChoice.none
 
     private(set) var banner: MeetingNotice? = nil
+    private(set) var aiNotice: MeetingNotice? = nil
     private(set) var toast: MeetingNotice? = nil
     private(set) var queuedToasts: Int = 0
 

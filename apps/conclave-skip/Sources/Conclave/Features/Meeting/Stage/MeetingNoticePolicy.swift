@@ -587,6 +587,7 @@ enum MeetingNoticePolicy {
 final class MeetingNoticeCenter {
     private(set) var platform: String
     private(set) var banner: MeetingNotice? = nil
+    private(set) var aiNotice: MeetingNotice? = nil
     private(set) var toast: MeetingNotice? = nil
     private(set) var queue: [MeetingNotice] = []
     private(set) var isToastLaneSuspended = false
