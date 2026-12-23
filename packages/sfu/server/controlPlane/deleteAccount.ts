@@ -1,7 +1,7 @@
 import { deploymentTenants, isInTenants, resolveDefaultClientId } from "../clientIds.js";
 import { CALENDAR_TASK_LEASE_MS } from "./calendarTaskCommands.js";
 import { updateMeeting } from "./meetingCommands.js";
-import { done, fail, type CalendarEventToDelete, type DeletionAction } from "./model.js";
+import { done, fail, type CalendarEventToDelete, type CalendarToEnd, type DeletionAction } from "./model.js";
 import type { Command } from "./tx.js";
 
 const REQUEST_RUNS_IT_FOR_MS = 60_000;
@@ -50,6 +50,7 @@ export const deleteAccount = (email: string): Command<string> => (tx) => {
     if (local(webinar.clientId) && webinar.hostEmail.toLowerCase() === email) tx.remove("webinar", webinar.id);
   }
   const tasks = tx.all("calendarTask").map(({ value }) => value);
+  const calendars: CalendarToEnd[] = [];
   for (const profile of profiles) {
     const connection = tx.get("calendar", profile.id)?.value;
     const events: CalendarEventToDelete[] = [];
@@ -65,12 +66,13 @@ export const deleteAccount = (email: string): Command<string> => (tx) => {
       tx.remove("calendarTask", task.id);
     }
     if (connection) {
-      enqueue({ kind: "calendar", connection, events });
+      calendars.push({ connection, events });
       tx.remove("calendar", profile.id);
     }
     tx.remove("hours", profile.id);
     tx.remove("profile", profile.id);
   }
+  if (calendars.length) enqueue({ kind: "calendars", calendars });
   for (const page of pages) tx.remove("eventType", page.id);
   return done(ownershipId);
 };

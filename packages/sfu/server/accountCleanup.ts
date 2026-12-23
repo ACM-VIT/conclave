@@ -1,7 +1,7 @@
 import { Logger } from "../utilities/loggers.js";
 import { CALENDAR_TASK_RETRY_DELAYS_MS } from "./controlPlane/calendarTaskCommands.js";
 import { done, fail, type DeletionTask } from "./controlPlane/model.js";
-import { revokeGoogleCalendar } from "./googleCalendar.js";
+import { endGoogleAccess } from "./googleCalendar.js";
 import { sendBookingCancellation } from "./schedulingEmails.js";
 import type { SfuState } from "./state.js";
 
@@ -18,10 +18,10 @@ const perform = async (
       return state.roomRecovery.forgetOwner(action.email, action.tenants);
     case "cancellation":
       return sendBookingCancellation(action);
-    case "calendar":
-      return revokeGoogleCalendar(state, action.connection, action.events, {
+    case "calendars":
+      return endGoogleAccess(state, action.calendars, {
         lastAttempt: retryDelay(task) === null,
-        onProgress: (events) => onProgress({ ...action, events }),
+        onProgress: (calendars) => onProgress({ ...action, calendars }),
       });
   }
 };

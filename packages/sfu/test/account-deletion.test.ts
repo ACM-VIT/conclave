@@ -203,9 +203,10 @@ const cancelEvents = async (eventIds: string[]) => {
   }));
   expect((await remove()).status).toBe(200);
   await store.commit((tx) => {
-    const task = tx.all("deletionTask").find(({ value }) => value.action.kind === "calendar")?.value;
-    if (task?.action.kind !== "calendar") throw new Error("Missing calendar cleanup");
-    tx.put("deletionTask", { ...task, action: { ...task.action, events: eventIds.map((id) => ({ id, awaitingCreate: false })) } });
+    const task = tx.all("deletionTask").find(({ value }) => value.action.kind === "calendars")?.value;
+    if (task?.action.kind !== "calendars") throw new Error("Missing calendar cleanup");
+    const events = eventIds.map((id) => ({ id, awaitingCreate: false }));
+    tx.put("deletionTask", { ...task, action: { ...task.action, calendars: task.action.calendars.map((calendar) => ({ ...calendar, events })) } });
     return done(null);
   });
 };

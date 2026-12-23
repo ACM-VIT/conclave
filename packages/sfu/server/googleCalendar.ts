@@ -1,7 +1,7 @@
 import { Logger } from "../utilities/loggers.js";
 import { patchCalendarToken } from "./controlPlane/schedulingCommands.js";
 import { usesImportedCalendarGrant, type BusyInterval } from "./scheduling.js";
-import type { CalendarEventToDelete } from "./controlPlane/model.js";
+import type { CalendarEventToDelete, CalendarToEnd } from "./controlPlane/model.js";
 import type { SfuState } from "./state.js";
 import type { SchedulingCalendarConnection, SchedulingEventType } from "../types.js";
 
@@ -270,14 +270,11 @@ export const deleteGoogleCalendarEvent = async (
   throw error;
 };
 
-export const revokeGoogleCalendar = async (
+const deleteGoogleEvents = async (
   state: SfuState,
-  connection: SchedulingCalendarConnection,
-  events: CalendarEventToDelete[],
-  { lastAttempt, onProgress }: { lastAttempt: boolean; onProgress: (events: CalendarEventToDelete[]) => Promise<void> },
-): Promise<void> => {
-  const token = connection.refreshToken || connection.accessToken;
-  if (!token) return;
+  { connection, events }: CalendarToEnd,
+  onProgress: (left: CalendarEventToDelete[]) => Promise<void>,
+): Promise<Error | null> => {
   let left = events;
   let failure: Error | null = null;
   try {
@@ -287,10 +284,7 @@ export const revokeGoogleCalendar = async (
         if (result === "missing" && event.awaitingCreate) throw new Error(CREATE_NOT_CONFIRMED);
         left = left.filter(({ id }) => id !== event.id);
       } catch (error) {
-        if (error instanceof GoogleCalendarApiError && (error.code === "invalid_grant" || error.status === 401)) {
-          failure = null;
-          break;
-        }
+        if (error instanceof GoogleCalendarApiError && (error.code === "invalid_grant" || error.status === 401)) return null;
         failure = error instanceof Error ? error : new Error("Google event cleanup failed", { cause: error });
       }
       await onProgress(left);
@@ -298,13 +292,12 @@ export const revokeGoogleCalendar = async (
   } finally {
     state.googleAccessTokens.delete(connection.grantId);
   }
-  if (failure !== null) {
-    if (!lastAttempt) throw failure;
-    Logger.warn(`Ending Google access with ${left.length} calendar events left in place`, failure);
-  }
-  const usedElsewhere = await state.controlPlane.read((view) =>
-    view.all("calendar").some(({ value }) => value.email === connection.email));
-  if (usedElsewhere) return;
+  return failure;
+};
+
+const grantTokenOf = ({ connection }: CalendarToEnd): string | null => connection.refreshToken || connection.accessToken;
+
+const revokeGoogleGrant = async (token: string): Promise<void> => {
   const response = await fetch("https://oauth2.googleapis.com/revoke", {
     method: "POST",
     body: new URLSearchParams({ token }),
@@ -314,4 +307,31 @@ export const revokeGoogleCalendar = async (
   if (response.ok) return;
   if (response.status === 400 && googleErrorCode(await response.json().catch(() => null)) === "invalid_token") return;
   throw new Error("Google Calendar revocation failed");
+};
+
+export const endGoogleAccess = async (
+  state: SfuState,
+  stored: CalendarToEnd[],
+  { lastAttempt, onProgress }: { lastAttempt: boolean; onProgress: (calendars: CalendarToEnd[]) => Promise<void> },
+): Promise<void> => {
+  const calendars = stored.filter(grantTokenOf);
+  let current = calendars;
+  let failure: Error | null = null;
+  for (const [index, calendar] of calendars.entries()) {
+    const failed = await deleteGoogleEvents(state, calendar, (events) => {
+      current = current.map((other, position) => position === index ? { ...calendar, events } : other);
+      return onProgress(current);
+    });
+    failure ??= failed;
+  }
+  if (failure !== null) {
+    if (!lastAttempt) throw failure;
+    Logger.warn("Ending Google access with some calendar events left in place", failure);
+  }
+  const revocations = await Promise.allSettled(calendars.map(async (calendar) => {
+    const token = grantTokenOf(calendar);
+    if (token) await revokeGoogleGrant(token);
+  }));
+  const refused = revocations.find((result) => result.status === "rejected");
+  if (refused) throw refused.reason;
 };
