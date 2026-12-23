@@ -1,6 +1,7 @@
 import { putCreateTask } from "../server/controlPlane/calendarTaskCommands.js";
 import { done } from "../server/controlPlane/model.js";
 import { createServer } from "node:http";
+import { drainAccountCleanup } from "../server/accountCleanup.js";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
 import { createMemoryBackend, createMemoryData, runOnMemory } from "../server/controlPlane/backends/memory.js";
@@ -28,6 +29,7 @@ const state = createSfuState({ controlPlane: store });
 const server = createServer(createSfuApp({ state, config, getIo: () => null }));
 const localFetch = globalThis.fetch;
 const mail = vi.fn<typeof fetch>();
+const settle = () => drainAccountCleanup(state).catch(() => undefined);
 const remove = async (secret = config.sfuSecret, email = owner, body = {}) => {
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Server unavailable");
@@ -46,6 +48,7 @@ const records = () => store.read((view) => ({
 }));
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
   Object.assign(data, createMemoryData());
   failWrite = false;
   state.roomRecovery = createRoomRecoveryLedger(createMemoryRoomRecoveryStore());
@@ -74,6 +77,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
+  vi.useRealTimers();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
@@ -93,6 +97,8 @@ it("forgets only this owner, notifies the guest once and permits a repeat", asyn
   expect(await records()).toEqual({ profiles: [other], events: ["other"], meetings: [other], webinars: [other] });
   expect((await state.roomRecovery.recall(owner)).owner?.email).toBeNull();
   expect((await state.roomRecovery.recall(other)).owner?.email).toBe(other);
+  await settle();
+  await settle();
   expect(mail).toHaveBeenCalledTimes(1);
   const sent: unknown = JSON.parse(String(mail.mock.calls[0][1]?.body));
   expect(sent).toMatchObject({
@@ -111,14 +117,49 @@ it("rolls back a failed store write before sending mail or changing the ledger",
   expect((await remove()).status).toBe(200);
 });
 
-it("resumes the pending cancellation after delivery fails", async () => {
+it("finishes without waiting for the other person's notice, and retries it later", async () => {
   mail.mockResolvedValueOnce(new Response(null, { status: 503 }));
-  expect((await remove()).status).toBe(503);
   expect((await remove()).status).toBe(200);
+  await settle();
+  expect(mail).toHaveBeenCalledTimes(1);
+  await settle();
+  expect(mail).toHaveBeenCalledTimes(1);
+  vi.setSystemTime(Date.now() + 60_000);
+  await settle();
   expect(mail).toHaveBeenCalledTimes(2);
+  expect(data.records.deletionTask.size).toBe(0);
 });
 
-it("retains only encrypted credentials for a failed revocation and retries the original grant", async () => {
+it("gives up on an outside service within a day and keeps nothing of the account", async () => {
+  const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
+  if (!profile) throw new Error("Missing profile");
+  await store.commit(connectHostCalendar(profile.id, { refreshToken: "private-token" }));
+  mail.mockImplementation(async () => new Response("{}", { status: 503 }));
+  expect((await remove()).status).toBe(200);
+  expect(data.records.deletionTask.size).toBe(2);
+  const end = Date.now() + 86_400_000;
+  while (Date.now() < end) {
+    await settle();
+    vi.setSystemTime(Date.now() + 600_000);
+  }
+  expect(data.records.deletionTask.size).toBe(0);
+});
+
+it("keeps retrying the meeting code records and does not report success before they are gone", async () => {
+  const forget = vi.spyOn(state.roomRecovery, "forgetOwner").mockRejectedValue(new Error("Disk full"));
+  expect((await remove()).status).toBe(503);
+  vi.setSystemTime(Date.now() + 86_400_000);
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    await settle();
+    vi.setSystemTime(Date.now() + 86_400_000);
+  }
+  expect(data.records.deletionTask.size).toBeGreaterThan(0);
+  forget.mockRestore();
+  expect((await remove()).status).toBe(200);
+  expect((await state.roomRecovery.recall(owner)).owner?.email).toBeNull();
+});
+
+it("keeps only encrypted credentials for a failed revocation and retries the original grant", async () => {
   const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
   if (!profile) throw new Error("Missing profile");
   await store.commit(connectHostCalendar(profile.id, { refreshToken: "private-token" }));
@@ -130,10 +171,12 @@ it("retains only encrypted credentials for a failed revocation and retries the o
     attempts++;
     return new Response(null, { status: attempts === 1 ? 503 : 200 });
   });
-  expect((await remove()).status).toBe(503);
+  expect((await remove()).status).toBe(200);
+  await settle();
   expect(data.records.calendar.size).toBe(0);
   expect(JSON.stringify([...data.records.deletionTask.values()])).not.toContain("private-token");
-  expect((await remove()).status).toBe(200);
+  vi.setSystemTime(Date.now() + 60_000);
+  await settle();
   expect(attempts).toBe(2);
   expect(data.records.deletionTask.size).toBe(0);
 });
