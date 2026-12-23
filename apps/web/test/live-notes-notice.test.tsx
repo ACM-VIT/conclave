@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { Socket } from "socket.io-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NotebookText } from "lucide-react";
 import { emptyRoomAiState, type RoomAiState } from "@conclave/ai/room";
@@ -8,11 +9,13 @@ import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-t
 import InCallNoticeCard from "../src/app/components/InCallNoticeCard";
 import { useAiConsent } from "../src/app/hooks/useAiConsent";
 import { useLiveNotesNotice } from "../src/app/hooks/useLiveNotesNotice";
+import { useRoomAi, type RoomAiController } from "../src/app/hooks/useRoomAi";
 import {
   InCallNoticeLaneContext,
   type InCallNoticeLane,
 } from "../src/app/lib/in-call-notice-lane";
 import {
+  chosenNotesCompanies,
   companiesInUse,
   liveNotesNoticeText,
   saveAiConsent,
@@ -69,6 +72,7 @@ describe("the notice that live notes are on", () => {
       roomId?: string;
       companies?: ConsentCompany[] | null;
       agreed?: ConsentCompany[];
+      chosen?: ConsentCompany[];
     } = {},
   ) =>
     act(async () =>
@@ -84,6 +88,7 @@ describe("the notice that live notes are on", () => {
               : patch.companies
           }
           agreedCompanies={patch.agreed ?? []}
+          chosenCompanies={patch.chosen ?? []}
         />,
       ),
     );
@@ -166,6 +171,7 @@ describe("the notice that live notes are on", () => {
         currentUserId: "asha",
         companies,
         agreedCompanies: consent.agreed.liveNotes,
+        chosenCompanies: [],
       });
       return null;
     }
@@ -176,6 +182,12 @@ describe("the notice that live notes are on", () => {
     await act(async () =>
       root.render(<Starter notes={session()} companies={["sarvam", "openai", "anthropic"]} />),
     );
+    expect(notice.isShown).toBe(true);
+  });
+
+  it("still says that notes are on to a person who picked every company before they started", async () => {
+    await meet(idle, { chosen: ["sarvam", "openai"] });
+    await meet(session(), { chosen: ["sarvam", "openai"] });
     expect(notice.isShown).toBe(true);
   });
 
@@ -224,6 +236,102 @@ describe("the notice that live notes are on", () => {
     expect(notice.isShown).toBe(false);
     await meet(idle, { companies: null });
     expect(notice.isShown).toBe(false);
+  });
+});
+
+describe("a person who changes the company in the room's AI settings", () => {
+  const OPENAI = "gpt-6.1-sol";
+  const ANTHROPIC = "claude-haiku-5-5";
+  const notes = {
+    status: "live",
+    hearingModel: "saaras:v3",
+    transcriptModel: "saaras:v3",
+    qaModel: OPENAI,
+    startedAt: 1_000,
+    controller: { userId: "cleo" },
+  } as TranscriptSessionState;
+  const minutesBy = (model: string): RoomAiState => ({
+    ...emptyRoomAiState(),
+    features: { minutes: { model } },
+  });
+
+  let saveMinutes!: RoomAiController["configureFeature"];
+  let roomHears!: (state: RoomAiState) => void;
+  let answerSaved!: (state: RoomAiState) => void;
+  let notice!: ReturnType<typeof useLiveNotesNotice>;
+  const seen: string[] = [];
+  const socket = {
+    connected: true,
+    timeout: () => socket,
+    on: (event: string, listener: (state: RoomAiState) => void) => {
+      if (event === "ai:changed") roomHears = listener;
+    },
+    off: () => {},
+    emit: (event: string, ...args: unknown[]) => {
+      const answer = args.at(-1) as (error: null, result: { state: RoomAiState }) => void;
+      if (event === "ai:settings") answer(null, { state: minutesBy(OPENAI) });
+      else answerSaved = (state) => answer(null, { state });
+    },
+  };
+
+  function Host() {
+    const roomAi = useRoomAi(socket as unknown as Socket, true, "ada", true, "kite");
+    notice = useLiveNotesNotice({
+      roomId: "kite",
+      hasLeft: false,
+      session: notes,
+      currentUserId: "ada",
+      companies: roomAi.ready ? companiesInUse(notes, roomAi.state) : null,
+      agreedCompanies: [],
+      chosenCompanies: chosenNotesCompanies(notes, roomAi.ownChanges),
+    });
+    saveMinutes = roomAi.configureFeature;
+    if (notice.isShown) seen.push(liveNotesNoticeText(notice.companies));
+    return null;
+  }
+
+  beforeEach(async () => {
+    await act(async () => root.render(<Host />));
+    expect(notice.isShown).toBe(true);
+    await act(async () => notice.accept());
+    seen.length = 0;
+  });
+
+  it("is not told about it, not even for a moment", async () => {
+    await act(async () => {
+      void saveMinutes!("minutes", { model: ANTHROPIC });
+      answerSaved(minutesBy(ANTHROPIC));
+    });
+    await act(async () => roomHears(minutesBy(ANTHROPIC)));
+    expect(notice.companies).toEqual(["sarvam", "anthropic", "openai"]);
+    expect(seen).toEqual([]);
+  });
+
+  it("is told when another host does it", async () => {
+    await act(async () => roomHears(minutesBy(ANTHROPIC)));
+    expect(notice.isShown).toBe(true);
+  });
+
+  it("is still told about a company another host added before", async () => {
+    await act(async () => roomHears(minutesBy(ANTHROPIC)));
+    await act(async () => {
+      void saveMinutes!("minutes", { model: "claude-sonnet-5-5" });
+      answerSaved(minutesBy("claude-sonnet-5-5"));
+    });
+    expect(notice.isShown).toBe(true);
+  });
+
+  it("chose the next captions too", () => {
+    const before = minutesBy(OPENAI);
+    const captions = (model: string) => ({ features: { ...before.features, transcription: { model } } });
+    expect(
+      chosenNotesCompanies({ transcriptModel: "gpt-live-transcribe", qaModel: OPENAI }, [
+        { before, after: { ...before, ...captions("saaras:v3") } },
+      ]),
+    ).toEqual(["sarvam"]);
+    expect(
+      chosenNotesCompanies(notes, [{ before, after: { ...before, ...captions("saaras:v3") } }]),
+    ).toEqual([]);
   });
 });
 
