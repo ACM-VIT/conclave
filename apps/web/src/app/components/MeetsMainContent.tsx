@@ -265,6 +265,7 @@ interface MeetsMainContentProps {
   setChatInput: Dispatch<SetStateAction<string>>;
   sendChat: (content: string, options?: SendChatMessageOptions) => Promise<boolean>;
   confirmAiUse: ConfirmAiUse;
+  liveNotesNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
   sendChatImage: (
     file: File,
@@ -559,6 +560,7 @@ export default function MeetsMainContent({
   setChatInput,
   sendChat,
   confirmAiUse,
+  liveNotesNotice,
   sendChatGif,
   sendChatImage,
   chatOverlayMessages,
@@ -2372,6 +2374,7 @@ export default function MeetsMainContent({
           clearWebinarChrome={isWebinarAttendee}
           overPanel={isFullScreenPanelOpen}
         >
+          <InCallNotice show={Boolean(liveNotesNotice)}>{liveNotesNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaBlockedNotice)}>{mediaBlockedNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaErrorNotice)}>{mediaErrorNotice}</InCallNotice>
           <InCallNotice show={Boolean(errorNotice)}>{errorNotice}</InCallNotice>

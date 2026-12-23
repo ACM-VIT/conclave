@@ -93,6 +93,9 @@ export const aiConsentCopy = (use: AiUse, companies: readonly ConsentCompany[]) 
         accept: "Continue",
       };
 
+export const liveNotesNoticeText = (companies: readonly ConsentCompany[]): string =>
+  `Live notes are on. What you say is sent to ${companyNames(companies)} to write captions and notes.`;
+
 const CONSENT_STORAGE_KEY = "conclave:ai-consent";
 const companiesSchema = z.array(z.enum(CONSENT_COMPANIES)).catch([]);
 const consentSchema = z.object({ liveNotes: companiesSchema, assistant: companiesSchema });

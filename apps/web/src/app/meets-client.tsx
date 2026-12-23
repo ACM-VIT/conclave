@@ -5,6 +5,7 @@ import { useSharedVoiceStart } from "./hooks/useSharedVoiceStart";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
+import { NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
 import { fillEmptySlots } from "./lib/media-acquisition";
 import { deviceClaims } from "./lib/device-claim";
@@ -35,6 +36,7 @@ import MeetsWaitingScreen from "./components/MeetsWaitingScreen";
 import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
+import InCallNoticeCard from "./components/InCallNoticeCard";
 import { PersonSafetyProvider } from "./components/PersonSafety";
 import {
   reconnectEndedCall,
@@ -77,7 +79,8 @@ import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
 import { useAiConsent } from "./hooks/useAiConsent";
 import { useHiddenSenders } from "./hooks/useHiddenSenders";
-import { liveNotesCompanies, nextNotesModels } from "./lib/ai-consent";
+import { useLiveNotesNotice } from "./hooks/useLiveNotesNotice";
+import { liveNotesCompanies, liveNotesNoticeText, nextNotesModels } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
 import {
@@ -2673,6 +2676,12 @@ export default function MeetsClient({
 
   const roomAi = useRoomAi(appsSocket, connectionState === "joined" && !isWebinarAttendee, userId, canModerateMeeting, roomId);
   useEffect(() => { roomAiRef.current = roomAi; }, [roomAi]);
+  const liveNotesNotice = useLiveNotesNotice({
+    roomId,
+    hasLeft: connectionState === "disconnected",
+    session: transcript.session,
+    currentUserId: userId,
+  });
   const voiceAgent = useVoiceAgentParticipant({
     roomAi,
     hostSocketRef: refs.socketRef,
@@ -3611,6 +3620,18 @@ export default function MeetsClient({
         setChatInput={setChatInput}
         sendChat={sendChat}
         confirmAiUse={confirmAiUse}
+        liveNotesNotice={
+          liveNotesNotice.isShown ? (
+            <InCallNoticeCard
+              icon={NotebookText}
+              title={liveNotesNoticeText(liveNotesCompanies(transcript.session, roomAi.state))}
+              choices={[
+                { label: "OK", onSelect: liveNotesNotice.accept },
+                { label: "Leave", onSelect: leaveRoom },
+              ]}
+            />
+          ) : null
+        }
         sendChatGif={sendChatGif}
         sendChatImage={sendChatImage}
         chatOverlayMessages={shownChatOverlayMessages}
