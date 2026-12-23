@@ -26,10 +26,12 @@ const room = (patch: Partial<RoomAiState>): RoomAiState => ({ ...emptyRoomAiStat
 let container: HTMLDivElement;
 let root: Root;
 let confirmAiUse!: ConfirmAiUse;
+let agreed: ConsentCompany[] = [];
 
 function Device({ inMeeting = true }: { inMeeting?: boolean }) {
   const consent = useAiConsent(inMeeting, async () => emptyRoomAiState());
   confirmAiUse = consent.confirmAiUse;
+  agreed = consent.agreed.liveNotes;
   return <AiConsentDialog request={consent.request} answer={consent.answer} />;
 }
 
@@ -203,6 +205,24 @@ describe("asking before speech or text goes to a company", () => {
     const again = await ask("liveNotes", () => ["openai"]);
     expect(sheet()).toBeNull();
     expect(again).toHaveBeenCalledWith(true);
+  });
+
+  it("keeps track of the companies the person agreed to, for the notice", async () => {
+    await ask("liveNotes", () => ["openai"]);
+    await press("Cancel");
+    expect(agreed).toEqual([]);
+
+    await ask("liveNotes", () => ["sarvam"]);
+    await press("Start Live Notes");
+    expect(agreed).toEqual(["sarvam"]);
+
+    saveAiConsent("liveNotes", ["anthropic"]);
+    await ask("liveNotes", () => ["sarvam", "anthropic"]);
+    expect(sheet()).toBeNull();
+    expect(agreed).toEqual(["sarvam", "anthropic"]);
+
+    await reload();
+    expect(agreed).toEqual(["sarvam", "anthropic"]);
   });
 
   it("closes the sheet as a Cancel when the person leaves or the notes no longer need it", async () => {

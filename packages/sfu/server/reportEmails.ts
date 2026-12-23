@@ -54,7 +54,7 @@ const sortOf = (person: SeatedPerson): string => {
 };
 
 const describe = (person: SeatedPerson): string =>
-  `${person.displayName} (${person.userId}), ${sortOf(person)}`;
+  `${person.displayName} (${person.userKey}), ${sortOf(person)}`;
 
 const utc = (timestamp: number): string =>
   `${new Date(timestamp).toISOString().slice(0, 19).replace("T", " ")} UTC`;
