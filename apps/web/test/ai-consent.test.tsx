@@ -224,6 +224,7 @@ describe("a question to Conclave AI in the chat", () => {
   const question = "@Conclave when is the launch?";
   let chat!: ReturnType<typeof useMeetChat>;
   let answerSettings!: (state: RoomAiState) => void;
+  let loseSettings!: () => void;
   const send = vi.fn();
   const socket = {
     connected: true,
@@ -232,8 +233,14 @@ describe("a question to Conclave AI in the chat", () => {
     off: () => {},
     emit: (event: string, ...args: unknown[]) => {
       if (event !== "ai:settings") return void send(event, ...args);
-      const ack = args.at(-1) as (error: Error | null, result: unknown) => void;
+      let isAnswered = false;
+      const ack = (error: Error | null, result: unknown) => {
+        if (isAnswered) return;
+        isAnswered = true;
+        (args.at(-1) as (error: Error | null, result: unknown) => void)(error, result);
+      };
       answerSettings = (state) => ack(null, { state });
+      loseSettings = () => ack(new Error("operation has timed out"), undefined);
     },
   };
 
@@ -273,6 +280,14 @@ describe("a question to Conclave AI in the chat", () => {
     expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
     expect(send).not.toHaveBeenCalled();
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("asks the SFU again when the settings reply is lost", async () => {
+    saveAiConsent("assistant", ["openai"]);
+    await say(question);
+    await act(async () => loseSettings());
+    await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
+    expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
   });
 
   it("sends nothing and says so when the settings never load", async () => {
