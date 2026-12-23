@@ -329,6 +329,14 @@ describe("a form with nothing to save", () => {
   });
 });
 
+it("reaches Save with Tab after Max attendees", async () => {
+  await show();
+  await press(/^Webinar/);
+  await type("Max attendees", "50");
+  const stops = [...container.querySelectorAll("button, input")];
+  expect(stops.indexOf(button("Save")!)).toBe(stops.indexOf(field("Max attendees")) + 1);
+});
+
 describe("a slow save", () => {
   const LINK = "https://conclave.test/w/tea-talk";
   const LINKED = { ...WEBINAR, linkSlug: "tea-talk" };
