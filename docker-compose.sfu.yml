@@ -11,6 +11,11 @@ x-sfu-hardening: &sfu-hardening
   cap_drop:
     - ALL
 
+x-container-logs: &container-logs
+  driver: ${CONTAINER_LOG_DRIVER:-journald}
+  options:
+    tag: "conclave/{{.Name}}"
+
 services:
   sfu-image:
     image: conclave-sfu-build
@@ -28,6 +33,7 @@ services:
     image: ${SFU_IMAGE_SFU_A:-conclave-sfu-a}
     pull_policy: never
     network_mode: "host"
+    logging: *container-logs
     environment:
       SFU_PORT: "${SFU_A_PORT:-3031}"
       NODE_ENV: production
@@ -107,6 +113,7 @@ services:
     image: ${SFU_IMAGE_SFU_B:-conclave-sfu-b}
     pull_policy: never
     network_mode: "host"
+    logging: *container-logs
     environment:
       SFU_PORT: "${SFU_B_PORT:-3032}"
       NODE_ENV: production

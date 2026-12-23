@@ -8,6 +8,11 @@
 # shell or a production .env can reach it. The preflight refuses any other.
 x-staging-redis-url: &staging-redis-url "redis://:${STAGING_REDIS_PASSWORD:?set STAGING_REDIS_PASSWORD in .env}@127.0.0.1:${STAGING_REDIS_PORT:-6380}/0"
 
+x-container-logs: &container-logs
+  driver: ${CONTAINER_LOG_DRIVER:-journald}
+  options:
+    tag: "conclave/{{.Name}}"
+
 services:
   sfu-image:
     image: conclave-staging-sfu-build
@@ -61,6 +66,7 @@ services:
   redis:
     image: redis:7.2
     network_mode: "host"
+    logging: *container-logs
     environment:
       REDIS_PASSWORD: "${STAGING_REDIS_PASSWORD:?set STAGING_REDIS_PASSWORD in .env}"
       REDIS_PORT: "${STAGING_REDIS_PORT:-6380}"
