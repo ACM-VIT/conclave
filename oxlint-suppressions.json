@@ -131,7 +131,7 @@
   },
   "packages/meeting-core/src/guest-join-claims.ts": {
     "conclave/no-comments": {
-      "count": 14
+      "count": 12
     }
   },
   "packages/meeting-core/src/host-commands.ts": {
