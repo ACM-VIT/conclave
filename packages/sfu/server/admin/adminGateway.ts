@@ -97,7 +97,7 @@ export type RoomOccupancy = {
   pendingCount: number;
 };
 
-type TokenCheck = { ok: true; subject: string } | { ok: false };
+type TokenCheck = { ok: boolean };
 
 export const verifyAdminSocketToken = (
   token: unknown,
@@ -119,14 +119,8 @@ export const verifyAdminSocketToken = (
   try {
     const payload = JSON.parse(
       Buffer.from(payloadPart, "base64url").toString("utf8"),
-    ) as { sub?: unknown; exp?: unknown };
-    if (typeof payload.exp !== "number" || payload.exp < Date.now()) {
-      return { ok: false };
-    }
-    return {
-      ok: true,
-      subject: typeof payload.sub === "string" ? payload.sub : "operator",
-    };
+    ) as { exp?: unknown };
+    return { ok: typeof payload.exp === "number" && payload.exp >= Date.now() };
   } catch {
     return { ok: false };
   }
@@ -284,7 +278,6 @@ export const registerAdminGateway = (
       next(new Error("Unauthorized"));
       return;
     }
-    (socket.data as { subject?: string }).subject = check.subject;
     next();
   });
 
@@ -600,11 +593,7 @@ export const registerAdminGateway = (
 
   nsp.on("connection", (socket) => {
     guardSocketListeners(socket);
-    Logger.info(
-      `[AdminGateway] operator connected: ${String(
-        (socket.data as { subject?: string }).subject,
-      )}`,
-    );
+    Logger.info(`[AdminGateway] operator connected: ${socket.id}`);
     socket.emit("admin:hello", {
       instanceId,
       version,

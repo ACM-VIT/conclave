@@ -877,18 +877,12 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         room.recordChatMessage(message);
         if (dmTarget) {
           targetClient!.socket.emit("chatMessage", message);
-          Logger.info(
-            `DM in room ${room.id}: ${displayName} -> ${dmTarget.displayName} (messageId=${message.id})`,
-          );
         } else {
           socket.to(room.channelId).emit("chatMessage", message);
-          Logger.info(
-            `Chat in room ${room.id}: ${displayName}: ${messageContent.substring(
-              0,
-              50,
-            )}`,
-          );
         }
+        Logger.info(
+          `${dmTarget ? "Direct message" : "Message"} ${message.id} in room ${room.id}`,
+        );
 
         respond(callback, { success: true, message });
       } catch (error) {
