@@ -75,6 +75,15 @@ const type = (label: string, value: string) =>
   });
 const heading = () => container.querySelector("h2")?.textContent;
 const alertText = () => container.querySelector('[role="alert"]')?.textContent;
+const isBlocked = (name: string) => {
+  const target = button(name)!;
+  return target.disabled || target.getAttribute("aria-disabled") === "true";
+};
+const held = () => {
+  const answers: ((answer: unknown) => void)[] = [];
+  const request = vi.fn(() => new Promise<never>((resolve) => answers.push(resolve as (answer: unknown) => void)));
+  return { request, answer: (answer: unknown) => act(async () => answers.shift()!(answer)) };
+};
 
 describe("the list", () => {
   it("shows what people can do, also where the room keeps the opposite", async () => {
@@ -238,5 +247,119 @@ describe("the webinar page", () => {
     expect(button("Copy link")!.disabled).toBe(false);
     await press("Replace link");
     expect(button("Yes, replace")).toBeDefined();
+  });
+});
+
+describe("a slow save", () => {
+  const LINK = "https://conclave.test/w/tea-talk";
+  const LINKED = { ...WEBINAR, linkSlug: "tea-talk" };
+  const NEW_LINK = { slug: "new", link: "https://conclave.test/w/new", publicAccess: false, linkVersion: 2 };
+
+  it.each(["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"])(
+    "blocks %s and nothing else until it has an answer",
+    async (name) => {
+      const { request, answer } = held();
+      await show({ onUpdateWebinarConfig: request });
+      await press(/^Webinar/);
+      await press(name);
+      await press(name);
+      expect(request).toHaveBeenCalledOnce();
+      expect(["Webinar mode", "Public access", "Stop new attendees", "Attendee Q&A"].filter(isBlocked)).toEqual([name]);
+      await press("Back to host controls");
+      await press(/^Webinar/);
+      await press(name);
+      expect(request).toHaveBeenCalledOnce();
+      await answer(WEBINAR);
+      expect(isBlocked(name)).toBe(false);
+    },
+  );
+
+  it("blocks Save for the attendee cap until it has an answer", async () => {
+    const { request, answer } = held();
+    await show({ onUpdateWebinarConfig: request });
+    await press(/^Webinar/);
+    await type("Max attendees", "50");
+    await press("Save");
+    await press("Save");
+    expect(request).toHaveBeenCalledExactlyOnceWith({ maxAttendees: 50 });
+    expect(isBlocked("Save")).toBe(true);
+    await answer({ ...WEBINAR, maxAttendees: 50 });
+    expect(button("Save")).toBeUndefined();
+  });
+
+  it("keeps the error of one setting when another one is saved", async () => {
+    const onUpdateWebinarConfig = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(WEBINAR);
+    await show({ onUpdateWebinarConfig });
+    await press(/^Webinar/);
+    await press("Public access");
+    await press("Attendee Q&A");
+    expect(alertText()).toBe("That didn't save. Try again.");
+    await press("Public access");
+    expect(alertText()).toBeUndefined();
+  });
+
+  it.each([
+    { label: "Invite code", page: /^Invite code/, submit: "Turn on", sent: "tea-time", next: "coffee-time", empty: "" },
+    { label: "Attendee code", page: /^Webinar/, submit: "Turn on", sent: "tea-time", next: "coffee-time", empty: "" },
+    { label: "Max attendees", page: /^Webinar/, submit: "Save", sent: "50", next: "70", empty: "500" },
+    { label: "Link ending", page: /^Webinar/, submit: "Save", sent: "tea-party", next: "coffee-party", empty: "tea-talk" },
+  ])("keeps what is typed into $label after it was sent", async ({ label, page, submit, sent, next, empty }) => {
+    const { request, answer } = held();
+    const send = async () => {
+      await type(label, sent);
+      const form = field(label).closest("form")!;
+      await act(async () => [...form.querySelectorAll("button")].find((each) => nameOf(each) === submit)!.click());
+    };
+    await show({ webinarConfig: LINKED, webinarLink: LINK, onUpdateMeetingConfig: request, onUpdateWebinarConfig: request });
+    await press(page);
+    await send();
+    await type(label, next);
+    await answer(LINKED);
+    expect(field(label).value).toBe(next);
+    await send();
+    await answer(LINKED);
+    expect(field(label).value).toBe(empty);
+  });
+
+  it.each([
+    { change: "a first link", config: WEBINAR, start: () => press("Get link") },
+    { change: "a replacement", config: LINKED, start: async () => { await press("Replace link"); await press("Yes, replace"); } },
+  ])("does nothing with $change that arrives after the panel is gone", async ({ config, start }) => {
+    const { request, answer } = held();
+    const onSetWebinarLink = vi.fn();
+    const onGetWebinarConfig = vi.fn().mockResolvedValue(LINKED);
+    await show({ webinarConfig: config, webinarLink: LINK, onGenerateWebinarLink: request, onRotateWebinarLink: request, onSetWebinarLink, onGetWebinarConfig });
+    await press(/^Webinar/);
+    await start();
+    onGetWebinarConfig.mockClear();
+    await act(async () => root.render(null));
+    await answer(NEW_LINK);
+    expect(onSetWebinarLink).not.toHaveBeenCalled();
+    expect(onGetWebinarConfig).not.toHaveBeenCalled();
+  });
+
+  it("has replaced the link once the server says so", async () => {
+    const onSetWebinarLink = vi.fn();
+    const onGetWebinarConfig = vi.fn().mockResolvedValue(null);
+    await show({ webinarConfig: LINKED, webinarLink: LINK, onRotateWebinarLink: vi.fn().mockResolvedValue(NEW_LINK), onSetWebinarLink, onGetWebinarConfig });
+    await press(/^Webinar/);
+    onGetWebinarConfig.mockClear();
+    await press("Replace link");
+    await press("Yes, replace");
+    expect(onSetWebinarLink).toHaveBeenCalledExactlyOnceWith(NEW_LINK.link);
+    expect(onGetWebinarConfig).not.toHaveBeenCalled();
+    expect(alertText()).toBeUndefined();
+  });
+
+  it("asks for another ending only when the ending was refused", async () => {
+    const refused = vi.fn().mockResolvedValue(null);
+    await show({ webinarConfig: LINKED, webinarLink: LINK, onRotateWebinarLink: refused, onUpdateWebinarConfig: refused });
+    await press(/^Webinar/);
+    await type("Link ending", "tea-party");
+    await press("Replace link");
+    await press("Yes, replace");
+    expect(alertText()).toBe("That didn't save. Try again.");
+    await press("Save");
+    expect(alertText()).toBe("That didn't save. Try another ending.");
   });
 });
