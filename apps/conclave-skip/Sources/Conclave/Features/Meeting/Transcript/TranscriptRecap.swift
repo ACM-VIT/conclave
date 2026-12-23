@@ -66,6 +66,7 @@ final class RecapCoordinator {
 
     private var capTask: Task<Void, Never>? = nil
     private var generation = 0
+    private var isTimeHeld = false
 
     init() {}
 
@@ -122,8 +123,15 @@ final class RecapCoordinator {
         setPhase(failed ? RecapPhase.failed : RecapPhase.posted)
     }
 
+    func holdTime(_ isHeld: Bool) {
+        isTimeHeld = isHeld
+        if isHeld || (phase != RecapPhase.posting && !isPostingBeforeEnd) { return }
+        requestedAtMillis = now()
+        armCap()
+    }
+
     func expireIfDue() {
-        if phase != RecapPhase.posting && !isPostingBeforeEnd { return }
+        if isTimeHeld || (phase != RecapPhase.posting && !isPostingBeforeEnd) { return }
         if now() - requestedAtMillis < RecapPolicy.capMillis {
             armCap()
             return

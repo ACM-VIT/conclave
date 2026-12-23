@@ -1235,6 +1235,9 @@ final class MeetingViewModel {
             self?.requestStageRefresh()
             self?.requestTranscriptRefresh()
         }
+        shell.aiConsent.onPromptChanged = { [weak self] isOpen in
+            self?.recapCoordinator.holdTime(isOpen)
+        }
         controls.onRecap = { [weak self] kind in
             self?.performRecapCommand(kind) ?? false
         }

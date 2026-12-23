@@ -21,11 +21,16 @@ final class AIConsentRequest {
 final class AIConsentPresenter {
     static let settingsWaitMillis = 10_000.0
 
-    private(set) var prompt: AIConsentPrompt? = nil
+    private(set) var prompt: AIConsentPrompt? = nil {
+        didSet {
+            if (oldValue == nil) != (prompt == nil) { onPromptChanged?(prompt != nil) }
+        }
+    }
 
     @ObservationIgnored private(set) var room: RoomAIState? = nil
     @ObservationIgnored private(set) var knowsRoom = false
     @ObservationIgnored private(set) var agreedLiveNotes: [String] = []
+    @ObservationIgnored var onPromptChanged: ((Bool) -> Void)? = nil
     @ObservationIgnored var openHost: () -> AIConsentHost = { AIConsentHost.stage }
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
         try? await Task.sleep(nanoseconds: UInt64(max(0.0, millis) * 1_000_000.0))
