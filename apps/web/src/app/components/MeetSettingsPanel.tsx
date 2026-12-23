@@ -435,11 +435,6 @@ function AttendeeCap({
           {config.attendeeCount ?? 0} here now
         </span>
       </span>
-      {draft !== null && draft !== cap ? (
-        <ActionButton type="submit" isPrimary disabled={parsed === null} isWorking={saves.isSaving("maxAttendees")}>
-          Save
-        </ActionButton>
-      ) : null}
       <input
         type="number"
         aria-label="Max attendees"
@@ -447,8 +442,13 @@ function AttendeeCap({
         max={MAX_WEBINAR_CAP}
         value={draft ?? cap}
         onChange={(event) => setDraft(event.target.value)}
-        className={`${fieldClass} h-8 w-[72px] px-2 text-right text-[13px] tabular-nums`}
+        className={`${fieldClass} order-1 h-8 w-[72px] px-2 text-right text-[13px] tabular-nums`}
       />
+      {draft !== null && draft !== cap ? (
+        <ActionButton type="submit" isPrimary disabled={parsed === null} isWorking={saves.isSaving("maxAttendees")}>
+          Save
+        </ActionButton>
+      ) : null}
     </form>
   );
 }
