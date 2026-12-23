@@ -7,7 +7,7 @@ import { buildReportEmailMessage, reportEmailAddress } from "../server/reportEma
 import { LocalRoomRegistry } from "../server/roomRegistry.js";
 import type { SfuAuthPayload } from "../server/socket/auth.js";
 import { getSocketContext } from "../server/socket/context.js";
-import { REPORTS_PER_PERSON, RATE_LIMITS } from "../server/socket/rateLimit.js";
+import { RATE_LIMITS } from "../server/socket/rateLimit.js";
 import { registerConnectionHandlers } from "../server/socket/registerConnectionHandlers.js";
 import { createSfuState } from "../server/state.js";
 import { MAIL_WORKER_SECRET, startMailWorker } from "./support/mailWorker.js";
@@ -41,8 +41,26 @@ const samInTab = (tab: number) => ({
   sessionId: `sam-tab-${tab}`,
 });
 
-const seatOf = ({ userId, sessionId }: { userId: string; sessionId: string }) =>
-  seatOfAccount(userId, sessionId, { roomId: ROOM });
+const throwawayGuest = (index: number, room = ROOM): SfuAuthPayload => ({
+  userId: `guest-gp_${String(index).padStart(22, "0")}`,
+  name: `Guest ${index}`,
+  clientId: "conclave",
+  sessionId: `throwaway-tab-${index}`,
+  guestProof: `proof-of-throwaway-${index}`,
+  guestRoom: room,
+});
+const account = (name: string): SfuAuthPayload => ({
+  ...asha,
+  email: `${name}@example.test`,
+  userId: `${name}@example.test`,
+  name,
+  sessionId: `${name}-tab`,
+});
+
+const seatOf = (
+  { userId, sessionId }: { userId: string; sessionId: string },
+  roomId = ROOM,
+) => seatOfAccount(userId, sessionId, { roomId });
 
 let mail: Awaited<ReturnType<typeof startMailWorker>>;
 const conclavePolicy = config.clientPolicies.conclave;
@@ -141,17 +159,20 @@ const meeting = () => {
         ask("report:submit", { target, reason: "harassment", ...extra }),
     };
   };
-  const enter = async (user: SfuAuthPayload) => {
+  const enter = async (user: SfuAuthPayload, roomId = ROOM) => {
     const tab = connect(user);
     expect(
-      await tab.ask("joinRoom", { roomId: ROOM, sessionId: user.sessionId }),
+      await tab.ask("joinRoom", { roomId, sessionId: user.sessionId }),
     ).toMatchObject({ status: "joined" });
     return tab;
   };
   return { state, toRoom, connect, enter, room: () => state.rooms.get(`conclave:${ROOM}`)! };
 };
 
-const person = (user: Parameters<typeof seatOf>[0]) => ({ kind: "participant", userId: seatOf(user) });
+const person = (user: Parameters<typeof seatOf>[0], roomId = ROOM) => ({
+  kind: "participant",
+  userId: seatOf(user, roomId),
+});
 const message = (messageId: string) => ({ kind: "message", messageId });
 
 describe("reporting a person", () => {
@@ -357,7 +378,10 @@ describe("who may send a report", () => {
       answers.push(await ashaTab.report(person(sam)));
     }
     expect(answers.slice(0, -1).every((answer) => answer.ok === true)).toBe(true);
-    expect(answers.at(-1)).toEqual({ error: "Too many reports" });
+    expect(answers.at(-1)).toEqual({
+      error: "Too many reports",
+      retryAfterMs: expect.closeTo(30_000, -4) as number,
+    });
     expect(mail.mailed).toHaveLength(RATE_LIMITS.report.capacity);
   });
 
@@ -376,8 +400,94 @@ describe("who may send a report", () => {
         if ((await oneTab.report(person(mo))).ok) accepted.push(tab);
       }
     }
-    expect(accepted).toHaveLength(REPORTS_PER_PERSON.burst);
+    expect(accepted).toHaveLength(10);
     expect(await ivyTab.report(person(mo))).toEqual({ ok: true });
+  });
+});
+
+describe("a flood of reports", () => {
+  const REPORTS_FROM_ONE_ROOM = 20;
+  const OTHER_ROOMS = ["bbb-bbbb-bbb", "ccc-cccc-ccc", "ddd-dddd-ddd"];
+
+  const flood = async (
+    call: ReturnType<typeof meeting>,
+    reporters: SfuAuthPayload[],
+    roomId = ROOM,
+  ) => {
+    let sent = 0;
+    for (const reporter of reporters) {
+      const tab = await call.enter(reporter, roomId);
+      for (let index = 0; index < RATE_LIMITS.report.capacity; index += 1) {
+        if ((await tab.report(person(asha, roomId))).ok) sent += 1;
+      }
+    }
+    return sent;
+  };
+  const throwawayGuests = (count: number, from = 0, room = ROOM) =>
+    Array.from({ length: count }, (_, index) => throwawayGuest(from + index, room));
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, 10, 30, 5), toFake: ["Date"] });
+  });
+
+  it("stops at the room's limit when one person keeps coming back as a new guest", async () => {
+    const call = meeting();
+    await call.enter(asha);
+
+    expect(await flood(call, throwawayGuests(6))).toBe(REPORTS_FROM_ONE_ROOM);
+    expect(mail.mailed).toHaveLength(REPORTS_FROM_ONE_ROOM);
+  });
+
+  it("still sends a signed-in person's report from a room that guests have flooded", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    await call.enter(sam);
+    await flood(call, throwawayGuests(6));
+
+    expect(await ashaTab.report(person(sam))).toEqual({ ok: true });
+  });
+
+  it("tells a guest in a flooded room how long to wait, and sends their report after that", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const moTab = await call.enter(mo);
+    await flood(call, throwawayGuests(6));
+
+    const refusal = await moTab.report(person(asha));
+    expect(refusal).toEqual({
+      error: "Too many reports",
+      retryAfterMs: expect.closeTo(60_000, -4) as number,
+    });
+    vi.setSystemTime(Date.now() + (refusal.retryAfterMs as number));
+    expect(await moTab.report(person(asha))).toEqual({ ok: true });
+  });
+
+  it("limits a room where many accounts report", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const accounts = ["ben", "cy", "dee", "eli", "fay"].map(account);
+
+    expect(await flood(call, accounts)).toBe(REPORTS_FROM_ONE_ROOM);
+  });
+
+  it("leaves another room alone until the whole server has had enough, and then still hears a signed-in person", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    for (const room of OTHER_ROOMS) await call.enter(asha, room);
+    const [second, third, last] = OTHER_ROOMS as [string, string, string];
+
+    expect(await flood(call, throwawayGuests(5), ROOM)).toBe(REPORTS_FROM_ONE_ROOM);
+    expect(await flood(call, throwawayGuests(5, 10, second), second)).toBe(REPORTS_FROM_ONE_ROOM);
+    expect(await flood(call, throwawayGuests(5, 20, third), third)).toBe(REPORTS_FROM_ONE_ROOM);
+    expect(mail.mailed).toHaveLength(3 * REPORTS_FROM_ONE_ROOM);
+
+    const guestTab = await call.enter(throwawayGuest(30, last), last);
+    expect(await guestTab.report(person(asha, last))).toEqual({
+      error: "Too many reports",
+      retryAfterMs: expect.closeTo(25_000, -4) as number,
+    });
+    const ivyTab = await call.enter(account("ivy"), last);
+    expect(await ivyTab.report(person(asha, last))).toEqual({ ok: true });
   });
 });
 
