@@ -3111,6 +3111,8 @@ export default function MeetsClient({
     connectionQuality: selfReceiveAdaptationQuality,
     emergencyMode: selfReceiveEmergencyMode,
     receiveContinuityRisk: selfConnectionStats.receiveContinuityRisk,
+    receiveRttMs: selfConnectionStats.receiveRttMs,
+    receivePacketLoss: selfConnectionStats.receivePacketLoss,
     browserAllowsFairWebcamLayerRecovery,
     availableIncomingBitrateBps: selfConnectionStats.availableIncomingBitrate,
     activeSpeakerId: effectiveActiveSpeakerId,

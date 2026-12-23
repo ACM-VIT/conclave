@@ -132,6 +132,7 @@ export interface ControlsBarProps {
   hasAppWaiting?: boolean;
   /** A toast is up. One-time tips wait, so they do not cover it. */
   isToastShowing?: boolean;
+  suppressPromotionalTips?: boolean;
   onToggleApps?: () => void;
   isDevPlaygroundEnabled?: boolean;
   isDevPlaygroundActive?: boolean;

@@ -15,6 +15,12 @@ export function getRenderableParticipantVideoStream(
   if (participant.isCameraOff) {
     return null;
   }
+  if (
+    participant.isVideoAdaptivelyPaused &&
+    !isRenderingParticipantScreenShare(participant, participant.videoStream)
+  ) {
+    return null;
+  }
   return participant.videoStream;
 }
 

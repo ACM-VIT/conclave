@@ -37,6 +37,7 @@ import {
   getRenderableParticipantVideoStream,
   isRenderingParticipantScreenShare,
 } from "../lib/participant-media";
+import { useRemoteVideoStall } from "../hooks/useRemoteVideoStall";
 import { getVisibleRemoteParticipantLimit } from "../lib/participant-order-policy";
 import type { Participant } from "../lib/types";
 import { isSystemUserId, truncateDisplayName } from "../lib/utils";
@@ -3470,7 +3471,19 @@ const OverflowGalleryTile = memo(function OverflowGalleryTile({
     };
   }, [videoStream, videoTrack]);
 
-  const showPlaceholder = !videoStream;
+  const { isStalled: isVideoStalled, isWaitingForFirstFrame } =
+    useRemoteVideoStall(videoRef, videoStream, isRenderingScreenShare);
+  const isPausedForAudio = Boolean(
+    (!isRenderingScreenShare && participant.isVideoAdaptivelyPaused) ||
+      isVideoStalled,
+  );
+  const showPlaceholder =
+    !videoStream || isVideoStalled || isWaitingForFirstFrame;
+  const videoVisibilityClass = !videoStream
+    ? "hidden"
+    : isVideoStalled || isWaitingForFirstFrame
+      ? "opacity-0 pointer-events-none"
+      : "";
   const tileLabel = truncateDisplayName(displayName, 18);
   const isClickable = isAdmin && Boolean(onParticipantClick);
   const handleClick = () => {
@@ -3492,6 +3505,8 @@ const OverflowGalleryTile = memo(function OverflowGalleryTile({
       data-meet-video-adaptively-paused={
         participant.isVideoAdaptivelyPaused ? "true" : "false"
       }
+      data-meet-video-stalled={isVideoStalled ? "true" : "false"}
+      data-meet-video-paused-for-audio={isPausedForAudio ? "true" : "false"}
     >
       <div className="relative h-full w-full">
         <video
@@ -3502,9 +3517,7 @@ const OverflowGalleryTile = memo(function OverflowGalleryTile({
           data-meet-video-stream-type={
             isRenderingScreenShare ? "screen" : "webcam"
           }
-          className={`h-full w-full object-cover ${
-            showPlaceholder ? "hidden" : ""
-          } ${isReconnecting ? "opacity-75 saturate-90" : ""}`}
+          className={`h-full w-full object-cover ${videoVisibilityClass} ${isReconnecting ? "opacity-75 saturate-90" : ""}`}
         />
         {showPlaceholder && (
           <div

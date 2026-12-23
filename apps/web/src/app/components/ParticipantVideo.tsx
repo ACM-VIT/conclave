@@ -18,6 +18,7 @@ import VoiceAgentOrb from "./VoiceAgentOrb";
 import { Avatar } from "@conclave/ui-tokens/web";
 import { color } from "@conclave/ui-tokens";
 import { useElementSize } from "../hooks/useElementSize";
+import { useRemoteVideoStall } from "../hooks/useRemoteVideoStall";
 import { computeTileChrome } from "../lib/tile-chrome";
 import { observeRemoteVideoPresentation } from "../lib/remote-video-presentation";
 import {
@@ -138,16 +139,6 @@ function ParticipantVideo({
     onVideoAspectChange?.(isRenderingScreenShare ? null : videoAspect);
   }, [isRenderingScreenShare, videoAspect, onVideoAspectChange]);
 
-  useEffect(() => {
-    const backdrop = backdropRef.current;
-    if (!backdrop || !videoStream) return;
-    backdrop.srcObject = videoStream;
-    backdrop.play().catch(() => {});
-    return () => {
-      backdrop.srcObject = null;
-    };
-  }, [videoStream, showsPortraitBackdrop]);
-
   useLayoutEffect(() => {
     const video = videoRef.current;
     if (!video) return;
@@ -240,7 +231,29 @@ function ParticipantVideo({
     };
   }, [videoStream, videoTrack]);
 
-  const showPlaceholder = !videoStream;
+  const { isStalled: isVideoStalled, isWaitingForFirstFrame } =
+    useRemoteVideoStall(videoRef, videoStream, isRenderingScreenShare);
+  const isPausedForAudio = Boolean(
+    (!isRenderingScreenShare && participant.isVideoAdaptivelyPaused) ||
+      isVideoStalled,
+  );
+  const showPlaceholder =
+    !videoStream || isVideoStalled || isWaitingForFirstFrame;
+  const videoVisibilityClass = !videoStream
+    ? "hidden"
+    : isVideoStalled || isWaitingForFirstFrame
+      ? "opacity-0 pointer-events-none"
+      : "";
+
+  useEffect(() => {
+    const backdrop = backdropRef.current;
+    if (!backdrop || !videoStream || showPlaceholder) return;
+    backdrop.srcObject = videoStream;
+    backdrop.play().catch(() => {});
+    return () => {
+      backdrop.srcObject = null;
+    };
+  }, [videoStream, showsPortraitBackdrop, showPlaceholder]);
 
   const handleClick = () => {
     if (isAdmin && onAdminClick) {
@@ -329,6 +342,8 @@ function ParticipantVideo({
       data-meet-video-adaptively-paused={
         participant.isVideoAdaptivelyPaused ? "true" : "false"
       }
+      data-meet-video-stalled={isVideoStalled ? "true" : "false"}
+      data-meet-video-paused-for-audio={isPausedForAudio ? "true" : "false"}
       data-userid={participant.userId}
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
@@ -356,9 +371,7 @@ function ParticipantVideo({
             : videoFraming === "contain"
               ? "object-contain bg-black"
               : "object-contain"
-        } ${
-          showPlaceholder ? "hidden" : ""
-        } ${isReconnecting ? "opacity-75 saturate-90" : ""}`}
+        } ${videoVisibilityClass} ${isReconnecting ? "opacity-75 saturate-90" : ""}`}
       />
       {showsPortraitBackdrop && !showPlaceholder && (
         <video

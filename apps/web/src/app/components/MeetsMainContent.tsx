@@ -2198,6 +2198,12 @@ export default function MeetsMainContent({
     hasActiveApp: Boolean(appsState.activeAppId),
     hasAppWaiting: hasPollAwaitingVote || hasUnseenQuestion,
     isToastShowing: isJoined && toasts.some(Boolean),
+    suppressPromotionalTips:
+      isRecoveringMeeting ||
+      connectionStats?.quality === "poor" ||
+      connectionStats?.emergencyMode === true ||
+      connectionStats?.receiveContinuityRisk === true ||
+      participantsArray.some((participant) => participant.isVideoAdaptivelyPaused),
     onToggleApps: handleToggleApps,
     isDevPlaygroundEnabled,
     isDevPlaygroundActive,

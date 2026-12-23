@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getDesiredPreferences } from "../src/app/hooks/useAdaptiveConsumerPreferences";
+import {
+  consumerHasSelectableLayers,
+  getDesiredPreferences,
+} from "../src/app/hooks/useAdaptiveConsumerPreferences";
 
 const options: Parameters<typeof getDesiredPreferences>[2] = {
   quality: "good",
@@ -75,5 +78,106 @@ describe("Data Saver focus", () => {
   it("keeps a speaking camera when no layout has published", () => {
     const desired = getDesiredPreferences(producer, bounds, { ...options, dataSaverMode: true });
     expect(desired?.paused).toBe(false);
+  });
+});
+
+describe("emergency downlink protection", () => {
+  const producer = { userId: "other", kind: "video" as const, type: "webcam" as const };
+  const visibleNonFocus = {
+    primary: false,
+    focus: false,
+    visible: true,
+    hidden: false,
+    warm: false,
+    rank: 2,
+    renderedWidth: 320,
+    renderedHeight: 180,
+    renderedDevicePixelRatio: 1,
+    presentationSize: null,
+  };
+
+  it("pauses non-focus cameras in emergency mode to protect audio and the focus stream", () => {
+    const desired = getDesiredPreferences(producer, bounds, {
+      ...options,
+      emergencyMode: true,
+      emergencyKeepVideo: false,
+      layout: visibleNonFocus,
+    });
+    expect(desired?.paused).toBe(true);
+  });
+
+  it("keeps non-focus cameras paused in emergency mode even if a recovery probe was active", () => {
+    const desired = getDesiredPreferences(producer, bounds, {
+      ...options,
+      emergencyMode: true,
+      emergencyKeepVideo: false,
+      downlinkVideoProtectionMode: "probing",
+      layout: visibleNonFocus,
+    });
+    expect(desired?.paused).toBe(true);
+  });
+
+  it("keeps the focus camera active in emergency mode unless downlink protection pauses it", () => {
+    const desired = getDesiredPreferences(producer, bounds, {
+      ...options,
+      emergencyMode: true,
+      emergencyKeepVideo: true,
+      layout: { ...visibleNonFocus, focus: true },
+    });
+    expect(desired?.paused).toBe(false);
+  });
+
+  it("still applies emergency and downlink pauses when Data Saver is enabled", () => {
+    const emergencyWithDataSaver = getDesiredPreferences(producer, bounds, {
+      ...options,
+      dataSaverMode: true,
+      emergencyMode: true,
+      emergencyKeepVideo: false,
+      layout: visibleNonFocus,
+    });
+    expect(emergencyWithDataSaver?.paused).toBe(true);
+
+    const downlinkPausedWithDataSaver = getDesiredPreferences(producer, bounds, {
+      ...options,
+      dataSaverMode: true,
+      downlinkVideoProtectionMode: "paused",
+      layout: { ...visibleNonFocus, focus: true },
+    });
+    expect(downlinkPausedWithDataSaver?.paused).toBe(true);
+
+    const offStageDataSaverDuringProbe = getDesiredPreferences(producer, bounds, {
+      ...options,
+      dataSaverMode: true,
+      downlinkVideoProtectionMode: "probing",
+      layout: { ...visibleNonFocus, visible: false, hidden: true },
+    });
+    expect(offStageDataSaverDuringProbe?.paused).toBe(true);
+  });
+
+  it("detects selectable layers from consumer encodings without misclassifying single-layer cameras", () => {
+    expect(
+      consumerHasSelectableLayers({ rtpParameters: { encodings: [{}] } }),
+    ).toBe(false);
+    expect(
+      consumerHasSelectableLayers({
+        rtpParameters: { encodings: [{ scalabilityMode: "L1T1" }] },
+      }),
+    ).toBe(false);
+    expect(
+      consumerHasSelectableLayers({
+        rtpParameters: { encodings: [{ scalabilityMode: "S3T2" }] },
+      }),
+    ).toBe(true);
+    expect(
+      consumerHasSelectableLayers({
+        rtpParameters: { encodings: [{ scalabilityMode: "L2T1" }] },
+      }),
+    ).toBe(true);
+    expect(
+      consumerHasSelectableLayers(
+        { rtpParameters: { encodings: [{}] } },
+        { spatialLayer: 0, temporalLayer: 0 },
+      ),
+    ).toBe(true);
   });
 });

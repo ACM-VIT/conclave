@@ -23,6 +23,7 @@ const BACKGROUND_SOCKET_RECOVERY_WINDOW_MS = 120000;
 // 6 Mbps leaves roughly 29% for RTP/RTCP/UDP/DTLS overhead and estimator
 // variance without silently clipping a healthy camera + screen-share session.
 export const DEFAULT_PRODUCER_MAX_INCOMING_BITRATE_BPS = 6_000_000;
+export const DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS = 800_000;
 const MIN_CONFIGURED_WEBRTC_BITRATE_BPS = 128_000;
 const MAX_CONFIGURED_WEBRTC_BITRATE_BPS = 100_000_000;
 
@@ -60,6 +61,21 @@ const toBoolean = (value: string | undefined): boolean => {
   if (!value) return false;
   return value === "1" || value.toLowerCase() === "true";
 };
+
+export const resolveInitialAvailableOutgoingBitrate = (
+  environment: {
+    SFU_WEBRTC_INITIAL_OUTGOING_BITRATE?: string;
+  } = process.env,
+): number =>
+  toNumber(
+    environment.SFU_WEBRTC_INITIAL_OUTGOING_BITRATE,
+    DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS,
+    {
+      integer: true,
+      min: MIN_CONFIGURED_WEBRTC_BITRATE_BPS,
+      max: MAX_CONFIGURED_WEBRTC_BITRATE_BPS,
+    },
+  );
 
 export const resolveWebRtcTransportProtocolPolicy = (
   environment: {
@@ -486,15 +502,8 @@ export const config = {
         max: MAX_CONFIGURED_WEBRTC_BITRATE_BPS,
       },
     ),
-    initialAvailableOutgoingBitrate: toNumber(
-      process.env.SFU_WEBRTC_INITIAL_OUTGOING_BITRATE,
-      4_000_000,
-      {
-        integer: true,
-        min: MIN_CONFIGURED_WEBRTC_BITRATE_BPS,
-        max: MAX_CONFIGURED_WEBRTC_BITRATE_BPS,
-      },
-    ),
+    initialAvailableOutgoingBitrate:
+      resolveInitialAvailableOutgoingBitrate(process.env),
   },
   plainTransport: {
     listenIp: process.env.PLAIN_TRANSPORT_LISTEN_IP || "0.0.0.0",
