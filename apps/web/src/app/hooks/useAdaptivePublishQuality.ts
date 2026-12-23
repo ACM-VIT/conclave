@@ -7,6 +7,7 @@ import {
   applyWebcamTrackNetworkProfile,
   applyWebcamProducerNetworkProfile,
   getWebcamCaptureFrameRateForNetworkProfile,
+  getWebcamProducerAdaptivePublishMode,
   getWebcamProducerTopology,
   requestVideoSenderKeyFrame,
   type WebcamProducerNetworkProfile,
@@ -721,7 +722,9 @@ export function useAdaptivePublishQuality({
         producerTopology: getWebcamProducerTopology(webcamProducer),
         screenShareVideoActive,
         publishCpuLimited,
-        uplinkVideoProtected: uplinkVideoProtectionRef.current.mode !== "active",
+        uplinkVideoProtected:
+          uplinkVideoProtectionRef.current.mode !== "active" ||
+          getWebcamProducerAdaptivePublishMode(webcamProducer) !== "active",
         transportControlAvailable: Boolean(
           producerTransportId && setProducerTransportNetworkProfile,
         ),
@@ -998,10 +1001,7 @@ export function useAdaptivePublishQuality({
         if (lastAppliedProfilesRef.current.webcam !== signature) {
           try {
             const previousMode =
-              lastAppliedWebcamAdaptivePublishModeRef.current?.producerId ===
-              webcamProducer.id
-                ? lastAppliedWebcamAdaptivePublishModeRef.current.mode
-                : "active";
+              getWebcamProducerAdaptivePublishMode(webcamProducer);
             await applyWebcamProducerNetworkProfile(
               webcamProducer,
               webcamQuality,
@@ -1497,11 +1497,13 @@ export function useAdaptivePublishQuality({
       const networkProfile = screenShareVideoActive
         ? getScreenShareAwareWebcamProfile("good")
         : "good";
+      const adaptivePublishMode = uplinkVideoProtectionRef.current.mode;
       const request: WebcamProducerTopologyReplacementRequest = {
         target: command.target,
         expectedProducerId: command.expectedProducerId,
         quality: videoQualityRef.current,
         networkProfile,
+        ...(adaptivePublishMode !== "active" ? { adaptivePublishMode } : {}),
         ...(command.transition
           ? { transition: { ...command.transition } }
           : {}),

@@ -224,6 +224,7 @@ export type WebcamProducerTopologyReplacementRequest = {
   expectedProducerId: string;
   quality: VideoQuality;
   networkProfile: WebcamProducerNetworkProfile;
+  adaptivePublishMode?: ReturnType<typeof getWebcamProducerAdaptivePublishMode>;
   transition?: WebcamReceiverCapacityTransition;
 };
 
@@ -3006,6 +3007,8 @@ export function useMeetMedia({
           intentionalLocalProducerCloseIdsRef.current.add(previousProducer.id);
           fencedPreviousProducer = previousProducer;
         }
+        const inheritedAdaptivePublishMode =
+          getWebcamProducerAdaptivePublishMode(previousProducer);
         const nextProducer = await produceCameraTrackWithRawFallback({
           transport,
           publishTrack,
@@ -3014,8 +3017,7 @@ export function useMeetMedia({
           networkProfile: publishNetworkProfile,
           paused: false,
           preferredCodec: preferredWebcamCodec,
-          adaptivePublishMode:
-            getWebcamProducerAdaptivePublishMode(previousProducer),
+          adaptivePublishMode: inheritedAdaptivePublishMode,
           context: "quality-switch",
         });
 
@@ -3045,6 +3047,23 @@ export function useMeetMedia({
           return;
         }
         swapCommitted = true;
+        const latestAdaptivePublishMode =
+          getWebcamProducerAdaptivePublishMode(previousProducer);
+        if (
+          previousProducer &&
+          latestAdaptivePublishMode !== inheritedAdaptivePublishMode &&
+          claimHolds(claim)
+        ) {
+          await applyWebcamProducerNetworkProfile(
+            nextProducer,
+            quality,
+            publishNetworkProfile,
+            {
+              publishSettings: getCameraPublishSettings(),
+              adaptivePublishMode: latestAdaptivePublishMode,
+            },
+          );
+        }
         const nextProducerId = nextProducer.id;
         nextProducer.on("transportclose", () => {
           if (videoProducerRef.current?.id === nextProducerId) {
@@ -3322,6 +3341,10 @@ export function useMeetMedia({
         );
 
         intentionalLocalProducerCloseIdsRef.current.add(previousProducer.id);
+        const previousProducerModeAtStart =
+          getWebcamProducerAdaptivePublishMode(previousProducer);
+        const inheritedAdaptivePublishMode =
+          request.adaptivePublishMode ?? previousProducerModeAtStart;
         nextProducer = await produceCameraTrackWithRawFallback({
           transport,
           publishTrack: previousTrack,
@@ -3336,6 +3359,7 @@ export function useMeetMedia({
             request.target === "single-receiver"
               ? request.transition
               : undefined,
+          adaptivePublishMode: inheritedAdaptivePublishMode,
           context: `topology-${request.target}`,
         });
 
@@ -3355,6 +3379,23 @@ export function useMeetMedia({
             topology: getWebcamProducerTopology(videoProducerRef.current),
             retryable: true,
           };
+        }
+        const latestAdaptivePublishMode =
+          getWebcamProducerAdaptivePublishMode(previousProducer);
+        if (
+          latestAdaptivePublishMode !== previousProducerModeAtStart &&
+          latestAdaptivePublishMode !== inheritedAdaptivePublishMode &&
+          claimHolds(claim)
+        ) {
+          await applyWebcamProducerNetworkProfile(
+            nextProducer,
+            request.quality,
+            request.networkProfile,
+            {
+              publishSettings: getCameraPublishSettings(),
+              adaptivePublishMode: latestAdaptivePublishMode,
+            },
+          );
         }
         const nextProducerId = nextProducer.id;
         nextProducer.on("transportclose", () => {

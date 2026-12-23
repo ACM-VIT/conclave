@@ -52,6 +52,7 @@ export type PublishEffect =
       expectedProducerId: string;
       quality: VideoQuality;
       networkProfile: WebcamProducerNetworkProfile;
+      adaptivePublishMode?: string;
     }
   | { at: number; type: "refresh-screen-audio"; profile: WebcamProducerNetworkProfile }
   | { at: number; type: "key-frame"; producerId: string };
@@ -263,6 +264,9 @@ export function createPublishRig(config: RigConfig = {}) {
       expectedProducerId: request.expectedProducerId,
       quality: request.quality,
       networkProfile: request.networkProfile,
+      ...(request.adaptivePublishMode
+        ? { adaptivePublishMode: request.adaptivePublishMode }
+        : {}),
     });
     const next = makeWebcam(
       request.target === "single-receiver" ? "single" : request.quality,
@@ -333,6 +337,7 @@ export function createPublishRig(config: RigConfig = {}) {
   return {
     effects,
     refs,
+    makeWebcam,
     async mount() {
       root = createRoot(document.createElement("div"));
       await act(async () => render());

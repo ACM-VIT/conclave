@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   applyWebcamProducerNetworkProfile,
+  getWebcamProducerAdaptivePublishMode,
   UPLINK_PROBE_SURVIVAL_MAX_BITRATE_BPS,
   UPLINK_PROBE_SURVIVAL_MAX_FRAMERATE,
 } from "../src/app/lib/webcam-codec";
@@ -469,5 +470,71 @@ describe("ADR 0038: uplink audio-first video protection", () => {
         scaleResolutionDownBy: 4,
       },
     ]);
+  });
+
+  it("carries paused protection into single-layer-to-simulcast topology replacement", async () => {
+    const target = createPublishRig({
+      inputs: { availableOutgoingBitrateBps: 2_000_000 },
+    });
+    rig = target;
+    const simulcastProducerId = target.refs.videoProducerRef.current!.id;
+    await target.set({
+      soleReceiverCapacityProof: {
+        ...fullLayerProof(simulcastProducerId),
+        replacementOffer: {
+          nonce: "offer",
+          target: "vp8-single-layer",
+          expiresAtMonotonicMs: 1e12,
+        },
+      },
+    });
+    await target.mount();
+    await target.advance(2_000);
+    const singleLayerProducerId = target.refs.videoProducerRef.current!.id;
+    expect(singleLayerProducerId).not.toBe(simulcastProducerId);
+
+    await target.set({
+      soleReceiverCapacityProof: {
+        roomId: "room",
+        producerId: singleLayerProducerId,
+        revision: 2,
+        basis: "single-layer",
+        expiresAtMonotonicMs: 1e12,
+      },
+    });
+    await target.advance(4_000);
+
+    await target.set({ availableOutgoingBitrateBps: 35_000 });
+    await target.advance(4_000);
+    expect(target.of("replace-topology").at(-1)).toMatchObject({
+      target: "adaptive-layers",
+      expectedProducerId: singleLayerProducerId,
+      adaptivePublishMode: "paused",
+    });
+  });
+
+  it("re-enables a replacement producer created paused before allowing transport control to take over", async () => {
+    const target = await mount({
+      transport: "supported",
+      inputs: { availableOutgoingBitrateBps: 2_000_000 },
+    });
+    await target.advance(6_000);
+
+    const replacement = target.makeWebcam("standard");
+    await applyWebcamProducerNetworkProfile(replacement, "standard", "good", {
+      adaptivePublishMode: "paused",
+    });
+    expect(getWebcamProducerAdaptivePublishMode(replacement)).toBe("paused");
+
+    target.refs.videoProducerRef.current = replacement;
+    await target.advance(1_000);
+
+    expect(getWebcamProducerAdaptivePublishMode(replacement)).toBe("active");
+    expect(target.lastSend("webcam")?.producerId).toBe(replacement.id);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.every((encoding) => encoding.active === true),
+    ).toBe(true);
   });
 });
