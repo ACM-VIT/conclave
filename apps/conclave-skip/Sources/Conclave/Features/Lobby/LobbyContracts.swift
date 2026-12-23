@@ -85,7 +85,7 @@ struct LobbyAudioSnapshot: Equatable {
 }
 
 enum DisplayNamePolicy {
-    static let limit = 40
+    static let limit = NativeDisplayNameNormalizer.maxLength
     static let counterThreshold = 30
 
     static func isCounterVisible(count: Int) -> Bool {
@@ -93,11 +93,16 @@ enum DisplayNamePolicy {
     }
 
     static func capped(_ raw: String) -> String {
-        raw.count > limit ? String(raw.prefix(limit)) : raw
+        NativeDisplayNameNormalizer.capped(raw)
     }
 
     static func normalized(_ raw: String) -> String {
         NativeDisplayNameNormalizer.normalize(raw)
+    }
+
+    static func accountName(_ raw: String) -> String {
+        let name = NativeDisplayNameNormalizer.publicName(raw)
+        return name.isEmpty ? NativeDisplayNameNormalizer.unnamed : name
     }
 }
 

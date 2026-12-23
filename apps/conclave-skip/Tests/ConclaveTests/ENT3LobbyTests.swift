@@ -259,7 +259,37 @@ struct ENT3LobbyTests {
         let account = AppState.User(id: "u1", name: "Avery Lee", email: "avery@example.com", provider: .google)
         #expect(LobbyJoinCoordinator.sfuUser(currentUser: account, displayName: "Avery Lee")
                 == SfuJoinUser(id: "u1", email: "avery@example.com", name: "Avery Lee"))
-        #expect(LobbyJoinCoordinator.accountDisplayName(account, fallback: "x") == "Avery Lee")
+        #expect(LobbyJoinCoordinator.accountDisplayName(account) == "Avery Lee")
+    }
+
+    @Test func aHostWhoseAccountNameIsAnAddressStartsWithoutAnyPieceOfIt() {
+        for local in ["avery.montgomery-fitzgerald.the.third.of.acme", "avery.montgomery-fitzgerald.the.third", "avery"] {
+            let email = local + "@example.com"
+            for name in [email, nil] as [String?] {
+                let account = AppState.User(id: "u1", name: name, email: email, provider: .google)
+                let request = LobbyJoinCoordinator.makeRequest(
+                    target: PremeetingRouteTarget(routeId: 4, kind: .lobby, intent: .newMeeting, roomId: "lily-zoro-iris",
+                                                  title: "lily-zoro-iris", joinMode: .meeting, meetingInviteCode: nil,
+                                                  webinarInviteCode: nil, clientId: nil, allowRoomCreation: true),
+                    isSignedIn: true, accountName: PremeetingPresenter.accountName(account), guestName: "",
+                    enteredInviteCode: "", needsInviteCode: false, resolvedClientId: "conclave", facing: .front)
+                #expect(request?.displayName == "Participant")
+                #expect(request?.socketDisplayName == "Participant")
+                #expect(LobbyJoinCoordinator.accountDisplayName(account) == "Participant")
+                #expect(LobbyJoinCoordinator.sfuUser(currentUser: account, displayName: "").name == "Participant")
+                #expect(WebinarLandingPolicy.displayName(isSignedIn: true, accountName: PremeetingPresenter.accountName(account),
+                                                         nameDraft: "") == "Participant")
+            }
+        }
+    }
+
+    @Test func aTypedAddressIsNeverCutToANameWithoutItsDomain() {
+        let email = "avery.montgomery-fitzgerald.the.third.of.acme@example.com"
+        #expect(DisplayNamePolicy.capped(email) == email)
+        #expect(AccountGuestNamePolicy.capped(email) == email)
+        #expect(DisplayNamePolicy.normalized(" " + email + " ") == email)
+        #expect(LobbyJoinCoordinator.sfuUser(currentUser: nil, displayName: email).name == email)
+        #expect(DisplayNamePolicy.normalized(String(repeating: "a", count: 45)).count == DisplayNamePolicy.limit)
     }
 
     @Test func aBusyFreshCodeIsRegeneratedOnceThenStartUsesTheSecondCode() async {

@@ -1553,7 +1553,7 @@ internal class SocketIOManager {
         return decodeAdminAccessListsResponse(data)
     }
 
-    internal suspend fun allowUsers(userKeys: skip.lib.Array<String>, allowWhenLocked: Boolean = true): AdminAccessListSnapshot {
+    internal suspend fun allowUsers(userKeys: skip.lib.Array<String>, allowWhenLocked: Boolean = true): AdminAccessMutationResponse {
         val payload = JSONObject()
             .put("userKeys", jsonArray(userKeys))
             .put("allowWhenLocked", allowWhenLocked)
@@ -1561,7 +1561,7 @@ internal class SocketIOManager {
         return decodeAdminAccessMutation(data)
     }
 
-    internal suspend fun blockUsers(userKeys: skip.lib.Array<String>, kickPresent: Boolean = true, reason: String? = null): AdminAccessListSnapshot {
+    internal suspend fun blockUsers(userKeys: skip.lib.Array<String>, kickPresent: Boolean = true, reason: String? = null): AdminAccessMutationResponse {
         val payload = JSONObject()
             .put("userKeys", jsonArray(userKeys))
             .put("kickPresent", kickPresent)
@@ -1574,12 +1574,12 @@ internal class SocketIOManager {
         return decodeAdminAccessMutation(data)
     }
 
-    internal suspend fun unblockUsers(userKeys: skip.lib.Array<String>): AdminAccessListSnapshot {
+    internal suspend fun unblockUsers(userKeys: skip.lib.Array<String>): AdminAccessMutationResponse {
         val data = emit(SocketEvent.adminUnblockUsers, JSONObject().put("userKeys", jsonArray(userKeys)))
         return decodeAdminAccessMutation(data)
     }
 
-    internal suspend fun revokeAllowedUsers(userKeys: skip.lib.Array<String>, revokeLocked: Boolean = true): AdminAccessListSnapshot {
+    internal suspend fun revokeAllowedUsers(userKeys: skip.lib.Array<String>, revokeLocked: Boolean = true): AdminAccessMutationResponse {
         val payload = JSONObject()
             .put("userKeys", jsonArray(userKeys))
             .put("revokeLocked", revokeLocked)
@@ -1630,12 +1630,15 @@ internal class SocketIOManager {
         return decodeRoomPolicyMutationResponse(data)
     }
 
-    private fun decodeAdminAccessMutation(data: Data): AdminAccessListSnapshot {
+    private fun decodeAdminAccessMutation(data: Data): AdminAccessMutationResponse {
         val response = decodeAdminAccessMutationResponse(data)
         if (response.success == false) {
             throw ErrorException(response.error ?: "Access list update failed.")
         }
-        return response.access ?: throw ErrorException("Access list update did not return access state.")
+        if (response.access == null) {
+            throw ErrorException("Access list update did not return access state.")
+        }
+        return response
     }
 
     private fun jsonArray(values: skip.lib.Array<String>): JSONArray {
@@ -3192,7 +3195,8 @@ internal class SocketIOManager {
         return AdminAccessListSnapshot(
             allowedUserKeys = stringArrayField(obj, "allowedUserKeys") ?: skip.lib.Array(),
             lockedAllowedUserKeys = stringArrayField(obj, "lockedAllowedUserKeys") ?: skip.lib.Array(),
-            blockedUserKeys = stringArrayField(obj, "blockedUserKeys") ?: skip.lib.Array()
+            blockedUserKeys = stringArrayField(obj, "blockedUserKeys") ?: skip.lib.Array(),
+            names = stringMapField(obj, "names")
         )
     }
 

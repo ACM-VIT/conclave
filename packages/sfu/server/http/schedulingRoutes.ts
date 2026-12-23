@@ -1,3 +1,4 @@
+import { holdsEmailAddress, publicName } from "@conclave/meeting-core/public-name";
 import type { Express, Request, Response } from "express";
 import { Logger } from "../../utilities/loggers.js";
 import {
@@ -54,7 +55,6 @@ import type { SfuState } from "../state.js";
 import { canonicalizeClientId, resolveDefaultClientId } from "../clientIds.js";
 import type {
   BookingConfirmation,
-  CalendarConnectionSummary,
   CreateBookingRequest,
   ScheduledMeeting,
   SchedulingCalendarConnection,
@@ -148,13 +148,10 @@ const resolveUserContext = (
   return { email, name, userId, isAdmin };
 };
 
-const publicCalendarSummary = (
-  summary: CalendarConnectionSummary,
-): CalendarConnectionSummary => ({
-  ...summary,
-  error: summary.status === "connected" ? null : summary.error,
-});
+const UNNAMED_HOST = "Host";
 
+const messageForGuest = (message: string): string =>
+  holdsEmailAddress(message) ? "The host's calendar or mail service refused the request." : message;
 
 const buildConfirmation = (
   meeting: ScheduledMeeting,
@@ -166,7 +163,7 @@ const buildConfirmation = (
   meetingLink: buildSchedulingMeetingLink(appOrigin, meeting),
   startsAt: meeting.scheduledStartAt,
   endsAt: meeting.scheduledEndAt,
-  hostName: meeting.hostName,
+  hostName: publicName(meeting.hostName) || UNNAMED_HOST,
   attendeeName: meeting.attendeeName || "",
   attendeeEmail: meeting.attendeeEmail || "",
   calendarEventId: meeting.googleCalendarEventId ?? null,
@@ -461,7 +458,7 @@ export const registerSchedulingRoutes = (
       const eventType = target.eventType.value;
       res.json({
         schedulingPage: {
-          profile: { name: profile.name, username: profile.username, timeZone: profile.timeZone },
+          profile: { name: publicName(profile.name) || UNNAMED_HOST, username: profile.username, timeZone: profile.timeZone },
           eventType: {
             id: eventType.id,
             slug: eventType.slug,
@@ -471,7 +468,6 @@ export const registerSchedulingRoutes = (
             minimumNoticeMinutes: eventType.minimumNoticeMinutes,
             bookingWindowDays: eventType.bookingWindowDays,
           },
-          calendar: publicCalendarSummary(calendarSummary(target.calendar)),
         },
       });
     }),
@@ -529,7 +525,7 @@ export const registerSchedulingRoutes = (
         res.status(503).json({ error: STORE_UNAVAILABLE_MESSAGE });
         return;
       }
-      res.status(502).json({ error: (error as Error).message });
+      res.status(502).json({ error: messageForGuest((error as Error).message) });
     }
   });
 
@@ -676,8 +672,8 @@ export const registerSchedulingRoutes = (
       const calendarError = confirmed.calendarSyncError;
       res.status(201).json({
         booking: buildConfirmation({ ...confirmed, emailNotificationStatus: emailResult.status }, appOrigin),
-        ...(calendarError ? { calendarError } : {}),
-        ...(emailResult.error ? { emailError: emailResult.error } : {}),
+        ...(calendarError ? { calendarError: messageForGuest(calendarError) } : {}),
+        ...(emailResult.error ? { emailError: messageForGuest(emailResult.error) } : {}),
       });
     } catch (error) {
       if (res.headersSent) return;
@@ -687,7 +683,7 @@ export const registerSchedulingRoutes = (
         return;
       }
       Logger.warn("Booking request failed", error);
-      res.status(502).json({ error: (error as Error).message });
+      res.status(502).json({ error: messageForGuest((error as Error).message) });
     }
   });
 };

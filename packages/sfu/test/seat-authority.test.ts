@@ -10,6 +10,7 @@ import { getSocketContext } from "../server/socket/context.js";
 import { registerConnectionHandlers } from "../server/socket/registerConnectionHandlers.js";
 import { createSfuState, type SfuState } from "../server/state.js";
 import { getOrCreateWebinarRoomConfig, setCustomWebinarLinkSlug } from "../server/webinar.js";
+import { seatOfAccount } from "./support/seat.js";
 
 type Listener = (...args: unknown[]) => unknown;
 
@@ -28,7 +29,7 @@ const coHost = {
   guestProof: "proof-of-the-co-host-pass",
   guestRoom: "room",
 } satisfies SfuAuthPayload;
-const seatOf = (user: SfuAuthPayload) => `${user.userId}#${user.sessionId}`;
+const seatOf = (user: SfuAuthPayload) => seatOfAccount(user.email ?? user.userId!, user.sessionId!, { roomId: "room" });
 
 const settle = async () => {
   for (let turn = 0; turn < 20; turn += 1) await Promise.resolve();
