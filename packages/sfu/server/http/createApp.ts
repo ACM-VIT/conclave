@@ -1,3 +1,6 @@
+import { drainAccountCleanup } from "../accountCleanup.js";
+import { deleteAccount } from "../controlPlane/deleteAccount.js";
+import { controlPlaneRoute, sendFailure } from "./controlPlaneReplies.js";
 import { AI_PROVIDERS, getProviderApiKey, readAiEnvironment, type AiEnvironment } from "@conclave/ai/models";
 import { isRoomAiProvider } from "@conclave/ai/room";
 import { isAiFeature, resolveAiFeatureSettings } from "@conclave/ai/room-settings";
@@ -1953,6 +1956,22 @@ export const createSfuApp = ({
       });
     }
   });
+
+  app.post("/account/delete", controlPlaneRoute("delete account data", async (req, res) => {
+    if (!requireSecret(req, res)) return;
+    const email = req.header("x-user-email")?.trim().toLowerCase();
+    if (!email || email.length > 320 || !/^[^@\s]+@[^@\s]+$/.test(email)) {
+      res.status(400).json({ error: "Verified account required" });
+      return;
+    }
+    const result = await state.controlPlane.commit(deleteAccount(email));
+    if (!result.ok) {
+      sendFailure(res, result);
+      return;
+    }
+    await drainAccountCleanup(state, [result.value]);
+    res.json({ success: true });
+  }));
 
   registerScheduledWebinarRoutes(app, {
     state,

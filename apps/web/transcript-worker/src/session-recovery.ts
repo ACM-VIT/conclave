@@ -19,14 +19,6 @@ export const shouldAutomaticallyRecoverPersistedTranscriptSession = (
 ): boolean =>
   session.keySource === "global" && ACTIVE_RECOVERY_STATUSES.has(session.status);
 
-export const shouldRetainRecoverableTranscriptSnapshot = (
-  session: StoredTranscriptSession,
-  now: number,
-  retentionMs: number,
-): boolean =>
-  (session.status === "takeover_needed" || session.status === "error") &&
-  now - session.updatedAt < retentionMs;
-
 const shouldTreatAsServiceUpdate = (
   snapshotVersion: TranscriptServiceVersion | undefined,
   currentVersion: TranscriptServiceVersion,

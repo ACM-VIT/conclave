@@ -67,5 +67,12 @@ export const clientNamespaceIncludes = (
   storedClientId === viewClientId ||
   canMigrateClientNamespace(storedClientId, viewClientId);
 
+export const deploymentTenants = (): string[] => [
+  ...new Set(clientNamespacesIn(resolveDefaultClientId()).map(canonicalizeClientId)),
+];
+
+export const isInTenants = (tenants: string[], storedClientId: string): boolean =>
+  tenants.includes(canonicalizeClientId(storedClientId));
+
 export const clientNamespacesIn = (viewClientId: string): string[] =>
   clientIdCandidates(viewClientId).filter((stored) => clientNamespaceIncludes(viewClientId, stored));

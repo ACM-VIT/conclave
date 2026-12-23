@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +16,7 @@ const MINUTE_MS = 60_000;
 const NOTHING_KNOWN = { lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
 const GUEST_MADE = { email: null };
 const room = {
+  clientId: "conclave",
   channelId: CHANNEL,
   incarnationId: "room-1",
   takesOverRecordOf: null,
@@ -47,6 +48,59 @@ afterEach(() => {
 });
 
 describe("what the SFU remembers about a room across a restart", () => {
+  it("forgets the owner across a restart and a late save without pruning another room", async () => {
+    const original = sfu();
+    const owned = { ...room, ownerEmail: "host@example.com" };
+    const other = { ...room, channelId: "other", ownerEmail: "other@example.com", hostUserKey: "other@example.com",
+      adminUserKeys: new Set(["other@example.com"]), hostReasons: new Map<string, HostReason>() };
+    original.noteRunning(other);
+    original.noteOver(other);
+    original.noteRunning(owned);
+    original.noteRunning(owned);
+    const onDisk = () => readdirSync(directory).flatMap((name) =>
+      readdirSync(join(directory, name)).map((file) => readFileSync(join(directory, name, file), "utf8")),
+    );
+    const unrelated = onDisk().filter((text) => text.includes("other@example.com"));
+    await sfu().forgetOwner("host@example.com", ["conclave"]);
+    original.noteRunning(owned);
+    expect((await sfu().recall(CHANNEL)).owner).toBeNull();
+    expect(onDisk().join("")).not.toContain("host@example.com");
+    expect(onDisk().filter((text) => text.includes("other@example.com"))).toEqual(unrelated);
+  });
+
+  it("leaves no email behind when a write that stalled lands under newer versions", async () => {
+    const stalled = createFileRoomRecoveryStore(directory);
+    const other = createFileRoomRecoveryStore(directory);
+    const owned = sfu().overRecord({ ...room, ownerEmail: "host@example.com" });
+    const forgotten = { ...owned, ownerEmail: undefined };
+    await stalled.write(CHANNEL, owned, null);
+    const [name] = readdirSync(directory);
+    let looks = 0;
+    const landed = await stalled.update(CHANNEL, () => {
+      looks += 1;
+      if (looks > 1) return null;
+      void other.update(CHANNEL, () => forgotten);
+      void other.update(CHANNEL, () => forgotten);
+      for (const version of [1, 2]) rmSync(join(directory, name, `${version}.json`));
+      return owned;
+    });
+    expect(landed).toBe(false);
+    expect(looks).toBe(2);
+    expect(readdirSync(join(directory, name))).toEqual(["3.json"]);
+  });
+
+  it("remembers the host of a code a guest made once that code is booked", async () => {
+    const guestMade = { ...room, incarnationId: "guest-room", ownerEmail: null, hostUserKey: null, adminUserKeys: new Set<string>() };
+    sfu().noteRunning(guestMade);
+    const booked = { ...room, incarnationId: "booked-room", ownerEmail: "host@example.com" };
+    const restarted = sfu();
+    await restarted.fence(booked, 1, null);
+    restarted.noteRunning({ ...booked, ownershipGeneration: 1 });
+    const recalled = await sfu().recall(CHANNEL);
+    expect(recalled.owner).toEqual({ email: "host@example.com" });
+    expect(recalled.lost?.hostUserKey).toBe("host@example.com");
+  });
+
   it("knows a room it lost, who hosted it and who had been put out of it, with the passes of each guest", async () => {
     sfu().noteRunning(room);
 
@@ -264,7 +318,7 @@ const filesIn = (dir: string): string[] =>
   });
 
 describe("fencing a code's record when a room takes the code over", () => {
-  const takingOver = { channelId: CHANNEL, incarnationId: "room-2", takesOverRecordOf: null };
+  const takingOver = { clientId: "conclave", channelId: CHANNEL, incarnationId: "room-2", takesOverRecordOf: null };
   const running = (generation: number, usersNeedingReadmission: string[]) => ({
     ...room,
     usersNeedingReadmission,

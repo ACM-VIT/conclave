@@ -69,6 +69,7 @@ export type Viewer = {
 export type StoredTranscriptSession = Omit<TranscriptSessionState, "hearingModel">;
 
 export type PersistedSnapshot = {
+  lastActivityAt?: number;
   session: StoredTranscriptSession;
   segments: TranscriptSegment[];
   minutes: TranscriptMinutesSnapshot;
