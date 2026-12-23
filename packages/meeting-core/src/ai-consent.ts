@@ -44,5 +44,6 @@ export const notesConsentRefusalSchema = aiConsentRefusalSchema.extend({
     "qa.ask",
   ]),
   requestId: z.string().optional(),
+  notesStartedAt: z.number().nullable(),
 });
 export type NotesConsentRefusal = z.infer<typeof notesConsentRefusalSchema>;

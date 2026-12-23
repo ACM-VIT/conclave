@@ -172,6 +172,7 @@ const createIdleSession = (roomId: string): StoredTranscriptSession => ({
 });
   
 
+const NOTES_CHANGED = "The notes changed before you answered. Please try again.";
 const ROOM_AI_UNREADABLE =
   "Room AI settings could not be loaded. Please reconnect and try again.";
 
@@ -701,7 +702,31 @@ export class TranscriptRoom {
       type: NOTES_CONSENT_REQUIRED,
       request: type,
       ...(requestId ? { requestId } : {}),
+      notesStartedAt: this.session?.startedAt ?? null,
     } satisfies NotesConsentRefusal);
+    return true;
+  }
+
+  private refuseForOtherNotes(viewer: Viewer, message: ClientEnvelope): boolean {
+    if (
+      !("notesStartedAt" in message) ||
+      message.notesStartedAt === (this.session?.startedAt ?? null)
+    ) {
+      return false;
+    }
+    if (message.type === "qa.ask") {
+      this.send(viewer.socket, {
+        type: "qa.final",
+        id: message.id,
+        question: message.question,
+        answer: "",
+        status: "error",
+        error: NOTES_CHANGED,
+      });
+      return true;
+    }
+    const requestId = "requestId" in message ? message.requestId : undefined;
+    this.sendError(viewer, NOTES_CHANGED, normalizeRequestId(requestId));
     return true;
   }
 
@@ -740,6 +765,8 @@ export class TranscriptRoom {
       );
       return;
     }
+
+    if (this.refuseForOtherNotes(viewer, message)) return;
 
     switch (message.type) {
       case "session.start":

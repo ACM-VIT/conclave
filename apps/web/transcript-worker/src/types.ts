@@ -87,8 +87,13 @@ export type PersistedTranscriptionConfig = {
   locale: string;
 };
 
+type NeedsConsent = {
+  agreedCompanies?: unknown;
+  notesStartedAt?: unknown;
+};
+
 export type ClientEnvelope =
-  | {
+  | (NeedsConsent & {
       type: "session.start" | "session.takeover";
       apiKey?: string;
       assistantApiKey?: string;
@@ -99,12 +104,11 @@ export type ClientEnvelope =
       providerLanguage?: string;
       delay?: string;
       requestId?: string;
-      agreedCompanies?: unknown;
-    }
+    })
   | { type: "session.stop" }
   | { type: "session.relayFailed"; message?: string }
   | { type: "session.pause" }
-  | { type: "session.resume"; agreedCompanies?: unknown }
+  | (NeedsConsent & { type: "session.resume" })
   | {
       type: "audio.chunk";
       audio?: string;
@@ -112,14 +116,13 @@ export type ClientEnvelope =
     }
   | { type: "audio.commit"; speaker?: Partial<TranscriptSpeaker> }
   | { type: "audio.clear"; speaker?: Partial<TranscriptSpeaker> }
-  | {
+  | (NeedsConsent & {
       type: "qa.ask";
       id?: string;
       question?: string;
       model?: string;
-      agreedCompanies?: unknown;
-    }
-  | { type: "minutes.refresh"; agreedCompanies?: unknown }
+    })
+  | (NeedsConsent & { type: "minutes.refresh" })
   | { type: "export.snapshot" }
   | { type: "relay.ping"; id?: string }
   | { type: "relay.handoff.prepare"; id?: string };
