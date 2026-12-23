@@ -1231,6 +1231,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           producerId,
           rtpCapabilities,
           paused: producerInfo.kind !== "audio",
+          enableRtx: true,
         });
         if (
           plannedHandoff &&
