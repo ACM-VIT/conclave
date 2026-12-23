@@ -15,24 +15,36 @@ The transcript session names two models, one for captions and one for text. That
 
 `AIConsentStore` remembers one answer for each use (live notes or assistant) and each company. A sheet appears when any company in the current set has no answer yet, and it names the whole set. Accepting repeats the action that was held back, so nothing is typed or tapped twice.
 
-`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or they agreed to it when they started the notes that now run. So a company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. Whether speech goes out is read from the session's phase alone. The state on the stage also turns to "needs attention" for a problem on this phone, and the speech still goes out then. The notice stays until the person taps OK or Leave.
+The answer is checked where a message leaves the phone, not only where a person taps. `TranscriptService` asks `AIConsentPresenter` before it sends a start, a takeover, a resume, a question, a minutes refresh or the request that lets the room's audio flow. `NativeConclaveAssistantService` asks before it sends a question to the assistant. A reconnect that takes the notes over again uses the same start, so it is silent for companies the person agreed to and asks about a new one. Stop, pause and a failed audio relay send nothing to a company and are not checked. The checks at the tap stay, because they hold back a chat message before the room sees it and keep the typed text.
+
+`knowsRoom` says whether the room settings of the current connection have arrived. Until then nothing is sent and no company is guessed: `AIConsentPresenter` holds the action and decides when `applyRoom` runs. The app asks for the settings again every second until they come. An action from an open panel is held for ten seconds or until the panel closes, so an old tap does not start notes later. A held start is dropped when the server has changed the session meanwhile. The last room settings stay readable after a lost connection, but only for the notice.
+
+`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or they agreed to it when they started the notes that now run. So a company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. The notice stays until the person taps OK or Leave.
+
+Whether speech goes out is read from `serverSessionStatus` alone: the last status the server sent. `sessionStatus` also changes on the phone, for a tap that has no answer yet or for a failed request, and the phase of the notes turns to unavailable when this phone cannot reconnect. The server can still send speech in all of these cases, so none of them may hide the notice. It goes away when the server says that the notes are not live, or when the person leaves the meeting.
 
 ## Consequences
 
 - A room can change models during a meeting and the next prompt or notice is still correct.
 - A new model family needs a rule in `AIProviderPolicy`, or the app names the wrong company.
-- If the room settings cannot be loaded, the app falls back to the session models. They are right for every room without separate settings.
+- If the room settings cannot be loaded, this phone sends nothing to an AI company, and the notice waits too.
+- A new message to an AI company needs its own check in the service that sends it.
 - Webinar attendees do not get the notice, because they cannot speak.
 
 ## Alternatives considered
 
 - **One answer for all AI use:** it would let a room move a person's words to a company they never heard of.
+- **A check only at each button:** a reconnect, a start that waited for its connection and a room that changed meanwhile all went round it.
+- **The session's models until the room settings arrive:** a question could go to a company the person never heard of.
 - **The provider field of the start form:** it covers captions only and says nothing to people who join later.
 - **A company list sent by the server:** it would be simpler for clients, but the server contract was fixed for this release.
 
 ## Code
 
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentModels.swift`: `AIProviderPolicy`, `AIConsentStore`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `allows`, `accept`, `agreedLiveNotes`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `knowsRoom`, `allows`, `accept`, `confirmsAssistant`, `agreedLiveNotes`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/TranscriptService.swift`: `sendSessionStart`, `startRelay`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/NativeConclaveAssistantService.swift`: `ask`
+- `apps/conclave-skip/Sources/Conclave/Core/State/TranscriptState.swift`: `serverSessionStatus`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `toldProviders`
-- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`
+- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `AISendGateTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`
