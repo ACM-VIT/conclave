@@ -26,7 +26,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 **An AI company is named before it gets anything.** The rules for who gets what are in `lib/ai-consent.ts`, next to the text that names them.
 
 6. Whoever is about to start live notes or ask Conclave AI sees a sheet that names each company in use, once per company and per use on that device. A new company asks again.
-7. The company list is read again after the answer. If a host changed the model while the sheet was open, the sheet comes back with the new names.
+7. The names come only from settings the SFU has sent. Until those arrive nothing is asked and nothing goes out, because the empty state would name the default company. The settings are read again after the answer: if a host changed the model while the sheet was open, the sheet comes back with the new names.
 8. Everyone else in the meeting gets a notice when live notes are on, or when they join while they are on. It comes once per meeting and blocks nothing: the microphone and the call controls keep working while it is open.
 9. Only public chat goes with a question. A direct message never does, not even one the person asking has sent.
 
@@ -59,6 +59,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `packages/sfu/test/report-handlers.test.ts`
 - `apps/web/src/app/lib/ai-consent.ts`: `liveNotesCompanies`, `assistantCompanies`, `aiConsentCopy`
 - `apps/web/src/app/hooks/useAiConsent.ts`: `confirmAiUse`
+- `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
 - `apps/web/src/app/lib/public-chat.ts`: `publicChatOnly`
-- `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`
+- `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`
