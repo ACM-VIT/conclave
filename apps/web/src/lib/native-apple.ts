@@ -1,6 +1,7 @@
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { deleteSessionCookie, setAccountCookie } from "better-auth/cookies";
 import { decodeJwt } from "jose";
+import { z } from "zod";
 
 export const appleAppBundleIdentifier =
   process.env.APPLE_APP_BUNDLE_IDENTIFIER ||
@@ -10,12 +11,17 @@ export const appleAppBundleIdentifier =
 export const appleAppSecret = () => process.env.APPLE_APP_CLIENT_SECRET ||
   (process.env.APPLE_CLIENT_ID === appleAppBundleIdentifier ? process.env.APPLE_CLIENT_SECRET : undefined);
 
+const nativeSignIn = z.object({
+  provider: z.literal("apple"),
+  idToken: z.object({ token: z.string() }),
+});
+
 export const bindNativeAppleGrant = createAuthMiddleware(async (ctx) => {
   const session = ctx.context.newSession;
-  if (ctx.path !== "/sign-in/social" || ctx.body?.provider !== "apple" || !session) return;
-  const token = ctx.body.idToken?.token;
-  if (!token) return;
-  const identity = decodeJwt(token);
+  if (ctx.path !== "/sign-in/social" || !session) return;
+  const input = nativeSignIn.safeParse(ctx.body);
+  if (!input.success) return;
+  const identity = decodeJwt(input.data.idToken.token);
   if (identity.aud !== appleAppBundleIdentifier) return;
   const secret = appleAppSecret();
   const code = ctx.request?.headers.get("x-conclave-apple-code")?.trim();

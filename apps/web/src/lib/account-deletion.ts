@@ -19,7 +19,8 @@ const eraseScheduledData = async (email: string) => {
     redirect: "error",
     signal: AbortSignal.timeout(45_000),
   });
-  if (!response.ok || (await response.json()).success !== true) throw new Error("Account cleanup failed");
+  if (!response.ok) throw new Error("Account cleanup failed");
+  z.object({ success: z.literal(true) }).parse(await response.json());
 };
 
 export const accountDeletion = {
