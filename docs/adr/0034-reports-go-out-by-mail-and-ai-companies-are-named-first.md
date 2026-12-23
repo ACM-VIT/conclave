@@ -50,7 +50,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - There is no new service, table or login to run. A report can be read by anyone who can read that mailbox.
 - If mail is not configured on an SFU, every report fails and says so. Production needs the mail worker's address and secret, even with scheduling mail turned off.
 - Each SFU counts reports by itself and forgets the counts when it restarts.
-- Guests who flood a room can keep other guests in it waiting for as long as they go on. Those people can still write to the address on the sheet.
+- Guests who flood a room can keep other guests in it waiting for as long as they go on, and guests who flood several rooms can do that to every guest on the server. Those people can still write to the address on the sheet.
 - Direct messages now stay in the memory of the SFU until the room closes. The privacy policy has to say so.
 - A report about a meeting that ended, or about a message older than the last 500, has to be written by hand. The support page says how.
 - Consent is remembered by the browser. Another browser or a cleared one asks again.
