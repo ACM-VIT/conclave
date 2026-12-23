@@ -110,7 +110,10 @@ it("cancels the bookings a guest made and tells each host", async () => {
   expect((await remove(config.sfuSecret, "guest@example.test")).status).toBe(200);
   await settle();
   expect(await records()).toMatchObject({ profiles: [other, owner], events: ["other", "owner"], meetings: [], webinars: [other, owner] });
-  const told = mail.mock.calls.map(([, init]) => JSON.parse(String(init?.body)).messages[0].to.email).sort();
+  const told = mail.mock.calls.map(([, init]) => {
+    const sent = JSON.parse(String(init?.body)) as { messages: { to: { email: string } }[] };
+    return sent.messages[0].to.email;
+  }).sort();
   expect(told).toEqual([other, owner]);
   const { meeting, deletionTask } = data.records;
   expect(JSON.stringify([...meeting.values(), ...deletionTask.values()])).not.toContain("guest@example.test");
