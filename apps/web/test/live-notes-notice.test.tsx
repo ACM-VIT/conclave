@@ -6,6 +6,7 @@ import { NotebookText } from "lucide-react";
 import { emptyRoomAiState, type RoomAiState } from "@conclave/ai/room";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import InCallNoticeCard from "../src/app/components/InCallNoticeCard";
+import { useAiConsent } from "../src/app/hooks/useAiConsent";
 import { useLiveNotesNotice } from "../src/app/hooks/useLiveNotesNotice";
 import {
   InCallNoticeLaneContext,
@@ -14,6 +15,7 @@ import {
 import {
   companiesInUse,
   liveNotesNoticeText,
+  saveAiConsent,
   type ConsentCompany,
 } from "../src/app/lib/ai-consent";
 
@@ -31,6 +33,7 @@ const press = (label: string) => act(async () => button(label)!.click());
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.sessionStorage.clear();
+  window.localStorage.clear();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -149,6 +152,31 @@ describe("the notice that live notes are on", () => {
     expect(notice.isShown).toBe(true);
     await act(async () => notice.accept());
     expect(notice.isShown).toBe(false);
+  });
+
+  it("tells the person who started the notes about a company they agreed to only in an earlier meeting", async () => {
+    saveAiConsent("liveNotes", ["sarvam", "openai", "anthropic"]);
+    let consent!: ReturnType<typeof useAiConsent>;
+    function Starter({ notes, companies }: { notes: TranscriptSessionState; companies: ConsentCompany[] }) {
+      consent = useAiConsent(true, async () => emptyRoomAiState());
+      notice = useLiveNotesNotice({
+        roomId: "kite",
+        hasLeft: false,
+        session: notes,
+        currentUserId: "asha",
+        companies,
+        agreedCompanies: consent.agreed.liveNotes,
+      });
+      return null;
+    }
+    await act(async () => root.render(<Starter notes={idle} companies={NOBODY} />));
+    await act(async () => consent.confirmAiUse("liveNotes", () => ["sarvam", "openai"]));
+    await act(async () => root.render(<Starter notes={session()} companies={["sarvam", "openai"]} />));
+    expect(notice.isShown).toBe(false);
+    await act(async () =>
+      root.render(<Starter notes={session()} companies={["sarvam", "openai", "anthropic"]} />),
+    );
+    expect(notice.isShown).toBe(true);
   });
 
   it("comes back for a company that was added, and not for one that was removed", async () => {

@@ -211,22 +211,28 @@ describe("asking before speech or text goes to a company", () => {
     expect(again).toHaveBeenCalledWith(true);
   });
 
-  it("keeps track of the companies the person agreed to, for the notice", async () => {
-    await ask("liveNotes", () => ["openai"]);
-    await press("Cancel");
+  it("tells the notice what the person agreed to when they last started notes in this meeting", async () => {
+    saveAiConsent("liveNotes", ["openai"]);
+    await reload();
     expect(agreed).toEqual([]);
 
+    await ask("liveNotes", () => ["sarvam"]);
+    await press("Cancel");
+    expect(agreed).toEqual([]);
     await ask("liveNotes", () => ["sarvam"]);
     await press("Start Live Notes");
     expect(agreed).toEqual(["sarvam"]);
 
-    saveAiConsent("liveNotes", ["anthropic"]);
-    await ask("liveNotes", () => ["sarvam", "anthropic"]);
+    await ask("liveNotes", () => ["openai"]);
     expect(sheet()).toBeNull();
-    expect(agreed).toEqual(["sarvam", "anthropic"]);
+    expect(agreed).toEqual(["openai"]);
+    await ask("assistant", () => ["anthropic"]);
+    await press("Continue");
+    expect(agreed).toEqual(["openai"]);
 
-    await reload();
-    expect(agreed).toEqual(["sarvam", "anthropic"]);
+    await open(false);
+    await open();
+    expect(agreed).toEqual([]);
   });
 
   it("closes the sheet as a Cancel when the person leaves or the notes no longer need it", async () => {
