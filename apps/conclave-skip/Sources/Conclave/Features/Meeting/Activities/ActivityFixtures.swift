@@ -104,7 +104,7 @@ enum ActivityFixtureScript {
                                 choice("surprise", "Surprise me"), choice("Places", "Places"), choice("Food", "Food"),
                                 choice("Animals", "Animals"), choice("Jobs", "Jobs"), choice("Sports", "Sports"), choice("Movies", "Movies"),
                               ])]),
-            ActivityGameInput(id: "wordle", name: "Wordle", detail: "Guess a hidden five-letter word", minPlayers: 1, maxPlayers: 32,
+            ActivityGameInput(id: "wordle", name: "Letters", detail: "Guess a hidden five-letter word", minPlayers: 1, maxPlayers: 32,
                               options: [ActivityOptionInput.make(id: "timeLimitMinutes", type: "number", label: "Time limit", min: 1,
                                                                  max: 10, defaultNumber: 3, presets: [1.0, 2.0, 3.0, 5.0, 10.0], suffix: "min")]),
             ActivityGameInput(id: "chess", name: "Chess", detail: "Duel a friend, split into teams, or take on the computer",

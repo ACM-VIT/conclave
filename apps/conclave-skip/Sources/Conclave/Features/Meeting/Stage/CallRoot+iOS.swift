@@ -42,6 +42,7 @@ struct CallRoot: View {
             StageCanvas(stage: stage, renderers: renderers, chrome: chromeVisibility)
 
                 .peopleStageConfirmations(people)
+                .modifier(AIConsentSheetHost(consent: shell.aiConsent, host: .stage))
                 .accessibilitySortPriority(3)
 
             StagePipAnchor(stage: stage)

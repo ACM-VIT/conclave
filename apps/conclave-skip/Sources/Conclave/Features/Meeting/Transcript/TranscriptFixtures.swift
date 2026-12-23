@@ -158,7 +158,7 @@ final class TranscriptFixtureDriver {
 
     init(fixture: TranscriptFixtureState, presenter: TranscriptPresenter? = nil) {
         self.fixture = fixture
-        self.presenter = presenter ?? TranscriptPresenter()
+        self.presenter = presenter ?? TranscriptPresenter(aiConsent: AIConsentFixtures.accepted())
         state.setLegacyPresentation(false)
         self.presenter.onCommand = { [weak self] command in
             guard let self = self else { return false }

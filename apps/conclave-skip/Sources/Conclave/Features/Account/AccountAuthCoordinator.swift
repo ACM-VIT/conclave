@@ -96,12 +96,14 @@ final class AccountAuthCoordinator {
         let fullName = request.fullName.isEmpty ? nil : request.fullName
         let email = request.email.isEmpty ? nil : request.email
         let nonce = request.nonce.isEmpty ? nil : request.nonce
+        let code = request.authorizationCode.isEmpty ? nil : request.authorizationCode
         let token = request.identityToken
         Task { @MainActor [weak self] in
             do {
                 let user = try await NativeAuthService.signInWithSocialToken(
                     provider: .apple,
                     idToken: token,
+                    authorizationCode: code,
                     nonce: nonce,
                     userName: fullName,
                     userEmail: email,
@@ -155,15 +157,16 @@ final class AccountAuthCoordinator {
         let deletingUserId = appState.currentUser?.id
         Task { @MainActor [weak self] in
             do {
-                try await NativeAuthService.deleteCurrentUser()
+                let message = try await NativeAuthService.deleteCurrentUser()
                 guard let current = self else { return }
 
                 if deletingUserId == nil || current.appState.currentUser?.id == deletingUserId {
                     current.appState.clearAuthentication(signOutRemote: false)
                 }
-                current.account?.finishDelete(generation: generation, succeeded: true)
+                current.account?.finishDelete(generation: generation, succeeded: true, serverMessage: message)
             } catch {
-                self?.account?.finishDelete(generation: generation, succeeded: false)
+                self?.account?.finishDelete(generation: generation, succeeded: false,
+                                            serverMessage: NativeAuthService.serverMessage(error))
             }
         }
     }

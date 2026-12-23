@@ -227,14 +227,10 @@ final class CallControlsPresenter {
 
     @discardableResult
     func confirmEndForEveryone(id: Int, postRecap: Bool) -> ControlTapResult {
-        if postRecap && leaveState.offersRecap && id != 0 && leaveState.confirmationId == id, let handler = onRecap {
+        if postRecap && leaveState.offersRecap && id != 0 && leaveState.confirmationId == id, onRecap != nil {
             stage.noteControlAction()
             shell.cancelConfirmation(id: id)
-            recapRequestCount += 1
-            let accepted = handler(RecapCommandKind.postAndEnd)
-            refreshFromShell()
-            if !accepted { return finishRecapAndEnd() }
-            return ControlTapResult.dispatched
+            return postRecapAndEnd()
         }
         stage.noteControlAction()
         isConfirmingEnd = true
@@ -249,6 +245,22 @@ final class CallControlsPresenter {
         case .dispatched: return ControlTapResult.dispatched
         default: return ControlTapResult.ignored
         }
+    }
+
+    @discardableResult
+    private func postRecapAndEnd() -> ControlTapResult {
+        guard let handler = onRecap else { return ControlTapResult.ignored }
+        guard shell.aiConsent.allowsAssistant(host: AIConsentHost.stage, proceed: { [weak self] in
+            _ = self?.postRecapAndEnd()
+        }) else {
+            refreshFromShell()
+            return ControlTapResult.dispatched
+        }
+        recapRequestCount += 1
+        let accepted = handler(RecapCommandKind.postAndEnd)
+        refreshFromShell()
+        if !accepted { return finishRecapAndEnd() }
+        return ControlTapResult.dispatched
     }
 
     @discardableResult

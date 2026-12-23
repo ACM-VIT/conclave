@@ -111,7 +111,7 @@ struct WordleGameView: View {
         case "results":
             return totalRounds > 1 && !isFinalRound ? "Round \(currentRound) results" : "Final results"
         default:
-            return "Wordle"
+            return "Letters"
         }
     }
 

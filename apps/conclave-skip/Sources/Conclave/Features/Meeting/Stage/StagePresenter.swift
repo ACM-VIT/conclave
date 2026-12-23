@@ -947,6 +947,10 @@ final class StagePresenter {
             openActivities(destination: PanelDestination.activitiesVote, targetId: "")
         case NoticeAction.stopSharing:
             shell.toggleScreenShare()
+        case NoticeAction.acknowledge:
+            notices.dismiss(id: notice.id, nowMillis: now())
+        case NoticeAction.leave:
+            _ = shell.leave()
         case NoticeAction.notNow:
             notices.dismiss(id: notice.id, nowMillis: now())
             if notice.kind == NoticeKind.notificationsOff {

@@ -98,6 +98,8 @@ internal fun ChatPanel(
             ChatAnnouncementRegion(presenter)
         }
     }
+    ReportSheetHost(presenter.report, ReportHost.chat)
+    AIConsentSheetHost(presenter.aiConsent, AIConsentHost.chat)
     if (!sidePane && actions.menuRowId.isNotEmpty()) {
         MessageActionsSheet(presenter, actions, actions.menuRowId)
     }

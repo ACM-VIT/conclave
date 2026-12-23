@@ -218,6 +218,7 @@ private struct ParticipantsList: View {
             }
             .modifier(PeopleRenameAlertHost(people: people))
             .modifier(PeopleLocalAudioSheet(people: people, stage: false))
+            .modifier(ReportSheetHost(report: people.report, host: .people))
             .accessibilityIdentifier("people.list")
         }
     }

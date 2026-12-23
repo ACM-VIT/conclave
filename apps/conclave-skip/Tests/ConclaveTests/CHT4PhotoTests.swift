@@ -230,9 +230,11 @@ struct CHT4PhotoTests {
 
     @Test func aReadyPhotoTravelsWithPublicTextOnly() {
         var log: [ChatCommandRequest] = []
-        let chat = ChatPoliciesTests.presenter(inputs(attachment: ready("file:///p.jpg")))
+        let consent = AIConsentPresenter(defaults: IsolatedDefaults.make())
+        let chat = ChatPoliciesTests.presenter(inputs(attachment: ready("file:///p.jpg")), aiConsent: consent)
         chat.onCommand = { log.append($0) }
         #expect(chat.send(text: "@Conclave what is this?") == .blocked && chat.composer.inlineNotice == .oneAttachment)
+        #expect(consent.prompt == nil, "a photo is refused before the person is asked anything")
         #expect(chat.send(text: "/help") == .dispatched && log.last?.fileURL == "", "a local command runs and keeps the photo")
         #expect(chat.composer.attachment.isReady)
         #expect(chat.send(text: "@avery look") == .dispatched && log.last?.fileURL == "file:///p.jpg",

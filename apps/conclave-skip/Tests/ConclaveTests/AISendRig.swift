@@ -1,0 +1,144 @@
+#if os(macOS) && !SKIP
+import Foundation
+import Testing
+@testable import Conclave
+
+final class AssistantWire: URLProtocol {
+    private static let path = "/api/conclave/assistant"
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var bodies: [String] = []
+    private static let isInstalled = URLProtocol.registerClass(AssistantWire.self)
+
+    static func bodies(with text: String) -> [String] {
+        lock.withLock { bodies.filter { $0.contains(text) } }
+    }
+
+    static func install() async throws {
+        try #require(isInstalled)
+        let marker = UUID().uuidString
+        var probe = URLRequest(url: try #require(URL(string: "http://127.0.0.1:9" + path)))
+        probe.httpMethod = "POST"
+        probe.httpBody = Data(marker.utf8)
+        _ = try await URLSession.shared.data(for: probe)
+        try #require(bodies(with: marker).count == 1, "no question may reach a real server")
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.path == path }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 4_096)
+            while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { body.append(contentsOf: buffer[0..<count]) }
+            stream.close()
+        }
+        AssistantWire.lock.withLock { AssistantWire.bodies.append(String(decoding: body, as: UTF8.self)) }
+        guard let url = request.url,
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                             headerFields: ["Content-Type": "text/event-stream"]) else { return }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: {\"type\":\"done\"}\n\n".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+@MainActor
+final class WorkerSocket: TranscriptWebSocket {
+    private(set) var sent: [String] = []
+
+    override func connect(urlString: String) { onOpen?() }
+    override func close() {}
+    override func send(_ text: String) {
+        let message = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
+        sent.append(message?["type"] as? String ?? "")
+    }
+}
+
+@MainActor
+final class AISendRig {
+    static let sarvam = "saaras:v3"
+    static let openAITranscribe = "gpt-live-transcribe"
+    static let claude = "claude-opus-5-5"
+    static let gpt = "gpt-5.6-terra"
+
+    let viewModel: MeetingViewModel
+    private(set) var sockets: [WorkerSocket] = []
+
+    var consent: AIConsentPresenter { viewModel.shell.aiConsent }
+    var worker: WorkerSocket { sockets[sockets.count - 1] }
+    var sentToWorker: [String] { sockets.flatMap(\.sent) }
+
+    init(notes: [String] = [], assistant: [String] = []) {
+        let defaults = IsolatedDefaults.make()
+        let store = AIConsentStore(defaults: defaults)
+        store.accept(.liveNotes, providers: notes)
+        store.accept(.assistant, providers: assistant)
+        viewModel = isolatedViewModel(defaults: defaults)
+        viewModel.socketManager.testTranscriptToken = TranscriptTokenResponse(
+            roomId: "room-a", workerUrl: "http://127.0.0.1:9", token: "t", expiresAt: 0,
+            capabilities: TranscriptTokenCapabilities(start: true, takeover: true, stop: true, ask: true, relayAudio: false))
+        viewModel.socketManager.testRoomAI = { throw CancellationError() }
+        viewModel.socketManager.testConclaveAuthorization = { ConclaveAuthorizeResponse(token: "relay", error: nil) }
+        viewModel.transcriptService?.makeSocket = { [weak self] in
+            let socket = WorkerSocket()
+            self?.sockets.append(socket)
+            return socket
+        }
+        viewModel.state = MeetingState(userId: "me", sessionId: "s")
+        viewModel.state.displayName = "Me"
+        viewModel.state.roomId = "room-a"
+        viewModel.state.connectionState = .joined
+    }
+
+    func connect() async throws {
+        if !sockets.isEmpty { viewModel.retryTranscriptConnection() }
+        try #require(await settle { self.viewModel.transcriptState.connectionStatus == .connected })
+    }
+
+    static func room(captions: String = openAITranscribe, text: String = gpt, assistant: String = gpt) throws -> RoomAIState {
+        func feature(_ model: String) -> String { #"{"model":"\#(model)","enabled":true}"# }
+        let json = #"{"features":{"transcription":\#(feature(captions)),"minutes":\#(feature(text)),"questions":\#(feature(text)),"assistant":\#(feature(assistant))}}"#
+        return try JSONDecoder().decode(RoomAIState.self, from: Data(json.utf8))
+    }
+
+    func serverSends(_ room: RoomAIState) async throws {
+        viewModel.socketManager.onRoomAIChanged?(room)
+        try #require(await settle { self.consent.room == room })
+    }
+
+    func session(_ status: String, captions: String = openAITranscribe, text: String = gpt, controller: String = "bob",
+                 hearing: Any? = nil) {
+        var session: [String: Any] = ["status": status, "transcriptModel": captions, "qaModel": text, "transportMode": "sfu",
+                                      "controller": ["userId": controller, "displayName": controller]]
+        if let hearing { session["hearingModel"] = hearing }
+        say(["type": "snapshot", "session": session])
+    }
+
+    func switchesAssistantOnTheWay(to room: RoomAIState) {
+        viewModel.socketManager.testConclaveAuthorization = { [weak self] in
+            self?.viewModel.socketManager.onRoomAIChanged?(room)
+            _ = await settle { self?.consent.room == room }
+            return ConclaveAuthorizeResponse(token: "relay", error: nil)
+        }
+    }
+
+    func say(_ message: [String: Any]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: message) else { return }
+        worker.onMessage?(String(decoding: data, as: UTF8.self))
+    }
+
+    func runNotes(captions: String = openAITranscribe, text: String = gpt) throws {
+        viewModel.startTranscription(options: TranscriptStartOptions(transcriptModel: captions, qaModel: text))
+        try #require(worker.sent == ["session.start"])
+        session("live", captions: captions, text: text, controller: "me")
+    }
+
+    func answer(_ accepted: Bool) throws {
+        let id = try #require(consent.prompt).id
+        if accepted { consent.accept(id: id) } else { consent.cancel(id: id) }
+    }
+}
+#endif

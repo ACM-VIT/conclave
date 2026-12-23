@@ -37,8 +37,10 @@ struct CTL2LeaveEndTests {
         var commands: [MeetingShellCommand] = []
         var tickets: [MeetingActionTicket] = []
 
-        init(_ inputs: MeetingShellInputs, admitFirst: MeetingShellInputs? = nil, publishHook: Bool = true) {
-            let owner = MeetingShellPresenter(defaults: IsolatedDefaults.make())
+        init(_ inputs: MeetingShellInputs, admitFirst: MeetingShellInputs? = nil, publishHook: Bool = true,
+             defaults: UserDefaults? = nil) {
+            let owner = MeetingShellPresenter(defaults: defaults ?? AIConsentFixtures.acceptedDefaults())
+            owner.aiConsent.applyRoom(AIConsentFixtures.room)
             let stagePresenter = StagePresenter(shell: owner)
             shell = owner
             stage = stagePresenter

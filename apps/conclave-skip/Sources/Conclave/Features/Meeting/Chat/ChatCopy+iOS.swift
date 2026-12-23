@@ -8,6 +8,7 @@ enum ChatSymbols {
     static let copyLink = ConclaveSymbols.docOnDoc
     static let reactions = ConclaveSymbols.faceSmiling
     static let hideSender = ConclaveSymbols.eyeSlash
+    static let report = ConclaveSymbols.exclamationmarkCircleFill
     static let deliveryFailed = ConclaveSymbols.exclamationmarkCircleFill
     static let systemError = ConclaveSymbols.exclamationmarkOctagonFill
     static let everyone = ConclaveSymbols.person2

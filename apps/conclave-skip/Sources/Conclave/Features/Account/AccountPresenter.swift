@@ -29,6 +29,7 @@ final class AccountPresenter {
     @ObservationIgnored private var deleted = false
     @ObservationIgnored private var noticeOutcome = AccountOutcomeKind.none
     @ObservationIgnored private var outcomeId = 0
+    @ObservationIgnored private var outcomeText = ""
     @ObservationIgnored private var acknowledgedOutcomeId = 0
     @ObservationIgnored private var presented = false
     @ObservationIgnored private var reportedSigningIn = false
@@ -145,15 +146,15 @@ final class AccountPresenter {
         return true
     }
 
-    func signInWithApple(identityToken: String, nonce: String, fullName: String, email: String) {
+    func signInWithApple(identityToken: String, authorizationCode: String = "", nonce: String, fullName: String, email: String) {
         guard pendingProvider == AuthProviderKind.apple.rawValue else { return }
         let token = identityToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else {
             finishSignIn(generation: authGeneration, outcome: AccountSignInOutcome.failed)
             return
         }
-        send(AccountRequest.make(kind: .signInWithApple, generation: authGeneration, identityToken: token, nonce: nonce,
-                                 fullName: fullName, email: email))
+        send(AccountRequest.make(kind: .signInWithApple, generation: authGeneration, identityToken: token,
+                                 authorizationCode: authorizationCode, nonce: nonce, fullName: fullName, email: email))
     }
 
     func appleAuthorizationFailed(cancelled: Bool) {
@@ -202,10 +203,11 @@ final class AccountPresenter {
         send(AccountRequest.make(kind: .deleteAccount, generation: authGeneration))
     }
 
-    func finishDelete(generation: Int, succeeded: Bool) {
+    func finishDelete(generation: Int, succeeded: Bool, serverMessage: String = "") {
         guard generation == authGeneration, isDeleting else { return }
         isDeleting = false
         outcomeId += 1
+        outcomeText = AccountDeletionPolicy.outcomeText(succeeded: succeeded, serverMessage: serverMessage)
         if succeeded {
             deleted = true
             expired = false
@@ -288,7 +290,8 @@ final class AccountPresenter {
             context: context,
             guestName: signedIn ? "" : inputs.guestName,
             outcome: noticeOutcome,
-            outcomeId: outcomeId
+            outcomeId: outcomeId,
+            outcomeText: outcomeText
         )
         if next != snapshot {
             snapshot = next.revised(snapshot.revision + 1)

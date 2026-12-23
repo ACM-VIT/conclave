@@ -23,6 +23,8 @@ struct LobbyView: View {
                                                   verticalRegular: verticalSizeClass == .regular)
     }
 
+    private var joinsInScroll: Bool { dynamicTypeSize.isAccessibilitySize && !isCentered }
+
     private var revealsStatusReason: Bool {
         guard let status = premeeting.lobbyStatus, status.routeId == route.id else { return false }
         let reasonRows = LobbyStatusPolicy.rows(status: status, media: nil, supportsRationale: false, offersAppInfo: false)
@@ -48,8 +50,13 @@ struct LobbyView: View {
                         LobbyPreviewCard(premeeting: premeeting, isWide: isWide, visibleHeight: viewportSize.height)
                             .frame(maxWidth: isWide ? 560 : .infinity)
                             .padding(.horizontal, isWide ? 0 : 16)
-                        LobbyControlsColumn(premeeting: premeeting, nameFocus: $isNameFocused)
-                            .frame(minWidth: isWide ? 360 : nil, maxWidth: isWide ? 420 : .infinity)
+                        VStack(alignment: .leading, spacing: 4) {
+                            LobbyControlsColumn(premeeting: premeeting, nameFocus: $isNameFocused)
+                            if joinsInScroll {
+                                EntryStatusBlock(premeeting: premeeting, routeId: route.id, reservesNameReason: isNameFocused)
+                            }
+                        }
+                        .frame(minWidth: isWide ? 360 : nil, maxWidth: isWide ? 420 : .infinity)
                     }
                     .padding(.horizontal, isWide ? 16 : 0)
                     .padding(.vertical, 12)
@@ -86,7 +93,8 @@ struct LobbyView: View {
         .onChange(of: isNameFocused) {
             if !isNameFocused { nameRevealed = false }
         }
-        .modifier(LobbyBottomBar(premeeting: premeeting, routeId: route.id, nameFocused: isNameFocused, isFloating: !centered))
+        .modifier(LobbyBottomBar(premeeting: premeeting, routeId: route.id, nameFocused: isNameFocused,
+                                 isFloating: !centered && !joinsInScroll))
         .modifier(LobbyTitle(premeeting: premeeting, route: route))
         .modifier(LobbyChrome(premeeting: premeeting, routeId: route.id))
         .task(id: route.id) {

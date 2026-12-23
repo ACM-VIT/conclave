@@ -82,7 +82,7 @@ class OwnerChatPolishTests {
         val base = 1_800_014_400_000.0
         val local = "jordan@example.com#s1"
         val peer = "avery@example.com#w1"
-        val chat = ChatPresenter()
+        val chat = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
         chat.now = { base + 600_000.0 }
         chat.apply(ChatInputs.make(callSession = 1, roomId = "room-a", localUserId = local, localName = "Jordan Lee",
             messages = skip.lib.Array(listOf(
@@ -125,7 +125,7 @@ class OwnerChatPolishTests {
         val base = 1_800_014_400_000.0
         val local = "jordan@example.com#s1"
         val peer = "avery@example.com#w1"
-        val chat = ChatPresenter()
+        val chat = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
         chat.now = { base + 600_000.0 }
         val messages = (0 until 25).map { index ->
             ChatMessageInput.make(id = "old-$index", senderId = peer, senderName = "Avery Lee",

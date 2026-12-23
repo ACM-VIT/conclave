@@ -26,6 +26,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -237,6 +238,8 @@ final class SocketIOManager {
     func castGameVote(gameId: String) async throws -> GameActionResponse { fatalError() }
     func cancelGameVote() async throws -> GameActionResponse { fatalError() }
     func getTranscriptToken() async throws -> TranscriptTokenResponse { fatalError() }
+    func getRoomAIState() async throws -> RoomAIState { fatalError() }
+    func submitReport(_ request: ReportSubmitRequest) async throws -> Bool { fatalError() }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse { fatalError() }
     func startTranscriptSfuRelay(relayStartToken: String) async throws -> TranscriptSfuRelayStartResponse { fatalError() }
     func stopTranscriptSfuRelay() async throws -> TranscriptSfuRelayStopResponse { fatalError() }

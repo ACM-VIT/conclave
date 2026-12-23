@@ -398,6 +398,9 @@ struct ChatRowAccessibilityActions: View {
         if row.canHideSender {
             Button(ConclaveStrings.format("Hide Messages from %@", row.senderName)) { actions.hideSender(row.senderId) }
         }
+        if row.canReport {
+            Button(ConclaveStrings.text("Report")) { actions.report(row.id) }
+        }
         if row.canRetry {
             Button(ConclaveStrings.text("Try Again")) { actions.retry(row.id) }
         }

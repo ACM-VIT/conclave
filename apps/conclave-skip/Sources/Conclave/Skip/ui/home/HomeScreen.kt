@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -248,21 +249,23 @@ private fun RejoinCardItem(card: RejoinCard, onRejoin: () -> Unit) {
         conclaveString("pm_left_at", card.endedAtText)
     }
     val rejoinLabel = conclaveString("pm_rejoin_named", card.title)
-    ListItem(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("home.rejoin.card"),
-        headlineContent = { Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { Text(subtitle) },
-        trailingContent = {
-            FilledTonalButton(
-                onClick = onRejoin,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("home.rejoin")
-                    .semantics { this.contentDescription = rejoinLabel },
-            ) {
-                Text(conclaveString("pm_rejoin"))
-            }
-        },
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-    )
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("home.rejoin.card")) {
+        ListItem(
+            headlineContent = { Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            supportingContent = { Text(subtitle) },
+            trailingContent = {
+                FilledTonalButton(
+                    onClick = onRejoin,
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("home.rejoin")
+                        .semantics { this.contentDescription = rejoinLabel },
+                ) {
+                    Text(conclaveString("pm_rejoin"))
+                }
+            },
+            colors = ListItemDefaults.colors(containerColor = scheme.surface),
+        )
+        LegalAgreementLine(LegalAgreement.joining, Modifier.padding(horizontal = 16.dp), textAlign = TextAlign.Start)
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)

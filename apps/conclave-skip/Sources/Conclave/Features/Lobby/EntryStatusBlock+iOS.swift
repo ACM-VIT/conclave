@@ -56,6 +56,9 @@ private struct EntryStatusContent: View {
             .frame(maxWidth: .infinity)
             .accessibilityFocused($isRetryFocused)
             .conclaveGestureFeedback(.primaryActionPressed, trigger: primaryPresses)
+            if let agreement = LegalLinks.agreement(lobbyIntent: status.intent) {
+                LegalAgreementLine(agreement: agreement)
+            }
             if !dynamicTypeSize.isAccessibilitySize, let line = current ?? LobbyStatusCopy.reservedLine(reserved) {
                 LobbyStatusLineLabel(line: line)
                     .font(.footnote)

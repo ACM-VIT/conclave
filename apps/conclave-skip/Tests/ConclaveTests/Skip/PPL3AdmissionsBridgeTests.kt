@@ -223,7 +223,7 @@ class PPL3AdmissionsBridgeTests {
         val noticeInputs = StageNoticeInputs.make(callSession = 1, isHost = true, localUserId = me,
             pendingUserIds = skip.lib.Array(listOf("p-lee", "p-sam")))
         fun knock(panel: String, pending: Boolean): MeetingNotice? {
-            for (notice in MeetingNoticePolicy.bannerCandidates(noticeInputs, hostNotice = null, liveNotesEpisode = 0,
+            for (notice in MeetingNoticePolicy.bannerCandidates(noticeInputs, hostNotice = null,
                 currentPanel = panel, platform = NoticePlatform.android, knockPending = pending)) {
                 if (notice.kind == NoticeKind.knock) return notice
             }

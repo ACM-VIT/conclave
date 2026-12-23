@@ -558,7 +558,7 @@ final class MeetingViewModel {
     let socketManager = SocketIOManager()
     let webRTCClient = WebRTCClient()
     let transcriptState = TranscriptState()
-    private var transcriptService: TranscriptService?
+    private(set) var transcriptService: TranscriptService?
     private let ttsSpeaker: TtsSpeaker
     private let networkMonitor = NetworkReachabilityMonitor()
     var lastJoinContext: JoinContext?
@@ -1206,7 +1206,7 @@ final class MeetingViewModel {
         #if SKIP
         webRTCClient.prewarmMediaStack()
         #endif
-        transcriptService = TranscriptService(state: transcriptState, socketManager: socketManager)
+        transcriptService = TranscriptService(state: transcriptState, socketManager: socketManager, consent: shell.aiConsent)
 
         transcriptState.onStageInputChanged = { [weak self] in
             self?.requestStageRefresh()
@@ -1234,6 +1234,9 @@ final class MeetingViewModel {
             self?.requestControlsRefresh()
             self?.requestStageRefresh()
             self?.requestTranscriptRefresh()
+        }
+        shell.aiConsent.onPromptChanged = { [weak self] isOpen in
+            self?.recapCoordinator.holdTime(isOpen)
         }
         controls.onRecap = { [weak self] kind in
             self?.performRecapCommand(kind) ?? false
@@ -1370,6 +1373,10 @@ final class MeetingViewModel {
             self?.performChatCommand(request)
         }
 
+        chat.report.submit = { [weak self] request in
+            await self?.submitReport(request) ?? false
+        }
+
         chat.gifSearch = { kind, query, page in
             await KlipyService.searchPage(kind: kind, query: query, page: page)
         }
@@ -1377,6 +1384,10 @@ final class MeetingViewModel {
             await LinkEmbedService.fetchPreview(url: url)
         }
         bindChatInputs()
+    }
+
+    private func submitReport(_ request: ReportSubmitRequest) async -> Bool {
+        (try? await socketManager.submitReport(request)) ?? false
     }
 
     func openTranscriptStream() {
@@ -1767,6 +1778,7 @@ final class MeetingViewModel {
                     self.webRTCClient.invalidateWebcamReceiverCapacityAuthority()
                 }
                 if !self.isIntentionalLeave {
+                    self.shell.aiConsent.roomConnectionLost()
                     if self.state.connectionState == .joined ||
                         self.state.isRecoveringConnection ||
                         CallSessionCoordinator.shared.isInCall {
@@ -1946,6 +1958,15 @@ final class MeetingViewModel {
                       self.isCurrentSocketEvent(context, roomId: notification.roomId),
                       let attempt = context.joinAttemptId else { return }
                 self.roomRecoveryPass.renew(notification, attempt: attempt)
+            }
+        }
+
+        socketManager.onRoomAIChanged = { [weak self] next in
+            guard let self else { return }
+            let context = self.currentSocketEventContext()
+            Task { @MainActor in
+                guard self.isCurrentSocketEvent(context) else { return }
+                self.applyRoomAI(next)
             }
         }
 
@@ -2938,6 +2959,7 @@ final class MeetingViewModel {
     }
 
     private func beginConnectionRecovery() {
+        shell.aiConsent.roomConnectionLost()
         state.isRecoveringConnection = true
         state.connectionState = .reconnecting
         if recoveryStartedAt == nil {
@@ -8456,7 +8478,8 @@ final class MeetingViewModel {
             pendingUserIds: pendingIds,
             pendingFirstName: state.pendingUserRows.first?.displayName ?? "",
             isScreenSharing: state.isScreenSharing,
-            liveNotes: transcriptState.liveNotes,
+            liveNotesProviders: liveNotesProviders(),
+            agreedLiveNotesProviders: agreedLiveNotesProviders(),
             catchUpMinutes: CatchUpPolicy.minutes(phase: transcriptState.phase,
                                                   sessionStartedAtMillis: transcriptState.sessionStartedAtMillis,
                                                   joinedAtMillis: presenceJoinedAtMillis,
@@ -8469,6 +8492,34 @@ final class MeetingViewModel {
             knockSoundOn: SettingsPreferences.knockSound(defaults: defaults),
             handSoundOn: SettingsPreferences.handSound(defaults: defaults)
         )
+    }
+
+    private func liveNotesProviders() -> String {
+        guard let captions = transcriptState.captionModelInUse, let room = shell.aiConsent.room else { return "" }
+        return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: room,
+                                                                   transcriptModel: captions,
+                                                                   qaModel: transcriptState.sessionQaModel))
+    }
+
+    private func agreedLiveNotesProviders() -> String {
+        guard transcriptState.captionModelInUse != nil, !state.userId.isEmpty,
+              transcriptState.controllerUserId == state.userId else { return "" }
+        return AIProviderPolicy.encoded(shell.aiConsent.agreedLiveNotes)
+    }
+
+    private func applyRoomAI(_ next: RoomAIState) {
+        if shell.aiConsent.applyRoom(next) { requestStageRefresh() }
+    }
+
+    private func refreshRoomAI() async {
+        let context = currentSocketEventContext()
+        repeat {
+            if let next = try? await socketManager.getRoomAIState() {
+                if isCurrentSocketEvent(context) { applyRoomAI(next) }
+                return
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        } while isCurrentSocketEvent(context) && !shell.aiConsent.knowsRoom
     }
 
     func makeStageDetailsInputs() -> StageDetailsInputs {
@@ -8542,11 +8593,13 @@ final class MeetingViewModel {
             transcriptState.setLegacyPresentation(!NativeRouteFlags.shared.isEnabled(NativeRouteKey.call))
             openTranscriptStream()
             Task { [weak self] in await self?.transcriptService?.probeRelayAvailability() }
+            Task { [weak self] in await self?.refreshRoomAI() }
         } else if !wanted && transcriptStreamOpen {
             transcriptStreamOpen = false
             closeTranscriptStream()
         } else if wanted && recovered {
             Task { [weak self] in await self?.transcriptService?.probeRelayAvailability() }
+            Task { [weak self] in await self?.refreshRoomAI() }
         }
     }
 
@@ -10837,6 +10890,7 @@ final class MeetingViewModel {
         transcriptState.resetAll()
         recapCoordinator.reset()
         shell.transcript.reset()
+        shell.aiConsent.reset()
         state.roomId = ""
 
         resetAdaptiveVideoQualityState()
@@ -12972,6 +13026,7 @@ final class MeetingViewModel {
                 history: history,
                 transcript: transcriptContext.transcript,
                 transcriptActive: transcriptContext.isActive,
+                consent: shell.aiConsent,
                 onEvent: { [weak self] event in
                     guard let self, self.isCurrentJoinedCall(context) else { return }
                     if let relay = self.conclaveAssistant.handle(event, answerId: answerId) {
@@ -13000,6 +13055,12 @@ final class MeetingViewModel {
         } catch {
 
             guard isSameCallContext(context), conclaveAssistant.hasAnswer(answerId) else { return }
+            if error is AIConsentRefused {
+                conclaveAssistant.remove(answerId: answerId)
+                removeOptimisticChatMessage(id: answerId)
+                if !recapRequestId.isEmpty { recapCoordinator.reset() }
+                return
+            }
             conclaveAssistant.fail(answerId: answerId, kind: ConclaveAssistantFailurePolicy.kind(for: error))
             recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0, failed: true)
             appendConclaveAssistantAnswer(

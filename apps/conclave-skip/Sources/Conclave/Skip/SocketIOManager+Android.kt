@@ -268,6 +268,7 @@ internal class SocketIOManager {
     internal var onRoomEnded: ((RoomEndedNotification) -> Unit)? = null
     internal var onServerRestarting: ((ServerRestartingNotification) -> Unit)? = null
     internal var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Unit)? = null
+    internal var onRoomAIChanged: ((RoomAIState) -> Unit)? = null
     internal var onAdminNotice: ((AdminNoticeNotification) -> Unit)? = null
     internal var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Unit)? = null
     internal var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Unit)? = null
@@ -1298,6 +1299,16 @@ internal class SocketIOManager {
     internal suspend fun getTranscriptToken(): TranscriptTokenResponse {
         val data = emitAckOnly(SocketEvent.transcriptGetToken)
         return decodeTranscriptTokenResponse(data)
+    }
+
+    internal suspend fun getRoomAIState(): RoomAIState {
+        val data = emitAckOnly(RoomAIState.settingsEvent)
+        return JSONDecoder().decode(RoomAISettingsResponse::class, from = data).state
+    }
+
+    internal suspend fun submitReport(request: ReportSubmitRequest): Boolean {
+        val data = emit(ReportSubmitRequest.event, request)
+        return JSONDecoder().decode(ReportSubmitResponse::class, from = data).ok
     }
 
     internal suspend fun getTranscriptSfuRelayStatus(): TranscriptSfuRelayStatusResponse {
@@ -3774,6 +3785,12 @@ internal class SocketIOManager {
             val notification = decode<RoomRecoveryPassNotification>(args.firstOrNull()) ?: return@Listener
             if (!NativeRoomIdNormalizer.matches(notification.roomId, activeRoomId)) return@Listener
             onRoomRecoveryPass?.invoke(notification)
+        })
+
+        socket.on(RoomAIState.changedEvent, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val state = decode<RoomAIState>(args.firstOrNull()) ?: return@Listener
+            onRoomAIChanged?.invoke(state)
         })
 
         socket.on(SocketEvent.serverRestarting, Emitter.Listener { args ->

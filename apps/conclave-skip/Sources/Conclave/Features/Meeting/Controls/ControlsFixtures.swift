@@ -357,6 +357,7 @@ final class ControlsFixtureSession {
     init(state: ControlsFixtureState) {
         self.state = state
         let owner = MeetingShellPresenter(defaults: IsolatedDefaults.make())
+        owner.aiConsent.applyRoom(AIConsentFixtures.room)
         shell = owner
         let stagePresenter = StagePresenter(shell: owner)
         stage = stagePresenter

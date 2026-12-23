@@ -64,7 +64,7 @@ struct T3BorrowPresenterTests {
     }
 
     static func presenter(clock: T3BClock, sleeper: T3BSleeper, gate: ChatSendGate = .allowed) -> ChatPresenter {
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { base + clock.value }
         chat.sleep = { millis in await sleeper.sleep(millis) }
         chat.apply(inputs(gate: gate), change: .messages)

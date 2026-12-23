@@ -21,6 +21,8 @@ struct NativeConclaveAssistantError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
+struct AIConsentRefused: Error {}
+
 struct ConclaveAssistantRelayTask: Codable, Equatable {
     let id: String
     let kind: String
@@ -266,30 +268,11 @@ enum NativeConclaveAssistantService {
         history: [ConclaveAssistantHistoryItem],
         transcript: String = "",
         transcriptActive: Bool = false,
-        baseURL: URL? = NativeAuthService.resolveAppBaseURL()
-    ) async throws -> NativeConclaveAssistantResult {
-        let request = try makeRequest(answerId: answerId, question: question, relayToken: relayToken, history: history,
-                                      transcript: transcript, transcriptActive: transcriptActive, baseURL: baseURL)
-        guard let url = request.url else {
-            throw NativeConclaveAssistantError(message: "Conclave AI endpoint is not configured.", requiresApiKey: false)
-        }
-        let httpResult = try await performRequest(request, url: url)
-        guard (200...299).contains(httpResult.statusCode) else {
-            throw assistantError(from: httpResult.data, statusCode: httpResult.statusCode)
-        }
-        return try parseAssistantStream(body: String(data: httpResult.data, encoding: String.Encoding.utf8) ?? "")
-    }
-
-    static func ask(
-        answerId: String,
-        question: String,
-        relayToken: String,
-        history: [ConclaveAssistantHistoryItem],
-        transcript: String = "",
-        transcriptActive: Bool = false,
+        consent: AIConsentPresenter,
         baseURL: URL? = NativeAuthService.resolveAppBaseURL(),
         onEvent: @escaping NativeConclaveAssistantEventHandler
     ) async throws -> NativeConclaveAssistantResult {
+        guard await consent.confirmsAssistant() else { throw AIConsentRefused() }
         let request = try makeRequest(answerId: answerId, question: question, relayToken: relayToken, history: history,
                                       transcript: transcript, transcriptActive: transcriptActive, baseURL: baseURL)
         guard let url = request.url else {
@@ -405,18 +388,6 @@ enum NativeConclaveAssistantService {
         #endif
     }
 
-    static func parseAssistantStream(body: String) throws -> NativeConclaveAssistantResult {
-        let parser = NativeConclaveAssistantStreamParser()
-        let collector = NativeConclaveAssistantStreamCollector()
-        for event in parser.append(body) {
-            collector.apply(event)
-        }
-        for event in parser.finish() {
-            collector.apply(event)
-        }
-        return try collector.result()
-    }
-
     static func presentationMessage(for error: Error) -> String {
         if let nativeError = error as? NativeConclaveAssistantError, nativeError.requiresApiKey {
             return "Conclave AI needs an OpenAI API key. Use Conclave AI on web to connect one for now."
@@ -475,61 +446,6 @@ enum NativeConclaveAssistantService {
             requiresApiKey: statusCode == 428 || response?.code == "api_key_required"
         )
     }
-
-    private static func performRequest(_ request: URLRequest, url: URL) async throws -> NativeConclaveAssistantHTTPResult {
-        #if SKIP
-        let bodyString = request.httpBody.flatMap { String(data: $0, encoding: String.Encoding.utf8) }
-        let cookieHeader = request.value(forHTTPHeaderField: "Cookie")
-        let rawResponse: String = try await withCheckedThrowingContinuation { continuation in
-            var didResume = false
-            AndroidNativeHttpClient.requestAssistant(
-                method: request.httpMethod ?? "POST",
-                url: url.absoluteString,
-                body: bodyString,
-                accept: request.value(forHTTPHeaderField: "Accept"),
-                contentType: request.value(forHTTPHeaderField: "Content-Type"),
-                authorization: request.value(forHTTPHeaderField: "Authorization"),
-                origin: nil,
-                cookieHeader: cookieHeader
-            ) { response, errorMessage in
-                guard !didResume else { return }
-                didResume = true
-                if let errorMessage,
-                   !errorMessage.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty {
-                    continuation.resume(throwing: NativeConclaveAssistantError(message: errorMessage, requiresApiKey: false))
-                    return
-                }
-                guard let response else {
-                    continuation.resume(throwing: NativeConclaveAssistantError(message: NativeConclaveAssistantService.genericFailureMessage, requiresApiKey: false))
-                    return
-                }
-                continuation.resume(returning: response)
-            }
-        }
-
-        let responseEnvelope = try JSONDecoder().decode(
-            NativeConclaveAssistantAndroidHTTPResponse.self,
-            from: Data(rawResponse.utf8)
-        )
-        for setCookieHeader in responseEnvelope.setCookieHeaders {
-            NativeAuthSessionBridge.storeSetCookieHeader(
-                setCookieHeader: setCookieHeader,
-                forURL: url.absoluteString
-            )
-        }
-        return NativeConclaveAssistantHTTPResult(
-            data: responseEnvelope.body.data(using: String.Encoding.utf8) ?? Data(),
-            statusCode: responseEnvelope.statusCode
-        )
-        #else
-        let (data, response) = try await URLSession.shared.data(for: request)
-        NativeCookieSupport.storeCookies(from: response, url: url)
-        return NativeConclaveAssistantHTTPResult(
-            data: data,
-            statusCode: (response as? HTTPURLResponse)?.statusCode ?? 0
-        )
-        #endif
-    }
 }
 
 struct NativeConclaveAssistantRequestBody: Codable {
@@ -552,11 +468,6 @@ struct NativeConclaveAssistantWireEvent: Decodable {
 struct NativeConclaveAssistantErrorResponse: Decodable {
     let code: String?
     let error: String?
-}
-
-private struct NativeConclaveAssistantHTTPResult {
-    let data: Data
-    let statusCode: Int
 }
 
 struct NativeConclaveAssistantAndroidHTTPResponse: Decodable {

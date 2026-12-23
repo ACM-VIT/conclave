@@ -80,6 +80,7 @@ private struct TranscriptPanelContent: View {
                 Text(TranscriptCopy.stopMessage)
             }
             .modifier(TranscriptPanelAnnouncer(transcript: transcript))
+            .modifier(AIConsentSheetHost(consent: transcript.aiConsent, host: .transcript))
             .onDisappear { copyTask?.cancel() }
     }
 
@@ -359,18 +360,20 @@ private struct TranscriptPanelStartCard: View {
                                                         openAICovered: snapshot.openAICovered, sarvamCovered: snapshot.sarvamCovered,
                                                         providerKey: providerKey, assistantKey: assistantKey)
         return ConclaveFloatingActionButton(title: TranscriptCopy.startButton(snapshot.startKind), isEnabled: ready,
-                                            identifier: "transcript.start") {
-            let options = TranscriptKeyPolicy.options(provider: provider, assistantModel: assistantModel,
-                                                      openAICovered: snapshot.openAICovered, sarvamCovered: snapshot.sarvamCovered,
-                                                      providerKey: providerKey, assistantKey: assistantKey)
-            if transcript.start(options: options) {
-                providerKey = ""
-                assistantKey = ""
-            }
-        }
+                                            identifier: "transcript.start", action: start)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CGFloat(DesignTokens.space16))
         .padding(.vertical, CGFloat(DesignTokens.space8))
+    }
+
+    private func start() {
+        let options = TranscriptKeyPolicy.options(provider: provider, assistantModel: assistantModel,
+                                                  openAICovered: snapshot.openAICovered, sarvamCovered: snapshot.sarvamCovered,
+                                                  providerKey: providerKey, assistantKey: assistantKey)
+        if transcript.start(options: options, afterConsent: start) {
+            providerKey = ""
+            assistantKey = ""
+        }
     }
 
     private func seed() {
@@ -1011,7 +1014,7 @@ private struct TranscriptPanelAskComposer: View {
     }
 
     private func send() {
-        if transcript.askQuestion(draft) { draft = "" }
+        if transcript.askQuestion(draft, afterConsent: send) { draft = "" }
     }
 }
 

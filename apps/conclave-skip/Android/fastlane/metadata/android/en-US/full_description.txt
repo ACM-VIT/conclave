@@ -22,7 +22,7 @@ PLAY TOGETHER
 Turn any meeting into game night. The built-in catalog runs right on the meeting stage:
 • Trivia, Bluff, Would You Rather, Most Likely To, Reaction
 • Imposter - spot the faker in the room
-• Wordle - same word, solo boards, fastest solve wins
+• Letters - same word, solo boards, fastest solve wins
 • Chess - duel a friend, play in teams, or take on the computer
 
 BUILT FOR YOUR TEAM AND YOUR FRIENDS

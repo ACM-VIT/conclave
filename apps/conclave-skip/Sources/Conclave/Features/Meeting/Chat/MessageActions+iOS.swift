@@ -48,10 +48,15 @@ struct MessageMenu: View {
                 Button(ConclaveStrings.text("View Reactions"), systemImage: ChatSymbols.reactions) { actions.viewReactions(row.id) }
             }
         }
-        if row.canHideSender {
+        if row.canHideSender || row.canReport {
             Section {
-                Button(ConclaveStrings.format("Hide Messages from %@", row.senderName), systemImage: ChatSymbols.hideSender) {
-                    actions.hideSender(row.senderId)
+                if row.canHideSender {
+                    Button(ConclaveStrings.format("Hide Messages from %@", row.senderName), systemImage: ChatSymbols.hideSender) {
+                        actions.hideSender(row.senderId)
+                    }
+                }
+                if row.canReport {
+                    Button(ConclaveStrings.text("Report"), systemImage: ChatSymbols.report) { actions.report(row.id) }
                 }
             }
         }

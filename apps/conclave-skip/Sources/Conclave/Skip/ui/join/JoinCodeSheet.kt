@@ -208,13 +208,16 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
 @Composable
 private fun JoinConfirmButton(enabled: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    Button(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("join.confirm"),
-        colors = ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer),
-    ) {
-        Text(conclaveString("pm_join"))
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("join.confirm"),
+            colors = ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer),
+        ) {
+            Text(conclaveString("pm_join"))
+        }
+        LegalAgreementLine(LegalAgreement.joining)
     }
 }
 
