@@ -11,6 +11,7 @@ import { deviceClaims } from "./lib/device-claim";
 import { publishIntent } from "./lib/device-intent";
 import { HOTKEYS } from "./lib/hotkeys";
 import type { Socket } from "socket.io-client";
+import type { ReportRequest } from "@conclave/meeting-core/report";
 import { SFU_EVENTS } from "@conclave/meeting-core/sfu-events";
 import type { RoomInfo } from "@/lib/sfu-types";
 import { useSession } from "@/lib/auth-client";
@@ -32,6 +33,7 @@ import MeetsMainContent from "./components/MeetsMainContent";
 import MeetsWaitingScreen from "./components/MeetsWaitingScreen";
 import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
+import { PersonSafetyProvider } from "./components/PersonSafety";
 import {
   reconnectEndedCall,
   type CallOutcome,
@@ -71,6 +73,9 @@ import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacit
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
+import { useHiddenSenders } from "./hooks/useHiddenSenders";
+import { messagesFromShownSenders } from "./lib/hidden-senders";
+import { submitReport } from "./lib/report";
 import {
   useBandwidthHeavyPreloadDeferred,
 } from "./hooks/useBandwidthHeavyPreloadDeferred";
@@ -1159,6 +1164,8 @@ export default function MeetsClient({
     [replayTts],
   );
 
+  const hiddenSenders = useHiddenSenders(roomId);
+
   const assistantContextRef = useRef<ConclaveAssistantContext>({
     transcript: "",
     transcriptActive: false,
@@ -1213,6 +1220,20 @@ export default function MeetsClient({
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
   });
+
+  const shownChatMessages = useMemo(
+    () => messagesFromShownSenders(hiddenSenders.hiddenSenders, chatMessages),
+    [chatMessages, hiddenSenders.hiddenSenders],
+  );
+  const shownChatOverlayMessages = useMemo(
+    () =>
+      messagesFromShownSenders(hiddenSenders.hiddenSenders, chatOverlayMessages),
+    [chatOverlayMessages, hiddenSenders.hiddenSenders],
+  );
+  const submitMeetingReport = useCallback(
+    (request: ReportRequest) => submitReport(refs.socketRef.current, request),
+    [refs.socketRef],
+  );
 
   const handlePreferredVideoPublishTrackRejected = useCallback(
     (track: MediaStreamTrack, reason: string) => {
@@ -2507,6 +2528,7 @@ export default function MeetsClient({
       setChatOverlayMessages,
       setUnreadCount,
       isChatOpenRef,
+      isSenderHidden: hiddenSenders.isSenderHidden,
     },
     onTtsMessage: handleTtsMessage,
     prewarm,
@@ -3278,7 +3300,12 @@ export default function MeetsClient({
               meetVolume={meetVolume}
               setMeetVolume={setMeetVolume}
             >
-              {content}
+              <PersonSafetyProvider
+                senders={hiddenSenders}
+                submitReport={submitMeetingReport}
+              >
+                {content}
+              </PersonSafetyProvider>
             </MeetVolumeProvider>
           </AuthorityProvider>
         </GameProvider>
@@ -3558,13 +3585,13 @@ export default function MeetsClient({
         isParticipantsOpen={isParticipantsOpen}
         setIsParticipantsOpen={setIsParticipantsOpen}
         pendingUsers={pendingUsers}
-        chatMessages={chatMessages}
+        chatMessages={shownChatMessages}
         chatInput={chatInput}
         setChatInput={setChatInput}
         sendChat={sendChat}
         sendChatGif={sendChatGif}
         sendChatImage={sendChatImage}
-        chatOverlayMessages={chatOverlayMessages}
+        chatOverlayMessages={shownChatOverlayMessages}
         setChatOverlayMessages={setChatOverlayMessages}
         replyTarget={replyTarget}
         onReplyToMessage={startReply}

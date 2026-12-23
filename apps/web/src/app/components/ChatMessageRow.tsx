@@ -9,6 +9,7 @@ import ChatGifAttachmentView from "./ChatGifAttachmentView";
 import ChatImageAttachmentView from "./ChatImageAttachmentView";
 import ChatLinkEmbedView from "./ChatLinkEmbedView";
 import ConclaveMessage from "./ConclaveMessage";
+import { usePersonSafety } from "./PersonSafety";
 import { getActionText, getTtsMessageText } from "../lib/chat-commands";
 import { chatImageCaption } from "../lib/chat-images";
 import { canReactToChatMessage, toRenderableReactions } from "../lib/chat-reactions";
@@ -168,6 +169,16 @@ const ChatMessageRow = memo(function ChatMessageRow({
 }: ChatMessageRowProps) {
   const isOwn = msg.userId === currentUserId;
   const displayName = formatDisplayName(msg.displayName || msg.userId);
+  const safety = usePersonSafety();
+  const reportMessage =
+    safety && !isOwn && msg.userId !== "system"
+      ? () =>
+          safety.report({
+            userId: msg.userId,
+            name: displayName,
+            messageId: msg.id,
+          })
+      : undefined;
 
   const assistantMsg = msg as AssistantChatMessage;
   if (
@@ -179,6 +190,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
         message={assistantMsg}
         isNew={animateOnMount}
         onToolApproval={onAssistantToolApproval}
+        onReport={reportMessage}
       />
     );
   }
@@ -214,8 +226,9 @@ const ChatMessageRow = memo(function ChatMessageRow({
   if (actionText) {
     return (
       <div
-        className={`${animateOnMount ? "web-chat-action-new" : ""} px-2 py-1.5 text-center text-[12px] leading-relaxed text-[#a1a1aa]`}
+        className={`${animateOnMount ? "web-chat-action-new" : ""} group relative px-2 py-1.5 text-center text-[12px] leading-relaxed text-[#a1a1aa]`}
       >
+        <ChatMessageActions isOwn={isOwn} reactions={[]} onReport={reportMessage} />
         {directMessageLabel ? (
           <p className="mb-0.5 text-[11px] font-medium text-amber-300/80">
             {directMessageLabel}
@@ -407,6 +420,7 @@ const ChatMessageRow = memo(function ChatMessageRow({
                 ? () => onViewReactions(msg.id)
                 : undefined
             }
+            onReport={reportMessage}
           />
         </div>
         <ChatReactionChips

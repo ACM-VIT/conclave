@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { MoreHorizontal, Reply, SmilePlus } from "lucide-react";
+import { Flag, MoreHorizontal, Reply, SmilePlus } from "lucide-react";
 import AnchoredPopover from "./AnchoredPopover";
 import ChatReactionPicker from "./ChatReactionPicker";
 import { CHAT_REACTION_EMOJIS } from "../lib/types";
@@ -16,6 +16,7 @@ interface ChatMessageActionsProps {
   onToggleReaction?: (emoji: string) => void;
   onReply?: () => void;
   onViewReactions?: () => void;
+  onReport?: () => void;
   isOwn: boolean;
 }
 
@@ -29,6 +30,7 @@ const ChatMessageActionsImpl = ({
   onToggleReaction,
   onReply,
   onViewReactions,
+  onReport,
   isOwn,
 }: ChatMessageActionsProps) => {
   const [isPickerOpen, setIsPickerOpen] = useState(false);
@@ -46,7 +48,7 @@ const ChatMessageActionsImpl = ({
     reactions.filter((r) => r.reactedByMe).map((r) => r.emoji),
   );
 
-  if (!onToggleReaction && !onReply && !onViewReactions) {
+  if (!onToggleReaction && !onReply && !onViewReactions && !onReport) {
     return null;
   }
 
@@ -133,6 +135,19 @@ const ChatMessageActionsImpl = ({
             size={ACTION_ICON_SIZE}
             strokeWidth={ACTION_ICON_STROKE}
           />
+        </button>
+      ) : null}
+
+      {onReport ? (
+        <button
+          type="button"
+          onClick={onReport}
+          aria-label="Report"
+          aria-haspopup="dialog"
+          title="Report"
+          className={ACTION_BUTTON_CLASS}
+        >
+          <Flag size={ACTION_ICON_SIZE} strokeWidth={ACTION_ICON_STROKE} />
         </button>
       ) : null}
 
