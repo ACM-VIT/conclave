@@ -71,11 +71,9 @@ import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
 import type {
   ConclaveAssistantApiKeyPromptState,
 } from "../hooks/useMeetChat";
-import {
-  CONCLAVE_ASSISTANT_USER_ID,
-  type AssistantChatMessage,
-  type AssistantToolApprovalDecision,
-  type ConclaveAssistantModel,
+import type {
+  AssistantToolApprovalDecision,
+  ConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import type {
   VideoEffectsDebugStats,
@@ -124,6 +122,7 @@ import { pollsApp } from "@conclave/apps-sdk/polls/web";
 import { qaApp } from "@conclave/apps-sdk/qa/web";
 import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
+import { useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
@@ -1707,14 +1706,19 @@ export default function MeetsMainContent({
   }, [isTranscriptOpen, handleToggleTranscript]);
 
   const canPostRecapToChat = !isChatLocked || isAdmin;
-  const handlePostRecap = useCallback(
-    async (): Promise<boolean> =>
-      canPostRecapToChat &&
-      (await sendChat(
-        "@Conclave wrap up the meeting. Post a short recap: what we covered, decisions made, and action items with owners.",
-      )),
-    [canPostRecapToChat, sendChat],
-  );
+  const {
+    endStep,
+    postRecap,
+    offerRecap,
+    cancelEnd,
+    endNow,
+    postRecapAndEnd,
+  } = useMeetingRecap({
+    sendChat,
+    canPost: canPostRecapToChat,
+    chatMessages,
+    endRoom: endRoomForEveryone,
+  });
 
   const handleToggleVideoFraming = useCallback(() => {
     if (!deferVideoEffectsPreload) {
@@ -1869,26 +1873,15 @@ export default function MeetsMainContent({
     [onPendingUserStale, setPendingUsers],
   );
 
-  const [endFlowState, setEndFlowState] = useState<
-    "idle" | "confirm" | "posting"
-  >("idle");
-  const recapRequestedAtRef = useRef(0);
-
-  const endRoomNow = useCallback(() => {
-    setEndFlowState("idle");
-    if (!endRoomForEveryone) return;
-    void endRoomForEveryone();
-  }, [endRoomForEveryone]);
-
   const handleEndRoomForEveryone = useCallback(() => {
     if (!endRoomForEveryone) return;
     const canOfferRecap =
       canPostRecapToChat &&
       transcript.isLive &&
       transcript.allSegments.length > 0 &&
-      endFlowState === "idle";
+      endStep === "idle";
     if (canOfferRecap) {
-      setEndFlowState("confirm");
+      offerRecap();
       return;
     }
     void endRoomForEveryone();
@@ -1897,37 +1890,9 @@ export default function MeetsMainContent({
     canPostRecapToChat,
     transcript.isLive,
     transcript.allSegments.length,
-    endFlowState,
+    endStep,
+    offerRecap,
   ]);
-
-  const handlePostRecapAndEnd = useCallback(async () => {
-    recapRequestedAtRef.current = Date.now();
-    if (!canPostRecapToChat) {
-      endRoomNow();
-      return;
-    }
-    if (await handlePostRecap()) setEndFlowState("posting");
-  }, [canPostRecapToChat, endRoomNow, handlePostRecap]);
-
-  useEffect(() => {
-    if (endFlowState !== "posting") return;
-    const requestedAt = recapRequestedAtRef.current;
-    const settled = chatMessages.some((message) => {
-      if (message.userId !== CONCLAVE_ASSISTANT_USER_ID) return false;
-      if (message.timestamp < requestedAt) return false;
-      const status = (message as AssistantChatMessage).assistantStatus;
-      return status === "done" || status === "error";
-    });
-    if (settled) {
-      endRoomNow();
-    }
-  }, [chatMessages, endFlowState, endRoomNow]);
-
-  useEffect(() => {
-    if (endFlowState !== "posting") return;
-    const timer = window.setTimeout(endRoomNow, 30_000);
-    return () => window.clearTimeout(timer);
-  }, [endFlowState, endRoomNow]);
 
   const hasBrowserAudio = useMemo(
     () =>
@@ -2423,7 +2388,7 @@ export default function MeetsMainContent({
         </InCallNoticeSlot>
       ) : null}
       {isJoined && <AdminNoticePill notice={adminNotice} />}
-      {endFlowState !== "idle" ? (
+      {endStep !== "idle" ? (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55 px-4">
           <div
             className="w-full max-w-[22rem] rounded-2xl border border-white/10 bg-[#18181b] p-5"
@@ -2432,7 +2397,7 @@ export default function MeetsMainContent({
             aria-modal="true"
             aria-label="End call for everyone"
           >
-            {endFlowState === "confirm" ? (
+            {endStep === "confirm" ? (
               <>
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   End call for everyone?
@@ -2444,21 +2409,21 @@ export default function MeetsMainContent({
                 <div className="mt-4 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={() => void handlePostRecapAndEnd()}
+                    onClick={() => void postRecapAndEnd()}
                     className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
                   >
                     Post recap and end
                   </button>
                   <button
                     type="button"
-                    onClick={endRoomNow}
+                    onClick={endNow}
                     className="w-full rounded-xl border border-white/10 px-3.5 py-2.5 text-[13px] font-medium text-[#fafafa] transition-colors hover:bg-white/[0.06]"
                   >
                     End without recap
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEndFlowState("idle")}
+                    onClick={cancelEnd}
                     className="w-full rounded-xl px-3.5 py-2 text-[12.5px] font-medium text-[#a1a1aa] transition-colors hover:text-[#fafafa]"
                   >
                     Cancel
@@ -2481,7 +2446,7 @@ export default function MeetsMainContent({
                   </span>
                   <button
                     type="button"
-                    onClick={endRoomNow}
+                    onClick={endNow}
                     className="rounded-xl border border-white/10 px-3 py-1.5 text-[12px] font-medium text-[#fafafa] transition-colors hover:bg-white/[0.06]"
                   >
                     End now
@@ -3002,7 +2967,7 @@ export default function MeetsMainContent({
             confirmAiUse={confirmAiUse}
             onClose={handleCloseTranscript}
             initialTab={transcriptInitialTab}
-            onPostRecap={canPostRecapToChat ? handlePostRecap : undefined}
+            onPostRecap={canPostRecapToChat ? postRecap : undefined}
           />
         </MeetingPanelBoundary>
       )}
