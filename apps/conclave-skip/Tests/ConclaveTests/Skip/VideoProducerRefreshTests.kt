@@ -1,5 +1,6 @@
 package conclave.module
 
+import android.os.Handler
 import android.os.Looper
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
@@ -66,6 +67,7 @@ class VideoProducerRefreshTests {
     }
 
     class RecordingSendTransport : SendTransport(0L) {
+        var onProduce: ((List<RtpParameters.Encoding>) -> Unit)? = null
         var maxBitrates: CopyOnWriteArrayList<Int>? = null
         var firstAck: CountDownLatch? = null
         var heldProduce = 1
@@ -81,6 +83,7 @@ class VideoProducerRefreshTests {
             codec: String?,
             appData: String?,
         ): Producer {
+            onProduce?.invoke(encodings.orEmpty())
             val produced = maxBitrates!!
             produced.add(encodings.orEmpty().maxOf { it.maxBitrateBps ?: 0 })
             if (produced.size == heldProduce) firstAck!!.await(5, TimeUnit.SECONDS)
@@ -147,6 +150,7 @@ class VideoProducerRefreshTests {
         val socket = unsafe.allocateInstance(SocketIOManager::class.java) as SocketIOManager
         SocketIOManager::class.java.getDeclaredField("socket").apply { isAccessible = true }.set(socket, wire)
         field("socketManager").set(media, socket)
+        field("mainHandler").set(media, Handler(Looper.getMainLooper()))
         field("sendTransport").set(media, transport)
         field("sendTransportLane").set(media, lane)
         field("sendProducerLanes").set(media, java.util.IdentityHashMap<Producer, SendTransportLane>(mapOf(old to lane)))
@@ -181,6 +185,36 @@ class VideoProducerRefreshTests {
         CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).launch(start = CoroutineStart.UNDISPATCHED) {
             media.refreshLocalMediaForQualitySettings()
         }
+    }
+
+    @Test
+    fun webcamSimulcastSendsThreeLayersWithOneNetworkPriority() {
+        val call = publishingCall("camera")
+        val attempts = CopyOnWriteArrayList<List<Int>>()
+        call.transport.onProduce = { encodings -> attempts.add(encodings.map { it.networkPriority }) }
+        call.firstAck.countDown()
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { call.maxBitrates.isNotEmpty() }
+
+        assertEquals(listOf(listOf(1, 1, 1)), attempts.toList())
+    }
+
+    @Test
+    fun rejectedWebcamSimulcastRecordsOneDiagnosticAndRetriesOneLayer() {
+        val call = publishingCall("camera")
+        val layerCounts = CopyOnWriteArrayList<Int>()
+        call.transport.onProduce = { encodings ->
+            layerCounts.add(encodings.size)
+            if (encodings.size > 1) error("Simulcast rejected")
+        }
+        fun fallbackCount() = CallDiagnostics.shared.events.toList().count { it.code == "media.webcamSimulcastFallback" }
+        val before = fallbackCount()
+        call.firstAck.countDown()
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
+
+        assertEquals(listOf(3, 1), layerCounts.toList())
+        assertEquals(before + 1, fallbackCount())
     }
 
     @Test
