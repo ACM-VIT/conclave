@@ -166,8 +166,8 @@ describe("reporting a person", () => {
       [
         "Report: Harassment or bullying",
         "About:\n  A person",
-        "Reported person:\n  Sam (guest-gp_SSSSSSSSSSSSSSSSSSSSSS#sam-tab), guest",
-        "Reported by:\n  Asha (asha@example.test#asha-tab), account",
+        "Reported person:\n  Sam (guest-gp_SSSSSSSSSSSSSSSSSSSSSS), guest",
+        "Reported by:\n  Asha (asha@example.test), account",
         "Meeting code:\n  abc-defg-hij",
         "Tenant:\n  conclave",
         "Reported at:\n  2026-12-23 10:30:05 UTC",
@@ -185,7 +185,7 @@ describe("reporting a person", () => {
     call.room().removeClient(seatOf(sam));
 
     expect(await ashaTab.report(person(sam))).toEqual({ ok: true });
-    expect(mail.mailed[0]?.text).toContain(`Sam (${seatOf(sam)}), guest`);
+    expect(mail.mailed[0]?.text).toContain(`Sam (${sam.userId}), guest`);
   });
 
   it("refuses the reporter's own seat, and their own account in another tab", async () => {
@@ -242,7 +242,7 @@ describe("reporting a message", () => {
     call.room().removeClient(seatOf(sam));
 
     expect(await ashaTab.report(message(id))).toEqual({ ok: true });
-    expect(mail.mailed[0]?.text).toContain(`Reported person:\n  Sam (${seatOf(sam)}), guest`);
+    expect(mail.mailed[0]?.text).toContain(`Reported person:\n  Sam (${sam.userId}), guest`);
   });
 
   it("lets only the two people in a direct message report it, and never replays it to a new arrival", async () => {
@@ -258,7 +258,7 @@ describe("reporting a message", () => {
 
     expect(await ashaTab.report(message(id))).toEqual({ ok: true });
     expect(mail.mailed[0]?.text).toContain(
-      `Message sent to:\n  Asha (${seatOf(asha)}), account, as a direct message`,
+      `Message sent to:\n  Asha (${asha.userId}), account, as a direct message`,
     );
     expect(mail.mailed[0]?.text).toContain("Message:\n  meet me outside");
   });
@@ -389,6 +389,34 @@ describe("when the mail does not go out", () => {
 });
 
 describe("the report email", () => {
+  it("names each person by the account the SFU knows, not by the seat ID the meeting sees", async () => {
+    const seated = (seat: string, userKey: string, displayName: string) => ({
+      userId: `${seat}#tab`,
+      userKey,
+      displayName,
+    });
+    const reported = seated(`person_${"a".repeat(32)}`, "asha@example.test", "Asha");
+    const reporter = seated(`person_${"b".repeat(32)}`, "ben@example.test", "Ben");
+    const built = await buildReportEmailMessage({
+      submittedAt: 0,
+      roomCode: "abc-defg-hij",
+      tenant: "conclave",
+      reason: "spam",
+      details: "",
+      reporter,
+      subject: {
+        kind: "message",
+        message: { id: "m1", sentAt: 0, text: "hi", attachment: null, author: reported, recipient: reporter },
+      },
+    });
+    for (const body of [built.text, built.html]) {
+      expect(body).toContain("Asha (asha@example.test), account");
+      expect(body).toContain("Ben (ben@example.test), account");
+      expect(body).toContain("Ben (ben@example.test), account, as a direct message");
+      expect(body).not.toContain("person_");
+    }
+  });
+
   it("goes to REPORT_EMAIL_ADDRESS, or to the public contact address when that is not an address", () => {
     vi.stubEnv("REPORT_EMAIL_ADDRESS", " safety@example.test ");
     expect(reportEmailAddress()).toBe("safety@example.test");
