@@ -4,6 +4,7 @@ import {
   canCommitPendingAudioForSpeaker,
   isSameTranscriptAudioSpeaker,
 } from "../transcript-worker/src/audio-speaker";
+import { normalizeSpeaker } from "../transcript-worker/src/utils";
 
 const speaker = (
   userId: string,
@@ -13,6 +14,23 @@ const speaker = (
   userId,
   displayName,
   source,
+});
+
+describe("the speaker a client names", () => {
+  const viewer = { userId: "u1", displayName: "Ada" };
+
+  it.each([
+    [undefined, "Ada"],
+    ["Grace  Hopper", "Grace Hopper"],
+    ["grace@example.com", "Participant"],
+    [`${"Grace Hopper ".repeat(11)}grace.hopper@example.com`, "Participant"],
+  ])("is written in the notes without an address (%j)", (displayName, written) => {
+    expect(normalizeSpeaker({ userId: "u2", displayName }, viewer)).toEqual({
+      userId: "u2",
+      displayName: written,
+      source: "mixed",
+    });
+  });
 });
 
 describe("transcript audio speaker policy", () => {

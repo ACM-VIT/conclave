@@ -297,7 +297,7 @@ enum LobbyProductionHooks {
         }
         let displayName = request.isGuest
             ? request.displayName
-            : LobbyJoinCoordinator.accountDisplayName(appState.currentUser, fallback: request.displayName)
+            : LobbyJoinCoordinator.accountDisplayName(appState.currentUser)
         let socketDisplayName: String? = request.socketDisplayName == nil ? nil : displayName
         viewModel.setPreferredLocalCameraFacing(request.cameraFacing)
         viewModel.joinRoom(

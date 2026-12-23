@@ -230,7 +230,7 @@ enum AccountGuestNamePolicy {
     static let counterThreshold = 30
 
     static func capped(_ draft: String) -> String {
-        draft.count > limit ? String(draft.prefix(limit)) : draft
+        NativeDisplayNameNormalizer.capped(draft)
     }
 
     static func isCounterVisible(count: Int) -> Bool {

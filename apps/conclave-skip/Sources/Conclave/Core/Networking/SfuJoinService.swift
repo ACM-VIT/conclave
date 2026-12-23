@@ -58,11 +58,9 @@ struct SfuJoinInfo: Decodable {
         guard let claims = decodedTokenClaims() else { return nil }
         let sessionId = Self.normalizedSessionId(claims.sessionId)
             ?? Self.normalizedSessionId(fallbackSessionId)
-        guard let sessionId else { return nil }
-
-        let userKey = Self.normalizedEmail(claims.email)
-            ?? Self.normalizedUserKey(claims.userId)
-        guard let userKey else { return nil }
+        guard let sessionId,
+              let userKey = Self.normalizedUserKey(claims.userId),
+              !userKey.contains("@") else { return nil }
         return SfuJoinIdentity(userKey: userKey, userId: "\(userKey)#\(sessionId)")
     }
 
@@ -84,22 +82,6 @@ struct SfuJoinInfo: Decodable {
         }
         guard let data = Data(base64Encoded: payload) else { return nil }
         return try? JSONDecoder().decode(SfuJoinTokenClaims.self, from: data)
-    }
-
-    private static func normalizedEmail(_ value: String?) -> String? {
-        let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        guard !normalized.isEmpty,
-              !isSyntheticGuestEmail(normalized),
-              isValidIdentityPart(normalized, allowDelimiter: false) else { return nil }
-        return normalized
-    }
-
-    private static func isSyntheticGuestEmail(_ value: String) -> Bool {
-        guard value.hasPrefix("guest-") else { return false }
-        let suffixes = ["@guest.conclave", "@guest.com"]
-        return suffixes.contains { suffix in
-            value.hasSuffix(suffix) && value.count > "guest-".count + suffix.count
-        }
     }
 
     private static func normalizedSessionId(_ value: String?) -> String? {
@@ -146,7 +128,6 @@ struct SfuJoinIdentity {
 
 private struct SfuJoinTokenClaims: Decodable {
     let userId: String?
-    let email: String?
     let sessionId: String?
 }
 

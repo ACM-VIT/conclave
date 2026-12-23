@@ -1,3 +1,4 @@
+import { publicName } from "@conclave/meeting-core/public-name";
 import { Suspense } from "react";
 import { headers as nextHeaders } from "next/headers";
 import RouteLoadingState from "../../components/RouteLoadingState";
@@ -48,7 +49,7 @@ const lookupScheduledWebinar = async (
       linkSlug: webinar.linkSlug,
       title: webinar.title,
       description: webinar.description,
-      hostName: webinar.hostName,
+      hostName: publicName(webinar.hostName),
       scheduledStartAt: webinar.scheduledStartAt,
       scheduledEndAt: webinar.scheduledEndAt,
       status: webinar.status,

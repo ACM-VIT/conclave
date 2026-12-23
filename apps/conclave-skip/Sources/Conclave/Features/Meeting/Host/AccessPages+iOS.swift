@@ -283,7 +283,7 @@ struct AccessListPage: View {
                                 Text(ConclaveStrings.text("Also while locked"))
                             }
                         } label: {
-                            Text(key).textSelection(.enabled)
+                            Text(title(key, access)).textSelection(.enabled)
                         }
                         if snapshot.pendingAccessKeys.contains(key) { ProgressView().accessibilityHidden(true) }
                     }
@@ -307,7 +307,7 @@ struct AccessListPage: View {
                 }
                 ForEach(access.blocked, id: \.self) { key in
                     HStack(spacing: 8) {
-                        Text(key).textSelection(.enabled)
+                        Text(title(key, access)).textSelection(.enabled)
                         Spacer(minLength: 0)
                         if snapshot.pendingAccessKeys.contains(key) { ProgressView().accessibilityHidden(true) }
                     }
@@ -360,6 +360,11 @@ struct AccessListPage: View {
             host.refreshAccessLists()
         }
         .accessibilityIdentifier("host.page.accessList")
+    }
+
+    private func title(_ key: String, _ access: HostAccessSummary) -> String {
+        HostControlsPolicy.accessTitle(key, names: access.names, account: ConclaveStrings.text("Signed-in person"),
+                                       guest: ConclaveStrings.text("Guest"))
     }
 }
 

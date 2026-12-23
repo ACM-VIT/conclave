@@ -516,6 +516,7 @@ final class MeetingViewModel {
 
     private var isHostConfigLoading = false
     private var hostConfigRefreshToken = 0
+    private var typedAccessEmails: [String: String] = [:]
 
     private(set) var qaRefreshCount = 0
 
@@ -1130,20 +1131,6 @@ final class MeetingViewModel {
         return displayName.isEmpty ? nil : displayName
     }
 
-    private func localSfuUserKey(sessionId: String, user: SfuJoinUser?) -> String {
-        if let email = normalizedSfuEmail(user?.email) {
-            return email
-        }
-        if let userId = normalizedSfuUserId(user?.id) {
-            return userId
-        }
-        return GuestJoinIdentityPolicy.provisionalUserKey(
-            sessionId: sessionId,
-            currentUserKey: state.sfuUserId,
-            currentUserId: state.userId
-        )
-    }
-
     func applyLocalJoinIdentity(_ identity: SfuJoinIdentity, isHostHint: Bool) {
         let previousUserId = state.userId
         let previousSfuUserId = state.sfuUserId
@@ -1198,45 +1185,6 @@ final class MeetingViewModel {
                 state.pinnedUserId = nil
             }
         }
-    }
-
-    private func normalizedSfuEmail(_ value: String?) -> String? {
-        let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        guard !normalized.isEmpty, !isSyntheticGuestEmail(normalized) else { return nil }
-        return normalized
-    }
-
-    private func normalizedSfuUserId(_ value: String?) -> String? {
-        let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !normalized.isEmpty,
-              normalized.count <= 128,
-              !normalized.hasPrefix("guest-"),
-              hasOnlyAllowedSfuUserIdCharacters(normalized) else {
-            return nil
-        }
-        return normalized
-    }
-
-    private func isSyntheticGuestEmail(_ value: String) -> Bool {
-        guard value.hasPrefix("guest-") else { return false }
-        let suffixes = ["@guest.conclave", "@guest.com"]
-        return suffixes.contains { suffix in
-            value.hasSuffix(suffix) && value.count > "guest-".count + suffix.count
-        }
-    }
-
-    private func hasOnlyAllowedSfuUserIdCharacters(_ value: String) -> Bool {
-        for character in value {
-            if !isAllowedSfuUserIdCharacter(character) {
-                return false
-            }
-        }
-        return true
-    }
-
-    private func isAllowedSfuUserIdCharacter(_ character: Character) -> Bool {
-        let allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:@-"
-        return allowed.contains(character)
     }
 
     init(defaults: UserDefaults, appState: AppState, notifications: SystemNotifications) {
@@ -3568,6 +3516,7 @@ final class MeetingViewModel {
             state.adminAllowedUserKeys.removeAll()
             state.adminLockedAllowedUserKeys.removeAll()
             state.adminBlockedUserKeys.removeAll()
+            forgetAccessNames()
             state.isAdminAccessListRefreshing = false
             state.webinarRole = nil
             state.isWebinarEnabled = false
@@ -5405,6 +5354,16 @@ final class MeetingViewModel {
         state.adminAllowedUserKeys = normalizedAdminAccessKeys(snapshot.allowedUserKeys)
         state.adminLockedAllowedUserKeys = normalizedAdminAccessKeys(snapshot.lockedAllowedUserKeys)
         state.adminBlockedUserKeys = normalizedAdminAccessKeys(snapshot.blockedUserKeys)
+        var names = snapshot.names ?? [:]
+        for (key, typedEmail) in typedAccessEmails {
+            names[key] = typedEmail
+        }
+        state.adminAccessNames = names
+    }
+
+    private func forgetAccessNames() {
+        typedAccessEmails.removeAll()
+        state.adminAccessNames.removeAll()
     }
 
     private func normalizedAdminAccessKeys(_ keys: [String]) -> [String] {
@@ -5901,7 +5860,7 @@ final class MeetingViewModel {
         activeAppSession.setConnection(live: live)
         activeAppSession.setReadOnly(!AppHostPresenter.canEdit(isAttendee: state.isWebinarAttendee, isHost: state.isAdmin,
                                                                isLocked: state.isAppsLocked))
-        activeAppSession.setUser(id: state.userId, name: displayNameForUser(state.userId))
+        activeAppSession.setUser(id: state.userId, name: DisplayNamePolicy.accountName(displayNameForUser(state.userId)))
         activitySession.appHost.apply(AppHostInputs.make(
             callSession: callSessionSerial,
             appId: state.isWebinarAttendee ? "" : (normalizedActiveAppId() ?? ""),
@@ -6871,7 +6830,11 @@ final class MeetingViewModel {
         self.shouldRejoinAfterReconnect = false
 
         let userPayload = user
-        let userKey = localSfuUserKey(sessionId: state.sessionId, user: userPayload)
+        let userKey = JoinIdentityPolicy.provisionalUserKey(
+            sessionId: state.sessionId,
+            currentUserKey: state.sfuUserId,
+            currentUserId: state.userId
+        )
         self.state.sfuUserId = userKey
         self.state.userId = "\(userKey)#\(state.sessionId)"
         applyLocalDisplayName(displayName)
@@ -8892,6 +8855,7 @@ final class MeetingViewModel {
             allowedKeys: state.adminAllowedUserKeys,
             lockedAllowedKeys: state.adminLockedAllowedUserKeys,
             blockedKeys: state.adminBlockedUserKeys,
+            accessNames: state.adminAccessNames,
             isAccessListRefreshing: state.isAdminAccessListRefreshing,
             isWebinarEnabled: state.isWebinarEnabled,
             isWebinarPublic: state.isWebinarPublicAccess,
@@ -10888,6 +10852,7 @@ final class MeetingViewModel {
         state.adminAllowedUserKeys.removeAll()
         state.adminLockedAllowedUserKeys.removeAll()
         state.adminBlockedUserKeys.removeAll()
+        forgetAccessNames()
         state.isAdminAccessListRefreshing = false
         state.webinarRole = nil
         state.isWebinarEnabled = false
@@ -15691,7 +15656,7 @@ final class MeetingViewModel {
         userKey: String,
         actionPrefix: String,
         onResult: ((HostActionResult) -> Void)? = nil,
-        operation: @escaping (String) async throws -> AdminAccessListSnapshot
+        operation: @escaping (String) async throws -> AdminAccessMutationResponse
     ) -> Bool {
         guard let normalizedKey = normalizedAdminAccessUserKey(userKey) else {
             if let onResult {
@@ -15709,9 +15674,14 @@ final class MeetingViewModel {
             defer { finishAdminAction(actionKey, token: actionToken) }
             guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
             do {
-                let access = try await operation(normalizedKey)
+                let response = try await operation(normalizedKey)
                 guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
-                applyAdminAccessListSnapshot(access)
+                if normalizedKey.contains("@"), let key = (response.allowed ?? response.blocked ?? []).first {
+                    typedAccessEmails[key] = normalizedKey
+                }
+                if let access = response.access {
+                    applyAdminAccessListSnapshot(access)
+                }
                 onResult?(HostActionResult.completed)
             } catch {
                 reportHostError(error, context: actionContext, onResult: onResult)

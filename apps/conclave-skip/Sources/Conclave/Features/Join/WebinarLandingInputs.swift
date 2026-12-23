@@ -201,10 +201,9 @@ enum WebinarLandingPolicy {
     }
 
     static func displayName(isSignedIn: Bool, accountName: String, nameDraft: String) -> String {
-        if isSignedIn || !DisplayNamePolicy.normalized(accountName).isEmpty {
-            return DisplayNamePolicy.normalized(accountName)
-        }
-        return DisplayNamePolicy.normalized(nameDraft)
+        if isSignedIn { return DisplayNamePolicy.accountName(accountName) }
+        let guestName = DisplayNamePolicy.normalized(accountName)
+        return guestName.isEmpty ? DisplayNamePolicy.normalized(nameDraft) : guestName
     }
 
     static func isPrimaryEnabled(status: WebinarLandingStatus, needsName: Bool, nameDraft: String, needsInviteCode: Bool,

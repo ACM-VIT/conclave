@@ -2000,6 +2000,8 @@
     <string name="hst_unblock_label">Unblock %1$s</string>
     <string name="hst_allowed_empty">No one is on the allow list.</string>
     <string name="hst_blocked_empty">No one is blocked.</string>
+    <string name="hst_account">Signed-in person</string>
+    <string name="hst_guest">Guest</string>
     <string name="hst_access_loading">Loading access list</string>
     <string name="hst_key_invalid">Enter a valid user key or email.</string>
     <string name="hst_block_title">Block %1$s?</string>
