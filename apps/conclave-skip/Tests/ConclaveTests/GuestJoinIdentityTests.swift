@@ -68,12 +68,12 @@ struct GuestJoinIdentityTests {
     }
 
     @Test func aGuestGoesByItsSessionIdUntilATokenNamesIt() {
-        #expect(GuestJoinIdentityPolicy.provisionalUserKey(
+        #expect(JoinIdentityPolicy.provisionalUserKey(
             sessionId: Self.sessionId,
             currentUserKey: nil,
             currentUserId: "5F0B6C1E-0000-4000-8000-000000000000"
         ) == "guest-native-session")
-        #expect(GuestJoinIdentityPolicy.provisionalUserKey(
+        #expect(JoinIdentityPolicy.provisionalUserKey(
             sessionId: Self.sessionId,
             currentUserKey: Self.issuedUserKey,
             currentUserId: Self.issuedUserId
@@ -81,22 +81,36 @@ struct GuestJoinIdentityTests {
     }
 
     @Test func aKeyIssuedForAnotherSessionIsNotCarriedOver() {
-        #expect(GuestJoinIdentityPolicy.provisionalUserKey(
+        #expect(JoinIdentityPolicy.provisionalUserKey(
             sessionId: "next-session",
             currentUserKey: Self.issuedUserKey,
             currentUserId: Self.issuedUserId
         ) == "guest-next-session")
     }
 
-    @Test func anAccountKeyIsNeverTakenForAGuestKey() {
-        #expect(GuestJoinIdentityPolicy.provisionalUserKey(
+    @Test func aSignedInPersonKeepsTheKeyATokenNamedForThisSession() {
+        let key = "person_0123456789abcdef0123456789abcdef"
+        #expect(JoinIdentityPolicy.provisionalUserKey(
+            sessionId: Self.sessionId,
+            currentUserKey: key,
+            currentUserId: "\(key)#native-session"
+        ) == key)
+        #expect(JoinIdentityPolicy.provisionalUserKey(
+            sessionId: "next-session",
+            currentUserKey: key,
+            currentUserId: "\(key)#native-session"
+        ) == "guest-next-session")
+    }
+
+    @Test func anEmailIsNeverTakenForAnIssuedKey() {
+        #expect(JoinIdentityPolicy.provisionalUserKey(
             sessionId: Self.sessionId,
             currentUserKey: "alex@example.com",
             currentUserId: "alex@example.com#native-session"
         ) == "guest-native-session")
     }
 
-    @Test func aGuestThatSignsInJoinsAsTheAccount() async {
+    @Test func aGuestThatSignsInJoinsAsThePersonTheTokenNames() async {
         let viewModel = guest(ConnectionState.joined)
 
         await untilTheNextJoinRequest(viewModel) {
@@ -107,8 +121,15 @@ struct GuestJoinIdentityTests {
             )
         }
 
-        #expect(viewModel.state.sfuUserId == "alex@example.com")
-        #expect(viewModel.state.userId == "alex@example.com#native-session")
+        #expect(viewModel.state.sfuUserId == Self.issuedUserKey)
+
+        let key = "person_0123456789abcdef0123456789abcdef"
+        viewModel.applyLocalJoinIdentity(SfuJoinIdentity(userKey: key, userId: "\(key)#native-session"), isHostHint: false)
+
+        #expect(viewModel.state.sfuUserId == key)
+        #expect(viewModel.state.isLocalIdentityUserId("\(key)#native-session"))
+        #expect(!viewModel.state.isLocalIdentityUserId("\(key)#second-device"))
+        #expect(!viewModel.state.isLocalIdentityUserId(Self.issuedUserId))
     }
 }
 #endif

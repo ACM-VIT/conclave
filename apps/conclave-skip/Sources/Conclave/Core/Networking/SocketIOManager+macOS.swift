@@ -431,19 +431,26 @@ final class SocketIOManager {
     func getAdminParticipants() async throws -> [AdminRoomParticipantSnapshot] { [] }
     func getAdminPendingUsers() async throws -> [PendingUserSnapshot] { [] }
     func getAccessLists() async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [])
+        Self.accessLists()
     }
-    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: userKeys, lockedAllowedUserKeys: allowWhenLocked ? userKeys : [], blockedUserKeys: [])
+    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists(allowed: userKeys, lockedAllowed: allowWhenLocked ? userKeys : []), allowed: userKeys)
     }
-    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: userKeys)
+    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists(blocked: userKeys), blocked: userKeys)
     }
-    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [])
+    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists())
     }
-    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [])
+    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists())
+    }
+    private static func accessLists(allowed: [String] = [], lockedAllowed: [String] = [], blocked: [String] = []) -> AdminAccessListSnapshot {
+        AdminAccessListSnapshot(allowedUserKeys: allowed, lockedAllowedUserKeys: lockedAllowed, blockedUserKeys: blocked, names: nil)
+    }
+    private static func accessMutation(_ access: AdminAccessListSnapshot, allowed: [String]? = nil, blocked: [String]? = nil) -> AdminAccessMutationResponse {
+        AdminAccessMutationResponse(success: true, error: nil, access: access, allowed: allowed, admitted: nil, blocked: blocked,
+                                    unblocked: nil, revoked: nil, rejectedPending: nil, kickedUserIds: nil)
     }
     func broadcastAdminNotice(message: String, level: AdminNoticeLevel) async throws -> AdminNoticeResponse {
         AdminNoticeResponse(success: true, error: nil)

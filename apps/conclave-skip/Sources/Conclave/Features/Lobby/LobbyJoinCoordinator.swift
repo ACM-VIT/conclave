@@ -69,10 +69,7 @@ enum LobbyJoinCoordinator {
         guard let user else { return fallback }
         let name = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user.name, email: user.email)
         if !name.isEmpty { return name }
-        let email = (user.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        if !email.isEmpty { return email }
-        let id = user.id.trimmingCharacters(in: .whitespacesAndNewlines)
-        return id.isEmpty ? fallback : id
+        return fallback
     }
 
     static func sfuUser(currentUser user: AppState.User?, displayName: String) -> SfuJoinUser {
@@ -88,12 +85,7 @@ enum LobbyJoinCoordinator {
         let userId = user.id.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = (user.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let accountName = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user.name, email: user.email)
-        var fallbackName = userId
-        if !accountName.isEmpty {
-            fallbackName = accountName
-        } else if !email.isEmpty {
-            fallbackName = email
-        }
+        let fallbackName = accountName.isEmpty ? "Participant" : accountName
         let payloadName = joined.isEmpty ? fallbackName : joined
         return SfuJoinUser(id: userId.isEmpty ? nil : userId, email: email.isEmpty ? nil : email,
                            name: payloadName.isEmpty ? nil : payloadName)

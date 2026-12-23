@@ -1626,6 +1626,31 @@ final class ConclaveTests: XCTestCase {
         XCTAssertEqual(NativeDisplayNameNormalizer.normalize("\n\t"), "")
     }
 
+    func testNativeDisplayNameNormalizerFindsEmailAddresses() throws {
+        for name in ["alex@example.com", "Alex alex@example.co.uk", "\tme <alex+x@example.com>", "a@b@example.com"] {
+            XCTAssertTrue(NativeDisplayNameNormalizer.holdsEmailAddress(name), name)
+        }
+        for name in ["", "DJ @ home", "Sam@Acme", "@alex.b", "alex@.", "a.b c", "Dr. Who"] {
+            XCTAssertFalse(NativeDisplayNameNormalizer.holdsEmailAddress(name), name)
+        }
+        XCTAssertFalse(NativeDisplayNameNormalizer.holdsEmailAddress(nil))
+    }
+
+    func testAccountNamesThatAreEmailAddressesNeverReachTheJoinPayload() throws {
+        let long = "someone.with.a.very.long.name.indeed@example.com"
+        for name in [nil, "", "person@example.com", long] as [String?] {
+            let user = AppState.User(id: "auth-user-123", name: name, email: "person@example.com", provider: AppState.AuthProvider.google)
+            XCTAssertEqual(JoinView.sfuJoinUserPayload(currentUser: user, displayName: "").name, "Participant")
+            XCTAssertEqual(LobbyJoinCoordinator.sfuUser(currentUser: user, displayName: "").name, "Participant")
+            XCTAssertEqual(LobbyJoinCoordinator.accountDisplayName(user, fallback: "Host"), "Host")
+        }
+    }
+
+    func testASeatWithNoNameIsAParticipantNeverItsKey() throws {
+        XCTAssertEqual(MeetingState.fallbackDisplayName(for: "person_0123456789abcdef0123456789abcdef#tab"), "Participant")
+        XCTAssertEqual(MeetingState.fallbackDisplayName(for: "guest-gp_AAAA.tab#tab"), "Guest")
+    }
+
     func testNativeDisplayNameNormalizerMatchesSfuLengthLimit() throws {
         let maxLengthName = String(repeating: "A", count: NativeDisplayNameNormalizer.maxLength)
         XCTAssertEqual(NativeDisplayNameNormalizer.normalize(maxLengthName + "overflow"), maxLengthName)
@@ -1960,9 +1985,9 @@ final class ConclaveTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(usablePreviewHeight, 72)
     }
 
-    func testSfuJoinInfoDerivesStableNativeIdentityFromTokenClaims() throws {
+    func testSfuJoinInfoTakesTheAccountIdentityTheServerIssued() throws {
         let token = try makeUnsignedJWT(payload: [
-            "userId": "provider-user-id",
+            "userId": "person_0123456789abcdef0123456789abcdef",
             "email": "Nikhil.Rao@Example.COM",
             "sessionId": "native-session"
         ])
@@ -1970,8 +1995,15 @@ final class ConclaveTests: XCTestCase {
 
         let identity = try XCTUnwrap(joinInfo.localIdentity(sessionId: "fallback-session"))
 
-        XCTAssertEqual(identity.userKey, "nikhil.rao@example.com")
-        XCTAssertEqual(identity.userId, "nikhil.rao@example.com#native-session")
+        XCTAssertEqual(identity.userKey, "person_0123456789abcdef0123456789abcdef")
+        XCTAssertEqual(identity.userId, "person_0123456789abcdef0123456789abcdef#native-session")
+    }
+
+    func testSfuJoinInfoRejectsAnEmailAsTheIdentity() throws {
+        let token = try makeUnsignedJWT(payload: ["userId": "alex@example.com", "sessionId": "native-session"])
+        let joinInfo = SfuJoinInfo(token: token, sfuUrl: "ws://127.0.0.1:3031", iceServers: nil)
+
+        XCTAssertNil(joinInfo.localIdentity(sessionId: "native-session"))
     }
 
     func testSfuJoinInfoKeepsGuestIdentitySessionScoped() throws {

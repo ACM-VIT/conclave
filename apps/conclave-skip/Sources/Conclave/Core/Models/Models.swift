@@ -89,6 +89,27 @@ enum NativeDisplayNameNormalizer {
         }
         return normalized
     }
+
+    static func holdsEmailAddress(_ value: String?) -> Bool {
+        var followsName = false
+        var domainLength = -1
+        var domainHasDot = false
+        for character in value ?? "" {
+            if character == "@" || character.isWhitespace || character.isNewline {
+                domainLength = character == "@" && followsName ? 0 : -1
+                domainHasDot = false
+                followsName = false
+                continue
+            }
+            if domainHasDot { return true }
+            if domainLength >= 0 {
+                domainHasDot = domainLength > 0 && character == "."
+                domainLength += 1
+            }
+            followsName = true
+        }
+        return false
+    }
 }
 
 enum NativeRoomIdNormalizer {
