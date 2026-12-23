@@ -23,6 +23,23 @@ const eraseScheduledData = async (email: string) => {
   z.object({ success: z.literal(true) }).parse(await response.json());
 };
 
+const APPLE_ACCESS_REMAINS =
+  "We could not end Conclave's access at Apple. To end it, open Settings on your iPhone, tap your name, then Sign-In & Security, then Sign in with Apple, and remove Conclave. You can also do this at account.apple.com.";
+
+const endAppleAccess = async (
+  account: Awaited<ReturnType<typeof getAccountCookie>>,
+  userId: string,
+): Promise<boolean> => {
+  if (account?.providerId !== "apple") return true;
+  const native = "nativeApple" in account && account.nativeApple === true;
+  const outcome = await revokeAppleAuthorizationForDeletion({
+    clientId: native ? appleAppBundleIdentifier : process.env.APPLE_CLIENT_ID,
+    clientSecret: native ? appleAppSecret() : process.env.APPLE_CLIENT_SECRET,
+    loadRefreshToken: async () => account.userId === userId ? account.refreshToken ?? null : null,
+  });
+  return outcome === "revoked";
+};
+
 export const accountDeletion = {
   id: "conclave-account-deletion",
   endpoints: {
@@ -37,6 +54,7 @@ export const accountDeletion = {
         throw new APIError("FORBIDDEN", { message: "Sign in with a verified email address to delete your account." });
       }
       let voiceDeleted = false;
+      const notes = ["Account deleted."];
       try {
         await eraseScheduledData(email);
         if (ctx.body.voiceToken) {
@@ -46,16 +64,7 @@ export const accountDeletion = {
             voiceDeleted = true;
           }
         }
-        const account = await getAccountCookie(ctx);
-        if (account?.providerId === "apple" && account.userId === user.id && account.refreshToken) {
-          const native = "nativeApple" in account && account.nativeApple === true;
-          const outcome = await revokeAppleAuthorizationForDeletion({
-            clientId: native ? appleAppBundleIdentifier : process.env.APPLE_CLIENT_ID,
-            clientSecret: native ? appleAppSecret() : process.env.APPLE_CLIENT_SECRET,
-            loadRefreshToken: async () => account.refreshToken ?? null,
-          });
-          if (outcome !== "revoked") throw new Error("Apple revocation failed");
-        }
+        if (!await endAppleAccess(await getAccountCookie(ctx), user.id)) notes.push(APPLE_ACCESS_REMAINS);
         await ctx.context.internalAdapter.deleteUser(user.id);
         await ctx.context.internalAdapter.deleteUserSessions(user.id);
       } catch {
@@ -64,7 +73,7 @@ export const accountDeletion = {
         });
       }
       deleteSessionCookie(ctx);
-      return ctx.json({ success: true, voiceDeleted });
+      return ctx.json({ success: true, voiceDeleted, message: notes.join(" ") });
     }),
   },
 };

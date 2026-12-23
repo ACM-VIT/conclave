@@ -116,7 +116,7 @@ export default function DeleteAccountClient() {
           window.localStorage.removeItem(CLONED_VOICE_STORAGE_KEY);
         } catch {}
       }
-      setNotice("Account deleted.");
+      setNotice(data.message || "Account deleted.");
     } catch (deleteError) {
       const message =
         deleteError instanceof Error ? deleteError.message : "Unable to delete account.";
