@@ -88,6 +88,16 @@ describe("join token super admin authorization", () => {
   });
 });
 
+const userIdIn = async (body: { roomId: string; joinMode?: string }) => {
+  const response = await POST(new Request("http://localhost/api/sfu/join", {
+    method: "POST",
+    body: JSON.stringify({ sessionId: "session", ...body }),
+  }));
+  expect(response.status).toBe(200);
+  const { token } = await response.json() as { token: string };
+  return (jwt.verify(token, "super-admin-test-secret") as { userId: string }).userId;
+};
+
 describe("join token identity", () => {
   it("never signs an unauthenticated body identity", async () => {
     const claims = await join({ email: "host@victim.example" }) as Record<string, unknown>;
@@ -121,16 +131,35 @@ describe("join token identity", () => {
       owner: { instanceUrl: "http://localhost:3031" },
       draining: false,
     })));
-    const userIdIn = async (body: { roomId: string; joinMode?: string }) => {
-      const response = await POST(new Request("http://localhost/api/sfu/join", {
-        method: "POST",
-        body: JSON.stringify({ sessionId: "session", ...body }),
-      }));
-      const { token } = await response.json() as { token: string };
-      return (jwt.verify(token, "super-admin-test-secret") as { userId: string }).userId;
-    };
     const onStage = await userIdIn({ roomId: "sched-0a1b2c3d" });
     expect(await userIdIn({ roomId: "town-hall", joinMode: "webinar_attendee" })).toBe(onStage);
     expect(await userIdIn({ roomId: "another-room" })).not.toBe(onStage);
   });
+
+  it.each(["refuse", "drop"])(
+    "names a webinar attendee in the webinar's room when the owner lookups %s and only the placement answers",
+    async (failure) => {
+      getSession.mockResolvedValue({ user: { id: "u1", email: "me@example.com", name: "Me" } });
+      vi.stubGlobal("fetch", vi.fn(async (input: string) => {
+        const { pathname } = new URL(input);
+        if (pathname.startsWith("/routing/rooms/")) {
+          if (failure === "drop") throw new Error("connection lost");
+          return Response.json({ error: "Room routing lookup failed" }, { status: 503 });
+        }
+        if (pathname === "/routing/placements/conclave/town-hall") {
+          return Response.json({
+            local: true,
+            requestedRoomId: "town-hall",
+            roomId: "sched-0a1b2c3d",
+            assignment: { kind: "placement", instanceId: "a", instanceUrl: "http://localhost:3031" },
+          });
+        }
+        return Response.json({ instanceId: "a", healthy: true });
+      }));
+
+      expect(await userIdIn({ roomId: "town-hall", joinMode: "webinar_attendee" })).toBe(
+        publicUserKey("super-admin-test-secret", { clientId: "conclave", roomId: "sched-0a1b2c3d" }, "me@example.com"),
+      );
+    },
+  );
 });
