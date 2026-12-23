@@ -21,6 +21,7 @@ fi
 # for the build as well as in the Worker vars.
 export NEXT_PUBLIC_APP_URL="https://staging.conclave.acmvit.in"
 export NEXT_PUBLIC_SITE_URL="https://staging.conclave.acmvit.in"
+export NEXT_PUBLIC_POSTHOG_KEY=""
 
 cd "${ROOT_DIR}/apps/web"
 echo "Building $(git rev-parse --short HEAD) for staging..."

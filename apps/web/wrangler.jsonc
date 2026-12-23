@@ -20,7 +20,8 @@
     "BETTER_AUTH_TRUSTED_ORIGINS": "https://conclave.acmvit.in",
     "NEXT_PUBLIC_APP_URL": "https://conclave.acmvit.in",
     "NEXT_PUBLIC_SITE_URL": "https://conclave.acmvit.in",
-    "SFU_URLS": "https://sfu-a.acmvit.in,https://sfu-b.acmvit.in"
+    "SFU_URLS": "https://sfu-a.acmvit.in,https://sfu-b.acmvit.in",
+    "POSTHOG_INGEST_HOST": "https://eu.i.posthog.com"
   },
   "services": [
     {
