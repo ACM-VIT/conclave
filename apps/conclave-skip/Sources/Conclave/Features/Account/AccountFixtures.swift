@@ -14,6 +14,8 @@ enum AccountFixtureState: String, CaseIterable, Equatable {
 
     case deleteFailure = "account-delete-failure"
 
+    case deleteAppleNote = "account-delete-apple-note"
+
     case googleOnly = "account-google-only"
 
     case appleOnly = "account-apple-only"
@@ -25,6 +27,9 @@ enum AccountFixtureScript {
     static let userName = "Avery Lee"
     static let userEmail = "avery@example.com"
     static let userId = "fixture-user"
+
+    static let deleteFailureText = "We couldn't finish deleting your account. Some data may already be gone. Try again."
+    static let appleNoteText = "Account deleted. We could not end Conclave's access at Apple. To end it, open Settings on your iPhone, tap your name, then Sign-In & Security, then Sign in with Apple, and remove Conclave. You can also do this at account.apple.com."
 
     static let defaultAnswerDelayMillis = 600
 
@@ -47,7 +52,7 @@ enum AccountFixtureScript {
     static func startsSignedIn(_ state: AccountFixtureState?) -> Bool {
         guard let state else { return false }
         return state == AccountFixtureState.signedIn || state == AccountFixtureState.deleteFailure
-            || state == AccountFixtureState.expired
+            || state == AccountFixtureState.expired || state == AccountFixtureState.deleteAppleNote
     }
 
     static func opensAccount(_ state: AccountFixtureState?) -> Bool {
@@ -150,11 +155,13 @@ final class AccountFixtureResponder {
             }
         case .deleteAccount:
             let fails = state == AccountFixtureState.deleteFailure
+            let message = fails ? AccountFixtureScript.deleteFailureText
+                : (state == AccountFixtureState.deleteAppleNote ? AccountFixtureScript.appleNoteText : "")
             answer { presenter in
                 if !fails {
                     presenter.apply(AccountFixtureScript.signedOutInputs(guestName: "", platform: platform))
                 }
-                presenter.finishDelete(generation: generation, succeeded: !fails)
+                presenter.finishDelete(generation: generation, succeeded: !fails, serverMessage: message)
             }
         case .saveGuestName:
             account?.apply(AccountFixtureScript.signedOutInputs(guestName: request.guestName, platform: platform))

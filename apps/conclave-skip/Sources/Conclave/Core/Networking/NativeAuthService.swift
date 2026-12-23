@@ -52,10 +52,12 @@ enum NativeAuthErrorKind: String, CaseIterable, Equatable {
 struct NativeAuthError: LocalizedError {
     let message: String
     let kind: NativeAuthErrorKind
+    let serverMessage: String
 
-    init(message: String, kind: NativeAuthErrorKind = .unknown) {
+    init(message: String, kind: NativeAuthErrorKind = .unknown, serverMessage: String = "") {
         self.message = message
         self.kind = kind
+        self.serverMessage = serverMessage
     }
 
     var errorDescription: String? {
@@ -448,7 +450,7 @@ enum NativeAuthService {
     }
 
     @MainActor
-    static func deleteCurrentUser() async throws {
+    static func deleteCurrentUser() async throws -> String {
         beginAuthentication()
         guard let baseURL = resolveAppBaseURL(),
               let url = authURL(path: "/api/auth/delete-user", baseURL: baseURL) else {
@@ -470,14 +472,23 @@ enum NativeAuthService {
 
         guard (200...299).contains(statusCode) else {
             let message = decoded?.error ?? decoded?.message ?? responseSummary(from: data) ?? "Unable to delete account."
-            throw NativeAuthError(message: message, kind: statusKind(statusCode))
+            throw NativeAuthError(message: message, kind: statusKind(statusCode),
+                                  serverMessage: statusCode == 401 ? "" : (decoded?.error ?? decoded?.message ?? ""))
         }
 
         if decoded?.success == false {
-            throw NativeAuthError(message: decoded?.error ?? decoded?.message ?? "Unable to delete account.", kind: .server)
+            let message = decoded?.error ?? decoded?.message ?? ""
+            throw NativeAuthError(message: message.isEmpty ? "Unable to delete account." : message, kind: .server,
+                                  serverMessage: message)
         }
 
         clearStoredSessionCookies(matching: baseURL)
+        return decoded?.message ?? ""
+    }
+
+    static func serverMessage(_ error: Error) -> String {
+        guard let authError = error as? NativeAuthError else { return "" }
+        return authError.serverMessage
     }
 
     @MainActor

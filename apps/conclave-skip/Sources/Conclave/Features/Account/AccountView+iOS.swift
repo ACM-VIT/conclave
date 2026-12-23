@@ -124,7 +124,7 @@ struct AccountList: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(ConclaveStrings.text("Deleting your account removes it permanently."))
                         if snapshot.errorKind == .deleteFailed {
-                            Text(ConclaveStrings.text("Couldn\u{2019}t delete your account. Check your connection and try again."))
+                            Text(AccountCopy.deleteFailedText(snapshot))
                                 .foregroundStyle(Color(uiColor: .systemRed))
                                 .accessibilityIdentifier("account.deleteFailed")
                         }
@@ -155,11 +155,11 @@ struct AccountList: View {
             Text(ConclaveStrings.text("This permanently deletes your Conclave account and signs you out on this device. This can\u{2019}t be undone."))
         }
         .onChange(of: snapshot.errorKind) { _, kind in
-            AccountCopy.announce(AccountCopy.errorText(kind))
+            AccountCopy.announce(kind == .deleteFailed ? AccountCopy.deleteFailedText(snapshot) : AccountCopy.errorText(kind))
         }
         .onChange(of: snapshot.context) { _, context in
             if context == .accountDeleted {
-                AccountCopy.announce(ConclaveStrings.text("Your account was deleted."))
+                AccountCopy.announce(AccountCopy.deletedText(snapshot))
             }
         }
         .accessibilityIdentifier("account.list")
@@ -253,7 +253,7 @@ private struct AccountValueFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if snapshot.context == .accountDeleted {
-                Text(ConclaveStrings.text("Your account was deleted."))
+                Text(AccountCopy.deletedText(snapshot))
                     .accessibilityIdentifier("account.deleted")
             }
             if snapshot.providersState == .none {
@@ -514,6 +514,15 @@ enum AccountCopy {
         case .none:
             return nil
         }
+    }
+
+    static func deletedText(_ snapshot: AccountSnapshot) -> String {
+        snapshot.outcomeText.isEmpty ? ConclaveStrings.text("Your account was deleted.") : snapshot.outcomeText
+    }
+
+    static func deleteFailedText(_ snapshot: AccountSnapshot) -> String {
+        guard snapshot.outcomeText.isEmpty else { return snapshot.outcomeText }
+        return ConclaveStrings.text("Couldn\u{2019}t delete your account. Check your connection and try again.")
     }
 
     static func announce(_ text: String?) {
