@@ -282,22 +282,26 @@ function ConfirmedAction({
   label,
   confirmLabel,
   isConfirming,
+  isWorking,
   onConfirmingChange,
   onConfirm,
 }: {
   label: string;
   confirmLabel: string;
   isConfirming: boolean;
+  isWorking: boolean;
   onConfirmingChange: (isConfirming: boolean) => void;
   onConfirm: () => void;
 }) {
   const textButtonClass =
-    "rounded-md px-1.5 py-1 text-[13px] transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.05)]";
+    "rounded-md px-1.5 py-1 text-[13px] transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.05)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
   return (
     <span className="flex shrink-0 items-center gap-1">
       <button
         type="button"
+        aria-disabled={isWorking}
         onClick={() => {
+          if (isWorking) return;
           onConfirmingChange(!isConfirming);
           if (isConfirming) onConfirm();
         }}
@@ -383,6 +387,7 @@ function CodeForm({
             label="Turn off"
             confirmLabel="Yes, turn off"
             isConfirming={isConfirming}
+            isWorking={isSaving}
             onConfirmingChange={setIsConfirming}
             onConfirm={() => void save(() => onSave(null))}
           />
@@ -499,7 +504,7 @@ function WebinarLink({
         <p role="alert" className="text-[13px]" style={{ color: color.danger }}>
           {isNewEnding ? "That didn't save. Try another ending." : "That didn't save. Try again."}
         </p>
-      ) : isReplacing || isNewEnding ? (
+      ) : isReplacing || isNewEnding || isSaving ? (
         <p role="status" className="text-[13px]" style={{ color: color.textMuted }}>
           The current link will stop working.
         </p>
@@ -509,7 +514,7 @@ function WebinarLink({
         </p>
       )}
       <div className="mt-2 flex items-center justify-between gap-2">
-        <ActionButton isPrimary onClick={() => void copy()}>
+        <ActionButton isPrimary disabled={isSaving} onClick={() => void copy()}>
           {status === "copied" ? (
             <Check aria-hidden size={15} strokeWidth={2} />
           ) : (
@@ -523,6 +528,7 @@ function WebinarLink({
           label="Replace link"
           confirmLabel="Yes, replace"
           isConfirming={isReplacing}
+          isWorking={isSaving}
           onConfirmingChange={setIsReplacing}
           onConfirm={() =>
             void save(() => takeLink(onRotateWebinarLink)).then((isSaved) => {
