@@ -201,4 +201,8 @@ export const RATE_LIMITS = {
   report: { capacity: 5, refillPerSec: 1 / 30 },
 } as const satisfies Record<string, TokenBucketOptions>;
 
-export const REPORTS_PER_PERSON = { burst: 10, perSecond: 1 / 180 };
+export const REPORT_LIMITS = {
+  person: { burst: 10, perSecond: 1 / 180 },
+  room: { burst: 20, perSecond: 1 / 60 },
+  server: { burst: 60, perSecond: 1 / 30 },
+};

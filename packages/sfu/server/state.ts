@@ -75,7 +75,7 @@ export type SfuState = {
   appChangeStaging: StagingBudget;
   /** Null when this SFU does not run authority apps. */
   appsAuthority: AppsAuthorityRuntime | null;
-  reportsByPerson: RateBuckets;
+  reportLimits: RateBuckets;
   isDraining: boolean;
 };
 
@@ -131,7 +131,7 @@ export const createSfuState = (options?: {
         : config.appsAuthority.enabled
           ? createAppsAuthorityRuntime()
           : null,
-    reportsByPerson: new RateBuckets(REPORT_BUCKETS_BEFORE_CLEANING),
+    reportLimits: new RateBuckets(REPORT_BUCKETS_BEFORE_CLEANING),
     isDraining: options?.isDraining ?? config.draining,
   };
 };

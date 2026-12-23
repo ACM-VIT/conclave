@@ -50,7 +50,10 @@ const reportSentSchema = z.strictObject({ ok: z.literal(true) });
 
 export const reportAckSchema = z.union([
   reportSentSchema,
-  z.strictObject({ error: z.string() }),
+  z.strictObject({
+    error: z.string(),
+    retryAfterMs: z.number().nonnegative().optional(),
+  }),
 ]);
 export type ReportAck = z.infer<typeof reportAckSchema>;
 

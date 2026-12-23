@@ -7,9 +7,15 @@ import {
 import type { SeatedPerson } from "../../../config/classes/ReportEvidence.js";
 import type { Room } from "../../../config/classes/Room.js";
 import { Logger } from "../../../utilities/loggers.js";
+import { hasSignedInAccount } from "../../apps/authority/identity.js";
 import { sendReportEmail, type MeetingReport } from "../../reportEmails.js";
 import type { ConnectionContext } from "../context.js";
-import { RATE_LIMITS, REPORTS_PER_PERSON, takeToken } from "../rateLimit.js";
+import {
+  msUntilToken,
+  RATE_LIMITS,
+  REPORT_LIMITS,
+  takeToken,
+} from "../rateLimit.js";
 import { respond } from "./ack.js";
 
 type ReportSubject = MeetingReport["subject"];
@@ -33,6 +39,11 @@ const personIn = (subject: ReportSubject): SeatedPerson =>
 const identityOf = (room: Room, { userKey }: SeatedPerson): string =>
   room.guestIdentityOf(userKey) ?? userKey;
 
+const tooManyReports = (retryAfterMs: number): ReportAck => ({
+  error: "Too many reports",
+  retryAfterMs,
+});
+
 export const registerReportHandlers = (context: ConnectionContext): void => {
   const { socket, state } = context;
 
@@ -40,11 +51,9 @@ export const registerReportHandlers = (context: ConnectionContext): void => {
     REPORT_SUBMIT_EVENT,
     async (data: unknown, callback: (ack: ReportAck) => void) => {
       const room = context.currentRoom;
-      const reporter =
-        room && context.currentClient
-          ? room.personAtSeat(context.currentClient.id)
-          : null;
-      if (!room || !reporter) {
+      const client = context.currentClient;
+      const reporter = room && client ? room.personAtSeat(client.id) : null;
+      if (!room || !client || !reporter) {
         respond(callback, { error: "Not in a room" });
         return;
       }
@@ -55,7 +64,8 @@ export const registerReportHandlers = (context: ConnectionContext): void => {
         return;
       }
       if (!takeToken(socket, "report", RATE_LIMITS.report)) {
-        respond(callback, { error: "Too many reports" });
+        const wait = msUntilToken(socket, "report", RATE_LIMITS.report);
+        respond(callback, tooManyReports(wait));
         return;
       }
 
@@ -80,11 +90,17 @@ export const registerReportHandlers = (context: ConnectionContext): void => {
         return;
       }
 
-      const personKey = `${room.clientId}:${reporterIdentity}`;
-      if (
-        !state.reportsByPerson.take(personKey, REPORTS_PER_PERSON, Date.now()).ok
-      ) {
-        respond(callback, { error: "Too many reports" });
+      const kind = hasSignedInAccount(client) ? "account" : "guest";
+      const allowed = state.reportLimits.takeAll(
+        [
+          [`person:${room.clientId}:${reporterIdentity}`, REPORT_LIMITS.person],
+          [`room:${kind}:${room.channelId}`, REPORT_LIMITS.room],
+          [`server:${kind}`, REPORT_LIMITS.server],
+        ],
+        Date.now(),
+      );
+      if (!allowed.ok) {
+        respond(callback, tooManyReports(allowed.retryAfterMs));
         return;
       }
 
