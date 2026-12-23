@@ -145,10 +145,8 @@ class TRN2TranscriptBridgeTests {
         recap.now = { clock.value }
         recap.sleep = { _ -> kotlinx.coroutines.delay(60_000) }
         var ended = 0
-        var kept = 0
         recap.sendRecap = { true }
         recap.endCall = { ended += 1 }
-        recap.keepCallOpen = { kept += 1 }
         assertTrue(recap.postAndEnd())
         assertTrue(recap.isPostingBeforeEnd)
         clock.value += 29_000.0
@@ -157,7 +155,7 @@ class TRN2TranscriptBridgeTests {
         clock.value += 1_000.0
         recap.expireIfDue()
         assertEquals(0, ended)
-        assertEquals(1, kept)
+        assertEquals(1, recap.endFailure)
         assertEquals(RecapPhase.failed, recap.phase)
         assertFalse(recap.isPostingBeforeEnd)
         val settled = RecapCoordinator()

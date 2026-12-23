@@ -447,12 +447,12 @@ struct TRN2TranscriptPanelTests {
         capClock.millis += 1_000
         let late = capped.requestedAnswerId
         capped.expireIfDue()
-        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed)
+        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed && capped.endFailure == 1)
         capped.noteAssistantAnswerSettled(answerId: late, atMillis: capClock.millis + 1, failed: false)
         #expect(ended == 0, "a recap that comes after the host was told it failed ends nothing")
-        #expect(capped.postAndEnd())
+        #expect(capped.postAndEnd() && capped.endFailure == 0)
         capped.noteAssistantAnswerSettled(answerId: capped.requestedAnswerId, atMillis: capClock.millis + 1, failed: true)
-        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed)
+        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed && capped.endFailure == 2)
         #expect(capped.postAndEnd())
         capped.noteAssistantAnswerSettled(answerId: capped.requestedAnswerId, atMillis: capClock.millis + 1, failed: false)
         #expect(ended == 1 && capped.phase == .posted)
@@ -467,7 +467,8 @@ struct TRN2TranscriptPanelTests {
         #expect(nowEnded == 1)
         let refused = RecapCoordinator()
         refused.sendRecap = { _ in false }
-        #expect(!refused.postAndEnd() && refused.phase == .failed)
+        #expect(!refused.postAndEnd() && refused.phase == .failed && refused.endFailure == 1)
+        #expect(!refused.postToChat() && refused.endFailure == 0, "only a recap before the end keeps a call open")
     }
 
     @Test func aRecapTheCoreCannotSendLeavesTheCallOpenAndEndNowNeedsPosting() throws {
@@ -479,10 +480,10 @@ struct TRN2TranscriptPanelTests {
         #expect(host.controls.confirmEndForEveryone(id: id, postRecap: true) == .ignored)
         #expect(host.endCommands == 0 && host.leave.endPhase == .idle && host.leave.offersRecap)
         #expect(host.controls.endNowDuringRecap() == .ignored)
-        host.controls.recapFailed()
-        let toast = try #require(host.stage.toast)
-        #expect(toast.kind == NoticeKind.recapFailed && toast.severity == .error)
-        host.stage.performNoticeAction(noticeId: toast.id, actionId: NoticeAction.retry)
+        host.stage.applyNotices(StageNoticeInputs.make(callSession: 1, isHost: true, recapFailure: 1))
+        let banner = try #require(host.stage.banner)
+        #expect(banner.kind == NoticeKind.recapFailed && banner.isDismissible)
+        host.stage.performNoticeAction(noticeId: banner.id, actionId: NoticeAction.retry)
         #expect(host.leave.confirmationId != 0 && host.leave.offersRecap, "both ways to end are offered again")
         #expect(host.controls.confirmEndForEveryone(id: host.leave.confirmationId, postRecap: false) == .dispatched)
         #expect(host.endCommands == 1 && host.leave.endPhase == .ending)

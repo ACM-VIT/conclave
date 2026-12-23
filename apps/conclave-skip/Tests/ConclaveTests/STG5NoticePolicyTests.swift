@@ -82,7 +82,7 @@ struct STG5NoticePolicyTests {
                                                           platform: NoticePlatform.ios)
         #expect(iosAll.first?.kind == NoticeKind.offline)
         #expect(!iosAll.map(\.kind).contains(NoticeKind.captivePortal) && !iosAll.map(\.kind).contains(NoticeKind.notificationsOff))
-        #expect(NoticeKind.bannerKinds.count == 17)
+        #expect(NoticeKind.bannerKinds.count == 18)
     }
 
     @Test func closingOrDecliningTheNotificationsPromptBothRememberTheChoice() {
