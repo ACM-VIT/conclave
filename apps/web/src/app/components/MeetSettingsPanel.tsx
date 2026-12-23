@@ -441,7 +441,10 @@ function AttendeeCap({
         min={MIN_WEBINAR_CAP}
         max={MAX_WEBINAR_CAP}
         value={draft ?? cap}
-        onChange={(event) => setDraft(event.target.value)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          saves.forgetFailures(["maxAttendees"]);
+        }}
         className={`${fieldClass} order-1 h-8 w-[72px] px-2 text-right text-[13px] tabular-nums`}
       />
       {draft !== null && draft !== cap ? (
@@ -602,7 +605,9 @@ function WebinarPage({
   ...host
 }: MeetSettingsPanelProps & { config: WebinarConfigSnapshot; saves: HostSaves }) {
   const { onUpdateWebinarConfig } = host;
-  const failure = saves.failureOf("enabled", "publicAccess", "locked", "qaEnabled", "maxAttendees");
+  const failure = config.enabled
+    ? saves.failureOf("enabled", "publicAccess", "locked", "qaEnabled", "maxAttendees")
+    : saves.failureOf("enabled");
   const switchFor = (setting: WebinarSwitch, isOn: boolean) => ({
     isOn,
     isSaving: saves.isSaving(setting),
