@@ -32,7 +32,7 @@ To roll the web Worker back to a checkout from before a Durable Object migration
 
 ## Security headers
 
-The CSP in `apps/web/src/lib/security-headers.ts` is report-only. Browsers post violations to `/api/csp-report`, which logs one `[csp-report]` line per report and answers 204. The route rate-limits through the `CSP_REPORT_RATE_LIMITER` binding in `apps/web/wrangler.jsonc`; a production Worker without it answers 503 and logs nothing, so silence means nothing until reports are proven to arrive. Static files skip the Worker and take their headers from `apps/web/public/_headers`. Allowlist a new external origin in `security-headers.ts`.
+The CSP in `apps/web/src/lib/security-headers.ts` is report-only. Browsers post violations to `/api/csp-report`, which logs one `[csp-report]` line per report and answers 204. The route rate-limits through the `CSP_REPORT_RATE_LIMITER` binding in `apps/web/wrangler.jsonc`; a production Worker without it answers 503 and logs nothing, so silence means nothing until reports are proven to arrive. Static files skip the Worker and take their headers from `apps/web/public/_headers`. Allowlist a new external origin in `security-headers.ts`. `apps/web/src/instrumentation-client.ts` turns off the code zod generates at run time, which the CSP would report on every page.
 
 Moving the CSP to enforcement:
 

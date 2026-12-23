@@ -18,6 +18,7 @@ it("builds a report without evaluating code, which the site's CSP reports", asyn
       },
     }),
   );
+  await import("../src/instrumentation-client");
   const { buildOutboundEvent } = await import("../src/app/lib/telemetry-privacy");
   const reported = {
     token: "phc_test",
