@@ -50,6 +50,7 @@ export type Sent = {
   success?: boolean;
   token: string;
   userId: string;
+  displayName: string;
 };
 
 export type Seat = {

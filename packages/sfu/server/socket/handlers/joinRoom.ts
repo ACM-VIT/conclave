@@ -513,7 +513,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         }
         const clientPolicy =
           config.clientPolicies[clientId] ?? config.clientPolicies.default;
-        const displayNameCandidate = normalizeDisplayName(data?.displayName);
+        const displayNameCandidate = normalizeDisplayName(data?.displayName, user ?? {});
         if (
           displayNameCandidate &&
           displayNameCandidate.length > MAX_DISPLAY_NAME_LENGTH

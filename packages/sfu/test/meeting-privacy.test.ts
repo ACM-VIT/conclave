@@ -250,6 +250,8 @@ describe("what each device in a meeting receives", () => {
       const { displayName } = await host.heard("userJoined", (joined) => joined.userId === id);
       const renamed = await seat.tell("updateDisplayName", { displayName: sent });
       expect(Boolean(renamed.error), `${sent} as a new name`).toBe(displayName !== sent);
+      seat.leave();
+      await host.heard("userLeft", (left) => left.userId === id);
       return displayName;
     };
     const local = "Bartholomew.Montgomery-Fitzgerald.the.Third";

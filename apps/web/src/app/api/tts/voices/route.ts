@@ -46,7 +46,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const requestedName = String(formData.get("name") || "").trim();
+  const requestedName = publicName(String(formData.get("name") || ""));
   const ownerName = publicName(auth.user.name) || "Conclave user";
   const voiceName = `${(requestedName || ownerName).slice(0, 70)} · Conclave`;
 
