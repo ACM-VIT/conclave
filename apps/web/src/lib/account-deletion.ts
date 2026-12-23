@@ -1,6 +1,7 @@
 import { APIError, createAuthEndpoint, sensitiveSessionMiddleware } from "better-auth/api";
 import { deleteSessionCookie, getAccountCookie } from "better-auth/cookies";
 import { z } from "zod";
+import { appleAppBundleIdentifier, appleAppSecret } from "./native-apple";
 import { revokeAppleAuthorizationForDeletion } from "@/lib/apple-token-revocation";
 import { isLocalDevAuthRequest } from "@/lib/dev-auth";
 import { resolveSfuUrl } from "@/lib/sfu-url";
@@ -46,9 +47,10 @@ export const accountDeletion = {
         }
         const account = await getAccountCookie(ctx);
         if (account?.providerId === "apple" && account.userId === user.id && account.refreshToken) {
+          const native = "nativeApple" in account && account.nativeApple === true;
           const outcome = await revokeAppleAuthorizationForDeletion({
-            clientId: process.env.APPLE_CLIENT_ID,
-            clientSecret: process.env.APPLE_CLIENT_SECRET,
+            clientId: native ? appleAppBundleIdentifier : process.env.APPLE_CLIENT_ID,
+            clientSecret: native ? appleAppSecret() : process.env.APPLE_CLIENT_SECRET,
             loadRefreshToken: async () => account.refreshToken ?? null,
           });
           if (outcome !== "revoked") throw new Error("Apple revocation failed");

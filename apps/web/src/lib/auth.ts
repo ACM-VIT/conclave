@@ -1,5 +1,6 @@
 import { betterAuth } from "better-auth";
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { appleAppBundleIdentifier, bindNativeAppleGrant } from "./native-apple";
 import { accountDeletion } from "./account-deletion";
 import { isLocalDevAuthRuntimeEnabled } from "@/lib/dev-auth";
 import {
@@ -7,11 +8,6 @@ import {
   getPublicSiteUrl,
   normalizeOrigin,
 } from "@/lib/site-url";
-
-const appleAppBundleIdentifier =
-  process.env.APPLE_APP_BUNDLE_IDENTIFIER ||
-  process.env.APPLE_APP_BUNDLE_ID ||
-  "com.acmvit.conclave";
 
 const appleProvider =
   process.env.APPLE_CLIENT_ID && process.env.APPLE_CLIENT_SECRET
@@ -94,6 +90,7 @@ export const auth = betterAuth({
     },
   },
   plugins: [accountDeletion],
+  hooks: { after: bindNativeAppleGrant },
   emailAndPassword: {
     enabled: isDevAuthEnabled,
     disableSignUp: !isDevAuthEnabled,
