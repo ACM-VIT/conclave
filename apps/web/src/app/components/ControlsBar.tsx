@@ -661,8 +661,9 @@ function ControlsBar(props: ControlsBarProps) {
   const hasEffects = config.overflow.some(
     (row) => row.id === "effects" && !row.disabled,
   );
+  const allowPromotionalTips = !props.suppressPromotionalTips;
   const filtersTip = useOneTimeHint("more-filters", {
-    enabled: hasEffects,
+    enabled: allowPromotionalTips && hasEffects,
     delay: 1800,
   });
   const hasChatControl = config.left.some(
@@ -673,6 +674,7 @@ function ControlsBar(props: ControlsBarProps) {
   );
   const gamesTip = useOneTimeHint("games-launcher", {
     enabled:
+      allowPromotionalTips &&
       !compact &&
       hasGamesControl &&
       !props.isGamesOpen &&
@@ -680,14 +682,14 @@ function ControlsBar(props: ControlsBarProps) {
     delay: 3000,
   });
   const gifsTip = useOneTimeHint("chat-gifs", {
-    enabled: !compact && hasChatControl && !props.isChatOpen,
+    enabled: allowPromotionalTips && !compact && hasChatControl && !props.isChatOpen,
     delay: 2400,
   });
   const hasWatchControl = config.overflow.some(
     (row) => row.id === "watch" && !row.disabled,
   );
   const watchTip = useOneTimeHint("watch-together", {
-    enabled: hasWatchControl,
+    enabled: allowPromotionalTips && hasWatchControl,
     delay: 2200,
   });
 

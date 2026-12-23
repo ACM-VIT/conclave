@@ -18,6 +18,7 @@ import VoiceAgentOrb from "./VoiceAgentOrb";
 import { Avatar } from "@conclave/ui-tokens/web";
 import { color } from "@conclave/ui-tokens";
 import { useElementSize } from "../hooks/useElementSize";
+import { useRemoteVideoStall } from "../hooks/useRemoteVideoStall";
 import { computeTileChrome } from "../lib/tile-chrome";
 import { observeRemoteVideoPresentation } from "../lib/remote-video-presentation";
 import {
@@ -240,7 +241,21 @@ function ParticipantVideo({
     };
   }, [videoStream, videoTrack]);
 
-  const showPlaceholder = !videoStream;
+  const isVideoStalled = useRemoteVideoStall(
+    videoRef,
+    videoStream,
+    isRenderingScreenShare,
+  );
+  const isPausedForAudio = Boolean(
+    (!isRenderingScreenShare && participant.isVideoAdaptivelyPaused) ||
+      isVideoStalled,
+  );
+  const showPlaceholder = !videoStream || isVideoStalled;
+  const videoVisibilityClass = !videoStream
+    ? "hidden"
+    : isVideoStalled
+      ? "opacity-0 pointer-events-none"
+      : "";
 
   const handleClick = () => {
     if (isAdmin && onAdminClick) {
@@ -329,6 +344,8 @@ function ParticipantVideo({
       data-meet-video-adaptively-paused={
         participant.isVideoAdaptivelyPaused ? "true" : "false"
       }
+      data-meet-video-stalled={isVideoStalled ? "true" : "false"}
+      data-meet-video-paused-for-audio={isPausedForAudio ? "true" : "false"}
       data-userid={participant.userId}
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
@@ -356,9 +373,7 @@ function ParticipantVideo({
             : videoFraming === "contain"
               ? "object-contain bg-black"
               : "object-contain"
-        } ${
-          showPlaceholder ? "hidden" : ""
-        } ${isReconnecting ? "opacity-75 saturate-90" : ""}`}
+        } ${videoVisibilityClass} ${isReconnecting ? "opacity-75 saturate-90" : ""}`}
       />
       {showsPortraitBackdrop && !showPlaceholder && (
         <video
@@ -379,6 +394,7 @@ function ParticipantVideo({
           }`}
         >
           <div
+            className="flex flex-col items-center"
             style={
               avatarLift > 0
                 ? { transform: `translateY(-${avatarLift}px)` }
@@ -391,6 +407,11 @@ function ParticipantVideo({
               name={displayName}
               size={avatarSize}
             />
+            {isPausedForAudio && !compact && !dense && (
+              <span className="mt-3 text-xs font-medium text-[#a1a1aa]">
+                Video paused for audio
+              </span>
+            )}
           </div>
         </div>
       )}
