@@ -88,6 +88,7 @@ class VideoProducerRefreshTests {
         var idPrefix: String? = null
         var session: Listener? = null
         var onEvent: ((String) -> Unit)? = null
+        var rejectsAudio = false
         override fun isClosed(): Boolean = false
         override fun getId(): String = "send-1"
         override fun close() {}
@@ -99,6 +100,7 @@ class VideoProducerRefreshTests {
             codec: String?,
             appData: String?,
         ): Producer {
+            if (track is AudioTrack && rejectsAudio) error("Audio rejected")
             val kind = if (track is AudioTrack) "audio" else "video"
             onEvent?.invoke("negotiate $kind active=${encodings.orEmpty().map { it.active }}")
             val dtls = "{\"role\":\"client\",\"fingerprints\":[{\"algorithm\":\"sha-256\",\"value\":\"00\"}]}"
@@ -213,16 +215,73 @@ class VideoProducerRefreshTests {
         }
     }
 
+    private fun startSendSession(call: Call, onTrackEvent: (String) -> Unit = {}) {
+        val session = call.media.SendSessionListener(field("socketManager").get(call.media) as SocketIOManager)
+        val factory = unsafe.allocateInstance(FakeAudioPeerConnectionFactory::class.java) as FakeAudioPeerConnectionFactory
+        factory.makeTrack = {
+            (unsafe.allocateInstance(FakeSilentTrack::class.java) as FakeSilentTrack).also { it.onEvent = onTrackEvent }
+        }
+        call.transport.session = session
+        field("sendSession").set(call.media, session)
+        field("peerConnectionFactory").set(call.media, factory)
+    }
+
+    private fun diagnosticCount(code: String) = CallDiagnostics.shared.events.toList().count { it.code == code }
+
+    private fun assertCameraPublishesOneLayerWithoutAudioFirst(call: Call) {
+        val layerCounts = CopyOnWriteArrayList<Int>()
+        call.transport.onProduce = { layerCounts.add(it.size) }
+        val before = diagnosticCount("media.silentAudioFailed")
+        call.firstAck.countDown()
+
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
+        settle()
+
+        assertEquals("camera-2", (field("videoProducer").get(call.media) as Producer).id)
+        assertEquals(listOf(1), layerCounts.toList())
+        assertEquals(before + 1, diagnosticCount("media.silentAudioFailed"))
+
+        WebRTCClient::class.java.getDeclaredMethod("enqueueWebcamTopologyCommand", WebcamTopologyReplacementCommand::class.java)
+            .apply { isAccessible = true }
+            .invoke(
+                call.media,
+                WebcamTopologyReplacementCommand(
+                    id = 1,
+                    target = WebcamTopologyReplacementTarget.adaptiveLayers,
+                    expectedProducerId = "camera-2",
+                    forceReplacement = true,
+                ),
+            )
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-3" }
+
+        assertEquals("camera-3", (field("videoProducer").get(call.media) as Producer).id)
+        assertEquals(listOf(1, 1), layerCounts.toList())
+        assertEquals(before + 1, diagnosticCount("media.silentAudioFailed"))
+        assertEquals(0, (field("peerConnectionFactory").get(call.media) as FakeAudioPeerConnectionFactory).openSources)
+    }
+
+    @Test
+    fun aCameraStillPublishesOneLayerWhenTheSilentAudioSectionIsRejected() {
+        val call = publishingCall("camera")
+        startSendSession(call)
+        call.transport.rejectsAudio = true
+        assertCameraPublishesOneLayerWithoutAudioFirst(call)
+    }
+
+    @Test
+    fun aCameraStillPublishesOneLayerWhenNoSilentAudioTrackCanBeMade() {
+        val call = publishingCall("camera")
+        startSendSession(call)
+        (field("peerConnectionFactory").get(call.media) as FakeAudioPeerConnectionFactory).makeTrack = null
+        assertCameraPublishesOneLayerWithoutAudioFirst(call)
+    }
+
     @Test
     fun aCameraProducedFirstFollowsOneSilentAudioSectionTheSfuNeverSees() {
         val call = publishingCall("camera")
         val events = CopyOnWriteArrayList<String>()
-        val session = call.media.SendSessionListener(field("socketManager").get(call.media) as SocketIOManager)
-        val factory = unsafe.allocateInstance(FakeAudioPeerConnectionFactory::class.java) as FakeAudioPeerConnectionFactory
-        factory.makeTrack = {
-            (unsafe.allocateInstance(FakeSilentTrack::class.java) as FakeSilentTrack).also { it.onEvent = { event -> events.add(event) } }
-        }
-        call.transport.session = session
+        startSendSession(call) { events.add(it) }
         call.transport.onEvent = { events.add(it) }
         call.socket.onEmit = { event, args ->
             when (event) {
@@ -230,8 +289,6 @@ class VideoProducerRefreshTests {
                 "produce" -> events.add("signal ${(args.first() as JSONObject).getString("kind")}")
             }
         }
-        field("sendSession").set(call.media, session)
-        field("peerConnectionFactory").set(call.media, factory)
         call.firstAck.countDown()
 
         changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
@@ -274,14 +331,13 @@ class VideoProducerRefreshTests {
             layerCounts.add(encodings.size)
             if (encodings.size > 1) error("Simulcast rejected")
         }
-        fun fallbackCount() = CallDiagnostics.shared.events.toList().count { it.code == "media.webcamSimulcastFallback" }
-        val before = fallbackCount()
+        val before = diagnosticCount("media.webcamSimulcastFallback")
         call.firstAck.countDown()
         changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
         pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
 
         assertEquals(listOf(3, 1), layerCounts.toList())
-        assertEquals(before + 1, fallbackCount())
+        assertEquals(before + 1, diagnosticCount("media.webcamSimulcastFallback"))
     }
 
     @Test
