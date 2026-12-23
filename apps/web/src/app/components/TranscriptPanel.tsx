@@ -990,6 +990,7 @@ function MinutesView({
   const hasMinutes = hasMinutesContent(minutes);
   const status = transcript.session.status;
   const isRunning = status === "live" || status === "paused";
+  const [isPostingRecap, setIsPostingRecap] = useState(false);
   const [recapPosted, setRecapPosted] = useState(false);
 
   useEffect(() => {
@@ -1003,6 +1004,16 @@ function MinutesView({
   }
 
   const canPostRecap = Boolean(onPostRecap) && !transcript.isViewOnly;
+  const isRecapDisabled = isPostingRecap || recapPosted;
+  const handlePostRecap = async () => {
+    if (!onPostRecap || isRecapDisabled) return;
+    setIsPostingRecap(true);
+    try {
+      setRecapPosted(await onPostRecap());
+    } finally {
+      setIsPostingRecap(false);
+    }
+  };
 
   return (
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
@@ -1045,15 +1056,10 @@ function MinutesView({
         <div className="border-t border-white/[0.06] pt-3">
           <button
             type="button"
-            disabled={recapPosted}
-            onClick={() => {
-              if (recapPosted) return;
-              void onPostRecap?.().then((isPosted) => {
-                if (isPosted) setRecapPosted(true);
-              });
-            }}
+            disabled={isRecapDisabled}
+            onClick={() => void handlePostRecap()}
             className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12.5px] font-medium transition-colors ${
-              recapPosted
+              isRecapDisabled
                 ? "border-white/[0.06] bg-white/[0.02] text-[#a1a1aa]"
                 : "border-white/10 bg-white/[0.03] text-[#fafafa] hover:bg-white/[0.07]"
             }`}
