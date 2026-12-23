@@ -963,6 +963,7 @@ export class Room {
    * the two would leave the new right open to anyone who names the key.
    */
   private releaseGuestIdentity(userKey: string): void {
+    if (this.publicKeysByAccount.has(userKey)) this.rememberAccount(userKey);
     if (!this.guestProofsByUserKey.has(userKey)) return;
     if (this.guestIdentitiesToRelease.size === 0) {
       queueMicrotask(() => this.releaseUnheldGuestIdentities());
@@ -1673,6 +1674,21 @@ export class Room {
 
   private readonly publicKeysByAccount = new Map<string, string>();
   private readonly accountsByPublicKey = new Map<string, string>();
+  private readonly recentAccounts = new Set<string>();
+
+  private rememberAccount(userKey: string): void {
+    this.recentAccounts.delete(userKey);
+    this.recentAccounts.add(userKey);
+    if (this.recentAccounts.size <= config.lobbyDecisionRecordLimit) return;
+    for (const oldest of this.recentAccounts) {
+      this.recentAccounts.delete(oldest);
+      if (this.holdsUserKey(oldest)) return;
+      const publicKey = this.publicKeysByAccount.get(oldest);
+      this.publicKeysByAccount.delete(oldest);
+      if (publicKey) this.accountsByPublicKey.delete(publicKey);
+      return;
+    }
+  }
 
   readonly publicUserKey = (userKey: string): string => {
     if (!isAccountKey(userKey)) return userKey;
@@ -1681,6 +1697,7 @@ export class Room {
     const publicKey = userKeyShownIn({ clientId: this.clientId, roomId: this.id }, userKey);
     this.publicKeysByAccount.set(userKey, publicKey);
     this.accountsByPublicKey.set(publicKey, userKey);
+    this.rememberAccount(userKey);
     return publicKey;
   };
 
@@ -3573,6 +3590,7 @@ export class Room {
     this.userKeysById.clear();
     this.publicKeysByAccount.clear();
     this.accountsByPublicKey.clear();
+    this.recentAccounts.clear();
     this.namesOfThoseWhoLeft.clear();
     this.hostReasonsByKey.clear();
     this.primaryHostUserKey = null;

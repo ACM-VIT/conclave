@@ -19,12 +19,15 @@ Only the SFU says which room that is. A webinar attendee asks for a link, not a 
 
 A name that holds an email address is never shown to others. That person is "Participant", or "Host" on a public page.
 
+A name is checked before it is cut to a length, because the first 40 characters of a long address no longer look like one. Clients therefore leave text that holds an address whole, and the SFU, which knows the address and the full name of a signed-in account, refuses a name that is either of them cut short. A name shorter than the cut, such as "Ada" for ada@example.com, stays allowed.
+
 ## Consequences
 
 - No client can choose, guess or reverse an ID, and nothing stored has to change: both SFUs of a deployment derive the same ID from the same secret, also after a restart.
 - The ID differs between rooms. Two meetings cannot be compared to find the same person, and nobody can ask a room of their own which ID an address has elsewhere. A client cannot remember a person across meetings by ID.
 - A host who allows or blocks a typed address learns which ID it has in that room, because the answer has to show the new entry. The host knew the address already.
 - An ID the room has never seen is refused in a host command, not stored.
+- A meeting can turn an ID back into an account for everyone it still holds something for (a seat, a request, a decision, host rights) and for the last 5,000 other accounts it saw (`SFU_LOBBY_DECISION_RECORD_LIMIT`). An older visitor's ID works again when they come back, since it is derived, not drawn.
 - Changing `SFU_SECRET` changes every ID. It also ends every join token, so nobody keeps an old ID.
 - Private messages can no longer be addressed by the first part of an email address, only by name or ID.
 - Any new payload that needs a person must take the seat ID or `Room.publicUserKey`. `meeting-privacy.test.ts` records everything six clients receive and fails on another person's address in plain text, URL encoding, base64 or nested JSON.
@@ -39,8 +42,8 @@ A name that holds an email address is never shown to others. That person is "Par
 ## Code
 
 - `packages/meeting-core/src/meeting-identity.server.ts`: `publicUserKey`, `isAccountKey`, `isPersonKey`
-- `packages/meeting-core/src/public-name.ts`: `publicName`, `holdsEmailAddress`
-- `packages/sfu/server/identity.ts`: `userKeyShownIn`, `seatIdOf`
+- `packages/meeting-core/src/public-name.ts`: `publicName`, `holdsEmailAddress`, `cutName`
+- `packages/sfu/server/identity.ts`: `userKeyShownIn`, `seatIdOf`, `normalizeDisplayName`
 - `packages/sfu/config/classes/Room.ts`: `publicUserKey`, `namedUserKey`, `lastNameOf`
 - `packages/sfu/server/admin/controlPlane.ts`: `resolveUserKeys`, `toAccessLists`
 - `packages/sfu/server/scheduledWebinarScheduler.ts`: `attendeeRoomIdOf`
