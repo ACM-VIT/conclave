@@ -30,8 +30,8 @@ const findSubject = (
 const personIn = (subject: ReportSubject): SeatedPerson =>
   subject.kind === "participant" ? subject.person : subject.message.author;
 
-const isSamePerson = (a: SeatedPerson, b: SeatedPerson): boolean =>
-  a.userId === b.userId || a.userKey === b.userKey;
+const identityOf = (room: Room, { userKey }: SeatedPerson): string =>
+  room.guestIdentityOf(userKey) ?? userKey;
 
 export const registerReportHandlers = (context: ConnectionContext): void => {
   const { socket, state } = context;
@@ -70,12 +70,17 @@ export const registerReportHandlers = (context: ConnectionContext): void => {
         });
         return;
       }
-      if (isSamePerson(personIn(subject), reporter)) {
+      const reporterIdentity = identityOf(room, reporter);
+      const reported = personIn(subject);
+      if (
+        reported.userId === reporter.userId ||
+        identityOf(room, reported) === reporterIdentity
+      ) {
         respond(callback, { error: "You cannot report yourself" });
         return;
       }
 
-      const personKey = `${room.clientId}:${reporter.userKey}`;
+      const personKey = `${room.clientId}:${reporterIdentity}`;
       if (
         !state.reportsByPerson.take(personKey, REPORTS_PER_PERSON, Date.now()).ok
       ) {
