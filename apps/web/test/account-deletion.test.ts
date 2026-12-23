@@ -55,7 +55,10 @@ beforeEach(async () => {
   vi.stubEnv("SFU_SECRET", "fixture");
   vi.stubEnv("SFU_URL", "http://localhost:3731");
   vi.stubEnv("ELEVENLABS_API_KEY", "test");
-  vi.stubGlobal("fetch", forward);
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (init?.redirect === "error") throw new TypeError("Cloudflare Workers refuse redirect: error");
+    return forward(url, init);
+  });
   forward.mockReset().mockImplementation(async (url) =>
     Response.json(String(url).endsWith("/voices/add") ? { voice_id: "clone" } : { success: true }));
   email = `${crypto.randomUUID()}@example.test`;
@@ -81,6 +84,13 @@ it("accepts a two-day-old session and forwards only its own identity to one SFU"
   expect(new Headers(init.headers).get("x-user-email")).toBe(email);
   expect(new Headers(init.headers).get("x-sfu-secret")).toBe("fixture");
   expect(response.headers.getSetCookie().some((value) => /session_token=.*Max-Age=0/i.test(value))).toBe(true);
+});
+
+it("accepts a session another server created", async () => {
+  vi.resetModules();
+  auth = (await import("../src/lib/auth")).auth;
+  expect((await call()).status).toBe(200);
+  expect(new Headers(forward.mock.calls[0][1].headers).get("x-user-email")).toBe(email);
 });
 
 it("keeps the sign-in when the SFU cannot finish", async () => {

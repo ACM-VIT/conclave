@@ -39,6 +39,7 @@ const signIn = async ({
   vi.stubEnv("APPLE_APP_BUNDLE_IDENTIFIER", bundle);
   const requests = new Map<string, URLSearchParams>();
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, options?: RequestInit) => {
+    if (options?.redirect === "error") throw new TypeError("Cloudflare Workers refuse redirect: error");
     const url = input instanceof Request ? input.url : String(input);
     requests.set(url, new URLSearchParams(String(options?.body)));
     if (url === issuer + "/auth/keys") return Response.json({ keys: [jwk] });
