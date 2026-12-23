@@ -3,6 +3,7 @@
 import type { RoomAiState } from "@conclave/ai/room";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  noAiConsent,
   readAiConsent,
   saveAiConsent,
   withAiConsent,
@@ -29,14 +30,17 @@ export interface AiConsentController {
   agreed: AiConsent;
 }
 
+const NOTHING_AGREED = noAiConsent();
+
 export function useAiConsent(
   inMeeting: boolean,
   loadRoomAi: () => Promise<RoomAiState | null>,
 ): AiConsentController {
   const [request, setRequest] = useState<AiConsentRequest | null>(null);
   const answerRef = useRef<((accepted: boolean) => void) | null>(null);
-  const [agreed, setAgreed] = useState(readAiConsent);
-  const agreedRef = useRef(agreed);
+  const [agreed, setAgreed] = useState(NOTHING_AGREED);
+  const acceptedRef = useRef(noAiConsent());
+  if (!inMeeting && agreed !== NOTHING_AGREED) setAgreed(NOTHING_AGREED);
 
   const answer = useCallback((accepted: boolean) => {
     const resolve = answerRef.current;
@@ -47,15 +51,15 @@ export function useAiConsent(
 
   const hasAccepted = useCallback(
     (use: AiUse, companies: readonly ConsentCompany[]) => {
-      const accepted = [...agreedRef.current[use], ...readAiConsent()[use]];
+      const accepted = [...acceptedRef.current[use], ...readAiConsent()[use]];
       return companies.every((company) => accepted.includes(company));
     },
     [],
   );
 
   const remember = useCallback((use: AiUse, companies: readonly ConsentCompany[]) => {
-    agreedRef.current = withAiConsent(agreedRef.current, use, companies);
-    setAgreed(agreedRef.current);
+    acceptedRef.current = withAiConsent(acceptedRef.current, use, companies);
+    setAgreed((current) => ({ ...current, [use]: companies }));
     saveAiConsent(use, companies);
   }, []);
 
