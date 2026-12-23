@@ -98,6 +98,13 @@ it("rejects unverified email outside development and a missing session", async (
   expect(forward).not.toHaveBeenCalled();
 });
 
+it("deletes an account whose provider gives no email address", async () => {
+  email = "4242@roblox.placeholder.invalid";
+  await signIn();
+  expect((await call({}, "http://example.test")).status).toBe(200);
+  expect(new Headers(forward.mock.calls[0][1].headers).get("x-user-email")).toBe(email);
+});
+
 it("deletes the copied voice of this account and leaves another account's", async () => {
   const own = await copyVoice();
   email = `${crypto.randomUUID()}@example.test`;
