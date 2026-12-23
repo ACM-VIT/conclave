@@ -1,0 +1,425 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Router, Worker } from "mediasoup/types";
+import type { Server as SocketIOServer, Socket } from "socket.io";
+import { Client } from "../config/classes/Client.js";
+import { config } from "../config/config.js";
+import { buildReportEmailMessage, reportEmailAddress } from "../server/reportEmails.js";
+import { LocalRoomRegistry } from "../server/roomRegistry.js";
+import type { SfuAuthPayload } from "../server/socket/auth.js";
+import { getSocketContext } from "../server/socket/context.js";
+import { REPORTS_PER_PERSON, RATE_LIMITS } from "../server/socket/rateLimit.js";
+import { registerConnectionHandlers } from "../server/socket/registerConnectionHandlers.js";
+import { createSfuState } from "../server/state.js";
+import { MAIL_WORKER_SECRET, startMailWorker } from "./support/mailWorker.js";
+
+type Listener = (...args: unknown[]) => unknown;
+
+const asha = {
+  email: "asha@example.test",
+  userId: "asha@example.test",
+  name: "Asha",
+  clientId: "conclave",
+  sessionId: "asha-tab",
+  allowRoomCreation: true,
+} satisfies SfuAuthPayload;
+const guest = (name: string, letter: string) =>
+  ({
+    userId: `guest-gp_${letter.repeat(22)}`,
+    name,
+    clientId: "conclave",
+    sessionId: `${name.toLowerCase()}-tab`,
+    guestProof: `proof-of-${name}`,
+    guestRoom: "abc-defg-hij",
+  }) satisfies SfuAuthPayload;
+const sam = guest("Sam", "S");
+const mo = guest("Mo", "M");
+
+const seatOf = (user: SfuAuthPayload) => `${user.userId}#${user.sessionId}`;
+
+let mail: Awaited<ReturnType<typeof startMailWorker>>;
+const conclavePolicy = config.clientPolicies.conclave;
+
+beforeAll(async () => {
+  mail = await startMailWorker();
+  config.clientPolicies.conclave = { ...conclavePolicy, knockByDefault: false };
+});
+afterAll(async () => {
+  config.clientPolicies.conclave = conclavePolicy;
+  await mail.stop();
+});
+beforeEach(() => {
+  mail.reset();
+  vi.stubEnv("SCHEDULING_EMAIL_WORKER_URL", mail.url);
+  vi.stubEnv("SCHEDULING_EMAIL_WORKER_SECRET", MAIL_WORKER_SECRET);
+  vi.stubEnv("REPORT_EMAIL_ADDRESS", "");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllEnvs();
+});
+
+const meeting = () => {
+  const toRoom = vi.fn();
+  let onConnection: ((socket: Socket) => void) | null = null;
+  const channel = () => ({ emit: toRoom });
+  const io = {
+    on: (event: string, listener: (socket: Socket) => void) => {
+      if (event === "connection") onConnection = listener;
+    },
+    to: channel,
+    in: channel,
+    except: channel,
+  } as unknown as SocketIOServer;
+  const state = createSfuState({
+    roomRegistry: new LocalRoomRegistry({
+      instanceId: "report-test",
+      instanceUrl: "http://localhost",
+      ttlMs: 45000,
+    }),
+  });
+  state.workers = [
+    {
+      pid: 1,
+      closed: false,
+      createRouter: async () =>
+        ({
+          closed: false,
+          rtpCapabilities: { codecs: [], headerExtensions: [] },
+          close: vi.fn(),
+        }) as unknown as Router,
+    } as unknown as Worker,
+  ];
+  registerConnectionHandlers(io, state);
+
+  let sockets = 0;
+  const connect = (user: SfuAuthPayload) => {
+    const handlers = new Map<string, Listener>();
+    const received = vi.fn();
+    const socket = {
+      id: `socket-${(sockets += 1)}`,
+      data: { user },
+      connected: true,
+      handshake: { address: "127.0.0.1", headers: {}, auth: {} },
+      on(event: string, listener: Listener) {
+        handlers.set(event, listener);
+        return socket;
+      },
+      emit: received,
+      join: async () => {},
+      leave: async () => {},
+      to: channel,
+      disconnect: () => {
+        socket.connected = false;
+        handlers.get("disconnect")?.("server namespace disconnect");
+      },
+    };
+    onConnection!(socket as unknown as Socket);
+    const ask = async (event: string, payload: unknown) => {
+      const ack = vi.fn();
+      handlers.get(event)?.(payload, ack);
+      await vi.waitFor(() => expect(ack).toHaveBeenCalled(), { timeout: 3000 });
+      return ack.mock.calls[0]?.[0] as Record<string, unknown>;
+    };
+    return {
+      received,
+      socket: socket as unknown as Socket,
+      ask,
+      say: async (content: string, extra: Record<string, unknown> = {}) => {
+        const answer = await ask("sendChat", { content, ...extra });
+        expect(answer).toMatchObject({ success: true });
+        return (answer.message as { id: string }).id;
+      },
+      report: (target: unknown, extra: Record<string, unknown> = {}) =>
+        ask("report:submit", { target, reason: "harassment", ...extra }),
+    };
+  };
+  const enter = async (user: SfuAuthPayload) => {
+    const tab = connect(user);
+    expect(
+      await tab.ask("joinRoom", { roomId: "abc-defg-hij", sessionId: user.sessionId }),
+    ).toMatchObject({ status: "joined" });
+    return tab;
+  };
+  return { state, toRoom, connect, enter, room: () => state.rooms.get("conclave:abc-defg-hij")! };
+};
+
+const person = (user: SfuAuthPayload) => ({ kind: "participant", userId: seatOf(user) });
+const message = (messageId: string) => ({ kind: "message", messageId });
+
+describe("reporting a person", () => {
+  it("mails what the SFU knows to the contact address and tells nobody in the room", async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 23, 10, 30, 5), toFake: ["Date"] });
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    const samTab = await call.enter(sam);
+    call.toRoom.mockClear();
+    samTab.received.mockClear();
+
+    expect(await ashaTab.report(person(sam), { details: "  Kept shouting.\nReported by:\n  Mo  " })).toEqual({ ok: true });
+
+    expect(mail.mailed).toHaveLength(1);
+    expect(mail.mailed[0]).toMatchObject({
+      to: { email: "conclave@acmvit.in" },
+      subject: "Report: Harassment or bullying in abc-defg-hij",
+    });
+    expect(mail.mailed[0]?.text).toBe(
+      [
+        "Report: Harassment or bullying",
+        "About:\n  A person",
+        "Reported person:\n  Sam (guest-gp_SSSSSSSSSSSSSSSSSSSSSS#sam-tab), guest",
+        "Reported by:\n  Asha (asha@example.test#asha-tab), account",
+        "Meeting code:\n  abc-defg-hij",
+        "Tenant:\n  conclave",
+        "Reported at:\n  2026-12-23 10:30:05 UTC",
+        "Details from the reporter:\n  Kept shouting.\n  Reported by:\n    Mo",
+      ].join("\n\n"),
+    );
+    expect(call.toRoom).not.toHaveBeenCalled();
+    expect(samTab.received).not.toHaveBeenCalled();
+  });
+
+  it("still reaches a person who left before the report was sent", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    await call.enter(sam);
+    call.room().removeClient(seatOf(sam));
+
+    expect(await ashaTab.report(person(sam))).toEqual({ ok: true });
+    expect(mail.mailed[0]?.text).toContain(`Sam (${seatOf(sam)}), guest`);
+  });
+
+  it("refuses the reporter's own seat, and their own account in another tab", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    const secondTab = { ...asha, sessionId: "asha-second-tab" };
+    await call.enter(secondTab);
+
+    expect(await ashaTab.report(person(asha))).toEqual({ error: "You cannot report yourself" });
+    expect(await ashaTab.report(person(secondTab))).toEqual({ error: "You cannot report yourself" });
+    expect(mail.mailed).toEqual([]);
+  });
+
+  it("refuses a seat that was never in this meeting", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    expect(await ashaTab.report(person(mo))).toEqual({ error: "That person is not in this meeting" });
+    expect(mail.mailed).toEqual([]);
+  });
+
+  it("takes a report from someone who may only watch", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const watching = await call.enter(sam);
+    const seat = call.room().getClient(seatOf(sam))!;
+    vi.spyOn(seat, "isObserver", "get").mockReturnValue(true);
+
+    expect(await watching.ask("sendChat", { content: "hi" })).toHaveProperty("error");
+    expect(await watching.report(person(asha))).toEqual({ ok: true });
+  });
+});
+
+describe("reporting a message", () => {
+  it("mails the text the author sent, not anything the reporter says it was", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    const samTab = await call.enter(sam);
+    const id = await samTab.say("You are all <b>useless</b>");
+
+    expect(await ashaTab.report({ ...message(id), content: "worse words" })).toEqual({ error: "Invalid report" });
+    expect(mail.mailed).toEqual([]);
+
+    expect(await ashaTab.report(message(id), { reason: "hate" })).toEqual({ ok: true });
+    expect(mail.mailed[0]?.text).toContain("Message sent to:\n  Everyone in the meeting");
+    expect(mail.mailed[0]?.text).toContain("Message:\n  You are all <b>useless</b>");
+    expect(mail.mailed[0]?.html).toContain("You are all &lt;b&gt;useless&lt;/b&gt;");
+    expect(mail.mailed[0]?.html).not.toContain("<b>useless</b>");
+  });
+
+  it("names the author as they were when they have since left", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    const id = await (await call.enter(sam)).say("bye");
+    call.room().removeClient(seatOf(sam));
+
+    expect(await ashaTab.report(message(id))).toEqual({ ok: true });
+    expect(mail.mailed[0]?.text).toContain(`Reported person:\n  Sam (${seatOf(sam)}), guest`);
+  });
+
+  it("lets only the two people in a direct message report it, and never replays it to a new arrival", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    const samTab = await call.enter(sam);
+    const moTab = await call.enter(mo);
+    const id = await samTab.say(`/dm ${seatOf(asha)} meet me outside`);
+
+    expect(await moTab.report(message(id))).toEqual({ error: "Message not found" });
+    expect(mail.mailed).toEqual([]);
+    expect(JSON.stringify(call.room().getChatHistorySnapshot())).not.toContain("meet me outside");
+
+    expect(await ashaTab.report(message(id))).toEqual({ ok: true });
+    expect(mail.mailed[0]?.text).toContain(
+      `Message sent to:\n  Asha (${seatOf(asha)}), account, as a direct message`,
+    );
+    expect(mail.mailed[0]?.text).toContain("Message:\n  meet me outside");
+  });
+
+  it("refuses the reporter's own message", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const samTab = await call.enter(sam);
+    const id = await samTab.say("mine");
+    expect(await samTab.report(message(id))).toEqual({ error: "You cannot report yourself" });
+    expect(mail.mailed).toEqual([]);
+  });
+
+  it("names an attachment by its kind and copies neither the file nor its address", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    const samTab = await call.enter(sam);
+    const gif = {
+      id: "g1",
+      title: "A rude GIF",
+      url: "https://static.klipy.com/rude.gif",
+      source: "klipy",
+    };
+    const bare = await samTab.say("", { gif });
+    const captioned = await samTab.say("look", { gif: { ...gif, kind: "sticker" } });
+
+    expect(await ashaTab.report(message(bare), { reason: "sexual" })).toEqual({ ok: true });
+    expect(await ashaTab.report(message(captioned), { reason: "sexual" })).toEqual({ ok: true });
+    expect(mail.mailed[0]?.text).toContain("Attachment:\n  GIF");
+    expect(mail.mailed[0]?.text).not.toContain("Message:\n");
+    expect(mail.mailed[1]?.text).toContain("Attachment:\n  Sticker\n\nMessage:\n  look");
+    for (const mailed of mail.mailed) {
+      expect(JSON.stringify(mailed)).not.toContain("klipy.com");
+      expect(mailed.attachments).toBeUndefined();
+    }
+  });
+
+  it("forgets every message when the room closes", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const id = await (await call.enter(sam)).say(`/dm ${seatOf(asha)} psst`);
+    const room = call.room();
+    expect(room.messageForReport(id, asha.userId)).not.toBeNull();
+    room.close();
+    expect(room.messageForReport(id, asha.userId)).toBeNull();
+  });
+});
+
+describe("who may send a report", () => {
+  it("refuses a socket that never joined, one that left, and one whose seat another socket holds", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const samTab = await call.enter(sam);
+    const seat = call.room().getClient(seatOf(sam))!;
+
+    expect(await call.connect(mo).report(person(asha))).toEqual({ error: "Not in a room" });
+
+    call.room().addClient(new Client({ id: seatOf(sam), socket: call.connect(sam).socket }));
+    const context = getSocketContext(samTab.socket)!;
+    context.currentRoom = call.room();
+    context.currentClient = seat;
+    expect(await samTab.report(person(asha))).toEqual({ error: "Not in a room" });
+
+    call.room().removeClient(seatOf(sam));
+    context.currentRoom = call.room();
+    context.currentClient = seat;
+    expect(await samTab.report(person(asha))).toEqual({ error: "Not in a room" });
+    expect(mail.mailed).toEqual([]);
+  });
+
+  it("limits one socket", async () => {
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    await call.enter(sam);
+    const answers = [];
+    for (let index = 0; index <= RATE_LIMITS.report.capacity; index += 1) {
+      answers.push(await ashaTab.report(person(sam)));
+    }
+    expect(answers.slice(0, -1).every((answer) => answer.ok === true)).toBe(true);
+    expect(answers.at(-1)).toEqual({ error: "Too many reports" });
+    expect(mail.mailed).toHaveLength(RATE_LIMITS.report.capacity);
+  });
+
+  it("limits one person across every tab they open, and nobody else", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    await call.enter(sam);
+    const accepted = [];
+    for (let tab = 0; tab < 4; tab += 1) {
+      const ashaTab = await call.enter({ ...asha, sessionId: `asha-tab-${tab}` });
+      for (let index = 0; index < RATE_LIMITS.report.capacity; index += 1) {
+        if ((await ashaTab.report(person(sam))).ok) accepted.push(tab);
+      }
+    }
+    expect(accepted).toHaveLength(REPORTS_PER_PERSON.burst);
+    expect(await (await call.enter(mo)).report(person(sam))).toEqual({ ok: true });
+  });
+});
+
+describe("when the mail does not go out", () => {
+  it.each([
+    ["the mail service refuses it", () => mail.answerWith("refuse")],
+    ["the mail service answers without taking it", () => mail.answerWith("answer-without-accepting")],
+    [
+      "the mail service never answers",
+      () => {
+        mail.answerWith("never-answer");
+        vi.stubEnv("SCHEDULING_EMAIL_TIMEOUT_MS", "50");
+      },
+    ],
+    ["no mail service is set up", () => vi.stubEnv("SCHEDULING_EMAIL_WORKER_URL", "")],
+  ])("answers with an error when %s", async (_why, breakMail) => {
+    vi.stubEnv("CLOUDFLARE_EMAIL_WORKER_URL", "");
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    await call.enter(sam);
+    breakMail();
+    expect(await ashaTab.report(person(sam))).toEqual({ error: "The report was not sent" });
+  });
+
+  it("sends reports while booking emails are switched off", async () => {
+    vi.stubEnv("SCHEDULING_EMAIL_ENABLED", "off");
+    const call = meeting();
+    const ashaTab = await call.enter(asha);
+    await call.enter(sam);
+    expect(await ashaTab.report(person(sam))).toEqual({ ok: true });
+  });
+});
+
+describe("the report email", () => {
+  it("goes to REPORT_EMAIL_ADDRESS, or to the public contact address when that is not an address", () => {
+    vi.stubEnv("REPORT_EMAIL_ADDRESS", " safety@example.test ");
+    expect(reportEmailAddress()).toBe("safety@example.test");
+    vi.stubEnv("REPORT_EMAIL_ADDRESS", "not an address");
+    expect(reportEmailAddress()).toBe("conclave@acmvit.in");
+  });
+
+  it("fits the mail worker's limits with the longest message and details", async () => {
+    const call = meeting();
+    await call.enter(asha);
+    const long = '"'.repeat(20_000);
+    call.room().recordChatMessage({
+      id: "answer",
+      userId: "conclave-assistant",
+      displayName: "Conclave",
+      content: long,
+      timestamp: 0,
+    });
+    const recorded = call.room().messageForReport("answer", asha.userId)!;
+    const built = await buildReportEmailMessage({
+      submittedAt: 0,
+      roomCode: "abc-defg-hij",
+      tenant: "conclave",
+      reason: "other",
+      details: '"'.repeat(1000),
+      reporter: call.room().personAtSeat(seatOf(asha))!,
+      subject: { kind: "message", message: recorded },
+    });
+    expect(built.html.length).toBeLessThanOrEqual(30_000);
+    expect(built.text.length).toBeLessThanOrEqual(12_000);
+    expect(built.text).toContain("Conclave (conclave-assistant), Conclave AI");
+    expect(built.text).toContain('"" [cut short]');
+  });
+});

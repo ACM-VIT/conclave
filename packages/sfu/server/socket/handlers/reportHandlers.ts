@@ -1,0 +1,105 @@
+import {
+  REPORT_SUBMIT_EVENT,
+  reportRequestSchema,
+  type ReportAck,
+  type ReportTarget,
+} from "@conclave/meeting-core/report";
+import type { SeatedPerson } from "../../../config/classes/ReportEvidence.js";
+import type { Room } from "../../../config/classes/Room.js";
+import { Logger } from "../../../utilities/loggers.js";
+import { sendReportEmail, type MeetingReport } from "../../reportEmails.js";
+import type { ConnectionContext } from "../context.js";
+import { RATE_LIMITS, REPORTS_PER_PERSON, takeToken } from "../rateLimit.js";
+import { respond } from "./ack.js";
+
+type ReportSubject = MeetingReport["subject"];
+
+const findSubject = (
+  room: Room,
+  target: ReportTarget,
+  reporter: SeatedPerson,
+): ReportSubject | null => {
+  if (target.kind === "participant") {
+    const person = room.personForReport(target.userId);
+    return person && { kind: "participant", person };
+  }
+  const message = room.messageForReport(target.messageId, reporter.userKey);
+  return message && { kind: "message", message };
+};
+
+const personIn = (subject: ReportSubject): SeatedPerson =>
+  subject.kind === "participant" ? subject.person : subject.message.author;
+
+const isSamePerson = (a: SeatedPerson, b: SeatedPerson): boolean =>
+  a.userId === b.userId || a.userKey === b.userKey;
+
+export const registerReportHandlers = (context: ConnectionContext): void => {
+  const { socket, state } = context;
+
+  socket.on(
+    REPORT_SUBMIT_EVENT,
+    async (data: unknown, callback: (ack: ReportAck) => void) => {
+      const room = context.currentRoom;
+      const reporter =
+        room && context.currentClient
+          ? room.personAtSeat(context.currentClient.id)
+          : null;
+      if (!room || !reporter) {
+        respond(callback, { error: "Not in a room" });
+        return;
+      }
+
+      const request = reportRequestSchema.safeParse(data);
+      if (!request.success) {
+        respond(callback, { error: "Invalid report" });
+        return;
+      }
+      if (!takeToken(socket, "report", RATE_LIMITS.report)) {
+        respond(callback, { error: "Too many reports" });
+        return;
+      }
+
+      const { target, reason, details = "" } = request.data;
+      const subject = findSubject(room, target, reporter);
+      if (!subject) {
+        respond(callback, {
+          error:
+            target.kind === "participant"
+              ? "That person is not in this meeting"
+              : "Message not found",
+        });
+        return;
+      }
+      if (isSamePerson(personIn(subject), reporter)) {
+        respond(callback, { error: "You cannot report yourself" });
+        return;
+      }
+
+      const personKey = `${room.clientId}:${reporter.userKey}`;
+      if (
+        !state.reportsByPerson.take(personKey, REPORTS_PER_PERSON, Date.now()).ok
+      ) {
+        respond(callback, { error: "Too many reports" });
+        return;
+      }
+
+      const delivery = await sendReportEmail({
+        submittedAt: Date.now(),
+        roomCode: room.id,
+        tenant: room.clientId,
+        reason,
+        details,
+        reporter,
+        subject,
+      });
+      if (!delivery.sent) {
+        Logger.error(
+          `A report from room ${room.id} was not sent: ${delivery.error}`,
+        );
+        respond(callback, { error: "The report was not sent" });
+        return;
+      }
+      respond(callback, { ok: true });
+    },
+  );
+};

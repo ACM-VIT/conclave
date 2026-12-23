@@ -21,11 +21,11 @@ import { trackConclaveAnswerPacket } from "../conclaveRelayLifecycle.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { createChatImageUploadToken } from "../../chatImages.js";
+import { CONCLAVE_BOT_USER_ID } from "../../constants.js";
 
 const AT_DIRECT_MESSAGE_PATTERN = /^@(\S+)\s+([\s\S]+)$/;
 const DM_COMMAND_PATTERN = /^\/dm\s+(\S+)\s+([\s\S]+)$/i;
 const CONCLAVE_MENTION_PATTERN = /(^|\s)@conclave\b/i;
-const CONCLAVE_BOT_USER_ID = "conclave-assistant";
 const CONCLAVE_BOT_DISPLAY_NAME = "Conclave";
 const MAX_CONCLAVE_CONTENT_LENGTH = AI_GENERATION_LIMITS.relayContentChars;
 const MAX_CONCLAVE_REASONING_LENGTH = AI_GENERATION_LIMITS.relayReasoningChars;
@@ -894,6 +894,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           dmTargetDisplayName: dmTarget?.displayName,
         };
 
+        room.recordChatMessage(message);
         if (dmTarget) {
           targetClient!.socket.emit("chatMessage", message);
           Logger.info(
@@ -901,7 +902,6 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           );
         } else {
           socket.to(room.channelId).emit("chatMessage", message);
-          room.recordChatMessage(message);
           Logger.info(
             `Chat in room ${room.id}: ${displayName}: ${messageContent.substring(
               0,
