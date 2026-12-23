@@ -184,7 +184,7 @@ settings:
 overrides:
   '@node-minify/terser@10>terser': 5.51.4
   htmlparser2@10>domutils: 4.1.2
-  mediasoup-client: 3.26.0
+  mediasoup-client: 3.29.0
   yjs: 13.6.33
 
 patchedDependencies:
@@ -282,8 +282,8 @@ importers:
         specifier: ^1.77.0
         version: 1.77.0(@types/react@19.3.0)(react@19.3.1)
       mediasoup-client:
-        specifier: 3.26.0
-        version: 3.26.0
+        specifier: 3.29.0
+        version: 3.29.0
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -432,8 +432,8 @@ importers:
         specifier: workspace:*
         version: link:../ai
       mediasoup-client:
-        specifier: 3.26.0
-        version: 3.26.0
+        specifier: 3.29.0
+        version: 3.29.0
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -551,8 +551,8 @@ importers:
         specifier: 0.28.2
         version: 0.28.2
       mediasoup-client:
-        specifier: 3.26.0
-        version: 3.26.0
+        specifier: 3.29.0
+        version: 3.29.0
       socket.io-client:
         specifier: ^4.8.4
         version: 4.8.4(supports-color@11.0.0)
@@ -4333,9 +4333,9 @@ packages:
   mediabunny@1.66.2:
     resolution: {integrity: sha512-NTzRrBhAyRVi8qpJ9AH6XPyxiDVkfugxYY+gu3Z5zi+Nw2R/7nTAnXJEt2Ucy8wTIve1/UYGnCFf50x2LpvMDQ==}
 
-  mediasoup-client@3.26.0:
-    resolution: {integrity: sha512-XrbXA6yhBW6/MVqYSWHtZ+OiTvu3AIdXdpW6bAy7jkuhQtxQXUGv8BCssLYEt4hJC8GNwNAlTYcv/NhwSBD8tA==}
-    engines: {node: '>=22'}
+  mediasoup-client@3.29.0:
+    resolution: {integrity: sha512-rpXqXZPNcysusbEMNt0PFK86liLOs4N1j6WbSLkd3sqv3Uss6o0KJSwN/Lk7v1/FsAfuFJ7+7nFgmJ7yqDMA+g==}
+    engines: {node: '>=22.12'}
 
   mediasoup@3.34.1:
     resolution: {integrity: sha512-3BwEdLNcqIiOSFlsk/FBSnHZRScUAw1KR/sIEOtuvwsRuvLr1nmyM09XDNqXu2rf7CXYxzWRwHtf3IYH4A4hTQ==}
@@ -9268,13 +9268,13 @@ snapshots:
       '@types/dom-mediacapture-transform': 0.1.12
       '@types/dom-webcodecs': 0.1.13
 
-  mediasoup-client@3.26.0:
+  mediasoup-client@3.29.0:
     dependencies:
       '@types/debug': 4.1.13
       '@types/events-alias': '@types/events@3.0.3'
       awaitqueue: 3.3.1(supports-color@11.0.0)
       debug: 4.4.3(supports-color@11.0.0)
-      events-alias: events@3.3.0
+      events: 3.3.0
       fake-mediastreamtrack: 2.2.1
       h264-profile-level-id: 2.3.3(supports-color@11.0.0)
       sdp-transform: 3.0.0

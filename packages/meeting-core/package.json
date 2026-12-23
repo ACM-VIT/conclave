@@ -33,7 +33,7 @@
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {
-    "mediasoup-client": "^3.24.5"
+    "mediasoup-client": "3.29.0"
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@^7.0.2",

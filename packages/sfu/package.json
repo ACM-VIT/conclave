@@ -65,7 +65,7 @@
     "@types/react-dom": "^19.3.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "esbuild": "0.28.2",
-    "mediasoup-client": "3.26.0",
+    "mediasoup-client": "3.29.0",
     "socket.io-client": "^4.8.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2",
