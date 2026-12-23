@@ -78,7 +78,11 @@ enum AIProviderPolicy {
 }
 
 enum AIConsentKind: String, CaseIterable, Equatable {
-    case liveNotes, assistant
+    case liveNotes, assistant, minutes
+}
+
+struct AIConsentRefusal {
+    static let unsolvedMessage = "Conclave AI could not check what you agreed to. Please try again."
 }
 
 enum AIConsentHost: String, CaseIterable, Equatable {

@@ -367,6 +367,8 @@ final class TranscriptPresenter {
 
     private(set) var announcement: TranscriptAnnouncement? = nil
 
+    private(set) var askReturns = 0
+
     private(set) var feedbackState = MeetingShellFeedbackState(session: 0, token: FeedbackToken.baseline)
 
     let feed = TranscriptFeed()
@@ -470,7 +472,7 @@ final class TranscriptPresenter {
     }
 
     @discardableResult
-    func start(options: TranscriptStartOptions, afterConsent: (() -> Void)? = nil) -> Bool {
+    func start(options: TranscriptStartOptions, afterConsent: (() -> Void)? = nil, started: @escaping () -> Void = {}) -> Bool {
         let current = snapshot
         guard current.offersStart else { return false }
         let resume: () -> Void = afterConsent ?? { [weak self] in

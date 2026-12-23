@@ -45,7 +45,7 @@ enum AIConsentCopy {
         switch prompt.kind {
         case .liveNotes:
             return ConclaveStrings.format("Live notes send everyone’s speech to %@ to write captions, notes and minutes. Everyone in the meeting is told.", names)
-        case .assistant:
+        case .assistant, .minutes:
             return ConclaveStrings.format("Your question, the chat and the live notes go to %@ to write the answer.", names)
         }
     }

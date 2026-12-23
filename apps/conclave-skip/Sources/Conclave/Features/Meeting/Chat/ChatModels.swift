@@ -398,6 +398,13 @@ struct ChatPlaybackSnapshot: Equatable {
     let activeVoiceRowId: String
 }
 
+struct ChatReturnedMessage: Equatable {
+    let id: Int
+    let draftKey: String
+    let text: String
+    let replyRowId: String
+}
+
 struct ChatAnnouncement: Equatable {
     let id: Int
     let kind: String
@@ -411,7 +418,7 @@ enum ChatDestination: String, CaseIterable {
 }
 
 enum ChatSendResult: String, CaseIterable {
-    case dispatched, blocked, empty, awaitingConsent
+    case dispatched, blocked, empty, held
 }
 
 enum ChatRouteKind: String, CaseIterable {

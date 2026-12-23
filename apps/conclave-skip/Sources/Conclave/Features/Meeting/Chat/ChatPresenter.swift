@@ -22,6 +22,8 @@ final class ChatPresenter {
 
     private(set) var announcement: ChatAnnouncement? = nil
 
+    private(set) var returnedMessage: ChatReturnedMessage? = nil
+
     @ObservationIgnored private let rowStore = ChatRowStore()
 
     var timeline: ChatTimelineSnapshot {
@@ -337,7 +339,7 @@ final class ChatPresenter {
             let resume: () -> Void = afterConsent ?? { [weak self] in
                 _ = self?.send(text: text, suppressEmbedsFor: url)
             }
-            guard aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: resume) else { return ChatSendResult.awaitingConsent }
+            guard aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: resume) else { return ChatSendResult.held }
         }
         var implicitTarget = ""
         if route.kind == ChatRouteKind.privateText {
@@ -366,6 +368,10 @@ final class ChatPresenter {
         inlineNotice = ChatFailure.none
         publishComposer()
         return ChatSendResult.dispatched
+    }
+
+    func takeReturnedMessage(draft: String, key: String) -> String {
+        ""
     }
 
     func sendGif(_ gif: ChatGifAttachment) {

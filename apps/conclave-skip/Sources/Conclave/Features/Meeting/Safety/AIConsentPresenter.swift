@@ -77,7 +77,7 @@ final class AIConsentPresenter {
         }, proceed: next)
     }
 
-    func allowsAssistant(host: AIConsentHost, proceed next: @escaping () -> Void) -> Bool {
+    func allowsAssistant(host: AIConsentHost, key: String = "", proceed next: @escaping () -> Void) -> Bool {
         allows(AIConsentKind.assistant, host: host, companies: { room in AIProviderPolicy.assistant(room: room) }, proceed: next)
     }
 
