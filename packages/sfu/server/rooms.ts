@@ -661,7 +661,7 @@ export const getOrCreateRoomWithOrigin = async (
       const fenced = await withDeadline(
         Promise.all([
           state.roomRecovery.fence(
-            { channelId, incarnationId, takesOverRecordOf: null },
+            { clientId, channelId, incarnationId, takesOverRecordOf: null },
             generation,
             options.createdBy ?? null,
           ),

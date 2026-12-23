@@ -1762,6 +1762,7 @@ struct AdminAccessListSnapshot: Codable {
     let allowedUserKeys: [String]
     let lockedAllowedUserKeys: [String]
     let blockedUserKeys: [String]
+    let names: [String: String]?
 }
 
 struct AdminAccessListsResponse: Codable {

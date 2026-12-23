@@ -97,6 +97,7 @@ describe("the generations a lost call's passes were signed under", () => {
     ownershipGeneration: number,
     earlierPassGenerations: PassGeneration[] = [],
   ) => ({
+    clientId: "conclave",
     channelId: CHANNEL,
     incarnationId,
     takesOverRecordOf: null,
@@ -119,7 +120,7 @@ describe("the generations a lost call's passes were signed under", () => {
     useClock();
     const ledger = createRoomRecoveryLedger(createMemoryRoomRecoveryStore());
     await runs(ledger, ledgerRoom("room-2", 6));
-    expect(await ledger.fence({ channelId: CHANNEL, incarnationId: "room-3", takesOverRecordOf: null }, 7, null)).toBe(true);
+    expect(await ledger.fence({ clientId: "conclave", channelId: CHANNEL, incarnationId: "room-3", takesOverRecordOf: null }, 7, null)).toBe(true);
 
     expect((await ledger.recall(CHANNEL)).lost?.passGenerations).toEqual([{ generation: 6, until: START }]);
   });
@@ -130,7 +131,7 @@ describe("the generations a lost call's passes were signed under", () => {
     await runs(ledger, ledgerRoom("room-1", 5));
     vi.setSystemTime(START + 10_000);
     const first = (await ledger.recall(CHANNEL)).lost?.passGenerations ?? [];
-    expect(await ledger.fence({ channelId: CHANNEL, incarnationId: "room-2", takesOverRecordOf: null }, 6, null)).toBe(true);
+    expect(await ledger.fence({ clientId: "conclave", channelId: CHANNEL, incarnationId: "room-2", takesOverRecordOf: null }, 6, null)).toBe(true);
     await runs(ledger, { ...ledgerRoom("room-2", 6, first), takesOverRecordOf: "room-1" as never });
     vi.setSystemTime(START + MINUTE_MS);
 

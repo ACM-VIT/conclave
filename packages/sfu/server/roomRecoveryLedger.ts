@@ -14,7 +14,9 @@ import {
   type Dirent,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { setImmediate as yieldToCalls } from "node:timers/promises";
 import type { Room } from "../config/classes/Room.js";
+import { isInTenants } from "./clientIds.js";
 import { Logger } from "../utilities/loggers.js";
 import {
   LOST_ROOM_WINDOW_MS,
@@ -46,7 +48,8 @@ export type RoomRecoveryRecord = {
   writer: string;
   // The signed-in account the code belongs to, which hosts whenever it is
   // there. Null for a code a guest made. Kept when a meeting is over.
-  ownerEmail: string | null;
+  ownerEmail?: string | null;
+  clientId?: string;
   temporaryHostUserKey: string | null;
   coHostUserKeys: string[];
   guestPasses: Record<string, string[]>;
@@ -64,6 +67,7 @@ export type RoomRecoverySnapshot = Readonly<Omit<RoomRecoveryRecord, "generation
  * never writes over what the room that took over wrote since.
  */
 export type RoomRecoveryStore = {
+  forgetOwner: (email: string, tenants: string[]) => Promise<void>;
   // The code's newest record, as stored.
   read: (channelId: string) => Promise<unknown>;
   // Lands `record` only if the newest one was written by `record.writer` or
@@ -105,6 +109,7 @@ export type RecalledRoom = {
 
 type LedgerRoom = Pick<
   Room,
+  | "clientId"
   | "channelId"
   | "incarnationId"
   | "takesOverRecordOf"
@@ -118,11 +123,12 @@ type LedgerRoom = Pick<
   | "earlierPassGenerations"
 > & { ownershipGeneration?: number | null };
 
-type OverRoom = Pick<Room, "channelId" | "incarnationId" | "takesOverRecordOf" | "ownerEmail"> & {
+type OverRoom = Pick<Room, "clientId" | "channelId" | "incarnationId" | "takesOverRecordOf" | "ownerEmail"> & {
   ownershipGeneration?: number | null;
 };
 
 export type RoomRecoveryLedger = {
+  forgetOwner: RoomRecoveryStore["forgetOwner"];
   noteRunning: (room: LedgerRoom) => void;
   noteOver: (room: OverRoom) => void;
   runningRecord: (room: LedgerRoom) => RoomRecoverySnapshot;
@@ -133,7 +139,7 @@ export type RoomRecoveryLedger = {
     generation: number | undefined,
   ) => Promise<boolean>;
   fence: (
-    room: Pick<Room, "channelId" | "incarnationId" | "takesOverRecordOf">,
+    room: Pick<Room, "clientId" | "channelId" | "incarnationId" | "takesOverRecordOf">,
     generation: number,
     createdBy: string | null,
   ) => Promise<boolean>;
@@ -174,6 +180,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
     overAt,
     writer,
     ownerEmail,
+    clientId,
     temporaryHostUserKey = null,
     coHostUserKeys,
     guestPasses = {},
@@ -184,7 +191,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
   if (liveAt !== null && typeof liveAt !== "number") return null;
   if (overAt !== null && typeof overAt !== "number") return null;
   if (typeof writer !== "string") return null;
-  if (ownerEmail !== null && typeof ownerEmail !== "string") return null;
+  if (ownerEmail !== undefined && ownerEmail !== null && typeof ownerEmail !== "string") return null;
   if (temporaryHostUserKey !== null && typeof temporaryHostUserKey !== "string") {
     return null;
   }
@@ -201,6 +208,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
     overAt,
     writer,
     ownerEmail,
+    ...(typeof clientId === "string" ? { clientId } : {}),
     temporaryHostUserKey,
     coHostUserKeys:
       coHostUserKeys ?? adminUserKeys.filter((userKey) => userKey !== temporaryHostUserKey),
@@ -226,10 +234,32 @@ const generationOf = (raw: unknown): number | null => {
   return typeof generation === "number" ? generation : null;
 };
 
+const withoutOwner = (record: RoomRecoveryRecord, email: string): RoomRecoveryRecord => ({
+  ...record,
+  ownerEmail: undefined,
+  hostUserKey: record.hostUserKey === email ? null : record.hostUserKey,
+  temporaryHostUserKey: record.temporaryHostUserKey === email ? null : record.temporaryHostUserKey,
+  adminUserKeys: record.adminUserKeys.filter((key) => key !== email),
+  coHostUserKeys: record.coHostUserKeys.filter((key) => key !== email),
+  readmissionRequiredUserKeys: record.readmissionRequiredUserKeys.filter((key) => key !== email),
+  guestPasses: Object.fromEntries(Object.entries(record.guestPasses).filter(([key]) => key !== email)),
+});
+
 const writeIfFollowing =
   (record: RoomRecoveryRecord, takesOver: string | null) =>
-  (current: unknown): RoomRecoveryRecord | null =>
-    mayFollow(current, record, takesOver) ? record : null;
+  (current: unknown): RoomRecoveryRecord | null => {
+    if (!mayFollow(current, record, takesOver)) return null;
+    const newest = parseRoomRecoveryRecord(current);
+    return record.ownerEmail && newest?.writer === record.writer && newest.ownerEmail === undefined
+      ? withoutOwner(record, record.ownerEmail)
+      : record;
+  };
+
+const ownedIn = (raw: unknown, email: string, tenants: string[]): RoomRecoveryRecord | null => {
+  const record = parseRoomRecoveryRecord(raw);
+  if (record?.ownerEmail !== email) return null;
+  return record.clientId === undefined || isInTenants(tenants, record.clientId) ? record : null;
+};
 
 const mayFollow = (
   newest: unknown,
@@ -275,13 +305,25 @@ const tombstoneOf = (raw: unknown): Record<string, unknown> => {
     readmissionRequiredUserKeys: [],
     overAt: null,
     ...(writer === null ? {} : { writer }),
-    ownerEmail: record?.ownerEmail ?? null,
+    ownerEmail: record ? record.ownerEmail : null,
+    clientId: record?.clientId,
     temporaryHostUserKey: null,
     ...(record?.generation === undefined ? {} : { generation: record.generation }),
   };
 };
 const isTombstone = (raw: unknown): boolean =>
   JSON.stringify(raw) === JSON.stringify(tombstoneOf(raw));
+
+const NOTHING_RECORDED = {
+  liveAt: null,
+  hostUserKey: null,
+  adminUserKeys: [],
+  readmissionRequiredUserKeys: [],
+  overAt: null,
+  temporaryHostUserKey: null,
+  coHostUserKeys: [],
+  guestPasses: {},
+} satisfies Partial<RoomRecoveryRecord>;
 
 // Rooms this SFU has seen finish, newest last. Such a room never writes
 // again, so a room may always take over a record one of them holds.
@@ -362,6 +404,7 @@ export const createRoomRecoveryLedger = (
         overAt: stillVoids(room.recoveryPassesVoidUntil),
         writer: room.incarnationId,
         ownerEmail: room.ownerEmail,
+        clientId: room.clientId,
         temporaryHostUserKey:
           [...room.hostReasons].find(([, reason]) => reason === "temporary")?.[0] ?? null,
         coHostUserKeys: [...room.hostReasons]
@@ -387,6 +430,7 @@ export const createRoomRecoveryLedger = (
       overAt: Date.now(),
       writer: room.incarnationId,
       ownerEmail: room.ownerEmail,
+      clientId: room.clientId,
       temporaryHostUserKey: null,
       coHostUserKeys: [],
       guestPasses: {},
@@ -401,6 +445,7 @@ export const createRoomRecoveryLedger = (
   };
 
   return {
+    forgetOwner: store.forgetOwner,
     runningRecord,
     overRecord,
     saveRecord,
@@ -411,21 +456,13 @@ export const createRoomRecoveryLedger = (
           const fenced = generationOf(current);
           if (fenced !== null && fenced > generation) return null;
           const newest = parseRoomRecoveryRecord(current);
-          return newest
-            ? { ...newest, writer: room.incarnationId, generation }
-            : {
-                liveAt: null,
-                hostUserKey: null,
-                adminUserKeys: [],
-                readmissionRequiredUserKeys: [],
-                overAt: null,
-                writer: room.incarnationId,
-                ownerEmail: createdBy,
-                temporaryHostUserKey: null,
-                coHostUserKeys: [],
-                guestPasses: {},
-                generation,
-              };
+          return {
+            ...(newest ?? NOTHING_RECORDED),
+            writer: room.incarnationId,
+            clientId: room.clientId,
+            ownerEmail: newest?.ownerEmail === undefined ? createdBy : newest.ownerEmail,
+            generation,
+          };
         })
         .catch((error) => {
           Logger.error(`Failed to fence the recovery record of ${room.channelId}`, error);
@@ -487,7 +524,7 @@ export const createRoomRecoveryLedger = (
             : null,
         passesVoidUntil: stillVoids(record?.overAt ?? null),
         lastWriter: writerOf(stored),
-        owner: record ? { email: record.ownerEmail } : null,
+        owner: record?.ownerEmail === undefined ? null : { email: record.ownerEmail },
       };
     },
   };
@@ -506,6 +543,12 @@ export const createMemoryRoomRecoveryStore = (): RoomRecoveryStore => {
     return true;
   };
   return {
+    forgetOwner: async (email, tenants) => {
+      for (const channel of records.keys()) {
+        const current = ownedIn(read(channel), email, tenants);
+        if (current) records.set(channel, JSON.stringify(withoutOwner(current, email)));
+      }
+    },
     read: async (channelId) => read(channelId),
     write: (channelId, record, takesOver) =>
       update(channelId, writeIfFollowing(record, takesOver)),
@@ -616,7 +659,9 @@ export const createFileRoomRecoveryStore = (
     } finally {
       rmSync(pending, { force: true });
     }
-    return versionsIn(room)[0] === version;
+    if (versionsIn(room)[0] === version) return true;
+    rmSync(versionPath(room, version), { force: true });
+    return false;
   };
   // Says whether the room is settled: it holds a tombstone and nothing else.
   const pruneRoom = (room: string): boolean => {
@@ -709,6 +754,29 @@ export const createFileRoomRecoveryStore = (
     throw new Error(`Gave up writing the recovery record of ${channelId}`);
   };
   return {
+    forgetOwner: async (email, tenants) => {
+      const entries = unlessGone(() => readdirSync(directory, { withFileTypes: true })) ?? [];
+      for (const entry of entries) {
+        if (!entry.isDirectory()) continue;
+        await yieldToCalls();
+        const room = join(directory, entry.name);
+        for (let attempt = 0; ; attempt += 1) {
+          const newest = newestIn(room);
+          if (!newest) break;
+          const record = ownedIn(newest.stored, email, tenants);
+          if (!record) break;
+          if (attempt === WRITE_ATTEMPTS) throw new Error("Could not remove room ownership");
+          if (publish(room, newest.version + 1, withoutOwner(record, email))) break;
+        }
+        for (const version of versionsIn(room).slice(1)) {
+          const path = versionPath(room, version);
+          const text = unlessGone(() => readFileSync(path, "utf8"));
+          if (text && ownedIn(parsedOrUndefined(text), email, tenants)) {
+            rmSync(path, { force: true });
+          }
+        }
+      }
+    },
     read: async (channelId) => newestIn(roomOf(channelId))?.stored ?? null,
     write: (channelId, record, takesOver) =>
       update(channelId, writeIfFollowing(record, takesOver)),

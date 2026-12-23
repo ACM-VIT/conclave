@@ -18,7 +18,7 @@ const roomIn = (clientId: string): RoomSnapshot => ({
   quality: "standard",
   appsState: { activeAppId: null, locked: false },
   policies: {} as RoomPolicies,
-  access: { allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [] },
+  access: { allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [], names: {} },
   counts: {
     participants: 0,
     activeParticipants: 0,

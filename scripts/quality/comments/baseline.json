@@ -7,7 +7,6 @@
   "apps/conclave-skip/Sources/Conclave/Core/Models/SocketMessages.swift": 2,
   "apps/conclave-skip/Sources/Conclave/Core/Networking/SfuEvents.swift": 1,
   "apps/conclave-skip/Sources/Conclave/Core/Networking/SfuJoinService.swift": 3,
-  "apps/conclave-skip/Sources/Conclave/Core/Session/MeetingSessionPolicies.swift": 6,
   "apps/conclave-skip/Sources/Conclave/Core/State/MeetingState.swift": 1,
   "apps/conclave-skip/Sources/Conclave/Core/WebRTC/WebRTCClient.swift": 3,
   "apps/conclave-skip/Sources/Conclave/Features/Join/EntryPolicies.swift": 3,

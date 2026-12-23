@@ -260,10 +260,10 @@ final class SocketIOManager {
     func getAdminParticipants() async throws -> [AdminRoomParticipantSnapshot] { fatalError() }
     func getAdminPendingUsers() async throws -> [PendingUserSnapshot] { fatalError() }
     func getAccessLists() async throws -> AdminAccessListSnapshot { fatalError() }
-    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessListSnapshot { fatalError() }
-    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessListSnapshot { fatalError() }
-    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessListSnapshot { fatalError() }
-    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessListSnapshot { fatalError() }
+    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessMutationResponse { fatalError() }
+    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessMutationResponse { fatalError() }
+    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessMutationResponse { fatalError() }
+    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessMutationResponse { fatalError() }
     func broadcastAdminNotice(message: String, level: AdminNoticeLevel) async throws -> AdminNoticeResponse { fatalError() }
     func endRoom(message: String?, delayMs: Int?) async throws -> AdminEndRoomResponse { fatalError() }
     func closeRoom(message: String?, delayMs: Int?) async throws -> AdminEndRoomResponse { fatalError() }

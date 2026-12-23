@@ -1,3 +1,4 @@
+import { publicName } from "@conclave/meeting-core/public-name";
 import type { Express, Request, Response } from "express";
 import { Logger } from "../../utilities/loggers.js";
 import { drainCalendarTasks } from "../calendarTasks.js";
@@ -114,7 +115,7 @@ export const publicMeetingView = (meeting: ScheduledMeeting) => ({
   clientId: meeting.clientId,
   roomCode: meeting.roomCode,
   title: meeting.title,
-  hostName: meeting.hostName,
+  hostName: publicName(meeting.hostName),
   scheduledStartAt: meeting.scheduledStartAt,
   scheduledEndAt: meeting.scheduledEndAt,
   status: meeting.status,
