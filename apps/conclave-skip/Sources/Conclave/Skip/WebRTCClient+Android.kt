@@ -332,8 +332,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         private const val CONSUMER_RESET_MAX_ATTEMPTS = 2
         private const val PRE_JOIN_CAMERA_RELEASE_SETTLE_MS = 350L
         private const val RETIRED_TRANSPORT_DISPOSE_DELAY_MS = 45_000L
-        private const val WEBRTC_NETWORK_PRIORITY_VERY_LOW = 0
         private const val WEBRTC_NETWORK_PRIORITY_LOW = 1
+        private const val SILENT_AUDIO_ID = "silent-audio"
         private const val WEBRTC_NETWORK_PRIORITY_HIGH = 3
     }
 
@@ -2120,10 +2120,14 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     /** A caller cancelled mid-ack still gets its producer closed on both ends, since the SFU already registered it. */
     private suspend fun produceOnSendTransportLane(transport: SendTransport, produce: () -> Producer): Producer {
         val lane = sendTransportLane
+        val session = sendSession
         var created: Producer? = null
         try {
             val producer = withContext(NonCancellable) {
-                onSendTransportLane(transport, produce).also { producer ->
+                onSendTransportLane(transport) {
+                    session?.negotiateAudioFirst(transport)
+                    produce()
+                }.also { producer ->
                     if (lane != null) sendProducerLanes[producer] = lane
                     created = producer
                 }
@@ -3885,9 +3889,22 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         )
         val simulcastEncodings = webcamEncodings(currentVideoQuality, connectionQuality)
         val singleLayerEncodings = webcamFallbackSingleLayerEncodings(currentVideoQuality, connectionQuality)
+        val session = sendSession
         var usedSingleLayerFallback = false
         lastWebcamProduceUsedSingleLayerFallback = false
         val producer = produceOnSendTransportLane(transport) {
+            fun produceSingleLayer(): Producer {
+                usedSingleLayerFallback = true
+                return transport.produce(
+                    this,
+                    mediaTrack,
+                    singleLayerEncodings,
+                    codecOptions,
+                    preferredCodec,
+                    appData
+                )
+            }
+            if (session?.canSendLayers == false) return@produceOnSendTransportLane produceSingleLayer()
             try {
                 transport.produce(
                     this,
@@ -3899,15 +3916,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 )
             } catch (error: Throwable) {
                 debugLog("[WebRTC] Webcam simulcast produce failed; retrying single-layer: ${error}")
-                usedSingleLayerFallback = true
-                transport.produce(
-                    this,
-                    mediaTrack,
-                    singleLayerEncodings,
-                    codecOptions,
-                    preferredCodec,
-                    appData
-                )
+                mainHandler.post { CallDiagnostics.shared.record(code = "media.webcamSimulcastFallback") }
+                produceSingleLayer()
             }
         }
         lastWebcamProduceUsedSingleLayerFallback = usedSingleLayerFallback
@@ -4659,11 +4669,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 encoding.maxBitrateBps = spec.maxBitrateBps
                 encoding.maxFramerate = fps
                 encoding.numTemporalLayers = WebcamTemporalLayerPolicy.temporalLayerCount
-                encoding.networkPriority = if (spec.rid == "f") {
-                    WEBRTC_NETWORK_PRIORITY_LOW
-                } else {
-                    WEBRTC_NETWORK_PRIORITY_VERY_LOW
-                }
+                encoding.networkPriority = WEBRTC_NETWORK_PRIORITY_LOW
             }
         }
     }
@@ -4961,7 +4967,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private fun evaluateWebcamTopologyTransition(
         nowMonotonicMs: Double = webcamTopologyMonotonicMs(),
     ) {
-        if (webcamReceiverCapacityRoomId == null) {
+        if (webcamReceiverCapacityRoomId == null || sendSession?.canSendLayers == false) {
             webcamTopologyWakeJob?.cancel()
             webcamTopologyWakeJob = null
             return
@@ -7963,9 +7969,55 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
      */
     internal inner class SendSessionListener(private val socket: SocketIOManager) : SendTransport.Listener {
         val ended = CompletableDeferred<Unit>()
+        @Volatile private var firstNegotiatedKind: String? = null
+        private var isNegotiatingSilentAudio = false
+        private var heldDtlsParameters: String? = null
+
+        val canSendLayers: Boolean get() = firstNegotiatedKind == "audio"
+
+        fun negotiateAudioFirst(transport: SendTransport) {
+            if (firstNegotiatedKind != null || ended.isCompleted) return
+            isNegotiatingSilentAudio = true
+            try {
+                produceSilentAudio(transport)
+            } catch (error: Throwable) {
+                debugLog("[WebRTC] Silent audio section failed: ${error}")
+                mainHandler.post { CallDiagnostics.shared.record(code = "media.silentAudioFailed") }
+            } finally {
+                isNegotiatingSilentAudio = false
+                heldDtlsParameters?.let { onConnect(transport, it) }
+                heldDtlsParameters = null
+            }
+        }
+
+        private fun produceSilentAudio(transport: SendTransport) {
+            val factory = peerConnectionFactory ?: throw ErrorException("WebRTC factory unavailable")
+            val source = factory.createAudioSource(MediaConstraints())
+            try {
+                val track = factory.createAudioTrack(SILENT_AUDIO_ID, source)
+                try {
+                    transport.produce(
+                        Producer.Listener {},
+                        track,
+                        listOf(RtpParameters.Encoding(null, false, null)),
+                        null,
+                        null,
+                        "{}",
+                    ).close()
+                } finally {
+                    track.dispose()
+                }
+            } finally {
+                source.dispose()
+            }
+        }
 
         override fun onConnect(transport: Transport, dtlsParameters: String) {
             if (ended.isCompleted) return
+            if (isNegotiatingSilentAudio) {
+                heldDtlsParameters = dtlsParameters
+                return
+            }
             connectTransport(transport, dtlsParameters, socket, ended)
         }
 
@@ -7975,6 +8027,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
         override fun onProduce(transport: Transport, kind: String, rtpParameters: String, appData: String): String {
             if (ended.isCompleted) return ""
+            if (firstNegotiatedKind == null) firstNegotiatedKind = kind
+            if (isNegotiatingSilentAudio) return SILENT_AUDIO_ID
             return produceSignal(transport, kind, rtpParameters, appData, socket, ended)
         }
 
