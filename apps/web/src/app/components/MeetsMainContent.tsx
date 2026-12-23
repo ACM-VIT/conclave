@@ -863,6 +863,7 @@ export default function MeetsMainContent({
   const [participantAudioPlaybackAttempt, setParticipantAudioPlaybackAttempt] =
     useState(0);
   const [isHostControlsOpen, setIsHostControlsOpen] = useState(false);
+  if (isHostControlsOpen && !isAdmin) setIsHostControlsOpen(false);
   const [isVideoEffectsOpen, setIsVideoEffectsOpen] = useState(false);
   const [isViewPanelOpen, setIsViewPanelOpen] = useState(false);
   const [isDeviceSettingsOpen, setIsDeviceSettingsOpen] = useState(false);
