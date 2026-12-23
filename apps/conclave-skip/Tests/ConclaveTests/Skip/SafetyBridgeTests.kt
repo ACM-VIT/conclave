@@ -61,7 +61,7 @@ class SafetyBridgeTests {
 
     @Test fun aReportNamesOnlyTheTargetOnTheWire() = runBlocking {
         val (manager, wire) = connect(mapOf("report:submit" to JSONObject().put("ok", true)))
-        assertTrue(manager.submitReport(ReportPolicy.request(target = message, reason = ReportReason.sexual, details = "  bad \n")))
+        assertTrue(manager.submitReport(ReportPolicy.request(target = message, reason = ReportReason.sexual, details = "  bad \n")).isSent)
         val sent = wire.requests["report:submit"]!!
         assertEquals(setOf("target", "reason", "details"), sent.keys().asSequence().toSet())
         assertEquals("sexual", sent.getString("reason"))
@@ -69,7 +69,7 @@ class SafetyBridgeTests {
         assertEquals(mapOf("kind" to "message", "messageId" to "s-1"),
             sent.getJSONObject("target").let { target -> target.keys().asSequence().associateWith { target.getString(it) } })
 
-        assertTrue(manager.submitReport(ReportPolicy.request(target = priya, reason = ReportReason.hate, details = " ")))
+        assertTrue(manager.submitReport(ReportPolicy.request(target = priya, reason = ReportReason.hate, details = " ")).isSent)
         val bare = wire.requests["report:submit"]!!
         assertEquals(setOf("target", "reason"), bare.keys().asSequence().toSet())
         assertEquals("u-priya", bare.getJSONObject("target").getString("userId"))
@@ -78,12 +78,19 @@ class SafetyBridgeTests {
 
     @Test fun anErrorAnswerIsNeverASentReport() = runBlocking {
         val (manager, _) = connect(mapOf("report:submit" to JSONObject().put("error", "Mail is down")))
-        val sent = try {
-            manager.submitReport(ReportPolicy.request(target = priya, reason = ReportReason.spam, details = ""))
-        } catch (_: Throwable) {
-            false
+        val answer = manager.submitReport(ReportPolicy.request(target = priya, reason = ReportReason.spam, details = ""))
+        assertFalse(answer.isSent)
+        assertEquals("Couldn’t send the report. Email conclave@acmvit.in instead.", reportFailureOf(context, answer.waitMinutes))
+    }
+
+    @Test fun aLimitedReportSaysWhenToTryAgain() = runBlocking {
+        for ((wait, text) in listOf(0.0 to "a minute", 60_000.0 to "a minute", 90_001.0 to "2 minutes", 3_600_000.0 to "60 minutes")) {
+            val (manager, _) = connect(mapOf("report:submit" to JSONObject().put("error", "Too many reports.").put("retryAfterMs", wait)))
+            val answer = manager.submitReport(ReportPolicy.request(target = priya, reason = ReportReason.spam, details = ""))
+            assertFalse(answer.isSent)
+            assertEquals("Too many reports right now. Try again in $text, or email conclave@acmvit.in.",
+                reportFailureOf(context, answer.waitMinutes))
         }
-        assertFalse(sent)
     }
 
     @Test fun theRoomsModelsNameTheProvidersOnJoinAndOnChange() = runBlocking {
@@ -138,6 +145,7 @@ class SafetyBridgeTests {
         fun session(status: String, startedAt: Long? = null, requestId: String? = null) {
             val session = JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe").put("qaModel", "gpt-5.6-terra")
                 .put("controller", JSONObject().put("userId", "me").put("displayName", "Me"))
+                .put("startedAt", startedAt ?: JSONObject.NULL).putOpt("requestId", requestId)
             onMessage?.invoke(JSONObject().put("type", "snapshot").put("session", session).toString())
         }
 
@@ -146,7 +154,6 @@ class SafetyBridgeTests {
                 .put("request", request).put("requestId", id).put("companies", JSONArray(companies))
                 .put("notesStartedAt", startedAt ?: JSONObject.NULL).toString())
         }
-                .put("startedAt", startedAt ?: JSONObject.NULL).putOpt("requestId", requestId)
     }
 
     private class AssistantServer(private val answers: List<Pair<Int, String>>) : AutoCloseable {
@@ -244,20 +251,13 @@ class SafetyBridgeTests {
         worker.refuse("qa.ask", id, listOf("anthropic"), startedAt)
         assertEquals(listOf(id), notes.state.unsentQuestionIds.toList())
         notes.yes()
+        assertEquals("the same notes", startedAt, worker.messages.last().getLong("notesStartedAt"))
         assertEquals(listOf(id, "What did we decide?"), worker.messages.last().let { listOf(it.getString("id"), it.getString("question")) })
         assertEquals(setOf("openai", "anthropic"), companies(worker.messages.last()))
         assertTrue(notes.state.unsentQuestionIds.toList().isEmpty())
         worker.refuse("qa.ask", id, listOf("anthropic"), startedAt)
         assertNull("another yes to the same company solves nothing", notes.consent.prompt)
         assertEquals(AIConsentRefusal.unsolvedMessage, notes.state.qaMessages.toList().last().error)
-    }
-        assertEquals("the same notes", startedAt, worker.messages.last().getLong("notesStartedAt"))
-
-    @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {
-        val refusal = JSONObject().put("code", "ai_consent_required").put("error", "Agree first.")
-            .put("companies", JSONArray(listOf("anthropic"))).toString()
-        val answer = "data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: {\"type\":\"done\"}\n\n"
-        AssistantServer(listOf(403 to refusal, 200 to answer)).use { server ->
 
         notes.service.ask("Who owns the deck?")
         worker.refuse("qa.ask", worker.messages.last().getString("id"), listOf("sarvam"), startedAt)
@@ -267,6 +267,13 @@ class SafetyBridgeTests {
         assertNull("the question was about other notes", notes.consent.prompt)
         assertEquals(sent, worker.sent.size)
         assertTrue("nobody agreed to the new notes", notes.consent.agreedLiveNotes.toList().isEmpty())
+    }
+
+    @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {
+        val refusal = JSONObject().put("code", "ai_consent_required").put("error", "Agree first.")
+            .put("companies", JSONArray(listOf("anthropic"))).toString()
+        val answer = "data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: {\"type\":\"done\"}\n\n"
+        AssistantServer(listOf(403 to refusal, 200 to answer)).use { server ->
             val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
             val (manager, wire) = connect(emptyMap())
             manager.onRoomAIChanged = { consent.applyRoom(it) }

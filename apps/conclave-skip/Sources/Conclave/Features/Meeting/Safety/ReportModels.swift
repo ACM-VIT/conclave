@@ -46,6 +46,7 @@ enum ReportContact {
 
 enum ReportPolicy {
     static let detailsLimit = 1000
+    static let maxWaitMinutes = 1_440.0
 
     static func clampedDetails(_ text: String) -> String {
         if ChatComposerPolicy.utf16Length(text) <= detailsLimit { return text }
@@ -84,7 +85,18 @@ struct ReportSubmitTarget: Codable, Equatable {
 }
 
 struct ReportSubmitResponse: Codable, Equatable {
-    let ok: Bool
+    static let sent = ReportSubmitResponse(ok: true)
+    static let failed = ReportSubmitResponse()
+
+    var ok: Bool? = nil
+    var retryAfterMs: Double? = nil
+
+    var isSent: Bool { ok == true }
+
+    var waitMinutes: Int {
+        guard let retryAfterMs else { return 0 }
+        return Int(min(ReportPolicy.maxWaitMinutes, max(1.0, (retryAfterMs / 60_000.0).rounded(.up))))
+    }
 }
 
 struct ReportSubmitRequest: Codable, Equatable {

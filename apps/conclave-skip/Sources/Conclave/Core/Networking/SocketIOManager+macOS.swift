@@ -102,7 +102,7 @@ final class SocketIOManager {
     var testChatReactionError: Error?
     var testChatReactionResult: [ChatMessageReaction]?
     var testReports: [ReportSubmitRequest] = []
-    var testReportDelivers = true
+    var testReportAnswer = ReportSubmitResponse.sent
     var testTranscriptToken: TranscriptTokenResponse?
     var testRoomAI: (@MainActor () async throws -> RoomAIState)?
     var testConclaveAuthorization: (@MainActor () async throws -> ConclaveAuthorizeResponse)?
@@ -383,9 +383,9 @@ final class SocketIOManager {
         if let testRoomAI { return try await testRoomAI() }
         return RoomAIState(assistantModel: nil, features: nil)
     }
-    func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
         testReports.append(request)
-        return testReportDelivers
+        return testReportAnswer
     }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {
         TranscriptSfuRelayStatusResponse(mode: "sfu", status: "unsupported", available: false, reason: nil, updatedAt: 0)

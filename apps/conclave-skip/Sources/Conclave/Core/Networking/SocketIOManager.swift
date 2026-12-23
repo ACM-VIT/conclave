@@ -1359,9 +1359,9 @@ final class SocketIOManager {
         return try JSONDecoder().decode(RoomAISettingsResponse.self, from: data).state
     }
 
-    func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
-        let data = try await emit(event: ReportSubmitRequest.event, payload: request)
-        return try JSONDecoder().decode(ReportSubmitResponse.self, from: data).ok
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
+        let data = try await emitAllowingServerError(event: ReportSubmitRequest.event, payload: request)
+        return try JSONDecoder().decode(ReportSubmitResponse.self, from: data)
     }
 
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {

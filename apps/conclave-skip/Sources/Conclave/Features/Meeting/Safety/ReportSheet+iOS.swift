@@ -52,7 +52,7 @@ private struct ReportForm: View {
                             await Task.yield()
                             withAnimation { reader.scrollTo(ReportFailureLine.anchor, anchor: .bottom) }
                         }
-                        AccessibilityNotification.Announcement(ReportCopy.failure).post()
+                        AccessibilityNotification.Announcement(ReportCopy.failure(waitMinutes: report.waitMinutes)).post()
                     }
                 }
         }
@@ -92,7 +92,7 @@ private struct ReportForm: View {
                     .listRowBackground(Color.clear)
                     .listRowSeparator(.hidden)
                 if report.phase == ReportPhase.failed {
-                    ReportFailureLine()
+                    ReportFailureLine(waitMinutes: report.waitMinutes)
                         .padding(.horizontal, CGFloat(DesignTokens.space8))
                         .padding(.bottom, CGFloat(DesignTokens.space16))
                         .listRowInsets(EdgeInsets())
@@ -152,6 +152,8 @@ private struct ReportSendRow: View {
 private struct ReportFailureLine: View {
     static let anchor = "report.failureLine"
 
+    let waitMinutes: Int
+
     var body: some View {
         Text(line)
             .font(.footnote)
@@ -173,7 +175,7 @@ private struct ReportFailureLine: View {
     }
 
     private var line: AttributedString {
-        var text = AttributedString(ReportCopy.failure)
+        var text = AttributedString(ReportCopy.failure(waitMinutes: waitMinutes))
         if let range = text.range(of: ReportContact.email) {
             text[range].link = URL(string: ReportContact.mailURL)
             text[range].underlineStyle = .single

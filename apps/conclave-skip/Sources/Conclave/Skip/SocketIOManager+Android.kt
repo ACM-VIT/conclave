@@ -1306,9 +1306,9 @@ internal class SocketIOManager {
         return JSONDecoder().decode(RoomAISettingsResponse::class, from = data).state
     }
 
-    internal suspend fun submitReport(request: ReportSubmitRequest): Boolean {
-        val data = emit(ReportSubmitRequest.event, request)
-        return JSONDecoder().decode(ReportSubmitResponse::class, from = data).ok
+    internal suspend fun submitReport(request: ReportSubmitRequest): ReportSubmitResponse {
+        val data = emitAllowingServerError(ReportSubmitRequest.event, request)
+        return JSONDecoder().decode(ReportSubmitResponse::class, from = data)
     }
 
     internal suspend fun getTranscriptSfuRelayStatus(): TranscriptSfuRelayStatusResponse {

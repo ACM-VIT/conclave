@@ -5954,6 +5954,12 @@
     "Top Right" : {
       "extractionState" : "manual"
     },
+    "Too many reports right now. Try again in %lld minutes, or email %@." : {
+      "extractionState" : "manual"
+    },
+    "Too many reports right now. Try again in a minute, or email %@." : {
+      "extractionState" : "manual"
+    },
     "Topics" : {
       "extractionState" : "manual"
     },

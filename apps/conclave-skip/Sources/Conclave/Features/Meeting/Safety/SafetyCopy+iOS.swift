@@ -26,8 +26,13 @@ enum ReportCopy {
         return target.kind == ReportTargetKind.message ? text + " " + ConclaveStrings.text("The message is included.") : text
     }
 
-    static var failure: String {
-        ConclaveStrings.format("Couldn’t send the report. Email %@ instead.", ReportContact.email)
+    static func failure(waitMinutes: Int) -> String {
+        switch waitMinutes {
+        case 0: return ConclaveStrings.format("Couldn’t send the report. Email %@ instead.", ReportContact.email)
+        case 1: return ConclaveStrings.format("Too many reports right now. Try again in a minute, or email %@.", ReportContact.email)
+        default: return ConclaveStrings.format("Too many reports right now. Try again in %lld minutes, or email %@.", waitMinutes,
+                                               ReportContact.email)
+        }
     }
 }
 

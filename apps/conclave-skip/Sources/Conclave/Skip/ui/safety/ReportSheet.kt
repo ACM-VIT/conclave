@@ -124,7 +124,7 @@ private fun ReportFormContent(report: ReportPresenter, target: ReportTarget, tit
         )
         ConclaveText(reportFootnoteOf(context, target), line = "report.footnote", style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant, modifier = Modifier.testTag("report.footnote"))
-        if (report.phase == ReportPhase.failed) ReportFailureLine()
+        if (report.phase == ReportPhase.failed) ReportFailureLine(report.waitMinutes)
         ConclaveButton(
             title = conclaveString("saf_send_report"),
             role = ConclaveButtonRole.Primary,
@@ -141,9 +141,9 @@ private fun ReportFormContent(report: ReportPresenter, target: ReportTarget, tit
 }
 
 @Composable
-private fun ReportFailureLine() {
+private fun ReportFailureLine(waitMinutes: Int) {
     val scheme = MaterialTheme.colorScheme
-    val text = reportFailureOf(LocalContext.current)
+    val text = reportFailureOf(LocalContext.current, waitMinutes)
     val start = text.indexOf(ReportContact.email)
     val linked = remember(text, scheme.primary) {
         buildAnnotatedString {

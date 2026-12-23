@@ -21,7 +21,11 @@ internal fun reportFootnoteOf(context: Context, target: ReportTarget): String {
     return if (target.kind == ReportTargetKind.message) text + " " + conclaveStringOf(context, "saf_report_footnote_message") else text
 }
 
-internal fun reportFailureOf(context: Context): String = conclaveStringOf(context, "saf_report_failed", ReportContact.email)
+internal fun reportFailureOf(context: Context, waitMinutes: Int): String = when (waitMinutes) {
+    0 -> conclaveStringOf(context, "saf_report_failed", ReportContact.email)
+    1 -> conclaveStringOf(context, "saf_report_wait_minute", ReportContact.email)
+    else -> conclaveStringOf(context, "saf_report_wait_minutes", waitMinutes, ReportContact.email)
+}
 
 internal fun aiProviderNamesOf(context: Context, providers: List<String>): String =
     ListFormatter.getInstance(context.resources.configuration.locales[0]).format(providers)

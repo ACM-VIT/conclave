@@ -10,6 +10,12 @@ struct SafetyWire {
     let notesRefusals: [[String: Any]]
     let unreadableRefusals: [[String: Any]]
 
+    static func reportAnswer(_ name: String) throws -> ReportSubmitResponse {
+        let url = try #require(Bundle.module.url(forResource: "SafetyWire", withExtension: "json"))
+        let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        return try JSONDecoder().decode(ReportSubmitResponse.self, from: JSONSerialization.data(withJSONObject: try #require(json[name])))
+    }
+
     static func load() throws -> SafetyWire {
         let url = try #require(Bundle.module.url(forResource: "SafetyWire", withExtension: "json"))
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])

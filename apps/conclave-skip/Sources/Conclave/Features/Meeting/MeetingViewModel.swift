@@ -1377,7 +1377,7 @@ final class MeetingViewModel {
         }
 
         chat.report.submit = { [weak self] request in
-            await self?.submitReport(request) ?? false
+            await self?.submitReport(request) ?? ReportSubmitResponse.failed
         }
 
         chat.gifSearch = { kind, query, page in
@@ -1389,8 +1389,8 @@ final class MeetingViewModel {
         bindChatInputs()
     }
 
-    private func submitReport(_ request: ReportSubmitRequest) async -> Bool {
-        (try? await socketManager.submitReport(request)) ?? false
+    private func submitReport(_ request: ReportSubmitRequest) async -> ReportSubmitResponse {
+        (try? await socketManager.submitReport(request)) ?? ReportSubmitResponse.failed
     }
 
     func openTranscriptStream() {
@@ -13035,10 +13035,10 @@ final class MeetingViewModel {
             } else if let relay = result.relay {
                 appendConclaveAssistantAnswer(relay: relay, fallbackContent: result.content)
             } else {
-            recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
-                                                         failed: result.content.isEmpty)
                 appendConclaveAssistantAnswer(id: answerId, content: result.content, timestamp: Date(), roomId: state.roomId)
             }
+            recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
+                                                         failed: result.content.isEmpty)
         } catch {
 
             guard isSameCallContext(context), conclaveAssistant.hasAnswer(answerId) else { return }
