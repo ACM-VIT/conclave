@@ -239,7 +239,7 @@ final class ConclaveAssistantStore {
             let empty = answer.isAsker && answer.isDone && answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             if answer.errorKind != AssistantErrorKind.none || empty { result.append(answer.id) }
         }
-        return result.sorted()
+        return result
     }
 
     func flushPending() {
