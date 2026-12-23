@@ -37,9 +37,21 @@ describe("the refusal on the wire", () => {
 
   it("is one shape for the assistant and for live notes", () => {
     expect(aiConsentRefusalSchema.parse(refusal)).toEqual(refusal);
-    const message = { ...refusal, type: "consent.required", request: "qa.ask", requestId: "qa-1" };
+    const message = {
+      ...refusal,
+      type: "consent.required",
+      request: "qa.ask",
+      requestId: "qa-1",
+      notesStartedAt: 1_766_444_400_000,
+    };
     expect(notesConsentRefusalSchema.parse(message)).toEqual(message);
     expect(aiConsentRefusalSchema.parse(message)).toEqual(refusal);
+  });
+
+  it("names the notes it is about, or that there were none", () => {
+    const message = { ...refusal, type: "consent.required", request: "session.start" };
+    expect(notesConsentRefusalSchema.parse({ ...message, notesStartedAt: null }).notesStartedAt).toBeNull();
+    expect(notesConsentRefusalSchema.safeParse(message).success).toBe(false);
   });
 
   it.each([

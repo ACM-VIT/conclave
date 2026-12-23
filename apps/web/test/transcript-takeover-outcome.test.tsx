@@ -56,6 +56,8 @@ let consent!: ReturnType<typeof useAiConsent>;
 let startRelay: ReturnType<typeof vi.fn>;
 let relayStatus: ReturnType<typeof vi.fn>;
 
+let visit: (meeting: { roomId?: string; isJoined?: boolean }) => Promise<void>;
+
 async function mount() {
   const token = async () => ({
     roomId: "room",
@@ -65,11 +67,11 @@ async function mount() {
     capabilities: { ask: true, start: true, stop: true, takeover: true },
   });
   const participants = new Map();
-  function Harness() {
+  function Harness({ roomId = "room", isJoined = true }: { roomId?: string; isJoined?: boolean }) {
     consent = useAiConsent(true, async () => null);
     controller = useMeetingTranscript({
-      roomId: "room",
-      isJoined: true,
+      roomId,
+      isJoined,
       currentUserId: "host",
       currentDisplayName: "Host",
       isMuted: true,
@@ -86,7 +88,8 @@ async function mount() {
     return null;
   }
   root = createRoot(document.createElement("div"));
-  await act(async () => root.render(<Harness />));
+  visit = (meeting) => act(async () => root.render(<Harness {...meeting} />));
+  await visit({});
   return FakeSocket.instances[0];
 }
 
@@ -706,7 +709,12 @@ describe("a relay start this tab no longer wants", () => {
 
 const sentLists = (socket: FakeSocket, type: string) =>
   socket.sent.filter((message) => message.type === type).map(({ agreedCompanies }) => agreedCompanies);
-const refuse = (socket: FakeSocket, request: string, companies: string[]) => {
+const refuse = (
+  socket: FakeSocket,
+  request: string,
+  companies: string[],
+  notesStartedAt: number | null = liveSession.startedAt,
+) => {
   const last = socket.sent.filter(({ type }) => type === request).at(-1)!;
   return act(async () =>
     socket.frame({
@@ -714,6 +722,7 @@ const refuse = (socket: FakeSocket, request: string, companies: string[]) => {
       code: "ai_consent_required",
       request,
       requestId: last.requestId ?? last.id,
+      notesStartedAt,
       companies,
     }),
   );
@@ -796,6 +805,7 @@ describe("a start or a language switch the worker refuses for want of a yes", ()
       ...first,
       requestId: expect.any(String),
       agreedCompanies: expect.arrayContaining(["openai", "sarvam"]),
+      notesStartedAt: liveSession.startedAt,
     });
     expect(second!.requestId).not.toBe(first!.requestId);
     await act(async () =>
@@ -906,7 +916,11 @@ describe("a question, a resume or a refresh the worker refuses for want of a yes
     expect(consent.request).toEqual({ use: "assistant", companies: ["anthropic"] });
     await answer(true);
     const [first, second] = socket.sent.filter(({ type }) => type === "qa.ask");
-    expect(second).toEqual({ ...first, agreedCompanies: expect.arrayContaining(["openai", "anthropic"]) });
+    expect(second).toEqual({
+      ...first,
+      agreedCompanies: expect.arrayContaining(["openai", "anthropic"]),
+      notesStartedAt: liveSession.startedAt,
+    });
 
     await act(async () =>
       socket.frame({ type: "qa.final", id: second!.id, question: "When is the launch?", answer: "Friday", status: "done" }),
@@ -953,22 +967,48 @@ describe("a question, a resume or a refresh the worker refuses for want of a yes
     expect(sentLists(socket, "minutes.refresh").at(-1)).toEqual(expect.arrayContaining(["openai", "anthropic"]));
   });
 
-  it.each([
+  const requests: [string, string, string, () => Promise<unknown> | boolean][] = [
     ["a resume", "paused", "session.resume", () => controller.resume()],
     ["a refresh", "paused", "minutes.refresh", () => controller.refreshMinutes()],
     ["a question", "paused", "qa.ask", () => controller.ask("When is the launch?")],
     ["a start", "idle", "session.start", () => controller.start({ transportMode: "sfu" })],
-  ])("closes the sheet of %s when other notes take its place", async (_what, status, type, request) => {
+  ];
+
+  it.each(requests)("names the notes the worker asked about when it repeats %s", async (_what, status, type, request) => {
     const socket = await live(status);
+    const asked = status === "idle" ? null : liveSession.startedAt;
     await act(async () => void request());
-    await refuse(socket, type, ["openai"]);
-    expect(consent.request).not.toBeNull();
-    await act(async () =>
-      socket.frame({ type: "session.state", session: { ...liveSession, status: "paused", startedAt: 9, updatedAt: 9 } }),
-    );
-    expect(consent.request).toBeNull();
+    await refuse(socket, type, ["openai"], asked);
     await answer(true);
-    expect(sentLists(socket, type)).toHaveLength(1);
+    const [first, second] = socket.sent.filter((message) => message.type === type);
+    expect(first).not.toHaveProperty("notesStartedAt");
+    expect(second).toMatchObject({ agreedCompanies: ["openai"], notesStartedAt: asked });
+  });
+
+  describe.each(requests)("closes the sheet of %s", (_what, status, type, request) => {
+    it.each([
+      [
+        "when other notes take its place",
+        (socket: FakeSocket) =>
+          act(async () =>
+            socket.frame({
+              type: "session.state",
+              session: { ...liveSession, status: "paused", startedAt: 9, updatedAt: 9 },
+            }),
+          ),
+      ],
+      ["when the person goes to another room", () => visit({ roomId: "other-room" })],
+      ["when the person leaves", () => visit({ isJoined: false })],
+    ])("%s", async (_when, happen) => {
+      const socket = await live(status);
+      await act(async () => void request());
+      await refuse(socket, type, ["openai"]);
+      expect(consent.request).not.toBeNull();
+      await happen(socket);
+      expect(consent.request).toBeNull();
+      await answer(true);
+      expect(FakeSocket.instances.flatMap((each) => sentLists(each, type))).toHaveLength(1);
+    });
   });
 
   it("stops when the worker still refuses what the person agreed to", async () => {

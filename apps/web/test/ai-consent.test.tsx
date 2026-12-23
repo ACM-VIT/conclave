@@ -291,6 +291,20 @@ describe("asking before speech or text goes to a company", () => {
     expect(abandoned).toHaveBeenCalledWith(false);
     expect(sheet()).toBeNull();
   });
+
+  it.each([
+    ["first", [false, true]],
+    ["second", [true, false]],
+  ])("keeps one sheet for two requests and gives no yes to the %s once it is dropped", async (which, answers) => {
+    const requests = [new AbortController(), new AbortController()] as const;
+    const first = await ask("assistant", () => ["openai"], requests[0].signal);
+    const second = await ask("assistant", () => ["openai"], requests[1].signal);
+    await act(async () => requests[which === "first" ? 0 : 1].abort());
+    expect(sheet()).not.toBeNull();
+    await press("Continue");
+    expect(first).toHaveBeenCalledWith(answers[0]);
+    expect(second).toHaveBeenCalledWith(answers[1]);
+  });
 });
 
 describe("a question to Conclave AI in the chat", () => {

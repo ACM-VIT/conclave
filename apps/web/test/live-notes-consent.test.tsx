@@ -38,9 +38,9 @@ describe("starting live notes", () => {
   let roomAi: RoomAiController;
   let keys: Partial<Record<"openai" | "sarvam" | "anthropic", boolean>>;
 
-  const panel = (status: string) =>
+  const panel = (status: string, startedAt: number | null) =>
     ({
-      session: { status, transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" },
+      session: { status, startedAt, transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" },
       globalProviderKeysAvailable: keys,
       supportsCaptionLanguage: true,
       captionLanguageDefaults: {},
@@ -52,12 +52,18 @@ describe("starting live notes", () => {
       ask,
     }) as unknown as MeetingTranscriptController;
 
-  function Meeting({ status = "idle" }: { status?: string }) {
+  function Meeting({
+    status = "idle",
+    startedAt = status === "idle" ? null : 1,
+  }: {
+    status?: string;
+    startedAt?: number | null;
+  }) {
     const consent = useAiConsent(true, () => roomAi.whenReady());
     return (
       <>
         <TranscriptPanel
-          transcript={panel(status)}
+          transcript={panel(status, startedAt)}
           roomAi={roomAi}
           confirmAiUse={consent.confirmAiUse}
           onClose={() => {}}
@@ -157,5 +163,18 @@ describe("starting live notes", () => {
     await act(async () => suggestion.click());
     await press("Continue");
     expect(ask).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops a question about notes that other notes replaced while the sheet was open", async () => {
+    await act(async () => root.render(<Meeting status="live" />));
+    await press("ask");
+    const suggestion = [...container.querySelectorAll("button")].find((candidate) =>
+      candidate.textContent?.includes("?"),
+    )!;
+    await act(async () => suggestion.click());
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => root.render(<Meeting status="live" startedAt={2} />));
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(ask).not.toHaveBeenCalled();
   });
 });

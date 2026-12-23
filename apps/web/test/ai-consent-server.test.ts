@@ -132,7 +132,12 @@ describe("a question to Conclave AI", () => {
 
 describe("live notes", () => {
   type Provider = LiveTranscriptionConnectOptions & LiveTranscriptionSession;
-  type Sent = { type: string; status?: string; session?: { status: string } };
+  type Sent = {
+    type: string;
+    status?: string;
+    session?: { status: string; startedAt: number | null };
+    notesStartedAt?: number | null;
+  };
   let providers: Provider[];
 
   const open = async () => {
@@ -155,6 +160,7 @@ describe("live notes", () => {
       loaded: Promise<void>;
       viewers: Map<WebSocket, Viewer>;
       segments: object[];
+      session: { status: string };
       hasAiMinutes: boolean;
       scheduleMinutes: () => void;
       handleMessage: (viewer: Viewer, raw: string) => Promise<void>;
@@ -240,6 +246,7 @@ describe("live notes", () => {
         type: "consent.required",
         request: "session.start",
         requestId: "request-1",
+        notesStartedAt: null,
         ...refusal("sarvam", "anthropic", "openai"),
       },
     ]);
@@ -285,6 +292,7 @@ describe("live notes", () => {
         type: "consent.required",
         request: "session.takeover",
         requestId: "request-1",
+        notesStartedAt: expect.any(Number) as number,
         ...refusal("sarvam", "openai"),
       },
     ]);
@@ -299,7 +307,11 @@ describe("live notes", () => {
     await host.say({ type: "session.pause" });
     useModels({ ...openAiOnly, minutes: { model: ANTHROPIC } });
     expect(await guest.say({ type: "session.resume" })).toEqual([
-      { type: "consent.required", request: "session.resume", ...refusal("openai", "anthropic") },
+      expect.objectContaining({
+        type: "consent.required",
+        request: "session.resume",
+        ...refusal("openai", "anthropic"),
+      }),
     ]);
     await host.say({ type: "audio.chunk", audio: pcmBase64(voicedPcm(-26)) });
     expect(providers[0]!.appendAudio).not.toHaveBeenCalled();
@@ -323,7 +335,12 @@ describe("live notes", () => {
     useModels({ ...openAiOnly, questions: { model: ANTHROPIC } });
     const question = { type: "qa.ask", id: "qa-1", question: "When is the launch?" };
     expect(await guest.say({ ...question, agreedCompanies: ["openai"] })).toEqual([
-      { type: "consent.required", request: "qa.ask", requestId: "qa-1", ...refusal("anthropic") },
+      expect.objectContaining({
+        type: "consent.required",
+        request: "qa.ask",
+        requestId: "qa-1",
+        ...refusal("anthropic"),
+      }),
     ]);
     expect(answer).not.toHaveBeenCalled();
 
@@ -336,7 +353,11 @@ describe("live notes", () => {
     const { guest } = await running();
     useModels({ ...openAiOnly, minutes: { model: ANTHROPIC } });
     expect(await guest.say({ type: "minutes.refresh", agreedCompanies: ["openai"] })).toEqual([
-      { type: "consent.required", request: "minutes.refresh", ...refusal("anthropic") },
+      expect.objectContaining({
+        type: "consent.required",
+        request: "minutes.refresh",
+        ...refusal("anthropic"),
+      }),
     ]);
     expect(generate).not.toHaveBeenCalled();
 
@@ -368,5 +389,82 @@ describe("live notes", () => {
     await guest.say({ ...request, agreedCompanies: ["openai"] });
     expect(sentTo()).toHaveBeenCalledTimes(1);
     expect(sentTo()).toHaveBeenCalledWith(expect.objectContaining({ model: OPENAI }));
+  });
+
+  describe("a yes that comes after other notes took their place", () => {
+    const CHANGED = "The notes changed before you answered. Please try again.";
+    const requests = {
+      "session.takeover": {
+        type: "session.takeover",
+        requestId: "request-1",
+        transcriptModel: OPENAI_SPEECH,
+        qaModel: OPENAI,
+        transportMode: "sfu",
+      },
+      "session.resume": { type: "session.resume" },
+      "minutes.refresh": { type: "minutes.refresh" },
+      "qa.ask": { type: "qa.ask", id: "qa-1", question: "When is the launch?" },
+    };
+
+    const refusedThenReplaced = async (request: object) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const meeting = await running();
+      await meeting.host.say({ type: "session.pause" });
+      const [refused] = await meeting.host.say(request);
+      expect(refused).toMatchObject({ type: "consent.required", notesStartedAt: Date.now() });
+
+      vi.setSystemTime(Date.now() + 60_000);
+      await meeting.host.say({ type: "session.stop" });
+      await meeting.host.begin("session.start", ["openai"]);
+      await meeting.host.say({ type: "session.pause" });
+      meeting.room.segments = [
+        { text: "These are other notes.", startMs: Date.now(), speakerDisplayName: "Ada" },
+      ];
+      connectProvider.mockClear();
+      const retry = { ...request, agreedCompanies: ["openai"] };
+      return { ...meeting, retry, notesStartedAt: refused!.notesStartedAt };
+    };
+
+    it.each([
+      ["session.takeover", { type: "error", message: CHANGED, requestId: "request-1" }],
+      ["session.resume", { type: "error", message: CHANGED }],
+      ["minutes.refresh", { type: "error", message: CHANGED }],
+      [
+        "qa.ask",
+        {
+          type: "qa.final",
+          id: "qa-1",
+          question: "When is the launch?",
+          answer: "",
+          status: "error",
+          error: CHANGED,
+        },
+      ],
+    ] as const)("does nothing to them for %s", async (type, answered) => {
+      const { room, host, retry, notesStartedAt } = await refusedThenReplaced(requests[type]);
+
+      expect(await host.say({ ...retry, notesStartedAt })).toEqual([answered]);
+      expect(room.session.status).toBe("paused");
+      expect(connectProvider).not.toHaveBeenCalled();
+      expect(generate).not.toHaveBeenCalled();
+      expect(answer).not.toHaveBeenCalled();
+    });
+
+    it("is taken when it names the notes that run now", async () => {
+      const { room, host, retry } = await refusedThenReplaced(requests["session.resume"]);
+      await host.say({ ...retry, notesStartedAt: Date.now() });
+      expect(room.session.status).toBe("live");
+    });
+
+    it("does not start notes in a room whose notes are gone", async () => {
+      const { room, host } = await open();
+      expect(await host.begin("session.start", ["openai"], { notesStartedAt: 1 })).toEqual([
+        { type: "error", message: CHANGED, requestId: "request-1" },
+      ]);
+      expect(providers).toEqual([]);
+
+      await host.begin("session.start", ["openai"], { notesStartedAt: null });
+      expect(room.session.status).toBe("live");
+    });
   });
 });
