@@ -76,6 +76,14 @@ type LocalRenderChatMessage = ChatMessage & {
   clientRenderKey?: string;
 };
 
+export type AssistantOutcome =
+  | "posted"
+  | "needs_key"
+  | "needs_approval"
+  | "declined"
+  | "failed"
+  | "cancelled";
+
 interface PendingConclaveAssistantRequest {
   answerId: string;
   questionMessageId: string;
@@ -246,6 +254,26 @@ export function useMeetChat({
     [socketRef],
   );
 
+  const relayFinalConclavePacket = useCallback(
+    (packet: ConclaveAssistantRelayPacket): Promise<boolean> =>
+      new Promise((resolve) => {
+        const socket = socketRef.current;
+        if (!socket) {
+          resolve(false);
+          return;
+        }
+        emitWithAckTimeout(
+          socket,
+          CHAT_ACK_TIMEOUT_MS,
+          () => resolve(false),
+          "conclaveAnswer",
+          packet,
+          ({ success }: { success: boolean }) => resolve(success),
+        );
+      }),
+    [socketRef],
+  );
+
   const startConclaveStream = useCallback(
     (
       request: PendingConclaveAssistantRequest,
@@ -255,12 +283,9 @@ export function useMeetChat({
         decision: AssistantToolApprovalDecision;
         approval: AssistantToolApproval;
       },
-    ): Promise<boolean> => {
+    ): Promise<AssistantOutcome> => {
       const { signal } = currentMeetingRef.current;
-      let settleTaken!: (taken: boolean) => void;
-      const taken = new Promise<boolean>((resolve) => {
-        settleTaken = resolve;
-      });
+      let hasRoomTheAnswer = Promise.resolve(false);
       patchAssistantMessage(
         request.answerId,
         githubIssueApproval
@@ -296,7 +321,6 @@ export function useMeetChat({
             transcriptActive: request.context.transcriptActive,
             signal,
             githubIssueApproval,
-            onAccepted: () => settleTaken(true),
             onDelta: (fullText) => {
               if (signal.aborted) return;
               patchAssistantMessage(request.answerId, { content: fullText });
@@ -344,7 +368,8 @@ export function useMeetChat({
             },
             onRelay: (packet) => {
               if (signal.aborted) return;
-              relayConclavePacket(packet);
+              if (packet.done) hasRoomTheAnswer = relayFinalConclavePacket(packet);
+              else relayConclavePacket(packet);
             },
             onDone: (finalText) => {
               if (signal.aborted) return;
@@ -388,14 +413,13 @@ export function useMeetChat({
           prev.filter((message) => message.id !== request.answerId),
         );
 
-      requestAnswerOnceAgreed()
-        .then((result) => {
+      return requestAnswerOnceAgreed()
+        .then(async (result): Promise<AssistantOutcome> => {
           if (!result || signal.aborted) {
             dropAnswer();
-            settleTaken(false);
-            return;
+            return signal.aborted ? "cancelled" : "declined";
           }
-          if (result.status === "approval_required") return;
+          if (result.status === "approval_required") return "needs_approval";
           patchAssistantMessage(request.answerId, {
             content:
               result.text.trim() || "I didn't catch anything to answer.",
@@ -403,11 +427,14 @@ export function useMeetChat({
             reasoningStatus: "done",
             toolApproval: undefined,
           });
+          const isPosted = result.status === "done" && (await hasRoomTheAnswer);
+          if (signal.aborted) return "cancelled";
+          return isPosted ? "posted" : "failed";
         })
-        .catch((error) => {
+        .catch((error): AssistantOutcome => {
           if (signal.aborted) {
             dropAnswer();
-            return;
+            return "cancelled";
           }
           if (
             error instanceof ConclaveAssistantApiKeyRequiredError &&
@@ -426,7 +453,7 @@ export function useMeetChat({
               content: error.message,
               assistantStatus: "error",
             });
-            return;
+            return "needs_key";
           }
           patchAssistantMessage(request.answerId, {
             content:
@@ -436,17 +463,15 @@ export function useMeetChat({
             assistantStatus: "error",
             toolApproval: undefined,
           });
-        })
-        .finally(() => {
-          settleTaken(!signal.aborted);
+          return "failed";
         });
-      return taken;
     },
     [
       agreeAfterRefusal,
       agreedCompanies,
       patchAssistantMessage,
       relayConclavePacket,
+      relayFinalConclavePacket,
       requestConclaveAuthorization,
       setChatMessages,
     ],
@@ -461,7 +486,7 @@ export function useMeetChat({
   );
 
   const confirmAssistantUse = useCallback(
-    async () => {
+    async (): Promise<"agreed" | Extract<AssistantOutcome, "declined" | "failed" | "cancelled">> => {
       let hasLoaded = false;
       const { signal } = currentMeetingRef.current;
       const accepted = await confirmAiUse(
@@ -472,10 +497,13 @@ export function useMeetChat({
         },
         signal,
       );
-      if (!accepted && !hasLoaded && !signal.aborted && socketRef.current?.connected) {
+      if (accepted) return "agreed";
+      if (signal.aborted) return "cancelled";
+      if (hasLoaded) return "declined";
+      if (socketRef.current?.connected) {
         appendLocalMessage("Conclave AI hasn't loaded yet. Try again.");
       }
-      return accepted;
+      return "failed";
     },
     [appendLocalMessage, chosenAssistantModel, confirmAiUse, socketRef],
   );
@@ -496,10 +524,10 @@ export function useMeetChat({
   );
 
   const askConclave = useCallback(
-    async (rawQuestion: string, questionMessageId: string): Promise<string | null> => {
+    async (rawQuestion: string, questionMessageId: string): Promise<AssistantOutcome> => {
       if (!assistantEnabled) {
         appendLocalMessage("Conclave AI isn't available in this room.");
-        return null;
+        return "failed";
       }
 
       const question =
@@ -542,12 +570,11 @@ export function useMeetChat({
           transcriptActive: false,
         },
       };
-      const taken = await startConclaveStream(
+      return startConclaveStream(
         request,
         assistantApiKeyRef.current || undefined,
         chosenAssistantModel(),
       );
-      return taken ? answerId : null;
     },
     [
       assistantEnabled,
@@ -835,7 +862,7 @@ export function useMeetChat({
       content: string,
       question: string,
       suppressEmbeds = false,
-    ): Promise<string | null> => {
+    ): Promise<AssistantOutcome> => {
       const { signal } = currentMeetingRef.current;
       const message = await sendChatInternal(
         content,
@@ -844,7 +871,8 @@ export function useMeetChat({
         undefined,
         suppressEmbeds,
       );
-      return message && !signal.aborted ? askConclave(question, message.id) : null;
+      if (signal.aborted) return "cancelled";
+      return message ? askConclave(question, message.id) : "failed";
     },
     [askConclave, sendChatInternal],
   );
@@ -997,7 +1025,7 @@ export function useMeetChat({
     async (content: string, options?: SendChatMessageOptions): Promise<boolean> => {
       const asksConclave =
         canAskConclave && parseConclaveMention(content.trim()) !== null;
-      if (asksConclave && !(await confirmAssistantUse())) return false;
+      if (asksConclave && (await confirmAssistantUse()) !== "agreed") return false;
       deliverChat(content, options);
       return true;
     },
@@ -1005,11 +1033,11 @@ export function useMeetChat({
   );
 
   const askAssistant = useCallback(
-    async (content: string): Promise<string | null> => {
+    async (content: string): Promise<AssistantOutcome> => {
       const question = parseConclaveMention(content);
-      if (question === null || !canAskConclave) return null;
-      if (!(await confirmAssistantUse())) return null;
-      return sendQuestion(content, question);
+      if (question === null || !canAskConclave) return "failed";
+      const consent = await confirmAssistantUse();
+      return consent === "agreed" ? sendQuestion(content, question) : consent;
     },
     [canAskConclave, confirmAssistantUse, sendQuestion],
   );

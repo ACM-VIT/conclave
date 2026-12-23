@@ -50,6 +50,7 @@ describe("post recap and end", () => {
   type Finish = { status: string; text?: string };
   let finishRecap: (result?: Finish) => void;
   let failRecap: (error: Error) => void;
+  let hasSettings: boolean;
   let isAnswerLost: boolean;
   let isRecapLost: boolean;
   let isRecapRefused: boolean;
@@ -93,10 +94,13 @@ describe("post recap and end", () => {
       socketRef: { current: socket },
       roomId,
       isInMeeting: isJoined,
-      confirmAiUse: (_use, _companies, signal) =>
-        new Promise((resolve) =>
+      confirmAiUse: async (_use, companies, signal) => {
+        if (!hasSettings) return false;
+        companies(emptyRoomAiState());
+        return new Promise((resolve) =>
           answerConsent.push((accepted) => resolve(accepted && !signal?.aborted)),
-        ),
+        );
+      },
       agreedCompanies: () => ["openai"],
       agreeAfterRefusal: async () => false,
     });
@@ -120,6 +124,7 @@ describe("post recap and end", () => {
     );
 
   beforeEach(async () => {
+    hasSettings = true;
     isAnswerLost = false;
     isRecapLost = false;
     isRecapRefused = false;
@@ -233,6 +238,15 @@ describe("post recap and end", () => {
     expect(sendMessage).not.toHaveBeenCalled();
     expect(recap.endStep).toBe("confirm");
     expect(recap.recapOutcome).toBe("declined");
+    expect(endRoom).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the question when the room's AI settings have not arrived", async () => {
+    hasSettings = false;
+    await press();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(recap.endStep).toBe("confirm");
+    expect(recap.recapOutcome).toBe("failed");
     expect(endRoom).not.toHaveBeenCalled();
   });
 

@@ -168,7 +168,6 @@ interface StreamConclaveAssistantOptions {
     decision: AssistantToolApprovalDecision;
     approval: AssistantToolApproval;
   };
-  onAccepted?: () => void;
   onDelta: (fullText: string) => void;
   onReasoning: (fullReasoning: string) => void;
   onReasoningDone?: () => void;
@@ -179,7 +178,7 @@ interface StreamConclaveAssistantOptions {
 }
 
 export type StreamConclaveAssistantResult =
-  | { status: "done"; text: string }
+  | { status: "done" | "cut_off"; text: string }
   | { status: "approval_required"; approval: AssistantToolApproval };
 
 const ASSISTANT_ACCEPT_TIMEOUT_MS = 20_000;
@@ -300,7 +299,6 @@ export const streamConclaveAssistant = async ({
   transcriptActive,
   signal,
   githubIssueApproval,
-  onAccepted,
   onDelta,
   onReasoning,
   onReasoningDone,
@@ -346,7 +344,6 @@ export const streamConclaveAssistant = async ({
     throw new Error(message);
   }
 
-  onAccepted?.();
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const isSseStream = (response.headers.get("content-type") || "")
@@ -471,5 +468,5 @@ export const streamConclaveAssistant = async ({
   if (pendingApproval) {
     return { status: "approval_required", approval: pendingApproval };
   }
-  return { status: "done", text };
+  return { status: completed ? "done" : "cut_off", text };
 };

@@ -1,23 +1,31 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AssistantChatMessage } from "../lib/conclave-assistant";
-import type { ChatMessage } from "../lib/types";
+import type { AssistantOutcome } from "./useMeetChat";
 
 const RECAP_REQUEST =
   "@Conclave wrap up the meeting. Post a short recap: what we covered, decisions made, and action items with owners.";
-const RECAP_WAIT_MS = 30_000;
+const RECAP_SLOW_MS = 30_000;
+
+const RECAP_PROBLEMS: Partial<Record<AssistantOutcome, string>> = {
+  needs_key: "The recap needs an AI key. Add it in chat.",
+  needs_approval: "Conclave needs your answer in chat.",
+  failed: "The recap could not be posted.",
+};
+
+export const recapProblemText = (outcome: AssistantOutcome | null): string | null =>
+  (outcome && RECAP_PROBLEMS[outcome]) ?? null;
 
 type EndFlow =
-  | { step: "idle" | "confirm" | "requesting" }
-  | { step: "posting"; answerId: string };
+  | { step: "idle" }
+  | { step: "confirm"; outcome: AssistantOutcome | null }
+  | { step: "posting"; isSlow: boolean };
 
 type UseMeetingRecapOptions = {
   roomId: string;
   isJoined: boolean;
-  askAssistant: (content: string) => Promise<string | null>;
+  askAssistant: (content: string) => Promise<AssistantOutcome>;
   canPost: boolean;
-  chatMessages: ChatMessage[];
   endRoom?: () => Promise<boolean> | boolean;
 };
 
@@ -26,69 +34,67 @@ export function useMeetingRecap({
   isJoined,
   askAssistant,
   canPost,
-  chatMessages,
   endRoom,
 }: UseMeetingRecapOptions) {
   const [endFlow, setEndFlow] = useState<EndFlow>({ step: "idle" });
-  const requestRef = useRef<Promise<string | null> | null>(null);
+  const requestRef = useRef<Promise<AssistantOutcome> | null>(null);
+  const waitingRef = useRef<object | null>(null);
 
-  const requestRecap = useCallback((): Promise<string | null> => {
-    if (!canPost) return Promise.resolve(null);
-    requestRef.current ??= askAssistant(RECAP_REQUEST).finally(() => {
-      requestRef.current = null;
+  const postRecap = useCallback((): Promise<AssistantOutcome> => {
+    if (!canPost) return Promise.resolve("failed");
+    if (requestRef.current) return requestRef.current;
+    const request = askAssistant(RECAP_REQUEST).finally(() => {
+      if (requestRef.current === request) requestRef.current = null;
     });
-    return requestRef.current;
+    requestRef.current = request;
+    return request;
   }, [askAssistant, canPost]);
 
-  const postRecap = useCallback(
-    async (): Promise<boolean> => (await requestRecap()) !== null,
-    [requestRecap],
+  const showQuestion = useCallback((outcome: AssistantOutcome | null) => {
+    waitingRef.current = null;
+    setEndFlow({ step: "confirm", outcome });
+  }, []);
+  const offerRecap = useCallback(() => showQuestion(null), [showQuestion]);
+  const cancelEnd = useCallback(() => {
+    waitingRef.current = null;
+    setEndFlow({ step: "idle" });
+  }, []);
+  const endNow = useCallback(() => {
+    cancelEnd();
+    void endRoom?.();
+  }, [cancelEnd, endRoom]);
+
+  useEffect(
+    () => () => {
+      requestRef.current = null;
+      cancelEnd();
+    },
+    [cancelEnd, isJoined, roomId],
   );
 
-  const offerRecap = useCallback(() => setEndFlow({ step: "confirm" }), []);
-  const cancelEnd = useCallback(() => setEndFlow({ step: "idle" }), []);
-  useEffect(() => cancelEnd, [cancelEnd, isJoined, roomId]);
-  const endNow = useCallback(() => {
-    setEndFlow({ step: "idle" });
-    void endRoom?.();
-  }, [endRoom]);
-
   const postRecapAndEnd = useCallback(async () => {
-    if (!canPost) {
-      endNow();
-      return;
-    }
-    setEndFlow({ step: "requesting" });
-    const answerId = await requestRecap();
-    setEndFlow((current) => {
-      if (current.step !== "requesting") return current;
-      return answerId === null
-        ? { step: "confirm" }
-        : { step: "posting", answerId };
-    });
-  }, [canPost, endNow, requestRecap]);
+    const waiting = {};
+    waitingRef.current = waiting;
+    setEndFlow({ step: "posting", isSlow: false });
+    const outcome = await postRecap();
+    if (waitingRef.current !== waiting) return;
+    if (outcome === "posted") endNow();
+    else showQuestion(outcome);
+  }, [endNow, postRecap, showQuestion]);
 
   useEffect(() => {
-    if (endFlow.step !== "posting") return;
-    const answer: AssistantChatMessage | undefined = chatMessages.find(
-      (message) => message.id === endFlow.answerId,
+    if (endFlow.step !== "posting" || endFlow.isSlow) return;
+    const timer = window.setTimeout(
+      () => setEndFlow({ step: "posting", isSlow: true }),
+      RECAP_SLOW_MS,
     );
-    if (
-      answer?.assistantStatus === "done" ||
-      answer?.assistantStatus === "error"
-    ) {
-      endNow();
-    }
-  }, [chatMessages, endFlow, endNow]);
-
-  useEffect(() => {
-    if (endFlow.step !== "posting") return;
-    const timer = window.setTimeout(endNow, RECAP_WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, [endFlow, endNow]);
+  }, [endFlow]);
 
   return {
     endStep: endFlow.step,
+    recapOutcome: endFlow.step === "confirm" ? endFlow.outcome : null,
+    isRecapSlow: endFlow.step === "posting" && endFlow.isSlow,
     postRecap,
     offerRecap,
     cancelEnd,

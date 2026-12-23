@@ -69,6 +69,7 @@ import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
 import type {
+  AssistantOutcome,
   ConclaveAssistantApiKeyPromptState,
 } from "../hooks/useMeetChat";
 import type {
@@ -122,7 +123,7 @@ import { pollsApp } from "@conclave/apps-sdk/polls/web";
 import { qaApp } from "@conclave/apps-sdk/qa/web";
 import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
-import { useMeetingRecap } from "../hooks/useMeetingRecap";
+import { recapProblemText, useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
@@ -263,7 +264,7 @@ interface MeetsMainContentProps {
   chatInput: string;
   setChatInput: Dispatch<SetStateAction<string>>;
   sendChat: (content: string, options?: SendChatMessageOptions) => Promise<boolean>;
-  askAssistant: (content: string) => Promise<string | null>;
+  askAssistant: (content: string) => Promise<AssistantOutcome>;
   confirmAiUse: ConfirmAiUse;
   liveNotesNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
@@ -1710,6 +1711,8 @@ export default function MeetsMainContent({
   const canPostRecapToChat = !isChatLocked || isAdmin;
   const {
     endStep,
+    recapOutcome,
+    isRecapSlow,
     postRecap,
     offerRecap,
     cancelEnd,
@@ -1720,9 +1723,10 @@ export default function MeetsMainContent({
     isJoined,
     askAssistant,
     canPost: canPostRecapToChat,
-    chatMessages,
     endRoom: endRoomForEveryone,
   });
+  const recapProblem = recapProblemText(recapOutcome);
+  const isRecapWaitingInChat = recapOutcome === "needs_key" || recapOutcome === "needs_approval";
 
   const handleToggleVideoFraming = useCallback(() => {
     if (!deferVideoEffectsPreload) {
@@ -1837,6 +1841,11 @@ export default function MeetsMainContent({
     }
     toggleChat();
   }, [isChatOpen, isParticipantsOpen, setIsParticipantsOpen, toggleChat]);
+
+  const handleOpenRecapChat = useCallback(() => {
+    cancelEnd();
+    if (!isChatOpen) handleToggleChat();
+  }, [cancelEnd, handleToggleChat, isChatOpen]);
 
   const previousDockOpenRef = useRef({
     chat: isChatOpen,
@@ -2401,23 +2410,25 @@ export default function MeetsMainContent({
             aria-modal="true"
             aria-label="End call for everyone"
           >
-            {endStep !== "posting" ? (
+            {endStep === "confirm" ? (
               <>
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   End call for everyone?
                 </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                  Conclave can post a recap of the meeting to chat before the
-                  call ends.
+                <p
+                  role={recapProblem ? "alert" : undefined}
+                  className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]"
+                >
+                  {recapProblem ??
+                    "Conclave can post a recap of the meeting to chat before the call ends."}
                 </p>
                 <div className="mt-4 flex flex-col gap-2">
                   <button
                     type="button"
-                    disabled={endStep === "requesting"}
-                    onClick={() => void postRecapAndEnd()}
-                    className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    onClick={isRecapWaitingInChat ? handleOpenRecapChat : () => void postRecapAndEnd()}
+                    className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
                   >
-                    Post recap and end
+                    {isRecapWaitingInChat ? "Open chat" : "Post recap and end"}
                   </button>
                   <button
                     type="button"
@@ -2440,15 +2451,22 @@ export default function MeetsMainContent({
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   Posting recap
                 </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                  Conclave is writing the recap in chat. The call ends for
-                  everyone once it lands.
+                <p
+                  role="status"
+                  className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]"
+                >
+                  {isRecapSlow ? "This is taking longer than usual. " : ""}
+                  The call ends for everyone once the recap is in chat.
                 </p>
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-2 text-[12px] text-[#a1a1aa]">
-                    <Loader2 size={13} className="animate-spin text-[#4F9CF9]" />
-                    Posting to chat
-                  </span>
+                <div className="mt-4 flex items-center gap-2">
+                  <Loader2 size={15} className="mr-auto animate-spin text-[#4F9CF9]" />
+                  <button
+                    type="button"
+                    onClick={cancelEnd}
+                    className="rounded-xl px-3 py-1.5 text-[12px] font-medium text-[#a1a1aa] transition-colors hover:text-[#fafafa]"
+                  >
+                    Cancel
+                  </button>
                   <button
                     type="button"
                     onClick={endNow}

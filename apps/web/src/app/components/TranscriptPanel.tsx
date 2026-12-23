@@ -80,6 +80,8 @@ import RoomAiSettings from "./RoomAiSettings";
 import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRoomAi";
 import PanelNoticeSlot from "./PanelNoticeSlot";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
+import type { AssistantOutcome } from "../hooks/useMeetChat";
+import { recapProblemText } from "../hooks/useMeetingRecap";
 import {
   hasSeparateNotesProfiles,
   liveNotesCompanies,
@@ -94,7 +96,7 @@ interface TranscriptPanelProps {
   transcript: MeetingTranscriptController;
   onClose: () => void;
   initialTab?: TranscriptTab;
-  onPostRecap?: () => Promise<boolean>;
+  onPostRecap?: () => Promise<AssistantOutcome>;
 }
 
 type TranscriptTab = "transcript" | "ask" | "minutes";
@@ -989,18 +991,20 @@ function MinutesView({
   onPostRecap,
 }: {
   transcript: MeetingTranscriptController;
-  onPostRecap?: () => Promise<boolean>;
+  onPostRecap?: () => Promise<AssistantOutcome>;
 }) {
   const minutes = transcript.minutes;
   const hasMinutes = hasMinutesContent(minutes);
   const status = transcript.session.status;
   const isRunning = status === "live" || status === "paused";
   const [isPostingRecap, setIsPostingRecap] = useState(false);
-  const [recapPosted, setRecapPosted] = useState(false);
+  const [recapOutcome, setRecapOutcome] = useState<AssistantOutcome | null>(null);
+  const recapPosted = recapOutcome === "posted";
+  const recapProblem = recapProblemText(recapOutcome);
 
   useEffect(() => {
     if (!recapPosted) return;
-    const timer = window.setTimeout(() => setRecapPosted(false), 5_000);
+    const timer = window.setTimeout(() => setRecapOutcome(null), 5_000);
     return () => window.clearTimeout(timer);
   }, [recapPosted]);
 
@@ -1013,8 +1017,9 @@ function MinutesView({
   const handlePostRecap = async () => {
     if (!onPostRecap || isRecapDisabled) return;
     setIsPostingRecap(true);
+    setRecapOutcome(null);
     try {
-      setRecapPosted(await onPostRecap());
+      setRecapOutcome(await onPostRecap());
     } finally {
       setIsPostingRecap(false);
     }
@@ -1077,12 +1082,17 @@ function MinutesView({
             ) : (
               <>
                 <Send size={13} strokeWidth={1.8} className="text-[#71717a]" />
-                Post recap to chat
+                {isPostingRecap ? "Posting recap" : "Post recap to chat"}
               </>
             )}
           </button>
-          <p className="mt-2 text-center text-[11px] leading-snug text-[#71717a]">
-            Conclave writes a short recap in the room chat for everyone.
+          <p
+            role={recapProblem ? "alert" : undefined}
+            className={`mt-2 text-center text-[11px] leading-snug ${
+              recapProblem ? "text-[#a1a1aa]" : "text-[#71717a]"
+            }`}
+          >
+            {recapProblem ?? "Conclave writes a short recap in the room chat for everyone."}
           </p>
         </div>
       ) : null}
