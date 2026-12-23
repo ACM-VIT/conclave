@@ -334,3 +334,76 @@ describe("producer transport authority", () => {
     ]);
   });
 });
+
+describe("ADR 0038: uplink audio-first video protection", () => {
+  it("pauses webcam encodings during sustained severe uplink starvation and probes back with the base layer", async () => {
+    const target = await mount({
+      inputs: { availableOutgoingBitrateBps: 2_000_000 },
+    });
+    await target.advance(6_000);
+
+    await target.set({ availableOutgoingBitrateBps: 35_000 });
+    await target.advance(3_000);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.some((encoding) => encoding.active === true),
+    ).toBe(true);
+
+    await target.advance(2_000);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.every((encoding) => encoding.active === false),
+    ).toBe(true);
+    expect(micBitrate(target)).toBe(MIC_BITRATE.emergency);
+
+    await target.advance(25_000);
+    expect(
+      target.lastSend("webcam")?.encodings.map((encoding) => ({
+        rid: encoding.rid,
+        active: encoding.active,
+      })),
+    ).toEqual([
+      { rid: "q", active: true },
+      { rid: "h", active: false },
+      { rid: "f", active: false },
+    ]);
+
+    await target.set({ availableOutgoingBitrateBps: 250_000 });
+    await target.advance(2_000);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.every((encoding) => encoding.active === true),
+    ).toBe(true);
+  });
+
+  it("keeps webcam active when available outgoing bitrate stays in the 150 kbps band", async () => {
+    const target = await mount({
+      inputs: { availableOutgoingBitrateBps: 2_000_000 },
+    });
+    await target.advance(6_000);
+
+    await target.set({ availableOutgoingBitrateBps: 60_000 });
+    await target.advance(10_000);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.some((encoding) => encoding.active === true),
+    ).toBe(true);
+  });
+
+  it("overrides producer transport authority to pause webcam encodings under severe uplink starvation", async () => {
+    const target = await mount({
+      transport: "supported",
+      inputs: { availableOutgoingBitrateBps: 35_000 },
+    });
+    await target.advance(5_000);
+    expect(
+      target
+        .lastSend("webcam")
+        ?.encodings.every((encoding) => encoding.active === false),
+    ).toBe(true);
+  });
+});
