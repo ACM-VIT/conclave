@@ -38,7 +38,6 @@ struct NotesRequest {
     var question = ""
     var named: [AICompany] = []
     var agreed: [AICompany] = []
-    var companies: [String] = []
     var refusedFor: NotesMark? = nil
 
     var slot: String {
@@ -73,4 +72,11 @@ struct NotesConsentRefusal: Decodable {
     let request: NotesRequestKind
     let requestId: String?
     let notesStartedAt: Double?
+}
+
+struct NotesConsentAccepted: Decodable {
+    static let type = "consent.accepted"
+
+    let companies: [AICompany]
+    let notesStartedAt: Double
 }

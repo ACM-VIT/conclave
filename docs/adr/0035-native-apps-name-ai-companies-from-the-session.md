@@ -25,7 +25,7 @@ A yes is about the notes it was asked for. The worker says with each refusal whe
 
 `knowsRoom` says whether the room settings of the current connection have arrived. Until then nothing is sent and no company is guessed: `AIConsentPresenter` holds the action and decides when `applyRoom` runs. The app asks for the settings again every second until they come. An action from an open panel is held for ten seconds or until the panel closes, so an old tap does not start notes later. The last room settings stay readable after a lost connection, but only for the notice.
 
-`MeetingNoticeCenter` keeps one set for each meeting: the companies this person was told about. The live notes notice shows while a company in use is missing from that set, and it names every company in use. A company enters the set in two ways. The person taps OK on a notice that names it, or the worker accepted their own request to start, take over or resume these notes, which they sent after a yes to that company. A start or a takeover is accepted when the session carries its request ID, and a resume when paused notes go live. So the yes also counts when somebody else controls the notes, and a yes to a chat question or for other notes does not count. A company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. The notice stays until the person taps OK or Leave.
+The live notes notice names every company in use and shows while this person was not told about one of them. Being told happens in two ways. `MeetingNoticeCenter` keeps the companies of each notice the person answered with OK, for the whole meeting. And when the worker acts on their own start, takeover or resume, it answers with `consent.accepted`, the companies and the notes (ADR 0034). `notesAccepted` keeps that answer, and it counts while these notes run. So the yes also counts when somebody else controls the notes, and a yes to a chat question or for earlier notes does not count. A company that leaves or returns says nothing, and the person who started the notes hears about a company somebody else adds. The notice stays until the person taps OK or Leave.
 
 `aiNotice` is not one of the banners that compete for the one banner place. It has its own place above them, so a waiting guest or a lost connection cannot hide it and it hides nothing. When both do not fit above the call controls, they scroll.
 
@@ -57,8 +57,8 @@ Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It
 
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentModels.swift`: `AIProviderPolicy`, `AIConsentStore`, `AIConsentRefusal`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `knowsRoom`, `allows`, `settle`, `accept`, `agreed`, `confirmsAssistant`, `applyNotes`, `notesAccepted`
-- `apps/conclave-skip/Sources/Conclave/Core/Networking/NotesRequest.swift`: `NotesRequest`, `NotesMark`, `NotesConsentRefusal`
-- `apps/conclave-skip/Sources/Conclave/Core/Networking/TranscriptService.swift`: `send`, `handleRefusal`, `noteAcceptance`, `startRelay`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/NotesRequest.swift`: `NotesRequest`, `NotesMark`, `NotesConsentRefusal`, `NotesConsentAccepted`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/TranscriptService.swift`: `send`, `handleRefusal`, `handleAcceptance`, `startRelay`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/NativeConclaveAssistantService.swift`: `ask`
 - `apps/conclave-skip/Sources/Conclave/Core/State/TranscriptState.swift`: `applyServerSession`, `captionModelInUse`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ChatPresenter.swift`: `allowsQuestion`, `takeReturnedMessage`

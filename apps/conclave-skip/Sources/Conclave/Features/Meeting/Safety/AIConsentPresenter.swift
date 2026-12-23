@@ -49,8 +49,9 @@ final class AIConsentPresenter {
 
     @ObservationIgnored private(set) var room: RoomAIState? = nil
     @ObservationIgnored private(set) var knowsRoom = false
-    @ObservationIgnored private(set) var agreedLiveNotes: [String] = []
     @ObservationIgnored private var notes = NotesMoment()
+    @ObservationIgnored private var acceptedCompanies: [String] = []
+    @ObservationIgnored private var acceptedNotesStartedAt = 0.0
     @ObservationIgnored var onPromptChanged: ((Bool) -> Void)? = nil
     @ObservationIgnored var openHost: () -> AIConsentHost = { AIConsentHost.stage }
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
@@ -81,7 +82,6 @@ final class AIConsentPresenter {
 
     func applyNotes(_ next: NotesMoment) {
         guard next != notes else { return }
-        if next.startedAt != notes.startedAt { agreedLiveNotes = [] }
         notes = next
         let left = held.filter { request in request.isOutOfDate(next) }
         if let asked, asked.isOutOfDate(next) { close() }
@@ -89,8 +89,14 @@ final class AIConsentPresenter {
         settle()
     }
 
-    func notesAccepted(_ companies: [String]) {
-        for company in companies where !agreedLiveNotes.contains(company) { agreedLiveNotes.append(company) }
+    func agreedLiveNotes(startedAt: Double) -> [String] {
+        acceptedNotesStartedAt == startedAt ? acceptedCompanies : []
+    }
+
+    func notesAccepted(_ companies: [String], startedAt: Double) {
+        if startedAt != acceptedNotesStartedAt { acceptedCompanies = [] }
+        acceptedNotesStartedAt = startedAt
+        for company in companies where !acceptedCompanies.contains(company) { acceptedCompanies.append(company) }
     }
 
     func agreed(_ kind: AIConsentKind) -> [AICompany] {
@@ -187,7 +193,8 @@ final class AIConsentPresenter {
         knowsRoom = false
         close()
         drop(held)
-        agreedLiveNotes = []
+        acceptedCompanies = []
+        acceptedNotesStartedAt = 0.0
         notes = NotesMoment()
     }
 

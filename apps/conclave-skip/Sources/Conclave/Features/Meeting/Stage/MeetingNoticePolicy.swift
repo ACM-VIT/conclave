@@ -476,7 +476,10 @@ enum MeetingNoticePolicy {
 
     static func aiNotice(_ inputs: StageNoticeInputs, toldProviders: Set<String>) -> MeetingNotice? {
         if inputs.isAttendee { return nil }
-        let untold = AIProviderPolicy.decoded(inputs.liveNotesProviders).filter { provider in !toldProviders.contains(provider) }
+        let agreed = AIProviderPolicy.decoded(inputs.agreedLiveNotesProviders)
+        let untold = AIProviderPolicy.decoded(inputs.liveNotesProviders).filter { provider in
+            !toldProviders.contains(provider) && !agreed.contains(provider)
+        }
         if untold.isEmpty { return nil }
         return MeetingNotice.make(id: NoticeKind.liveNotesStarted + ":" + AIProviderPolicy.encoded(untold),
                                   kind: NoticeKind.liveNotesStarted, lane: NoticeLane.banner, severity: NoticeSeverity.info,
@@ -659,7 +662,6 @@ final class MeetingNoticeCenter {
         if next.isAttendee {
             dropToasts { notice in !MeetingNoticePolicy.attendeeSeesToast(notice) }
         }
-        toldProviders.formUnion(AIProviderPolicy.decoded(next.agreedLiveNotesProviders))
         aiNotice = MeetingNoticePolicy.aiNotice(next, toldProviders: toldProviders)
         recomputeBanner(nowMillis: nowMillis)
         return chimes

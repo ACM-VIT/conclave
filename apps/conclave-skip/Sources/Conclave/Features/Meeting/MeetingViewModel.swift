@@ -8480,7 +8480,8 @@ final class MeetingViewModel {
             pendingFirstName: state.pendingUserRows.first?.displayName ?? "",
             isScreenSharing: state.isScreenSharing,
             liveNotesProviders: liveNotesProviders(),
-            agreedLiveNotesProviders: agreedLiveNotesProviders(),
+            agreedLiveNotesProviders: AIProviderPolicy.encoded(
+                shell.aiConsent.agreedLiveNotes(startedAt: transcriptState.sessionStartedAtMillis)),
             catchUpMinutes: CatchUpPolicy.minutes(phase: transcriptState.phase,
                                                   sessionStartedAtMillis: transcriptState.sessionStartedAtMillis,
                                                   joinedAtMillis: presenceJoinedAtMillis,
@@ -8500,10 +8501,6 @@ final class MeetingViewModel {
         return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: room,
                                                                    transcriptModel: captions,
                                                                    qaModel: transcriptState.sessionQaModel))
-    }
-
-    private func agreedLiveNotesProviders() -> String {
-        transcriptState.captionModelInUse == nil ? "" : AIProviderPolicy.encoded(shell.aiConsent.agreedLiveNotes)
     }
 
     private func applyRoomAI(_ next: RoomAIState) {

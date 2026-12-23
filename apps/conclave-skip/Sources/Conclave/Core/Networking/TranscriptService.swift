@@ -299,7 +299,6 @@ final class TranscriptService {
         }
         var sending = request
         sending.agreed = consent.agreed(request.kind.consent)
-        sending.companies = notesCompanies(for: request)
         if request.kind.startsNotes {
             latestStart = sending
             startedByThisClient = true
@@ -327,22 +326,6 @@ final class TranscriptService {
         case .question:
             return consent.allowsTranscriptQuestion(qaModel: state.sessionQaModel, named: named, proceed: proceed)
         }
-    }
-
-    private func notesCompanies(for request: NotesRequest) -> [String] {
-        guard request.kind.consent == AIConsentKind.liveNotes, let room = consent.room else { return [] }
-        let named = request.named.map { company in company.label }
-        if request.kind == .resume {
-            return named + AIProviderPolicy.liveNotes(room: room, transcriptModel: state.sessionTranscriptModel,
-                                                      qaModel: state.sessionQaModel)
-        }
-        return named + AIProviderPolicy.startingLiveNotes(room: room, options: request.options)
-    }
-
-    private func noteAcceptance(status: String, requestId: String) {
-        if !requestId.isEmpty && requestId == latestStart.id { consent.notesAccepted(latestStart.companies) }
-        guard status != "paused", let resume = sentRequests.removeValue(forKey: NotesRequestKind.resume.rawValue) else { return }
-        if status == "live" { consent.notesAccepted(resume.companies) }
     }
 
     private func hold(_ request: NotesRequest) {
@@ -387,6 +370,12 @@ final class TranscriptService {
         if request.kind.startsNotes { undoStart() }
         state.errorMessage = AIConsentRefusal.unsolvedMessage
         state.setIssue(.server, serverText: AIConsentRefusal.unsolvedMessage)
+    }
+
+    private func handleAcceptance(_ data: Data) {
+        guard let accepted = try? JSONDecoder().decode(NotesConsentAccepted.self, from: data) else { return }
+        consent.notesAccepted(accepted.companies.map { company in company.label }, startedAt: accepted.notesStartedAt)
+        state.onStageInputChanged?()
     }
 
     private static func newRequestId() -> String { UUID().uuidString.lowercased() }
@@ -457,6 +446,8 @@ final class TranscriptService {
             )
         case NotesConsentRefusal.type:
             handleRefusal(data)
+        case NotesConsentAccepted.type:
+            handleAcceptance(data)
         case "sfu.relayStartToken":
             handleRelayToken(envelope)
         case "error":
@@ -464,8 +455,6 @@ final class TranscriptService {
                 state.errorMessage = message
                 state.setIssue(.server, serverText: message)
             }
-            sentRequests.removeValue(forKey: NotesRequestKind.resume.rawValue)
-
             if state.sessionStatus == "starting" || state.sessionStatus == "stopping" {
                 state.sessionStatus = "error"
             }
@@ -557,7 +546,6 @@ final class TranscriptService {
         if let status = session["status"] as? String, !status.isEmpty {
             state.applyServerSession(status: status, hearingModel: session["hearingModel"] as? String)
             consent.applyNotes(NotesMoment(startedAt: state.sessionStartedAtMillis, status: status))
-            noteAcceptance(status: status, requestId: (session["requestId"] as? String) ?? "")
             if status == "error" || status == "idle" {
                 pendingRelayStart = false
             }
