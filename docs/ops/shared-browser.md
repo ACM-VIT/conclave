@@ -16,7 +16,7 @@ The default `auto` picks Kitesurf when both Cloudflare values are set (`resolveB
 
 ## Chromium on its own VM
 
-On the browser VM, run `./scripts/deploy-browser-service.sh`. It builds the images and starts `browser-service` from `docker-compose.browser.yml`, which lists every setting and default.
+On the browser VM, run `./scripts/deploy-browser-service.sh`. It builds the images and starts `browser-service` from `docker-compose.browser.yml`, which lists every setting and default. First install the log settings on that VM ([Server logs](sfu-deploys.md#server-logs-30-days)); the service logs to journald.
 
 - VM: set `BROWSER_SERVICE_TOKEN` (`openssl rand -hex 32`) and `BROWSER_SERVICE_HOST` (the private address the SFU reaches).
 - SFU: set `SFU_BROWSER_BACKEND=chromium`, `BROWSER_SERVICE_URL=http://<browser-vm-private-ip>:3040`, the same `BROWSER_SERVICE_TOKEN`, and `PLAIN_TRANSPORT_ANNOUNCED_IP` reachable from the VM.
