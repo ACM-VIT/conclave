@@ -9923,6 +9923,7 @@ export function useMeetSocket({
                   attendeeCount:
                     attendeeCount ?? previous?.attendeeCount ?? 0,
                   requiresInviteCode: previous?.requiresInviteCode ?? false,
+                  inviteCodeVersion: previous?.inviteCodeVersion,
                   linkSlug: previous?.linkSlug ?? null,
                   feedMode: previous?.feedMode ?? "active-speaker",
                   qaEnabled: previous?.qaEnabled ?? true,

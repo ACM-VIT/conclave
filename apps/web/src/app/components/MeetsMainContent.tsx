@@ -863,6 +863,7 @@ export default function MeetsMainContent({
   const [participantAudioPlaybackAttempt, setParticipantAudioPlaybackAttempt] =
     useState(0);
   const [isHostControlsOpen, setIsHostControlsOpen] = useState(false);
+  if (isHostControlsOpen && !isAdmin) setIsHostControlsOpen(false);
   const [isVideoEffectsOpen, setIsVideoEffectsOpen] = useState(false);
   const [isViewPanelOpen, setIsViewPanelOpen] = useState(false);
   const [isDeviceSettingsOpen, setIsDeviceSettingsOpen] = useState(false);
@@ -3063,6 +3064,7 @@ export default function MeetsMainContent({
         isAdmin &&
         isHostControlsOpen && (
           <MeetSettingsPanel
+            key={meetingPanelKey("host-controls", currentUserId, roomId)}
             onOpenAiSettings={roomAi ? handleOpenAiPanel : undefined}
             isRoomLocked={isRoomLocked}
             onToggleLock={onToggleLock}
@@ -3088,7 +3090,6 @@ export default function MeetsMainContent({
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}
             webinarConfig={webinarConfig}
-            webinarRole={webinarRole}
             webinarLink={webinarLink}
             onSetWebinarLink={onSetWebinarLink}
             onGetWebinarConfig={onGetWebinarConfig}
