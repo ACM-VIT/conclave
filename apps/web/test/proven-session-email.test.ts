@@ -1,3 +1,4 @@
+import { betterAuth } from "better-auth";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { decode } from "jsonwebtoken";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -40,6 +41,18 @@ const issuers = {
 let userinfo: Profile = { sub: "" };
 const sent: { url: string; method: string; headers: Headers }[] = [];
 let auth: typeof import("../src/lib/auth").auth;
+type Handler = { handler: (request: Request) => Promise<Response> };
+
+const beforeThisRule = (): Handler => betterAuth({
+  baseURL: origin,
+  session: { cookieCache: { enabled: true, strategy: "jwe", refreshCache: true, maxAge: 86_400 } },
+  advanced: { useSecureCookies: false },
+  socialProviders: {
+    google: { clientId: "google-web", clientSecret: "secret" },
+    apple: { clientId: "apple-web", clientSecret: "secret", appBundleIdentifier: issuers.apple.aud },
+    vercel: { clientId: "vercel", clientSecret: "secret" },
+  },
+});
 
 beforeEach(async () => {
   development.on = false;
@@ -82,23 +95,23 @@ const cookiesOf = (...responses: Response[]) => {
   return [...jar.values()].join("; ");
 };
 
-const post = (path: string, body: object, cookie = "") => auth.handler(new Request(`${origin}/api/auth/${path}`, {
+const post = (path: string, body: object, cookie = "", server: Handler = auth) => server.handler(new Request(`${origin}/api/auth/${path}`, {
   method: "POST", headers: { origin, cookie, "content-type": "application/json" }, body: JSON.stringify(body),
 }));
 
-const signIn = async (provider: Provider, profile: Profile): Promise<string> => {
+const signIn = async (provider: Provider, profile: Profile, server: Handler = auth): Promise<string> => {
   if (provider === "google" || provider === "apple") {
     const token = await new SignJWT(profile).setProtectedHeader({ kid: "fixture", alg: "RS256" })
       .setIssuedAt().setExpirationTime("5m").setIssuer(issuers[provider].iss)
       .setAudience(issuers[provider].aud).sign(key.privateKey);
-    const response = await post("sign-in/social", { provider, disableRedirect: true, idToken: { token } });
+    const response = await post("sign-in/social", { provider, disableRedirect: true, idToken: { token } }, "", server);
     expect(response.status).toBe(200);
     return cookiesOf(response);
   }
   userinfo = profile;
-  const started = await post("sign-in/social", { provider, callbackURL: "/" });
+  const started = await post("sign-in/social", { provider, callbackURL: "/" }, "", server);
   const state = new URL((await started.json()).url).searchParams.get("state");
-  const returned = await auth.handler(new Request(`${origin}/api/auth/callback/${provider}?code=code&state=${state}`, {
+  const returned = await server.handler(new Request(`${origin}/api/auth/callback/${provider}?code=code&state=${state}`, {
     headers: { cookie: cookiesOf(started) },
   }));
   expect(returned.headers.get("location")).toBe("/");
@@ -156,6 +169,22 @@ it.each<Provider>(["google", "apple", "vercel"])("never lets an unverified %s ad
   expect(await erased(cookie)).toEqual({ status: 200, email: own });
 });
 
+it.each<Provider>(["google", "apple", "vercel"])("holds a %s session from before this rule to it too", async (provider) => {
+  const own = `attacker@${provider}.placeholder.invalid`;
+  const old = beforeThisRule();
+  const attacker = await signIn(provider, { sub: "attacker", email: victim, email_verified: false }, old);
+  expect(await actsAs(attacker)).toMatchObject({ admin: false, schedulingAdmin: false, superAdmin: false, call: own, scheduling: own });
+  expect(await erased(attacker)).toEqual({ status: 200, email: own });
+  const owner = await signIn(provider, { sub: "owner", email: "owner@example.test", email_verified: true }, old);
+  expect(await actsAs(owner)).toMatchObject({ call: "owner@example.test", scheduling: "owner@example.test" });
+});
+
+it("does not let an unverified sign-in lock the address's owner out", async () => {
+  await signIn("vercel", { sub: "attacker", email: victim, email_verified: false });
+  const owner = await signIn("google", { sub: "owner", email: victim, email_verified: true });
+  expect((await joinAs(owner)).email).toBe(victim);
+});
+
 it("gives no admin rights by domain to an unverified address", async () => {
   expect(await actsAs(await signIn("vercel", { sub: "attacker", email: "x@staff.test" })))
     .toMatchObject({ admin: false, schedulingAdmin: false });
@@ -195,7 +224,7 @@ it("leaves someone else's copied voice alone when the address is unverified", as
 });
 
 it("proves nothing from an unverified session whose account cookie is missing or belongs to someone else", async () => {
-  const attacker = await signIn("vercel", { sub: "attacker", email: victim, email_verified: false });
+  const attacker = await signIn("vercel", { sub: "attacker", email: victim, email_verified: false }, beforeThisRule());
   const roblox = await signIn("roblox", { sub: "4242" });
   const split = (cookie: string, account: boolean) =>
     cookie.split("; ").filter((pair) => pair.includes("account_data") === account).join("; ");

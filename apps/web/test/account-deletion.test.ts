@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/dev-auth", () => ({
-  isLocalDevAuthRuntimeEnabled: () => true,
-  isLocalDevAuthRequest: (request: Request) => new URL(request.url).hostname === "localhost",
-}));
+const development = vi.hoisted(() => ({ on: true }));
+vi.mock("@/lib/dev-auth", () => ({ isLocalDevAuthRuntimeEnabled: () => development.on }));
 vi.mock("@/lib/site-url", () => import("../src/lib/site-url"));
 vi.mock("@/lib/apple-token-revocation", () => import("../src/lib/apple-token-revocation"));
 vi.mock("@/lib/sfu-url", () => import("../src/lib/sfu-url"));
@@ -43,13 +41,14 @@ const copyVoice = async (): Promise<string> => {
 };
 const voiceDeletions = () =>
   forward.mock.calls.filter(([url, init]) => String(url).endsWith("/voices/clone") && init.method === "DELETE");
-const call = (body: object = {}, host = origin) => auth.handler(new Request(`${host}/api/auth/delete-user`, {
+const call = (body: object = {}) => auth.handler(new Request(`${origin}/api/auth/delete-user`, {
   method: "POST",
   headers: { origin, cookie, "content-type": "application/json", "x-user-email": "other@example.test" },
   body: JSON.stringify(body),
 }));
 
 beforeEach(async () => {
+  development.on = true;
   vi.stubEnv("BETTER_AUTH_URL", origin);
   vi.stubEnv("BETTER_AUTH_SECRET", "development-test-secret-secret-12345678");
   vi.stubEnv("SFU_SECRET", "fixture");
@@ -105,17 +104,11 @@ it("keeps the sign-in when the SFU cannot finish", async () => {
 });
 
 it("rejects unverified email outside development and a missing session", async () => {
-  expect((await call({}, "http://example.test")).status).toBe(403);
+  development.on = false;
+  expect((await call()).status).toBe(403);
   cookie = "";
   expect((await call({ email })).status).toBe(401);
   expect(forward).not.toHaveBeenCalled();
-});
-
-it("deletes an account whose provider gives no email address", async () => {
-  email = "4242@roblox.placeholder.invalid";
-  await signIn();
-  expect((await call({}, "http://example.test")).status).toBe(200);
-  expect(new Headers(forward.mock.calls[0][1].headers).get("x-user-email")).toBe(email);
 });
 
 it("deletes the copied voice of this account and leaves another account's", async () => {
