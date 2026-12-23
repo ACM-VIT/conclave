@@ -89,7 +89,7 @@ describe.each([
     expect((await watch(sfu, slug, "Eve", CODE)).answer).toEqual(WRONG_CODE);
   });
 
-  it("is not asked of a speaker the host moved to the audience", async () => {
+  it("is not asked of a speaker the host moved to the audience until the host removes them", async () => {
     const { sfu, host, slug } = await webinar({ publicAccess, inviteCode: CODE });
     const speaker = await sit(sfu, person("Ben", "ben@example.test"), { roomId: ROOM, sessionId: "tab-Ben" });
     await letIn(host, speaker, (userId) => host.ask("admitUser", { userId }));
@@ -99,5 +99,9 @@ describe.each([
 
     expect((await watch(sfu, slug, "Ben")).answer).toMatchObject(WATCHING);
     expect((await watch(sfu, slug, "Eve")).answer).toEqual(NEEDS_CODE);
+
+    expect(await host.ask("kickUser", { userId })).toEqual({ success: true });
+    expect((await watch(sfu, slug, "Ben")).answer).toEqual(NEEDS_CODE);
+    expect((await watch(sfu, slug, "Ben", CODE)).answer).toMatchObject(WATCHING);
   });
 });
