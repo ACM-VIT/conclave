@@ -2146,6 +2146,7 @@ struct JoinView: View {
 
             let nonce = appleSignInRawNonce
             appleSignInRawNonce = nil
+            let authorizationCode = NativeAppleCode.text(credential.authorizationCode)
             let email = credential.email
             let fullName = credential.fullName
 
@@ -2161,6 +2162,7 @@ struct JoinView: View {
                     let user = try await NativeAuthService.signInWithSocialToken(
                         provider: .apple,
                         idToken: identityToken,
+                        authorizationCode: authorizationCode,
                         nonce: nonce,
                         userName: displayName,
                         userEmail: email

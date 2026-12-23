@@ -148,6 +148,7 @@ struct AccountRequest: Equatable {
     let kind: AccountRequestKind
     let generation: Int
     let identityToken: String
+    let authorizationCode: String
     let nonce: String
     let fullName: String
     let email: String
@@ -157,13 +158,15 @@ struct AccountRequest: Equatable {
         kind: AccountRequestKind,
         generation: Int = 0,
         identityToken: String = "",
+        authorizationCode: String = "",
         nonce: String = "",
         fullName: String = "",
         email: String = "",
         guestName: String = ""
     ) -> AccountRequest {
-        AccountRequest(kind: kind, generation: generation, identityToken: identityToken, nonce: nonce,
-                       fullName: fullName, email: email, guestName: guestName)
+        AccountRequest(kind: kind, generation: generation, identityToken: identityToken,
+                       authorizationCode: authorizationCode, nonce: nonce, fullName: fullName, email: email,
+                       guestName: guestName)
     }
 }
 

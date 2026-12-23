@@ -474,7 +474,8 @@ enum AccountAppleCompletion {
             }
             let name = AccountIdentityPolicy.appleDisplayName(givenName: credential.fullName?.givenName,
                                                               familyName: credential.fullName?.familyName)
-            account.signInWithApple(identityToken: token, nonce: nonce, fullName: name, email: credential.email ?? "")
+            account.signInWithApple(identityToken: token, authorizationCode: NativeAppleCode.text(credential.authorizationCode) ?? "",
+                                    nonce: nonce, fullName: name, email: credential.email ?? "")
         case .failure(let error):
             let cancelled = (error as? ASAuthorizationError)?.code == .canceled
             account.appleAuthorizationFailed(cancelled: cancelled)

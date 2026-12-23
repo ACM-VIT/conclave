@@ -145,15 +145,15 @@ final class AccountPresenter {
         return true
     }
 
-    func signInWithApple(identityToken: String, nonce: String, fullName: String, email: String) {
+    func signInWithApple(identityToken: String, authorizationCode: String = "", nonce: String, fullName: String, email: String) {
         guard pendingProvider == AuthProviderKind.apple.rawValue else { return }
         let token = identityToken.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty else {
             finishSignIn(generation: authGeneration, outcome: AccountSignInOutcome.failed)
             return
         }
-        send(AccountRequest.make(kind: .signInWithApple, generation: authGeneration, identityToken: token, nonce: nonce,
-                                 fullName: fullName, email: email))
+        send(AccountRequest.make(kind: .signInWithApple, generation: authGeneration, identityToken: token,
+                                 authorizationCode: authorizationCode, nonce: nonce, fullName: fullName, email: email))
     }
 
     func appleAuthorizationFailed(cancelled: Bool) {

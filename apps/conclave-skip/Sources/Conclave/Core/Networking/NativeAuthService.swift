@@ -173,6 +173,16 @@ private struct NativeAuthIgnoredProviderValue: Decodable {
     init(from decoder: Decoder) throws {}
 }
 
+enum NativeAppleCode {
+    static let header = "X-Conclave-Apple-Code"
+
+    static func text(_ data: Data?) -> String? {
+        guard let data, let code = String(data: data, encoding: .utf8) else { return nil }
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+}
+
 enum NativeAuthCookiePolicy {
     static func isAuthCookieName(_ name: String) -> Bool {
         let normalized = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -345,6 +355,7 @@ enum NativeAuthService {
     static func signInWithSocialToken(
         provider: NativeAuthProvider,
         idToken: String,
+        authorizationCode: String? = nil,
         nonce: String? = nil,
         accessToken: String? = nil,
         userName: String? = nil,
@@ -380,6 +391,9 @@ enum NativeAuthService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(originString(from: trustedAuthBaseURL(from: baseURL)), forHTTPHeaderField: "Origin")
+        if provider == .apple, let code = normalizedOptional(authorizationCode) {
+            request.setValue(code, forHTTPHeaderField: NativeAppleCode.header)
+        }
         request.httpBody = try JSONEncoder().encode(requestBody)
         prepareAuthRequest(&request, url: url)
 

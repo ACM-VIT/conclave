@@ -96,12 +96,14 @@ final class AccountAuthCoordinator {
         let fullName = request.fullName.isEmpty ? nil : request.fullName
         let email = request.email.isEmpty ? nil : request.email
         let nonce = request.nonce.isEmpty ? nil : request.nonce
+        let code = request.authorizationCode.isEmpty ? nil : request.authorizationCode
         let token = request.identityToken
         Task { @MainActor [weak self] in
             do {
                 let user = try await NativeAuthService.signInWithSocialToken(
                     provider: .apple,
                     idToken: token,
+                    authorizationCode: code,
                     nonce: nonce,
                     userName: fullName,
                     userEmail: email,
