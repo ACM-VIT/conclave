@@ -72,6 +72,24 @@ struct AISendGateTests {
         #expect(recap.endCount == 0 && recap.phase == .idle && !recap.hasCapTimer)
     }
 
+    @Test func theCallEndsOnlyOnceTheRecapIsInTheChat() async throws {
+        try await AssistantWire.install()
+        let rig = AISendRig(assistant: ["OpenAI"])
+        try await rig.serverSends(AISendRig.room())
+        let recap = rig.viewModel.recapCoordinator
+        var inTheChat: [String] = []
+        recap.endCall = { inTheChat.append(rig.viewModel.state.chatMessages.last?.content ?? "") }
+        #expect(rig.viewModel.controls.onRecap?(.postAndEnd) == true)
+        AssistantWire.refuse(recap.requestedAnswerId, with: [#"{"error":"Conclave AI is not set up here."}"#])
+        #expect(await settle { !recap.isPostingBeforeEnd })
+        #expect(recap.phase == .failed && inTheChat.isEmpty, "the host can fix it, try again or end without a recap")
+        let toast = try #require(rig.viewModel.stage.toast)
+        #expect(toast.kind == "recapFailed" && toast.hasAction(NoticeAction.retry))
+        #expect(rig.viewModel.controls.onRecap?(.postAndEnd) == true)
+        #expect(await settle { !inTheChat.isEmpty })
+        #expect(inTheChat == ["Done."] && recap.phase == .posted)
+    }
+
     @Test func nothingForAnAICompanyLeavesBeforeTheSettingsAreKnown() async throws {
         try await AssistantWire.install()
         let rig = AISendRig(notes: ["OpenAI"], assistant: ["OpenAI"])
