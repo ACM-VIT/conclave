@@ -32,6 +32,16 @@ const fail = (message, details = undefined) => {
   process.exitCode = 1;
 };
 
+const visionPackage = path.join(repoRoot, "node_modules/@mediapipe/tasks-vision");
+const { version } = JSON.parse(fs.readFileSync(path.join(visionPackage, "package.json"), "utf8"));
+const wasmDir = path.join(visionPackage, "wasm");
+for (const file of fs.readdirSync(wasmDir).filter((name) => name.startsWith("vision_wasm_"))) {
+  const asset = path.join(webPublicDir, "mediapipe/tasks-vision", version, "wasm", file);
+  if (!fs.existsSync(asset) || !fs.readFileSync(asset).equals(fs.readFileSync(path.join(wasmDir, file)))) {
+    fail("run pnpm -C apps/web sync:mediapipe to update the vision runtime", asset);
+  }
+}
+
 const findBalanced = (text, openIndex, openChar, closeChar) => {
   let depth = 0;
   let quote = null;
