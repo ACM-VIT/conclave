@@ -983,11 +983,11 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink);
 
           if (inviteCodeHash && !isAlreadyLetIn) {
-            if (!inviteCode && webinarConfig.publicAccess) {
+            if (!inviteCode) {
               respond(callback, { error: "Webinar invite code required." });
               return;
             }
-            if (inviteCode && !verifyInviteCode(inviteCode, inviteCodeHash)) {
+            if (!verifyInviteCode(inviteCode, inviteCodeHash)) {
               respond(callback, { error: "Invalid webinar invite code." });
               return;
             }
