@@ -8,6 +8,16 @@ vi.mock("@/lib/site-url", () => import("../src/lib/site-url"));
 vi.mock("@/lib/apple-token-revocation", () => import("../src/lib/apple-token-revocation"));
 vi.mock("@/lib/sfu-url", () => import("../src/lib/sfu-url"));
 vi.mock("@/lib/tts-voice", () => import("../src/lib/tts-voice"));
+vi.mock("@/lib/auth", () => import("../src/lib/auth"));
+vi.mock("@/lib/sfu-user-auth", () => import("../src/lib/sfu-user-auth"));
+vi.mock("@/lib/sfu-admin-auth", () => ({}));
+vi.mock("@/lib/voice-upload", () => ({
+  readVoiceUpload: async () => ({
+    ok: true,
+    audio: new File(["sample"], "sample.webm"),
+    form: new Map([["consent", "true"], ["durationSeconds", "60"]]),
+  }),
+}));
 
 const origin = "http://localhost:3710";
 const forward = vi.fn();
@@ -15,6 +25,24 @@ let auth: typeof import("../src/lib/auth").auth;
 let cookie = "";
 let email = "";
 let userId = "";
+const signIn = async () => {
+  auth = (await import("../src/lib/auth")).auth;
+  const signup = await auth.handler(new Request(`${origin}/api/auth/sign-up/email`, {
+    method: "POST", headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ name: "Host", email, password: "test-password" }),
+  }));
+  expect(signup.status).toBe(200);
+  userId = (await signup.json()).user.id;
+  cookie = signup.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+};
+const copyVoice = async (): Promise<string> => {
+  const { POST } = await import("../src/app/api/tts/voices/route");
+  const response = await POST(new Request(`${origin}/api/tts/voices`, { method: "POST", headers: { origin, cookie } }));
+  expect(response.status).toBe(200);
+  return (await response.json()).token;
+};
+const voiceDeletions = () =>
+  forward.mock.calls.filter(([url, init]) => String(url).endsWith("/voices/clone") && init.method === "DELETE");
 const call = (body: object = {}, host = origin) => auth.handler(new Request(`${host}/api/auth/delete-user`, {
   method: "POST",
   headers: { origin, cookie, "content-type": "application/json", "x-user-email": "other@example.test" },
@@ -28,19 +56,14 @@ beforeEach(async () => {
   vi.stubEnv("SFU_URL", "http://localhost:3731");
   vi.stubEnv("ELEVENLABS_API_KEY", "test");
   vi.stubGlobal("fetch", forward);
-  forward.mockReset().mockImplementation(async () => Response.json({ success: true }));
-  auth = (await import("../src/lib/auth")).auth;
+  forward.mockReset().mockImplementation(async (url) =>
+    Response.json(String(url).endsWith("/voices/add") ? { voice_id: "clone" } : { success: true }));
   email = `${crypto.randomUUID()}@example.test`;
-  const signup = await auth.handler(new Request(`${origin}/api/auth/sign-up/email`, {
-    method: "POST", headers: { origin, "content-type": "application/json" },
-    body: JSON.stringify({ name: "Host", email, password: "test-password" }),
-  }));
-  expect(signup.status).toBe(200);
-  userId = (await signup.json()).user.id;
-  cookie = signup.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+  await signIn();
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -75,12 +98,38 @@ it("rejects unverified email outside development and a missing session", async (
   expect(forward).not.toHaveBeenCalled();
 });
 
-it("deletes only a voice token signed for the current user", async () => {
-  const { createVoiceToken } = await import("../src/lib/tts-voice");
-  const token = (ownerId: string) => createVoiceToken({ voiceId: "clone", voiceName: "test", ownerId });
-  await call({ voiceToken: await token("another-account") });
-  expect(forward.mock.calls.some(([url]) => String(url).endsWith("/voices/clone"))).toBe(false);
-  const response = await call({ voiceToken: await token(userId) });
+it("deletes the copied voice of this account and leaves another account's", async () => {
+  const own = await copyVoice();
+  email = `${crypto.randomUUID()}@example.test`;
+  await signIn();
+  const other = await copyVoice();
+  expect(await (await call({ voiceToken: own })).json()).toMatchObject({ voiceDeleted: false });
+  expect(voiceDeletions()).toHaveLength(0);
+  expect(await (await call({ voiceToken: other })).json()).toMatchObject({ voiceDeleted: true });
+  expect(voiceDeletions()).toHaveLength(1);
+});
+
+it("still finds the copied voice after signing out and in again on another server", async () => {
+  const token = await copyVoice();
+  const firstUserId = userId;
+  vi.resetModules();
+  await signIn();
+  expect(userId).not.toBe(firstUserId);
+  const { POST } = await import("../src/app/api/tts/voices/delete/route");
+  const removed = await POST(new Request(`${origin}/api/tts/voices/delete`, {
+    method: "POST", headers: { origin, cookie }, body: JSON.stringify({ token }),
+  }));
+  expect(removed.status).toBe(200);
+  expect(await (await call({ voiceToken: token })).json()).toMatchObject({ voiceDeleted: true });
+  expect(voiceDeletions()).toHaveLength(2);
+});
+
+it("deletes the account and points to Voice messages when the voice provider refuses", async () => {
+  const voiceToken = await copyVoice();
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  forward.mockImplementation(async (url) =>
+    String(url).endsWith("/voices/clone") ? new Response(null, { status: 500 }) : Response.json({ success: true }));
+  const response = await call({ voiceToken });
   expect(response.status).toBe(200);
-  expect(forward.mock.calls.some(([url, init]) => String(url).endsWith("/voices/clone") && init.method === "DELETE")).toBe(true);
+  expect(await response.json()).toMatchObject({ voiceDeleted: false, message: expect.stringContaining("Voice messages") });
 });
