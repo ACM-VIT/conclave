@@ -1126,6 +1126,7 @@ export default function MeetsClient({
     reactionAssets,
   });
 
+  const isInMeeting = connectionState !== "disconnected";
   const roomAiRef = useRef<RoomAiController | null>(null);
   const getRoomAi = useCallback(() => roomAiRef.current, []);
   const loadRoomAi = useCallback(async () => roomAiRef.current?.whenReady() ?? null, []);
@@ -1136,7 +1137,7 @@ export default function MeetsClient({
     agreedCompanies,
     agreeAfterRefusal,
     agreed: agreedAiCompanies,
-  } = useAiConsent(connectionState !== "disconnected", loadRoomAi);
+  } = useAiConsent(isInMeeting, loadRoomAi);
   const {
     ttsSpeakerId,
     activeTtsMessageId,
@@ -1204,6 +1205,8 @@ export default function MeetsClient({
     resolveAssistantToolApproval,
   } = useMeetChat({
     socketRef: refs.socketRef,
+    roomId,
+    isInMeeting,
     currentUserId: userId,
     currentUserDisplayName:
       displayNameInput ||
