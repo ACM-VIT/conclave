@@ -42,7 +42,7 @@ it("sends the public chat with a question to Conclave AI and never a private mes
     } as unknown as Socket,
   };
   function Harness() {
-    chat = useMeetChat({ socketRef, confirmAiUse: async () => true });
+    chat = useMeetChat({ socketRef, confirmAiUse: async () => true, agreedCompanies: () => ["openai"], agreeAfterRefusal: async () => false });
     return null;
   }
   try {

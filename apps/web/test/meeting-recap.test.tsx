@@ -67,6 +67,8 @@ describe("post recap and end", () => {
     chat = useMeetChat({
       socketRef: { current: socket },
       confirmAiUse: () => new Promise((resolve) => answerConsent.push(resolve)),
+      agreedCompanies: () => ["openai"],
+      agreeAfterRefusal: async () => false,
     });
     recap = useMeetingRecap({ ...chat, canPost: true, endRoom });
     return null;
@@ -91,8 +93,9 @@ describe("post recap and end", () => {
     endRoom.mockReset();
     sendMessage.mockReset();
     stream.mockReset().mockImplementation(
-      () =>
+      ({ onAccepted }) =>
         new Promise((resolve) => {
+          onAccepted();
           finishRecap = () => resolve({ status: "done", text: "We covered the launch" });
         }),
     );

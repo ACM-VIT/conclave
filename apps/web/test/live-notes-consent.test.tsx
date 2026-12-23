@@ -104,7 +104,7 @@ describe("starting live notes", () => {
     expect(start).toHaveBeenCalledTimes(1);
   });
 
-  it("starts with the company and language in force when the person agrees, not when they pressed start", async () => {
+  it("asks for the company and language in force when the person agrees, and leaves the last word to the server", async () => {
     window.localStorage.setItem("conclave:captions-language", "en");
     const speechBy = (model: string) => ({
       ...roomAi,
@@ -118,8 +118,7 @@ describe("starting live notes", () => {
     roomAi = speechBy("saaras:v3");
     await act(async () => root.render(<Meeting />));
     await press("Start Live Notes");
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("speech to Sarvam and Anthropic");
-    await press("Start Live Notes");
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(start).toHaveBeenCalledTimes(1);
     expect(start).toHaveBeenCalledWith(
       expect.objectContaining({ transcriptModel: "saaras:v3", language: "en", providerLanguage: "en-IN" }),

@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { useMeetingTranscript } from "../src/app/hooks/useMeetingTranscript";
 
+const consent = { agreedCompanies: () => ["openai" as const], agreeAfterRefusal: async () => false };
 class FakeSocket {
   static OPEN = 1;
   static sockets: FakeSocket[] = [];
@@ -35,7 +36,7 @@ async function fixture(getToken = vi.fn(async () => token())) {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: "fixture" })));
   let controller!: ReturnType<typeof useMeetingTranscript>;
   function Harness({ joined = true, userId = "alice" }: { joined?: boolean; userId?: string }) {
-    controller = useMeetingTranscript({ roomId: "room", isJoined: joined, currentUserId: userId, currentDisplayName: "Alice", isMuted: true, localStream: null, participants, activeSpeakerId: null, resolveDisplayName: displayName, getTranscriptToken: getToken });
+    controller = useMeetingTranscript({ roomId: "room", isJoined: joined, currentUserId: userId, currentDisplayName: "Alice", isMuted: true, localStream: null, participants, activeSpeakerId: null, resolveDisplayName: displayName, getTranscriptToken: getToken, ...consent });
     return null;
   }
   const root = createRoot(document.createElement("div"));

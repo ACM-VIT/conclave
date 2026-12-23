@@ -2,9 +2,17 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useAiConsent } from "../src/app/hooks/useAiConsent";
 import { useMeetingTranscript } from "../src/app/hooks/useMeetingTranscript";
+import { saveAiConsent } from "../src/app/lib/ai-consent";
 
-type Sent = { type: string; language?: string; requestId?: string };
+type Sent = {
+  type: string;
+  id?: string;
+  language?: string;
+  requestId?: string;
+  agreedCompanies?: string[];
+};
 
 class FakeSocket {
   static OPEN = 1;
@@ -44,10 +52,11 @@ const liveSession = {
 
 let root: Root;
 let controller!: ReturnType<typeof useMeetingTranscript>;
+let consent!: ReturnType<typeof useAiConsent>;
 let startRelay: ReturnType<typeof vi.fn>;
 let relayStatus: ReturnType<typeof vi.fn>;
 
-async function mount(confirmNotesStart: () => Promise<boolean> = async () => true) {
+async function mount() {
   const token = async () => ({
     roomId: "room",
     workerUrl: "https://transcript.test",
@@ -57,6 +66,7 @@ async function mount(confirmNotesStart: () => Promise<boolean> = async () => tru
   });
   const participants = new Map();
   function Harness() {
+    consent = useAiConsent(true, async () => null);
     controller = useMeetingTranscript({
       roomId: "room",
       isJoined: true,
@@ -70,7 +80,8 @@ async function mount(confirmNotesStart: () => Promise<boolean> = async () => tru
       getTranscriptToken: token,
       getTranscriptSfuRelayStatus: relayStatus,
       startTranscriptSfuRelay: startRelay,
-      confirmNotesStart,
+      agreedCompanies: consent.agreedCompanies,
+      agreeAfterRefusal: consent.agreeAfterRefusal,
     });
     return null;
   }
@@ -81,6 +92,7 @@ async function mount(confirmNotesStart: () => Promise<boolean> = async () => tru
 
 beforeEach(() => {
   vi.useFakeTimers();
+  window.localStorage.clear();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: "fixture" })));
   vi.stubGlobal("WebSocket", FakeSocket);
@@ -692,6 +704,22 @@ describe("a relay start this tab no longer wants", () => {
   });
 });
 
+const sentLists = (socket: FakeSocket, type: string) =>
+  socket.sent.filter((message) => message.type === type).map(({ agreedCompanies }) => agreedCompanies);
+const refuse = (socket: FakeSocket, request: string, companies: string[]) => {
+  const last = socket.sent.filter(({ type }) => type === request).at(-1)!;
+  return act(async () =>
+    socket.frame({
+      type: "consent.required",
+      code: "ai_consent_required",
+      request,
+      requestId: last.requestId ?? last.id,
+      companies,
+    }),
+  );
+};
+const answer = (accepted: boolean) => act(async () => consent.answer(accepted));
+
 describe("picking the notes up again without a click", () => {
   const dropped = {
     type: "session.state",
@@ -703,56 +731,47 @@ describe("picking the notes up again without a click", () => {
       updatedAt: 2,
     },
   };
-  const takeovers = (socket: FakeSocket) =>
-    socket.sent.filter(({ type }) => type === "session.takeover").length;
-  const settle = () =>
-    act(async () => {
+  const drop = async (socket: FakeSocket) => {
+    await act(async () => socket.frame(dropped));
+    await act(async () => {
       await vi.advanceTimersByTimeAsync(50);
     });
+  };
 
-  it("waits for the person's answer and stays off when they refuse", async () => {
-    let answer!: (accepted: boolean) => void;
-    const confirm = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
-    const socket = await mount(confirm);
-    await act(async () => socket.frame(dropped));
-    await settle();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(takeovers(socket)).toBe(0);
-    await act(async () => answer(false));
-    await settle();
-    expect(takeovers(socket)).toBe(0);
+  it("sends what the person agreed to and asks nothing by itself", async () => {
+    saveAiConsent("liveNotes", ["openai"]);
+    const socket = await mount();
+    await drop(socket);
+    expect(sentLists(socket, "session.takeover")).toEqual([["openai"]]);
+    expect(consent.request).toBeNull();
   });
 
-  it("resumes at once when the person already accepted the companies in use", async () => {
-    const socket = await mount(async () => true);
-    await act(async () => socket.frame(dropped));
-    await settle();
-    expect(takeovers(socket)).toBe(1);
+  it("asks when the worker refuses, and stays off when the person does too", async () => {
+    const socket = await mount();
+    await drop(socket);
+    await refuse(socket, "session.takeover", ["openai"]);
+    expect(consent.request).toEqual({ use: "liveNotes", companies: ["openai"] });
+    await answer(false);
+    expect(sentLists(socket, "session.takeover")).toEqual([[]]);
+    expect(controller.error).toBeNull();
   });
 
   it("does not take the notes from someone who resumed them during the question", async () => {
-    let answer!: (accepted: boolean) => void;
-    const socket = await mount(() => new Promise<boolean>((resolve) => (answer = resolve)));
-    await act(async () => socket.frame(dropped));
+    const socket = await mount();
+    await drop(socket);
+    await refuse(socket, "session.takeover", ["openai"]);
     await act(async () =>
       socket.frame({ type: "session.state", session: { ...liveSession, controller: { userId: "sam" }, updatedAt: 3 } }),
     );
-    await act(async () => answer(true));
-    await settle();
-    expect(takeovers(socket)).toBe(0);
+    await answer(true);
+    expect(sentLists(socket, "session.takeover")).toHaveLength(1);
   });
 });
 
-describe("asking before captions start or move to another connection", () => {
-  const requests = (socket: FakeSocket) =>
-    socket.sent.map(({ type }) => type).filter((type) => type === "session.start" || type === "session.takeover");
-  const holdAnswer = () => {
-    const answers: ((accepted: boolean) => void)[] = [];
-    const confirm = vi.fn(() => new Promise<boolean>((resolve) => answers.push(resolve)));
-    return { confirm, answer: (accepted: boolean) => act(async () => answers.shift()!(accepted)) };
-  };
-  const live = async (confirm: () => Promise<boolean>) => {
-    const socket = await mount(confirm);
+describe("a start or a language switch the worker refuses for want of a yes", () => {
+  const live = async () => {
+    saveAiConsent("liveNotes", ["openai"]);
+    const socket = await mount();
     await act(async () => socket.frame({ type: "session.state", session: liveSession }));
     return socket;
   };
@@ -764,63 +783,70 @@ describe("asking before captions start or move to another connection", () => {
     return settled;
   };
 
-  it.each([true, false])("sends a language switch only after a yes (%s)", async (accepted) => {
-    const { confirm, answer } = holdAnswer();
-    const socket = await live(confirm);
+  it("is sent again after a yes, with the new company in the list", async () => {
+    const socket = await live();
     const settled = await switchLanguage();
-    expect(confirm).toHaveBeenCalledTimes(1);
-    expect(requests(socket)).toEqual([]);
-    await answer(accepted);
-    expect(requests(socket)).toEqual(accepted ? ["session.takeover"] : []);
-    if (!accepted) expect(settled).toHaveBeenCalledWith(false);
-  });
+    await refuse(socket, "session.takeover", ["sarvam", "openai"]);
+    expect(consent.request?.companies).toEqual(["sarvam", "openai"]);
+    expect(sentLists(socket, "session.takeover")).toEqual([["openai"]]);
 
-  it("asks about the models it is about to start", async () => {
-    const { confirm, answer } = holdAnswer();
-    const socket = await mount(confirm);
-    await act(async () => socket.frame({ type: "snapshot", session: { ...liveSession, status: "idle" } }));
-    await act(async () => {
-      void controller.start({ transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5", transportMode: "sfu" });
-    });
-    expect(confirm).toHaveBeenCalledWith({ transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" });
-    expect(requests(socket)).toEqual([]);
     await answer(true);
-    expect(requests(socket)).toEqual(["session.start"]);
-  });
-
-  it("asks last, so a company changed during the other checks is asked about", async () => {
-    let relayAnswers!: () => void;
-    const { confirm } = holdAnswer();
-    await live(confirm);
-    relayStatus.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          relayAnswers = () => resolve({ status: "available", mode: "sfu", available: true, updatedAt: 1 });
-        }),
+    const [first, second] = socket.sent.filter(({ type }) => type === "session.takeover");
+    expect(second).toEqual({
+      ...first,
+      requestId: expect.any(String),
+      agreedCompanies: expect.arrayContaining(["openai", "sarvam"]),
+    });
+    expect(second!.requestId).not.toBe(first!.requestId);
+    await act(async () =>
+      socket.frame({ type: "session.state", session: { ...liveSession, language: "hi", requestId: second!.requestId } }),
     );
-    await switchLanguage();
-    expect(confirm).not.toHaveBeenCalled();
-    await act(async () => relayAnswers());
-    expect(confirm).toHaveBeenCalledTimes(1);
+    await act(async () => socket.frame({ type: "sfu.relayStartToken", token: "relay", expiresAt: Date.now() + 60_000 }));
+    expect(settled).toHaveBeenCalledWith(true);
   });
 
-  it("asks again after the notes connection was lost during the question", async () => {
-    const { confirm, answer } = holdAnswer();
-    const socket = await live(confirm);
+  it("is dropped after a Cancel", async () => {
+    const socket = await live();
+    const settled = await switchLanguage();
+    await refuse(socket, "session.takeover", ["sarvam", "openai"]);
+    await answer(false);
+    expect(settled).toHaveBeenCalledWith(false);
+    expect(sentLists(socket, "session.takeover")).toHaveLength(1);
+  });
+
+  it("asks once for each new company", async () => {
+    const socket = await live();
     await switchLanguage();
+    await refuse(socket, "session.takeover", ["sarvam", "openai"]);
+    await answer(true);
+    await refuse(socket, "session.takeover", ["sarvam", "anthropic"]);
+    expect(consent.request?.companies).toEqual(["sarvam", "anthropic"]);
+    await answer(true);
+    expect(sentLists(socket, "session.takeover").map((list) => list?.length)).toEqual([1, 2, 3]);
+  });
+
+  it("stops instead of asking again about a company that was already in the list", async () => {
+    const socket = await live();
+    const settled = await switchLanguage();
+    await refuse(socket, "session.takeover", ["openai"]);
+    expect(consent.request).toBeNull();
+    expect(settled).toHaveBeenCalledWith(false);
+    expect(sentLists(socket, "session.takeover")).toHaveLength(1);
+    expect(controller.error).toContain("could not check what you agreed to");
+  });
+
+  it("goes out on the next connection when the first was lost during the question", async () => {
+    const socket = await live();
+    await switchLanguage();
+    await refuse(socket, "session.takeover", ["sarvam", "openai"]);
     await act(async () => socket.close());
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1_000);
     });
     const next = FakeSocket.instances.at(-1)!;
     expect(next).not.toBe(socket);
-    await act(async () => next.close());
     await answer(true);
-    const last = FakeSocket.instances.at(-1)!;
-    expect(requests(last)).toEqual([]);
-    expect(confirm).toHaveBeenCalledTimes(2);
-    await answer(true);
-    expect(requests(last)).toEqual(["session.takeover"]);
+    expect(sentLists(next, "session.takeover")).toHaveLength(1);
   });
 
   it.each([
@@ -836,12 +862,104 @@ describe("asking before captions start or move to another connection", () => {
         socket.frame({ type: "session.state", session: { ...liveSession, status: "idle", controller: null, startedAt: null } }),
     ],
   ])("sends nothing after a yes when %s during the question", async (_, happen) => {
-    const { confirm, answer } = holdAnswer();
-    const socket = await live(confirm);
+    const socket = await live();
     const settled = await switchLanguage();
+    await refuse(socket, "session.takeover", ["sarvam", "openai"]);
     await act(async () => happen(socket));
     await answer(true);
-    expect(requests(socket)).toEqual([]);
+    expect(sentLists(socket, "session.takeover")).toHaveLength(1);
     expect(settled).toHaveBeenCalledWith(false);
+  });
+
+  it("asks nothing for a switch that a later one replaced", async () => {
+    const socket = await live();
+    await switchLanguage();
+    const [first] = socket.sent.filter(({ type }) => type === "session.takeover");
+    await switchLanguage();
+    await act(async () =>
+      socket.frame({
+        type: "consent.required",
+        code: "ai_consent_required",
+        request: "session.takeover",
+        requestId: first!.requestId,
+        companies: ["sarvam"],
+      }),
+    );
+    expect(consent.request).toBeNull();
+  });
+});
+
+describe("a question, a resume or a refresh the worker refuses for want of a yes", () => {
+  const live = async (status = "live") => {
+    const socket = await mount();
+    await act(async () => socket.frame({ type: "session.state", session: { ...liveSession, status } }));
+    return socket;
+  };
+
+  it("sends the question again after a yes and shows its answer", async () => {
+    saveAiConsent("assistant", ["openai"]);
+    const socket = await live();
+    await act(async () => void controller.ask("When is the launch?"));
+    expect(sentLists(socket, "qa.ask")).toEqual([["openai"]]);
+    await refuse(socket, "qa.ask", ["anthropic"]);
+    expect(consent.request).toEqual({ use: "assistant", companies: ["anthropic"] });
+    await answer(true);
+    const [first, second] = socket.sent.filter(({ type }) => type === "qa.ask");
+    expect(second).toEqual({ ...first, agreedCompanies: expect.arrayContaining(["openai", "anthropic"]) });
+
+    await act(async () =>
+      socket.frame({ type: "qa.final", id: second!.id, question: "When is the launch?", answer: "Friday", status: "done" }),
+    );
+    expect(controller.qaMessages.map(({ content, status }) => `${content} ${status}`)).toEqual([
+      "When is the launch? done",
+      "Friday done",
+    ]);
+  });
+
+  it("keeps the question on screen and says that it was not sent after a Cancel", async () => {
+    const socket = await live();
+    await act(async () => void controller.ask("When is the launch?"));
+    await refuse(socket, "qa.ask", ["anthropic"]);
+    await answer(false);
+    expect(sentLists(socket, "qa.ask")).toHaveLength(1);
+    expect(controller.qaMessages.at(-1)).toMatchObject({
+      role: "assistant",
+      status: "error",
+      error: "This question was not sent.",
+    });
+  });
+
+  it("asks about speech before notes are resumed", async () => {
+    const socket = await live("paused");
+    await act(async () => void controller.resume());
+    await refuse(socket, "session.resume", ["openai"]);
+    expect(consent.request).toEqual({ use: "liveNotes", companies: ["openai"] });
+    await answer(true);
+    expect(sentLists(socket, "session.resume")).toEqual([[], ["openai"]]);
+  });
+
+  it("asks only about the text before the minutes are refreshed, and a yes to speech covers it", async () => {
+    const socket = await live();
+    await act(async () => void controller.refreshMinutes());
+    await refuse(socket, "minutes.refresh", ["openai"]);
+    expect(consent.request).toEqual({ use: "minutes", companies: ["openai"] });
+    await answer(true);
+    expect(sentLists(socket, "minutes.refresh")).toEqual([[], ["openai"]]);
+    expect(consent.agreedCompanies("liveNotes")).toEqual([]);
+
+    saveAiConsent("liveNotes", ["anthropic"]);
+    await act(async () => void controller.refreshMinutes());
+    expect(sentLists(socket, "minutes.refresh").at(-1)).toEqual(expect.arrayContaining(["openai", "anthropic"]));
+  });
+
+  it("stops when the worker still refuses what the person agreed to", async () => {
+    const socket = await live();
+    await act(async () => void controller.refreshMinutes());
+    await refuse(socket, "minutes.refresh", ["openai"]);
+    await answer(true);
+    await refuse(socket, "minutes.refresh", ["openai"]);
+    expect(consent.request).toBeNull();
+    expect(sentLists(socket, "minutes.refresh")).toHaveLength(2);
+    expect(controller.error).toContain("could not check what you agreed to");
   });
 });

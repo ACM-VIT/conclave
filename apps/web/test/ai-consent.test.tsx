@@ -4,14 +4,11 @@ import { createRoot, type Root } from "react-dom/client";
 import type { Socket } from "socket.io-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyRoomAiState, type RoomAiState } from "@conclave/ai/room";
+import { AI_CONSENT_REQUIRED } from "@conclave/meeting-core/ai-consent";
 import AiConsentDialog from "../src/app/components/AiConsentDialog";
-import { useAiConsent, type ConfirmAiUse } from "../src/app/hooks/useAiConsent";
+import { useAiConsent, type AiConsentController } from "../src/app/hooks/useAiConsent";
 import { useMeetChat } from "../src/app/hooks/useMeetChat";
-import {
-  configureRoomAiForFeature,
-  useRoomAi,
-  type RoomAiController,
-} from "../src/app/hooks/useRoomAi";
+import { useRoomAi, type RoomAiController } from "../src/app/hooks/useRoomAi";
 import {
   assistantCompanies,
   liveNotesCompanies,
@@ -29,13 +26,10 @@ const room = (patch: Partial<RoomAiState>): RoomAiState => ({ ...emptyRoomAiStat
 
 let container: HTMLDivElement;
 let root: Root;
-let confirmAiUse!: ConfirmAiUse;
-let agreed: ConsentCompany[] = [];
+let consent!: AiConsentController;
 
 function Device({ inMeeting = true }: { inMeeting?: boolean }) {
-  const consent = useAiConsent(inMeeting, async () => emptyRoomAiState());
-  confirmAiUse = consent.confirmAiUse;
-  agreed = consent.agreed.liveNotes;
+  consent = useAiConsent(inMeeting, async () => emptyRoomAiState());
   return <AiConsentDialog request={consent.request} answer={consent.answer} />;
 }
 
@@ -59,7 +53,20 @@ const press = (label: string) =>
 const ask = async (use: "liveNotes" | "assistant", companies: () => ConsentCompany[], signal?: AbortSignal) => {
   const answered = vi.fn();
   await act(async () => {
-    void confirmAiUse(use, companies, signal).then(answered);
+    void consent.confirmAiUse(use, companies, signal).then(answered);
+  });
+  return answered;
+};
+const refuse = async (
+  use: "liveNotes" | "minutes" | "assistant",
+  companies: ConsentCompany[],
+  sentCompanies = consent.agreedCompanies(use),
+) => {
+  const answered = vi.fn();
+  await act(async () => {
+    void consent
+      .agreeAfterRefusal(use, { code: AI_CONSENT_REQUIRED, companies }, sentCompanies)
+      .then(answered, (error: Error) => answered(error.message));
   });
   return answered;
 };
@@ -189,15 +196,51 @@ describe("asking before speech or text goes to a company", () => {
     expect(question).toHaveBeenCalledWith(true);
   });
 
-  it("asks about the new company when the room changes it while the sheet is open", async () => {
-    let companies: ConsentCompany[] = ["openai"];
-    const answered = await ask("liveNotes", () => companies);
-    companies = ["sarvam", "openai"];
+  it("asks again when the server names a company the person did not agree to", async () => {
+    await ask("liveNotes", () => ["openai"]);
     await press("Start Live Notes");
-    expect(answered).not.toHaveBeenCalled();
+    expect(consent.agreedCompanies("liveNotes")).toEqual(["openai"]);
+
+    const cancelled = await refuse("liveNotes", ["sarvam", "openai"]);
     expect(sheet()?.textContent).toContain("speech to Sarvam and OpenAI to write");
+    await press("Cancel");
+    expect(cancelled).toHaveBeenCalledWith(false);
+    expect(consent.agreedCompanies("liveNotes")).toEqual(["openai"]);
+
+    const accepted = await refuse("liveNotes", ["sarvam", "openai"]);
     await press("Start Live Notes");
-    expect(answered).toHaveBeenCalledWith(true);
+    expect(accepted).toHaveBeenCalledWith(true);
+    expect(consent.agreedCompanies("liveNotes")).toEqual(["openai", "sarvam"]);
+  });
+
+  it("stops when the server refuses a company that was on the list it got", async () => {
+    const answered = await refuse("assistant", ["openai"], ["openai"]);
+    expect(sheet()).toBeNull();
+    expect(answered).toHaveBeenCalledWith(
+      "Conclave AI could not check what you agreed to. Please try again.",
+    );
+  });
+
+  it("asks once for two requests that wait for the same company", async () => {
+    const first = await refuse("assistant", ["anthropic"]);
+    const second = await refuse("assistant", ["anthropic"]);
+    expect(first).not.toHaveBeenCalled();
+    await press("Continue");
+    expect(first).toHaveBeenCalledWith(true);
+    expect(second).toHaveBeenCalledWith(true);
+    expect(sheet()).toBeNull();
+  });
+
+  it("takes a yes to live notes for the minutes, and not the other way round", async () => {
+    await refuse("minutes", ["anthropic"]);
+    expect(sheet()?.textContent).toContain("The live notes go to Anthropic to write the minutes.");
+    await press("Continue");
+    expect(consent.agreedCompanies("minutes")).toEqual(["anthropic"]);
+    expect(consent.agreedCompanies("liveNotes")).toEqual([]);
+
+    await ask("liveNotes", () => ["sarvam", "openai"]);
+    await press("Start Live Notes");
+    expect(consent.agreedCompanies("minutes")).toEqual(["sarvam", "openai", "anthropic"]);
   });
 
   it("asks once per visit when the device cannot store the answer", async () => {
@@ -214,25 +257,25 @@ describe("asking before speech or text goes to a company", () => {
   it("tells the notice what the person agreed to when they last started notes in this meeting", async () => {
     saveAiConsent("liveNotes", ["openai"]);
     await reload();
-    expect(agreed).toEqual([]);
+    expect(consent.agreed.liveNotes).toEqual([]);
 
     await ask("liveNotes", () => ["sarvam"]);
     await press("Cancel");
-    expect(agreed).toEqual([]);
+    expect(consent.agreed.liveNotes).toEqual([]);
     await ask("liveNotes", () => ["sarvam"]);
     await press("Start Live Notes");
-    expect(agreed).toEqual(["sarvam"]);
+    expect(consent.agreed.liveNotes).toEqual(["sarvam"]);
 
     await ask("liveNotes", () => ["openai"]);
     expect(sheet()).toBeNull();
-    expect(agreed).toEqual(["openai"]);
+    expect(consent.agreed.liveNotes).toEqual(["openai"]);
     await ask("assistant", () => ["anthropic"]);
     await press("Continue");
-    expect(agreed).toEqual(["openai"]);
+    expect(consent.agreed.liveNotes).toEqual(["openai"]);
 
     await open(false);
     await open();
-    expect(agreed).toEqual([]);
+    expect(consent.agreed.liveNotes).toEqual([]);
   });
 
   it("closes the sheet as a Cancel when the person leaves or the notes no longer need it", async () => {
@@ -257,31 +300,36 @@ describe("a question to Conclave AI in the chat", () => {
   let answerSettings!: (state: RoomAiState) => void;
   let loseSettings!: () => void;
   const send = vi.fn();
+  type Answer = (error: Error | null, result?: unknown) => void;
+  const waitForSettings = (answer: Answer) => {
+    let isAnswered = false;
+    const once: Answer = (error, result) => {
+      if (isAnswered) return;
+      isAnswered = true;
+      answer(error, result);
+    };
+    answerSettings = (state) => once(null, { state });
+    loseSettings = () => once(new Error("operation has timed out"));
+  };
   const socket = {
     connected: true,
-    timeout: () => socket,
     on: () => {},
     off: () => {},
-    emit: (event: string, ...args: unknown[]) => {
-      if (event !== "ai:settings") return void send(event, ...args);
-      let isAnswered = false;
-      const ack = (error: Error | null, result: unknown) => {
-        if (isAnswered) return;
-        isAnswered = true;
-        (args.at(-1) as (error: Error | null, result: unknown) => void)(error, result);
-      };
-      answerSettings = (state) => ack(null, { state });
-      loseSettings = () => ack(new Error("operation has timed out"), undefined);
-    },
+    emit: (event: string, payload: unknown, answer: (result: unknown) => void) =>
+      void send(event, payload, answer),
+    timeout: () => ({
+      emit: (event: string, ...args: unknown[]) => {
+        const answer = args.at(-1) as Answer;
+        if (event === "ai:settings") waitForSettings(answer);
+        else send(event, args[0], (result: unknown) => answer(null, result));
+      },
+    }),
   };
 
   function Meeting({ roomId }: { roomId: string }) {
     roomAi = useRoomAi(socket as unknown as Socket, true, "me", false, roomId);
-    const consent = useAiConsent(true, roomAi.whenReady);
-    chat = useMeetChat({
-      socketRef: { current: socket as unknown as Socket },
-      confirmAiUse: consent.confirmAiUse,
-    });
+    consent = useAiConsent(true, roomAi.whenReady);
+    chat = useMeetChat({ socketRef: { current: socket as unknown as Socket }, ...consent });
     return <AiConsentDialog request={consent.request} answer={consent.answer} />;
   }
   const join = (roomId = "room") => act(async () => root.render(<Meeting roomId={roomId} />));
@@ -318,18 +366,6 @@ describe("a question to Conclave AI in the chat", () => {
     await say(question);
     await act(async () => loseSettings());
     await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
-    expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
-  });
-
-  it("asks about the company that was just saved with a new key", async () => {
-    saveAiConsent("assistant", ["openai"]);
-    await act(async () => answerSettings(room({ features: { assistant: { model: OPENAI } } })));
-    const saved = room({ features: { assistant: { model: ANTHROPIC } } });
-    send.mockImplementation((_event, _data, ack) => ack(null, { state: saved }));
-    await act(async () => {
-      expect(await configureRoomAiForFeature(roomAi, { anthropic: "sk-ant-test" }, ANTHROPIC)).toBeNull();
-      void chat.submitAssistantApiKey("", ANTHROPIC);
-    });
     expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
   });
 
@@ -374,5 +410,90 @@ describe("a question to Conclave AI in the chat", () => {
       expect.objectContaining({ content: question }),
       expect.any(Function),
     );
+  });
+
+  describe("that the server refuses", () => {
+    const fetcher = vi.fn();
+    const refusal = (...companies: ConsentCompany[]) => () =>
+      Promise.resolve(Response.json({ code: AI_CONSENT_REQUIRED, companies }, { status: 403 }));
+    const answered = () =>
+      Promise.resolve(
+        new Response('data: {"type":"delta","delta":"On Friday"}\n\ndata: {"type":"done"}\n\n', {
+          headers: { "content-type": "text/event-stream" },
+        }),
+      );
+    const sentLists = () =>
+      fetcher.mock.calls.map(([, init]) => JSON.parse(init.body).agreedCompanies);
+    const contents = () => chat.chatMessages.map(({ content }) => content);
+
+    beforeEach(async () => {
+      fetcher.mockReset();
+      vi.stubGlobal("fetch", fetcher);
+      send.mockImplementation((event, data, answer) => {
+        if (event === "conclave:authorize") answer({ token: "fixture-token" });
+        if (event === "sendChat") {
+          answer({
+            success: true,
+            message: {
+              id: "question",
+              content: data.content,
+              userId: "me",
+              displayName: "Me",
+              timestamp: Date.now(),
+            },
+          });
+        }
+      });
+      saveAiConsent("assistant", ["openai"]);
+      await act(async () => answerSettings(room({ assistantModel: OPENAI })));
+    });
+
+    it("asks about the company the server names and sends the question again after a yes", async () => {
+      fetcher.mockImplementationOnce(refusal("anthropic")).mockImplementationOnce(answered);
+      await say(question);
+      expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
+      expect(sentLists()).toEqual([["openai"]]);
+
+      await press("Continue");
+      expect(sentLists()).toEqual([["openai"], ["openai", "anthropic"]]);
+      expect(send.mock.calls.filter(([event]) => event === "sendChat")).toHaveLength(1);
+      expect(contents()).toEqual([question, "On Friday"]);
+    });
+
+    it("keeps the question and drops the answer when the person says no", async () => {
+      fetcher.mockImplementation(refusal("anthropic"));
+      await say(question);
+      await press("Cancel");
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(contents()).toEqual([question]);
+    });
+
+    it("says that it failed, without another question, when a yes changes nothing", async () => {
+      fetcher.mockImplementation(refusal("anthropic"));
+      await say(question);
+      await press("Continue");
+      expect(sheet()).toBeNull();
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      expect(contents()).toEqual([
+        question,
+        "Conclave AI could not check what you agreed to. Please try again.",
+      ]);
+    });
+
+    it("asks about the company of a key that was just saved", async () => {
+      fetcher
+        .mockImplementationOnce(() =>
+          Promise.resolve(Response.json({ model: OPENAI, error: "Add a key." }, { status: 428 })),
+        )
+        .mockImplementationOnce(refusal("anthropic"))
+        .mockImplementationOnce(answered);
+      await say(question);
+      expect(chat.assistantApiKeyPrompt.visible).toBe(true);
+      await act(async () => chat.submitAssistantApiKey("sk-ant-test", ANTHROPIC));
+      expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
+      await press("Continue");
+      expect(sentLists()).toEqual([["openai"], ["openai"], ["openai", "anthropic"]]);
+      expect(contents()).toEqual([question, "On Friday"]);
+    });
   });
 });
