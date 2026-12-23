@@ -1,12 +1,17 @@
+import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthorityClient } from "@conclave/apps-sdk/authority";
 import { pollsContract } from "@conclave/apps-sdk/polls/core";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
+import { config } from "../config/config.js";
 import { MAIL_WORKER_SECRET, startMailWorker } from "./support/mailWorker.js";
 import { closeRecordedCalls, leaks, letIn, operate, person, reads, sit, startSfu } from "./support/recordedCall.js";
 import { signedAnswer } from "./support/signedAnswer.js";
 
+vi.hoisted(() => {
+  process.env.SFU_LOG_LEVEL = "debug";
+});
 vi.mock("../utilities/createWorkers.js", async (original) => ({
   ...(await original<object>()),
   getWorkerWebRtcServer: () => ({}),
@@ -32,8 +37,15 @@ const video = {
 };
 
 let mail: Awaited<ReturnType<typeof startMailWorker>>;
+let logged: string[];
+const loggedWith = (...secrets: string[]) =>
+  logged.filter((line) => secrets.some((secret) => new RegExp(`\\b${secret.replace(/[.+]/g, "\\$&")}\\b`).test(line)));
 
 beforeEach(async () => {
+  logged = [];
+  for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+    vi.spyOn(console, method).mockImplementation((...line) => void logged.push(format(...line)));
+  }
   mail = await startMailWorker();
   vi.stubEnv("TRANSCRIPT_WORKER_URL", "http://127.0.0.1:9");
   vi.stubEnv("SCHEDULING_EMAIL_WORKER_URL", mail.url);
@@ -44,6 +56,7 @@ afterEach(async () => {
   await closeRecordedCalls();
   await mail.stop();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 describe("the recorder", () => {
@@ -243,6 +256,10 @@ describe("what each device in a meeting receives", () => {
 
     for (const each of people) expect(each.received.length).toBeGreaterThan(10);
     expect(leaks(people)).toEqual([]);
+
+    expect(logged.length).toBeGreaterThan(20);
+    expect(loggedWith(...people.flatMap(({ name, email }) => (email ? [name, email] : [name])))).toEqual([]);
+    expect(loggedWith("Hello", "only for", "Four people", "slides")).toEqual([]);
   }, 60_000);
 
   it("never holds the start of an address that a client cut to the length of a name", async () => {
@@ -278,4 +295,25 @@ describe("what each device in a meeting receives", () => {
     const written = "Bartholomew Montgomery Fitzgerald the 3rd".slice(0, 40);
     expect(await nameShown(long, written, written)).toBe(written);
   }, 30_000);
+});
+
+it("a booking writes the host's address to no log", async () => {
+  const sfu = await startSfu();
+  for (const path of ["/scheduled-meetings", "/scheduled-webinars"]) {
+    const { status } = await fetch(`${sfu.url}${path}`, {
+      method: "POST",
+      headers: {
+        "x-sfu-secret": config.sfuSecret,
+        "x-sfu-client": "conclave",
+        "x-user-id": "ada",
+        "x-user-email": "ada.quill@example.test",
+        "x-user-name": "Ada",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ title: "Launch", scheduledStartAt: Date.now() + 86_400_000 }),
+    });
+    expect(status).toBe(201);
+  }
+  expect(loggedWith("created")).toHaveLength(2);
+  expect(loggedWith("Ada", "ada.quill@example.test", "Launch")).toEqual([]);
 });
