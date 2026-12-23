@@ -17,7 +17,7 @@ Shrink code and resources in Android release builds with the existing Skip, WebR
 
 - Matched local universal release APKs went from 140,965,325 to 84,142,968 bytes. Both matched all 14,341 hashes. Play download sizes depend on device splits and compression.
 - Direct Gradle builds and Fastlane use the same checks. Each release command reads its own variant outputs and runs `dexdump` from the configured Android SDK build tools. Debug builds skip this work.
-- R8 writes no positions for a method that cannot throw, even with LineNumberTable kept. The line check therefore covers only methods that call another method, which `dexdump` shows as `outs` above zero. The build compares them with the line tables in the class files through a second list of hashes, which is not packaged.
+- R8 writes no positions for a method that cannot throw, even with LineNumberTable kept. The line check therefore covers only methods with an `invoke` instruction in the output of `dexdump -d`. The argument count `outs` is not enough, because a call to a static function without arguments leaves it at zero. The build compares them with the line tables in the class files through a second list of hashes, which is not packaged.
 - R8 names the source of the classes it creates `$$SyntheticClass`. Their names are not in our class files, so the reporter redacts them and the check for unlisted classes skips them.
 - Kotlin inline and synthetic code can still have different position tables. Check actual crash locations again when changing R8, Kotlin, Skip or the keep rules.
 - The nine Compose group mapping warnings also occur when parsing the input classes before shrinking. They can omit locations in Compose hierarchy traces. The crash reporter checks Java stack frames separately.

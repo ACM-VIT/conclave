@@ -396,7 +396,7 @@ abstract class VerifyCrashCodeFramesTask : DefaultTask() {
     }
 
     private fun checkDex(dex: File, report: FrameReport) {
-        val process = ProcessBuilder(dexdump.get().asFile.absolutePath, dex.absolutePath)
+        val process = ProcessBuilder(dexdump.get().asFile.absolutePath, "-d", dex.absolutePath)
             .redirectError(ProcessBuilder.Redirect.INHERIT)
             .start()
         val numberedPosition = Regex(""" {8}0x[0-9a-f]+ line=[1-9]\d*""")
@@ -411,10 +411,11 @@ abstract class VerifyCrashCodeFramesTask : DefaultTask() {
                 calls.clear()
             } else if (line.startsWith("      name  ")) {
                 method = quoted(line)
+                makesCalls = false
             } else if (line.startsWith("      type  ")) {
                 method += quoted(line)
-            } else if (line.startsWith("      outs  ")) {
-                makesCalls = line.substringAfter(": ").trim() != "0"
+            } else if (line.startsWith(": invoke-", line.indexOf('|') + 5)) {
+                makesCalls = true
             } else if (line.startsWith("      positions  ")) {
                 if (makesCalls) calls[method] = false
             } else if (calls[method] == false && numberedPosition.matches(line)) {
