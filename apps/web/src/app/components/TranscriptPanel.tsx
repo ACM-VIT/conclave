@@ -85,7 +85,6 @@ import {
   liveNotesCompanies,
   notesQuestionCompanies,
   notesTextProfiles,
-  type ConsentCompany,
 } from "../lib/ai-consent";
 
 interface TranscriptPanelProps {
@@ -336,11 +335,7 @@ function StartStage({
   const separateTextProfiles = hasSeparateNotesProfiles(roomAi?.state);
   const textProfiles = notesTextProfiles(qaModel, roomAi?.state);
   const requiredTextProviders = [...new Set(textProfiles.filter(({settings}) => settings.enabled).map(({settings}) => getResponseProvider(settings.model)))];
-  const companiesInUseRef = useRef<ConsentCompany[]>([]);
   const unmountRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    companiesInUseRef.current = liveNotesCompanies({ transcriptModel, qaModel }, roomAi?.state);
-  }, [transcriptModel, qaModel, roomAi?.state]);
   useEffect(() => {
     const unmount = new AbortController();
     unmountRef.current = unmount;
@@ -359,6 +354,8 @@ function StartStage({
   const hasRequiredKeys =
     (!needsProviderKey || Boolean(apiKey.trim())) &&
     missingTextProviders.every(name => Boolean(textKeys[name]?.trim()));
+  const canStartNow =
+    canSubmit && hasRequiredKeys && (!roomAi || (roomAi.connected && roomAi.ready));
   const sourceLabel = (name: typeof provider | typeof assistantProvider) =>
     transcript.globalProviderKeysAvailable[name] ||
     roomAi?.state[name].source === "deployment"
@@ -373,53 +370,63 @@ function StartStage({
   useEffect(() => {
     setApiKey("");
   }, [provider]);
+  const startNotes = async () => {
+    if (!canStartNow) return;
+    if (roomAi) {
+      const sharedKeys = {
+        ...(needsProviderKey ? { [provider]: apiKey } : {}),
+        ...Object.fromEntries(missingTextProviders.map(name => [name, textKeys[name] ?? ""])),
+      };
+      const saveTextModels = !separateTextProfiles && (qaModel !== defaultQaModel || Boolean(sharedKeys[assistantProvider]?.trim()));
+      const error = await configureRoomAiForFeature(
+        roomAi,
+        sharedKeys,
+        qaModel,
+        saveTextModels ? ["minutes", "questions"] : [],
+      );
+      if (error) {
+        setSetupError(error);
+        return;
+      }
+      const savedTranscriptModel = roomAi.state.features?.transcription?.model ?? transcript.session.transcriptModel;
+      if (savedTranscriptModel !== transcriptModel) {
+        const failure = await roomAi.configureFeature?.("transcription", {model: transcriptModel});
+        if (failure) { setSetupError(failure); return; }
+      }
+    }
+    const options = {
+      apiKey: !roomAi && needsProviderKey ? apiKey : undefined,
+      assistantApiKey:
+        !roomAi && needsAssistantKey ? assistantApiKey : undefined,
+      transcriptModel,
+      qaModel,
+      transportMode: "sfu" as const,
+      ...(transcript.supportsCaptionLanguage ? sentLanguage : {}),
+    };
+    const ok = needsTakeover
+      ? await transcript.takeover(options)
+      : await transcript.start(options);
+    if (ok) {
+      setApiKey("");
+      setTextKeys({});
+    }
+  };
+  const latestRef = useRef({ transcriptModel, qaModel, startNotes });
+  useEffect(() => {
+    latestRef.current = { transcriptModel, qaModel, startNotes };
+  });
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || !hasRequiredKeys || isSubmitting) return;
+    if (!canStartNow || isSubmitting) return;
     setIsSubmitting(true);
     setSetupError(null);
     try {
-      const unmounted = unmountRef.current?.signal;
-      const accepted = await confirmAiUse("liveNotes", () => companiesInUseRef.current, unmounted);
-      if (!accepted || unmounted?.aborted) return;
-      if (roomAi) {
-        const sharedKeys = {
-          ...(needsProviderKey ? { [provider]: apiKey } : {}),
-          ...Object.fromEntries(missingTextProviders.map(name => [name, textKeys[name] ?? ""])),
-        };
-        const saveTextModels = !separateTextProfiles && (qaModel !== defaultQaModel || Boolean(sharedKeys[assistantProvider]?.trim()));
-        const error = await configureRoomAiForFeature(
-          roomAi,
-          sharedKeys,
-          qaModel,
-          saveTextModels ? ["minutes", "questions"] : [],
-        );
-        if (error) {
-          setSetupError(error);
-          return;
-        }
-        const savedTranscriptModel = roomAi.state.features?.transcription?.model ?? transcript.session.transcriptModel;
-        if (savedTranscriptModel !== transcriptModel) {
-          const failure = await roomAi.configureFeature?.("transcription", {model: transcriptModel});
-          if (failure) { setSetupError(failure); return; }
-        }
-      }
-      const options = {
-        apiKey: !roomAi && needsProviderKey ? apiKey : undefined,
-        assistantApiKey:
-          !roomAi && needsAssistantKey ? assistantApiKey : undefined,
-        transcriptModel,
-        qaModel,
-        transportMode: "sfu" as const,
-        ...(transcript.supportsCaptionLanguage ? sentLanguage : {}),
-      };
-      const ok = needsTakeover
-        ? await transcript.takeover(options)
-        : await transcript.start(options);
-      if (ok) {
-        setApiKey("");
-        setTextKeys({});
-      }
+      const accepted = await confirmAiUse(
+        "liveNotes",
+        (room) => liveNotesCompanies(latestRef.current, room),
+        unmountRef.current?.signal,
+      );
+      if (accepted) await latestRef.current.startNotes();
     } finally {
       setIsSubmitting(false);
     }
@@ -547,7 +554,7 @@ function StartStage({
             <div className="space-y-2.5">
               <button
                 type="submit"
-                disabled={!canSubmit || !hasRequiredKeys || isSubmitting || Boolean(roomAi && (!roomAi.connected || !roomAi.ready))}
+                disabled={!canStartNow || isSubmitting}
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#F95F4A] px-3 text-[13px] font-semibold text-white transition-colors hover:bg-[#ff735f] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#71717a]"
               >
                 {isSubmitting ? (

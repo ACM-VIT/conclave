@@ -66,6 +66,7 @@ async function render(
 const roomUsing = (transcriptionModel: string) =>
   ({
     ready: true,
+    connected: true,
     state: { features: { transcription: { model: transcriptionModel } } },
   }) as unknown as RoomAiController;
 

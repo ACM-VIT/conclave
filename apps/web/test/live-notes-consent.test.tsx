@@ -53,7 +53,7 @@ describe("starting live notes", () => {
     }) as unknown as MeetingTranscriptController;
 
   function Meeting({ status = "idle" }: { status?: string }) {
-    const consent = useAiConsent(true, async () => roomAi.state);
+    const consent = useAiConsent(true, () => roomAi.whenReady());
     return (
       <>
         <TranscriptPanel
@@ -78,6 +78,7 @@ describe("starting live notes", () => {
     roomAi = {
       state: { ...emptyRoomAiState(), assistantModel: "claude-haiku-5-5" },
       ready: true,
+      whenReady: async () => roomAi.state,
       connected: true,
       currentUserId: "sam",
       isAdmin: false,
@@ -104,7 +105,7 @@ describe("starting live notes", () => {
   });
 
   it("starts with the company and language in force when the person agrees, not when they pressed start", async () => {
-    window.localStorage.setItem("conclave:caption-language", "en");
+    window.localStorage.setItem("conclave:captions-language", "en");
     const speechBy = (model: string) => ({
       ...roomAi,
       state: { ...roomAi.state, features: { transcription: { model } } },

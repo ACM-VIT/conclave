@@ -168,6 +168,7 @@ const controllerFor = (
 const roomUsing = (provider: Provider) =>
   ({
     ready: true,
+    connected: true,
     state: { features: { transcription: { model: MODELS[provider] } } },
   }) as unknown as RoomAiController;
 
