@@ -561,25 +561,25 @@ final class ChatPresenter {
 
     func hideSender(userId: String) {
         guard !userId.isEmpty, !isLocal(userId), userId != ConclaveAssistantChatIdentity.userId else { return }
-        if hiddenSenderIds.contains(userId) { return }
+        if isSenderHidden(userId) { return }
         hiddenSenderIds.append(userId)
-        hiddenSenderNames[userId] = displayName(userId)
+        hiddenSenderNames[userId] = senderName(userId)
         hiddenSenderTimes[userId] = now()
-        if privateToUserId == userId { privateToUserId = "" }
+        if isSenderHidden(privateToUserId) { privateToUserId = "" }
         onCommand?(ChatCommandRequest.make(ChatCommandKind.hideSender, userId: userId))
         rebuildRows(previousRowIds: currentTimeline.rowIds)
         publishComposer()
     }
 
     func showSender(userId: String) {
-        guard hiddenSenderIds.contains(userId) else { return }
+        guard let hiddenId = hiddenSenderId(for: userId) else { return }
         var kept: [String] = []
         for id in hiddenSenderIds {
-            if id != userId { kept.append(id) }
+            if id != hiddenId { kept.append(id) }
         }
         hiddenSenderIds = kept
-        hiddenSenderNames.removeValue(forKey: userId)
-        hiddenSenderTimes.removeValue(forKey: userId)
+        hiddenSenderNames.removeValue(forKey: hiddenId)
+        hiddenSenderTimes.removeValue(forKey: hiddenId)
         onCommand?(ChatCommandRequest.make(ChatCommandKind.showSender, userId: userId))
 
         suppressesNewRowTracking = true
@@ -597,7 +597,13 @@ final class ChatPresenter {
     }
 
     func isSenderHidden(_ userId: String) -> Bool {
-        hiddenSenderIds.contains(userId)
+        hiddenSenderId(for: userId) != nil
+    }
+
+    private func hiddenSenderId(for userId: String) -> String? {
+        if hiddenSenderIds.isEmpty { return nil }
+        let person = ChatComposerPolicy.baseUserId(userId)
+        return hiddenSenderIds.first(where: { ChatComposerPolicy.baseUserId($0) == person })
     }
 
     func copyText(rowId: String) -> String {
@@ -633,7 +639,7 @@ final class ChatPresenter {
         for message in inputs.messages {
             let rowId = rowIdFor(message)
             if message.isOwn && !message.isAssistant { continue }
-            if hiddenSenderIds.contains(message.senderId) { continue }
+            if isSenderHidden(message.senderId) { continue }
             if known.contains(rowId) || closedSeenRowIds.contains(rowId) { continue }
             closedSeenRowIds.insert(rowId)
             if message.isHistory || message.isOwn { continue }
@@ -676,7 +682,7 @@ final class ChatPresenter {
         var messageIndex = 0
         while messageIndex < messages.count {
             let message = messages[messageIndex]
-            let hidden = !message.isOwn && hiddenSenderIds.contains(message.senderId)
+            let hidden = !message.isOwn && isSenderHidden(message.senderId)
             if !hidden {
                 items.append(ChatTimelineItem(source: 0, index: messageIndex, timestampMillis: message.timestampMillis, sequence: sequence))
             }
@@ -1409,6 +1415,13 @@ final class ChatPresenter {
             if entry.userId == userId { return entry.isPresent }
         }
         return false
+    }
+
+    private func senderName(_ userId: String) -> String {
+        for message in inputs.messages {
+            if message.senderId == userId && !message.senderName.isEmpty { return message.senderName }
+        }
+        return displayName(userId)
     }
 
     private func displayName(_ userId: String) -> String {
