@@ -1,4 +1,5 @@
 import { AI_GENERATION_LIMITS } from "@conclave/ai/limits";
+import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import jwt from "jsonwebtoken";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -56,9 +57,6 @@ const MAX_TTS_TEXT_LENGTH = 500;
 const TTS_VOICE_TOKEN_PATTERN = /^[A-Za-z0-9._~-]+$/;
 const KLIPY_MEDIA_HOSTS = new Set(["static.klipy.com"]);
 const KLIPY_PAGE_HOSTS = new Set(["klipy.com", "www.klipy.com"]);
-
-const fallbackDisplayNameFromUserId = (userId: string): string =>
-  userId.split("#")[0]?.split("@")[0] || userId;
 
 const normalizeLookupToken = (value: string): string =>
   value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
@@ -294,7 +292,6 @@ interface DirectMessageTargetCandidate {
   displayName: string;
   normalizedUserId: string;
   normalizedBaseUserId: string;
-  normalizedHandle: string;
   normalizedDisplayName: string;
 }
 
@@ -567,16 +564,14 @@ const resolveDirectMessageTarget = (
     if (candidateClient.isObserver) continue;
     const displayName =
       room.getDisplayNameForUser(candidateUserId) ||
-      fallbackDisplayNameFromUserId(candidateUserId);
+      UNNAMED_PARTICIPANT;
     const baseUserId = candidateUserId.split("#")[0] || candidateUserId;
-    const handle = baseUserId.split("@")[0] || baseUserId;
 
     candidates.push({
       userId: candidateUserId,
       displayName,
       normalizedUserId: normalizeLookupToken(candidateUserId),
       normalizedBaseUserId: normalizeLookupToken(baseUserId),
-      normalizedHandle: normalizeLookupToken(handle),
       normalizedDisplayName: normalizeLookupToken(displayName),
     });
   }
@@ -633,20 +628,6 @@ const resolveDirectMessageTarget = (
     return {
       userId: byDisplayName.userId,
       displayName: byDisplayName.displayName,
-    };
-  }
-
-  const byHandle = resolveUniqueMatch(
-    (candidate) => candidate.normalizedHandle === normalizedTargetToken,
-  );
-  if (byHandle && "error" in byHandle) return byHandle;
-  if (byHandle) {
-    if (byHandle.normalizedBaseUserId === senderBaseUserId) {
-      return { error: "You cannot private message yourself." };
-    }
-    return {
-      userId: byHandle.userId,
-      displayName: byHandle.displayName,
     };
   }
 
@@ -873,8 +854,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
 
         const displayName =
           room.getDisplayNameForUser(sender.id) ||
-          sender.id.split("#")[0]?.split("@")[0] ||
-          "Anonymous";
+          UNNAMED_PARTICIPANT;
 
         const message: ChatMessage = {
           id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -983,7 +963,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
             userId: sender.id,
             displayName:
               room.getDisplayNameForUser(sender.id) ||
-              fallbackDisplayNameFromUserId(sender.id),
+              UNNAMED_PARTICIPANT,
             isAdmin: sender instanceof Admin,
             room,
           }),

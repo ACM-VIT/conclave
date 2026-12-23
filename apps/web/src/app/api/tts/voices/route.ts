@@ -1,3 +1,4 @@
+import { publicName } from "@conclave/meeting-core/public-name";
 import { NextResponse } from "next/server";
 import { requireSfuSessionUser } from "@/lib/sfu-user-auth";
 import {
@@ -46,8 +47,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const requestedName = String(formData.get("name") || "").trim();
-  const ownerName = auth.user.name?.trim() || auth.user.email || "Conclave user";
+  const requestedName = publicName(String(formData.get("name") || ""));
+  const ownerName = publicName(auth.user.name) || "Conclave user";
   const voiceName = `${(requestedName || ownerName).slice(0, 70)} · Conclave`;
 
   try {

@@ -1,3 +1,4 @@
+import { publicName, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import type {
   TranscriptAudioSource,
   TranscriptSpeaker,
@@ -92,13 +93,12 @@ export const normalizeSpeaker = (
       ? source
       : "mixed";
   const userId = toStringValue(value?.userId, fallback.userId).slice(0, 256);
-  const displayName = toStringValue(
-    value?.displayName,
-    fallback.displayName,
-  ).slice(0, 160);
+  const named = toStringValue(value?.displayName).trim();
   return {
     userId: userId || fallback.userId,
-    displayName: displayName || fallback.displayName,
+    displayName: named
+      ? publicName(named).slice(0, 160) || UNNAMED_PARTICIPANT
+      : fallback.displayName,
     source: normalizedSource,
   };
 };

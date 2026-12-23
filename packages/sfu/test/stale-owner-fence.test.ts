@@ -39,13 +39,14 @@ import { registerDisconnectHandlers } from "../server/socket/handlers/disconnect
 import { registerJoinRoomHandler } from "../server/socket/handlers/joinRoom.js";
 import { createSfuState, type SfuState } from "../server/state.js";
 import { Logger } from "../utilities/loggers.js";
+import { seatOfAccount } from "./support/seat.js";
 
 const CODE = "abc-mnop-xyz";
 const CHANNEL = `conclave:${CODE}`;
 const LEASE_MS = 45_000;
 const LEASE_MARGIN_MS = 5_000;
 const INVITEE = "invitee@example.com";
-const INVITEE_SEAT = `${INVITEE}#i`;
+const INVITEE_SEAT = seatOfAccount(INVITEE, "i", { roomId: CODE });
 const host = (sessionId: string): SfuAuthPayload => ({
   userId: "host@example.com",
   email: "host@example.com",
@@ -493,7 +494,7 @@ describe("an SFU that lost a room's lease while it was paused", () => {
       const hostOnB = await join(sfuB, host("b"));
       expect(hostOnB.status).toBe("joined");
       const replacement = sfuB.rooms.get(CHANNEL);
-      expect(replacement?.getHostUserId()).toBe("host@example.com#b");
+      expect(replacement?.getHostUserId()).toBe(seatOfAccount("host@example.com", "b", { roomId: CODE }));
 
       unavailable.mockRestore();
       await renewRoomOwnerships(sfuA);

@@ -1,6 +1,7 @@
 import type { Server as SocketIOServer } from "socket.io";
 import { Logger } from "../utilities/loggers.js";
 import { notifyAuthorityPolicy } from "./apps/authority/index.js";
+import { canonicalizeClientId } from "./clientIds.js";
 import { getRoomChannelId } from "./rooms.js";
 import type { ScheduledWebinar } from "../types.js";
 import { isConcludedWebinar, isWithinEarlyEntryWindow } from "./scheduledWebinars.js";
@@ -12,6 +13,7 @@ import {
   clearWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
   normalizeHostEmail,
+  resolveWebinarLinkTarget,
   setCustomWebinarLinkSlug,
   setWebinarInviteCodeHash,
   type WebinarRoomConfig,
@@ -223,6 +225,16 @@ const readForPublication = async <T, R>(
     if (publicationEpoch === state.webinarPublicationEpoch) return publish(result);
   }
 };
+
+export const attendeeRoomIdOf = (
+  state: Pick<SfuState, "webinarLinks">,
+  webinar: ScheduledWebinar | null,
+  slug: string,
+  clientId: string,
+): string | null =>
+  webinar && canonicalizeClientId(webinar.clientId) === canonicalizeClientId(clientId)
+    ? webinar.roomId
+    : resolveWebinarLinkTarget(state.webinarLinks, slug, clientId)?.roomId ?? null;
 
 export const readWebinarScheduleForJoin = <T>(
   state: SfuState,
