@@ -5,6 +5,7 @@ import { ArrowRight, CalendarPlus, Check, Copy } from "lucide-react";
 import { useSession } from "@/lib/auth-client";
 import { buildWebinarPath } from "@/lib/meeting-links";
 import { webOrigin } from "@/lib/meeting-origin";
+import TermsLine from "../../components/TermsLine";
 import MeetsClientPage from "../../meets-client-page";
 
 const GUEST_USER_STORAGE_KEY = "conclave:guest-user";
@@ -274,6 +275,7 @@ export default function WebinarLandingClient({
                 Start watching
                 <ArrowRight className="h-4 w-4" />
               </button>
+              <TermsLine action="joining" />
             </form>
           </StatusCard>
         </PageShell>

@@ -133,3 +133,46 @@ describe("the join card heading", () => {
     expect(headingIntro()).toBe("Check your camera and mic before you join.");
   });
 });
+
+const lineUnder = (label: string) => {
+  const button = Array.from(container.querySelectorAll("button")).find(
+    (candidate) => candidate.textContent?.trim() === label,
+  );
+  const line = Array.from(container.querySelectorAll("p")).find(
+    (candidate) =>
+      candidate.textContent?.includes("you agree to the") &&
+      button &&
+      candidate.previousElementSibling?.contains(button),
+  );
+  return line
+    ? {
+        text: line.textContent,
+        links: Array.from(line.querySelectorAll("a")).map((link) => [link.textContent, link.getAttribute("href")]),
+      }
+    : null;
+};
+
+const links = [
+  ["Terms", "https://conclave.acmvit.in/terms"],
+  ["Privacy Policy", "https://conclave.acmvit.in/privacy"],
+];
+
+describe("the terms line", () => {
+  it("is under each button that starts or joins a meeting on the home page", async () => {
+    await render({ user: { id: "member", name: "Ishaan" }, userEmail: "Ishaan" });
+    expect(lineUnder("New meeting")).toEqual({
+      text: "By starting, you agree to the Terms and Privacy Policy.",
+      links,
+    });
+    expect(lineUnder("Join")).toEqual({
+      text: "By joining, you agree to the Terms and Privacy Policy.",
+      links,
+    });
+  });
+
+  it("is under Join on a room link, for a guest too", async () => {
+    await render({ roomLink: true });
+    expect(lineUnder("New meeting")).toBeNull();
+    expect(lineUnder("Join")?.text).toBe("By joining, you agree to the Terms and Privacy Policy.");
+  });
+});

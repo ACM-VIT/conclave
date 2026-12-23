@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarClock, Copy, Loader2, PlayCircle } from "lucide-react";
 import type { PublicScheduledMeeting } from "@/lib/scheduled-meetings";
 import { buildMeetingPath, buildMeetingUrl } from "@/lib/meeting-links";
+import TermsLine from "./TermsLine";
 
 type Props = {
   meeting: PublicScheduledMeeting;
@@ -163,19 +164,22 @@ export default function ScheduledMeetingLanding({
 
         <div className="mt-8 flex flex-col gap-2.5">
           {viewerIsHost && !isLive && (
-            <button
-              type="button"
-              onClick={() => void handleStartNow()}
-              disabled={isStarting}
-              className={CTA_PRIMARY}
-            >
-              {isStarting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <PlayCircle className="h-4 w-4" />
-              )}
-              {isStarting ? "Starting..." : "Start the meeting now"}
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => void handleStartNow()}
+                disabled={isStarting}
+                className={CTA_PRIMARY}
+              >
+                {isStarting ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <PlayCircle className="h-4 w-4" />
+                )}
+                {isStarting ? "Starting..." : "Start the meeting now"}
+              </button>
+              <TermsLine action="starting" />
+            </div>
           )}
           {isLive && (
             <a

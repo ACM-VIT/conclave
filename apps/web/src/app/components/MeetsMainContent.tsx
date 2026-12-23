@@ -59,6 +59,7 @@ import WebinarViewerChrome, {
 } from "./WebinarViewer";
 import { QaPanel } from "./qa/QaPanel";
 import { PollsPanel } from "./polls/PollsPanel";
+import TermsLine from "./TermsLine";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
@@ -2335,6 +2336,11 @@ export default function MeetsMainContent({
                   </button>
                 ) : null}
                 {leaveRecoveryButton}
+                {isTerminalMeetingError && onStartNewMeeting ? (
+                  <div className="w-full">
+                    <TermsLine action="starting" />
+                  </div>
+                ) : null}
               </div>
             )}
           </section>
