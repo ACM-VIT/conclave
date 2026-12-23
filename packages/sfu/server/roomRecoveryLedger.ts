@@ -51,6 +51,7 @@ export type RoomRecoveryRecord = {
   temporaryHostUserKey: string | null;
   coHostUserKeys: string[];
   guestPasses: Record<string, string[]>;
+  ownerForgotten?: true;
   generation?: number;
   passGeneration?: number;
   earlierPassGenerations?: PassGeneration[];
@@ -180,6 +181,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
     temporaryHostUserKey = null,
     coHostUserKeys,
     guestPasses = {},
+    ownerForgotten,
     generation,
     passGeneration,
     earlierPassGenerations,
@@ -208,6 +210,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
     coHostUserKeys:
       coHostUserKeys ?? adminUserKeys.filter((userKey) => userKey !== temporaryHostUserKey),
     guestPasses,
+    ...(ownerForgotten === true ? { ownerForgotten } : {}),
     ...(typeof generation === "number" ? { generation } : {}),
     ...(typeof passGeneration === "number" ? { passGeneration } : {}),
     ...(isPassGenerationList(earlierPassGenerations) ? { earlierPassGenerations } : {}),
@@ -232,6 +235,7 @@ const generationOf = (raw: unknown): number | null => {
 const withoutOwner = (record: RoomRecoveryRecord, email: string): RoomRecoveryRecord => ({
   ...record,
   ownerEmail: null,
+  ownerForgotten: true,
   hostUserKey: record.hostUserKey === email ? null : record.hostUserKey,
   temporaryHostUserKey: record.temporaryHostUserKey === email ? null : record.temporaryHostUserKey,
   adminUserKeys: record.adminUserKeys.filter((key) => key !== email),
@@ -244,10 +248,10 @@ const writeIfFollowing =
   (record: RoomRecoveryRecord, takesOver: string | null) =>
   (current: unknown): RoomRecoveryRecord | null => {
     if (!mayFollow(current, record, takesOver)) return null;
-    if (record.ownerEmail && parseRoomRecoveryRecord(current)?.ownerEmail === null) {
-      return withoutOwner(record, record.ownerEmail);
-    }
-    return record;
+    const newest = parseRoomRecoveryRecord(current);
+    return record.ownerEmail && newest?.ownerForgotten && newest.writer === record.writer
+      ? withoutOwner(record, record.ownerEmail)
+      : record;
   };
 
 const mayFollow = (
@@ -296,6 +300,7 @@ const tombstoneOf = (raw: unknown): Record<string, unknown> => {
     ...(writer === null ? {} : { writer }),
     ownerEmail: record?.ownerEmail ?? null,
     temporaryHostUserKey: null,
+    ...(record?.ownerForgotten ? { ownerForgotten: true } : {}),
     ...(record?.generation === undefined ? {} : { generation: record.generation }),
   };
 };
@@ -432,7 +437,12 @@ export const createRoomRecoveryLedger = (
           if (fenced !== null && fenced > generation) return null;
           const newest = parseRoomRecoveryRecord(current);
           return newest
-            ? { ...newest, writer: room.incarnationId, generation }
+            ? {
+                ...newest,
+                writer: room.incarnationId,
+                generation,
+                ...(newest.writer === room.incarnationId ? {} : { ownerForgotten: undefined }),
+              }
             : {
                 liveAt: null,
                 hostUserKey: null,
