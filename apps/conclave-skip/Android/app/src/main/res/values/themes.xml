@@ -11,6 +11,7 @@
         <item name="android:colorBackground">@color/conclave_window_background</item>
         <item name="android:windowBackground">@color/conclave_window_background</item>
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>
+        <item name="android:soundEffectsEnabled">false</item>
     </style>
 
     <style name="Theme.Conclave" parent="Base.Theme.Conclave" />
