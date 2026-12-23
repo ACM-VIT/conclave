@@ -610,15 +610,13 @@ export const getWebcamSenderRtpPriority = (
   return getWebcamRtpPriority(profile, 0);
 };
 
-const applyNetworkProfileToInitialWebcamEncodings = <
-  T extends WebcamProduceEncoding,
->(
-  encodings: readonly T[],
+const applyNetworkProfileToInitialWebcamEncodings = (
+  encodings: readonly WebcamProduceEncoding[],
   quality: VideoQuality,
   profile: WebcamProducerNetworkProfile,
   captureSize: CaptureSize,
   publishSettings?: ResolvedCameraPublishSettings,
-): T[] => {
+) => {
   const layerRanks = getEncodingRanks(encodings);
   const configuredCaps = getBaseEncodingCaps(
     quality,
@@ -1496,7 +1494,12 @@ export async function produceWebcamTrack({
     try {
       return await finishProducer(
         await transport.produce(
-          buildOptions(buildWebcamSimulcastEncodings(quality)),
+          buildOptions(
+            buildWebcamSimulcastEncodings(
+              quality,
+              preferredCodec?.mimeType ?? codecPolicy?.mimeType,
+            ),
+          ),
         ),
       );
     } catch (simulcastError) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import type { Device } from "mediasoup-client";
 import {
@@ -42,7 +42,8 @@ import {
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
 import { installProducer } from "../lib/producer-slot";
-import type { Device as IntentDevice, DeviceIntentStore } from "../lib/device-intent";
+import type { DeviceIntentStore } from "../lib/device-intent";
+import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
 import {
   clearMediaDeviceError,
   createMediaDeviceError,
@@ -854,28 +855,8 @@ export function useMeetMedia({
     isScreenSharingRef.current = isScreenSharing;
   }, [isScreenSharing]);
   const toggleMuteInFlightRef = useRef(false);
-  const claimDevice = useCallback(
-    (device: IntentDevice, startCapture = false) => {
-      const generation = captureGeneration();
-      if (startCapture) {
-        const intents = deviceIntents.dispatch({ type: "capture", device });
-        return { device, request: intents[device].request, generation };
-      }
-      return { device, request: deviceIntents.get()[device].request, generation };
-    },
-    [deviceIntents],
-  );
-  const claimHolds = useCallback(
-    (claim: { device: IntentDevice; request: number; generation: number }) => {
-      const intent = deviceIntents.get()[claim.device];
-      return claim.generation === captureGeneration() && intent.request === claim.request && intent.chosen;
-    },
-    [deviceIntents],
-  );
-  const settleClaim = useCallback(
-    (claim: { device: IntentDevice; request: number }, chosen: boolean) => {
-      deviceIntents.dispatch({ type: "settle", device: claim.device, request: claim.request, chosen });
-    },
+  const { claimDevice, claimIdleDevice, claimIsCurrent, claimHolds, settleClaim } = useMemo(
+    () => deviceClaims(deviceIntents),
     [deviceIntents],
   );
   const microphoneChosen = useCallback(() => deviceIntents.get().audio.chosen, [deviceIntents]);
@@ -1232,15 +1213,14 @@ export function useMeetMedia({
   );
 
   const confirmAudioProducerMuted = useCallback(
-    async (producer: Producer, muteClaim: { request: number; generation: number }) => {
+    async (producer: Producer, muteClaim: DeviceClaim) => {
       const toggleResult = await emitToggleMute(producer.id, true, {
         timeoutMs: TOGGLE_MUTE_STRICT_ACK_TIMEOUT_MS,
       });
       if (toggleResult.ok) return;
       console.warn("[Meets] toggleMute failed, rolling back mute:", toggleResult.error);
       if (
-        muteClaim.generation !== captureGeneration() ||
-        deviceIntents.get().audio.request !== muteClaim.request ||
+        !claimIsCurrent(muteClaim) ||
         producer.closed ||
         audioProducerRef.current?.id !== producer.id
       ) {
@@ -1252,7 +1232,7 @@ export function useMeetMedia({
       try {
         producer.resume();
       } catch {}
-      setIsMuted(false);
+      settleClaim(muteClaim, true);
       setMeetError({
         code: "TRANSPORT_ERROR",
         message: toggleResult.error || "Failed to mute microphone",
@@ -1260,11 +1240,12 @@ export function useMeetMedia({
         device: "microphone",
       });
     },
-    [audioProducerRef, deviceIntents, emitToggleMute, localStreamRef, setIsMuted, setMeetError],
+    [audioProducerRef, claimIsCurrent, emitToggleMute, localStreamRef, setMeetError, settleClaim],
   );
 
   const confirmAudioProducerUnmuted = useCallback(
     (producerId: string) => {
+      const claim = claimDevice("audio");
       void (async () => {
         const firstResult = await emitToggleMute(producerId, false, {
           timeoutMs: TOGGLE_MUTE_FAST_ACK_TIMEOUT_MS,
@@ -1273,7 +1254,7 @@ export function useMeetMedia({
 
         let currentProducer = audioProducerRef.current;
         if (
-          !microphoneChosen() ||
+          !claimHolds(claim) ||
           !currentProducer ||
           currentProducer.id !== producerId ||
           currentProducer.closed
@@ -1296,7 +1277,7 @@ export function useMeetMedia({
 
         currentProducer = audioProducerRef.current;
         if (
-          !microphoneChosen() ||
+          !claimHolds(claim) ||
           !currentProducer ||
           currentProducer.id !== producerId ||
           currentProducer.closed
@@ -1314,6 +1295,8 @@ export function useMeetMedia({
     },
     [
       audioProducerRef,
+      claimDevice,
+      claimHolds,
       closeLocalAudioProducerForReplacement,
       emitToggleMute,
       requestAudioProducerRecovery,
@@ -1527,6 +1510,13 @@ export function useMeetMedia({
     }
     return transport;
   }, [ensureProducerTransportRef, producerTransportRef]);
+
+  const isSendPathDown = useCallback(
+    () =>
+      (isMediaRecoveryBlocked() || connectionStateRef.current !== "joined") &&
+      (!socketRef.current?.connected || !getUsableProducerTransport(producerTransportRef.current)),
+    [isMediaRecoveryBlocked, producerTransportRef, socketRef],
+  );
 
   const detachNoiseCancellationSourceHandler = useCallback(
     (track?: MediaStreamTrack | null) => {
@@ -2213,9 +2203,10 @@ export function useMeetMedia({
       setShowPermissionHint(true);
     }, 450);
 
-    const videoClaim = claimDevice("video");
+    const audioClaim = claimIdleDevice("audio");
+    const videoClaim = claimIdleDevice("video");
     try {
-      const generation = videoClaim.generation;
+      const { generation } = videoClaim;
       const wantsAudio = options.audio ?? true;
       const wantsVideo = options.video ?? cameraChosen();
       const audioRequired = options.audioRequired ?? microphoneChosen();
@@ -2227,8 +2218,8 @@ export function useMeetMedia({
       const reusableVideoTrack = wantsVideo
         ? getFirstLiveTrack(currentStream?.getVideoTracks() ?? [])
         : null;
-      const shouldRequestAudio = wantsAudio && !reusableAudioTrack;
-      const shouldRequestVideo = wantsVideo && !reusableVideoTrack;
+      const shouldRequestAudio = wantsAudio && !reusableAudioTrack && claimIsCurrent(audioClaim);
+      const shouldRequestVideo = wantsVideo && !reusableVideoTrack && claimIsCurrent(videoClaim);
 
       if (!wantsAudio && !wantsVideo) {
         setMediaState({
@@ -2290,9 +2281,9 @@ export function useMeetMedia({
         return null;
       }
       const nextAudioTrack = settled.audio;
-      const currentVideoIntent = deviceIntents.get().video;
-      const cameraRequestIsCurrent = currentVideoIntent.request === videoClaim.request;
-      const cameraWanted = cameraRequestIsCurrent && currentVideoIntent.chosen;
+      const ownsMicrophone = claimIsCurrent(audioClaim);
+      const ownsCamera = claimIsCurrent(videoClaim);
+      const cameraWanted = claimHolds(videoClaim);
       if (
         !cameraWanted &&
         settled.video &&
@@ -2310,25 +2301,25 @@ export function useMeetMedia({
       );
 
       setMediaState((current) => ({
-        hasAudioPermission: hasAudio,
-        hasVideoPermission: cameraRequestIsCurrent ? hasVideo : current.hasVideoPermission,
+        hasAudioPermission: ownsMicrophone ? hasAudio : current.hasAudioPermission,
+        hasVideoPermission: ownsCamera ? hasVideo : current.hasVideoPermission,
       }));
 
       const requiredFailures: MediaDeviceFailures = {};
-      if (audioRequired && !hasAudio) {
+      if (ownsMicrophone && audioRequired && !hasAudio) {
         requiredFailures.microphone =
           failures.microphone ?? new Error("Microphone access was unavailable");
-        setIsMuted(true);
+        settleClaim(audioClaim, false);
       }
       if (videoRequired && cameraWanted && !hasVideo) {
         requiredFailures.camera =
           failures.camera ?? new Error("Camera access was unavailable");
-        setIsCameraOff(true);
+        settleClaim(videoClaim, false);
       }
       const requiredError = createMediaDeviceError(requiredFailures, "PERMISSION_DENIED");
       setMediaError((current) => {
         let next = current;
-        if (hasAudio) next = clearMediaDeviceError(next, "microphone");
+        if (ownsMicrophone && hasAudio) next = clearMediaDeviceError(next, "microphone");
         if (hasVideo) next = clearMediaDeviceError(next, "camera");
         return requiredError ? mergeMediaDeviceError(next, requiredError) : next;
       });
@@ -2352,9 +2343,10 @@ export function useMeetMedia({
       return liveTracks.length > 0 ? new MediaStream(liveTracks) : null;
     } catch (err) {
       logCallError("[Meets] Local media setup failed", err);
+      const failedClaims = [audioClaim, videoClaim].filter(claimIsCurrent);
+      if (failedClaims.length === 0) return null;
       setMeetError((current) => current ?? createMeetError(err, "MEDIA_ERROR"));
-      if (claimHolds(videoClaim)) setIsCameraOff(true);
-      setIsMuted(true);
+      failedClaims.forEach((claim) => settleClaim(claim, false));
       return null;
     } finally {
       if (permissionHintTimeoutRef.current) {
@@ -2367,9 +2359,10 @@ export function useMeetMedia({
     selectedAudioInputDeviceId,
     microphoneChosen,
     cameraChosen,
-    claimDevice,
+    claimIdleDevice,
+    claimIsCurrent,
     claimHolds,
-    deviceIntents,
+    settleClaim,
     attachLocalAudioTrackHandlers,
     attachLocalVideoTrackHandlers,
     buildAudioConstraints,
@@ -2380,8 +2373,6 @@ export function useMeetMedia({
     permissionHintTimeoutRef,
     setMeetError,
     setMediaError,
-    setIsCameraOff,
-    setIsMuted,
     stopLocalTrack,
   ]);
 
@@ -2831,6 +2822,7 @@ export function useMeetMedia({
               err,
             );
           }
+          if (!claimHolds(claim)) return;
         }
 
         let nextVideoTrack = getFirstLiveTrack(currentStream.getVideoTracks());
@@ -3912,7 +3904,8 @@ export function useMeetMedia({
     };
     audioRecoveryInFlightRef.current = true;
 
-    const generation = captureGeneration();
+    const claim = claimDevice("audio");
+    const { generation } = claim;
     const recoveryHolds = () =>
       generation === captureGeneration() &&
       connectionStateRef.current === "joined" &&
@@ -4048,7 +4041,7 @@ export function useMeetMedia({
         });
       } catch (err) {
         removeCreatedTrackFromLocalStream();
-        if (isCaptureReleased(err)) return;
+        if (isCaptureReleased(err) || !claimIsCurrent(claim)) return;
         logCallError("[Meets] Audio producer recovery failed", err);
         if (recoveryHolds()) {
           if (microphoneUnmuteDisabledRef.current) {
@@ -4061,7 +4054,7 @@ export function useMeetMedia({
             !hadLiveAudioTrackBeforeRecovery &&
             shouldDisableMediaIntentAfterRecoveryFailure(err, meetErr)
           ) {
-            setIsMuted(true);
+            settleClaim(claim, false);
             setMediaState((current) => ({
               ...current,
               hasAudioPermission: false,
@@ -4105,6 +4098,8 @@ export function useMeetMedia({
     setIsMuted,
     microphoneChosen,
     claimDevice,
+    claimIsCurrent,
+    settleClaim,
     confirmAudioProducerMuted,
     confirmAudioProducerUnmuted,
   ]);
@@ -4320,12 +4315,30 @@ export function useMeetMedia({
       discardCreatedTrack();
       settleClaim(claim, false);
     };
+    const publishOnceRejoined = () => {
+      createdTrack = null;
+      settleClaim(claim, true);
+      setMediaError((current) => clearMediaDeviceError(current, "camera"));
+      requestCameraProducerRecovery();
+    };
+    const openSendPath = async () => {
+      while (claimHolds(claim) && !isSendPathDown()) {
+        const connectionId = socketRef.current?.id;
+        try {
+          return await prepareCameraProducerTransport();
+        } catch (error) {
+          if (!isSendPathDown() && socketRef.current?.id === connectionId) throw error;
+        }
+      }
+      return null;
+    };
 
     await runCameraTrackOperation(async () => {
       if (!claimHolds(claim)) {
         toggleCameraInFlightRef.current = false;
         return;
       }
+      let publishTransport: Transport | null = null;
       try {
         const producer = videoProducerRef.current;
         if (producer) {
@@ -4365,7 +4378,7 @@ export function useMeetMedia({
           });
         }
 
-        await prepareCameraProducerTransport();
+        await openSendPath();
         if (!claimHolds(claim)) return;
 
         const stream = await getUserMediaWithTimeout(
@@ -4427,7 +4440,15 @@ export function useMeetMedia({
           deviceRef.current,
           webcamCodecPolicyRef.current,
         );
-        const publishTransport = await prepareCameraProducerTransport();
+        publishTransport = await openSendPath();
+        if (!claimHolds(claim)) {
+          discardCreatedTrack();
+          return;
+        }
+        if (!publishTransport) {
+          publishOnceRejoined();
+          return;
+        }
         const videoProducer = await produceCameraTrackWithRawFallback({
           transport: publishTransport,
           publishTrack,
@@ -4476,6 +4497,10 @@ export function useMeetMedia({
           discardCreatedTrack();
           return;
         }
+        if (createdTrack?.readyState === "live" && (publishTransport?.closed || isSendPathDown())) {
+          publishOnceRejoined();
+          return;
+        }
         logCallError("[Meets] Failed to restart video", err);
         refuse();
         setMediaError((current) =>
@@ -4500,6 +4525,7 @@ export function useMeetMedia({
     deviceRef,
     videoProducerRef,
     prepareCameraProducerTransport,
+    isSendPathDown,
     setLocalStream,
     commitLocalStream,
     localStreamRef,
@@ -5759,7 +5785,7 @@ export function useMeetMedia({
             !hadLiveCameraTrackBeforeRecovery &&
             shouldDisableMediaIntentAfterRecoveryFailure(err, meetErr)
           ) {
-            setIsCameraOff(true);
+            settleClaim(claim, false);
           }
           setMediaError((current) => mergeMediaDeviceError(current, meetErr));
         }
@@ -5808,6 +5834,7 @@ export function useMeetMedia({
     finishCameraRecovery,
     claimDevice,
     claimHolds,
+    settleClaim,
   ]);
 
   const stopScreenShareStream = useCallback(
