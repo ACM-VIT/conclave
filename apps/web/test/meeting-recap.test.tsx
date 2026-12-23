@@ -33,6 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
@@ -44,12 +45,28 @@ describe("post recap and end", () => {
   let chat: ReturnType<typeof useMeetChat>;
   let recap: ReturnType<typeof useMeetingRecap>;
   let finishRecap: () => void;
+  let isAnswerLost: boolean;
+  let dropConnection: () => void;
   const socket = {
     connected: true,
+    timeout: (limit: number) => ({
+      emit: (event: string, data: object, answer: (error: Error | null, result?: unknown) => void) => {
+        const timer = setTimeout(() => answer(new Error("operation has timed out")), limit);
+        dropConnection = () => {
+          clearTimeout(timer);
+          answer(new Error("socket has been disconnected"));
+        };
+        socket.emit(event, data, (result: unknown) => {
+          clearTimeout(timer);
+          answer(null, result);
+        });
+      },
+    }),
     emit: (event: string, data: { content?: string }, callback: (result: unknown) => void) => {
       if (event === "conclave:authorize") callback({ token: "fixture-token" });
       if (event !== "sendChat") return;
       sendMessage(data.content);
+      if (isAnswerLost) return;
       callback({
         success: true,
         message: {
@@ -90,6 +107,8 @@ describe("post recap and end", () => {
     );
 
   beforeEach(async () => {
+    isAnswerLost = false;
+    dropConnection = () => {};
     endRoom.mockReset();
     sendMessage.mockReset();
     stream.mockReset().mockImplementation(
@@ -133,6 +152,33 @@ describe("post recap and end", () => {
     await press();
     await agree();
     expect(sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["takes too long", () => vi.advanceTimersByTimeAsync(10_000)],
+    ["is lost with the connection", async () => dropConnection()],
+  ])("goes back to the question when the server's answer %s, and can be sent again", async (_when, lose) => {
+    vi.useFakeTimers();
+    isAnswerLost = true;
+    await press();
+    await agree();
+    expect(recap.endStep).toBe("requesting");
+    await act(async () => void (await lose()));
+    expect(recap.endStep).toBe("confirm");
+    expect(endRoom).not.toHaveBeenCalled();
+    expect(chat.chatMessages.map(({ content }) => content)).toEqual([
+      `This message may not have been sent: "${sendMessage.mock.calls[0][0]}"`,
+    ]);
+
+    isAnswerLost = false;
+    await act(async () => recap.cancelEnd());
+    await act(async () => recap.offerRecap());
+    await press();
+    await agree();
+    expect(sendMessage).toHaveBeenCalledTimes(2);
+    expect(recap.endStep).toBe("posting");
+    await act(async () => finishRecap());
+    expect(endRoom).toHaveBeenCalledTimes(1);
   });
 
   it("goes back to the question when the person does not agree", async () => {
