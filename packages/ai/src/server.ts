@@ -17,6 +17,7 @@ export type * from "#types";
 export { createOpenAiClient } from "#openai";
 export { AiTaskLimitError, describeAiError } from "#errors";
 export { fetchAiModelCatalog };
+export { checkProviderKey, type ProviderKeyCheck } from "#key-check";
 
 function featureOptions(options: AiTextOptions): AiTextOptions {
   if (!options.feature) return options;
