@@ -161,12 +161,12 @@ describe("waiting-room privacy", () => {
     const expectSnapshot = (frames: Frame[]) => {
       const snapshots = frames.filter((frame) => frame.event === "pendingUsersSnapshot");
       expect(snapshots.length).toBeGreaterThan(0);
-      expect(listedKeys(snapshots.at(-1)!)).toEqual([...waiting].sort());
+      expect(listedKeys(snapshots.at(-1)!)).toEqual([...waiting].map(stack.room.publicUserKey).sort());
     };
     const expectNotice = (frames: Frame[], event: string, userKey: string) => {
       expect(
         frames.filter((frame) => frame.event === event).map((frame) => firstArg<{ userId: string }>(frame).userId),
-      ).toContain(userKey);
+      ).toContain(stack.room.publicUserKey(userKey));
     };
     const lobbyGuest = async (email: string) => {
       let peer: Peer | undefined;
@@ -198,7 +198,7 @@ describe("waiting-room privacy", () => {
     await lobbyGuest("allow@example.com");
     expectSnapshot(await decide(["allow@example.com"], async () => {
       expect(await ask(host, "admin:allowUsers", { userKeys: ["allow@example.com"] }))
-        .toEqual(expect.objectContaining({ success: true, admitted: ["allow@example.com"] }));
+        .toEqual(expect.objectContaining({ success: true, admitted: [stack.room.publicUserKey("allow@example.com")] }));
     }));
 
     await lobbyGuest("reject@example.com");
@@ -209,7 +209,7 @@ describe("waiting-room privacy", () => {
     await lobbyGuest("block@example.com");
     expectSnapshot(await decide(["block@example.com"], async () => {
       expect(await ask(host, "admin:blockUsers", { userKeys: ["block@example.com"] }))
-        .toEqual(expect.objectContaining({ rejectedPending: ["block@example.com"] }));
+        .toEqual(expect.objectContaining({ rejectedPending: [stack.room.publicUserKey("block@example.com")] }));
     }));
 
     const leaver = await lobbyGuest("leaver@example.com");

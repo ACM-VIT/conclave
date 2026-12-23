@@ -5229,6 +5229,9 @@
     "Signed-in only" : {
       "extractionState" : "manual"
     },
+    "Signed-in person" : {
+      "extractionState" : "manual"
+    },
     "Silent on this platform" : {
       "extractionState" : "manual"
     },

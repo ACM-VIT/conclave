@@ -23,6 +23,7 @@ import { memo, useCallback, useEffect, useEffectEvent, useId, useRef, useState }
 import { prefetchConclaveAnimation } from "../lib/conclaveAnimation";
 import { prefetchConclaveLock } from "../lib/conclaveSound";
 import type { Dispatch, SetStateAction } from "react";
+import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import { Avatar } from "@conclave/ui-tokens/web";
 import { signOut, useSession } from "@/lib/auth-client";
 import { getMeetingLinkOrigins } from "@/lib/site-url";
@@ -673,7 +674,7 @@ function JoinScreen({
         id: session.user.id,
         email: session.user.email || "",
         name: sanitizeInstitutionDisplayName(
-          session.user.name || session.user.email || "User",
+          session.user.name || UNNAMED_PARTICIPANT,
           session.user.email || ""
         ),
       });

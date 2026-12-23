@@ -1,3 +1,4 @@
+import { publicName } from "@conclave/meeting-core/public-name";
 import { NextResponse } from "next/server";
 import {
   resolveSfuClientId,
@@ -36,7 +37,7 @@ const buildPublicProjection = (webinar: ScheduledWebinarSnapshot) => ({
   linkSlug: webinar.linkSlug,
   title: webinar.title,
   description: webinar.description,
-  hostName: webinar.hostName,
+  hostName: publicName(webinar.hostName),
   scheduledStartAt: webinar.scheduledStartAt,
   scheduledEndAt: webinar.scheduledEndAt,
   status: webinar.status,
