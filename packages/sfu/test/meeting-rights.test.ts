@@ -1,5 +1,6 @@
 import jwt from "jsonwebtoken";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { config } from "../config/config.js";
 import {
   closeRecordedCalls,
   durable,
@@ -134,6 +135,40 @@ describe("what a host decides about a person by their ID", () => {
     const { host } = await callOfTwo(sfu);
     for (const event of ["admin:blockUsers", "admin:unblockUsers", "admin:allowUsers", "admin:revokeAllowedUsers"]) {
       expect(await host.tell(event, { userKeys: [`person_${"0".repeat(32)}`] })).toEqual({ error: "Invalid user key list" });
+    }
+  });
+
+  it("reaches people who left recently and people the meeting still knows, and forgets the rest", async () => {
+    const limitBefore = config.lobbyDecisionRecordLimit;
+    config.lobbyDecisionRecordLimit = 3;
+    try {
+      const sfu = await startSfu();
+      const { host, memberId } = await callOfTwo(sfu);
+      const knock = async (name: string) => {
+        const seat = await sit(sfu, person(name, `${name}@example.test`), { roomId: ROOM, sessionId: `tab-${name}` });
+        expect((await seat.join()).status).toBe("waiting");
+        const { userId } = await host.heard("userRequestedJoin", (sent) => sent.displayName === name);
+        return { seat, userId };
+      };
+      const removed = await knock("removed");
+      await host.ask("admin:blockUsers", { userKeys: [removed.userId] });
+      const visitors: string[] = [];
+      for (const name of ["one", "two", "three", "four", "five"]) {
+        const { seat, userId } = await knock(name);
+        seat.leave();
+        await vi.waitFor(() => expect([...sfu.state.rooms.values()][0].waitingGuests()).toEqual([]));
+        visitors.push(userId);
+      }
+
+      expect(await host.tell("admin:blockUsers", { userKeys: [visitors[0]] })).toEqual({ error: "Invalid user key list" });
+      await host.ask("admin:blockUsers", { userKeys: [visitors[4]] });
+      await host.ask("admin:unblockUsers", { userKeys: [removed.userId] });
+      const { kickedUserIds } = await host.ask("admin:blockUsers", { userKeys: [personOf(memberId)] });
+      expect(kickedUserIds).toEqual([memberId]);
+      expect((await knock("one")).userId).toBe(visitors[0]);
+      await host.ask("admin:blockUsers", { userKeys: [visitors[0]] });
+    } finally {
+      config.lobbyDecisionRecordLimit = limitBefore;
     }
   });
 
