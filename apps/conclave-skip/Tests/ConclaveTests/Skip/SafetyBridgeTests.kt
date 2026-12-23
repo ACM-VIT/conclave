@@ -1,5 +1,7 @@
 package conclave.module
 
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
 import io.socket.client.Ack
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
@@ -7,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -127,5 +130,20 @@ class SafetyBridgeTests {
         center.applyState(inputs("", LiveNotesState.off), nowMillis = 3_600_002.0)
         center.applyState(inputs("Sarvam,OpenAI"), nowMillis = 3_600_003.0)
         assertEquals(NoticeKind.sharing, center.banner?.kind)
+    }
+
+    @Test fun theAgreementLineLinksBothDocuments() {
+        val opened = mutableListOf<String>()
+        val text = "By joining, you agree to the Terms and Privacy Policy."
+        val line = legalAgreementText(text, "Terms", "Privacy Policy", SpanStyle()) { opened.add(it) }
+        assertEquals(text, line.text)
+        val links = line.getLinkAnnotations(0, line.length)
+        assertEquals(listOf("Terms", "Privacy Policy"), links.map { line.text.substring(it.start, it.end) })
+        assertEquals(listOf("https://conclave.acmvit.in/terms", "https://conclave.acmvit.in/privacy"),
+            links.map { (it.item as LinkAnnotation.Url).url })
+        for (link in links) link.item.linkInteractionListener?.onClick(link.item)
+        assertEquals(listOf("https://conclave.acmvit.in/terms", "https://conclave.acmvit.in/privacy"), opened)
+        assertNull(LegalLinks.agreement(lobbyIntent = LobbyIntent.promotion))
+        assertEquals(LegalAgreement.starting, LegalLinks.agreement(lobbyIntent = LobbyIntent.newMeeting))
     }
 }
