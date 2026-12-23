@@ -14,6 +14,7 @@ import {
   type Dirent,
 } from "node:fs";
 import { join, resolve } from "node:path";
+import { setImmediate as yieldToCalls } from "node:timers/promises";
 import type { Room } from "../config/classes/Room.js";
 import { Logger } from "../utilities/loggers.js";
 import {
@@ -738,6 +739,7 @@ export const createFileRoomRecoveryStore = (
       const entries = unlessGone(() => readdirSync(directory, { withFileTypes: true })) ?? [];
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
+        await yieldToCalls();
         const room = join(directory, entry.name);
         for (let attempt = 0; ; attempt += 1) {
           const newest = newestIn(room);
@@ -747,9 +749,12 @@ export const createFileRoomRecoveryStore = (
           if (attempt === WRITE_ATTEMPTS) throw new Error("Could not remove room ownership");
           if (publish(room, newest.version + 1, withoutOwner(record, email))) break;
         }
-        const [latest, ...older] = versionsIn(room);
-        if (latest !== undefined) {
-          for (const version of older) rmSync(versionPath(room, version), { force: true });
+        for (const version of versionsIn(room).slice(1)) {
+          const path = versionPath(room, version);
+          const text = unlessGone(() => readFileSync(path, "utf8"));
+          if (text && parseRoomRecoveryRecord(parsedOrUndefined(text))?.ownerEmail === email) {
+            rmSync(path, { force: true });
+          }
         }
       }
     },

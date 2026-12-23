@@ -6,11 +6,7 @@ import type { SfuState } from "./state.js";
 const perform = async (state: SfuState, { action, email }: DeletionTask) => {
   switch (action.kind) {
     case "ownership":
-      await state.roomRecovery.forgetOwner(email);
-      for (const room of state.rooms.values()) {
-        if (room.ownerEmail === email) room.ownerEmail = null;
-      }
-      return;
+      return state.roomRecovery.forgetOwner(email);
     case "cancellation":
       return sendBookingCancellation(action);
     case "calendar":
