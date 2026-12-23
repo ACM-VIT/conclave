@@ -5,33 +5,53 @@ import { useEffect, useState, type RefObject } from "react";
 export const REMOTE_VIDEO_STALL_MS = 3_500;
 const REMOTE_VIDEO_STALL_CHECK_MS = 500;
 
+export type RemoteVideoPlaybackState = {
+  isStalled: boolean;
+  isWaitingForFirstFrame: boolean;
+};
+
 export function useRemoteVideoStall(
   videoRef: RefObject<HTMLVideoElement | null>,
   videoStream: MediaStream | null,
   isScreenShare: boolean,
-): boolean {
+): RemoteVideoPlaybackState {
   const [isStalled, setIsStalled] = useState(false);
+  const [hasRenderedFrame, setHasRenderedFrame] = useState(true);
 
   useEffect(() => {
     setIsStalled(false);
     const video = videoRef.current;
     if (!video || !videoStream || isScreenShare) {
+      setHasRenderedFrame(true);
       return;
     }
     if (typeof video.requestVideoFrameCallback !== "function") {
+      setHasRenderedFrame(true);
       return;
     }
+
+    const alreadyHasFrame =
+      video.videoWidth > 0 &&
+      video.videoHeight > 0 &&
+      video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
+    setHasRenderedFrame(alreadyHasFrame);
 
     let cancelled = false;
     let lastFrameAtMs = Date.now();
     let frameCallbackHandle: number | null = null;
 
+    const markFrameRendered = () => {
+      if (cancelled) return;
+      lastFrameAtMs = Date.now();
+      setHasRenderedFrame(true);
+      setIsStalled(false);
+    };
+
     const scheduleFrameCallback = () => {
       if (cancelled) return;
       frameCallbackHandle = video.requestVideoFrameCallback(() => {
         if (cancelled) return;
-        lastFrameAtMs = Date.now();
-        setIsStalled(false);
+        markFrameRendered();
         scheduleFrameCallback();
       });
     };
@@ -69,5 +89,9 @@ export function useRemoteVideoStall(
     };
   }, [videoRef, videoStream, isScreenShare]);
 
-  return Boolean(videoStream && !isScreenShare && isStalled);
+  const active = Boolean(videoStream && !isScreenShare);
+  return {
+    isStalled: active && isStalled,
+    isWaitingForFirstFrame: active && !hasRenderedFrame,
+  };
 }

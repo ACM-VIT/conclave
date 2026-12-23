@@ -861,26 +861,6 @@ export const getDesiredPreferences = (
     };
   }
 
-  if (options.downlinkVideoProtectionMode === "paused") {
-    return {
-      preferredLayers: bounds
-        ? buildWebcamLayerPreference(0, bounds)
-        : undefined,
-      priority: 8,
-      paused: true,
-    };
-  }
-
-  if (options.downlinkVideoProtectionMode === "probing") {
-    return {
-      preferredLayers: bounds
-        ? buildWebcamLayerPreference(0, bounds)
-        : undefined,
-      priority: isFocus ? 145 : 90,
-      paused: false,
-    };
-  }
-
   if (options.emergencyMode) {
     if (isHidden && !isWarm && !isFocus && !options.emergencyKeepVideo) {
       return {
@@ -902,6 +882,36 @@ export const getDesiredPreferences = (
       };
     }
 
+    if (options.downlinkVideoProtectionMode === "paused") {
+      return {
+        preferredLayers: bounds
+          ? buildWebcamLayerPreference(0, bounds)
+          : undefined,
+        priority: 8,
+        paused: true,
+      };
+    }
+
+    return {
+      preferredLayers: bounds
+        ? buildWebcamLayerPreference(0, bounds)
+        : undefined,
+      priority: isFocus ? 145 : 90,
+      paused: false,
+    };
+  }
+
+  if (options.downlinkVideoProtectionMode === "paused") {
+    return {
+      preferredLayers: bounds
+        ? buildWebcamLayerPreference(0, bounds)
+        : undefined,
+      priority: 8,
+      paused: true,
+    };
+  }
+
+  if (options.downlinkVideoProtectionMode === "probing") {
     return {
       preferredLayers: bounds
         ? buildWebcamLayerPreference(0, bounds)
@@ -1649,7 +1659,11 @@ export function useAdaptiveConsumerPreferences({
       const fallbackRank = fallbackWebcamRanks.get(producerId) ?? null;
       const previousLayers = lastLayersRef.current.get(producerId);
       let downlinkVideoProtectionMode: DownlinkVideoProtectionMode | undefined;
-      if (info.kind === "video" && info.type === "webcam") {
+      if (
+        info.kind === "video" &&
+        info.type === "webcam" &&
+        !(emergencyMode && !emergencyKeepVideo)
+      ) {
         const protectionState = stepDownlinkVideoProtection(
           downlinkVideoProtectionRef.current.get(producerId),
           {

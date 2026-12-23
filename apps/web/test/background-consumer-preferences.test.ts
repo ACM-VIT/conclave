@@ -103,6 +103,17 @@ describe("emergency downlink protection", () => {
     expect(desired?.paused).toBe(true);
   });
 
+  it("keeps non-focus cameras paused in emergency mode even if a recovery probe was active", () => {
+    const desired = getDesiredPreferences(producer, bounds, {
+      ...options,
+      emergencyMode: true,
+      emergencyKeepVideo: false,
+      downlinkVideoProtectionMode: "probing",
+      layout: visibleNonFocus,
+    });
+    expect(desired?.paused).toBe(true);
+  });
+
   it("keeps the focus camera active in emergency mode unless downlink protection pauses it", () => {
     const desired = getDesiredPreferences(producer, bounds, {
       ...options,

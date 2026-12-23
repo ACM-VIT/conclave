@@ -277,11 +277,25 @@ describe("calm fallback when remote video is paused or stalled", () => {
 
     try {
       const tile = renderTile({});
+      expect(tile.video.className).toContain("opacity-0");
       expect(
         host!
           .querySelector("[data-meet-video-paused-for-audio]")
           ?.getAttribute("data-meet-video-paused-for-audio"),
       ).toBe("false");
+
+      act(() => {
+        frameCb?.(performance.now(), {
+          presentationTime: performance.now(),
+          expectedDisplayTime: performance.now(),
+          width: 640,
+          height: 360,
+          mediaTime: 0.5,
+          presentedFrames: 1,
+        });
+      });
+
+      expect(tile.video.className).not.toContain("opacity-0");
 
       act(() => {
         vi.advanceTimersByTime(4_000);

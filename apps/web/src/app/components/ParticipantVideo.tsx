@@ -241,19 +241,17 @@ function ParticipantVideo({
     };
   }, [videoStream, videoTrack]);
 
-  const isVideoStalled = useRemoteVideoStall(
-    videoRef,
-    videoStream,
-    isRenderingScreenShare,
-  );
+  const { isStalled: isVideoStalled, isWaitingForFirstFrame } =
+    useRemoteVideoStall(videoRef, videoStream, isRenderingScreenShare);
   const isPausedForAudio = Boolean(
     (!isRenderingScreenShare && participant.isVideoAdaptivelyPaused) ||
       isVideoStalled,
   );
-  const showPlaceholder = !videoStream || isVideoStalled;
+  const showPlaceholder =
+    !videoStream || isVideoStalled || isWaitingForFirstFrame;
   const videoVisibilityClass = !videoStream
     ? "hidden"
-    : isVideoStalled
+    : isVideoStalled || isWaitingForFirstFrame
       ? "opacity-0 pointer-events-none"
       : "";
 
