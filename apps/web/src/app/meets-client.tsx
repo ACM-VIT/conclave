@@ -3122,6 +3122,10 @@ export default function MeetsClient({
   useAdaptivePublishQuality({
     enabled: connectionState === "joined",
     availableOutgoingBitrateBps: selfConnectionStats.availableOutgoingBitrate,
+    publishRttMs: selfConnectionStats.publishRttMs,
+    publishPacketLoss: selfConnectionStats.publishPacketLoss,
+    publishVideoBandwidthLimited:
+      selfConnectionStats.publishMedia.video.bandwidthLimited,
     publishCpuLimited: selfConnectionStats.publishMedia.video.cpuLimited,
     dataSaverMode: effectiveDataSaverMode,
     soleReceiverCapacityProof,

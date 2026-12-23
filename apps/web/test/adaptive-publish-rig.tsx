@@ -59,6 +59,9 @@ export type PublishEffect =
 export type RigInputs = {
   enabled: boolean;
   publishCpuLimited: boolean;
+  publishRttMs?: number | null;
+  publishPacketLoss?: number | null;
+  publishVideoBandwidthLimited?: boolean;
   dataSaverMode: boolean;
   isCameraOff: boolean;
   participantCount: number;
@@ -290,6 +293,9 @@ export function createPublishRig(config: RigConfig = {}) {
   let inputs: RigInputs = {
     enabled: true,
     publishCpuLimited: false,
+    publishRttMs: null,
+    publishPacketLoss: null,
+    publishVideoBandwidthLimited: false,
     dataSaverMode: false,
     isCameraOff: false,
     participantCount: 2,

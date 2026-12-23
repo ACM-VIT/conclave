@@ -23,6 +23,7 @@ import type {
   ResolvedCameraPublishSettings,
   ResolvedScreenSharePublishSettings,
 } from "./media-quality-settings";
+import type { UplinkVideoProtectionMode } from "./uplink-video-protection";
 
 const producerProfileMutationTails = new WeakMap<Producer, Promise<void>>();
 
@@ -865,10 +866,12 @@ const applyWebcamEncodingCaps = async (
   profile: WebcamProducerNetworkProfile,
   optimizeForSingleReceiver: boolean,
   publishSettings?: ResolvedCameraPublishSettings,
+  adaptivePublishMode: UplinkVideoProtectionMode = "active",
 ): Promise<void> => {
   const sender = producer.rtpSender;
   const vp9Svc = isVp9SvcWebcamProducer(producer);
   const singleReceiverVp8 =
+    adaptivePublishMode === "active" &&
     optimizeForSingleReceiver &&
     quality === "standard" &&
     profile === "good" &&
@@ -886,7 +889,7 @@ const applyWebcamEncodingCaps = async (
             ...parameters,
             encodings: encodings.map((encoding) => ({
               ...encoding,
-              active: true,
+              active: adaptivePublishMode !== "paused",
               maxBitrate: cap.maxBitrate,
               maxFramerate: cap.maxFramerate,
               scaleResolutionDownBy,
@@ -949,9 +952,17 @@ const applyWebcamEncodingCaps = async (
             ? (VP8_SINGLE_RECEIVER_STANDBY_CAPS[layerRank] ??
               VP8_SINGLE_RECEIVER_STANDBY_CAPS[highestLayerRank])
             : null;
+        const encodingActive =
+          adaptivePublishMode === "paused"
+            ? false
+            : adaptivePublishMode === "probing"
+              ? layerRank === 0
+                ? base.active
+                : false
+              : base.active;
         return {
           ...encoding,
-          active: base.active,
+          active: encodingActive,
           maxBitrate: standbyCap?.maxBitrate ?? adjusted.maxBitrate,
           maxFramerate: standbyCap?.maxFramerate ?? adjusted.maxFramerate,
           scaleResolutionDownBy:
@@ -1542,6 +1553,7 @@ const applyWebcamProducerNetworkProfileNow = async (
   options: {
     optimizeForSingleReceiver?: boolean;
     publishSettings?: ResolvedCameraPublishSettings;
+    adaptivePublishMode?: UplinkVideoProtectionMode;
   } = {},
 ): Promise<void> => {
   if (producer.kind !== "video" || producer.closed) return;
@@ -1552,6 +1564,7 @@ const applyWebcamProducerNetworkProfileNow = async (
     profile,
     options.optimizeForSingleReceiver === true,
     options.publishSettings,
+    options.adaptivePublishMode ?? "active",
   );
 };
 
@@ -1562,6 +1575,7 @@ export function applyWebcamProducerNetworkProfile(
   options: {
     optimizeForSingleReceiver?: boolean;
     publishSettings?: ResolvedCameraPublishSettings;
+    adaptivePublishMode?: UplinkVideoProtectionMode;
   } = {},
 ): Promise<void> {
   return serializeProducerProfileMutation(producer, () =>

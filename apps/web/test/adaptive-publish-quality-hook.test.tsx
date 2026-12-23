@@ -343,7 +343,7 @@ describe("ADR 0038: uplink audio-first video protection", () => {
     await target.advance(6_000);
 
     await target.set({ availableOutgoingBitrateBps: 35_000 });
-    await target.advance(3_000);
+    await target.advance(2_000);
     expect(
       target
         .lastSend("webcam")
