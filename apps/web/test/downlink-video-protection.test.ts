@@ -405,4 +405,128 @@ describe("downlink video protection", () => {
     expect(state.mode).toBe("paused");
     expect(state.probeAttempt).toBe(1);
   });
+
+  it("preserves starvation pause and backoff timers across external parking without accumulating false starvation", () => {
+    let unstarved = stepDownlinkVideoProtection(
+      INITIAL_DOWNLINK_VIDEO_PROTECTION_STATE,
+      baseInput({
+        nowMs: 1_000,
+        externallyPaused: true,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+      }),
+    );
+    unstarved = stepDownlinkVideoProtection(
+      unstarved,
+      baseInput({
+        nowMs: 1_000 + DOWNLINK_STARVATION_HOLD_MS + 5_000,
+        externallyPaused: true,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+      }),
+    );
+    expect(unstarved.mode).toBe("active");
+    expect(unstarved.starvedSinceMs).toBeNull();
+
+    let state = stepDownlinkVideoProtection(
+      INITIAL_DOWNLINK_VIDEO_PROTECTION_STATE,
+      baseInput({
+        nowMs: 1_000,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+      }),
+    );
+    state = stepDownlinkVideoProtection(
+      state,
+      baseInput({
+        nowMs: 1_000 + DOWNLINK_STARVATION_HOLD_MS,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+      }),
+    );
+    expect(state.mode).toBe("paused");
+    const pausedAtMs = state.pausedAtMs;
+
+    state = stepDownlinkVideoProtection(
+      state,
+      baseInput({
+        nowMs: 1_000 + DOWNLINK_STARVATION_HOLD_MS + 2_000,
+        externallyPaused: true,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+      }),
+    );
+    expect(state.mode).toBe("paused");
+    expect(state.pausedAtMs).toBe(pausedAtMs);
+
+    state = stepDownlinkVideoProtection(
+      state,
+      baseInput({
+        nowMs: 1_000 + DOWNLINK_STARVATION_HOLD_MS + 4_000,
+        externallyPaused: false,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+        receiveRttMs: 700,
+        receivePacketLoss: 0.08,
+      }),
+    );
+    expect(state.mode).toBe("paused");
+    expect(state.pausedAtMs).toBe(pausedAtMs);
+
+    state = stepDownlinkVideoProtection(
+      state,
+      baseInput({
+        nowMs:
+          1_000 +
+          DOWNLINK_STARVATION_HOLD_MS +
+          DOWNLINK_PROBE_BACKOFF_MS[0] +
+          1_000,
+        externallyPaused: false,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+        receiveRttMs: 700,
+        receivePacketLoss: 0.08,
+      }),
+    );
+    expect(state.mode).toBe("paused");
+
+    const probeAt =
+      1_000 +
+      DOWNLINK_STARVATION_HOLD_MS +
+      DOWNLINK_PROBE_BACKOFF_MS[0] +
+      2_000;
+    state = stepDownlinkVideoProtection(
+      state,
+      baseInput({
+        nowMs: probeAt,
+        externallyPaused: false,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+        receiveRttMs: 30,
+        receivePacketLoss: 0,
+      }),
+    );
+    expect(state.mode).toBe("probing");
+
+    state = stepDownlinkVideoProtection(
+      state,
+      baseInput({
+        nowMs: probeAt + 1_000,
+        externallyPaused: true,
+        consumerOnlyScore: 0,
+        producerScore: 9,
+        hasCurrentLayers: false,
+      }),
+    );
+    expect(state.mode).toBe("paused");
+    expect(state.pausedAtMs).toBe(pausedAtMs);
+  });
 });

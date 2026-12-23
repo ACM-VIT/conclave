@@ -15,6 +15,7 @@ export type DownlinkVideoProtectionInput = {
   nowMs: number;
   hasTelemetry: boolean;
   producerPaused: boolean;
+  externallyPaused?: boolean;
   hasSelectableLayers: boolean;
   consumerOnlyScore: number | null;
   producerScore: number | null;
@@ -127,6 +128,29 @@ export const stepDownlinkVideoProtection = (
     return {
       ...INITIAL_DOWNLINK_VIDEO_PROTECTION_STATE,
       consumerId: input.consumerId,
+    };
+  }
+
+  if (input.externallyPaused) {
+    if (state.mode === "active") {
+      return state.starvedSinceMs === null
+        ? state
+        : { ...state, starvedSinceMs: null };
+    }
+    if (state.mode === "paused") {
+      const pausedAtMs = state.pausedAtMs ?? input.nowMs;
+      return state.healthySinceMs === null && state.pausedAtMs !== null
+        ? state
+        : { ...state, healthySinceMs: null, pausedAtMs };
+    }
+    return {
+      consumerId: input.consumerId,
+      mode: "paused",
+      starvedSinceMs: null,
+      healthySinceMs: null,
+      pausedAtMs: state.pausedAtMs ?? input.nowMs,
+      probeStartedAtMs: null,
+      probeAttempt: state.probeAttempt,
     };
   }
 

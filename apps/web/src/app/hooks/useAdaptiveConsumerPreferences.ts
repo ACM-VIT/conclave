@@ -1753,11 +1753,7 @@ export function useAdaptiveConsumerPreferences({
         ...webcamLayoutState,
       }).paused;
       let downlinkVideoProtectionMode: DownlinkVideoProtectionMode | undefined;
-      if (
-        info.kind === "video" &&
-        info.type === "webcam" &&
-        !parkedByOtherPolicy
-      ) {
+      if (info.kind === "video" && info.type === "webcam") {
         const protectionState = stepDownlinkVideoProtection(
           downlinkVideoProtectionRef.current.get(producerId),
           {
@@ -1767,6 +1763,7 @@ export function useAdaptiveConsumerPreferences({
               consumerTelemetry && consumerTelemetry.consumerId === consumer.id,
             ),
             producerPaused: consumerTelemetry?.producerPaused === true,
+            externallyPaused: parkedByOtherPolicy,
             hasSelectableLayers: consumerHasSelectableLayers(
               consumer,
               consumerTelemetry?.currentLayers,
