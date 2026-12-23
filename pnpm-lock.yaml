@@ -188,7 +188,7 @@ overrides:
   yjs: 13.6.33
 
 patchedDependencies:
-  '@mediapipe/tasks-vision@1.2.3': 521bcc1f4b9af04c3eebdd5ee786569149a00a50219870221d282863d8be1d63
+  '@mediapipe/tasks-vision@1.5.0': 9855c1f8fcdf86673f30fe4f8508fc9f375536cea16c3bcf294245650776dfb9
 
 importers:
 
@@ -243,8 +243,8 @@ importers:
         specifier: 0.1.1675465747
         version: 0.1.1675465747
       '@mediapipe/tasks-vision':
-        specifier: ^1.2.3
-        version: 1.2.3(patch_hash=521bcc1f4b9af04c3eebdd5ee786569149a00a50219870221d282863d8be1d63)
+        specifier: 1.5.0
+        version: 1.5.0(patch_hash=9855c1f8fcdf86673f30fe4f8508fc9f375536cea16c3bcf294245650776dfb9)
       '@radix-ui/react-collapsible':
         specifier: ^1.2.1
         version: 1.2.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1627,8 +1627,8 @@ packages:
   '@mediapipe/selfie_segmentation@0.1.1675465747':
     resolution: {integrity: sha512-IxYxNhwE5VwOm52L1yoFWYLP7q9Pd+NJjzOC5tlepfvEGaY3o9hslhUrx9BgseqdfZtKSDtd/4NfCSMjNzQalA==}
 
-  '@mediapipe/tasks-vision@1.2.3':
-    resolution: {integrity: sha512-sxJyfhbN+EamexhaaCmUlw7v8vWWMum7VDsORe6d4c8Dk/xlI4qiIgoSw9cE9hpvYhVRRVLIA8y605FbqWkNeQ==}
+  '@mediapipe/tasks-vision@1.5.0':
+    resolution: {integrity: sha512-xO/MMBsBGxJAdFMWOh4B95tPC4sP1p7qIYL3M3Is69r/h7/Vc0dfYAj4+MQRXQDG8TwwPzflgldiH/2FGrX6EQ==}
 
   '@mux/mux-data-google-ima@0.3.18':
     resolution: {integrity: sha512-YFSz+bconNzW/HtnYFb7xC6tmHVf7cHQsIIIOTtvSZw4qge7mpM1Ex96hB3EWFnU73gA6GAf00xwJnPXGKwOig==}
@@ -6726,7 +6726,7 @@ snapshots:
 
   '@mediapipe/selfie_segmentation@0.1.1675465747': {}
 
-  '@mediapipe/tasks-vision@1.2.3(patch_hash=521bcc1f4b9af04c3eebdd5ee786569149a00a50219870221d282863d8be1d63)': {}
+  '@mediapipe/tasks-vision@1.5.0(patch_hash=9855c1f8fcdf86673f30fe4f8508fc9f375536cea16c3bcf294245650776dfb9)': {}
 
   '@mux/mux-data-google-ima@0.3.18':
     dependencies:

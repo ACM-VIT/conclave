@@ -1,4 +1,4 @@
-import { cpSync, mkdirSync, readFileSync } from "node:fs";
+import { cpSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -10,5 +10,8 @@ const { version } = JSON.parse(
 const outputRoot = join(webRoot, "public", "mediapipe", "tasks-vision", version);
 
 mkdirSync(outputRoot, { recursive: true });
-cpSync(join(packageRoot, "wasm"), join(outputRoot, "wasm"), { recursive: true });
+const wasmDir = join(packageRoot, "wasm");
+for (const file of readdirSync(wasmDir).filter((name) => name.startsWith("vision_wasm_"))) {
+  cpSync(join(wasmDir, file), join(outputRoot, "wasm", file));
+}
 console.log(`Synced Tasks Vision WASM assets to public/mediapipe/tasks-vision/${version}/`);

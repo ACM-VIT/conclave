@@ -19,4 +19,4 @@ allowBuilds:
   ssh2: true
   workerd: true
 patchedDependencies:
-  '@mediapipe/tasks-vision@1.2.3': patches/@mediapipe__tasks-vision@1.2.3.patch
+  '@mediapipe/tasks-vision@1.5.0': patches/@mediapipe__tasks-vision@1.5.0.patch
