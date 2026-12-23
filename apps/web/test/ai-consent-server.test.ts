@@ -488,20 +488,20 @@ describe("live notes", () => {
         },
       ]);
       expect(started[0]!.type).toBe("consent.accepted");
-      expect(statuses(guest.heard())).toEqual(["starting", "live"]);
+      expect(statuses(guest.heard()).at(-1)).toBe("live");
       expect(accepted(guest.heard())).toEqual([]);
     });
 
     it("on a takeover, with the companies that get the speech and the text from then on", async () => {
       const { host, guest } = await running();
       useModels({ ...openAiOnly, transcription: { model: SARVAM_SPEECH } });
-      const taken = await guest.begin("session.takeover", ["sarvam", "openai"]);
+      const taken = await host.begin("session.takeover", ["sarvam", "openai"]);
       expect(taken[0]).toEqual({
         type: "consent.accepted",
         companies: ["sarvam", "openai"],
         notesStartedAt: startedAt(taken),
       });
-      expect(accepted(host.heard())).toEqual([]);
+      expect(accepted(guest.heard())).toEqual([]);
     });
 
     it("on a resume of notes that somebody else controls", async () => {

@@ -47,3 +47,12 @@ export const notesConsentRefusalSchema = aiConsentRefusalSchema.extend({
   notesStartedAt: z.number().nullable(),
 });
 export type NotesConsentRefusal = z.infer<typeof notesConsentRefusalSchema>;
+
+export const NOTES_CONSENT_ACCEPTED = "consent.accepted";
+
+export const notesConsentAcceptedSchema = z.object({
+  type: z.literal(NOTES_CONSENT_ACCEPTED),
+  companies: z.array(aiConsentCompanySchema).min(1),
+  notesStartedAt: z.number(),
+});
+export type NotesConsentAccepted = z.infer<typeof notesConsentAcceptedSchema>;

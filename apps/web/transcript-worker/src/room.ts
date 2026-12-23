@@ -7,8 +7,10 @@ import {
 } from "@conclave/ai/models";
 import {
   aiConsentRefusal,
+  NOTES_CONSENT_ACCEPTED,
   NOTES_CONSENT_REQUIRED,
   type AiConsentCompany,
+  type NotesConsentAccepted,
   type NotesConsentRefusal,
 } from "@conclave/meeting-core/ai-consent";
 import type {
@@ -707,6 +709,15 @@ export class TranscriptRoom {
     return true;
   }
 
+  private confirmConsent(viewer: Viewer, companies: readonly AiConsentCompany[]): void {
+    if (!this.session?.startedAt) return;
+    this.send(viewer.socket, {
+      type: NOTES_CONSENT_ACCEPTED,
+      companies: [...new Set(companies)],
+      notesStartedAt: this.session.startedAt,
+    } satisfies NotesConsentAccepted);
+  }
+
   private refuseForOtherNotes(viewer: Viewer, message: ClientEnvelope): boolean {
     if (
       !("notesStartedAt" in message) ||
@@ -1185,6 +1196,7 @@ export class TranscriptRoom {
       this.lastMinutesRefreshAt = 0;
       this.lastMinutesCompactionAt = now;
     }
+    this.confirmConsent(viewer, companies);
     this.broadcastSession();
     if (!(await this.persistForRevision(acceptedRevision))) return;
 
@@ -1319,7 +1331,7 @@ export class TranscriptRoom {
 
   private async mayResume(viewer: Viewer, message: SessionResumeEnvelope): Promise<boolean> {
     if (
-      this.session?.status !== "paused" ||
+      (this.session?.status !== "paused" && this.session?.status !== "live") ||
       !canStopTranscriptSession({
         controllerUserId: this.session.controller?.userId,
         viewerCanStop: viewer.capabilities.stop,
@@ -1337,7 +1349,13 @@ export class TranscriptRoom {
         getTranscriptTranscriptionProvider(transcriptModel),
         ...enabledNotesText(env, qaModel).map(({ provider }) => provider),
       ];
-      return !this.refuseWithoutConsent(viewer, message, companies);
+      const isAgreed = !aiConsentRefusal(companies, message.agreedCompanies);
+      if (isAgreed) this.confirmConsent(viewer, companies);
+      return (
+        isAgreed ||
+        this.session.status === "live" ||
+        !this.refuseWithoutConsent(viewer, message, companies)
+      );
     } catch (error) {
       console.warn("[Transcript] room AI lookup failed:", JSON.stringify(describeRoomAiLookupFailure(error)));
       this.sendError(viewer, ROOM_AI_UNREADABLE);
