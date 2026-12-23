@@ -22,6 +22,7 @@ export interface AiConsentRequest {
 type OpenAiConsentRequest = AiConsentRequest & {
   resolve: (accepted: boolean) => void;
   answered: Promise<boolean>;
+  waiting: number;
 };
 
 export type ConfirmAiUse = (
@@ -76,6 +77,26 @@ export function useAiConsent(
     saveAiConsent(use, companies);
   }, []);
 
+  const openSheet = useCallback(
+    (use: AiUse, companies: readonly ConsentCompany[]) => {
+      const open = openRef.current;
+      if (open?.use === use && !aiConsentRefusal(companies, open.companies)) return open;
+      answer(false);
+      let resolve!: (accepted: boolean) => void;
+      const answered = new Promise<boolean>((settle) => {
+        resolve = settle;
+      }).then((accepted) => {
+        if (accepted) remember(use, companies);
+        return accepted;
+      });
+      const sheet = { use, companies, resolve, answered, waiting: 0 };
+      openRef.current = sheet;
+      setRequest({ use, companies });
+      return sheet;
+    },
+    [answer, remember],
+  );
+
   const confirmCompanies = useCallback(
     async (use: AiUse, companies: readonly ConsentCompany[], signal?: AbortSignal) => {
       if (signal?.aborted) return false;
@@ -83,28 +104,19 @@ export function useAiConsent(
         remember(use, companies);
         return true;
       }
-      const open = openRef.current;
-      if (open?.use === use && !aiConsentRefusal(companies, open.companies)) return open.answered;
-      answer(false);
-      let resolve!: (accepted: boolean) => void;
-      const answered = new Promise<boolean>((settle) => {
-        resolve = settle;
-      });
-      const next = { use, companies, resolve, answered };
-      openRef.current = next;
-      setRequest({ use, companies });
+      const sheet = openSheet(use, companies);
+      sheet.waiting += 1;
       signal?.addEventListener(
         "abort",
         () => {
-          if (openRef.current === next) answer(false);
+          sheet.waiting -= 1;
+          if (sheet.waiting === 0 && openRef.current === sheet) answer(false);
         },
         { once: true },
       );
-      const accepted = await answered;
-      if (accepted) remember(use, companies);
-      return accepted;
+      return (await sheet.answered) && !signal?.aborted;
     },
-    [agreedCompanies, answer, remember],
+    [agreedCompanies, answer, openSheet, remember],
   );
 
   const confirmAiUse = useCallback<ConfirmAiUse>(
