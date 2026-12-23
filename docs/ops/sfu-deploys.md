@@ -309,6 +309,40 @@ Before that, revert and deploy.
 - Before deploying, reserve the RTC range for production and staging so outbound ephemeral sockets cannot take WebRTC ports. Read the current value with `sysctl net.ipv4.ip_local_reserved_ports`, merge `40000-42200` into any ranges already there, and persist the merged list in `/etc/sysctl.d/90-conclave-rtc-ports.conf` as `net.ipv4.ip_local_reserved_ports=<merged ranges>`. Apply it with `sudo sysctl --system` and confirm it with the same `sysctl` read.
 - Firewall: open public UDP and TCP for the first B ports of each instance's RTC range, where B is the effective budget from `resolveWebRtcPortBudget` in `packages/sfu/config/workerSettings.mjs`, and relay-source UDP for the rest (ranges in `docker-compose.sfu.yml` and `docker-compose.sfu-staging.yml`). Change the firewall before the budget or the ranges, and keep old ranges open until their calls drain.
 
+## Server logs: 30 days
+
+Containers log to journald, which deletes entries older than 30 days
+([ADR 0043](../adr/0043-journald-deletes-server-logs-after-30-days.md)).
+Install the settings once per host, before the first deploy that uses them, as
+root in the checkout:
+
+```bash
+docker run --rm --log-driver journald busybox true && echo "journald works"   # stop here if it does not
+install -d -m 0755 /etc/systemd/journald.conf.d
+install -m 0644 scripts/logs/journald-conclave.conf /etc/systemd/journald.conf.d/conclave.conf
+install -m 0644 scripts/logs/rsyslog-conclave.conf /etc/rsyslog.d/10-conclave.conf
+systemctl restart systemd-journald rsyslog
+```
+
+- The limit covers the whole journal, so the host's own old entries go too, at
+  the restart. journald deletes whole files, and files from before this change
+  can span a month, so some host entries newer than 30 days go with them.
+- The journal is capped at 1 GB and leaves 1 GB of disk free; past either, the
+  oldest logs go early.
+- The rsyslog file keeps container lines out of `/var/log/syslog`, which
+  Ubuntu keeps for about five weeks.
+- `docker logs` and `docker compose logs` work as before, for the current
+  container. Logs from before the last deploy: `journalctl
+  CONTAINER_NAME=conclave-sfu-a-1 --since '3 days ago'`.
+- A container keeps its old log driver until it is recreated, so staging and
+  the shared browser need their own redeploy.
+- Past about 10,000 lines in 30 seconds from all containers together,
+  journald drops lines and logs `Suppressed N messages from docker.service`.
+- Check the limit: `journalctl -o short-iso | head -1` is never older than 30
+  days, and `journalctl --disk-usage` stays under 1 GB.
+- On a host without journald (Docker Desktop, OrbStack), set
+  `CONTAINER_LOG_DRIVER=json-file`.
+
 ## Running it on the VM
 
 Before the first deploy with this script, run `./scripts/deploy-sfu.sh
