@@ -15,6 +15,7 @@ export type DownlinkVideoProtectionInput = {
   nowMs: number;
   hasTelemetry: boolean;
   producerPaused: boolean;
+  hasSelectableLayers: boolean;
   consumerOnlyScore: number | null;
   producerScore: number | null;
   hasCurrentLayers: boolean;
@@ -77,8 +78,9 @@ export const isDownlinkVideoStarved = (
   ) {
     return false;
   }
+  const layersDropped = input.hasSelectableLayers && !input.hasCurrentLayers;
   const sfuDroppedLayers =
-    !input.hasCurrentLayers &&
+    layersDropped &&
     input.consumerOnlyScore !== null &&
     input.consumerOnlyScore <= 2;
   const sfuConsumerCollapsed =
@@ -89,7 +91,7 @@ export const isDownlinkVideoStarved = (
     ((input.receivePacketLoss !== null &&
       input.receivePacketLoss >= SEVERE_DOWNLINK_LOSS) ||
       input.emergencyMode ||
-      !input.hasCurrentLayers ||
+      layersDropped ||
       (input.consumerOnlyScore !== null && input.consumerOnlyScore <= 3));
   return sfuDroppedLayers || sfuConsumerCollapsed || severeDownlinkQueue;
 };
@@ -99,9 +101,12 @@ const isDownlinkVideoHealthy = (
 ): boolean =>
   input.hasTelemetry &&
   !input.producerPaused &&
-  input.hasCurrentLayers &&
-  (input.consumerOnlyScore === null ||
-    input.consumerOnlyScore >= MIN_HEALTHY_CONSUMER_SCORE) &&
+  (!input.hasSelectableLayers || input.hasCurrentLayers) &&
+  (input.hasSelectableLayers
+    ? input.consumerOnlyScore === null ||
+      input.consumerOnlyScore >= MIN_HEALTHY_CONSUMER_SCORE
+    : input.consumerOnlyScore !== null &&
+      input.consumerOnlyScore >= MIN_HEALTHY_CONSUMER_SCORE) &&
   (input.receiveRttMs === null || input.receiveRttMs < MAX_HEALTHY_RTT_MS) &&
   (input.receivePacketLoss === null ||
     input.receivePacketLoss < SEVERE_DOWNLINK_LOSS);
@@ -186,15 +191,32 @@ export const stepDownlinkVideoProtection = (
 
   const probeStartedAtMs = state.probeStartedAtMs ?? input.nowMs;
   const elapsedProbeMs = input.nowMs - probeStartedAtMs;
+  const healthySinceMs = healthy ? (state.healthySinceMs ?? input.nowMs) : null;
+
+  if (
+    healthy &&
+    healthySinceMs !== null &&
+    input.nowMs - healthySinceMs >= DOWNLINK_PROBE_HEALTHY_HOLD_MS
+  ) {
+    return {
+      ...INITIAL_DOWNLINK_VIDEO_PROTECTION_STATE,
+      consumerId: input.consumerId,
+    };
+  }
+
+  if (elapsedProbeMs >= DOWNLINK_PROBE_MAX_DURATION_MS) {
+    return {
+      consumerId: input.consumerId,
+      mode: "paused",
+      starvedSinceMs: null,
+      healthySinceMs: null,
+      pausedAtMs: input.nowMs,
+      probeStartedAtMs: null,
+      probeAttempt: state.probeAttempt + 1,
+    };
+  }
 
   if (healthy) {
-    const healthySinceMs = state.healthySinceMs ?? input.nowMs;
-    if (input.nowMs - healthySinceMs >= DOWNLINK_PROBE_HEALTHY_HOLD_MS) {
-      return {
-        ...INITIAL_DOWNLINK_VIDEO_PROTECTION_STATE,
-        consumerId: input.consumerId,
-      };
-    }
     return {
       ...state,
       probeStartedAtMs,
@@ -221,18 +243,6 @@ export const stepDownlinkVideoProtection = (
       probeStartedAtMs,
       starvedSinceMs,
       healthySinceMs: null,
-    };
-  }
-
-  if (elapsedProbeMs >= DOWNLINK_PROBE_MAX_DURATION_MS) {
-    return {
-      consumerId: input.consumerId,
-      mode: "paused",
-      starvedSinceMs: null,
-      healthySinceMs: null,
-      pausedAtMs: input.nowMs,
-      probeStartedAtMs: null,
-      probeAttempt: state.probeAttempt + 1,
     };
   }
 

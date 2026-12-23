@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { getDesiredPreferences } from "../src/app/hooks/useAdaptiveConsumerPreferences";
+import {
+  consumerHasSelectableLayers,
+  getDesiredPreferences,
+} from "../src/app/hooks/useAdaptiveConsumerPreferences";
 
 const options: Parameters<typeof getDesiredPreferences>[2] = {
   quality: "good",
@@ -122,5 +125,59 @@ describe("emergency downlink protection", () => {
       layout: { ...visibleNonFocus, focus: true },
     });
     expect(desired?.paused).toBe(false);
+  });
+
+  it("still applies emergency and downlink pauses when Data Saver is enabled", () => {
+    const emergencyWithDataSaver = getDesiredPreferences(producer, bounds, {
+      ...options,
+      dataSaverMode: true,
+      emergencyMode: true,
+      emergencyKeepVideo: false,
+      layout: visibleNonFocus,
+    });
+    expect(emergencyWithDataSaver?.paused).toBe(true);
+
+    const downlinkPausedWithDataSaver = getDesiredPreferences(producer, bounds, {
+      ...options,
+      dataSaverMode: true,
+      downlinkVideoProtectionMode: "paused",
+      layout: { ...visibleNonFocus, focus: true },
+    });
+    expect(downlinkPausedWithDataSaver?.paused).toBe(true);
+
+    const offStageDataSaverDuringProbe = getDesiredPreferences(producer, bounds, {
+      ...options,
+      dataSaverMode: true,
+      downlinkVideoProtectionMode: "probing",
+      layout: { ...visibleNonFocus, visible: false, hidden: true },
+    });
+    expect(offStageDataSaverDuringProbe?.paused).toBe(true);
+  });
+
+  it("detects selectable layers from consumer encodings without misclassifying single-layer cameras", () => {
+    expect(
+      consumerHasSelectableLayers({ rtpParameters: { encodings: [{}] } }),
+    ).toBe(false);
+    expect(
+      consumerHasSelectableLayers({
+        rtpParameters: { encodings: [{ scalabilityMode: "L1T1" }] },
+      }),
+    ).toBe(false);
+    expect(
+      consumerHasSelectableLayers({
+        rtpParameters: { encodings: [{ scalabilityMode: "S3T2" }] },
+      }),
+    ).toBe(true);
+    expect(
+      consumerHasSelectableLayers({
+        rtpParameters: { encodings: [{ scalabilityMode: "L2T1" }] },
+      }),
+    ).toBe(true);
+    expect(
+      consumerHasSelectableLayers(
+        { rtpParameters: { encodings: [{}] } },
+        { spatialLayer: 0, temporalLayer: 0 },
+      ),
+    ).toBe(true);
   });
 });

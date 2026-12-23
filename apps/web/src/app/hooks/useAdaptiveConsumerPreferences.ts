@@ -540,6 +540,21 @@ const parseScalabilityMode = (mode: unknown): LayerBounds | null => {
   };
 };
 
+export const consumerHasSelectableLayers = (
+  consumer: Pick<Consumer, "rtpParameters">,
+  currentLayers?: ConsumerLayerPreference,
+): boolean => {
+  if (currentLayers) return true;
+  const encodings = consumer.rtpParameters.encodings ?? [];
+  if (encodings.length > 1) return true;
+  return encodings.some((encoding) => {
+    const parsed = parseScalabilityMode(encoding.scalabilityMode);
+    return Boolean(
+      parsed && (parsed.maxSpatialLayer > 0 || parsed.maxTemporalLayer > 0),
+    );
+  });
+};
+
 const inferLayerBounds = (
   consumer: Consumer,
   info: ProducerMapEntry,
@@ -725,6 +740,109 @@ const getScreenShareTargetTemporalLayer = (
   return isLargePresentation ? bounds.maxTemporalLayer : 1;
 };
 
+const resolveWebcamLayoutState = ({
+  userId,
+  activeSpeakerId,
+  layout,
+  fallbackRank,
+}: {
+  userId: string;
+  activeSpeakerId: string | null;
+  layout: LayoutRole | null;
+  fallbackRank: number | null;
+}) => {
+  const isActiveSpeaker = userId === activeSpeakerId;
+  const isPrimary = layout?.primary === true;
+  const isLayoutFocus = layout?.focus === true;
+  const fallbackVisible =
+    !layout &&
+    fallbackRank !== null &&
+    fallbackRank < MAX_WEBCAMS_TO_KEEP_FULL_ON_GOOD_LINKS;
+  const isVisible = layout ? layout.visible || isPrimary : fallbackVisible;
+  const isWarm = layout?.warm === true || (!layout && !fallbackVisible);
+  const isHidden = layout?.hidden === true && !isVisible;
+  const isFocus = layout ? isLayoutFocus : isActiveSpeaker;
+  const isFocusOrPrimary = isFocus || isPrimary;
+  return {
+    isPrimary,
+    isVisible,
+    isWarm,
+    isHidden,
+    isFocus,
+    isFocusOrPrimary,
+  };
+};
+
+const resolveWebcamConsumerPause = ({
+  dataSaverMode,
+  emergencyMode,
+  emergencyKeepVideo,
+  downlinkVideoProtectionMode,
+  screenShareVideoActive,
+  screenShareReserveQuality,
+  screenShareReceiveEmergency,
+  quality,
+  isVisible,
+  isWarm,
+  isHidden,
+  isFocus,
+  isFocusOrPrimary,
+}: {
+  dataSaverMode: boolean;
+  emergencyMode: boolean;
+  emergencyKeepVideo: boolean;
+  downlinkVideoProtectionMode?: DownlinkVideoProtectionMode;
+  screenShareVideoActive: boolean;
+  screenShareReserveQuality: ConnectionQuality;
+  screenShareReceiveEmergency: boolean;
+  quality: ConnectionQuality;
+  isVisible: boolean;
+  isWarm: boolean;
+  isHidden: boolean;
+  isFocus: boolean;
+  isFocusOrPrimary: boolean;
+}): { paused: true; priority: number } | { paused: false } => {
+  const parkOffscreen = isHidden && !isWarm && !isFocus;
+  if (emergencyMode && !emergencyKeepVideo) {
+    return {
+      paused: true,
+      priority: parkOffscreen ? OFFSCREEN_WEBCAM_PARK_PRIORITY : 8,
+    };
+  }
+  if (downlinkVideoProtectionMode === "paused") {
+    return {
+      paused: true,
+      priority: parkOffscreen ? OFFSCREEN_WEBCAM_PARK_PRIORITY : 8,
+    };
+  }
+  if (
+    dataSaverMode &&
+    shouldParkWebcamForDataSaver({ isVisible, isFocusOrPrimary })
+  ) {
+    return {
+      paused: true,
+      priority: OFFSCREEN_WEBCAM_PARK_PRIORITY,
+    };
+  }
+  if (
+    screenShareVideoActive &&
+    parkOffscreen &&
+    (screenShareReserveQuality === "poor" || screenShareReceiveEmergency)
+  ) {
+    return {
+      paused: true,
+      priority: OFFSCREEN_WEBCAM_PARK_PRIORITY,
+    };
+  }
+  if (parkOffscreen && quality === "poor") {
+    return {
+      paused: true,
+      priority: OFFSCREEN_WEBCAM_PARK_PRIORITY,
+    };
+  }
+  return { paused: false };
+};
+
 export const getDesiredPreferences = (
   info: ProducerMapEntry,
   bounds: LayerBounds | null,
@@ -816,19 +934,20 @@ export const getDesiredPreferences = (
     };
   }
 
-  const isActiveSpeaker = info.userId === options.activeSpeakerId;
   const layout = options.layout;
-  const isPrimary = layout?.primary === true;
-  const isLayoutFocus = layout?.focus === true;
-  const fallbackVisible =
-    !layout &&
-    options.fallbackRank !== null &&
-    options.fallbackRank < MAX_WEBCAMS_TO_KEEP_FULL_ON_GOOD_LINKS;
-  const isVisible = layout ? layout.visible || isPrimary : fallbackVisible;
-  const isWarm = layout?.warm === true || (!layout && !fallbackVisible);
-  const isHidden = layout?.hidden === true && !isVisible;
-  const isFocus = layout ? isLayoutFocus : isActiveSpeaker;
-  const isFocusOrPrimary = isFocus || isPrimary;
+  const {
+    isPrimary,
+    isVisible,
+    isWarm,
+    isHidden,
+    isFocus,
+    isFocusOrPrimary,
+  } = resolveWebcamLayoutState({
+    userId: info.userId,
+    activeSpeakerId: options.activeSpeakerId,
+    layout,
+    fallbackRank: options.fallbackRank,
+  });
   const webcamRenderedWidth = layout?.renderedWidth ?? null;
   const webcamRenderedHeight = layout?.renderedHeight ?? null;
   const webcamRenderedSpatialLayer = bounds
@@ -842,12 +961,36 @@ export const getDesiredPreferences = (
     : null;
   const hasRenderedWebcamTile =
     isVisible || isPrimary || webcamRenderedHeight !== null;
+  const screenShareReserveQuality = options.screenShareVideoActive
+    ? worstQuality(quality, screenShareReceiveQuality)
+    : quality;
+
+  const pauseDecision = resolveWebcamConsumerPause({
+    dataSaverMode: options.dataSaverMode,
+    emergencyMode: options.emergencyMode,
+    emergencyKeepVideo: options.emergencyKeepVideo,
+    downlinkVideoProtectionMode: options.downlinkVideoProtectionMode,
+    screenShareVideoActive: options.screenShareVideoActive,
+    screenShareReserveQuality,
+    screenShareReceiveEmergency,
+    quality,
+    isVisible,
+    isWarm,
+    isHidden,
+    isFocus,
+    isFocusOrPrimary,
+  });
+  if (pauseDecision.paused) {
+    return {
+      preferredLayers: bounds
+        ? buildWebcamLayerPreference(0, bounds)
+        : undefined,
+      priority: pauseDecision.priority,
+      paused: true,
+    };
+  }
 
   if (options.dataSaverMode) {
-    const shouldPark = shouldParkWebcamForDataSaver({
-      isVisible,
-      isFocusOrPrimary,
-    });
     return {
       preferredLayers: bounds
         ? buildWebcamLayerPreference(0, bounds)
@@ -857,61 +1000,11 @@ export const getDesiredPreferences = (
         : isVisible
           ? 70
           : OFFSCREEN_WEBCAM_PARK_PRIORITY,
-      paused: shouldPark,
-    };
-  }
-
-  if (options.emergencyMode) {
-    if (isHidden && !isWarm && !isFocus && !options.emergencyKeepVideo) {
-      return {
-        preferredLayers: bounds
-          ? buildWebcamLayerPreference(0, bounds)
-          : undefined,
-        priority: OFFSCREEN_WEBCAM_PARK_PRIORITY,
-        paused: true,
-      };
-    }
-
-    if (!options.emergencyKeepVideo) {
-      return {
-        preferredLayers: bounds
-          ? buildWebcamLayerPreference(0, bounds)
-          : undefined,
-        priority: 8,
-        paused: true,
-      };
-    }
-
-    if (options.downlinkVideoProtectionMode === "paused") {
-      return {
-        preferredLayers: bounds
-          ? buildWebcamLayerPreference(0, bounds)
-          : undefined,
-        priority: 8,
-        paused: true,
-      };
-    }
-
-    return {
-      preferredLayers: bounds
-        ? buildWebcamLayerPreference(0, bounds)
-        : undefined,
-      priority: isFocus ? 145 : 90,
       paused: false,
     };
   }
 
-  if (options.downlinkVideoProtectionMode === "paused") {
-    return {
-      preferredLayers: bounds
-        ? buildWebcamLayerPreference(0, bounds)
-        : undefined,
-      priority: 8,
-      paused: true,
-    };
-  }
-
-  if (options.downlinkVideoProtectionMode === "probing") {
+  if (options.emergencyMode || options.downlinkVideoProtectionMode === "probing") {
     return {
       preferredLayers: bounds
         ? buildWebcamLayerPreference(0, bounds)
@@ -936,26 +1029,6 @@ export const getDesiredPreferences = (
       preferredLayers: continuityLayers ?? undefined,
       priority: isFocusOrPrimary ? 175 : isVisible ? 70 : 35,
       paused: false,
-    };
-  }
-
-  const screenShareReserveQuality = options.screenShareVideoActive
-    ? worstQuality(quality, screenShareReceiveQuality)
-    : quality;
-  const shouldParkOffscreenWebcamForScreenShare =
-    options.screenShareVideoActive &&
-    isHidden &&
-    !isWarm &&
-    !isFocus &&
-    (screenShareReserveQuality === "poor" || screenShareReceiveEmergency);
-
-  if (shouldParkOffscreenWebcamForScreenShare) {
-    return {
-      preferredLayers: bounds
-        ? buildWebcamLayerPreference(0, bounds)
-        : undefined,
-      priority: OFFSCREEN_WEBCAM_PARK_PRIORITY,
-      paused: true,
     };
   }
 
@@ -993,16 +1066,6 @@ export const getDesiredPreferences = (
   }
 
   if (isHidden && !isWarm && !isFocus) {
-    if (quality === "poor") {
-      return {
-        preferredLayers: bounds
-          ? buildWebcamLayerPreference(0, bounds)
-          : undefined,
-        priority: OFFSCREEN_WEBCAM_PARK_PRIORITY,
-        paused: true,
-      };
-    }
-
     return {
       preferredLayers: bounds
         ? buildWebcamLayerPreference(0, bounds)
@@ -1658,11 +1721,42 @@ export function useAdaptiveConsumerPreferences({
       const consumerScoreQuality = consumerScoreState.quality;
       const fallbackRank = fallbackWebcamRanks.get(producerId) ?? null;
       const previousLayers = lastLayersRef.current.get(producerId);
+      const webcamLayoutState = resolveWebcamLayoutState({
+        userId: info.userId,
+        activeSpeakerId,
+        layout,
+        fallbackRank,
+      });
+      const screenShareReceiveQuality =
+        getScreenShareReceiveQualityForAvailableBitrate(
+          availableIncomingBitrateBps,
+        );
+      const screenShareReceiveEmergency = isScreenShareReceiveEmergencyBitrate(
+        availableIncomingBitrateBps,
+      );
+      const effectiveReceiveQuality = getEffectiveConsumerReceiveQuality(
+        connectionQuality,
+        consumerScoreQuality,
+      );
+      const screenShareReserveQuality = screenShareVideoActive
+        ? worstQuality(effectiveReceiveQuality, screenShareReceiveQuality)
+        : effectiveReceiveQuality;
+      const parkedByOtherPolicy = resolveWebcamConsumerPause({
+        dataSaverMode,
+        emergencyMode,
+        emergencyKeepVideo,
+        downlinkVideoProtectionMode: undefined,
+        screenShareVideoActive,
+        screenShareReserveQuality,
+        screenShareReceiveEmergency,
+        quality: effectiveReceiveQuality,
+        ...webcamLayoutState,
+      }).paused;
       let downlinkVideoProtectionMode: DownlinkVideoProtectionMode | undefined;
       if (
         info.kind === "video" &&
         info.type === "webcam" &&
-        !(emergencyMode && !emergencyKeepVideo)
+        !parkedByOtherPolicy
       ) {
         const protectionState = stepDownlinkVideoProtection(
           downlinkVideoProtectionRef.current.get(producerId),
@@ -1673,6 +1767,10 @@ export function useAdaptiveConsumerPreferences({
               consumerTelemetry && consumerTelemetry.consumerId === consumer.id,
             ),
             producerPaused: consumerTelemetry?.producerPaused === true,
+            hasSelectableLayers: consumerHasSelectableLayers(
+              consumer,
+              consumerTelemetry?.currentLayers,
+            ),
             consumerOnlyScore: consumerTelemetry
               ? readConsumerScore(consumerTelemetry.score)
               : null,
