@@ -892,7 +892,8 @@ describe("a start or a language switch the worker refuses for want of a yes", ()
 describe("a question, a resume or a refresh the worker refuses for want of a yes", () => {
   const live = async (status = "live") => {
     const socket = await mount();
-    await act(async () => socket.frame({ type: "session.state", session: { ...liveSession, status } }));
+    const startedAt = status === "idle" ? null : liveSession.startedAt;
+    await act(async () => socket.frame({ type: "session.state", session: { ...liveSession, status, startedAt } }));
     return socket;
   };
 
@@ -950,6 +951,24 @@ describe("a question, a resume or a refresh the worker refuses for want of a yes
     saveAiConsent("liveNotes", ["anthropic"]);
     await act(async () => void controller.refreshMinutes());
     expect(sentLists(socket, "minutes.refresh").at(-1)).toEqual(expect.arrayContaining(["openai", "anthropic"]));
+  });
+
+  it.each([
+    ["a resume", "paused", "session.resume", () => controller.resume()],
+    ["a refresh", "paused", "minutes.refresh", () => controller.refreshMinutes()],
+    ["a question", "paused", "qa.ask", () => controller.ask("When is the launch?")],
+    ["a start", "idle", "session.start", () => controller.start({ transportMode: "sfu" })],
+  ])("closes the sheet of %s when other notes take its place", async (_what, status, type, request) => {
+    const socket = await live(status);
+    await act(async () => void request());
+    await refuse(socket, type, ["openai"]);
+    expect(consent.request).not.toBeNull();
+    await act(async () =>
+      socket.frame({ type: "session.state", session: { ...liveSession, status: "paused", startedAt: 9, updatedAt: 9 } }),
+    );
+    expect(consent.request).toBeNull();
+    await answer(true);
+    expect(sentLists(socket, type)).toHaveLength(1);
   });
 
   it("stops when the worker still refuses what the person agreed to", async () => {
