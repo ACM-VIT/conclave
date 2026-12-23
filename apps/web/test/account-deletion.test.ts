@@ -94,9 +94,12 @@ it("accepts a session another server created", async () => {
 });
 
 it("keeps the sign-in when the SFU cannot finish", async () => {
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
   forward.mockResolvedValueOnce(new Response(null, { status: 503 }));
   const response = await call();
   expect(response.status).toBe(503);
+  expect(JSON.stringify(logged.mock.calls)).toContain("Account cleanup failed");
+  expect(JSON.stringify(logged.mock.calls)).not.toContain(email);
   expect(response.headers.getSetCookie().some((value) => /session_token=.*Max-Age=0/i.test(value))).toBe(false);
   expect((await call()).status).toBe(200);
 });

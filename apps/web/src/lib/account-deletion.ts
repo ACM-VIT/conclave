@@ -88,7 +88,10 @@ export const accountDeletion = {
         if (!await endAppleAccess(await getAccountCookie(ctx), user.id)) notes.push(APPLE_ACCESS_REMAINS);
         await ctx.context.internalAdapter.deleteUser(user.id);
         await ctx.context.internalAdapter.deleteUserSessions(user.id);
-      } catch {
+      } catch (error) {
+        console.error("[auth] Account deletion failed", {
+          reason: error instanceof Error ? error.message : "unknown",
+        });
         throw new APIError("SERVICE_UNAVAILABLE", {
           message: "We couldn't finish deleting your account. Some data may already be gone. Try again.",
         });
