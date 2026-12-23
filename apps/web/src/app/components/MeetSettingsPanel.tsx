@@ -264,6 +264,13 @@ function ActionButton({
   );
 }
 
+function useSecondPress(about: string) {
+  const [armedFor, setArmedFor] = useState<string | null>(null);
+  if (armedFor !== null && armedFor !== about) setArmedFor(null);
+  const setIsArmed = (isArmed: boolean) => setArmedFor(isArmed ? about : null);
+  return [armedFor === about, setIsArmed] as const;
+}
+
 function ConfirmedAction({
   label,
   confirmLabel,
@@ -315,6 +322,7 @@ function CodeForm({
   saves,
   label,
   isSet,
+  version,
   note,
   onSave,
 }: {
@@ -322,11 +330,12 @@ function CodeForm({
   saves: HostSaves;
   label: string;
   isSet: boolean;
+  version?: string;
   note?: string;
   onSave: (code: string | null) => Promise<unknown> | undefined;
 }) {
   const [code, setCode] = useState("");
-  const [isConfirming, setIsConfirming] = useState(false);
+  const [isConfirming, setIsConfirming] = useSecondPress(`${isSet}:${version}`);
   const isSaving = saves.isSaving(setting);
   const failure = saves.failureOf(setting);
   const messageId = useId();
@@ -337,6 +346,7 @@ function CodeForm({
       className="px-4 py-2"
       onSubmit={(event) => {
         event.preventDefault();
+        setIsConfirming(false);
         void saves.save(setting, () => onSave(code.trim()), {
           onSaved: () => setCode((now) => (now === code ? "" : now)),
         });
@@ -456,7 +466,7 @@ function WebinarLink({
   | "onRotateWebinarLink"
 > & { config: WebinarConfigSnapshot; saves: HostSaves }) {
   const [draftEnding, setDraftEnding] = useState<string | null>(null);
-  const [isReplacing, setIsReplacing] = useState(false);
+  const [isReplacing, setIsReplacing] = useSecondPress(`${config.linkSlug}`);
   const isSaving = saves.isSaving("attendeeLink");
   const failure = saves.failureOf("attendeeLink");
   const link =
@@ -629,6 +639,7 @@ function WebinarPage({
               saves={saves}
               label="Attendee code"
               isSet={config.requiresInviteCode}
+              version={config.inviteCodeVersion}
               onSave={(inviteCode) => onUpdateWebinarConfig?.({ inviteCode })}
             />
           </Group>

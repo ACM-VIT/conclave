@@ -407,6 +407,7 @@ export interface WebinarConfigSnapshot {
   maxAttendees: number;
   attendeeCount: number;
   requiresInviteCode: boolean;
+  inviteCodeVersion?: string;
   linkSlug?: string | null;
   feedMode: "active-speaker";
   qaEnabled?: boolean;
