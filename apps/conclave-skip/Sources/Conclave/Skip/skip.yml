@@ -18,7 +18,7 @@ build:
         - 'implementation("androidx.camera:camera-view:1.7.0")'
         - 'implementation("io.coil-kt.coil3:coil-compose:3.4.0")'
         - 'implementation("io.coil-kt.coil3:coil-gif:3.4.0")'
-        - 'implementation("androidx.media3:media3-exoplayer:1.11.1")'
+        - 'implementation("androidx.media3:media3-exoplayer:1.11.2")'
         - 'implementation("androidx.browser:browser:1.10.0")'
         - 'implementation("androidx.webkit:webkit:1.18.0")'
         - 'constraints { implementation("com.google.guava:guava:33.8.0-android") }'
