@@ -1,0 +1,238 @@
+import { createHmac } from "node:crypto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AuthorityClient } from "@conclave/apps-sdk/authority";
+import { pollsContract } from "@conclave/apps-sdk/polls/core";
+import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
+import * as Y from "yjs";
+import { config } from "../config/config.js";
+import { closeRecordedCalls, leaks, letIn, operate, person, reads, sit, startSfu } from "./support/recordedCall.js";
+
+vi.mock("../utilities/createWorkers.js", async (original) => ({
+  ...(await original<object>()),
+  getWorkerWebRtcServer: () => ({}),
+}));
+vi.mock("../server/browserServiceClient.js", async (original) => ({
+  ...(await original<object>()),
+  getBrowserServiceCapabilities: async () => ({ provider: "chromium", audio: false, video: false, agentic: false }),
+  callBrowserService: async () => ({ success: true, session: { noVncUrl: "https://browser.test/vnc", provider: "chromium" } }),
+}));
+
+const ROOM = "abc-mnop-xyz";
+const audio = {
+  codecs: [{ mimeType: "audio/opus", payloadType: 111, clockRate: 48_000, channels: 2, parameters: {}, rtcpFeedback: [] }],
+  encodings: [{ ssrc: 1 }],
+  headerExtensions: [],
+  rtcp: {},
+};
+const video = {
+  codecs: [{ mimeType: "video/VP8", payloadType: 96, clockRate: 90_000, parameters: {}, rtcpFeedback: [] }],
+  encodings: [{ ssrc: 2 }],
+  headerExtensions: [],
+  rtcp: {},
+};
+
+beforeEach(() => {
+  vi.stubEnv("TRANSCRIPT_WORKER_URL", "http://127.0.0.1:9");
+});
+
+afterEach(async () => {
+  await closeRecordedCalls();
+  vi.unstubAllEnvs();
+});
+
+const signedAnswer = (packet: Record<string, unknown>) => ({
+  ...packet,
+  signature: createHmac("sha256", config.sfuSecret)
+    .update(JSON.stringify({
+      id: packet.id,
+      roomId: packet.roomId,
+      channelId: packet.channelId,
+      requesterUserId: packet.requesterUserId,
+      questionMessageId: packet.questionMessageId,
+      content: packet.content,
+      done: packet.done,
+      timestamp: packet.timestamp,
+      expiresAt: packet.expiresAt,
+    }))
+    .digest("base64url"),
+});
+
+describe("the recorder", () => {
+  it.each([
+    ["plain text", (email: string) => `hello ${email}!`],
+    ["capitals", (email: string) => email.toUpperCase()],
+    ["a URL", (email: string) => `/w/room?as=${encodeURIComponent(email)}`],
+    ["twice encoded in a URL", (email: string) => encodeURIComponent(encodeURIComponent(email))],
+    ["JSON inside JSON", (email: string) => JSON.stringify({ body: JSON.stringify({ id: `${email}#tab` }) })],
+    ["base64", (email: string) => Buffer.from(email).toString("base64")],
+    ["the claims of a token", (email: string) => `a.${Buffer.from(JSON.stringify({ sub: `${email}#tab` })).toString("base64url")}.b`],
+  ])("finds an email in %s", (_, hide) => {
+    expect(reads(hide("ada.quill+call@example.test"), "ada.quill+call@example.test")).toBe(true);
+    expect(reads(hide("someone.else@example.test"), "ada.quill+call@example.test")).toBe(false);
+  });
+});
+
+describe("what each device in a meeting receives", () => {
+  it("never holds another person's email", async () => {
+    const sfu = await startSfu();
+    const ada = person("Ada", "ada.quill+call@example.test");
+    const ben = person("ben.ortega@example.test", "ben.ortega@example.test");
+    const cy = person("Cy");
+    const dee = person("Dee");
+    const eve = person("Eve", "eve.marsh@example.test");
+    const olive = person("Olive", "olive.watch@example.test");
+    const people = [ada, ben, cy, dee, eve, olive];
+
+    const host = await sit(sfu, ada, { roomId: ROOM, sessionId: "tab-ada", opens: true });
+    const opened = await host.join();
+    expect(opened.status).toBe("joined");
+    const member = await sit(sfu, ben, { roomId: ROOM, sessionId: "tab-ben" });
+    await letIn(host, member, (userId) => host.ask("admitUser", { userId }));
+    const guest = await sit(sfu, cy, { roomId: ROOM, sessionId: "tab-cy" });
+    await letIn(host, guest, () => host.ask("admin:admitAllPending"));
+    const visitor = await sit(sfu, dee, { roomId: ROOM, sessionId: "tab-dee" });
+    await letIn(host, visitor, (userId) => host.ask("admin:allowUsers", { userKeys: [userId] }));
+
+    const desk = await operate(sfu, olive);
+    await desk.ask("admin:watchRoom", { channelId: `conclave:${ROOM}` });
+
+    const said = (await member.ask("sendChat", { content: "Hello all" })).message;
+    const memberId: string = said.userId;
+    const hostId: string = (await host.ask("sendChat", { content: "Hello", replyTo: { id: said.id } })).message.userId;
+    await host.ask("sendChat", { content: `/dm ${memberId} only for Ben` });
+    await member.ask("sendChat", { content: `/dm ${hostId} only for Ada` });
+    await guest.ask("chat:react", { messageId: said.id, emoji: "👍" });
+    await guest.ask("sendReaction", { emoji: "👍" });
+    await member.ask("setHandRaised", { raised: true });
+    await member.tell("updateDisplayName", { displayName: "Ben ben.ortega@example.test" });
+    await member.heard("chatMessage", (sent) => sent.isDirect === true);
+    expect(JSON.stringify(guest.person.received)).not.toContain("only for Ben");
+
+    for (const [seat, tracks] of [[member, [audio, video]], [host, [audio]]] as const) {
+      await seat.ask("createProducerTransport");
+      for (const rtpParameters of tracks) {
+        const kind = rtpParameters === audio ? "audio" : "video";
+        const { producerId } = await seat.ask("produce", { kind, rtpParameters, appData: { type: "webcam" } });
+        await guest.heard("newProducer", (sent) => sent.producerId === producerId);
+      }
+    }
+    const shared = await member.ask("produce", { kind: "video", rtpParameters: video, appData: { type: "screen" } });
+    await guest.ask("getProducers");
+    await host.ask("closeRemoteProducer", { producerId: shared.producerId });
+    await host.ask("admin:muteUserAudio", { userId: memberId });
+    await host.ask("muteAll");
+
+    await host.ask("admin:getRoomState");
+    await host.ask("admin:getParticipants");
+    await host.ask("admin:getPendingUsers");
+    await host.ask("admin:getRoomsDetailed");
+    await host.ask("getRooms");
+    await host.ask("meeting:updateConfig", { inviteCode: "open-sesame" });
+    await host.ask("meeting:updateConfig", { inviteCode: null });
+    await host.ask("admin:clearRaisedHands");
+    await host.ask("admin:broadcastNotice", { message: "Welcome", level: "info" });
+    await host.ask("admin:getAccessLists");
+    for (const [event, payload] of [
+      ["kickUser", { userId: "nobody" }],
+      ["admitUser", { userId: "nobody" }],
+      ["promoteHost", { userId: "nobody" }],
+    ] as const) {
+      const refused = await host.tell(event, payload);
+      expect(refused.error, `${event} ${JSON.stringify(refused)}`).toBeTruthy();
+    }
+
+    expect((await desk.ask("admin:findUser", { query: "ben.ortega@example.test" })).matches).toHaveLength(1);
+    await desk.heard("admin:room", (sent) => JSON.stringify(sent).includes(memberId));
+
+    await host.ask("game:start", { gameId: "wordle" });
+    await member.ask("game:getState");
+    await member.ask("game:move", { move: { type: "guess", guess: "crane" } }).catch(() => null);
+    await host.ask("game:end");
+
+    await host.ask("apps:open", { appId: "whiteboard" });
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    const sync = { appId: "whiteboard", syncMessage: Y.encodeStateVector(doc) };
+    await member.ask("apps:yjs:sync", sync);
+    awareness.setLocalStateField("user", { id: memberId, name: "Ben" });
+    doc.getMap("authors").set(memberId, { id: memberId, name: "Ben" });
+    member.socket.emit("apps:awareness", {
+      appId: "whiteboard",
+      awarenessUpdate: encodeAwarenessUpdate(awareness, [doc.clientID]),
+    });
+    await member.ask("apps:yjs:update", { appId: "whiteboard", update: Y.encodeStateAsUpdate(doc) });
+    await guest.heard("apps:awareness");
+    await guest.ask("apps:yjs:sync", sync);
+    await guest.ask("apps:getState");
+    awareness.destroy();
+    doc.destroy();
+
+    await host.ask("apps:open", { appId: "polls" });
+    const books = [host, member, guest].map((seat) => {
+      const client = new AuthorityClient({ socket: seat.socket, ackTimeoutMs: 2_000 });
+      const session = client.open(pollsContract);
+      client.joined();
+      return session;
+    });
+    await vi.waitFor(() => expect(books.every((book) => book.getState().kind === "ready")).toBe(true));
+    const poll = await books[0].act("create", { question: "Lunch?", options: ["Tea", "Coffee"] });
+    if (!poll.ok) throw new Error(poll.code);
+    await vi.waitFor(async () =>
+      expect((await books[1].act("vote", { pollId: poll.value.pollId, optionIds: ["o1"] })).ok).toBe(true));
+
+    await member.ask("ai:settings");
+    await host.ask("ai:configure", { roomId: ROOM, provider: "sarvam", apiKey: `sk_${"a".repeat(40)}` }).catch(() => null);
+    await guest.ask("ai:settings");
+    await member.ask("transcript:getToken");
+    await host.ask("browser:launch", { url: "https://example.org" });
+    await guest.ask("browser:getState");
+
+    const asked = (await member.ask("sendChat", { content: "@Conclave who is here?" })).message;
+    await member.ask("conclave:authorize", { id: "answer-1", questionMessageId: asked.id });
+    member.socket.emit("conclaveAnswer", signedAnswer({
+      id: "answer-1",
+      roomId: ROOM,
+      channelId: `conclave:${ROOM}`,
+      requesterUserId: memberId,
+      questionMessageId: asked.id,
+      content: "Four people",
+      done: true,
+      timestamp: Date.now(),
+      expiresAt: Date.now() + 60_000,
+    }));
+    await guest.heard("conclaveMessage");
+
+    await host.ask("promoteHost", { userId: memberId });
+    const secondTab = await sit(sfu, ben, { roomId: ROOM, sessionId: "tab-ben-2" });
+    expect((await secondTab.join()).status).toBe("joined");
+    member.leave();
+    await guest.heard("userLeft", (sent) => sent.userId === memberId);
+    const back = await sit(sfu, ben, { roomId: ROOM, sessionId: "tab-ben" });
+    expect((await back.join()).hostUserIds).toContain(memberId);
+
+    await host.ask("webinar:updateConfig", { enabled: true, publicAccess: true });
+    const { slug } = await host.ask("webinar:generateLink");
+    const viewer = await sit(sfu, eve, { roomId: slug, sessionId: "tab-eve", watches: true });
+    expect((await viewer.join()).status).toBe("joined");
+    await viewer.ask("webinar:setHandRaised", { raised: true });
+    await viewer.tell("webinar:qa:submit", { question: "Will there be slides?" });
+    const { queue } = await host.heard("webinar:handQueueChanged", (sent) => sent.queue.length > 0);
+    await host.ask("webinar:promoteAttendee", { userId: queue[0].userId });
+    await viewer.heard("webinar:promoted");
+    viewer.leave();
+    const onStage = await sit(sfu, eve, { roomId: ROOM, sessionId: "tab-eve" });
+    expect((await onStage.join()).status).toBe("joined");
+    await guest.heard("userJoined", (sent) => sent.userId === queue[0].userId);
+    await host.ask("webinar:demoteParticipant", { userId: queue[0].userId });
+
+    await host.ask("admin:blockUsers", { userKeys: ["eve.marsh@example.test"] });
+    await host.ask("admin:unblockUsers", { userKeys: ["eve.marsh@example.test"] });
+    await host.ask("admin:revokeAllowedUsers", { userKeys: ["tab-dee", "guest-tab-dee"] });
+    await host.ask("admin:transferHost", { userId: memberId });
+    await back.ask("kickUser", { userId: hostId });
+    await back.ask("admin:endRoom", {});
+
+    for (const each of people) expect(each.received.length).toBeGreaterThan(10);
+    expect(leaks(people)).toEqual([]);
+  }, 60_000);
+});
