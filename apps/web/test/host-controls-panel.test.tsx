@@ -250,6 +250,50 @@ describe("the webinar page", () => {
   });
 });
 
+describe("an armed second press", () => {
+  const LINK = "https://conclave.test/w/tea-talk";
+  const LINKED = { ...WEBINAR, linkSlug: "tea-talk" };
+
+  it("is dropped when another host turns the invite code off and on again", async () => {
+    await show({ meetingRequiresInviteCode: true });
+    await press(/^Invite code/);
+    await press("Turn off");
+    await show({ meetingRequiresInviteCode: false });
+    await show({ meetingRequiresInviteCode: true });
+    expect(button("Yes, turn off")).toBeUndefined();
+    expect(button("Turn off")).toBeDefined();
+  });
+
+  it("is dropped when the host changes the code instead", async () => {
+    await show({ meetingRequiresInviteCode: true, onUpdateMeetingConfig: vi.fn().mockResolvedValue({ requiresInviteCode: true }) });
+    await press(/^Invite code/);
+    await press("Turn off");
+    await type("Invite code", "tea-time");
+    await press("Change code");
+    expect(button("Yes, turn off")).toBeUndefined();
+  });
+
+  it("is dropped when another host changes the attendee code", async () => {
+    const coded = { ...WEBINAR, requiresInviteCode: true, inviteCodeVersion: "first" };
+    await show({ webinarConfig: coded });
+    await press(/^Webinar/);
+    await press("Turn off");
+    await show({ webinarConfig: { ...coded, attendeeCount: 4 } });
+    expect(button("Yes, turn off")).toBeDefined();
+    await show({ webinarConfig: { ...coded, inviteCodeVersion: "second" } });
+    expect(button("Yes, turn off")).toBeUndefined();
+  });
+
+  it("is dropped when another host replaces the link first", async () => {
+    await show({ webinarConfig: LINKED, webinarLink: LINK });
+    await press(/^Webinar/);
+    await press("Replace link");
+    await show({ webinarConfig: { ...LINKED, linkSlug: "set-by-another-host" }, webinarLink: LINK });
+    expect(button("Yes, replace")).toBeUndefined();
+    expect(container.textContent).toContain("https://conclave.test/w/set-by-another-host");
+  });
+});
+
 describe("a slow save", () => {
   const LINK = "https://conclave.test/w/tea-talk";
   const LINKED = { ...WEBINAR, linkSlug: "tea-talk" };
