@@ -387,6 +387,28 @@ describe("a slow save", () => {
     expect(alertText()).toBeUndefined();
   });
 
+  it("shows no error for a setting that is not on the page any more", async () => {
+    const onUpdateWebinarConfig = vi.fn().mockResolvedValue(null);
+    await show({ onUpdateWebinarConfig });
+    await press(/^Webinar/);
+    await press("Public access");
+    expect(alertText()).toBe("That didn't save. Try again.");
+    await show({ webinarConfig: { ...WEBINAR, enabled: false }, onUpdateWebinarConfig });
+    expect(alertText()).toBeUndefined();
+    await press("Webinar mode");
+    expect(alertText()).toBe("That didn't save. Try again.");
+  });
+
+  it("drops the attendee cap's error once another number is typed", async () => {
+    await show({ onUpdateWebinarConfig: vi.fn().mockResolvedValue(null) });
+    await press(/^Webinar/);
+    await type("Max attendees", "50");
+    await press("Save");
+    expect(alertText()).toBe("That didn't save. Try again.");
+    await type("Max attendees", "60");
+    expect(alertText()).toBeUndefined();
+  });
+
   it.each([
     { label: "Invite code", page: /^Invite code/, submit: "Turn on", sent: "tea-time", next: "coffee-time", empty: "" },
     { label: "Attendee code", page: /^Webinar/, submit: "Turn on", sent: "tea-time", next: "coffee-time", empty: "" },
