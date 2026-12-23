@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -47,6 +47,26 @@ afterEach(() => {
 });
 
 describe("what the SFU remembers about a room across a restart", () => {
+  it("forgets the owner across a restart and a late save without pruning another room", async () => {
+    const original = sfu();
+    const owned = { ...room, ownerEmail: "host@example.com" };
+    const other = { ...room, channelId: "other", ownerEmail: "other@example.com", hostUserKey: "other@example.com",
+      adminUserKeys: new Set(["other@example.com"]), hostReasons: new Map<string, HostReason>() };
+    original.noteRunning(other);
+    original.noteOver(other);
+    original.noteRunning(owned);
+    original.noteRunning(owned);
+    const onDisk = () => readdirSync(directory).flatMap((name) =>
+      readdirSync(join(directory, name)).map((file) => readFileSync(join(directory, name, file), "utf8")),
+    );
+    const unrelated = onDisk().filter((text) => text.includes("other@example.com"));
+    await sfu().forgetOwner("host@example.com");
+    original.noteRunning(owned);
+    expect((await sfu().recall(CHANNEL)).owner).toEqual(GUEST_MADE);
+    expect(onDisk().join("")).not.toContain("host@example.com");
+    expect(onDisk().filter((text) => text.includes("other@example.com"))).toEqual(unrelated);
+  });
+
   it("knows a room it lost, who hosted it and who had been put out of it, with the passes of each guest", async () => {
     sfu().noteRunning(room);
 
