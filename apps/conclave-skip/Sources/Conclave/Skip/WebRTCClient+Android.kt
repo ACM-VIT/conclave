@@ -332,7 +332,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         private const val CONSUMER_RESET_MAX_ATTEMPTS = 2
         private const val PRE_JOIN_CAMERA_RELEASE_SETTLE_MS = 350L
         private const val RETIRED_TRANSPORT_DISPOSE_DELAY_MS = 45_000L
-        private const val WEBRTC_NETWORK_PRIORITY_VERY_LOW = 0
         private const val WEBRTC_NETWORK_PRIORITY_LOW = 1
         private const val WEBRTC_NETWORK_PRIORITY_HIGH = 3
     }
@@ -3899,6 +3898,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 )
             } catch (error: Throwable) {
                 debugLog("[WebRTC] Webcam simulcast produce failed; retrying single-layer: ${error}")
+                mainHandler.post { CallDiagnostics.shared.record(code = "media.webcamSimulcastFallback") }
                 usedSingleLayerFallback = true
                 transport.produce(
                     this,
@@ -4659,11 +4659,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 encoding.maxBitrateBps = spec.maxBitrateBps
                 encoding.maxFramerate = fps
                 encoding.numTemporalLayers = WebcamTemporalLayerPolicy.temporalLayerCount
-                encoding.networkPriority = if (spec.rid == "f") {
-                    WEBRTC_NETWORK_PRIORITY_LOW
-                } else {
-                    WEBRTC_NETWORK_PRIORITY_VERY_LOW
-                }
+                encoding.networkPriority = WEBRTC_NETWORK_PRIORITY_LOW
             }
         }
     }
