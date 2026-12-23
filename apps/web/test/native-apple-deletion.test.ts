@@ -8,6 +8,7 @@ vi.mock("@/lib/sfu-url", () => import("../src/lib/sfu-url"));
 vi.mock("@/lib/tts-voice", () => import("../src/lib/tts-voice"));
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -23,13 +24,18 @@ const token = (subject: string) =>
     .setIssuedAt().setExpirationTime("5m").setSubject(subject).setAudience(bundle)
     .setIssuer(issuer).sign(key.privateKey);
 
-const signIn = async (returnedSubject: string) => {
+type AppleCase = { subject?: string; code?: string | null; secret?: string; exchange?: () => Promise<Response>; revoke?: number };
+
+const signIn = async ({
+  subject = "owner", code = "one-use-code", secret = "native-secret", exchange, revoke = 200,
+}: AppleCase = {}) => {
   vi.stubEnv("BETTER_AUTH_URL", origin);
   vi.stubEnv("BETTER_AUTH_SECRET", "development-test-secret-secret-12345678");
   vi.stubEnv("SFU_URL", "http://localhost:3731");
   vi.stubEnv("APPLE_CLIENT_ID", "test.conclave.web");
   vi.stubEnv("APPLE_CLIENT_SECRET", "web-secret");
-  vi.stubEnv("APPLE_APP_CLIENT_SECRET", "native-secret");
+  vi.stubEnv("APPLE_APP_CLIENT_SECRET", secret);
+  vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.stubEnv("APPLE_APP_BUNDLE_IDENTIFIER", bundle);
   const requests = new Map<string, URLSearchParams>();
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, options?: RequestInit) => {
@@ -37,9 +43,9 @@ const signIn = async (returnedSubject: string) => {
     requests.set(url, new URLSearchParams(String(options?.body)));
     if (url === issuer + "/auth/keys") return Response.json({ keys: [jwk] });
     if (url === issuer + "/auth/token") {
-      return Response.json({ id_token: await token(returnedSubject), refresh_token: "native-refresh" });
+      return exchange ? exchange() : Response.json({ id_token: await token(subject), refresh_token: "native-refresh" });
     }
-    if (url === issuer + "/auth/revoke") return new Response(null, { status: 200 });
+    if (url === issuer + "/auth/revoke") return new Response(null, { status: revoke });
     if (url === "http://localhost:3731/account/delete") return Response.json({ success: true });
     throw new Error("Unexpected provider");
   });
@@ -51,7 +57,7 @@ const signIn = async (returnedSubject: string) => {
     }));
   const response = await post("sign-in/social", {
     provider: "apple", disableRedirect: true, idToken: { token: await token("owner") },
-  }, { "x-conclave-apple-code": "one-use-code" });
+  }, code === null ? {} : { "x-conclave-apple-code": code });
   const jar = new Map(response.headers.getSetCookie().map((line) => {
     const pair = line.split(";")[0];
     return [pair.slice(0, pair.indexOf("=")), pair];
@@ -61,20 +67,32 @@ const signIn = async (returnedSubject: string) => {
 };
 
 it("exchanges the iPhone code and revokes the bound refresh token on deletion", async () => {
-  const { requests, response, remove } = await signIn("owner");
+  const { requests, response, remove } = await signIn();
   expect(response.status).toBe(200);
   expect(requests.get(issuer + "/auth/token")?.get("code")).toBe("one-use-code");
   expect(await response.text()).not.toContain("native-refresh");
-  expect((await remove()).status).toBe(200);
+  const removed = await remove();
+  expect(removed.status).toBe(200);
+  expect(await removed.json()).toMatchObject({ success: true, message: "Account deleted." });
   const revoke = requests.get(issuer + "/auth/revoke");
   expect(revoke?.get("token")).toBe("native-refresh");
   expect(revoke?.get("client_id")).toBe(bundle);
   expect(revoke?.get("client_secret")).toBe("native-secret");
 });
 
-it("does not bind a grant for a different Apple account", async () => {
-  const { response, remove, requests } = await signIn("other");
-  expect(response.status).toBe(400);
-  expect((await remove()).status).toBe(401);
-  expect(requests.has(issuer + "/auth/revoke")).toBe(false);
+it.each<[string, AppleCase, boolean]>([
+  ["the app sends no code", { code: null }, false],
+  ["the app secret is not configured", { secret: "" }, false],
+  ["Apple refuses the code", { exchange: async () => Response.json({ error: "invalid_grant" }, { status: 400 }) }, false],
+  ["Apple cannot be reached", { exchange: async () => { throw new TypeError("fetch failed"); } }, false],
+  ["Apple answers for another person", { subject: "other" }, false],
+  ["Apple refuses the revocation", { revoke: 400 }, true],
+])("signs in and deletes with a pointer to the Apple settings when %s", async (_, options, revokes) => {
+  const { response, remove, requests } = await signIn(options);
+  expect(response.status).toBe(200);
+  const removed = await remove();
+  expect(removed.status).toBe(200);
+  expect(removed.headers.getSetCookie().some((value) => /session_token=.*Max-Age=0/i.test(value))).toBe(true);
+  expect(await removed.json()).toMatchObject({ success: true, message: expect.stringContaining("Sign in with Apple") });
+  expect(requests.has(issuer + "/auth/revoke")).toBe(revokes);
 });
