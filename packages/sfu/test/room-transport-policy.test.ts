@@ -105,6 +105,9 @@ describe("Room WebRTC transport policy", () => {
           config.webRtcTransport.initialAvailableOutgoingBitrate,
       }),
     );
+    expect(
+      config.webRtcTransport.initialAvailableOutgoingBitrate,
+    ).toBeLessThanOrEqual(800_000);
     expect(harness.setMaxIncomingBitrate).not.toHaveBeenCalled();
   });
 });

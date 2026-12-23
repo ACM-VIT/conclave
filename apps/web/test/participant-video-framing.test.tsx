@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ParticipantVideo from "../src/app/components/ParticipantVideo";
+import { getRenderableParticipantVideoStream } from "../src/app/lib/participant-media";
 import {
   readVideoAspect,
   resolveTileAspect,
@@ -221,5 +222,125 @@ describe("remote tile shape reporting", () => {
     tile.render({ videoObjectFit: "contain", isFullVideoShown: true });
     expect(tile.video.dataset.meetTileVideoFraming).toBe("contain");
     expect(tile.backdrop()).toBeNull();
+  });
+});
+
+describe("calm fallback when remote video is paused or stalled", () => {
+  it("hides adaptively paused webcam video while keeping screen share streams renderable", () => {
+    const webcamStream = fakeStream();
+    expect(
+      getRenderableParticipantVideoStream({
+        videoStream: webcamStream,
+        isCameraOff: false,
+        isVideoAdaptivelyPaused: true,
+      }),
+    ).toBeNull();
+
+    const screenStream = fakeStream();
+    expect(
+      getRenderableParticipantVideoStream({
+        videoStream: screenStream,
+        screenShareStream: screenStream,
+        isCameraOff: false,
+        isVideoAdaptivelyPaused: true,
+      }),
+    ).toBe(screenStream);
+  });
+
+  it("shows the calm avatar and paused-for-audio label when adaptively paused", () => {
+    const stream = fakeStream();
+    const tile = renderTile({
+      participant: {
+        ...cameraParticipant(stream),
+        isVideoAdaptivelyPaused: true,
+      },
+    });
+    expect(tile.video.className).toContain("hidden");
+    expect(host!.textContent).toContain("Video paused for audio");
+    expect(
+      host!
+        .querySelector("[data-meet-video-paused-for-audio]")
+        ?.getAttribute("data-meet-video-paused-for-audio"),
+    ).toBe("true");
+  });
+
+  it("switches to the calm avatar when webcam frames stall while keeping the video mounted", () => {
+    vi.useFakeTimers();
+    let frameCb: VideoFrameRequestCallback | null = null;
+    const origRvfc = HTMLVideoElement.prototype.requestVideoFrameCallback;
+    const origCancel = HTMLVideoElement.prototype.cancelVideoFrameCallback;
+    HTMLVideoElement.prototype.requestVideoFrameCallback = vi.fn((cb) => {
+      frameCb = cb;
+      return 1;
+    });
+    HTMLVideoElement.prototype.cancelVideoFrameCallback = vi.fn();
+
+    try {
+      const tile = renderTile({});
+      expect(
+        host!
+          .querySelector("[data-meet-video-paused-for-audio]")
+          ?.getAttribute("data-meet-video-paused-for-audio"),
+      ).toBe("false");
+
+      act(() => {
+        vi.advanceTimersByTime(4_000);
+      });
+
+      expect(tile.video.className).not.toContain("hidden");
+      expect(tile.video.className).toContain("opacity-0");
+      expect(host!.textContent).toContain("Video paused for audio");
+      expect(
+        host!
+          .querySelector("[data-meet-video-stalled]")
+          ?.getAttribute("data-meet-video-stalled"),
+      ).toBe("true");
+
+      act(() => {
+        frameCb?.(performance.now(), {
+          presentationTime: performance.now(),
+          expectedDisplayTime: performance.now(),
+          width: 640,
+          height: 360,
+          mediaTime: 1,
+          presentedFrames: 2,
+        });
+      });
+
+      expect(tile.video.className).not.toContain("opacity-0");
+      expect(
+        host!
+          .querySelector("[data-meet-video-stalled]")
+          ?.getAttribute("data-meet-video-stalled"),
+      ).toBe("false");
+    } finally {
+      HTMLVideoElement.prototype.requestVideoFrameCallback = origRvfc;
+      HTMLVideoElement.prototype.cancelVideoFrameCallback = origCancel;
+      vi.useRealTimers();
+    }
+  });
+
+  it("never marks static screen share video as stalled", () => {
+    vi.useFakeTimers();
+    const origRvfc = HTMLVideoElement.prototype.requestVideoFrameCallback;
+    const origCancel = HTMLVideoElement.prototype.cancelVideoFrameCallback;
+    HTMLVideoElement.prototype.requestVideoFrameCallback = vi.fn(() => 1);
+    HTMLVideoElement.prototype.cancelVideoFrameCallback = vi.fn();
+
+    try {
+      renderTile({}, true);
+      act(() => {
+        vi.advanceTimersByTime(10_000);
+      });
+      expect(
+        host!
+          .querySelector("[data-meet-video-stalled]")
+          ?.getAttribute("data-meet-video-stalled"),
+      ).toBe("false");
+    } finally {
+      HTMLVideoElement.prototype.requestVideoFrameCallback = origRvfc;
+      HTMLVideoElement.prototype.cancelVideoFrameCallback = origCancel;
+      vi.useRealTimers();
+    }
   });
 });

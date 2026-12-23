@@ -77,3 +77,39 @@ describe("Data Saver focus", () => {
     expect(desired?.paused).toBe(false);
   });
 });
+
+describe("emergency downlink protection", () => {
+  const producer = { userId: "other", kind: "video" as const, type: "webcam" as const };
+  const visibleNonFocus = {
+    primary: false,
+    focus: false,
+    visible: true,
+    hidden: false,
+    warm: false,
+    rank: 2,
+    renderedWidth: 320,
+    renderedHeight: 180,
+    renderedDevicePixelRatio: 1,
+    presentationSize: null,
+  };
+
+  it("pauses non-focus cameras in emergency mode to protect audio and the focus stream", () => {
+    const desired = getDesiredPreferences(producer, bounds, {
+      ...options,
+      emergencyMode: true,
+      emergencyKeepVideo: false,
+      layout: visibleNonFocus,
+    });
+    expect(desired?.paused).toBe(true);
+  });
+
+  it("keeps the focus camera active in emergency mode unless downlink protection pauses it", () => {
+    const desired = getDesiredPreferences(producer, bounds, {
+      ...options,
+      emergencyMode: true,
+      emergencyKeepVideo: true,
+      layout: { ...visibleNonFocus, focus: true },
+    });
+    expect(desired?.paused).toBe(false);
+  });
+});
