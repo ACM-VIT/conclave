@@ -9,7 +9,6 @@ import {
   readAiConsent,
   saveAiConsent,
   withAiConsent,
-  type AiConsent,
   type AiUse,
   type ConsentCompany,
 } from "../lib/ai-consent";
@@ -44,10 +43,7 @@ export interface AiConsentController {
   confirmAiUse: ConfirmAiUse;
   agreedCompanies: (use: AiUse) => ConsentCompany[];
   agreeAfterRefusal: AgreeAfterRefusal;
-  agreed: AiConsent;
 }
-
-const NOTHING_AGREED = noAiConsent();
 
 export function useAiConsent(
   inMeeting: boolean,
@@ -55,9 +51,7 @@ export function useAiConsent(
 ): AiConsentController {
   const [request, setRequest] = useState<AiConsentRequest | null>(null);
   const openRef = useRef<OpenAiConsentRequest | null>(null);
-  const [agreed, setAgreed] = useState(NOTHING_AGREED);
   const acceptedRef = useRef(noAiConsent());
-  if (!inMeeting && agreed !== NOTHING_AGREED) setAgreed(NOTHING_AGREED);
 
   const answer = useCallback((accepted: boolean) => {
     const open = openRef.current;
@@ -73,7 +67,6 @@ export function useAiConsent(
 
   const remember = useCallback((use: AiUse, companies: readonly ConsentCompany[]) => {
     acceptedRef.current = withAiConsent(acceptedRef.current, use, companies);
-    setAgreed((current) => ({ ...current, [use]: companies }));
     saveAiConsent(use, companies);
   }, []);
 
@@ -148,5 +141,5 @@ export function useAiConsent(
     [],
   );
 
-  return { request, answer, confirmAiUse, agreedCompanies, agreeAfterRefusal, agreed };
+  return { request, answer, confirmAiUse, agreedCompanies, agreeAfterRefusal };
 }

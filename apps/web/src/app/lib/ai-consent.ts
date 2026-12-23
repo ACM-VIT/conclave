@@ -174,25 +174,30 @@ export const saveAiConsent = (use: AiUse, companies: readonly ConsentCompany[]):
   } catch {}
 };
 
-const toldSchema = z.object({ startedAt: z.number(), companies: companiesSchema });
+export type ToldCompanies = {
+  startedAt: number;
+  told: readonly ConsentCompany[];
+  agreed: readonly ConsentCompany[];
+};
+const toldSchema = z.object({ startedAt: z.number(), told: companiesSchema, agreed: companiesSchema });
 const toldStorageKey = (roomId: string) => `conclave:live-notes-told:${roomId}`;
 
-export const readToldCompanies = (roomId: string, startedAt: number): ConsentCompany[] => {
+export const readToldCompanies = (roomId: string, startedAt: number): ToldCompanies => {
+  const nobody = { startedAt, told: [], agreed: [] };
   try {
     const stored: unknown = JSON.parse(window.sessionStorage.getItem(toldStorageKey(roomId)) ?? "null");
-    const told = toldSchema.safeParse(stored).data;
-    return told?.startedAt === startedAt ? told.companies : [];
+    const saved = toldSchema.safeParse(stored).data;
+    return saved?.startedAt === startedAt ? saved : nobody;
   } catch {
-    return [];
+    return nobody;
   }
 };
 
 export const saveToldCompanies = (
   roomId: string,
-  startedAt: number,
-  companies: readonly ConsentCompany[],
+  { startedAt, told, agreed }: ToldCompanies,
 ): void => {
   try {
-    window.sessionStorage.setItem(toldStorageKey(roomId), JSON.stringify({ startedAt, companies }));
+    window.sessionStorage.setItem(toldStorageKey(roomId), JSON.stringify({ startedAt, told, agreed }));
   } catch {}
 };

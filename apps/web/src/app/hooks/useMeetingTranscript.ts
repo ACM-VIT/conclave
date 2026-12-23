@@ -20,7 +20,9 @@ import type {
   TranscriptTransportMode,
 } from "../lib/types";
 import {
+  notesConsentAcceptedSchema,
   notesConsentRefusalSchema,
+  type NotesConsentAccepted,
   type NotesConsentRefusal,
 } from "@conclave/meeting-core/ai-consent";
 import type { AiUse, ConsentCompany, NotesModels } from "../lib/ai-consent";
@@ -151,6 +153,7 @@ type ServerEnvelope =
     }
   | { type: "relay.pong"; id?: string }
   | NotesConsentRefusal
+  | NotesConsentAccepted
   | ({ type: "sfu.relayStartToken" } & TranscriptSfuRelayStartToken)
   | { type: "error"; message?: string; requestId?: string };
 
@@ -172,6 +175,21 @@ type TranscriptSessionWaiter = {
   resolve: (outcome: SessionRequestOutcome) => void;
   timeoutId: number;
 };
+
+export type AgreedNotes = Pick<NotesConsentAccepted, "companies" | "notesStartedAt">;
+
+const withAgreedNotes = (
+  current: AgreedNotes | null,
+  { companies, notesStartedAt }: AgreedNotes,
+): AgreedNotes => ({
+  notesStartedAt,
+  companies: [
+    ...new Set([
+      ...(current?.notesStartedAt === notesStartedAt ? current.companies : []),
+      ...companies,
+    ]),
+  ],
+});
 
 type NotesRequest = {
   use: AiUse;
@@ -309,6 +327,7 @@ export function useMeetingTranscript({
     buildIdleSession(roomId),
   );
   const [isSessionKnown, setIsSessionKnown] = useState(false);
+  const [agreedNotes, setAgreedNotes] = useState<AgreedNotes | null>(null);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [partials, setPartials] = useState<Map<string, TranscriptSegment>>(
     () => new Map(),
@@ -981,6 +1000,11 @@ export function useMeetingTranscript({
           if (refusal) handleConsentRefusal(refusal);
           return;
         }
+        case "consent.accepted": {
+          const accepted = notesConsentAcceptedSchema.safeParse(message).data;
+          if (accepted) setAgreedNotes((current) => withAgreedNotes(current, accepted));
+          return;
+        }
         case "error":
           if (settleSupersededRefusal(message.requestId)) return;
           setError(message.message || "Transcript service error.");
@@ -1635,6 +1659,7 @@ export function useMeetingTranscript({
       clearSfuRelayStartTokenWaiters();
       setSession(idleSession);
       setIsSessionKnown(false);
+      setAgreedNotes(null);
       setSegments([]);
       setPartials(new Map());
       setMinutes(createEmptyTranscriptMinutes());
@@ -1782,6 +1807,7 @@ export function useMeetingTranscript({
     connectionStatus,
     session,
     isSessionKnown,
+    agreedNotes,
     segments,
     partialSegments,
     allSegments,

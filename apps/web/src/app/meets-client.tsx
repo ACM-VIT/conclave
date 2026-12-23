@@ -1136,7 +1136,6 @@ export default function MeetsClient({
     confirmAiUse,
     agreedCompanies,
     agreeAfterRefusal,
-    agreed: agreedAiCompanies,
   } = useAiConsent(isInMeeting, loadRoomAi);
   const {
     ttsSpeakerId,
@@ -2667,12 +2666,11 @@ export default function MeetsClient({
     roomId,
     hasLeft: connectionState === "disconnected",
     session: transcript.session,
-    currentUserId: userId,
     companies:
       transcript.isSessionKnown && roomAi.ready
         ? companiesInUse(transcript.session, roomAi.state)
         : null,
-    agreedCompanies: agreedAiCompanies.liveNotes,
+    agreedNotes: transcript.agreedNotes,
     chosenCompanies: chosenNotesCompanies(transcript.session, roomAi.ownChanges),
   });
   const voiceAgent = useVoiceAgentParticipant({

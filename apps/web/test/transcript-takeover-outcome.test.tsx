@@ -903,7 +903,7 @@ describe("a yes that the worker acted on", () => {
   const accept = (socket: FakeSocket, companies: string[], notesStartedAt: number | null) =>
     act(async () => socket.frame({ type: "consent.accepted", companies, notesStartedAt }));
 
-  it("is kept for the notes it was given for, until the person goes to another room", async () => {
+  it("is kept for the notes it was given for, until the person leaves", async () => {
     const socket = await mount();
     expect(controller.agreedNotes).toBeNull();
     await accept(socket, ["sarvam", "openai"], 5);
@@ -918,7 +918,7 @@ describe("a yes that the worker acted on", () => {
     await accept(socket, ["sarvam"], null);
     expect(controller.agreedNotes).toEqual({ notesStartedAt: 9, companies: ["openai"] });
 
-    await visit({ roomId: "other-room" });
+    await visit({ isJoined: false });
     expect(controller.agreedNotes).toBeNull();
   });
 });
