@@ -95,6 +95,7 @@ enum NoticeKind {
     static let blockedExplanation = "blockedExplanation"
     static let endingForEveryone = "endingForEveryone"
     static let endFailed = "endFailed"
+    static let recapFailed = "recapFailed"
     static let routeFailed = "routeFailed"
     static let linkCopied = "linkCopied"
     static let lockFailed = "lockFailed"
@@ -108,8 +109,8 @@ enum NoticeKind {
                                             hostStoppedShare, becameHost, lostHost, routeChanged, actionFailed, rateLimited,
                                             voteOpened, resumedMuted, qualityLowered, chatPreview]
 
-    static let localToastKinds: [String] = [blockedExplanation, endingForEveryone, endFailed, routeFailed, linkCopied,
-                                            lockFailed, shareFailed]
+    static let localToastKinds: [String] = [blockedExplanation, endingForEveryone, endFailed, recapFailed, routeFailed,
+                                            linkCopied, lockFailed, shareFailed]
 }
 
 enum StageEventKind {

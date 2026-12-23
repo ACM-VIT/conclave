@@ -479,7 +479,11 @@ struct TRN2TranscriptPanelTests {
         #expect(host.controls.confirmEndForEveryone(id: id, postRecap: true) == .ignored)
         #expect(host.endCommands == 0 && host.leave.endPhase == .idle && host.leave.offersRecap)
         #expect(host.controls.endNowDuringRecap() == .ignored)
-        _ = host.controls.selectLeaveMenuItem(LeaveControlPolicy.endItemId)
+        host.controls.recapFailed()
+        let toast = try #require(host.stage.toast)
+        #expect(toast.kind == NoticeKind.recapFailed && toast.severity == .error)
+        host.stage.performNoticeAction(noticeId: toast.id, actionId: NoticeAction.retry)
+        #expect(host.leave.confirmationId != 0 && host.leave.offersRecap, "both ways to end are offered again")
         #expect(host.controls.confirmEndForEveryone(id: host.leave.confirmationId, postRecap: false) == .dispatched)
         #expect(host.endCommands == 1 && host.leave.endPhase == .ending)
 

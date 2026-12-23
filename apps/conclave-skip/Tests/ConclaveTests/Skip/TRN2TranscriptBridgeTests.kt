@@ -139,14 +139,16 @@ class TRN2TranscriptBridgeTests {
     }
 
     @Test
-    fun postRecapAndEndHonorsTheThirtySecondCap() {
+    fun postRecapAndEndLeavesTheCallOpenAtTheThirtySecondCap() {
         val recap = RecapCoordinator()
         val clock = Clock()
         recap.now = { clock.value }
         recap.sleep = { _ -> kotlinx.coroutines.delay(60_000) }
         var ended = 0
+        var kept = 0
         recap.sendRecap = { true }
         recap.endCall = { ended += 1 }
+        recap.keepCallOpen = { kept += 1 }
         assertTrue(recap.postAndEnd())
         assertTrue(recap.isPostingBeforeEnd)
         clock.value += 29_000.0
@@ -154,12 +156,18 @@ class TRN2TranscriptBridgeTests {
         assertEquals(0, ended)
         clock.value += 1_000.0
         recap.expireIfDue()
-        assertEquals(1, ended)
+        assertEquals(0, ended)
+        assertEquals(1, kept)
+        assertEquals(RecapPhase.failed, recap.phase)
+        assertFalse(recap.isPostingBeforeEnd)
         val settled = RecapCoordinator()
         settled.sleep = { _ -> kotlinx.coroutines.delay(60_000) }
         var settledEnds = 0
         settled.sendRecap = { true }
         settled.endCall = { settledEnds += 1 }
+        settled.postAndEnd()
+        settled.noteAssistantAnswerSettled(answerId = settled.requestedAnswerId, atMillis = settled.requestedAtMillis + 1.0, failed = true)
+        assertEquals(0, settledEnds)
         settled.postAndEnd()
         settled.noteAssistantAnswerSettled(answerId = settled.requestedAnswerId, atMillis = settled.requestedAtMillis + 1.0, failed = false)
         assertEquals(1, settledEnds)

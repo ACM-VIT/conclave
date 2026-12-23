@@ -259,8 +259,11 @@ final class CallControlsPresenter {
         recapRequestCount += 1
         let accepted = handler(RecapCommandKind.postAndEnd)
         refreshFromShell()
-        if !accepted { return finishRecapAndEnd() }
-        return ControlTapResult.dispatched
+        return accepted ? ControlTapResult.dispatched : ControlTapResult.ignored
+    }
+
+    func recapFailed() {
+        stage.postLocal(LeaveControlPolicy.recapFailedNotice())
     }
 
     @discardableResult

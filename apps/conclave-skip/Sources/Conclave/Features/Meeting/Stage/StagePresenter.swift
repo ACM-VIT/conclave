@@ -1032,7 +1032,7 @@ final class StagePresenter {
                 break
             }
         }
-        if notice.kind == NoticeKind.endFailed {
+        if notice.kind == NoticeKind.endFailed || notice.kind == NoticeKind.recapFailed {
 
             shell.requestEndForEveryone(from: MeetingConfirmationInvoker.call)
             return

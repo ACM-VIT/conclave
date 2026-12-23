@@ -279,6 +279,7 @@ internal fun noticeToastMessage(notice: MeetingNotice): String = when (notice.ki
     }
     NoticeKind.endingForEveryone -> conclaveString("ctl_toast_ending")
     NoticeKind.endFailed -> conclaveString("ctl_toast_end_failed")
+    NoticeKind.recapFailed -> conclaveString("ctl_toast_recap_failed")
     NoticeKind.routeFailed -> conclaveString("ctl_toast_route_failed")
     NoticeKind.lockFailed -> conclaveString("ctl_toast_lock_failed")
     NoticeKind.linkCopied -> conclaveString("ds_link_copied")

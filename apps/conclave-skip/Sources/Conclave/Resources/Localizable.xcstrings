@@ -2112,6 +2112,9 @@
     "Couldn’t post the recap." : {
       "extractionState" : "manual"
     },
+    "Couldn’t post the recap. The call is still open." : {
+      "extractionState" : "manual"
+    },
     "Couldn’t raise your hand. Try again." : {
       "extractionState" : "manual"
     },

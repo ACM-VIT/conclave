@@ -1230,6 +1230,9 @@ final class MeetingViewModel {
         recapCoordinator.endCall = { [weak self] in
             _ = self?.controls.finishRecapAndEnd()
         }
+        recapCoordinator.keepCallOpen = { [weak self] in
+            self?.controls.recapFailed()
+        }
         recapCoordinator.onChange = { [weak self] in
             self?.requestControlsRefresh()
             self?.requestStageRefresh()
@@ -13027,8 +13030,6 @@ final class MeetingViewModel {
                 return
             }
             conclaveAssistant.finish(answerId: answerId, content: result.content)
-            recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
-                                                         failed: result.content.isEmpty)
             if result.content.isEmpty {
 
                 appendConclaveAssistantAnswer(id: answerId, content: NativeConclaveAssistantService.genericFailureMessage,
@@ -13036,6 +13037,8 @@ final class MeetingViewModel {
             } else if let relay = result.relay {
                 appendConclaveAssistantAnswer(relay: relay, fallbackContent: result.content)
             } else {
+            recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
+                                                         failed: result.content.isEmpty)
                 appendConclaveAssistantAnswer(id: answerId, content: result.content, timestamp: Date(), roomId: state.roomId)
             }
         } catch {
