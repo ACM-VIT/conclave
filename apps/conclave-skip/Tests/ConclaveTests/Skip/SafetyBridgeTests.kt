@@ -1,10 +1,14 @@
 package conclave.module
 
+import android.os.Looper
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import io.socket.client.Ack
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
+import java.time.Duration
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -15,7 +19,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import skip.foundation.URL
 
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
@@ -115,6 +121,89 @@ class SafetyBridgeTests {
         store.accept(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI")))
         assertTrue(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI"))))
         assertFalse(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("Anthropic"))))
+    }
+
+    private class WorkerSocket : TranscriptWebSocket() {
+        val sent = mutableListOf<String>()
+
+        override fun connect(urlString: String) { onOpen?.invoke() }
+        override fun send(text: String) { sent.add(JSONObject(text).getString("type")) }
+        override fun close() {}
+
+        fun session(status: String) {
+            val session = JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe").put("qaModel", "gpt-5.6-terra")
+                .put("controller", JSONObject().put("userId", "me").put("displayName", "Me"))
+            onMessage?.invoke(JSONObject().put("type", "snapshot").put("session", session).toString())
+        }
+    }
+
+    private fun room(captions: String = "gpt-live-transcribe", text: String = "gpt-5.6-terra"): JSONObject {
+        fun feature(model: String) = JSONObject().put("model", model).put("enabled", true)
+        return JSONObject().put("features", JSONObject().put("transcription", feature(captions)).put("minutes", feature(text))
+            .put("questions", feature(text)).put("assistant", feature(text)))
+    }
+
+    private fun waitFor(what: String, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!condition() && System.currentTimeMillis() < deadline) {
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+            Thread.sleep(2)
+        }
+        assertTrue(what, condition())
+    }
+
+    @Test fun notesNeedTheRoomSettingsAndAYesForEveryCompanyAlsoAfterAReconnect() {
+        val token = JSONObject().put("roomId", "room-a").put("workerUrl", "http://127.0.0.1:9").put("token", "t")
+            .put("capabilities", JSONObject().put("start", true).put("takeover", true).put("stop", true).put("ask", true))
+        val (manager, wire) = connect(mapOf("transcript:getToken" to token))
+        val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+        manager.onRoomAIChanged = { consent.applyRoom(it) }
+        val state = TranscriptState()
+        val sockets = mutableListOf<WorkerSocket>()
+        val service = TranscriptService(state = state, socketManager = manager, consent = consent)
+        service.makeSocket = { WorkerSocket().also { sockets.add(it) } }
+        MainScope().launch { service.open() }
+        waitFor("the notes service is connected") { sockets.size == 1 }
+
+        service.startTranscription()
+        assertNull("nobody knows the company yet", consent.prompt)
+        wire.push("ai:changed", room())
+        assertEquals(listOf("OpenAI"), consent.prompt!!.providers.toList())
+        assertTrue(sockets[0].sent.isEmpty())
+        consent.accept(id = consent.prompt!!.id)
+        assertEquals(listOf("session.start"), sockets[0].sent)
+        sockets[0].session("live")
+
+        sockets[0].onClosed?.invoke("gone")
+        wire.push("ai:changed", room(captions = "saaras:v3"))
+        waitFor("the notes service is connected again") { sockets.size == 2 }
+        assertTrue("the server did not say that the notes ended", state.serverSaysNotesAreLive)
+        sockets[1].session("takeover_needed")
+        assertTrue(sockets[1].sent.isEmpty())
+        assertEquals(listOf("Sarvam", "OpenAI"), consent.prompt!!.providers.toList())
+        consent.accept(id = consent.prompt!!.id)
+        assertEquals(listOf("session.takeover"), sockets[1].sent)
+    }
+
+    @Test fun aQuestionWaitsForTheRoomSettingsAndStopsAtANo() {
+        val (manager, wire) = connect(emptyMap())
+        val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+        manager.onRoomAIChanged = { consent.applyRoom(it) }
+        var outcome: Result<Any>? = null
+        MainScope().launch {
+            outcome = runCatching {
+                NativeConclaveAssistantService.ask(answerId = "a", question = "What now?", relayToken = "relay",
+                    history = skip.lib.Array(emptyList()), consent = consent, baseURL = URL(string = "http://127.0.0.1:9")) { }
+            }
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(consent.prompt)
+        assertNull(outcome)
+        wire.push("ai:changed", room(text = "claude-opus-5-5"))
+        assertEquals(listOf("Anthropic"), consent.prompt!!.providers.toList())
+        consent.cancel(id = consent.prompt!!.id)
+        waitFor("the question ends") { outcome != null }
+        assertTrue(outcome!!.exceptionOrNull() is AIConsentRefused)
     }
 
     @Test fun theLiveNotesNoticeWaitsForAnAnswerAndShowsOnce() {
