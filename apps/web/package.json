@@ -40,7 +40,7 @@
     "@mediapipe/selfie_segmentation": "0.1.1675465747",
     "@mediapipe/tasks-vision": "1.5.0",
     "@radix-ui/react-collapsible": "^1.2.1",
-    "@sapphi-red/web-noise-suppressor": "^0.4.1",
+    "@sapphi-red/web-noise-suppressor": "^0.4.2",
     "@tanstack/hotkeys": "^1.1.0",
     "@tanstack/react-hotkeys": "^1.1.0",
     "better-auth": "^1.7.27",
