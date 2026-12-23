@@ -138,10 +138,12 @@ struct AISendGateTests {
 
     @Test func aStartThatWaitedForItsConnectionIsCheckedWhenItIsSent() async throws {
         let rig = AISendRig(notes: ["OpenAI"])
+        try await rig.connect()
         try await rig.serverSends(AISendRig.room())
+        rig.worker.onClosed?("gone")
         rig.viewModel.startTranscription()
         rig.consent.applyRoom(try AISendRig.room(captions: AISendRig.sarvam))
-        #expect(await settle { rig.consent.prompt != nil })
+        try await rig.connect()
         #expect(rig.consent.prompt?.providers == ["Sarvam", "OpenAI"] && rig.sentToWorker.isEmpty)
         try rig.answer(true)
         #expect(rig.sentToWorker == ["session.start"])

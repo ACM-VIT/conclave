@@ -94,9 +94,8 @@ final class AISendRig {
     }
 
     func connect() async throws {
-        let count = sockets.count
-        if count > 0 { viewModel.retryTranscriptConnection() }
-        try #require(await settle { self.sockets.count > count })
+        if !sockets.isEmpty { viewModel.retryTranscriptConnection() }
+        try #require(await settle { self.viewModel.transcriptState.connectionStatus == .connected })
     }
 
     static func room(captions: String = openAITranscribe, text: String = gpt, assistant: String = gpt) throws -> RoomAIState {
