@@ -69,7 +69,8 @@ import { bookingInvites } from "../controlPlane/inviteeCommands.js";
 import { registerSchedulingRoutes } from "./schedulingRoutes.js";
 import type { SfuState } from "../state.js";
 import type { RedisPublisherHealth } from "../socket/redisPublisher.js";
-import { resolveWebinarLinkTarget } from "../webinar.js";
+import { webinarBySlug } from "../controlPlane/webinarCommands.js";
+import { attendeeRoomIdOf } from "../scheduledWebinarScheduler.js";
 import { canonicalizeClientId } from "../clientIds.js";
 import {
   consumeChatImageUploadToken,
@@ -828,6 +829,15 @@ export const createSfuApp = ({
     });
   });
 
+  const routedRoomOf = async (req: Request, requestedClientId: string, requestedRoomId: string) => {
+    const clientId = canonicalizeClientId(requestedClientId);
+    const attendeeRoomId = req.query.joinMode === "webinar_attendee"
+      ? attendeeRoomIdOf(state, await state.controlPlane.read(webinarBySlug(requestedRoomId)), requestedRoomId, clientId)
+      : null;
+    const roomId = attendeeRoomId ?? requestedRoomId;
+    return { clientId, roomId, channelId: getRoomChannelId(clientId, roomId) };
+  };
+
   app.get("/routing/rooms/:clientId/:roomId", async (req, res) => {
     if (!requireSecret(req, res)) {
       return;
@@ -845,23 +855,8 @@ export const createSfuApp = ({
     }
 
     try {
-      const resolvedClientId = canonicalizeClientId(clientId);
-      let roomId = requestedRoomId;
-      let channelId = getRoomChannelId(resolvedClientId, roomId);
-      let assignment = await state.roomRegistry.getAssignment(channelId);
-
-      if (!assignment) {
-        const webinarTarget = resolveWebinarLinkTarget(
-          state.webinarLinks,
-          requestedRoomId,
-          resolvedClientId,
-        );
-        if (webinarTarget) {
-          roomId = webinarTarget.roomId;
-          channelId = webinarTarget.roomChannelId;
-          assignment = await state.roomRegistry.getAssignment(channelId);
-        }
-      }
+      const { roomId, channelId, clientId: resolvedClientId } = await routedRoomOf(req, clientId, requestedRoomId);
+      const assignment = await state.roomRegistry.getAssignment(channelId);
 
       const owner = assignment?.kind === "placement" ? null : assignment;
       const placement = assignment?.kind === "placement" ? assignment : null;
@@ -888,30 +883,18 @@ export const createSfuApp = ({
     }
 
     const clientId = normalizeIdentifier(req.params.clientId);
-    const roomId = normalizeIdentifier(req.params.roomId);
+    const requestedRoomId = normalizeIdentifier(req.params.roomId);
     if (!clientId) {
       res.status(400).json({ error: "Client ID is required" });
       return;
     }
-    if (!roomId) {
+    if (!requestedRoomId) {
       res.status(400).json({ error: "Room ID is required" });
       return;
     }
 
-    const resolvedClientId = canonicalizeClientId(clientId);
-    let resolvedRoomId = roomId;
-    let channelId = getRoomChannelId(resolvedClientId, resolvedRoomId);
-    const webinarTarget = resolveWebinarLinkTarget(
-      state.webinarLinks,
-      roomId,
-      resolvedClientId,
-    );
-    if (webinarTarget) {
-      resolvedRoomId = webinarTarget.roomId;
-      channelId = webinarTarget.roomChannelId;
-    }
-
     try {
+      const { roomId, channelId, clientId: resolvedClientId } = await routedRoomOf(req, clientId, requestedRoomId);
       // Draining instances keep routing established owners/placements but must
       // not become the first assignment for a new room. The deploy canary asks
       // with allowDraining: it calls a fresh build that stays out of rotation
@@ -934,14 +917,14 @@ export const createSfuApp = ({
       const result = await state.roomRegistry.reservePlacement({
         channelId,
         clientId: resolvedClientId,
-        roomId: resolvedRoomId,
+        roomId,
       });
       const assignment = result.ok ? result.placement : result.assignment;
       res.set("Cache-Control", "no-store");
       res.json({
         clientId: resolvedClientId,
-        requestedRoomId: roomId,
-        roomId: resolvedRoomId,
+        requestedRoomId,
+        roomId,
         channelId,
         registryMode: state.roomRegistry.mode,
         local: state.roomRegistry.isLocalOwner(assignment),

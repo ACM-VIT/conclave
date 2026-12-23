@@ -15,6 +15,8 @@ The SFU alone turns an account into the ID others see: `person_` and 128 bits of
 
 The web app signs the same ID into the join token so that a client knows its own seat before it joins. The SFU ignores that claim for an account and derives the ID again from the verified address and the room it resolved.
 
+Only the SFU says which room that is. A webinar attendee asks for a link, not a room, so the join route tells the SFU the join mode, and takes the room for the ID from the same routing answer that names the server. The routing endpoints and the join resolve the link with one function. A scheduled webinar's link leads to its own room also when another room has bound the same code, for example before the scheduler ran after a restart. A routing answer without a room is treated as no answer.
+
 A name that holds an email address is never shown to others. That person is "Participant", or "Host" on a public page.
 
 ## Consequences
@@ -41,6 +43,7 @@ A name that holds an email address is never shown to others. That person is "Par
 - `packages/sfu/server/identity.ts`: `userKeyShownIn`, `seatIdOf`
 - `packages/sfu/config/classes/Room.ts`: `publicUserKey`, `namedUserKey`, `lastNameOf`
 - `packages/sfu/server/admin/controlPlane.ts`: `resolveUserKeys`, `toAccessLists`
-- `apps/web/src/app/api/sfu/join/route.ts`: `publicUserKey`
+- `packages/sfu/server/scheduledWebinarScheduler.ts`: `attendeeRoomIdOf`
+- `apps/web/src/app/api/sfu/join/route.ts`: `publicUserKey`, `routedRoomSchema`
 - `apps/conclave-skip/Sources/Conclave/Core/Session/MeetingSessionPolicies.swift`: `JoinIdentityPolicy`
 - `packages/sfu/test/meeting-privacy.test.ts`, `packages/sfu/test/meeting-rights.test.ts`, `packages/sfu/test/public-booking-privacy.test.ts`

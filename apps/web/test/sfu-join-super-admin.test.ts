@@ -2,6 +2,7 @@ import { publicUserKey } from "@conclave/meeting-core/meeting-identity.server";
 import jwt from "jsonwebtoken";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/sfu/join/route";
+import { owningSfu } from "./support/owning-sfu";
 
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession } } }));
@@ -20,11 +21,7 @@ beforeEach(() => {
   vi.stubEnv("SFU_URL", "http://localhost:3031");
   vi.stubEnv("SFU_URLS", "http://localhost:3031");
   vi.stubEnv("SFU_ADMIN_ALLOWLIST_EMAILS", "admin@example.com");
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
-    local: true,
-    owner: { instanceUrl: "http://localhost:3031" },
-    draining: false,
-  })));
+  vi.stubGlobal("fetch", vi.fn(owningSfu()));
 });
 
 afterEach(() => {
@@ -124,13 +121,7 @@ describe("join token identity", () => {
 
   it("names a webinar attendee as in the webinar's room, so a move on stage keeps the seat", async () => {
     getSession.mockResolvedValue({ user: { id: "u1", email: "Me@Example.com", name: "Me" } });
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json({
-      local: true,
-      requestedRoomId: url.split("/").at(-1),
-      roomId: "sched-0a1b2c3d",
-      owner: { instanceUrl: "http://localhost:3031" },
-      draining: false,
-    })));
+    vi.stubGlobal("fetch", vi.fn(owningSfu({ "town-hall": "sched-0a1b2c3d" })));
     const onStage = await userIdIn({ roomId: "sched-0a1b2c3d" });
     expect(await userIdIn({ roomId: "town-hall", joinMode: "webinar_attendee" })).toBe(onStage);
     expect(await userIdIn({ roomId: "another-room" })).not.toBe(onStage);

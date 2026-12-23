@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST as askForPass } from "../src/app/api/guest-pass/route";
 import { POST } from "../src/app/api/sfu/join/route";
 import { guestPassCookiePrefix } from "../src/lib/guest-pass";
+import { owningSfu } from "./support/owning-sfu";
 
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession } } }));
@@ -23,11 +24,7 @@ beforeEach(() => {
   vi.stubEnv("SFU_DEBUG_SECRET", "0");
   vi.stubEnv("SFU_URL", "http://localhost:3031");
   vi.stubEnv("SFU_URLS", "http://localhost:3031");
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-    local: true,
-    owner: { instanceUrl: "http://localhost:3031" },
-    draining: false,
-  })));
+  vi.stubGlobal("fetch", vi.fn(owningSfu()));
 });
 
 afterEach(() => {

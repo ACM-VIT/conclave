@@ -71,6 +71,7 @@ import {
   webinarScheduleForRoom,
 } from "../../controlPlane/webinarCommands.js";
 import {
+  attendeeRoomIdOf,
   deferWebinarRoomNotice,
   notifyRoomConfig,
   readWebinarScheduleForJoin,
@@ -388,29 +389,17 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             return;
           }
           scheduledWebinarForAttendee = scheduledEntry.webinar;
-          let webinarTarget = resolveWebinarLinkTarget(
-            state.webinarLinks,
+          const attendeeRoomId = attendeeRoomIdOf(
+            state,
+            scheduledWebinarForAttendee,
             requestedRoomId,
             clientId,
           );
-          if (scheduledWebinarForAttendee) {
-            // A scheduled webinar's link always leads to its own room. Another
-            // room that bound the same code (before the scheduler did, e.g.
-            // after a restart) must not receive the webinar's audience.
-            webinarTarget = {
-              roomChannelId: getRoomChannelId(
-                scheduledWebinarForAttendee.clientId,
-                scheduledWebinarForAttendee.roomId,
-              ),
-              roomId: scheduledWebinarForAttendee.roomId,
-              clientId: scheduledWebinarForAttendee.clientId,
-            };
-          }
-          if (!webinarTarget) {
+          if (!attendeeRoomId) {
             respond(callback, { error: "Webinar is not live." });
             return;
           }
-          roomId = webinarTarget.roomId;
+          roomId = attendeeRoomId;
         }
         const userId = seatIdOf(
           userKeyShownIn({ clientId, roomId }, userKey),
