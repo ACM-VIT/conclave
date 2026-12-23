@@ -82,6 +82,7 @@ struct StageChromeLayer: View {
         .persistentSystemOverlays(controlsHidden ? .hidden : .automatic)
 
         .statusBarHidden(controlsHidden && compactHeight)
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
         .onGeometryChange(for: CGSize.self) { proxy in proxy.size } action: { size in layerSize = size }
         .onChange(of: canAutoHide, initial: true) { _, value in chrome.setCanAutoHide(value) }
         .onChange(of: screenReader) { _, on in
