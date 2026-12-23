@@ -218,6 +218,24 @@ struct S6CAuthRegressionTests {
         #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "X-Conclave-Apple-Code") == nil })
     }
 
+    @Test func aDeletionHandsBackWhatTheServerSaid() async throws {
+        func answer(_ status: Int, _ body: String) async -> (text: String, failed: Bool) {
+            NativeAuthService.testAuthRequest = { _ in NativeAuthHTTPResult(data: Data(body.utf8), statusCode: status) }
+            do {
+                return (try await NativeAuthService.deleteCurrentUser(), false)
+            } catch {
+                return (NativeAuthService.serverMessage(error), true)
+            }
+        }
+        defer { NativeAuthService.testAuthRequest = nil }
+        #expect(await answer(200, #"{"success":true,"voiceDeleted":false,"message":"Account deleted. Remove Conclave."}"#)
+            == ("Account deleted. Remove Conclave.", false))
+        #expect(await answer(503, #"{"message":"Some data may already be gone. Try again."}"#)
+            == ("Some data may already be gone. Try again.", true))
+        #expect(await answer(401, #"{"message":"Unauthorized"}"#) == ("", true), "a bare status word is not for people")
+        #expect(await answer(502, "<html>Bad gateway</html>") == ("", true), "a proxy page is not for people")
+    }
+
     private func exerciseCookieRace(duringSession: Bool, newerSignIn: Bool) async throws {
         let cookieName = "better-auth.s6c-" + UUID().uuidString.lowercased()
         let latch = S6CResponseLatch()

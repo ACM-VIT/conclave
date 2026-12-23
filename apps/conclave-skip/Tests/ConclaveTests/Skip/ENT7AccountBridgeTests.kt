@@ -125,6 +125,19 @@ class ENT7AccountBridgeTests {
         assertTrue(account.snapshot.canDismiss)
     }
 
+    @Test fun theServerMessageAfterADeletionReachesTheScreen() {
+        val recorder = Recorder()
+        val account = presenter(recorder, signedIn = true)
+        account.deleteAccount()
+        account.finishDelete(generation = recorder.requests.last().generation, succeeded = false, serverMessage = "Try again.")
+        assertEquals("Try again.", account.snapshot.outcomeText)
+        account.deleteAccount()
+        account.finishDelete(generation = recorder.requests.last().generation, succeeded = true,
+            serverMessage = "Account deleted. Remove Conclave.")
+        assertEquals("Account deleted. Remove Conclave.", account.snapshot.outcomeText)
+        assertEquals("", AccountDeletionPolicy.outcomeText(succeeded = true, serverMessage = "Account deleted."))
+    }
+
     @Test fun identityAndGuestNamePoliciesMatchSwift() {
         val user = AccountIdentityPolicy.signedInUser(id = null, email = " avery@example.com ", name = null, fallbackName = null,
             fallbackEmail = null, provider = AppState.AuthProvider.google, fallbackId = "google-1")
