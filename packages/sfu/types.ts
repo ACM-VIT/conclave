@@ -609,7 +609,6 @@ export interface PublicSchedulingPage {
     | "minimumNoticeMinutes"
     | "bookingWindowDays"
   >;
-  calendar: CalendarConnectionSummary;
 }
 
 export interface CreateBookingRequest {
