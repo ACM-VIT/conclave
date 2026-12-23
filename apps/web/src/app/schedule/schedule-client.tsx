@@ -22,6 +22,7 @@ import type {
   WeeklyAvailability,
 } from "@/lib/scheduling";
 import { buildMeetingPath } from "@/lib/meeting-links";
+import SiteFooter from "../components/SiteFooter";
 import { readResponseError } from "../lib/utils";
 
 type Props = {
@@ -661,6 +662,7 @@ export default function ScheduleClient({ user: _user }: Props) {
             ) : null}
           </div>
         </div>
+        <SiteFooter className="mt-4" />
       </div>
 
       {editing ? (

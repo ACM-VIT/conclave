@@ -53,6 +53,7 @@ import {
 import { markMeetingCreatedHere } from "../lib/new-meeting";
 import type { SetupNotice } from "../lib/setup-notice";
 import RoomPresenceBadge from "./RoomPresenceBadge";
+import SiteFooter from "./SiteFooter";
 import BlockedMediaDialog from "./BlockedMediaDialog";
 import { useMediaPermissionState } from "../hooks/useMediaPermissionState";
 import {
@@ -1312,7 +1313,7 @@ function JoinScreen({
                 </div>
               </div>
 
-          <div className="flex min-h-0 shrink-0 flex-col justify-start gap-3 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-4 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] md:min-h-[520px] md:justify-center short-screen:min-h-0 short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
+          <div className="flex min-h-0 shrink-0 flex-col justify-start gap-3 p-5 pb-3 sm:gap-4 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] md:min-h-[520px] md:justify-center short-screen:min-h-0 short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
             <div className="space-y-1.5">
               <h1
                 className="text-[22px] leading-tight text-[#fafafa]"
@@ -1523,6 +1524,7 @@ function JoinScreen({
               )}
           </div>
         </div>
+        <SiteFooter className="bg-[#0e0e10] pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:mt-4 sm:bg-transparent sm:pb-0 short-screen:mt-2" />
       </main>
       {shouldRunPreviewVideoEffects ? (
         <VideoEffectsBridge
