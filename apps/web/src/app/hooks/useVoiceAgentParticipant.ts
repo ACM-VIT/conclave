@@ -29,6 +29,7 @@ import {
 } from "../lib/constants";
 import { createAdmission, revokeAdmission } from "../lib/admissions";
 import { getBrowserNetworkSnapshot } from "../lib/network-information";
+import { publicChatOnly } from "../lib/public-chat";
 import { ServerError } from "../lib/server-error";
 import { resolveBrowserSfuClientId } from "@/lib/sfu-client-id";
 import { captureGeneration, createHeldDestination } from "../lib/media-captures";
@@ -671,7 +672,7 @@ export function useVoiceAgentParticipant({
   const activeSpeakerIdRef = useRef(activeSpeakerId);
   const localUserIdRef = useRef(localUserId);
   const participantsRef = useRef(participants);
-  const recentMessagesRef = useRef(recentMessages);
+  const recentMessagesRef = useRef<ChatMessage[]>([]);
   const transcriptSegmentsRef = useRef(transcriptSegments);
   const isTranscriptActiveRef = useRef(isTranscriptActive);
   const meetingMinutesRef = useRef(meetingMinutes);
@@ -736,7 +737,7 @@ export function useVoiceAgentParticipant({
   }, [participants]);
 
   useEffect(() => {
-    recentMessagesRef.current = recentMessages;
+    recentMessagesRef.current = publicChatOnly(recentMessages);
   }, [recentMessages]);
 
   useEffect(() => {

@@ -28,6 +28,7 @@ import {
   isSupportedChatImageType,
 } from "../lib/chat-images";
 import { replaceEmojiShortcodesInMessage } from "../lib/emoji-shortcodes";
+import { publicChatOnly, unconfirmedMessageId } from "../lib/public-chat";
 import { ServerError } from "../lib/server-error";
 import {
   ConclaveAssistantApiKeyRequiredError,
@@ -438,11 +439,10 @@ export function useMeetChat({
         rawQuestion.trim() ||
         "Introduce yourself and briefly tell me what you can help with in this meeting.";
 
-      const history: ConclaveAssistantHistoryItem[] = chatMessagesRef.current
-        .filter(
-          (message) =>
-            message.userId !== "system" && !message.gif && !message.image,
-        )
+      const history: ConclaveAssistantHistoryItem[] = publicChatOnly(
+        chatMessagesRef.current,
+      )
+        .filter((message) => !message.gif && !message.image)
         .map((message) => ({
           name: message.displayName,
           isAssistant:
@@ -524,7 +524,7 @@ export function useMeetChat({
       suppressEmbeds?: boolean,
     ): ChatMessage =>
       normalizeChatMessage({
-        id: `optimistic-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        id: unconfirmedMessageId(),
         userId: currentUserId,
         displayName: currentUserDisplayName,
         content,
