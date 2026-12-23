@@ -129,8 +129,8 @@ enum JoinAsyncPermissionPolicy {
 
 enum JoinInstitutionDisplayNamePolicy {
     static func sanitizedName(name: String?, email: String?) -> String {
-        let trimmedName = NativeDisplayNameNormalizer.normalize(name)
-        guard !trimmedName.isEmpty, !NativeDisplayNameNormalizer.holdsEmailAddress(name) else { return "" }
+        let trimmedName = NativeDisplayNameNormalizer.publicName(name)
+        guard !trimmedName.isEmpty else { return "" }
         let normalizedEmail = (email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard normalizedEmail.hasSuffix("@vitstudent.ac.in") else {
             return trimmedName
@@ -1860,13 +1860,10 @@ struct JoinView: View {
 
         let userId = user.id.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = (user.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let accountName = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user.name, email: user.email)
-        let fallbackName = accountName.isEmpty ? "Participant" : accountName
-        let payloadName = joinedDisplayName.isEmpty ? fallbackName : joinedDisplayName
         return SfuJoinUser(
             id: userId.isEmpty ? nil : userId,
             email: email.isEmpty ? nil : email,
-            name: payloadName
+            name: joinedDisplayName.isEmpty ? LobbyJoinCoordinator.accountDisplayName(user) : joinedDisplayName
         )
     }
 

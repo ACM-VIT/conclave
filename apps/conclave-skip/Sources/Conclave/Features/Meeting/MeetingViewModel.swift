@@ -5841,7 +5841,7 @@ final class MeetingViewModel {
         activeAppSession.setConnection(live: live)
         activeAppSession.setReadOnly(!AppHostPresenter.canEdit(isAttendee: state.isWebinarAttendee, isHost: state.isAdmin,
                                                                isLocked: state.isAppsLocked))
-        activeAppSession.setUser(id: state.userId, name: displayNameForUser(state.userId))
+        activeAppSession.setUser(id: state.userId, name: DisplayNamePolicy.accountName(displayNameForUser(state.userId)))
         activitySession.appHost.apply(AppHostInputs.make(
             callSession: callSessionSerial,
             appId: state.isWebinarAttendee ? "" : (normalizedActiveAppId() ?? ""),

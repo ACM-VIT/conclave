@@ -259,7 +259,7 @@ struct ENT3LobbyTests {
         let account = AppState.User(id: "u1", name: "Avery Lee", email: "avery@example.com", provider: .google)
         #expect(LobbyJoinCoordinator.sfuUser(currentUser: account, displayName: "Avery Lee")
                 == SfuJoinUser(id: "u1", email: "avery@example.com", name: "Avery Lee"))
-        #expect(LobbyJoinCoordinator.accountDisplayName(account, fallback: "x") == "Avery Lee")
+        #expect(LobbyJoinCoordinator.accountDisplayName(account) == "Avery Lee")
     }
 
     @Test func aHostWhoseAccountNameIsAnAddressStartsWithoutAnyPieceOfIt() {
@@ -275,7 +275,7 @@ struct ENT3LobbyTests {
                     enteredInviteCode: "", needsInviteCode: false, resolvedClientId: "conclave", facing: .front)
                 #expect(request?.displayName == "Participant")
                 #expect(request?.socketDisplayName == "Participant")
-                #expect(LobbyJoinCoordinator.accountDisplayName(account, fallback: request?.displayName ?? "") == "Participant")
+                #expect(LobbyJoinCoordinator.accountDisplayName(account) == "Participant")
                 #expect(LobbyJoinCoordinator.sfuUser(currentUser: account, displayName: "").name == "Participant")
                 #expect(WebinarLandingPolicy.displayName(isSignedIn: true, accountName: PremeetingPresenter.accountName(account),
                                                          nameDraft: "") == "Participant")

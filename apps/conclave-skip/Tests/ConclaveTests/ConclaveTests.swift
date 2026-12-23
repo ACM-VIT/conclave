@@ -1642,7 +1642,7 @@ final class ConclaveTests: XCTestCase {
             let user = AppState.User(id: "auth-user-123", name: name, email: "person@example.com", provider: AppState.AuthProvider.google)
             XCTAssertEqual(JoinView.sfuJoinUserPayload(currentUser: user, displayName: "").name, "Participant")
             XCTAssertEqual(LobbyJoinCoordinator.sfuUser(currentUser: user, displayName: "").name, "Participant")
-            XCTAssertEqual(LobbyJoinCoordinator.accountDisplayName(user, fallback: "Host"), "Host")
+            XCTAssertEqual(LobbyJoinCoordinator.accountDisplayName(user), "Participant")
         }
     }
 

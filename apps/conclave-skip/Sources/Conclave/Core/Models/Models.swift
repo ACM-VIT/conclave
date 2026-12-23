@@ -68,10 +68,20 @@ enum AdminNoticeLevel: String, Equatable {
 
 enum NativeDisplayNameNormalizer {
     static let maxLength = 40
+    static let unnamed = "Participant"
+
+    static func publicName(_ value: String?) -> String {
+        holdsEmailAddress(value) ? "" : normalize(value)
+    }
+
+    static func capped(_ value: String) -> String {
+        value.count > maxLength && !holdsEmailAddress(value) ? String(value.prefix(maxLength)) : value
+    }
 
     static func normalize(_ value: String?) -> String {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard !trimmed.isEmpty else { return "" }
+        let limit = trimmed.count > maxLength && holdsEmailAddress(trimmed) ? trimmed.count : maxLength
         var normalized = ""
         var needsSeparator = false
         for character in trimmed {
@@ -79,11 +89,11 @@ enum NativeDisplayNameNormalizer {
                 needsSeparator = !normalized.isEmpty
             } else {
                 if needsSeparator {
-                    guard normalized.count < maxLength else { return normalized }
+                    guard normalized.count < limit else { return normalized }
                     normalized += " "
                     needsSeparator = false
                 }
-                guard normalized.count < maxLength else { return normalized }
+                guard normalized.count < limit else { return normalized }
                 normalized += String(character)
             }
         }

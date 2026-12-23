@@ -15,7 +15,7 @@ enum LobbyJoinCoordinator {
     ) -> LobbyJoinRequest? {
         let roomId = target.roomId.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !roomId.isEmpty else { return nil }
-        let name = isSignedIn ? DisplayNamePolicy.normalized(accountName) : DisplayNamePolicy.normalized(guestName)
+        let name = isSignedIn ? DisplayNamePolicy.accountName(accountName) : DisplayNamePolicy.normalized(guestName)
         guard isSignedIn || !name.isEmpty else { return nil }
         let isNewMeeting = target.intent == .newMeeting
 
@@ -65,11 +65,9 @@ enum LobbyJoinCoordinator {
         return AppState.User(id: guestId, name: name, email: email, provider: AppState.AuthProvider.guest)
     }
 
-    static func accountDisplayName(_ user: AppState.User?, fallback: String) -> String {
-        guard let user else { return fallback }
-        let name = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user.name, email: user.email)
-        if !name.isEmpty { return name }
-        return fallback
+    static func accountDisplayName(_ user: AppState.User?) -> String {
+        let name = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user?.name, email: user?.email)
+        return name.isEmpty ? NativeDisplayNameNormalizer.unnamed : name
     }
 
     static func sfuUser(currentUser user: AppState.User?, displayName: String) -> SfuJoinUser {
@@ -84,11 +82,8 @@ enum LobbyJoinCoordinator {
         }
         let userId = user.id.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = (user.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let accountName = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user.name, email: user.email)
-        let fallbackName = accountName.isEmpty ? "Participant" : accountName
-        let payloadName = joined.isEmpty ? fallbackName : joined
         return SfuJoinUser(id: userId.isEmpty ? nil : userId, email: email.isEmpty ? nil : email,
-                           name: payloadName.isEmpty ? nil : payloadName)
+                           name: joined.isEmpty ? accountDisplayName(user) : joined)
     }
 }
 
