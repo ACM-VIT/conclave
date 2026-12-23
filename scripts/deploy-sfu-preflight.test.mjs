@@ -519,6 +519,17 @@ test("packages/sfu/.env gives both production SFUs the PostHog project, and no k
   }
 });
 
+test("SFU_POSTHOG_ENABLED=0 in packages/sfu/.env reaches both production SFUs beside a key", { skip: !hasCompose && "needs docker compose" }, () => {
+  const off = renderFromEnvFiles("docker-compose.sfu.yml", {
+    rootEnv: SFU_ROOT_ENV,
+    sfuEnv: "SFU_POSTHOG_KEY=phc_production\nSFU_POSTHOG_ENABLED=0\n",
+  });
+  for (const service of ["sfu-a", "sfu-b"]) {
+    assert.equal(off[service].environment.SFU_POSTHOG_KEY, "phc_production", service);
+    assert.equal(off[service].environment.SFU_POSTHOG_ENABLED, "0", service);
+  }
+});
+
 test("staging reports only to the PostHog project its own variable names", { skip: !hasCompose && "needs docker compose" }, () => {
   const production = "SFU_POSTHOG_KEY=phc_production\n";
   const shell = { SFU_POSTHOG_KEY: "phc_production" };
