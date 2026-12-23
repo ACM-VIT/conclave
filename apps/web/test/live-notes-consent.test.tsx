@@ -32,6 +32,7 @@ afterEach(async () => {
 
 describe("starting live notes", () => {
   const start = vi.fn();
+  const takeover = vi.fn();
   const configure = vi.fn();
   const configureFeature = vi.fn();
   const ask = vi.fn();
@@ -45,10 +46,12 @@ describe("starting live notes", () => {
       supportsCaptionLanguage: true,
       captionLanguageDefaults: {},
       canStart: true,
+      canTakeover: true,
       allSegments: [],
       qaMessages: [],
       minutes: { summary: "", topics: [], decisions: [], actionItems: [], openQuestions: [], followUps: [] },
       start,
+      takeover,
       ask,
     }) as unknown as MeetingTranscriptController;
 
@@ -77,6 +80,7 @@ describe("starting live notes", () => {
 
   beforeEach(() => {
     start.mockReset().mockResolvedValue(true);
+    takeover.mockReset().mockResolvedValue(true);
     ask.mockReset().mockResolvedValue(true);
     keys = { openai: true, sarvam: true, anthropic: true };
     configure.mockReset().mockResolvedValue(null);
@@ -148,6 +152,16 @@ describe("starting live notes", () => {
     await act(async () => root.render(<Meeting status="live" />));
     expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(start).not.toHaveBeenCalled();
+  });
+
+  it("starts no new notes on a yes to pick up notes that ended while the sheet was open", async () => {
+    await act(async () => root.render(<Meeting status="takeover_needed" />));
+    await submit();
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    await act(async () => root.render(<Meeting status="idle" />));
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(start).not.toHaveBeenCalled();
+    expect(takeover).not.toHaveBeenCalled();
   });
 
   it("asks before the first question about the notes and keeps the question on Cancel", async () => {
