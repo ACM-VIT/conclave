@@ -340,13 +340,19 @@ describe("a question to Conclave AI in the chat", () => {
     }),
   };
 
-  function Meeting({ roomId }: { roomId: string }) {
+  function Meeting({ roomId, isInMeeting }: { roomId: string; isInMeeting: boolean }) {
     roomAi = useRoomAi(socket as unknown as Socket, true, "me", false, roomId);
     consent = useAiConsent(true, roomAi.whenReady);
-    chat = useMeetChat({ socketRef: { current: socket as unknown as Socket }, ...consent });
+    chat = useMeetChat({
+      socketRef: { current: socket as unknown as Socket },
+      roomId,
+      isInMeeting,
+      ...consent,
+    });
     return <AiConsentDialog request={consent.request} answer={consent.answer} />;
   }
-  const join = (roomId = "room") => act(async () => root.render(<Meeting roomId={roomId} />));
+  const join = (roomId = "room", isInMeeting = true) =>
+    act(async () => root.render(<Meeting roomId={roomId} isInMeeting={isInMeeting} />));
   const say = async (content: string) => {
     const sent = vi.fn();
     await act(async () => {
@@ -402,6 +408,7 @@ describe("a question to Conclave AI in the chat", () => {
     await act(async () => answerSettings(room({ assistantModel: OPENAI })));
     expect(sent).toHaveBeenCalledWith(false);
     expect(send).not.toHaveBeenCalled();
+    expect(chat.chatMessages).toEqual([]);
   });
 
   it("is not sent to the room or the company when the person cancels", async () => {
@@ -508,6 +515,69 @@ describe("a question to Conclave AI in the chat", () => {
       await press("Continue");
       expect(sentLists()).toEqual([["openai"], ["openai"], ["openai", "anthropic"]]);
       expect(contents()).toEqual([question, "On Friday"]);
+    });
+
+    describe.each([
+      ["goes to another meeting", () => join("another-room")],
+      ["leaves", () => join("room", false)],
+    ])("when the person %s", (_what, leave) => {
+      const events = () => send.mock.calls.map(([event]) => event);
+
+      it("closes the sheet and sends nothing more", async () => {
+        fetcher.mockImplementation(refusal("anthropic"));
+        await say(question);
+        expect(sheet()).not.toBeNull();
+        await leave();
+        expect(sheet()).toBeNull();
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        expect(contents()).toEqual([question]);
+      });
+
+      it("drops an answer that was still being written", async () => {
+        fetcher.mockImplementation(
+          (_url, { signal }) =>
+            new Promise((_resolve, reject) =>
+              signal.addEventListener("abort", () => reject(signal.reason)),
+            ),
+        );
+        await say(question);
+        expect(contents()).toEqual([question, ""]);
+        await leave();
+        expect(contents()).toEqual([question]);
+      });
+
+      it("asks nothing when the refusal arrives after that", async () => {
+        let refuse!: (response: Response) => void;
+        fetcher.mockImplementation(() => new Promise((resolve) => (refuse = resolve)));
+        await say(question);
+        await leave();
+        await act(async () => refuse(await refusal("anthropic")()));
+        expect(sheet()).toBeNull();
+        expect(fetcher).toHaveBeenCalledTimes(1);
+      });
+
+      it("asks for no answer when the message is only accepted after that", async () => {
+        let accept!: () => void;
+        const answerNow = send.getMockImplementation()!;
+        send.mockImplementation((...call) => (accept = () => answerNow(...call)));
+        await say(question);
+        await leave();
+        await act(async () => accept());
+        expect(events()).toEqual(["sendChat"]);
+        expect(fetcher).not.toHaveBeenCalled();
+      });
+
+      it("forgets the question that waited for a key", async () => {
+        fetcher.mockImplementation(() =>
+          Promise.resolve(Response.json({ model: OPENAI, error: "Add a key." }, { status: 428 })),
+        );
+        await say(question);
+        expect(chat.assistantApiKeyPrompt.visible).toBe(true);
+        await leave();
+        expect(chat.assistantApiKeyPrompt.visible).toBe(false);
+        await act(async () => chat.submitAssistantApiKey("sk-test", OPENAI));
+        expect(fetcher).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });

@@ -80,14 +80,19 @@ describe("post recap and end", () => {
     },
   } as unknown as Socket;
 
-  function Meeting() {
+  function Meeting({ roomId = "room", isJoined = true }: { roomId?: string; isJoined?: boolean }) {
     chat = useMeetChat({
       socketRef: { current: socket },
-      confirmAiUse: () => new Promise((resolve) => answerConsent.push(resolve)),
+      roomId,
+      isInMeeting: isJoined,
+      confirmAiUse: (_use, _companies, signal) =>
+        new Promise((resolve) =>
+          answerConsent.push((accepted) => resolve(accepted && !signal?.aborted)),
+        ),
       agreedCompanies: () => ["openai"],
       agreeAfterRefusal: async () => false,
     });
-    recap = useMeetingRecap({ ...chat, canPost: true, endRoom });
+    recap = useMeetingRecap({ ...chat, roomId, isJoined, canPost: true, endRoom });
     return null;
   }
   const press = () => act(async () => void recap.postRecapAndEnd());
@@ -179,6 +184,33 @@ describe("post recap and end", () => {
     expect(recap.endStep).toBe("posting");
     await act(async () => finishRecap());
     expect(endRoom).toHaveBeenCalledTimes(1);
+  });
+
+  describe.each([
+    ["goes to another meeting", { roomId: "other-room" }, { roomId: "other-room" }],
+    ["leaves and comes back", { isJoined: false }, {}],
+  ])("when the person %s", (_what, left, next) => {
+    const leave = async () => {
+      await act(async () => root.render(<Meeting {...left} />));
+      await act(async () => root.render(<Meeting {...next} />));
+    };
+
+    it.each([
+      ["while the consent sheet is open", false],
+      ["while the recap is being written", true],
+    ])("never ends that meeting for a recap of the last one, %s", async (_when, isAgreed) => {
+      vi.useFakeTimers();
+      await press();
+      if (isAgreed) await agree();
+      await leave();
+      expect(recap.endStep).toBe("idle");
+      if (isAgreed) await act(async () => finishRecap());
+      else await agree();
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(recap.endStep).toBe("idle");
+      expect(sendMessage).toHaveBeenCalledTimes(isAgreed ? 1 : 0);
+      expect(endRoom).not.toHaveBeenCalled();
+    });
   });
 
   it("goes back to the question when the person does not agree", async () => {

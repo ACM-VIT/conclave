@@ -42,7 +42,7 @@ it("keeps the replacement key when another old request rejects", async () => {
     } as unknown as Socket,
   };
   function Harness() {
-    chat = useMeetChat({ socketRef, confirmAiUse: async () => true, agreedCompanies: () => ["openai"], agreeAfterRefusal: async () => false });
+    chat = useMeetChat({ socketRef, roomId: "room", isInMeeting: true, confirmAiUse: async () => true, agreedCompanies: () => ["openai"], agreeAfterRefusal: async () => false });
     return null;
   }
   const rejectors: ((error: Error) => void)[] = [];
