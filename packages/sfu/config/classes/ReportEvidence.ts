@@ -79,11 +79,8 @@ export class ReportEvidence {
   messageSeenBy(messageId: string, readerKey: string): RecordedMessage | null {
     const message = this.#messages.get(messageId);
     if (!message) return null;
-    if (!message.recipient) return message;
-    return message.author.userKey === readerKey ||
-      message.recipient.userKey === readerKey
-      ? message
-      : null;
+    const { recipient } = message;
+    return !recipient || recipient.userKey === readerKey ? message : null;
   }
 
   departed(userId: string): SeatedPerson | null {

@@ -7,7 +7,7 @@ import { buildReportEmailMessage, reportEmailAddress } from "../server/reportEma
 import { LocalRoomRegistry } from "../server/roomRegistry.js";
 import type { SfuAuthPayload } from "../server/socket/auth.js";
 import { getSocketContext } from "../server/socket/context.js";
-import { RATE_LIMITS } from "../server/socket/rateLimit.js";
+import { REPORT_LIMITS } from "../server/socket/rateLimit.js";
 import { registerConnectionHandlers } from "../server/socket/registerConnectionHandlers.js";
 import { createSfuState } from "../server/state.js";
 import { MAIL_WORKER_SECRET, startMailWorker } from "./support/mailWorker.js";
@@ -375,7 +375,7 @@ describe("who may send a report", () => {
     const ashaTab = await call.enter(asha);
     await call.enter(sam);
     const answers = [];
-    for (let index = 0; index <= RATE_LIMITS.report.capacity; index += 1) {
+    for (let index = 0; index <= REPORT_LIMITS.tab.burst; index += 1) {
       answers.push(await ashaTab.report(person(sam)));
     }
     expect(answers.slice(0, -1).every((answer) => answer.ok === true)).toBe(true);
@@ -383,7 +383,7 @@ describe("who may send a report", () => {
       error: "Too many reports",
       retryAfterMs: expect.closeTo(30_000, -4) as number,
     });
-    expect(mail.mailed).toHaveLength(RATE_LIMITS.report.capacity);
+    expect(mail.mailed).toHaveLength(REPORT_LIMITS.tab.burst);
   });
 
   it.each([
@@ -397,7 +397,7 @@ describe("who may send a report", () => {
     const accepted = [];
     for (let tab = 0; tab < 4; tab += 1) {
       const oneTab = await call.enter(inTab(tab));
-      for (let index = 0; index < RATE_LIMITS.report.capacity; index += 1) {
+      for (let index = 0; index < REPORT_LIMITS.tab.burst; index += 1) {
         if ((await oneTab.report(person(mo))).ok) accepted.push(tab);
       }
     }
@@ -418,7 +418,7 @@ describe("a flood of reports", () => {
     let sent = 0;
     for (const reporter of reporters) {
       const tab = await call.enter(reporter, roomId);
-      for (let index = 0; index < RATE_LIMITS.report.capacity; index += 1) {
+      for (let index = 0; index < REPORT_LIMITS.tab.burst; index += 1) {
         if ((await tab.report(person(asha, roomId))).ok) sent += 1;
       }
     }
@@ -469,7 +469,7 @@ describe("a flood of reports", () => {
     const moTab = await call.enter(mo);
     await flood(call, throwawayGuests(6));
 
-    for (let attempt = 0; attempt < 2 * RATE_LIMITS.report.capacity; attempt += 1) {
+    for (let attempt = 0; attempt < 2 * REPORT_LIMITS.tab.burst; attempt += 1) {
       expect(await moTab.report(person(asha))).toEqual({
         error: "Too many reports",
         retryAfterMs: expect.closeTo(60_000, -4) as number,

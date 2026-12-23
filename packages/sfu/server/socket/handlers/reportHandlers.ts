@@ -10,12 +10,7 @@ import { Logger } from "../../../utilities/loggers.js";
 import { hasSignedInAccount } from "../../apps/authority/identity.js";
 import { sendReportEmail, type MeetingReport } from "../../reportEmails.js";
 import type { ConnectionContext } from "../context.js";
-import {
-  msUntilToken,
-  RATE_LIMITS,
-  REPORT_LIMITS,
-  takeToken,
-} from "../rateLimit.js";
+import { REPORT_LIMITS } from "../rateLimit.js";
 import { respond } from "./ack.js";
 
 type ReportSubject = MeetingReport["subject"];
@@ -39,11 +34,6 @@ const personIn = (subject: ReportSubject): SeatedPerson =>
 const identityOf = (room: Room, { userKey }: SeatedPerson): string =>
   room.guestIdentityOf(userKey) ?? userKey;
 
-const tooManyReports = (retryAfterMs: number): ReportAck => ({
-  error: "Too many reports",
-  retryAfterMs,
-});
-
 export const registerReportHandlers = (context: ConnectionContext): void => {
   const { socket, state } = context;
 
@@ -61,11 +51,6 @@ export const registerReportHandlers = (context: ConnectionContext): void => {
       const request = reportRequestSchema.safeParse(data);
       if (!request.success) {
         respond(callback, { error: "Invalid report" });
-        return;
-      }
-      if (!takeToken(socket, "report", RATE_LIMITS.report)) {
-        const wait = msUntilToken(socket, "report", RATE_LIMITS.report);
-        respond(callback, tooManyReports(wait));
         return;
       }
 
@@ -93,6 +78,7 @@ export const registerReportHandlers = (context: ConnectionContext): void => {
       const kind = hasSignedInAccount(client) ? "account" : "guest";
       const allowed = state.reportLimits.takeAll(
         [
+          [`socket:${socket.id}`, REPORT_LIMITS.tab],
           [`person:${room.clientId}:${reporterIdentity}`, REPORT_LIMITS.person],
           [`room:${kind}:${room.channelId}`, REPORT_LIMITS.room],
           [`server:${kind}`, REPORT_LIMITS.server],
@@ -100,7 +86,10 @@ export const registerReportHandlers = (context: ConnectionContext): void => {
         Date.now(),
       );
       if (!allowed.ok) {
-        respond(callback, tooManyReports(allowed.retryAfterMs));
+        respond(callback, {
+          error: "Too many reports",
+          retryAfterMs: allowed.retryAfterMs,
+        });
         return;
       }
 
