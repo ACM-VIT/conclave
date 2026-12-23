@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -467,6 +467,97 @@ test(
     assert.equal(env.TRANSCRIPT_WORKER_URL, "https://transcripts.staging.example");
   },
 );
+
+const renderFromEnvFiles = (composeFile, { rootEnv = "", sfuEnv = "", shell = {} } = {}) => {
+  const folder = mkdtempSync(path.join(tmpdir(), "compose-env-"));
+  const files = [["root.env", rootEnv], ["sfu.env", sfuEnv]].map(([name, body]) => {
+    const file = path.join(folder, name);
+    writeFileSync(file, body);
+    return file;
+  });
+  const rendered = spawnSync(
+    "docker",
+    [
+      "compose",
+      ...files.flatMap((file) => ["--env-file", file]),
+      "-f",
+      path.join(import.meta.dirname, "..", composeFile),
+      "config",
+      "--format",
+      "json",
+    ],
+    {
+      cwd: folder,
+      encoding: "utf8",
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, COMPOSE_PROJECT_NAME: "conclave", ...shell },
+    },
+  );
+  assert.equal(rendered.status, 0, rendered.stderr);
+  return JSON.parse(rendered.stdout).services;
+};
+
+const SFU_ROOT_ENV = "SFU_SECRET=secret\nANNOUNCED_IP=127.0.0.1\n";
+const STAGING_ROOT_ENV = [
+  SFU_ROOT_ENV,
+  "STAGING_REDIS_PASSWORD=staging-pw",
+  "STAGING_BROWSER_SERVICE_URL=https://browser.staging.example",
+  "STAGING_TRANSCRIPT_WORKER_URL=https://transcripts.staging.example",
+  "",
+].join("\n");
+
+test("packages/sfu/.env gives both production SFUs the PostHog project, and no key is fine", { skip: !hasCompose && "needs docker compose" }, () => {
+  const keyed = renderFromEnvFiles("docker-compose.sfu.yml", {
+    rootEnv: SFU_ROOT_ENV,
+    sfuEnv: "SFU_POSTHOG_KEY=phc_production\nSFU_POSTHOG_HOST=https://posthog.example\n",
+  });
+  const unkeyed = renderFromEnvFiles("docker-compose.sfu.yml", { rootEnv: SFU_ROOT_ENV });
+  for (const service of ["sfu-a", "sfu-b"]) {
+    assert.equal(keyed[service].environment.SFU_POSTHOG_KEY, "phc_production", service);
+    assert.equal(keyed[service].environment.SFU_POSTHOG_HOST, "https://posthog.example", service);
+    assert.equal(unkeyed[service].environment.SFU_POSTHOG_KEY, "", service);
+    assert.equal(unkeyed[service].environment.SFU_POSTHOG_HOST, "", service);
+  }
+});
+
+test("SFU_POSTHOG_ENABLED=0 in packages/sfu/.env reaches both production SFUs beside a key", { skip: !hasCompose && "needs docker compose" }, () => {
+  const off = renderFromEnvFiles("docker-compose.sfu.yml", {
+    rootEnv: SFU_ROOT_ENV,
+    sfuEnv: "SFU_POSTHOG_KEY=phc_production\nSFU_POSTHOG_ENABLED=0\n",
+  });
+  for (const service of ["sfu-a", "sfu-b"]) {
+    assert.equal(off[service].environment.SFU_POSTHOG_KEY, "phc_production", service);
+    assert.equal(off[service].environment.SFU_POSTHOG_ENABLED, "0", service);
+  }
+});
+
+test("staging reports only to the PostHog project its own variable names", { skip: !hasCompose && "needs docker compose" }, () => {
+  const production = "SFU_POSTHOG_KEY=phc_production\n";
+  const shell = { SFU_POSTHOG_KEY: "phc_production" };
+  const inherited = renderFromEnvFiles("docker-compose.sfu-staging.yml", { rootEnv: STAGING_ROOT_ENV, sfuEnv: production, shell });
+  assert.equal(inherited["sfu-staging"].environment.SFU_POSTHOG_KEY, "");
+  const own = renderFromEnvFiles("docker-compose.sfu-staging.yml", {
+    rootEnv: `${STAGING_ROOT_ENV}STAGING_SFU_POSTHOG_KEY=phc_staging\n`,
+    sfuEnv: production,
+    shell,
+  });
+  assert.equal(own["sfu-staging"].environment.SFU_POSTHOG_KEY, "phc_staging");
+});
+
+test("ADR 0043: every container that stays up logs to journald under the tag rsyslog drops", { skip: !hasCompose && "needs docker compose" }, () => {
+  const rendered = {
+    "docker-compose.sfu.yml": renderFromEnvFiles("docker-compose.sfu.yml", { rootEnv: SFU_ROOT_ENV }),
+    "docker-compose.sfu-staging.yml": renderFromEnvFiles("docker-compose.sfu-staging.yml", { rootEnv: STAGING_ROOT_ENV }),
+    "docker-compose.browser.yml": renderFromEnvFiles("docker-compose.browser.yml", { rootEnv: "BROWSER_SERVICE_TOKEN=token\n" }),
+  };
+  const services = Object.entries(rendered).flatMap(([file, found]) => Object.entries(found).map(([name, service]) => [`${file} ${name}`, service]));
+  assert.equal(services.length, 5);
+  for (const [name, service] of services) {
+    assert.deepEqual(service.logging, { driver: "journald", options: { tag: "conclave/{{.Name}}" } }, name);
+  }
+  const rsyslog = readFileSync(path.join(import.meta.dirname, "logs", "rsyslog-conclave.conf"), "utf8");
+  assert.match(rsyslog, /\$programname == "conclave"/);
+});
+
 const composeWithRedis = (redisUrl) => {
   const compose = makeCompose();
   for (const service of Object.values(compose.services)) {
