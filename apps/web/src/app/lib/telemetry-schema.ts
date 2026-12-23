@@ -357,6 +357,7 @@ const SDK_PROPERTIES = {
   $lib: z.literal("web"),
   $lib_version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,6}$/),
   $process_person_profile: z.literal(false),
+  $geoip_disable: z.literal(true),
   $browser: z.enum(BROWSERS),
   $browser_version: z.number().min(0).max(10_000),
   $browser_language: z.enum(LANGUAGES),
