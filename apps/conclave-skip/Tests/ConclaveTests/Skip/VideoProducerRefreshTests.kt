@@ -242,21 +242,17 @@ class VideoProducerRefreshTests {
         assertEquals(listOf(1), layerCounts.toList())
         assertEquals(before + 1, diagnosticCount("media.silentAudioFailed"))
 
-        WebRTCClient::class.java.getDeclaredMethod("enqueueWebcamTopologyCommand", WebcamTopologyReplacementCommand::class.java)
-            .apply { isAccessible = true }
-            .invoke(
-                call.media,
-                WebcamTopologyReplacementCommand(
-                    id = 1,
-                    target = WebcamTopologyReplacementTarget.adaptiveLayers,
-                    expectedProducerId = "camera-2",
-                    forceReplacement = true,
-                ),
-            )
-        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-3" }
+        field("webcamReceiverCapacityRoomId").set(call.media, "room")
+        field("webcamReceiverCapacityProofCache").set(call.media, WebcamReceiverCapacityProofCache("room"))
+        for (quality in listOf(ConnectionQuality.poor, ConnectionQuality.good)) {
+            call.media.applyLocalBandwidthProfile(quality)
+            refresh(call.media, "camera", quality)
+            settle()
+        }
 
-        assertEquals("camera-3", (field("videoProducer").get(call.media) as Producer).id)
-        assertEquals(listOf(1, 1), layerCounts.toList())
+        assertEquals("camera-2", (field("videoProducer").get(call.media) as Producer).id)
+        assertEquals(WebcamProducerTopology.vp8SingleLayer, field("webcamProducerTopology").get(call.media))
+        assertEquals(listOf(1), layerCounts.toList())
         assertEquals(before + 1, diagnosticCount("media.silentAudioFailed"))
         assertEquals(0, (field("peerConnectionFactory").get(call.media) as FakeAudioPeerConnectionFactory).openSources)
     }
@@ -396,12 +392,12 @@ class VideoProducerRefreshTests {
         field(if (kind == "camera") "videoProducerBandwidthSignature" else "screenProducerBandwidthSignature").set(call.media, null)
     }
 
-    private fun refresh(media: WebRTCClient, kind: String) {
+    private fun refresh(media: WebRTCClient, kind: String, quality: ConnectionQuality = ConnectionQuality.good) {
         CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).launch(start = CoroutineStart.UNDISPATCHED) {
             if (kind == "camera") {
-                media.refreshLocalVideoProducerForBandwidthProfile(ConnectionQuality.good)
+                media.refreshLocalVideoProducerForBandwidthProfile(quality)
             } else {
-                media.refreshLocalScreenProducerForBandwidthProfile(ConnectionQuality.good)
+                media.refreshLocalScreenProducerForBandwidthProfile(quality)
             }
         }
     }
