@@ -15,7 +15,7 @@ Live notes send everyone's speech to a transcription company, and the text to th
 
 **A report is one email, written by the SFU.** `report:submit` names a participant or a message, a reason and optional details. The SFU takes everything else from its own room, so a client cannot invent the text of a message or the name of a person. The mail goes to `REPORT_EMAIL_ADDRESS`, `conclave@acmvit.in` by default, through the scheduling mail worker.
 
-The mail holds the reason, the details, the meeting code, the tenant, the time, and the name and seat ID of both people. The seat ID of a signed-in person contains their account email, which is why the sheet says "account details". A report about a message also holds the first 2000 characters of its text, its time, who it was sent to and the kind of attachment. The attachment itself is not sent.
+The mail holds the reason, the details, the meeting code, the tenant, the time, and the name and account of both people. The account is the key the SFU holds: the email address of a signed-in person, the pass ID of a guest. That is why the sheet says "account details". It goes into this mail and nowhere else. The seat ID the meeting sees is not used, because it need not say who the person is. A report about a message also holds the first 2000 characters of its text, its time, who it was sent to and the kind of attachment. The attachment itself is not sent.
 
 1. The answer is `{ ok: true }` only after the mail worker accepted the mail. Anything else is an error, and the sheet then gives the address to write to.
 2. Nobody in the meeting is told, the host included.
@@ -27,8 +27,10 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 
 6. Whoever is about to start live notes or ask Conclave AI sees a sheet that names each company in use, once per company and per use on that device. A new company asks again.
 7. The names come only from settings the SFU has sent. Until those arrive nothing is asked and nothing goes out, because the empty state would name the default company. The settings are read again after the answer: if a host changed the model while the sheet was open, the sheet comes back with the new names.
-8. Everyone else in the meeting gets a notice when live notes are on, or when they join while they are on. It comes once per meeting and blocks nothing: the microphone and the call controls keep working while it is open.
-9. Only public chat goes with a question. A direct message never does, not even one the person asking has sent.
+8. Everyone else in the meeting gets a notice when live notes are on, or when they join while they are on. It blocks nothing: the microphone and the call controls keep working while it is open.
+9. The notice goes by company. It comes back when a company is added that the person has not been told about, and not when one is removed. Whoever started the notes is not told about the companies they agreed to, but is told when someone else picks another one.
+10. Speech is named by the model the captions run on, `transcriptModel` in the notes session. A change in the room's settings reaches captions only when they start again. The models that write notes and answers follow the settings at once, so those are named from the settings.
+11. Only public chat goes with a question. A direct message never does, not even one the person asking has sent.
 
 ## Consequences
 
@@ -37,7 +39,6 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - Direct messages now stay in the memory of the SFU until the room closes. The privacy policy has to say so.
 - A report about a meeting that ended, or about a message older than the last 500, has to be written by hand. The support page says how.
 - Consent is remembered by the browser. Another browser or a cleared one asks again.
-- The notice does not come again when a host changes the company in the middle of a meeting.
 - The voice agent sends the room's audio to OpenAI and has no sheet yet.
 - Revisit when reports arrive faster than one mailbox can be read.
 
@@ -57,7 +58,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `packages/sfu/server/reportEmails.ts`: `buildReportEmailMessage`, `reportEmailAddress`
 - `packages/sfu/server/emailWorker.ts`: `sendEmailMessages`
 - `packages/sfu/test/report-handlers.test.ts`
-- `apps/web/src/app/lib/ai-consent.ts`: `liveNotesCompanies`, `assistantCompanies`, `aiConsentCopy`
+- `apps/web/src/app/lib/ai-consent.ts`: `liveNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
 - `apps/web/src/app/hooks/useAiConsent.ts`: `confirmAiUse`
 - `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
