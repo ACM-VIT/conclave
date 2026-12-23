@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ReportRequest } from "@conclave/meeting-core/report";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PersonSafetyProvider, usePersonSafety } from "../src/app/components/PersonSafety";
+import PersonSafetyProvider, { usePersonSafety } from "../src/app/components/PersonSafety";
 import { useHiddenSenders } from "../src/app/hooks/useHiddenSenders";
 import type { ReportSubject } from "../src/app/lib/report";
 

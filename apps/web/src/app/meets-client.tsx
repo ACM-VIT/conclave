@@ -37,7 +37,7 @@ import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
 import InCallNoticeCard from "./components/InCallNoticeCard";
-import { PersonSafetyProvider } from "./components/PersonSafety";
+import PersonSafetyProvider from "./components/PersonSafety";
 import {
   reconnectEndedCall,
   type CallOutcome,

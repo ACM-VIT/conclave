@@ -32,7 +32,7 @@ interface PersonSafetyProviderProps {
   children: ReactNode;
 }
 
-export function PersonSafetyProvider({
+export default function PersonSafetyProvider({
   senders,
   submitReport,
   children,
