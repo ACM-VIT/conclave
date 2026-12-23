@@ -10,7 +10,7 @@ build:
         - 'implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")'
         - 'implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")'
         - 'implementation("androidx.compose.material:material-icons-extended")'
-        - 'implementation("com.github.LottieFiles:dotlottie-android:0.18.0")'
+        - 'implementation("com.github.LottieFiles:dotlottie-android:0.19.0")'
         - 'implementation("com.github.skydoves:flexible-bottomsheet-material3-android:0.4.0")'
         - 'implementation("androidx.camera:camera-core:1.7.0")'
         - 'implementation("androidx.camera:camera-camera2:1.7.0")'
