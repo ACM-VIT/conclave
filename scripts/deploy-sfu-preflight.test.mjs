@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -530,6 +530,21 @@ test("staging reports only to the PostHog project its own variable names", { ski
     shell,
   });
   assert.equal(own["sfu-staging"].environment.SFU_POSTHOG_KEY, "phc_staging");
+});
+
+test("ADR 0043: every container that stays up logs to journald under the tag rsyslog drops", { skip: !hasCompose && "needs docker compose" }, () => {
+  const rendered = {
+    "docker-compose.sfu.yml": renderFromEnvFiles("docker-compose.sfu.yml", { rootEnv: SFU_ROOT_ENV }),
+    "docker-compose.sfu-staging.yml": renderFromEnvFiles("docker-compose.sfu-staging.yml", { rootEnv: STAGING_ROOT_ENV }),
+    "docker-compose.browser.yml": renderFromEnvFiles("docker-compose.browser.yml", { rootEnv: "BROWSER_SERVICE_TOKEN=token\n" }),
+  };
+  const services = Object.entries(rendered).flatMap(([file, found]) => Object.entries(found).map(([name, service]) => [`${file} ${name}`, service]));
+  assert.equal(services.length, 5);
+  for (const [name, service] of services) {
+    assert.deepEqual(service.logging, { driver: "journald", options: { tag: "conclave/{{.Name}}" } }, name);
+  }
+  const rsyslog = readFileSync(path.join(import.meta.dirname, "logs", "rsyslog-conclave.conf"), "utf8");
+  assert.match(rsyslog, /\$programname == "conclave"/);
 });
 
 const composeWithRedis = (redisUrl) => {
