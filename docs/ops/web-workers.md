@@ -18,7 +18,7 @@ Set AI provider keys and gateway URLs on the SFU; routed web chat and notes use 
 
 ## Telemetry
 
-Web errors and call-quality events go to PostHog through `/ingest` on our own site, never straight from the browser. The SFU sends its own exceptions and game events.
+Web errors and call-quality events go to PostHog through `/ingest` on our own site, never straight from the browser. The SFU sends its own exceptions and game events. Every event turns off PostHog's location lookup. The browser's random ID lives only in the `conclave_telemetry_id` cookie, which ends 365 days after the last visit ([ADR 0044](../adr/0044-the-browser-telemetry-id-lives-only-in-our-cookie.md)).
 
 | Where | Variable | Effect |
 | --- | --- | --- |
