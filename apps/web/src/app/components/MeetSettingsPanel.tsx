@@ -24,9 +24,10 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { color } from "@conclave/ui-tokens";
 import { useClipboardCopy } from "../hooks/useClipboardCopy";
+import { useSettingSaves, type SettingSaves } from "../hooks/useSettingSaves";
 import type {
   MeetingConfigSnapshot,
   MeetingUpdateRequest,
@@ -55,7 +56,7 @@ const ICON_STROKE = 1.75;
 const ICON_COLOR = "rgba(250,250,250,0.55)";
 
 const rowClass = "flex min-h-[44px] w-full items-center gap-3 px-4 py-2 text-left";
-const pressableRowClass = `${rowClass} transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.04)] active:bg-[rgba(250,250,250,0.07)] disabled:cursor-not-allowed disabled:opacity-40`;
+const pressableRowClass = `${rowClass} transition-[background-color,opacity] duration-[120ms] hover:bg-[rgba(250,250,250,0.04)] active:bg-[rgba(250,250,250,0.07)] disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:delay-150`;
 const fieldClass =
   "rounded-[10px] border border-white/[0.14] bg-[#131316] text-[#fafafa] outline-none transition-colors duration-[120ms] placeholder:text-[rgba(250,250,250,0.5)] focus:border-[rgba(250,250,250,0.4)]";
 const inputClass = `${fieldClass} w-full px-3 py-2.5 text-[14px]`;
@@ -107,27 +108,9 @@ const PAGE_TITLES: Record<HostPage, string> = {
   webinar: "Webinar",
 };
 
-function useSaving() {
-  const [isSaving, setIsSaving] = useState(false);
-  const [hasFailed, setHasFailed] = useState(false);
-  const save = useCallback(async (task: () => Promise<unknown>): Promise<boolean> => {
-    setIsSaving(true);
-    setHasFailed(false);
-    try {
-      const isSaved = Boolean(await task());
-      setHasFailed(!isSaved);
-      return isSaved;
-    } catch (error) {
-      console.error("Host control change failed:", error);
-      setHasFailed(true);
-      return false;
-    } finally {
-      setIsSaving(false);
-    }
-  }, []);
-  const clearFailure = useCallback(() => setHasFailed(false), []);
-  return { isSaving, hasFailed, clearFailure, save };
-}
+type WebinarSwitch = "enabled" | "publicAccess" | "locked" | "qaEnabled";
+type HostSetting = WebinarSwitch | "maxAttendees" | "inviteCode" | "attendeeCode" | "attendeeLink";
+type HostSaves = SettingSaves<HostSetting>;
 
 function Group({
   label,
@@ -181,11 +164,13 @@ function SwitchRow({
   icon,
   label,
   isOn,
+  isSaving = false,
   onToggle,
 }: {
   icon: LucideIcon;
   label: string;
   isOn: boolean;
+  isSaving?: boolean;
   onToggle?: () => void;
 }) {
   return (
@@ -193,7 +178,8 @@ function SwitchRow({
       type="button"
       role="switch"
       aria-checked={isOn}
-      onClick={onToggle}
+      aria-disabled={isSaving}
+      onClick={isSaving ? undefined : onToggle}
       disabled={!onToggle}
       className={pressableRowClass}
     >
@@ -325,29 +311,34 @@ function ConfirmedAction({
 }
 
 function CodeForm({
+  setting,
+  saves,
   label,
   isSet,
   note,
   onSave,
 }: {
+  setting: HostSetting;
+  saves: HostSaves;
   label: string;
   isSet: boolean;
   note?: string;
-  onSave: (code: string | null) => Promise<unknown>;
+  onSave: (code: string | null) => Promise<unknown> | undefined;
 }) {
   const [code, setCode] = useState("");
   const [isConfirming, setIsConfirming] = useState(false);
-  const { isSaving, hasFailed, clearFailure, save } = useSaving();
+  const isSaving = saves.isSaving(setting);
+  const failure = saves.failureOf(setting);
   const messageId = useId();
-  const message = hasFailed ? "That didn't save. Try again." : note;
+  const message = failure ?? note;
 
   return (
     <form
       className="px-4 py-2"
       onSubmit={(event) => {
         event.preventDefault();
-        void save(() => onSave(code.trim())).then((isSaved) => {
-          if (isSaved) setCode("");
+        void saves.save(setting, () => onSave(code.trim()), {
+          onSaved: () => setCode((now) => (now === code ? "" : now)),
         });
       }}
     >
@@ -364,16 +355,16 @@ function CodeForm({
         spellCheck={false}
         onChange={(event) => {
           setCode(event.target.value);
-          clearFailure();
+          saves.forgetFailures([setting]);
         }}
         className={inputClass}
       />
       {message ? (
         <p
           id={messageId}
-          role={hasFailed ? "alert" : undefined}
+          role={failure ? "alert" : undefined}
           className="mt-2 text-[12px]"
-          style={{ color: hasFailed ? color.danger : color.textFaint }}
+          style={{ color: failure ? color.danger : color.textFaint }}
         >
           {message}
         </p>
@@ -389,7 +380,7 @@ function CodeForm({
             isConfirming={isConfirming}
             isWorking={isSaving}
             onConfirmingChange={setIsConfirming}
-            onConfirm={() => void save(() => onSave(null))}
+            onConfirm={() => void saves.save(setting, () => onSave(null))}
           />
         ) : null}
       </div>
@@ -399,10 +390,11 @@ function CodeForm({
 
 function AttendeeCap({
   config,
-  onSave,
-}: {
+  saves,
+  onUpdateWebinarConfig,
+}: Pick<MeetSettingsPanelProps, "onUpdateWebinarConfig"> & {
   config: WebinarConfigSnapshot;
-  onSave: (maxAttendees: number) => Promise<boolean>;
+  saves: HostSaves;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   const cap = String(config.maxAttendees ?? DEFAULT_WEBINAR_CAP);
@@ -415,8 +407,8 @@ function AttendeeCap({
       onSubmit={(event) => {
         event.preventDefault();
         if (parsed === null) return;
-        void onSave(parsed).then((isSaved) => {
-          if (isSaved) setDraft(null);
+        void saves.save("maxAttendees", () => onUpdateWebinarConfig?.({ maxAttendees: parsed }), {
+          onSaved: () => setDraft((now) => (now === draft ? null : now)),
         });
       }}
     >
@@ -428,7 +420,7 @@ function AttendeeCap({
         </span>
       </span>
       {draft !== null && draft !== cap ? (
-        <ActionButton type="submit" isPrimary disabled={parsed === null}>
+        <ActionButton type="submit" isPrimary disabled={parsed === null} isWorking={saves.isSaving("maxAttendees")}>
           Save
         </ActionButton>
       ) : null}
@@ -447,6 +439,7 @@ function AttendeeCap({
 
 function WebinarLink({
   config,
+  saves,
   webinarLink,
   onSetWebinarLink,
   onGetWebinarConfig,
@@ -461,10 +454,11 @@ function WebinarLink({
   | "onUpdateWebinarConfig"
   | "onGenerateWebinarLink"
   | "onRotateWebinarLink"
-> & { config: WebinarConfigSnapshot }) {
+> & { config: WebinarConfigSnapshot; saves: HostSaves }) {
   const [draftEnding, setDraftEnding] = useState<string | null>(null);
   const [isReplacing, setIsReplacing] = useState(false);
-  const { isSaving, hasFailed, clearFailure, save } = useSaving();
+  const isSaving = saves.isSaving("attendeeLink");
+  const failure = saves.failureOf("attendeeLink");
   const link =
     config.linkSlug && webinarLink ? webinarLink.replace(/[^/]*$/, config.linkSlug) : "";
   const { status, copy } = useClipboardCopy(link);
@@ -472,22 +466,14 @@ function WebinarLink({
   const isNewEnding = ending !== config.linkSlug;
   const isEndingValid = WEBINAR_LINK_CODE_PATTERN.test(ending);
   const messageId = useId();
-  const message = hasFailed
-    ? isNewEnding
-      ? "That didn't save. Try another ending."
-      : "That didn't save. Try again."
-    : isReplacing || isSaving || (isNewEnding && isEndingValid)
+  const message =
+    failure ??
+    (isReplacing || isSaving || (isNewEnding && isEndingValid)
       ? "The current link will stop working."
       : isNewEnding
         ? "Use 3 or more letters, numbers or hyphens."
-        : null;
-
-  const takeLink = async (request?: () => Promise<WebinarLinkResponse | null>) => {
-    const response = await request?.();
-    if (!response?.link) return false;
-    onSetWebinarLink?.(response.link);
-    return Boolean(await onGetWebinarConfig?.());
-  };
+        : null);
+  const dropSentEnding = () => setDraftEnding((now) => (now === draftEnding ? null : now));
 
   if (!link) {
     return (
@@ -495,13 +481,21 @@ function WebinarLink({
         <ActionButton
           isPrimary
           isWorking={isSaving}
-          onClick={() => void save(() => takeLink(onGenerateWebinarLink))}
+          onClick={() =>
+            void saves.save("attendeeLink", () => onGenerateWebinarLink?.(), {
+              onSaved: async (response) => {
+                onSetWebinarLink?.(response.link);
+                return Boolean(await onGetWebinarConfig?.());
+              },
+              failure: "That didn't work. Try again.",
+            })
+          }
         >
           Get link
         </ActionButton>
-        {hasFailed ? (
+        {failure ? (
           <p role="alert" className="text-[12px]" style={{ color: color.danger }}>
-            That didn't work. Try again.
+            {failure}
           </p>
         ) : null}
       </div>
@@ -513,9 +507,9 @@ function WebinarLink({
       {message ? (
         <p
           id={messageId}
-          role={hasFailed ? "alert" : "status"}
+          role={failure ? "alert" : "status"}
           className="text-[13px]"
-          style={{ color: hasFailed ? color.danger : color.textMuted }}
+          style={{ color: failure ? color.danger : color.textMuted }}
         >
           {message}
         </p>
@@ -542,8 +536,11 @@ function WebinarLink({
           isWorking={isSaving}
           onConfirmingChange={setIsReplacing}
           onConfirm={() =>
-            void save(() => takeLink(onRotateWebinarLink)).then((isSaved) => {
-              if (isSaved) setDraftEnding(null);
+            void saves.save("attendeeLink", () => onRotateWebinarLink?.(), {
+              onSaved: (response) => {
+                onSetWebinarLink?.(response.link);
+                dropSentEnding();
+              },
             })
           }
         />
@@ -553,8 +550,9 @@ function WebinarLink({
         onSubmit={(event) => {
           event.preventDefault();
           if (!isEndingValid || !isNewEnding) return;
-          void save(async () => onUpdateWebinarConfig?.({ linkSlug: ending })).then((isSaved) => {
-            if (isSaved) setDraftEnding(null);
+          void saves.save("attendeeLink", () => onUpdateWebinarConfig?.({ linkSlug: ending }), {
+            onSaved: dropSentEnding,
+            failure: "That didn't save. Try another ending.",
           });
         }}
       >
@@ -570,7 +568,7 @@ function WebinarLink({
           spellCheck={false}
           onChange={(event) => {
             setDraftEnding(normalizeWebinarLinkCodeInput(event.target.value));
-            clearFailure();
+            saves.forgetFailures(["attendeeLink"]);
           }}
           className={inputClass}
         />
@@ -584,61 +582,54 @@ function WebinarLink({
 
 function WebinarPage({
   config,
+  saves,
   ...host
-}: MeetSettingsPanelProps & { config: WebinarConfigSnapshot }) {
-  const { hasFailed, save } = useSaving();
+}: MeetSettingsPanelProps & { config: WebinarConfigSnapshot; saves: HostSaves }) {
   const { onUpdateWebinarConfig } = host;
-  const update = (change: WebinarUpdateRequest) =>
-    save(async () => onUpdateWebinarConfig?.(change));
+  const failure = saves.failureOf("enabled", "publicAccess", "locked", "qaEnabled", "maxAttendees");
+  const switchFor = (setting: WebinarSwitch, isOn: boolean) => ({
+    isOn,
+    isSaving: saves.isSaving(setting),
+    onToggle: () => {
+      const update: Pick<WebinarUpdateRequest, WebinarSwitch> = { [setting]: !isOn };
+      void saves.save(setting, () => onUpdateWebinarConfig?.(update));
+    },
+  });
 
   return (
     <>
       <Group>
-        <SwitchRow
-          icon={Presentation}
-          label="Webinar mode"
-          isOn={config.enabled}
-          onToggle={() => void update({ enabled: !config.enabled })}
-        />
+        <SwitchRow icon={Presentation} label="Webinar mode" {...switchFor("enabled", config.enabled)} />
         {config.enabled ? (
           <>
-            <SwitchRow
-              icon={Globe}
-              label="Public access"
-              isOn={config.publicAccess}
-              onToggle={() => void update({ publicAccess: !config.publicAccess })}
-            />
-            <SwitchRow
-              icon={Lock}
-              label="Stop new attendees"
-              isOn={config.locked}
-              onToggle={() => void update({ locked: !config.locked })}
-            />
+            <SwitchRow icon={Globe} label="Public access" {...switchFor("publicAccess", config.publicAccess)} />
+            <SwitchRow icon={Lock} label="Stop new attendees" {...switchFor("locked", config.locked)} />
             <SwitchRow
               icon={MessageCircleQuestion}
               label="Attendee Q&A"
-              isOn={config.qaEnabled !== false}
-              onToggle={() => void update({ qaEnabled: config.qaEnabled === false })}
+              {...switchFor("qaEnabled", config.qaEnabled !== false)}
             />
-            <AttendeeCap config={config} onSave={(maxAttendees) => update({ maxAttendees })} />
+            <AttendeeCap config={config} saves={saves} onUpdateWebinarConfig={onUpdateWebinarConfig} />
           </>
         ) : null}
-        {hasFailed ? (
+        {failure ? (
           <p role="alert" className="px-4 py-2 text-[12px]" style={{ color: color.danger }}>
-            That didn't save. Try again.
+            {failure}
           </p>
         ) : null}
       </Group>
       {config.enabled ? (
         <>
           <Group label="Attendee link">
-            <WebinarLink config={config} {...host} />
+            <WebinarLink config={config} saves={saves} {...host} />
           </Group>
           <Group label="Attendee code" value={config.requiresInviteCode ? "On" : "Off"}>
             <CodeForm
+              setting="attendeeCode"
+              saves={saves}
               label="Attendee code"
               isSet={config.requiresInviteCode}
-              onSave={async (inviteCode) => onUpdateWebinarConfig?.({ inviteCode })}
+              onSave={(inviteCode) => onUpdateWebinarConfig?.({ inviteCode })}
             />
           </Group>
         </>
@@ -718,6 +709,7 @@ export default function MeetSettingsPanel(props: MeetSettingsPanelProps) {
   const { onGetMeetingConfig, onGetWebinarConfig, onUpdateMeetingConfig, webinarConfig, onClose } = props;
   const [view, setView] = useState<{ page: HostPage; returnedFrom?: HostPage }>({ page: "controls" });
   const page = view.page === "webinar" && !webinarConfig ? "controls" : view.page;
+  const saves = useSettingSaves<HostSetting>();
 
   useEffect(() => {
     void onGetMeetingConfig?.();
@@ -738,7 +730,10 @@ export default function MeetSettingsPanel(props: MeetSettingsPanelProps) {
             type="button"
             autoFocus
             aria-label="Back to host controls"
-            onClick={() => setView({ page: "controls", returnedFrom: page })}
+            onClick={() => {
+              setView({ page: "controls", returnedFrom: page });
+              saves.forgetFailures();
+            }}
             className={`${headerButtonClass} -ml-2`}
           >
             <ArrowLeft aria-hidden size={18} strokeWidth={ICON_STROKE} />
@@ -761,14 +756,16 @@ export default function MeetSettingsPanel(props: MeetSettingsPanelProps) {
         ) : page === "invite-code" ? (
           <Group>
             <CodeForm
+              setting="inviteCode"
+              saves={saves}
               label="Invite code"
               isSet={props.meetingRequiresInviteCode}
               note="New people can't join without this code."
-              onSave={async (inviteCode) => onUpdateMeetingConfig?.({ inviteCode })}
+              onSave={(inviteCode) => onUpdateMeetingConfig?.({ inviteCode })}
             />
           </Group>
         ) : webinarConfig ? (
-          <WebinarPage {...props} config={webinarConfig} />
+          <WebinarPage {...props} config={webinarConfig} saves={saves} />
         ) : null}
       </div>
     </aside>
