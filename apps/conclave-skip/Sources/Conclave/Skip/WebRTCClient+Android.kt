@@ -333,6 +333,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         private const val PRE_JOIN_CAMERA_RELEASE_SETTLE_MS = 350L
         private const val RETIRED_TRANSPORT_DISPOSE_DELAY_MS = 45_000L
         private const val WEBRTC_NETWORK_PRIORITY_LOW = 1
+        private const val SILENT_AUDIO_ID = "silent-audio"
         private const val WEBRTC_NETWORK_PRIORITY_HIGH = 3
     }
 
@@ -2119,10 +2120,14 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     /** A caller cancelled mid-ack still gets its producer closed on both ends, since the SFU already registered it. */
     private suspend fun produceOnSendTransportLane(transport: SendTransport, produce: () -> Producer): Producer {
         val lane = sendTransportLane
+        val session = sendSession
         var created: Producer? = null
         try {
             val producer = withContext(NonCancellable) {
-                onSendTransportLane(transport, produce).also { producer ->
+                onSendTransportLane(transport) {
+                    session?.negotiateAudioFirst(transport)
+                    produce()
+                }.also { producer ->
                     if (lane != null) sendProducerLanes[producer] = lane
                     created = producer
                 }
@@ -7959,9 +7964,41 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
      */
     internal inner class SendSessionListener(private val socket: SocketIOManager) : SendTransport.Listener {
         val ended = CompletableDeferred<Unit>()
+        private var hasNegotiatedAudio = false
+        private var isNegotiatingSilentAudio = false
+        private var heldDtlsParameters: String? = null
+
+        fun negotiateAudioFirst(transport: SendTransport) {
+            if (hasNegotiatedAudio || ended.isCompleted) return
+            val factory = peerConnectionFactory ?: throw ErrorException("WebRTC factory unavailable")
+            val source = factory.createAudioSource(MediaConstraints())
+            val track = factory.createAudioTrack(SILENT_AUDIO_ID, source)
+            isNegotiatingSilentAudio = true
+            try {
+                transport.produce(
+                    Producer.Listener {},
+                    track,
+                    listOf(RtpParameters.Encoding(null, false, null)),
+                    null,
+                    null,
+                    "{}",
+                ).close()
+                hasNegotiatedAudio = true
+            } finally {
+                isNegotiatingSilentAudio = false
+                track.dispose()
+                source.dispose()
+                heldDtlsParameters?.let { onConnect(transport, it) }
+                heldDtlsParameters = null
+            }
+        }
 
         override fun onConnect(transport: Transport, dtlsParameters: String) {
             if (ended.isCompleted) return
+            if (isNegotiatingSilentAudio) {
+                heldDtlsParameters = dtlsParameters
+                return
+            }
             connectTransport(transport, dtlsParameters, socket, ended)
         }
 
@@ -7971,6 +8008,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
         override fun onProduce(transport: Transport, kind: String, rtpParameters: String, appData: String): String {
             if (ended.isCompleted) return ""
+            if (isNegotiatingSilentAudio) return SILENT_AUDIO_ID
             return produceSignal(transport, kind, rtpParameters, appData, socket, ended)
         }
 
