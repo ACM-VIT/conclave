@@ -1,7 +1,7 @@
 # Build stage: the compiler toolchain and pnpm exist only here.
 # Using debian-slim instead of alpine because mediasoup ships pre-built for glibc only.
 # Trixie supplies the glibc/libstdc++ versions required by current mediasoup worker prebuilds.
-FROM node:22-trixie-slim AS build
+FROM node:22.24.0-trixie-slim AS build
 
 WORKDIR /app
 
@@ -33,7 +33,7 @@ RUN pnpm --filter @conclave/sfu run build:canary
 # Runtime stage: Node, the installed production dependencies (including the
 # mediasoup worker binary) and the SFU sources, all owned by root and read-only
 # to the unprivileged `node` user. Only /var/lib/conclave is writable.
-FROM node:22-trixie-slim
+FROM node:22.24.0-trixie-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends dumb-init ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
