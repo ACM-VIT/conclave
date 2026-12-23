@@ -19,6 +19,8 @@ import org.mediasoup.droid.SendTransport
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.webrtc.AudioTrack
+import org.webrtc.FakeAudioPeerConnectionFactory
 import org.webrtc.MediaStreamTrack
 import org.webrtc.RtpParameters
 import org.webrtc.ScreenCapturerAndroid
@@ -38,7 +40,11 @@ class VideoProducerRefreshTests {
         @Volatile var closed = false
         override fun getId(): String = fakeId ?: ""
         override fun isClosed(): Boolean = closed
-        override fun close() { closed = true }
+        var onClose: (() -> Unit)? = null
+        override fun close() {
+            closed = true
+            onClose?.invoke()
+        }
         override fun pause() {}
         override fun resume() {}
         override fun setMaxSpatialLayer(spatialLayer: Int) {}
@@ -51,11 +57,19 @@ class VideoProducerRefreshTests {
         override fun state(): MediaStreamTrack.State = MediaStreamTrack.State.LIVE
     }
 
+    class FakeSilentTrack : AudioTrack(0L) {
+        var onEvent: ((String) -> Unit)? = null
+        override fun id(): String = "silent-audio"
+        override fun dispose() { onEvent?.invoke("silent track disposed") }
+    }
+
     class AckingSocket : io.socket.client.Socket(null, "/", null) {
         @Volatile var holdNextClose = false
         @Volatile var heldClose: io.socket.client.Ack? = null
+        @Volatile var onEmit: ((String, List<Any?>) -> Unit)? = null
         override fun emit(event: String?, vararg args: Any?): io.socket.emitter.Emitter {
             val ack = args.lastOrNull() as? io.socket.client.Ack
+            onEmit?.invoke(event.orEmpty(), args.toList())
             if (event == "closeProducer" && holdNextClose) {
                 holdNextClose = false
                 heldClose = ack
@@ -72,6 +86,8 @@ class VideoProducerRefreshTests {
         var firstAck: CountDownLatch? = null
         var heldProduce = 1
         var idPrefix: String? = null
+        var session: Listener? = null
+        var onEvent: ((String) -> Unit)? = null
         override fun isClosed(): Boolean = false
         override fun getId(): String = "send-1"
         override fun close() {}
@@ -83,15 +99,25 @@ class VideoProducerRefreshTests {
             codec: String?,
             appData: String?,
         ): Producer {
+            val kind = if (track is AudioTrack) "audio" else "video"
+            onEvent?.invoke("negotiate $kind active=${encodings.orEmpty().map { it.active }}")
+            val dtls = "{\"role\":\"client\",\"fingerprints\":[{\"algorithm\":\"sha-256\",\"value\":\"00\"}]}"
+            if (track is AudioTrack) session?.onConnect(this, dtls)
+            session?.onProduce(this, kind, "{}", appData.orEmpty())
+            if (track is AudioTrack) {
+                return newProducer("silent").also { it.onClose = { onEvent?.invoke("silent producer closed") } }
+            }
             onProduce?.invoke(encodings.orEmpty())
             val produced = maxBitrates!!
             produced.add(encodings.orEmpty().maxOf { it.maxBitrateBps ?: 0 })
             if (produced.size == heldProduce) firstAck!!.await(5, TimeUnit.SECONDS)
-            return (Unsafe::class.java.getDeclaredField("theUnsafe").let {
-                it.isAccessible = true
-                it.get(null) as Unsafe
-            }.allocateInstance(FakeProducer::class.java) as FakeProducer).also { it.fakeId = "${idPrefix}-${produced.size + 1}" }
+            return newProducer("${idPrefix}-${produced.size + 1}")
         }
+
+        private fun newProducer(id: String): FakeProducer = (Unsafe::class.java.getDeclaredField("theUnsafe").let {
+            it.isAccessible = true
+            it.get(null) as Unsafe
+        }.allocateInstance(FakeProducer::class.java) as FakeProducer).also { it.fakeId = id }
     }
 
     private class Call(
@@ -185,6 +211,47 @@ class VideoProducerRefreshTests {
         CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()).launch(start = CoroutineStart.UNDISPATCHED) {
             media.refreshLocalMediaForQualitySettings()
         }
+    }
+
+    @Test
+    fun aCameraProducedFirstFollowsOneSilentAudioSectionTheSfuNeverSees() {
+        val call = publishingCall("camera")
+        val events = CopyOnWriteArrayList<String>()
+        val session = call.media.SendSessionListener(field("socketManager").get(call.media) as SocketIOManager)
+        val factory = unsafe.allocateInstance(FakeAudioPeerConnectionFactory::class.java) as FakeAudioPeerConnectionFactory
+        factory.makeTrack = {
+            (unsafe.allocateInstance(FakeSilentTrack::class.java) as FakeSilentTrack).also { it.onEvent = { event -> events.add(event) } }
+        }
+        call.transport.session = session
+        call.transport.onEvent = { events.add(it) }
+        call.socket.onEmit = { event, args ->
+            when (event) {
+                "connectProducerTransport" -> events.add("signal connect")
+                "produce" -> events.add("signal ${(args.first() as JSONObject).getString("kind")}")
+            }
+        }
+        field("sendSession").set(call.media, session)
+        field("peerConnectionFactory").set(call.media, factory)
+        call.firstAck.countDown()
+
+        changeSettings(call.media, cameraMaxBitrateBps = 1_650_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
+        changeSettings(call.media, cameraMaxBitrateBps = 1_200_000, screenMaxBitrateBps = 2_500_000)
+        pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-3" }
+
+        assertEquals(
+            listOf(
+                "negotiate audio active=[false]",
+                "silent producer closed",
+                "silent track disposed",
+                "signal connect",
+                "negotiate video active=[true, true, true]",
+                "signal video",
+                "negotiate video active=[true, true, true]",
+                "signal video",
+            ),
+            events.toList(),
+        )
     }
 
     @Test

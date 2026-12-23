@@ -7,7 +7,9 @@ package org.webrtc
 class FakeAudioPeerConnectionFactory : PeerConnectionFactory(0L) {
     var makeTrack: (() -> AudioTrack)? = null
 
-    override fun createAudioSource(constraints: MediaConstraints?): AudioSource = AudioSource(0L)
+    override fun createAudioSource(constraints: MediaConstraints?): AudioSource = object : AudioSource(0L) {
+        override fun dispose() {}
+    }
 
     override fun createAudioTrack(id: String?, source: AudioSource?): AudioTrack =
         makeTrack?.invoke() ?: throw IllegalStateException("No fake audio track")
