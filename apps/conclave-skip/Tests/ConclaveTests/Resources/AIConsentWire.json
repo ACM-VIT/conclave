@@ -1,0 +1,122 @@
+{
+  "companies": [
+    "sarvam",
+    "openai",
+    "anthropic"
+  ],
+  "agreedLists": [
+    [],
+    [
+      "sarvam"
+    ],
+    [
+      "openai"
+    ],
+    [
+      "anthropic"
+    ],
+    [
+      "sarvam",
+      "openai",
+      "anthropic"
+    ]
+  ],
+  "assistantRefusal": {
+    "code": "ai_consent_required",
+    "companies": [
+      "anthropic",
+      "sarvam"
+    ]
+  },
+  "notesRefusals": [
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "session.start",
+      "requestId": "request-1"
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "session.takeover",
+      "requestId": "request-1"
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "session.resume"
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "minutes.refresh"
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1"
+    }
+  ],
+  "unreadableRefusals": [
+    {
+      "code": "ai_consent_required",
+      "companies": [],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1"
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "somebody-new"
+      ],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1"
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": "sarvam",
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1"
+    },
+    {
+      "code": "something_else",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1"
+    },
+    {
+      "code": "ai_consent_required",
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1"
+    }
+  ]
+}
