@@ -200,6 +200,7 @@ class SafetyBridgeTests {
         assertNull(consent.prompt)
         assertNull(outcome)
         wire.push("ai:changed", room(text = "claude-opus-5-5"))
+        waitFor("the person is asked") { consent.prompt != null }
         assertEquals(listOf("Anthropic"), consent.prompt!!.providers.toList())
         consent.cancel(id = consent.prompt!!.id)
         waitFor("the question ends") { outcome != null }
