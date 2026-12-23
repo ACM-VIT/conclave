@@ -21,7 +21,11 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 2. Nobody in the meeting is told, the host included.
 3. The SFU keeps the last 500 messages of a room, direct messages included, and the last 200 people who left. It keeps them in memory, for reports only, until the room closes. They are never replayed to a client.
 4. A direct message can be reported by the person it was sent to and by nobody else. Anyone else gets the answer for a message that does not exist.
-5. One person can send a limited number of reports, counted by account and not by socket.
+5. Reports are limited per person, per room and for the whole server, all at once. A refusal by one limit uses up nothing in the others.
+   - A person is an account, or the identity the room keeps for one guest across tabs. A socket and a seat are not people.
+   - A guest can throw their pass away and come back as somebody new, so only the room and server limits protect the mailbox from guests.
+   - Guests and signed-in people have separate room and server budgets. A flood from throwaway guests cannot keep a signed-in person from being heard.
+   - Every refusal says how long to wait in `retryAfterMs`. The sheet then says when to try again and gives the address to write to.
 
 **An AI company is named before it gets anything.** The rules for who gets what are in `lib/ai-consent.ts`, next to the text that names them.
 
@@ -32,6 +36,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
    - The list goes with `POST /api/conclave/assistant`, `session.start`, `session.takeover`, `session.resume`, `minutes.refresh` and `qa.ask`. A caption language switch and an automatic resume are takeovers, so they cannot skip it.
    - The route answers 403. The worker answers `consent.required`, and only to the person who asked.
    - After a refusal the client shows the sheet with the names it got, and repeats the request after a yes. If the server refuses a company that was already on the list it got, the client shows an error instead of asking again.
+   - A yes belongs to the notes, the meeting and the request it was asked for. The refusal names the notes in `notesStartedAt`, or null when there are none, and the repeated request sends that back. The worker refuses it when other notes, or none, are in the room by then. The client also closes the sheet when the notes or the meeting change.
    - A yes to live notes also covers the minutes, because its sheet names the company that writes them. A yes to the minutes does not cover speech.
    - What the worker does by itself carries no list: minutes written in the background, a new connection to the same company, a restore after a restart. It continues notes that a person agreed to start, and the notice below names the companies.
 9. Each person has one set of companies they have been told about in this meeting. A company joins the set when they press OK on a notice that names it, when they agree to it to start or resume the notes that are running, or when they pick it in the room's AI settings. A yes from an earlier meeting does not count, and neither does a pick made before they knew that notes are on.
@@ -44,6 +49,8 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 
 - There is no new service, table or login to run. A report can be read by anyone who can read that mailbox.
 - If mail is not configured on an SFU, every report fails and says so. Production needs the mail worker's address and secret, even with scheduling mail turned off.
+- Each SFU counts reports by itself and forgets the counts when it restarts.
+- Guests who flood a room can keep other guests in it waiting for as long as they go on. Those people can still write to the address on the sheet.
 - Direct messages now stay in the memory of the SFU until the room closes. The privacy policy has to say so.
 - A report about a meeting that ended, or about a message older than the last 500, has to be written by hand. The support page says how.
 - Consent is remembered by the browser. Another browser or a cleared one asks again.
@@ -57,14 +64,18 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - **Let the client send the message text with the report:** rejected. Anyone could then report words that nobody wrote.
 - **Store reports in a database:** rejected. It needs a schema, a tool to read it and a retention rule, for a mailbox's worth of reports.
 - **Keep only public messages:** rejected. A direct message is where a person is most likely to be harassed.
+- **One budget for everybody in a room:** rejected. Whoever is being reported could use it up with guest passes and silence the whole room.
 - **Say yes before the mail worker answers:** rejected. The person would think that somebody will read a report that was lost.
 - **One consent for all AI:** rejected. A person who agreed to one company has not agreed to the next one a host picks.
 - **Let the client check the settings again right before it sends:** rejected. It makes the gap shorter and never closes it, because the server picks the company after the request arrives.
+- **Let only the client close the sheet when the notes change:** rejected. The yes can be on its way while the news about the new notes is still coming.
 - **Keep each person's answers on the server:** rejected. A meeting has no database of people, and a guest has no account to store them under.
 
 ## Code
 
 - `packages/meeting-core/src/report.ts`: `reportRequestSchema`, `reportAckSchema`
+- `packages/sfu/server/socket/rateLimit.ts`: `REPORT_LIMITS`
+- `packages/sfu/server/apps/authority/rate.ts`: `RateBuckets.takeAll`
 - `packages/sfu/config/classes/ReportEvidence.ts`: `ReportEvidence`, `messageSeenBy`
 - `packages/sfu/server/socket/handlers/reportHandlers.ts`: `registerReportHandlers`
 - `packages/sfu/server/reportEmails.ts`: `buildReportEmailMessage`, `reportEmailAddress`
@@ -72,12 +83,14 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `packages/sfu/test/report-handlers.test.ts`, `packages/sfu/test/meeting-privacy.test.ts`
 - `packages/meeting-core/src/ai-consent.ts`: `agreedCompaniesSchema`, `aiConsentRefusal`, `aiConsentRefusalSchema`, `notesConsentRefusalSchema`
 - `packages/meeting-core/src/transcript-types.ts`: `TranscriptSessionState`
-- `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`, `refuseWithoutConsent`
+- `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`, `refuseWithoutConsent`, `refuseForOtherNotes`
 - `apps/web/src/app/api/conclave/assistant/route.ts`: `POST`
 - `apps/web/src/app/lib/ai-consent.ts`: `companiesInUse`, `chosenNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
 - `apps/web/src/app/hooks/useAiConsent.ts`: `confirmAiUse`, `agreedCompanies`, `agreeAfterRefusal`
-- `apps/web/src/app/hooks/useMeetChat.ts`: `requestAnswerOnceAgreed`
-- `apps/web/src/app/hooks/useMeetingTranscript.ts`: `requestSession`, `repeatOnceAgreed`, `isSessionKnown`
+- `apps/web/src/app/hooks/useMeetChat.ts`: `requestAnswerOnceAgreed`, `currentMeetingRef`
+- `apps/web/src/app/hooks/useMeetingRecap.ts`: `useMeetingRecap`
+- `apps/web/src/app/components/ReportDialog.tsx`: `waitText`
+- `apps/web/src/app/hooks/useMeetingTranscript.ts`: `requestSession`, `repeatOnceAgreed`, `leaveCurrentNotes`, `isSessionKnown`
 - `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`, `ownChanges`
 - `packages/sfu/server/socket/handlers/roomAiHandlers.ts`: `ai:configure`
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
