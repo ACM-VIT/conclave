@@ -54,7 +54,15 @@ const loseConnection = async (sfu: Sfu, seat: Seat) => {
 
 describe.each([
   { access: "on", publicAccess: true },
+  { access: "off", publicAccess: false },
 ])("the attendee code with Public access $access", ({ publicAccess }) => {
+  it("is asked of everyone who opens the link", async () => {
+    const { sfu, slug } = await webinar({ publicAccess, inviteCode: CODE });
+    expect((await watch(sfu, slug, "Eve")).answer).toEqual(NEEDS_CODE);
+    expect((await watch(sfu, slug, "Eve", "coffee-time")).answer).toEqual(WRONG_CODE);
+    expect((await watch(sfu, slug, "Eve", CODE)).answer).toMatchObject(WATCHING);
+  });
+
   it("is not asked of a viewer who comes back to their seat after the host set it", async () => {
     const { sfu, host, slug } = await webinar({ publicAccess });
     const ben = await watch(sfu, slug, "Ben");
