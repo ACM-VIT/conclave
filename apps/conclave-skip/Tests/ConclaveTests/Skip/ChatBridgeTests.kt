@@ -109,7 +109,7 @@ class ChatBridgeTests {
             "👍", "me")
         assertEquals(listOf("a", "me"), toggled.toList().first().userIds.toList())
         assertEquals(2, chat.reactors("s-1", "👍").count)
-        assertFalse(chat.rows.entry("s-1").row.canReport)
+        assertTrue(chat.rows.entry("s-1").row.canReport)
     }
 
     @Test

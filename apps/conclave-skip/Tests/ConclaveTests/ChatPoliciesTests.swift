@@ -233,7 +233,7 @@ struct ChatPoliciesTests {
         let open = Self.presenter(Self.inputs(messages))
         let peer = Self.row(open, "s-1")
         #expect(peer.canReply && peer.canReact && peer.canMessagePrivately && peer.canHideSender && peer.canCopy && peer.canCopyLink)
-        #expect(!peer.canReport)
+        #expect(peer.canReport && Self.row(open, "s-2").canReport)
         #expect(!Self.row(open, "s-2").canReact && Self.row(open, "s-2").canReply)
         #expect(!Self.row(open, "optimistic-3").canReply && !Self.row(open, "optimistic-3").canReact)
         let assistant = Self.row(open, "s-4")
@@ -244,9 +244,8 @@ struct ChatPoliciesTests {
         #expect(!Self.row(reactionsOff, "s-1").canReact)
         let host = Self.presenter(Self.inputs(messages, isHost: true, reactionsEnabled: false))
         #expect(Self.row(host, "s-1").canReact)
-        for rowId in open.timeline.rowIds {
-            #expect(!Self.row(open, rowId).canReport)
-        }
+        #expect(!Self.row(open, "optimistic-3").canReport && assistant.canReport)
+        #expect(Self.row(locked, "s-1").canReport)
     }
 
     @Test func thePanelSnapshotCarriesTheLockAndTheGate() {

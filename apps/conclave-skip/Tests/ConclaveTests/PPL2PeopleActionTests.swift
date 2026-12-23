@@ -85,7 +85,7 @@ struct PPL2PeopleActionTests {
         people.apply(hostRoster(isAdmin: false, hostUserId: me, local: priya))
         let onHost = people.rows.entry(for: me).model.actions
         #expect(PeopleActionPolicy.groupOrder(onHost) == [0])
-        #expect(onHost.map { $0.action } == [.pin, .sendPrivateMessage, .hideMessages, .muteForMe, .localVolume])
+        #expect(onHost.map { $0.action } == [.pin, .sendPrivateMessage, .hideMessages, .report, .muteForMe, .localVolume])
     }
 
     @Test func recoveringDisablesHostItemsWithTheReason() {
@@ -106,7 +106,7 @@ struct PPL2PeopleActionTests {
                                        isDestructive: false, needsConfirmation: false, isSwipe: false)]
         #expect(PeopleActionPolicy.tileActions(actions + extra) == actions)
         let titles = PeopleActionTitles(pin: "Pin", unpin: "Unpin", sendPrivateMessage: "DM", hideMessages: "Hide",
-                                        showMessages: "Show", changeName: "Name", lowerHand: "Lower", mute: "Mute",
+                                        showMessages: "Show", report: "Report", changeName: "Name", lowerHand: "Lower", mute: "Mute",
                                         turnOffCamera: "Cam", stopScreenShare: "Share", stopScreenAudio: "Audio",
                                         makeCoHost: "Co", makeHost: "Host", moveToAudience: "Aud", remove: "Remove",
                                         reasonReconnecting: "r", reasonOffline: "o", reasonNotJoined: "n", reasonPending: "p",

@@ -126,10 +126,5 @@ struct CHT3MessageActionsTests {
         #expect(chat.hiddenSenderIds.isEmpty)
     }
 
-    @Test func reportStaysHiddenUntilTheWp10Backend() throws {
-        let chat = ChatPoliciesTests.presenter(ChatPoliciesTests.inputs([ChatPoliciesTests.peer("s-1", "hi", at: 0)]))
-        #expect(!ChatPoliciesTests.row(chat, "s-1").canReport)
-    }
-
 }
 #endif
