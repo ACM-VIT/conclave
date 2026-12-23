@@ -77,7 +77,7 @@ const ROW_KEYWORDS: Record<string, string> = {
   "screen-share": "present presentation share screen stop",
   chat: "chat messages send message text",
   participants: "people members attendees who",
-  games: "games play chess wordle trivia long shot bluff imposter",
+  games: "games play chess letters word trivia long shot bluff imposter",
   transcript: "captions transcript subtitles cc",
   "ai-settings": "ai assistant keys api openai anthropic claude models minutes settings",
   "host-controls": "host admin moderation settings",

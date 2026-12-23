@@ -747,7 +747,7 @@ export default function WordleGame({
         readOnly={readOnly}
         canStart={players.length >= minPlayers}
         disabledLabel={`Need at least ${minPlayers} player${minPlayers > 1 ? "s" : ""}`}
-        startLabel="Start Wordle"
+        startLabel="Start Letters"
         onStart={() => {
           void runMove({ type: "start" });
         }}
@@ -921,7 +921,7 @@ export default function WordleGame({
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
         <div style={{ minWidth: 0, flex: 1 }}>
           <p style={{ margin: 0, color: wordleAccent, fontFamily: HEAD_FONT, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-            {isTeamMode ? "Team Wordle" : isRandomMode ? "Wordle" : pub.setterName ? `Set by ${pub.setterName}` : "Wordle"}
+            {isTeamMode ? "Team Letters" : isRandomMode ? "Letters" : pub.setterName ? `Set by ${pub.setterName}` : "Letters"}
             {isTeamMode && !isRandomMode && pub.setterName ? ` · set by ${pub.setterName}` : ""}
             {pub.totalRounds > 1 ? ` · Round ${pub.currentRound}/${pub.totalRounds}` : ""}
           </p>

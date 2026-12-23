@@ -348,7 +348,7 @@ const decodeWordleMove = (move: GameMove): WordleMove => {
 
 export const wordleModule: GameModule<WordleState> = {
   id: "wordle",
-  name: "Wordle",
+  name: "Letters",
   description: "Guess a hidden five-letter word",
   minPlayers: 1,
   maxPlayers: 32,
@@ -437,10 +437,10 @@ export const wordleModule: GameModule<WordleState> = {
     switch (m.type) {
       case "start": {
         if (!ctx.isAdmin(move.playerId)) {
-          throw new GameMoveError("Only the host can start Wordle");
+          throw new GameMoveError("Only the host can start Letters");
         }
         if (state.phase !== "lobby") {
-          throw new GameMoveError("Wordle has already started");
+          throw new GameMoveError("Letters has already started");
         }
         const minPlayers = state.wordSource === "setter" ? 2 : 1;
         if (ctx.activePlayers.length < minPlayers) {
@@ -495,7 +495,7 @@ export const wordleModule: GameModule<WordleState> = {
       }
       case "guess": {
         if (state.phase !== "playing") {
-          throw new GameMoveError("Wordle is not accepting guesses right now");
+          throw new GameMoveError("Letters is not accepting guesses right now");
         }
         if (!state.targetWord) {
           throw new GameMoveError("Word is not set yet");
@@ -601,7 +601,7 @@ export const wordleModule: GameModule<WordleState> = {
         }
         const turnId = currentTurnId(state);
         if (!state.team || !turnId) {
-          throw new GameMoveError("Wordle is not accepting guesses right now");
+          throw new GameMoveError("Letters is not accepting guesses right now");
         }
         if (turnId !== move.playerId) {
           throw new GameMoveError("You can only pass on your own turn");

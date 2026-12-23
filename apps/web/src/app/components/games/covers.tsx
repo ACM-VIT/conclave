@@ -19,7 +19,7 @@ const GAME_NAMES: Record<string, string> = {
   "most-likely-to": "Most Likely To",
   reaction: "Reaction",
   imposter: "Imposter",
-  wordle: "Wordle",
+  wordle: "Letters",
   chess: "Chess",
   zip: "Zip",
 };
