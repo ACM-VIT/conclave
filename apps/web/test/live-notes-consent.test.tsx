@@ -36,11 +36,14 @@ describe("starting live notes", () => {
   const configureFeature = vi.fn();
   const ask = vi.fn();
   let roomAi: RoomAiController;
+  let keys: Partial<Record<"openai" | "sarvam" | "anthropic", boolean>>;
 
   const panel = (status: string) =>
     ({
       session: { status, transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" },
-      globalProviderKeysAvailable: { sarvam: true, anthropic: true },
+      globalProviderKeysAvailable: keys,
+      supportsCaptionLanguage: true,
+      captionLanguageDefaults: {},
       canStart: true,
       allSegments: [],
       qaMessages: [],
@@ -50,7 +53,7 @@ describe("starting live notes", () => {
     }) as unknown as MeetingTranscriptController;
 
   function Meeting({ status = "idle" }: { status?: string }) {
-    const consent = useAiConsent(true);
+    const consent = useAiConsent(true, async () => roomAi.state);
     return (
       <>
         <TranscriptPanel
@@ -69,6 +72,7 @@ describe("starting live notes", () => {
   beforeEach(() => {
     start.mockReset().mockResolvedValue(true);
     ask.mockReset().mockResolvedValue(true);
+    keys = { openai: true, sarvam: true, anthropic: true };
     configure.mockReset().mockResolvedValue(null);
     configureFeature.mockReset().mockResolvedValue(null);
     roomAi = {
@@ -97,6 +101,39 @@ describe("starting live notes", () => {
     await submit();
     await press("Start Live Notes");
     expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts with the company and language in force when the person agrees, not when they pressed start", async () => {
+    window.localStorage.setItem("conclave:caption-language", "en");
+    const speechBy = (model: string) => ({
+      ...roomAi,
+      state: { ...roomAi.state, features: { transcription: { model } } },
+    });
+    roomAi = speechBy("gpt-live-transcribe");
+    await act(async () => root.render(<Meeting />));
+    await submit();
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("speech to OpenAI and Anthropic");
+
+    roomAi = speechBy("saaras:v3");
+    await act(async () => root.render(<Meeting />));
+    await press("Start Live Notes");
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain("speech to Sarvam and Anthropic");
+    await press("Start Live Notes");
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(start).toHaveBeenCalledWith(
+      expect.objectContaining({ transcriptModel: "saaras:v3", language: "en", providerLanguage: "en-IN" }),
+    );
+    expect(configureFeature).not.toHaveBeenCalled();
+  });
+
+  it("starts nothing when the new company needs a key that nobody has given", async () => {
+    await act(async () => root.render(<Meeting />));
+    await submit();
+    keys = { anthropic: true };
+    await act(async () => root.render(<Meeting />));
+    await press("Start Live Notes");
+    expect(start).not.toHaveBeenCalled();
+    expect(container.querySelector('input[type="password"]')).not.toBeNull();
   });
 
   it("starts nothing when someone else started the notes while the sheet was open", async () => {
