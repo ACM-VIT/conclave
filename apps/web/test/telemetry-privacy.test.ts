@@ -446,7 +446,9 @@ describe("exceptions", () => {
     [`${SITE}/_next/static/media/3u-6_1om1fv26.js`, "[path]"],
     [`${SITE}/_next/static/chunks/3u-6_1om1fv26.js`, "[path]"],
     [`${SITE}/noise-suppressor/0.4.1/rnnoise-worklet.js`, "/noise-suppressor/0.4.1/rnnoise-worklet.js"],
+    [`${SITE}/noise-suppressor/0.4.2/rnnoise-worklet.js`, "/noise-suppressor/0.4.2/rnnoise-worklet.js"],
     ["https://cdn.example.net/noise-suppressor/0.4.1/rnnoise-worklet.js", "[path]"],
+    ["https://cdn.example.net/noise-suppressor/0.4.2/rnnoise-worklet.js", "[path]"],
   ])("sends the frame file %s as %s", (filename, expected) => {
     const event = exceptionEvent();
     event.properties.$exception_list[0].stacktrace.frames[1].filename = filename;

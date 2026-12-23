@@ -3999,7 +3999,7 @@ export function useMeetMedia({
             getPublishNetworkProfile(),
           ),
           stopTracks: false,
-          appData: { type: "webcam" as ProducerType, paused: shouldStartPaused },
+          appData: { type: "webcam", paused: shouldStartPaused },
         });
 
         if (!recoveryHolds()) {

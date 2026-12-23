@@ -8,23 +8,12 @@ import { getRenderableParticipantVideoStream } from "../lib/participant-media";
 import type { Participant } from "../lib/types";
 import { isSystemUserId } from "../lib/utils";
 
-
-interface DocumentPictureInPictureWindow extends Window {
-}
-
-interface DocumentPictureInPicture extends EventTarget {
-  requestWindow(options?: {
-    width?: number;
-    height?: number;
-    disallowReturnToOpener?: boolean;
-  }): Promise<DocumentPictureInPictureWindow>;
-  window: DocumentPictureInPictureWindow | null;
-}
-
-declare global {
-  interface Window {
-    documentPictureInPicture?: DocumentPictureInPicture;
-  }
+function supportsPopout(target: Window): target is Window & {
+  documentPictureInPicture: {
+    requestWindow(options: { width: number; height: number }): Promise<Window>;
+  };
+} {
+  return "documentPictureInPicture" in target;
 }
 
 export interface UseMeetPopoutOptions {
@@ -339,8 +328,9 @@ export function useMeetPopout({
   useEffect(() => { onToggleCameraRef.current = onToggleCamera; }, [onToggleCamera]);
   useEffect(() => { onLeaveRef.current = onLeave; }, [onLeave]);
 
-  const isPopoutSupported =
-    typeof window !== "undefined" && "documentPictureInPicture" in window;
+  const popout = typeof window !== "undefined" && supportsPopout(window)
+    ? window.documentPictureInPicture
+    : null;
 
   const remoteParticipants = useSmartParticipantOrder(
     Array.from(participants.entries())
@@ -567,15 +557,14 @@ export function useMeetPopout({
   }, []);
 
   const openPopout = useCallback(async () => {
-    if (!isPopoutSupported || !isJoined || isPopoutActive) return;
+    if (!popout || !isJoined || isPopoutActive) return;
 
     let pipWin: Window | null = null;
     try {
       cleanupPopoutResources();
-      pipWin = await window.documentPictureInPicture!.requestWindow({
+      pipWin = await popout.requestWindow({
         width: 380,
         height: 320,
-        disallowReturnToOpener: false,
       });
 
       popoutWindowRef.current = pipWin;
@@ -676,7 +665,7 @@ export function useMeetPopout({
       console.warn("[Popout] Failed to open popout:", err);
     }
   }, [
-    isPopoutSupported,
+    popout,
     isJoined,
     isPopoutActive,
     updatePopoutContent,
@@ -719,7 +708,7 @@ export function useMeetPopout({
 
   return {
     isPopoutActive,
-    isPopoutSupported,
+    isPopoutSupported: Boolean(popout),
     openPopout,
     closePopout,
   };
