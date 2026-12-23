@@ -103,6 +103,42 @@ it("keeps the sign-in when the SFU cannot finish", async () => {
   expect((await call()).status).toBe(200);
 });
 
+it.each([
+  ["cannot be reached", () => Promise.reject(new TypeError("fetch failed"))],
+  ["times out after it may have deleted everything", () => Promise.reject(new DOMException("timed out", "TimeoutError"))],
+  ["fails", async () => new Response(null, { status: 502 })],
+  ["redirects", async () => new Response(null, { status: 302, headers: { location: "https://example.test" } })],
+  ["answers with a page", async () => new Response("<html></html>")],
+])("asks the next SFU when the first %s", async (_, first) => {
+  vi.stubEnv("SFU_URLS", "https://one.example.test,https://two.example.test,https://three.example.test");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  forward.mockImplementationOnce(first);
+  expect((await call()).status).toBe(200);
+  expect(forward.mock.calls.map(([url, init]) => [url, new Headers(init.headers).get("x-user-email")])).toEqual([
+    ["https://one.example.test/account/delete", email],
+    ["https://two.example.test/account/delete", email],
+  ]);
+});
+
+it("does not take a refusal to another SFU", async () => {
+  vi.stubEnv("SFU_URLS", "https://one.example.test,https://two.example.test");
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  forward.mockResolvedValueOnce(Response.json({ error: "Booking is syncing" }, { status: 409 }));
+  expect((await call()).status).toBe(503);
+  expect(forward).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the sign-in when no SFU answers", async () => {
+  vi.stubEnv("SFU_URLS", "https://one.example.test,https://two.example.test");
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  forward.mockRejectedValue(new TypeError("fetch failed"));
+  const response = await call();
+  expect(response.status).toBe(503);
+  expect(forward).toHaveBeenCalledTimes(2);
+  expect(response.headers.getSetCookie().some((value) => /session_token=.*Max-Age=0/i.test(value))).toBe(false);
+});
+
 it("rejects unverified email outside development and a missing session", async () => {
   development.on = false;
   expect((await call()).status).toBe(403);
