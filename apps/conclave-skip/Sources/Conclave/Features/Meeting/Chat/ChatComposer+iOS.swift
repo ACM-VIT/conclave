@@ -325,8 +325,7 @@ struct ChatComposer: View {
     }
 
     private func dispatchSend() -> ChatSendResult {
-        let result = dismissedPreviewURL.isEmpty ? chat.send(text: text)
-            : chat.send(text: text, suppressEmbedsFor: dismissedPreviewURL)
+        let result = chat.send(text: text, suppressEmbedsFor: dismissedPreviewURL, afterConsent: { _ = dispatchSend() })
         if result == ChatSendResult.dispatched {
             sentMessages += 1
             text = ""

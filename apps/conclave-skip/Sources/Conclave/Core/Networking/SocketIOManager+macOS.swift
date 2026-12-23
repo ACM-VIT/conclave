@@ -25,6 +25,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -373,6 +374,7 @@ final class SocketIOManager {
             capabilities: TranscriptTokenCapabilities(start: false, takeover: false, stop: false, ask: false, relayAudio: false)
         )
     }
+    func getRoomAIState() async throws -> RoomAIState { RoomAIState(assistantModel: nil, features: nil) }
     func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
         testReports.append(request)
         return testReportDelivers

@@ -1917,6 +1917,9 @@
     "Connection timed out" : {
       "extractionState" : "manual"
     },
+    "Continue" : {
+      "extractionState" : "manual"
+    },
     "Continue the transcript" : {
       "extractionState" : "manual"
     },
@@ -3212,6 +3215,9 @@
       "extractionState" : "manual"
     },
     "Live Notes Aren’t Available" : {
+      "extractionState" : "manual"
+    },
+    "Live notes send everyone’s speech to %@ to write captions, notes and minutes. Everyone in the meeting is told." : {
       "extractionState" : "manual"
     },
     "Live Video from %@" : {
@@ -5378,6 +5384,9 @@
       "extractionState" : "manual"
     },
     "Start Game" : {
+      "extractionState" : "manual"
+    },
+    "Start Live Notes" : {
       "extractionState" : "manual"
     },
     "Start Meeting" : {

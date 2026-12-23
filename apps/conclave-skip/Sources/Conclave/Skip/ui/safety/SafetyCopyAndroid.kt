@@ -22,3 +22,16 @@ internal fun reportFootnoteOf(context: Context, target: ReportTarget): String {
 }
 
 internal fun reportFailureOf(context: Context): String = conclaveStringOf(context, "saf_report_failed", ReportContact.email)
+
+internal fun aiProviderNamesOf(context: Context, providers: List<String>): String =
+    ListFormatter.getInstance(context.resources.configuration.locales[0]).format(providers)
+
+internal fun aiConsentTitleOf(context: Context, kind: AIConsentKind): String =
+    conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "trn_title" else "chat_mention_assistant")
+
+internal fun aiConsentMessageOf(context: Context, prompt: AIConsentPrompt): String =
+    conclaveStringOf(context, if (prompt.kind == AIConsentKind.liveNotes) "saf_consent_live_notes" else "saf_consent_assistant",
+        aiProviderNamesOf(context, prompt.providers.toList()))
+
+internal fun aiConsentConfirmOf(context: Context, kind: AIConsentKind): String =
+    conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "saf_start_live_notes" else "saf_continue")

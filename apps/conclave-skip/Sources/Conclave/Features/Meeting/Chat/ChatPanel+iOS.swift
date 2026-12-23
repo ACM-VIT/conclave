@@ -280,6 +280,8 @@ struct ChatPanel: View {
             .modifier(ChatAnnouncementPoster(chat: chat))
             .modifier(ChatFixtureBarHost())
             .modifier(ChatPhotoSheetHost(chat: chat, actions: actions))
+            .modifier(ReportSheetHost(report: chat.report, host: .chat))
+            .modifier(AIConsentSheetHost(consent: chat.aiConsent, host: .chat))
             .onAppear {
                 let pages = $path
                 actions.push = { page in pages.wrappedValue.append(page) }

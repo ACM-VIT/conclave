@@ -2009,6 +2009,15 @@ final class MeetingViewModel {
             }
         }
 
+        socketManager.onRoomAIChanged = { [weak self] next in
+            guard let self else { return }
+            let context = self.currentSocketEventContext()
+            Task { @MainActor in
+                guard self.isCurrentSocketEvent(context) else { return }
+                self.applyRoomAI(next)
+            }
+        }
+
         socketManager.onServerRestarting = { [weak self] notification in
             guard let self = self else { return }
             let eventContext = self.currentSocketEventContext()
@@ -8516,6 +8525,23 @@ final class MeetingViewModel {
         )
     }
 
+    private func liveNotesProviders() -> String {
+        guard transcriptState.liveNotes == LiveNotesState.live else { return "" }
+        return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: shell.aiConsent.room,
+                                                                   transcriptModel: transcriptState.sessionTranscriptModel,
+                                                                   qaModel: transcriptState.sessionQaModel))
+    }
+
+    private func applyRoomAI(_ next: RoomAIState) {
+        if shell.aiConsent.applyRoom(next) { requestStageRefresh() }
+    }
+
+    private func refreshRoomAI() async {
+        let context = currentSocketEventContext()
+        guard let next = try? await socketManager.getRoomAIState(), isCurrentSocketEvent(context) else { return }
+        applyRoomAI(next)
+    }
+
     func makeStageDetailsInputs() -> StageDetailsInputs {
         StageDetailsInputs.make(
             callSession: callSessionSerial,
@@ -8587,11 +8613,13 @@ final class MeetingViewModel {
             transcriptState.setLegacyPresentation(!NativeRouteFlags.shared.isEnabled(NativeRouteKey.call))
             openTranscriptStream()
             Task { [weak self] in await self?.transcriptService?.probeRelayAvailability() }
+            Task { [weak self] in await self?.refreshRoomAI() }
         } else if !wanted && transcriptStreamOpen {
             transcriptStreamOpen = false
             closeTranscriptStream()
         } else if wanted && recovered {
             Task { [weak self] in await self?.transcriptService?.probeRelayAvailability() }
+            Task { [weak self] in await self?.refreshRoomAI() }
         }
     }
 
@@ -10880,6 +10908,7 @@ final class MeetingViewModel {
         transcriptState.resetAll()
         recapCoordinator.reset()
         shell.transcript.reset()
+        shell.aiConsent.reset()
         state.roomId = ""
 
         resetAdaptiveVideoQualityState()

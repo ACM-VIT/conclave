@@ -37,6 +37,10 @@ final class ChatPresenter {
 
     @ObservationIgnored let embeds = ChatEmbedStore()
 
+    @ObservationIgnored let report = ReportPresenter()
+
+    @ObservationIgnored let aiConsent: AIConsentPresenter
+
     @ObservationIgnored var onCommand: ((ChatCommandRequest) -> Void)? = nil
 
     @ObservationIgnored var gifSearch: ((ChatGifKind, String, Int) async -> ChatGifPage)? = nil
@@ -122,7 +126,8 @@ final class ChatPresenter {
     static let initialGateLineStatus = DelayedStatus(phase: DelayedStatusPhase.shown, value: ChatSendGate.notJoined.rawValue,
                                                      deadline: 0.0)
 
-    init() {
+    init(aiConsent: AIConsentPresenter) {
+        self.aiConsent = aiConsent
         embeds.onResolved = { [weak self] _ in
             self?.embedDidResolve()
         }
@@ -290,7 +295,7 @@ final class ChatPresenter {
     }
 
     @discardableResult
-    func send(text: String, suppressEmbedsFor url: String = "") -> ChatSendResult {
+    func send(text: String, suppressEmbedsFor url: String = "", afterConsent: (() -> Void)? = nil) -> ChatSendResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let attachment = composer.attachment
         if trimmed.isEmpty && !attachment.isReady { return ChatSendResult.empty }
@@ -327,6 +332,12 @@ final class ChatPresenter {
             if route.kind == ChatRouteKind.publicText {
                 photoFileURL = attachment.thumbnailKey
             }
+        }
+        if route.kind == ChatRouteKind.assistant {
+            let resume: () -> Void = afterConsent ?? { [weak self] in
+                _ = self?.send(text: text, suppressEmbedsFor: url)
+            }
+            guard aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: resume) else { return ChatSendResult.awaitingConsent }
         }
         var implicitTarget = ""
         if route.kind == ChatRouteKind.privateText {
@@ -523,6 +534,9 @@ final class ChatPresenter {
     func retryAssistant(rowId: String) {
         let entry = rows.entry(for: rowId)
         guard let model = entry.assistant, model.canRetry else { return }
+        guard aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: { [weak self] in
+            self?.retryAssistant(rowId: rowId)
+        }) else { return }
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAssistant, rowId: rowId, messageId: entry.row.serverId))
     }
 

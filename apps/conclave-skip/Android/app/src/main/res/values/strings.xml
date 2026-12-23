@@ -2319,4 +2319,8 @@
     <string name="saf_send_report">Send Report</string>
     <string name="saf_report_sent">Report sent.</string>
     <string name="saf_report_failed">Couldn’t send the report. Email %1$s instead.</string>
+    <string name="saf_consent_live_notes">Live notes send everyone’s speech to %1$s to write captions, notes and minutes. Everyone in the meeting is told.</string>
+    <string name="saf_consent_assistant">Your question, the chat and the live notes go to %1$s to write the answer.</string>
+    <string name="saf_start_live_notes">Start Live Notes</string>
+    <string name="saf_continue">Continue</string>
 </resources>
