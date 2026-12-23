@@ -232,6 +232,16 @@ function MinutesStatusBar({
   );
 }
 
+const useCurrentNotes = (startedAt: number | null) => {
+  const signalRef = useRef<AbortSignal | undefined>(undefined);
+  useEffect(() => {
+    const notes = new AbortController();
+    signalRef.current = notes.signal;
+    return () => notes.abort();
+  }, [startedAt]);
+  return signalRef;
+};
+
 const START_ACCENT = "#4F9CF9";
 
 function CaptionLanguageSelect({
@@ -335,12 +345,7 @@ function StartStage({
   const separateTextProfiles = hasSeparateNotesProfiles(roomAi?.state);
   const textProfiles = notesTextProfiles(qaModel, roomAi?.state);
   const requiredTextProviders = [...new Set(textProfiles.filter(({settings}) => settings.enabled).map(({settings}) => getResponseProvider(settings.model)))];
-  const unmountRef = useRef<AbortController | null>(null);
-  useEffect(() => {
-    const unmount = new AbortController();
-    unmountRef.current = unmount;
-    return () => unmount.abort();
-  }, []);
+  const currentNotesRef = useCurrentNotes(transcript.session.startedAt);
   const missingTextProviders = requiredTextProviders.filter(name => !available(name) && name !== provider);
   const needsAssistantKey = missingTextProviders.includes(assistantProvider);
   const assistantCatalog = useAiModels(roomAi, {
@@ -424,7 +429,7 @@ function StartStage({
       const accepted = await confirmAiUse(
         "liveNotes",
         (room) => liveNotesCompanies(latestRef.current, room),
-        unmountRef.current?.signal,
+        currentNotesRef.current,
       );
       if (accepted) await latestRef.current.startNotes();
     } finally {
@@ -1144,12 +1149,7 @@ export default function TranscriptPanel({
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
-  const currentNotesRef = useRef<AbortSignal | undefined>(undefined);
-  useEffect(() => {
-    const notes = new AbortController();
-    currentNotesRef.current = notes.signal;
-    return () => notes.abort();
-  }, [session.startedAt]);
+  const currentNotesRef = useCurrentNotes(session.startedAt);
   const askAboutNotes = useCallback(
     async (question: string) =>
       (await confirmAiUse(
@@ -1157,7 +1157,7 @@ export default function TranscriptPanel({
         (room) => notesQuestionCompanies(sessionRef.current, room),
         currentNotesRef.current,
       )) && ask(question),
-    [ask, confirmAiUse],
+    [ask, confirmAiUse, currentNotesRef],
   );
 
   const handleCopy = async () => {
