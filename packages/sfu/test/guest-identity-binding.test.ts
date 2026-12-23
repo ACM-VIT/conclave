@@ -4142,7 +4142,9 @@ describe("what a participant's own action adds to the decision record", () => {
 
     await inTheAudience(state, { ...meetingTab, sessionId: "alice-2", joinMode: "webinar_attendee" });
 
-    expect(room.pendingClients.get(meetingTab.userId)?.userId).toBe(toPendingUserSnapshots(room)[0].participantUserId);
+    expect(room.pendingClients.get(meetingTab.userId)?.userId).toBe(
+      seatOfAccount(meetingTab.email, meetingTab.sessionId, { roomId: "room" }),
+    );
     expect(admitWaitingGuest(room, meetingTab.userId)).toEqual({ ok: true, admitted: [meetingTab.userId] });
     expect(waiting.peer.emit).toHaveBeenCalledWith("joinApproved", { roomId: "room" });
   });
