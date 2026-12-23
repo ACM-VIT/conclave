@@ -45,8 +45,9 @@ const liveSession = {
 let root: Root;
 let controller!: ReturnType<typeof useMeetingTranscript>;
 let startRelay: ReturnType<typeof vi.fn>;
+let relayStatus: ReturnType<typeof vi.fn>;
 
-async function mount(confirmAutomaticResume?: () => Promise<boolean>) {
+async function mount(confirmNotesStart: () => Promise<boolean> = async () => true) {
   const token = async () => ({
     roomId: "room",
     workerUrl: "https://transcript.test",
@@ -54,12 +55,6 @@ async function mount(confirmAutomaticResume?: () => Promise<boolean>) {
     expiresAt: Date.now() + 60_000,
     capabilities: { ask: true, start: true, stop: true, takeover: true },
   });
-  const status = vi.fn(async () => ({
-    status: "available" as const,
-    mode: "sfu" as const,
-    available: true,
-    updatedAt: Date.now(),
-  }));
   const participants = new Map();
   function Harness() {
     controller = useMeetingTranscript({
@@ -73,9 +68,9 @@ async function mount(confirmAutomaticResume?: () => Promise<boolean>) {
       activeSpeakerId: null,
       resolveDisplayName: () => "Host",
       getTranscriptToken: token,
-      getTranscriptSfuRelayStatus: status,
+      getTranscriptSfuRelayStatus: relayStatus,
       startTranscriptSfuRelay: startRelay,
-      confirmAutomaticResume,
+      confirmNotesStart,
     });
     return null;
   }
@@ -90,6 +85,12 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ id: "fixture" })));
   vi.stubGlobal("WebSocket", FakeSocket);
   FakeSocket.instances = [];
+  relayStatus = vi.fn(async () => ({
+    status: "available",
+    mode: "sfu",
+    available: true,
+    updatedAt: Date.now(),
+  }));
   startRelay = vi.fn(async () => ({
     success: true,
     status: "running",
@@ -739,5 +740,108 @@ describe("picking the notes up again without a click", () => {
     await act(async () => answer(true));
     await settle();
     expect(takeovers(socket)).toBe(0);
+  });
+});
+
+describe("asking before captions start or move to another connection", () => {
+  const requests = (socket: FakeSocket) =>
+    socket.sent.map(({ type }) => type).filter((type) => type === "session.start" || type === "session.takeover");
+  const holdAnswer = () => {
+    const answers: ((accepted: boolean) => void)[] = [];
+    const confirm = vi.fn(() => new Promise<boolean>((resolve) => answers.push(resolve)));
+    return { confirm, answer: (accepted: boolean) => act(async () => answers.shift()!(accepted)) };
+  };
+  const live = async (confirm: () => Promise<boolean>) => {
+    const socket = await mount(confirm);
+    await act(async () => socket.frame({ type: "session.state", session: liveSession }));
+    return socket;
+  };
+  const switchLanguage = async () => {
+    const settled = vi.fn();
+    await act(async () => {
+      void controller.takeover({ language: "hi" }).then(settled);
+    });
+    return settled;
+  };
+
+  it.each([true, false])("sends a language switch only after a yes (%s)", async (accepted) => {
+    const { confirm, answer } = holdAnswer();
+    const socket = await live(confirm);
+    const settled = await switchLanguage();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(requests(socket)).toEqual([]);
+    await answer(accepted);
+    expect(requests(socket)).toEqual(accepted ? ["session.takeover"] : []);
+    if (!accepted) expect(settled).toHaveBeenCalledWith(false);
+  });
+
+  it("asks about the models it is about to start", async () => {
+    const { confirm, answer } = holdAnswer();
+    const socket = await mount(confirm);
+    await act(async () => socket.frame({ type: "snapshot", session: { ...liveSession, status: "idle" } }));
+    await act(async () => {
+      void controller.start({ transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5", transportMode: "sfu" });
+    });
+    expect(confirm).toHaveBeenCalledWith({ transcriptModel: "saaras:v3", qaModel: "claude-haiku-5-5" });
+    expect(requests(socket)).toEqual([]);
+    await answer(true);
+    expect(requests(socket)).toEqual(["session.start"]);
+  });
+
+  it("asks last, so a company changed during the other checks is asked about", async () => {
+    let relayAnswers!: () => void;
+    const { confirm } = holdAnswer();
+    await live(confirm);
+    relayStatus.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          relayAnswers = () => resolve({ status: "available", mode: "sfu", available: true, updatedAt: 1 });
+        }),
+    );
+    await switchLanguage();
+    expect(confirm).not.toHaveBeenCalled();
+    await act(async () => relayAnswers());
+    expect(confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again after the notes connection was lost during the question", async () => {
+    const { confirm, answer } = holdAnswer();
+    const socket = await live(confirm);
+    await switchLanguage();
+    await act(async () => socket.close());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+    const next = FakeSocket.instances.at(-1)!;
+    expect(next).not.toBe(socket);
+    await act(async () => next.close());
+    await answer(true);
+    const last = FakeSocket.instances.at(-1)!;
+    expect(requests(last)).toEqual([]);
+    expect(confirm).toHaveBeenCalledTimes(2);
+    await answer(true);
+    expect(requests(last)).toEqual(["session.takeover"]);
+  });
+
+  it.each([
+    ["they stopped the notes", () => void controller.stop()],
+    [
+      "someone else took the notes over",
+      (socket: FakeSocket) =>
+        socket.frame({ type: "session.state", session: { ...liveSession, controller: { userId: "sam" }, updatedAt: 3 } }),
+    ],
+    [
+      "the notes ended",
+      (socket: FakeSocket) =>
+        socket.frame({ type: "session.state", session: { ...liveSession, status: "idle", controller: null, startedAt: null } }),
+    ],
+  ])("sends nothing after a yes when %s during the question", async (_, happen) => {
+    const { confirm, answer } = holdAnswer();
+    const socket = await live(confirm);
+    const settled = await switchLanguage();
+    await act(async () => happen(socket));
+    await answer(true);
+    expect(requests(socket)).toEqual([]);
+    expect(settled).toHaveBeenCalledWith(false);
   });
 });
