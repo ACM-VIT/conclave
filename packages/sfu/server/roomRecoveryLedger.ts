@@ -652,7 +652,9 @@ export const createFileRoomRecoveryStore = (
     } finally {
       rmSync(pending, { force: true });
     }
-    return versionsIn(room)[0] === version;
+    if (versionsIn(room)[0] === version) return true;
+    rmSync(versionPath(room, version), { force: true });
+    return false;
   };
   // Says whether the room is settled: it holds a tombstone and nothing else.
   const pruneRoom = (room: string): boolean => {
