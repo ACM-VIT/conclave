@@ -118,6 +118,8 @@ describe("the list", () => {
     await show({ webinarConfig: null });
     expect(heading()).toBe("Host controls");
     expect(button(/^Webinar/)).toBeUndefined();
+    await show();
+    expect(heading()).toBe("Host controls");
   });
 });
 
