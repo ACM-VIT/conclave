@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REPORT_REASONS, reportRequestSchema, reportWasSent } from "../src/report";
+import { REPORT_REASONS, reportAckSchema, reportRequestSchema } from "../src/report";
 
 const participant = { kind: "participant", userId: "guest-a#tab-1" };
 const message = { kind: "message", messageId: "1766444400000-abc1234" };
@@ -58,11 +58,26 @@ describe("reportRequestSchema", () => {
   });
 });
 
-describe("reportWasSent", () => {
-  it("tells a sent report from any other answer", () => {
-    expect(reportWasSent({ ok: true })).toBe(true);
-    for (const answer of [{ error: "The report was not sent" }, { ok: false }, { success: true }, {}, null, undefined, "ok"]) {
-      expect(reportWasSent(answer)).toBe(false);
+describe("reportAckSchema", () => {
+  it("tells a sent report, a refused one and a wait apart from any other answer", () => {
+    for (const answer of [
+      { ok: true },
+      { error: "The report was not sent" },
+      { error: "Too many reports", retryAfterMs: 60_000 },
+    ]) {
+      expect(reportAckSchema.parse(answer)).toEqual(answer);
+    }
+    for (const answer of [
+      { ok: false },
+      { ok: true, retryAfterMs: 60_000 },
+      { error: "Too many reports", retryAfterMs: -1 },
+      { success: true },
+      {},
+      null,
+      undefined,
+      "ok",
+    ]) {
+      expect(reportAckSchema.safeParse(answer).success).toBe(false);
     }
   });
 });

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { ReportRequest } from "@conclave/meeting-core/report";
+import type { ReportAck, ReportRequest } from "@conclave/meeting-core/report";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PersonSafetyProvider, { usePersonSafety } from "../src/app/components/PersonSafety";
 import { useHiddenSenders } from "../src/app/hooks/useHiddenSenders";
@@ -13,7 +13,7 @@ let root: Root;
 let host: HTMLDivElement;
 let safety: ReturnType<typeof usePersonSafety>;
 let hiddenFrom: (userId: string) => boolean;
-const submit = vi.fn<(request: ReportRequest) => Promise<boolean>>();
+const submit = vi.fn<(request: ReportRequest) => Promise<ReportAck>>();
 
 function Peek() {
   safety = usePersonSafety();
@@ -56,7 +56,7 @@ afterEach(async () => {
 
 describe("the report dialog", () => {
   it("names a person by seat and says who is told", async () => {
-    submit.mockResolvedValue(true);
+    submit.mockResolvedValue({ ok: true });
     await open(sam);
     expect(dialog()?.querySelector("h2")?.textContent).toBe("Report Sam");
     expect(dialog()?.textContent).toContain(
@@ -75,7 +75,7 @@ describe("the report dialog", () => {
   });
 
   it("names a message by its ID and never sends its text", async () => {
-    submit.mockResolvedValue(true);
+    submit.mockResolvedValue({ ok: true });
     await open({ ...sam, messageId: "m-1" });
     expect(dialog()?.querySelector("h2")?.textContent).toBe("Report message");
     expect(dialog()?.textContent).toContain("The message is included.");
@@ -88,7 +88,9 @@ describe("the report dialog", () => {
   });
 
   it("offers the email address when the report was not sent, and lets the person try again", async () => {
-    submit.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    submit
+      .mockResolvedValueOnce({ error: "The report was not sent" })
+      .mockResolvedValueOnce({ ok: true });
     await open(sam);
     await choose("other");
     await click(button("Send Report"));
@@ -102,8 +104,29 @@ describe("the report dialog", () => {
     expect(dialog()?.textContent).toContain("Report sent.");
   });
 
+  it.each([
+    [0, "a minute"],
+    [59_200, "a minute"],
+    [61_000, "2 minutes"],
+    [180_000, "3 minutes"],
+  ])("says when to try again when the server had too many reports (%i ms)", async (retryAfterMs, wait) => {
+    submit
+      .mockResolvedValueOnce({ error: "Too many reports", retryAfterMs })
+      .mockResolvedValueOnce({ ok: true });
+    await open(sam);
+    await choose("other");
+    await click(button("Send Report"));
+    expect(dialog()?.querySelector("[role=alert]")?.textContent).toBe(
+      `Too many reports right now. Try again in ${wait}, or email conclave@acmvit.in.`,
+    );
+    expect(dialog()?.textContent).not.toContain("Report sent.");
+
+    await click(button("Send Report"));
+    expect(dialog()?.textContent).toContain("Report sent.");
+  });
+
   it("offers to hide the person's messages once, and forgets the choice in another room", async () => {
-    submit.mockResolvedValue(true);
+    submit.mockResolvedValue({ ok: true });
     await open(sam);
     await choose("hate");
     await click(button("Send Report"));
