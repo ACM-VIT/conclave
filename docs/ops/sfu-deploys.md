@@ -317,7 +317,8 @@ Install the settings once per host, before the first deploy that uses them, as
 root in the checkout:
 
 ```bash
-docker run --rm --log-driver journald busybox true && echo "journald works"   # stop here if it does not
+image=$(docker inspect -f '{{.Image}}' conclave-sfu-a-1)   # or any running container: nothing is pulled
+docker run --rm --pull never --log-driver journald --entrypoint true "$image" && echo "journald works"   # stop here if it does not
 install -d -m 0755 /etc/systemd/journald.conf.d
 install -m 0644 scripts/logs/journald-conclave.conf /etc/systemd/journald.conf.d/conclave.conf
 install -m 0644 scripts/logs/rsyslog-conclave.conf /etc/rsyslog.d/10-conclave.conf
