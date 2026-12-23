@@ -346,6 +346,7 @@ function CodeForm({
       className="px-4 py-2"
       onSubmit={(event) => {
         event.preventDefault();
+        if (!code.trim()) return;
         setIsConfirming(false);
         void saves.save(setting, () => onSave(code.trim()), {
           onSaved: () => setCode((now) => (now === code ? "" : now)),
@@ -407,7 +408,8 @@ function AttendeeCap({
   saves: HostSaves;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const cap = String(config.maxAttendees ?? DEFAULT_WEBINAR_CAP);
+  const savedCap = config.maxAttendees ?? DEFAULT_WEBINAR_CAP;
+  const cap = String(savedCap);
   const parsed = draft === null ? null : parseAttendeeCap(draft);
 
   return (
@@ -417,6 +419,10 @@ function AttendeeCap({
       onSubmit={(event) => {
         event.preventDefault();
         if (parsed === null) return;
+        if (parsed === savedCap) {
+          setDraft(null);
+          return;
+        }
         void saves.save("maxAttendees", () => onUpdateWebinarConfig?.({ maxAttendees: parsed }), {
           onSaved: () => setDraft((now) => (now === draft ? null : now)),
         });
