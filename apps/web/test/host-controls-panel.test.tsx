@@ -202,4 +202,28 @@ describe("the webinar page", () => {
     await press("Yes, replace");
     expect(onSetWebinarLink).toHaveBeenCalledExactlyOnceWith("https://conclave.test/w/new");
   });
+
+  it.each([
+    { change: "a new ending", start: async () => { await type("Link ending", "tea-party"); await press("Save"); } },
+    { change: "a replacement", start: async () => { await press("Replace link"); await press("Yes, replace"); } },
+  ])("does not copy or replace the old link while it saves $change", async ({ start }) => {
+    const finish: (() => void)[] = [];
+    const save = () => new Promise<null>((resolve) => finish.push(() => resolve(null)));
+    await show({
+      webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" },
+      webinarLink: LINK,
+      onUpdateWebinarConfig: save,
+      onRotateWebinarLink: save,
+    });
+    await press(/^Webinar/);
+    await start();
+    expect(button("Copy link")!.disabled).toBe(true);
+    await press("Replace link");
+    expect(button("Yes, replace")).toBeUndefined();
+    expect(container.textContent).not.toContain(LINK);
+    await act(async () => finish.forEach((done) => done()));
+    expect(button("Copy link")!.disabled).toBe(false);
+    await press("Replace link");
+    expect(button("Yes, replace")).toBeDefined();
+  });
 });
