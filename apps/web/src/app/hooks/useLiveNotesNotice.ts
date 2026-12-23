@@ -13,7 +13,12 @@ import type { AgreedNotes } from "./useMeetingTranscript";
 import type { RoomAiController } from "./useRoomAi";
 
 type Companies = readonly ConsentCompany[];
-type Meeting = ToldCompanies & { roomId: string; picked: Companies; inUse: Companies };
+type Meeting = ToldCompanies & {
+  roomId: string;
+  picked: Companies;
+  inUse: Companies;
+  knowsNotes: boolean;
+};
 
 const NONE: Companies = [];
 const NOBODY_TOLD: ToldCompanies = { startedAt: 0, told: NONE, agreed: NONE };
@@ -22,6 +27,7 @@ const newMeeting = (roomId: string): Meeting => ({
   roomId,
   picked: NONE,
   inUse: NONE,
+  knowsNotes: false,
 });
 const together = (...lists: Companies[]): Companies => [...new Set(lists.flat())];
 
@@ -60,12 +66,12 @@ export function useLiveNotesNotice({
   const picked = isSameNotes
     ? last.picked.filter((company) => selectedCompanies?.includes(company) ?? true)
     : NONE;
+  const inUse = hasLeft ? NONE : companies ?? last.inUse;
+  const isShown = inUse.some((company) => !together(told, agreed, picked).includes(company));
+  const knowsNotes = (isSameNotes && last.knowsNotes) || (isOn && !isShown);
   const now: Meeting = hasLeft
     ? newMeeting(roomId)
-    : { roomId, startedAt, told, agreed, picked, inUse: companies ?? last.inUse };
-  const isShown = now.inUse.some(
-    (company) => ![...now.told, ...now.agreed, ...now.picked].includes(company),
-  );
+    : { roomId, startedAt, told, agreed, picked, inUse, knowsNotes };
 
   if (
     meeting.roomId !== now.roomId ||
@@ -73,7 +79,8 @@ export function useLiveNotesNotice({
     meeting.told.length !== now.told.length ||
     meeting.agreed.length !== now.agreed.length ||
     meeting.picked.length !== now.picked.length ||
-    meeting.inUse.join() !== now.inUse.join()
+    meeting.inUse.join() !== now.inUse.join() ||
+    meeting.knowsNotes !== now.knowsNotes
   ) {
     setMeeting(now);
   }
@@ -82,10 +89,10 @@ export function useLiveNotesNotice({
     if (isOn && meeting.told.length + meeting.agreed.length > 0) saveToldCompanies(roomId, meeting);
   }, [isOn, meeting, roomId]);
 
-  const knowsTheseNotes = isOn && !isShown;
+  const canPick = isOn && knowsNotes;
   const { transcriptModel, qaModel } = session;
   useEffect(() => {
-    if (!knowsTheseNotes) return;
+    if (!canPick) return;
     return onOwnChange((change) =>
       setMeeting((current) => {
         if (current.startedAt !== startedAt) return current;
@@ -93,7 +100,7 @@ export function useLiveNotesNotice({
         return { ...current, picked: together(current.picked, added) };
       }),
     );
-  }, [knowsTheseNotes, onOwnChange, qaModel, startedAt, transcriptModel]);
+  }, [canPick, onOwnChange, qaModel, startedAt, transcriptModel]);
 
   return {
     isShown,
