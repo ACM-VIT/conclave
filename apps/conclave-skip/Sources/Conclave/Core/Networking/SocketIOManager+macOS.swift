@@ -106,6 +106,9 @@ final class SocketIOManager {
     var testTranscriptToken: TranscriptTokenResponse?
     var testRoomAI: (@MainActor () async throws -> RoomAIState)?
     var testConclaveAuthorization: (@MainActor () async throws -> ConclaveAuthorizeResponse)?
+    var testRelayedAnswers: [ConclaveAssistantRelayPacket] = []
+    var testPostedAnswers: [ConclaveAssistantRelayPacket] = []
+    var testAnswerIsPosted: @MainActor () async throws -> Bool = { true }
     var testRelayTokens: [String] = []
 
     func connect(sfuURL: String, token: String) async throws {
@@ -204,7 +207,11 @@ final class SocketIOManager {
         if let testConclaveAuthorization { return try await testConclaveAuthorization() }
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
-    func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { }
+    func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { testRelayedAnswers.append(packet) }
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool {
+        testPostedAnswers.append(packet)
+        return try await testAnswerIsPosted()
+    }
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws { }
     func setHandRaised(_ raised: Bool) async throws { try await testCallGate?("setHandRaised(\(raised))") }
     func updateDisplayName(_ name: String) async throws { }

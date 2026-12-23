@@ -973,6 +973,15 @@ internal class SocketIOManager {
 
     internal fun relayConclaveAnswer(packet: ConclaveAssistantRelayPacket) {
         if (!shouldEmitFireAndForget()) return
+        socket?.emit(SocketEvent.conclaveAnswer, conclaveAnswerPayload(packet))
+    }
+
+    internal suspend fun postConclaveAnswer(packet: ConclaveAssistantRelayPacket): Boolean {
+        val data = emitAllowingServerError(SocketEvent.conclaveAnswer, conclaveAnswerPayload(packet))
+        return JSONDecoder().decode(ConclaveAnswerResponse::class, from = data).success
+    }
+
+    private fun conclaveAnswerPayload(packet: ConclaveAssistantRelayPacket): JSONObject {
         val payload = JSONObject()
             .put("id", packet.id)
             .put("roomId", packet.roomId)
@@ -1000,7 +1009,7 @@ internal class SocketIOManager {
             payload.put("tasks", array)
         }
         if (packet.errored == true) payload.put("errored", true)
-        socket?.emit(SocketEvent.conclaveAnswer, payload)
+        return payload
     }
 
     internal suspend fun sendReaction(emoji: String?, kind: String?, value: String?, label: String?) {

@@ -12978,6 +12978,12 @@ final class MeetingViewModel {
         }
     }
 
+    private func postRecap(_ result: NativeConclaveAssistantResult) async -> Bool {
+        guard let relay = result.relay, relay.done else { return false }
+        let isInTheRoom = (try? await socketManager.postConclaveAnswer(relay)) ?? false
+        return isInTheRoom && !result.content.isEmpty
+    }
+
     private func requestConclaveAssistantAnswer(
         question: String,
         questionMessageId: String,
@@ -13011,7 +13017,8 @@ final class MeetingViewModel {
                 authorize: { try await self.authorizeConclaveAnswer(answerId, questionMessageId: questionMessageId, context: context) },
                 onEvent: { [weak self] event in
                     guard let self, self.isCurrentJoinedCall(context) else { return }
-                    if let relay = self.conclaveAssistant.handle(event, answerId: answerId) {
+                    let relay = self.conclaveAssistant.handle(event, answerId: answerId)
+                    if let relay, event.kind != .done || recapRequestId.isEmpty {
                         self.socketManager.relayConclaveAnswer(relay)
                     }
                 }
@@ -13032,8 +13039,11 @@ final class MeetingViewModel {
             } else {
                 appendConclaveAssistantAnswer(id: answerId, content: result.content, timestamp: Date(), roomId: state.roomId)
             }
-            recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
-                                                         failed: result.content.isEmpty)
+            if !recapRequestId.isEmpty {
+                let isPosted = await postRecap(result)
+                recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
+                                                             failed: !isPosted)
+            }
         } catch {
 
             guard isSameCallContext(context), conclaveAssistant.hasAnswer(answerId) else { return }

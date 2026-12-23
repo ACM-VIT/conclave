@@ -978,6 +978,11 @@ final class SocketIOManager {
         }
     }
 
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool {
+        let data = try await emitAllowingServerError(event: SocketEvent.conclaveAnswer, payload: packet)
+        return try JSONDecoder().decode(ConclaveAnswerResponse.self, from: data).success
+    }
+
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws {
         let request = SendReactionRequest(emoji: emoji, kind: kind, value: value, label: label)
         _ = try await emit(event: SocketEvent.sendReaction, payload: request)
