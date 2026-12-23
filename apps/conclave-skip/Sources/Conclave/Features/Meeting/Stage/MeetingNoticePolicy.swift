@@ -58,6 +58,7 @@ enum NoticeKind {
     static let reconnecting = "reconnecting"
     static let serverRestart = "serverRestart"
     static let recapPosting = "recapPosting"
+    static let recapFailed = "recapFailed"
     static let onHold = "onHold"
     static let audioPaused = "audioPaused"
     static let knock = "knock"
@@ -95,22 +96,21 @@ enum NoticeKind {
     static let blockedExplanation = "blockedExplanation"
     static let endingForEveryone = "endingForEveryone"
     static let endFailed = "endFailed"
-    static let recapFailed = "recapFailed"
     static let routeFailed = "routeFailed"
     static let linkCopied = "linkCopied"
     static let lockFailed = "lockFailed"
     static let shareFailed = "shareFailed"
 
-    static let bannerKinds: [String] = [offline, captivePortal, reconnecting, serverRestart, recapPosting, onHold, audioPaused,
-                                        knock, sharing, shareRestoreFailed, shareNotSending, hostNotice, catchUp, audioOnly,
+    static let bannerKinds: [String] = [offline, captivePortal, reconnecting, serverRestart, recapPosting, recapFailed, onHold,
+                                        audioPaused, knock, sharing, shareRestoreFailed, shareNotSending, hostNotice, catchUp, audioOnly,
                                         veryPoorConnection, permission, notificationsOff]
 
     static let eventToastKinds: [String] = [joined, left, handRaised, hostMutedYou, hostCameraOff, hostLoweredHand,
                                             hostStoppedShare, becameHost, lostHost, routeChanged, actionFailed, rateLimited,
                                             voteOpened, resumedMuted, qualityLowered, chatPreview]
 
-    static let localToastKinds: [String] = [blockedExplanation, endingForEveryone, endFailed, recapFailed, routeFailed,
-                                            linkCopied, lockFailed, shareFailed]
+    static let localToastKinds: [String] = [blockedExplanation, endingForEveryone, endFailed, routeFailed, linkCopied,
+                                            lockFailed, shareFailed]
 }
 
 enum StageEventKind {
@@ -245,6 +245,7 @@ struct StageNoticeInputs: Equatable {
     let serverRestartText: String
 
     let isRecapPosting: Bool
+    let recapFailure: Int
 
     let isOnHold: Bool
     let isAudioPaused: Bool
@@ -275,7 +276,7 @@ struct StageNoticeInputs: Equatable {
                      isCaptivePortal: Bool = false, isRecovering: Bool = false, isResumingFromBackground: Bool = false,
                      reconnectAttempt: Int = 0, reconnectAttemptLimit: Int = 5, isRecoveryAttemptInFlight: Bool = false,
                      hasServerRestartNotice: Bool = false, serverRestartText: String = "", isRecapPosting: Bool = false,
-                     isOnHold: Bool = false, isAudioPaused: Bool = false, pendingUserIds: [String] = [],
+                     recapFailure: Int = 0, isOnHold: Bool = false, isAudioPaused: Bool = false, pendingUserIds: [String] = [],
                      pendingFirstName: String = "", isScreenSharing: Bool = false, shareIssue: String = "",
                      shareIssueSerial: Int = 0, liveNotesProviders: String = "", agreedLiveNotesProviders: String = "",
                      catchUpMinutes: Int = 0, isAudioOnly: Bool = false,
@@ -289,7 +290,8 @@ struct StageNoticeInputs: Equatable {
                           isResumingFromBackground: isResumingFromBackground, reconnectAttempt: reconnectAttempt,
                           reconnectAttemptLimit: reconnectAttemptLimit, isRecoveryAttemptInFlight: isRecoveryAttemptInFlight,
                           hasServerRestartNotice: hasServerRestartNotice, serverRestartText: serverRestartText,
-                          isRecapPosting: isRecapPosting, isOnHold: isOnHold, isAudioPaused: isAudioPaused,
+                          isRecapPosting: isRecapPosting, recapFailure: recapFailure, isOnHold: isOnHold,
+                          isAudioPaused: isAudioPaused,
                           pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName, isScreenSharing: isScreenSharing,
                           shareIssue: shareIssue, shareIssueSerial: shareIssueSerial,
                           liveNotesProviders: liveNotesProviders, agreedLiveNotesProviders: agreedLiveNotesProviders,
@@ -400,6 +402,10 @@ enum MeetingNoticePolicy {
         if inputs.isRecapPosting {
             result.append(banner(NoticeKind.recapPosting, 5, NoticeSeverity.progress, arm: "",
                                  actions: [NoticeAction.make(NoticeAction.endNow)], dismissible: false))
+        } else if inputs.recapFailure > 0 {
+            result.append(banner(NoticeKind.recapFailed, 5, NoticeSeverity.warning, arm: String(inputs.recapFailure),
+                                 actions: [NoticeAction.make(NoticeAction.retry)], dismissible: true,
+                                 announcement: NoticeAnnouncement.assertiveOnce))
         }
         if inputs.isOnHold {
             result.append(banner(NoticeKind.onHold, 6, NoticeSeverity.info, arm: "",

@@ -193,6 +193,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     }
     NoticeKind.serverRestart -> if (notice.serverText.isNotEmpty()) notice.serverText else conclaveString("stg_banner_server_restart")
     NoticeKind.recapPosting -> conclaveString("ctl_banner_recap")
+    NoticeKind.recapFailed -> conclaveString("ctl_banner_recap_failed")
     NoticeKind.onHold -> conclaveString("stg_banner_on_hold")
     NoticeKind.audioPaused -> conclaveString("stg_banner_audio_paused")
     NoticeKind.knock -> if (notice.count == 1 && notice.name.isNotEmpty()) conclaveString("stg_banner_knock_one", notice.name)
@@ -279,7 +280,6 @@ internal fun noticeToastMessage(notice: MeetingNotice): String = when (notice.ki
     }
     NoticeKind.endingForEveryone -> conclaveString("ctl_toast_ending")
     NoticeKind.endFailed -> conclaveString("ctl_toast_end_failed")
-    NoticeKind.recapFailed -> conclaveString("ctl_toast_recap_failed")
     NoticeKind.routeFailed -> conclaveString("ctl_toast_route_failed")
     NoticeKind.lockFailed -> conclaveString("ctl_toast_lock_failed")
     NoticeKind.linkCopied -> conclaveString("ds_link_copied")

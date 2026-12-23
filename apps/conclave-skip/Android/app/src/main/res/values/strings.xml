@@ -292,10 +292,10 @@
     <string name="ctl_route_hearing_aid">Hearing aid</string>
 
     <string name="ctl_banner_recap">Conclave is writing the recap in chat. The call ends for everyone once it lands.</string>
+    <string name="ctl_banner_recap_failed">Couldn’t post the recap. The call is still open.</string>
     <string name="ctl_end_now">End now</string>
     <string name="ctl_toast_ending">Ending the call for everyone…</string>
     <string name="ctl_toast_end_failed">Couldn’t end the call for everyone. Try again.</string>
-    <string name="ctl_toast_recap_failed">Couldn’t post the recap. The call is still open.</string>
     <string name="ctl_toast_route_failed">Couldn’t switch audio. Try again.</string>
     <string name="ctl_toast_lock_failed">Couldn’t change the meeting lock. Try again.</string>
     <string name="ctl_qa">Questions and answers</string>

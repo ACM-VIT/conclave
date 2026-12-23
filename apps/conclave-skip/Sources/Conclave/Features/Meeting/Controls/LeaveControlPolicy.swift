@@ -69,11 +69,6 @@ enum LeaveControlPolicy {
         MeetingNotice.make(id: id, kind: NoticeKind.endingForEveryone, severity: NoticeSeverity.progress)
     }
 
-    static func recapFailedNotice() -> MeetingNotice {
-        MeetingNotice.make(kind: NoticeKind.recapFailed, severity: NoticeSeverity.error,
-                           actions: [NoticeAction.make(NoticeAction.retry)])
-    }
-
     static func endFailedNotice() -> MeetingNotice {
         MeetingNotice.make(kind: NoticeKind.endFailed, severity: NoticeSeverity.error,
                            actions: [NoticeAction.make(NoticeAction.retry)])

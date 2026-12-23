@@ -31,7 +31,7 @@ A yes is about the notes it was asked for. The worker says with each refusal whe
 
 Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It is set once for each session message: `hearingModel`, or the session's caption model while the status is live and a lost connection opens again. `sessionStatus` also changes on the phone, for a tap that has no answer yet or for a failed request, and the phase of the notes turns to unavailable when this phone cannot reconnect. The server can still send speech in all of these cases, so none of them may hide the notice. It goes away when the server says that nobody hears people, or when the person leaves the meeting.
 
-"Post recap and end" ends the call only when the finished recap is in the chat. If the recap cannot be sent, is refused, fails or takes longer than 30 seconds, the call stays open. A notice says so, and its Retry opens the question about ending again, with and without a recap. A recap that arrives after that ends nothing. `RecapCoordinator` holds the 30 seconds while a consent sheet is open and gives the recap all of them after the answer. A no drops the recap and the call goes on.
+"Post recap and end" ends the call only when the finished recap is in the chat. If the recap cannot be sent, is refused, fails or takes longer than 30 seconds, the call stays open. A banner says so until the host closes it, and its Retry opens the question about ending again, with and without a recap. A recap that arrives after that ends nothing. `RecapCoordinator` holds the 30 seconds while a consent sheet is open and gives the recap all of them after the answer. A no drops the recap and the call goes on.
 
 ## Consequences
 
@@ -62,7 +62,7 @@ Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/NativeConclaveAssistantService.swift`: `ask`
 - `apps/conclave-skip/Sources/Conclave/Core/State/TranscriptState.swift`: `applyServerSession`, `captionModelInUse`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ChatPresenter.swift`: `allowsQuestion`, `takeReturnedMessage`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Transcript/TranscriptRecap.swift`: `noteAssistantAnswerSettled`, `keepCallOpen`, `holdTime`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Transcript/TranscriptRecap.swift`: `noteAssistantAnswerSettled`, `endFailure`, `holdTime`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `aiNotice`, `toldProviders`
 - `packages/meeting-core/scripts/gen-safety-fixture.mjs`
 - `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `AISendGateTests.swift`, `AIHeldMessageTests.swift`, `AIConsentWireTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`

@@ -193,6 +193,8 @@ enum NoticeCopy {
         case NoticeKind.serverRestart:
             if !notice.serverText.isEmpty { return notice.serverText }
             return ConclaveStrings.text("The meeting server is restarting. You’ll be reconnected automatically.")
+        case NoticeKind.recapFailed:
+            return ConclaveStrings.text("Couldn’t post the recap. The call is still open.")
         case NoticeKind.recapPosting:
             return ConclaveStrings.text("Conclave is writing the recap in chat. The call ends for everyone once it lands.")
         case NoticeKind.onHold:
@@ -314,8 +316,6 @@ enum NoticeCopy {
             return ConclaveStrings.text("Ending the call for everyone…")
         case NoticeKind.endFailed:
             return ConclaveStrings.text("Couldn’t end the call for everyone. Try again.")
-        case NoticeKind.recapFailed:
-            return ConclaveStrings.text("Couldn’t post the recap. The call is still open.")
         case NoticeKind.routeFailed:
             return ConclaveStrings.text("Couldn’t switch audio. Try again.")
         case NoticeKind.lockFailed:

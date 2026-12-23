@@ -1230,9 +1230,6 @@ final class MeetingViewModel {
         recapCoordinator.endCall = { [weak self] in
             _ = self?.controls.finishRecapAndEnd()
         }
-        recapCoordinator.keepCallOpen = { [weak self] in
-            self?.controls.recapFailed()
-        }
         recapCoordinator.onChange = { [weak self] in
             self?.requestControlsRefresh()
             self?.requestStageRefresh()
@@ -8476,6 +8473,7 @@ final class MeetingViewModel {
             serverRestartText: state.serverRestartNotice ?? "",
 
             isRecapPosting: recapCoordinator.isPostingBeforeEnd,
+            recapFailure: recapCoordinator.endFailure,
             isOnHold: presence.phase == .onHold || presence.interruption == .held,
             isAudioPaused: presence.interruption == .otherAudio,
             pendingUserIds: pendingIds,

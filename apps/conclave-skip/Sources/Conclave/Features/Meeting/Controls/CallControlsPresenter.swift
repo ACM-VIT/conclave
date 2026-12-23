@@ -262,10 +262,6 @@ final class CallControlsPresenter {
         return accepted ? ControlTapResult.dispatched : ControlTapResult.ignored
     }
 
-    func recapFailed() {
-        stage.postLocal(LeaveControlPolicy.recapFailedNotice())
-    }
-
     @discardableResult
     func finishRecapAndEnd() -> ControlTapResult {
         shell.requestEndForEveryone(from: MeetingConfirmationInvoker.call)
