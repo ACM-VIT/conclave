@@ -86,11 +86,17 @@ const {
   },
 });
 
-const buildWebcamSimulcastEncodings = (quality: "low" | "standard") =>
-  buildBaseWebcamSimulcastEncodings(quality).map((encoding) => ({
+const buildWebcamSimulcastEncodings = (
+  quality: "low" | "standard",
+  mimeType?: string,
+) => {
+  const scalabilityMode: "L1T1" | "L1T2" =
+    mimeType?.toLowerCase() === "video/vp8" ? "L1T2" : "L1T1";
+  return buildBaseWebcamSimulcastEncodings(quality).map((encoding) => ({
     ...encoding,
-    scalabilityMode: "L1T1" as const,
+    scalabilityMode,
   }));
+};
 
 const buildWebcamSingleLayerEncoding = (quality: "low" | "standard") => ({
   ...buildBaseWebcamSingleLayerEncoding(quality),

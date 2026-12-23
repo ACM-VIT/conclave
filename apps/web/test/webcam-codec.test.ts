@@ -220,6 +220,31 @@ describe("getPreferredScreenShareCodec", () => {
 });
 
 describe("webcam encoding topology", () => {
+  it.each([
+    ["video/VP8", "standard", "L1T2"],
+    ["video/vp8", "low", "L1T2"],
+    ["video/H264", "standard", "L1T1"],
+  ] as const)(
+    "ADR 0033: negotiates %s %s simulcast with %s for layer switches",
+    async (mimeType, quality, scalabilityMode) => {
+      const produce = vi.fn().mockResolvedValue({});
+      await produceWebcamTrack({
+        transport: { produce } as unknown as Transport,
+        track: { getSettings: () => ({}) } as MediaStreamTrack,
+        quality,
+        paused: false,
+        preferredCodec: videoCodec(mimeType, 102),
+        forceSimulcast: true,
+      });
+
+      expect(produce.mock.calls[0]?.[0]?.encodings).toMatchObject([
+        { rid: "q", scalabilityMode },
+        { rid: "h", scalabilityMode },
+        { rid: "f", scalabilityMode },
+      ]);
+    },
+  );
+
   it("negotiates one VP8 encoding from the exact live track with only a server transition", async () => {
     const preferredCodec = videoCodec("video/VP8", 102);
     const track = {
@@ -254,7 +279,9 @@ describe("webcam encoding topology", () => {
     expect(produce.mock.calls[0]?.[0]).toMatchObject({
       track,
       stopTracks: false,
-      encodings: [expect.objectContaining({ maxFramerate: 30 })],
+      encodings: [
+        expect.objectContaining({ maxFramerate: 30, scalabilityMode: "L1T1" }),
+      ],
       appData: {
         type: "webcam",
         webcamReceiverCapacityTransition: {
