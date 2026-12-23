@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
 #if os(iOS) && !SKIP
 enum ConclaveSymbols {
     static let arrowTriangle2CirclepathCamera: String = "arrow.triangle.2.circlepath.camera"
@@ -60,6 +60,7 @@ enum ConclaveSymbols {
     static let arrowUpLeftAndArrowDownRight: String = "arrow.up.left.and.arrow.down.right"
     static let arrowUturnBackward: String = "arrow.uturn.backward"
     static let arrowshapeTurnUpLeft: String = "arrowshape.turn.up.left"
+    static let bell: String = "bell"
     static let cableConnector: String = "cable.connector"
     static let cameraFilters: String = "camera.filters"
     static let checkmarkCircleFill: String = "checkmark.circle.fill"
@@ -75,8 +76,11 @@ enum ConclaveSymbols {
     static let eye: String = "eye"
     static let eyeSlash: String = "eye.slash"
     static let handRaisedSlash: String = "hand.raised.slash"
+    static let key: String = "key"
     static let keyboard: String = "keyboard"
     static let link: String = "link"
+    static let megaphone: String = "megaphone"
+    static let mic: String = "mic"
     static let pauseFill: String = "pause.fill"
     static let pencil: String = "pencil"
     static let personBadgeShieldCheckmarkFill: String = "person.badge.shield.checkmark.fill"
@@ -94,7 +98,9 @@ enum ConclaveSymbols {
     static let stopFill: String = "stop.fill"
     static let timer: String = "timer"
     static let trophyFill: String = "trophy.fill"
+    static let video: String = "video"
     static let videoBadgePlus: String = "video.badge.plus"
+    static let wifi: String = "wifi"
     static let wifiSlash: String = "wifi.slash"
 }
 #endif

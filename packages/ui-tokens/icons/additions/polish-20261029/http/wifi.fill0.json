@@ -1,0 +1,115 @@
+{
+  "id": "wifi.fill0",
+  "source_revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
+  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/wifi/materialsymbolsrounded/wifi_24px.svg",
+  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/wifi/materialsymbolsrounded/wifi_24px.svg",
+  "http_status": 200,
+  "headers": [
+    [
+      "Connection",
+      "close"
+    ],
+    [
+      "Content-Length",
+      "558"
+    ],
+    [
+      "Cache-Control",
+      "max-age=300"
+    ],
+    [
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    ],
+    [
+      "Content-Type",
+      "image/svg+xml"
+    ],
+    [
+      "ETag",
+      "\"eb0f21e0e15fb0c8c0934226051e38f00c4a83605e82a5ddcc8684b780274234\""
+    ],
+    [
+      "Strict-Transport-Security",
+      "max-age=31536000"
+    ],
+    [
+      "X-Content-Type-Options",
+      "nosniff"
+    ],
+    [
+      "X-Frame-Options",
+      "deny"
+    ],
+    [
+      "X-XSS-Protection",
+      "1; mode=block"
+    ],
+    [
+      "X-GitHub-Request-Id",
+      "94B8:71778:14890D:2B95B4:6B2BE0F0"
+    ],
+    [
+      "x-github-edge-region",
+      "uaenorth"
+    ],
+    [
+      "Accept-Ranges",
+      "bytes"
+    ],
+    [
+      "Date",
+      "Wed, 23 Dec 2026 14:55:44 GMT"
+    ],
+    [
+      "Via",
+      "1.1 varnish"
+    ],
+    [
+      "X-Served-By",
+      "cache-dxb1470025-DXB"
+    ],
+    [
+      "X-Cache",
+      "MISS"
+    ],
+    [
+      "X-Cache-Hits",
+      "0"
+    ],
+    [
+      "X-Timer",
+      "S1798037744.417320,VS0,VE422"
+    ],
+    [
+      "Vary",
+      "Authorization,Accept-Encoding"
+    ],
+    [
+      "Access-Control-Allow-Origin",
+      "*"
+    ],
+    [
+      "Cross-Origin-Resource-Policy",
+      "cross-origin"
+    ],
+    [
+      "X-Fastly-Request-ID",
+      "f20a084828ca2c42ea03fb6c87d43aeff0536b29"
+    ],
+    [
+      "Expires",
+      "Wed, 23 Dec 2026 15:00:44 GMT"
+    ],
+    [
+      "Source-Age",
+      "0"
+    ]
+  ],
+  "started_at": "2026-12-23T14:55:44.405856+00:00",
+  "completed_at": "2026-12-23T14:55:44.876861+00:00",
+  "sha256": "f7c825d97360b22a97e7b5636fbf68ef08fab3de679811553d3eb07590163488",
+  "bytes": 558,
+  "body_file": "assets/symbols/web/wifi/materialsymbolsrounded/wifi_24px.svg",
+  "historical_status": "fresh_pinned_acquisition"
+}

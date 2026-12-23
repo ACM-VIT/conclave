@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
 /* Licensed under the Apache License, Version 2.0: Material Symbols by Google.
  * Conclave converted the original SVGs (strict SVG parsing, exact-decimal font960
  * translation or sealed implicit24 scaling) to absolute native paths.
@@ -3736,6 +3736,91 @@ internal object ConclaveIcons {
         }.build()
     }
     internal val BackspaceFill0: ImageVector get() = BackspaceFill0Cache.value
+    // campaign.fill0; input SHA256 118ecbf427bc48f199c6adf34747d195b13ba73a6e7173461ed3306026ea8512.
+    private val CampaignFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ImageVector.Builder(name = "campaign.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 960f, viewportHeight = 960f, autoMirror = false).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.NonZero) {
+                moveTo(840.0f, 520.0f)
+                lineTo(760.0f, 520.0f)
+                quadTo(743.0f, 520.0f, 731.5f, 508.5f)
+                quadTo(720.0f, 497.0f, 720.0f, 480.0f)
+                quadTo(720.0f, 463.0f, 731.5f, 451.5f)
+                quadTo(743.0f, 440.0f, 760.0f, 440.0f)
+                lineTo(840.0f, 440.0f)
+                quadTo(857.0f, 440.0f, 868.5f, 451.5f)
+                quadTo(880.0f, 463.0f, 880.0f, 480.0f)
+                quadTo(880.0f, 497.0f, 868.5f, 508.5f)
+                quadTo(857.0f, 520.0f, 840.0f, 520.0f)
+                close()
+                moveTo(664.0f, 672.0f)
+                quadTo(674.0f, 658.0f, 690.0f, 656.0f)
+                quadTo(706.0f, 654.0f, 720.0f, 664.0f)
+                lineTo(784.0f, 712.0f)
+                quadTo(798.0f, 722.0f, 800.0f, 738.0f)
+                quadTo(802.0f, 754.0f, 792.0f, 768.0f)
+                quadTo(782.0f, 782.0f, 766.0f, 784.0f)
+                quadTo(750.0f, 786.0f, 736.0f, 776.0f)
+                lineTo(672.0f, 728.0f)
+                quadTo(658.0f, 718.0f, 656.0f, 702.0f)
+                quadTo(654.0f, 686.0f, 664.0f, 672.0f)
+                close()
+                moveTo(784.0f, 248.0f)
+                lineTo(720.0f, 296.0f)
+                quadTo(706.0f, 306.0f, 690.0f, 304.0f)
+                quadTo(674.0f, 302.0f, 664.0f, 288.0f)
+                quadTo(654.0f, 274.0f, 656.0f, 258.0f)
+                quadTo(658.0f, 242.0f, 672.0f, 232.0f)
+                lineTo(736.0f, 184.0f)
+                quadTo(750.0f, 174.0f, 766.0f, 176.0f)
+                quadTo(782.0f, 178.0f, 792.0f, 192.0f)
+                quadTo(802.0f, 206.0f, 800.0f, 222.0f)
+                quadTo(798.0f, 238.0f, 784.0f, 248.0f)
+                close()
+                moveTo(200.0f, 600.0f)
+                lineTo(160.0f, 600.0f)
+                quadTo(127.0f, 600.0f, 103.5f, 576.5f)
+                quadTo(80.0f, 553.0f, 80.0f, 520.0f)
+                lineTo(80.0f, 440.0f)
+                quadTo(80.0f, 407.0f, 103.5f, 383.5f)
+                quadTo(127.0f, 360.0f, 160.0f, 360.0f)
+                lineTo(320.0f, 360.0f)
+                lineTo(459.0f, 276.0f)
+                quadTo(479.0f, 264.0f, 499.5f, 276.0f)
+                quadTo(520.0f, 288.0f, 520.0f, 311.0f)
+                lineTo(520.0f, 649.0f)
+                quadTo(520.0f, 672.0f, 499.5f, 684.0f)
+                quadTo(479.0f, 696.0f, 459.0f, 684.0f)
+                lineTo(320.0f, 600.0f)
+                lineTo(280.0f, 600.0f)
+                lineTo(280.0f, 720.0f)
+                quadTo(280.0f, 737.0f, 268.5f, 748.5f)
+                quadTo(257.0f, 760.0f, 240.0f, 760.0f)
+                quadTo(223.0f, 760.0f, 211.5f, 748.5f)
+                quadTo(200.0f, 737.0f, 200.0f, 720.0f)
+                lineTo(200.0f, 600.0f)
+                close()
+                moveTo(440.0f, 578.0f)
+                lineTo(440.0f, 382.0f)
+                lineTo(342.0f, 440.0f)
+                lineTo(160.0f, 440.0f)
+                lineTo(160.0f, 520.0f)
+                lineTo(342.0f, 520.0f)
+                lineTo(440.0f, 578.0f)
+                close()
+                moveTo(560.0f, 614.0f)
+                lineTo(560.0f, 346.0f)
+                quadTo(587.0f, 370.0f, 603.5f, 404.5f)
+                quadTo(620.0f, 439.0f, 620.0f, 480.0f)
+                quadTo(620.0f, 521.0f, 603.5f, 555.5f)
+                quadTo(587.0f, 590.0f, 560.0f, 614.0f)
+                close()
+                moveTo(300.0f, 480.0f)
+                close()
+            }
+        }.build()
+    }
+    internal val CampaignFill0: ImageVector get() = CampaignFill0Cache.value
     // check_circle.fill1; input SHA256 d13fdbc7bbbcf696b792411c8cb5a74915b95d4bb6d4c62f5b09c70d7ade6052.
     private val CheckCircleFill1Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ImageVector.Builder(name = "check_circle.fill1", defaultWidth = 24.dp, defaultHeight = 24.dp,
@@ -4407,6 +4492,79 @@ internal object ConclaveIcons {
         }.build()
     }
     internal val HistoryFill0: ImageVector get() = HistoryFill0Cache.value
+    // key.fill0; input SHA256 c3e65b94904b66ace89ab50a249a9e33deaf0d4a54009ae6fbf642aee6fe772e.
+    private val KeyFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ImageVector.Builder(name = "key.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 960f, viewportHeight = 960f, autoMirror = false).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.NonZero) {
+                moveTo(280.0f, 560.0f)
+                quadTo(247.0f, 560.0f, 223.5f, 536.5f)
+                quadTo(200.0f, 513.0f, 200.0f, 480.0f)
+                quadTo(200.0f, 447.0f, 223.5f, 423.5f)
+                quadTo(247.0f, 400.0f, 280.0f, 400.0f)
+                quadTo(313.0f, 400.0f, 336.5f, 423.5f)
+                quadTo(360.0f, 447.0f, 360.0f, 480.0f)
+                quadTo(360.0f, 513.0f, 336.5f, 536.5f)
+                quadTo(313.0f, 560.0f, 280.0f, 560.0f)
+                close()
+                moveTo(280.0f, 720.0f)
+                quadTo(180.0f, 720.0f, 110.0f, 650.0f)
+                quadTo(40.0f, 580.0f, 40.0f, 480.0f)
+                quadTo(40.0f, 380.0f, 110.0f, 310.0f)
+                quadTo(180.0f, 240.0f, 280.0f, 240.0f)
+                quadTo(347.0f, 240.0f, 401.5f, 273.0f)
+                quadTo(456.0f, 306.0f, 488.0f, 360.0f)
+                lineTo(823.0f, 360.0f)
+                quadTo(831.0f, 360.0f, 838.5f, 363.0f)
+                quadTo(846.0f, 366.0f, 852.0f, 372.0f)
+                lineTo(932.0f, 452.0f)
+                quadTo(938.0f, 458.0f, 940.5f, 465.0f)
+                quadTo(943.0f, 472.0f, 943.0f, 480.0f)
+                quadTo(943.0f, 488.0f, 940.5f, 495.0f)
+                quadTo(938.0f, 502.0f, 932.0f, 508.0f)
+                lineTo(805.0f, 635.0f)
+                quadTo(800.0f, 640.0f, 793.0f, 643.0f)
+                quadTo(786.0f, 646.0f, 779.0f, 647.0f)
+                quadTo(772.0f, 648.0f, 765.0f, 646.0f)
+                quadTo(758.0f, 644.0f, 752.0f, 639.0f)
+                lineTo(700.0f, 600.0f)
+                lineTo(643.0f, 643.0f)
+                quadTo(638.0f, 647.0f, 632.0f, 649.0f)
+                quadTo(626.0f, 651.0f, 620.0f, 651.0f)
+                quadTo(614.0f, 651.0f, 607.5f, 649.0f)
+                quadTo(601.0f, 647.0f, 596.0f, 643.0f)
+                lineTo(535.0f, 600.0f)
+                lineTo(488.0f, 600.0f)
+                quadTo(456.0f, 654.0f, 401.5f, 687.0f)
+                quadTo(347.0f, 720.0f, 280.0f, 720.0f)
+                close()
+                moveTo(280.0f, 640.0f)
+                quadTo(336.0f, 640.0f, 378.5f, 606.0f)
+                quadTo(421.0f, 572.0f, 435.0f, 520.0f)
+                lineTo(560.0f, 520.0f)
+                lineTo(618.0f, 561.0f)
+                lineTo(618.0f, 561.5f)
+                lineTo(618.0f, 561.0f)
+                lineTo(700.0f, 500.0f)
+                lineTo(771.0f, 555.0f)
+                lineTo(846.0f, 480.0f)
+                lineTo(845.5f, 480.0f)
+                lineTo(846.0f, 480.0f)
+                lineTo(806.0f, 440.0f)
+                lineTo(806.0f, 439.5f)
+                lineTo(806.0f, 440.0f)
+                lineTo(435.0f, 440.0f)
+                quadTo(421.0f, 388.0f, 378.5f, 354.0f)
+                quadTo(336.0f, 320.0f, 280.0f, 320.0f)
+                quadTo(214.0f, 320.0f, 167.0f, 367.0f)
+                quadTo(120.0f, 414.0f, 120.0f, 480.0f)
+                quadTo(120.0f, 546.0f, 167.0f, 593.0f)
+                quadTo(214.0f, 640.0f, 280.0f, 640.0f)
+                close()
+            }
+        }.build()
+    }
+    internal val KeyFill0: ImageVector get() = KeyFill0Cache.value
     // keyboard.fill0; input SHA256 0a86d3a3fed03e8cc446e30345a81c947e6c8b24d618ba5b60e6b23d5066e289.
     private val KeyboardFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ImageVector.Builder(name = "keyboard.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
@@ -4617,6 +4775,65 @@ internal object ConclaveIcons {
         }.build()
     }
     internal val LinkFill0: ImageVector get() = LinkFill0Cache.value
+    // mic.fill0; input SHA256 6d0f8ca553dc6371ea726c6c5832972e91235ff2bee88f719a22588537029499.
+    private val MicFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ImageVector.Builder(name = "mic.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 960f, viewportHeight = 960f, autoMirror = false).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.NonZero) {
+                moveTo(480.0f, 560.0f)
+                quadTo(430.0f, 560.0f, 395.0f, 525.0f)
+                quadTo(360.0f, 490.0f, 360.0f, 440.0f)
+                lineTo(360.0f, 200.0f)
+                quadTo(360.0f, 150.0f, 395.0f, 115.0f)
+                quadTo(430.0f, 80.0f, 480.0f, 80.0f)
+                quadTo(530.0f, 80.0f, 565.0f, 115.0f)
+                quadTo(600.0f, 150.0f, 600.0f, 200.0f)
+                lineTo(600.0f, 440.0f)
+                quadTo(600.0f, 490.0f, 565.0f, 525.0f)
+                quadTo(530.0f, 560.0f, 480.0f, 560.0f)
+                close()
+                moveTo(480.0f, 320.0f)
+                close()
+                moveTo(440.0f, 800.0f)
+                lineTo(440.0f, 717.0f)
+                quadTo(348.0f, 704.0f, 282.5f, 639.0f)
+                quadTo(217.0f, 574.0f, 203.0f, 481.0f)
+                quadTo(201.0f, 464.0f, 212.0f, 452.0f)
+                quadTo(223.0f, 440.0f, 240.0f, 440.0f)
+                quadTo(257.0f, 440.0f, 268.5f, 451.5f)
+                quadTo(280.0f, 463.0f, 284.0f, 480.0f)
+                quadTo(298.0f, 550.0f, 353.5f, 595.0f)
+                quadTo(409.0f, 640.0f, 480.0f, 640.0f)
+                quadTo(552.0f, 640.0f, 607.0f, 594.5f)
+                quadTo(662.0f, 549.0f, 676.0f, 480.0f)
+                quadTo(680.0f, 463.0f, 691.5f, 451.5f)
+                quadTo(703.0f, 440.0f, 720.0f, 440.0f)
+                quadTo(737.0f, 440.0f, 748.0f, 452.0f)
+                quadTo(759.0f, 464.0f, 757.0f, 481.0f)
+                quadTo(743.0f, 572.0f, 678.0f, 638.0f)
+                quadTo(613.0f, 704.0f, 520.0f, 717.0f)
+                lineTo(520.0f, 800.0f)
+                quadTo(520.0f, 817.0f, 508.5f, 828.5f)
+                quadTo(497.0f, 840.0f, 480.0f, 840.0f)
+                quadTo(463.0f, 840.0f, 451.5f, 828.5f)
+                quadTo(440.0f, 817.0f, 440.0f, 800.0f)
+                close()
+                moveTo(480.0f, 480.0f)
+                quadTo(497.0f, 480.0f, 508.5f, 468.5f)
+                quadTo(520.0f, 457.0f, 520.0f, 440.0f)
+                lineTo(520.0f, 200.0f)
+                quadTo(520.0f, 183.0f, 508.5f, 171.5f)
+                quadTo(497.0f, 160.0f, 480.0f, 160.0f)
+                quadTo(463.0f, 160.0f, 451.5f, 171.5f)
+                quadTo(440.0f, 183.0f, 440.0f, 200.0f)
+                lineTo(440.0f, 440.0f)
+                quadTo(440.0f, 457.0f, 451.5f, 468.5f)
+                quadTo(463.0f, 480.0f, 480.0f, 480.0f)
+                close()
+            }
+        }.build()
+    }
+    internal val MicFill0: ImageVector get() = MicFill0Cache.value
     // move_down.fill0; input SHA256 4ced9e47b8447535eb743c0cd1892da3cc2e5afd5bc4ee5a15d90b4c05d1b15d.
     private val MoveDownFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ImageVector.Builder(name = "move_down.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
@@ -4763,6 +4980,58 @@ internal object ConclaveIcons {
         }.build()
     }
     internal val MoveUpFill0: ImageVector get() = MoveUpFill0Cache.value
+    // notifications.fill0; input SHA256 02392c5f1f11a3095e8b91fd3b7a5d3c4e26cad986f1cf59ac285337bd61e95f.
+    private val NotificationsFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ImageVector.Builder(name = "notifications.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 960f, viewportHeight = 960f, autoMirror = false).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.NonZero) {
+                moveTo(200.0f, 760.0f)
+                quadTo(183.0f, 760.0f, 171.5f, 748.5f)
+                quadTo(160.0f, 737.0f, 160.0f, 720.0f)
+                quadTo(160.0f, 703.0f, 171.5f, 691.5f)
+                quadTo(183.0f, 680.0f, 200.0f, 680.0f)
+                lineTo(240.0f, 680.0f)
+                lineTo(240.0f, 400.0f)
+                quadTo(240.0f, 317.0f, 290.0f, 252.5f)
+                quadTo(340.0f, 188.0f, 420.0f, 168.0f)
+                lineTo(420.0f, 140.0f)
+                quadTo(420.0f, 115.0f, 437.5f, 97.5f)
+                quadTo(455.0f, 80.0f, 480.0f, 80.0f)
+                quadTo(505.0f, 80.0f, 522.5f, 97.5f)
+                quadTo(540.0f, 115.0f, 540.0f, 140.0f)
+                lineTo(540.0f, 168.0f)
+                quadTo(620.0f, 188.0f, 670.0f, 252.5f)
+                quadTo(720.0f, 317.0f, 720.0f, 400.0f)
+                lineTo(720.0f, 680.0f)
+                lineTo(760.0f, 680.0f)
+                quadTo(777.0f, 680.0f, 788.5f, 691.5f)
+                quadTo(800.0f, 703.0f, 800.0f, 720.0f)
+                quadTo(800.0f, 737.0f, 788.5f, 748.5f)
+                quadTo(777.0f, 760.0f, 760.0f, 760.0f)
+                lineTo(200.0f, 760.0f)
+                close()
+                moveTo(480.0f, 460.0f)
+                close()
+                moveTo(480.0f, 880.0f)
+                quadTo(447.0f, 880.0f, 423.5f, 856.5f)
+                quadTo(400.0f, 833.0f, 400.0f, 800.0f)
+                lineTo(560.0f, 800.0f)
+                quadTo(560.0f, 833.0f, 536.5f, 856.5f)
+                quadTo(513.0f, 880.0f, 480.0f, 880.0f)
+                close()
+                moveTo(320.0f, 680.0f)
+                lineTo(640.0f, 680.0f)
+                lineTo(640.0f, 400.0f)
+                quadTo(640.0f, 334.0f, 593.0f, 287.0f)
+                quadTo(546.0f, 240.0f, 480.0f, 240.0f)
+                quadTo(414.0f, 240.0f, 367.0f, 287.0f)
+                quadTo(320.0f, 334.0f, 320.0f, 400.0f)
+                lineTo(320.0f, 680.0f)
+                close()
+            }
+        }.build()
+    }
+    internal val NotificationsFill0: ImageVector get() = NotificationsFill0Cache.value
     // pause.fill1; input SHA256 25be92a75759fac11fa809ba44340de5327657e896dcd6363fc480b2191d2809.
     private val PauseFill1Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ImageVector.Builder(name = "pause.fill1", defaultWidth = 24.dp, defaultHeight = 24.dp,
@@ -5406,6 +5675,47 @@ internal object ConclaveIcons {
         }.build()
     }
     internal val VideoCallFill0: ImageVector get() = VideoCallFill0Cache.value
+    // videocam.fill0; input SHA256 61930a865dbcadc1ca5bb51994be9ca4b7cf7fe1b1870f88f69bcbc54bab2e28.
+    private val VideocamFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ImageVector.Builder(name = "videocam.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 960f, viewportHeight = 960f, autoMirror = false).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.NonZero) {
+                moveTo(160.0f, 800.0f)
+                quadTo(127.0f, 800.0f, 103.5f, 776.5f)
+                quadTo(80.0f, 753.0f, 80.0f, 720.0f)
+                lineTo(80.0f, 240.0f)
+                quadTo(80.0f, 207.0f, 103.5f, 183.5f)
+                quadTo(127.0f, 160.0f, 160.0f, 160.0f)
+                lineTo(640.0f, 160.0f)
+                quadTo(673.0f, 160.0f, 696.5f, 183.5f)
+                quadTo(720.0f, 207.0f, 720.0f, 240.0f)
+                lineTo(720.0f, 420.0f)
+                lineTo(846.0f, 294.0f)
+                quadTo(856.0f, 284.0f, 868.0f, 289.0f)
+                quadTo(880.0f, 294.0f, 880.0f, 308.0f)
+                lineTo(880.0f, 652.0f)
+                quadTo(880.0f, 666.0f, 868.0f, 671.0f)
+                quadTo(856.0f, 676.0f, 846.0f, 666.0f)
+                lineTo(720.0f, 540.0f)
+                lineTo(720.0f, 720.0f)
+                quadTo(720.0f, 753.0f, 696.5f, 776.5f)
+                quadTo(673.0f, 800.0f, 640.0f, 800.0f)
+                lineTo(160.0f, 800.0f)
+                close()
+                moveTo(160.0f, 720.0f)
+                lineTo(640.0f, 720.0f)
+                lineTo(640.0f, 240.0f)
+                lineTo(160.0f, 240.0f)
+                lineTo(160.0f, 720.0f)
+                close()
+                moveTo(160.0f, 720.0f)
+                lineTo(160.0f, 240.0f)
+                lineTo(160.0f, 720.0f)
+                close()
+            }
+        }.build()
+    }
+    internal val VideocamFill0: ImageVector get() = VideocamFill0Cache.value
     // view_quilt.fill0; input SHA256 4865f5368d49843edb92d3aff3b03367a273d817f06fd9c2e059d5cfdfb57027.
     private val ViewQuiltFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ImageVector.Builder(name = "view_quilt.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
@@ -5693,6 +6003,61 @@ internal object ConclaveIcons {
         }.build()
     }
     internal val VolumeOffFill1: ImageVector get() = VolumeOffFill1Cache.value
+    // wifi.fill0; input SHA256 f7c825d97360b22a97e7b5636fbf68ef08fab3de679811553d3eb07590163488.
+    private val WifiFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+        ImageVector.Builder(name = "wifi.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
+            viewportWidth = 960f, viewportHeight = 960f, autoMirror = false).apply {
+            path(fill = SolidColor(Color.Black), pathFillType = PathFillType.NonZero) {
+                moveTo(480.0f, 840.0f)
+                quadTo(438.0f, 840.0f, 409.0f, 811.0f)
+                quadTo(380.0f, 782.0f, 380.0f, 740.0f)
+                quadTo(380.0f, 698.0f, 409.0f, 669.0f)
+                quadTo(438.0f, 640.0f, 480.0f, 640.0f)
+                quadTo(522.0f, 640.0f, 551.0f, 669.0f)
+                quadTo(580.0f, 698.0f, 580.0f, 740.0f)
+                quadTo(580.0f, 782.0f, 551.0f, 811.0f)
+                quadTo(522.0f, 840.0f, 480.0f, 840.0f)
+                close()
+                moveTo(480.0f, 400.0f)
+                quadTo(555.0f, 400.0f, 622.5f, 424.0f)
+                quadTo(690.0f, 448.0f, 745.0f, 490.0f)
+                quadTo(765.0f, 505.0f, 765.5f, 529.5f)
+                quadTo(766.0f, 554.0f, 748.0f, 572.0f)
+                quadTo(731.0f, 589.0f, 706.0f, 589.5f)
+                quadTo(681.0f, 590.0f, 661.0f, 576.0f)
+                quadTo(623.0f, 550.0f, 577.0f, 535.0f)
+                quadTo(531.0f, 520.0f, 480.0f, 520.0f)
+                quadTo(429.0f, 520.0f, 383.0f, 535.0f)
+                quadTo(337.0f, 550.0f, 299.0f, 576.0f)
+                quadTo(279.0f, 590.0f, 254.0f, 589.0f)
+                quadTo(229.0f, 588.0f, 212.0f, 571.0f)
+                quadTo(195.0f, 553.0f, 195.0f, 528.5f)
+                quadTo(195.0f, 504.0f, 215.0f, 489.0f)
+                quadTo(270.0f, 447.0f, 337.5f, 423.5f)
+                quadTo(405.0f, 400.0f, 480.0f, 400.0f)
+                close()
+                moveTo(480.0f, 160.0f)
+                quadTo(605.0f, 160.0f, 715.5f, 201.0f)
+                quadTo(826.0f, 242.0f, 914.0f, 317.0f)
+                quadTo(934.0f, 334.0f, 935.0f, 359.0f)
+                quadTo(936.0f, 384.0f, 918.0f, 402.0f)
+                quadTo(901.0f, 419.0f, 876.0f, 419.5f)
+                quadTo(851.0f, 420.0f, 831.0f, 404.0f)
+                quadTo(759.0f, 345.0f, 669.5f, 312.5f)
+                quadTo(580.0f, 280.0f, 480.0f, 280.0f)
+                quadTo(380.0f, 280.0f, 290.5f, 312.5f)
+                quadTo(201.0f, 345.0f, 129.0f, 404.0f)
+                quadTo(109.0f, 420.0f, 84.0f, 419.5f)
+                quadTo(59.0f, 419.0f, 42.0f, 402.0f)
+                quadTo(24.0f, 384.0f, 25.0f, 359.0f)
+                quadTo(26.0f, 334.0f, 46.0f, 317.0f)
+                quadTo(134.0f, 242.0f, 244.5f, 201.0f)
+                quadTo(355.0f, 160.0f, 480.0f, 160.0f)
+                close()
+            }
+        }.build()
+    }
+    internal val WifiFill0: ImageVector get() = WifiFill0Cache.value
     // wifi_off.fill0; input SHA256 dbeddf5cbfcaaaa541b3a9399ac52a7b4117c2fd1b6463b6dfb32847dddb56cf.
     private val WifiOffFill0Cache = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
         ImageVector.Builder(name = "wifi_off.fill0", defaultWidth = 24.dp, defaultHeight = 24.dp,
@@ -5835,6 +6200,7 @@ internal object ConclaveIcons {
         ArrowUpwardFill1Cache.isInitialized(),
         AutoAwesomeFill0Cache.isInitialized(),
         BackspaceFill0Cache.isInitialized(),
+        CampaignFill0Cache.isInitialized(),
         CheckCircleFill1Cache.isInitialized(),
         ContentPasteFill0Cache.isInitialized(),
         CropFill0Cache.isInitialized(),
@@ -5846,10 +6212,13 @@ internal object ConclaveIcons {
         FitScreenFill0Cache.isInitialized(),
         HearingFill0Cache.isInitialized(),
         HistoryFill0Cache.isInitialized(),
+        KeyFill0Cache.isInitialized(),
         KeyboardFill0Cache.isInitialized(),
         LinkFill0Cache.isInitialized(),
+        MicFill0Cache.isInitialized(),
         MoveDownFill0Cache.isInitialized(),
         MoveUpFill0Cache.isInitialized(),
+        NotificationsFill0Cache.isInitialized(),
         PauseFill1Cache.isInitialized(),
         PictureInPictureAltFill0Cache.isInitialized(),
         PlayArrowFill1Cache.isInitialized(),
@@ -5862,10 +6231,12 @@ internal object ConclaveIcons {
         TimerFill0Cache.isInitialized(),
         UsbFill0Cache.isInitialized(),
         VideoCallFill0Cache.isInitialized(),
+        VideocamFill0Cache.isInitialized(),
         ViewQuiltFill0Cache.isInitialized(),
         VisibilityFill0Cache.isInitialized(),
         VisibilityOffFill0Cache.isInitialized(),
         VolumeOffFill1Cache.isInitialized(),
+        WifiFill0Cache.isInitialized(),
         WifiOffFill0Cache.isInitialized()
     ).count { it }
 }

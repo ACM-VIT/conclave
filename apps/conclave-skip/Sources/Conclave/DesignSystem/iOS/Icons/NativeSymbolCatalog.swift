@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
 #if DEBUG && os(iOS) && !SKIP
 enum NativeSymbolCatalog {
     static let rows: [NativeSymbolSpecimen] = [
@@ -104,6 +104,12 @@ enum NativeSymbolCatalog {
         NativeSymbolSpecimen(id: "keyboard.keyboard", caption: "Keyboard", detail: "keyboard: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.keyboard),
         NativeSymbolSpecimen(id: "visibility.eye", caption: "Visibility", detail: "eye: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.eye),
         NativeSymbolSpecimen(id: "disclosure.chevron.right", caption: "Disclosure", detail: "chevron.right: iOS capsule disclosure; no invented Android binding.", symbol: ConclaveSymbols.chevronRight),
+        NativeSymbolSpecimen(id: "notifications.bell", caption: "Notifications", detail: "bell: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.bell),
+        NativeSymbolSpecimen(id: "notice.megaphone", caption: "Notice", detail: "megaphone: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.megaphone),
+        NativeSymbolSpecimen(id: "invite_code.key", caption: "Invite code", detail: "key: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.key),
+        NativeSymbolSpecimen(id: "microphone_settings.mic", caption: "Microphone settings", detail: "mic: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.mic),
+        NativeSymbolSpecimen(id: "camera_settings.video", caption: "Camera settings", detail: "video: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.video),
+        NativeSymbolSpecimen(id: "connection.wifi", caption: "Connection", detail: "wifi: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.wifi),
     ]
 }
 #endif

@@ -1,9 +1,9 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
 package conclave.module
 
 internal object NativeIconCatalog {
-    const val vectorSourceSHA256 = "c3336809ea13696279b499a44510edb5725ae1ce8d6e7ed584248bdde55e67f0"
-    const val manifestSHA256 = "225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d"
+    const val vectorSourceSHA256 = "0a01c2256ee9a44d1bf08319d8b6222240df70a4007bf0f60f53f38a3bdc9281"
+    const val manifestSHA256 = "cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3"
     const val generatorSHA256 = "f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685"
     val artwork: List<NativeIconArtwork> = listOf(
         NativeIconArtwork("add_reaction.fill0", "AddReactionFill0", "22f2f8040a258b8a34daaa0287686bf1fa67699de5cab2fd71fe32c60ef5d96e", false) { ConclaveIcons.AddReactionFill0 },
@@ -67,6 +67,7 @@ internal object NativeIconCatalog {
         NativeIconArtwork("arrow_upward.fill1", "ArrowUpwardFill1", "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5", false) { ConclaveIcons.ArrowUpwardFill1 },
         NativeIconArtwork("auto_awesome.fill0", "AutoAwesomeFill0", "1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796", false) { ConclaveIcons.AutoAwesomeFill0 },
         NativeIconArtwork("backspace.fill0", "BackspaceFill0", "94907e1155db6b6b29fbd05429ee6de52f145540937aba5e4561912fcfb727bf", true) { ConclaveIcons.BackspaceFill0 },
+        NativeIconArtwork("campaign.fill0", "CampaignFill0", "118ecbf427bc48f199c6adf34747d195b13ba73a6e7173461ed3306026ea8512", false) { ConclaveIcons.CampaignFill0 },
         NativeIconArtwork("check_circle.fill1", "CheckCircleFill1", "d13fdbc7bbbcf696b792411c8cb5a74915b95d4bb6d4c62f5b09c70d7ade6052", false) { ConclaveIcons.CheckCircleFill1 },
         NativeIconArtwork("content_paste.fill0", "ContentPasteFill0", "ecabc7b59e8540b6e0f2946043b6c32f2dc54591ec50496165a61c7a9b53db72", false) { ConclaveIcons.ContentPasteFill0 },
         NativeIconArtwork("crop.fill0", "CropFill0", "d7b0bd5273ec86cfd76b3b6bd906afbff567ecaca5a14bed95c85438e7ca6afc", false) { ConclaveIcons.CropFill0 },
@@ -78,10 +79,13 @@ internal object NativeIconCatalog {
         NativeIconArtwork("fit_screen.fill0", "FitScreenFill0", "6b35e4299997666c0daf1817a3f39d854fcb5d015435e18fda19b9962b2a8ae0", false) { ConclaveIcons.FitScreenFill0 },
         NativeIconArtwork("hearing.fill0", "HearingFill0", "75e45277b6e9b8e4e39a2a31516ad054ee16f611f1372d4869757bd33b1c198a", false) { ConclaveIcons.HearingFill0 },
         NativeIconArtwork("history.fill0", "HistoryFill0", "98a0aacd0f8de1393b7fd627f3a4958986c33009192d59f022269505df6dbe51", false) { ConclaveIcons.HistoryFill0 },
+        NativeIconArtwork("key.fill0", "KeyFill0", "c3e65b94904b66ace89ab50a249a9e33deaf0d4a54009ae6fbf642aee6fe772e", false) { ConclaveIcons.KeyFill0 },
         NativeIconArtwork("keyboard.fill0", "KeyboardFill0", "0a86d3a3fed03e8cc446e30345a81c947e6c8b24d618ba5b60e6b23d5066e289", false) { ConclaveIcons.KeyboardFill0 },
         NativeIconArtwork("link.fill0", "LinkFill0", "9c56fecf20eadbb91ff1cde7d8bf45030fc598d7c12824cfa67d5fd98d87fa9d", false) { ConclaveIcons.LinkFill0 },
+        NativeIconArtwork("mic.fill0", "MicFill0", "6d0f8ca553dc6371ea726c6c5832972e91235ff2bee88f719a22588537029499", false) { ConclaveIcons.MicFill0 },
         NativeIconArtwork("move_down.fill0", "MoveDownFill0", "4ced9e47b8447535eb743c0cd1892da3cc2e5afd5bc4ee5a15d90b4c05d1b15d", false) { ConclaveIcons.MoveDownFill0 },
         NativeIconArtwork("move_up.fill0", "MoveUpFill0", "474de990c1f7cb7b59a15b85669e4db6761717c8df96d2863d7f294e2137f875", false) { ConclaveIcons.MoveUpFill0 },
+        NativeIconArtwork("notifications.fill0", "NotificationsFill0", "02392c5f1f11a3095e8b91fd3b7a5d3c4e26cad986f1cf59ac285337bd61e95f", false) { ConclaveIcons.NotificationsFill0 },
         NativeIconArtwork("pause.fill1", "PauseFill1", "25be92a75759fac11fa809ba44340de5327657e896dcd6363fc480b2191d2809", false) { ConclaveIcons.PauseFill1 },
         NativeIconArtwork("picture_in_picture_alt.fill0", "PictureInPictureAltFill0", "493c6b7ca8832a17c8ea12946e6140693c0ed8bfc4d80c46f136bd6b747d6ea1", false) { ConclaveIcons.PictureInPictureAltFill0 },
         NativeIconArtwork("play_arrow.fill1", "PlayArrowFill1", "a0a39a2aef0c113c0ce19dfe2f59dbc363d9619d7af5a97f0cbd286c880d29e8", false) { ConclaveIcons.PlayArrowFill1 },
@@ -94,10 +98,12 @@ internal object NativeIconCatalog {
         NativeIconArtwork("timer.fill0", "TimerFill0", "72c794f81c9d703f7b538f3c2af9f01623e2203d59a5ac2fcbaf0f17fdf3e8e3", false) { ConclaveIcons.TimerFill0 },
         NativeIconArtwork("usb.fill0", "UsbFill0", "3e49861984c453903831aa2cc28ee063f4974b5a29e34adebf64ae3ebdaaeaa5", false) { ConclaveIcons.UsbFill0 },
         NativeIconArtwork("video_call.fill0", "VideoCallFill0", "8f626488e1e8ee35b9caab9246c1b2d74eb833af43067de09f5fa5c6c777578f", false) { ConclaveIcons.VideoCallFill0 },
+        NativeIconArtwork("videocam.fill0", "VideocamFill0", "61930a865dbcadc1ca5bb51994be9ca4b7cf7fe1b1870f88f69bcbc54bab2e28", false) { ConclaveIcons.VideocamFill0 },
         NativeIconArtwork("view_quilt.fill0", "ViewQuiltFill0", "4865f5368d49843edb92d3aff3b03367a273d817f06fd9c2e059d5cfdfb57027", false) { ConclaveIcons.ViewQuiltFill0 },
         NativeIconArtwork("visibility.fill0", "VisibilityFill0", "024cf2e18ddffaed7d0f9e6872f7a09a76cc81349414a3869ae47a1f412b30ce", false) { ConclaveIcons.VisibilityFill0 },
         NativeIconArtwork("visibility_off.fill0", "VisibilityOffFill0", "ab88d1ce3372969907d0294f8b7596e5f635797a87fce1ee2e372f866088fee6", false) { ConclaveIcons.VisibilityOffFill0 },
         NativeIconArtwork("volume_off.fill1", "VolumeOffFill1", "21365d21291e3037b73a5d28d3afc27fca062c1ed9531c77bb798fc6ee9822cd", false) { ConclaveIcons.VolumeOffFill1 },
+        NativeIconArtwork("wifi.fill0", "WifiFill0", "f7c825d97360b22a97e7b5636fbf68ef08fab3de679811553d3eb07590163488", false) { ConclaveIcons.WifiFill0 },
         NativeIconArtwork("wifi_off.fill0", "WifiOffFill0", "dbeddf5cbfcaaaa541b3a9399ac52a7b4117c2fd1b6463b6dfb32847dddb56cf", false) { ConclaveIcons.WifiOffFill0 },
     )
     val bindings: List<NativeIconBinding> = listOf(
@@ -211,5 +217,11 @@ internal object NativeIconCatalog {
         NativeIconBinding("keyboard.action", "Keyboard: action", "button", "Keyboard", null, "recommendation", "P01") { ConclaveIcons.KeyboardFill0 },
         NativeIconBinding("keyboard.join_code_action", "Keyboard: join code action", "button", "Join code", null, "recommendation", "P01") { ConclaveIcons.KeyboardFill0 },
         NativeIconBinding("visibility.action", "Visibility: action", "button", "Visibility", null, "recommendation", "P01") { ConclaveIcons.VisibilityFill0 },
+        NativeIconBinding("notifications.action", "Notifications: action", "button", "Notifications", null, "recommendation", "P01") { ConclaveIcons.NotificationsFill0 },
+        NativeIconBinding("notice.status", "Notice: status", "status", null, "Notice", "recommendation", "P01") { ConclaveIcons.CampaignFill0 },
+        NativeIconBinding("invite_code.action", "Invite code: action", "button", "Invite code", null, "recommendation", "P01") { ConclaveIcons.KeyFill0 },
+        NativeIconBinding("microphone_settings.action", "Microphone settings: action", "button", "Microphone settings", null, "recommendation", "P01") { ConclaveIcons.MicFill0 },
+        NativeIconBinding("camera_settings.action", "Camera settings: action", "button", "Camera settings", null, "recommendation", "P01") { ConclaveIcons.VideocamFill0 },
+        NativeIconBinding("connection.action", "Connection: action", "button", "Connection", null, "recommendation", "P01") { ConclaveIcons.WifiFill0 },
     )
 }

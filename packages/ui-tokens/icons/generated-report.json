@@ -857,6 +857,20 @@
     },
     {
       "coordinate_profile": "font960-translate-y",
+      "id": "campaign.fill0",
+      "input_sha256": "118ecbf427bc48f199c6adf34747d195b13ba73a6e7173461ed3306026ea8512",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 22,
+        "M": 7,
+        "Q": 40,
+        "Z": 7
+      },
+      "segments": 76
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
       "id": "check_circle.fill1",
       "input_sha256": "d13fdbc7bbbcf696b792411c8cb5a74915b95d4bb6d4c62f5b09c70d7ade6052",
       "maximum_float32_error": "0",
@@ -1011,6 +1025,20 @@
     },
     {
       "coordinate_profile": "font960-translate-y",
+      "id": "key.fill0",
+      "input_sha256": "c3e65b94904b66ace89ab50a249a9e33deaf0d4a54009ae6fbf642aee6fe772e",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 20,
+        "M": 3,
+        "Q": 38,
+        "Z": 3
+      },
+      "segments": 64
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
       "id": "keyboard.fill0",
       "input_sha256": "0a86d3a3fed03e8cc446e30345a81c947e6c8b24d618ba5b60e6b23d5066e289",
       "maximum_float32_error": "0",
@@ -1039,6 +1067,20 @@
     },
     {
       "coordinate_profile": "font960-translate-y",
+      "id": "mic.fill0",
+      "input_sha256": "6d0f8ca553dc6371ea726c6c5832972e91235ff2bee88f719a22588537029499",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 6,
+        "M": 4,
+        "Q": 36,
+        "Z": 4
+      },
+      "segments": 50
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
       "id": "move_down.fill0",
       "input_sha256": "4ced9e47b8447535eb743c0cd1892da3cc2e5afd5bc4ee5a15d90b4c05d1b15d",
       "maximum_float32_error": "0",
@@ -1064,6 +1106,20 @@
         "Z": 4
       },
       "segments": 64
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "notifications.fill0",
+      "input_sha256": "02392c5f1f11a3095e8b91fd3b7a5d3c4e26cad986f1cf59ac285337bd61e95f",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 11,
+        "M": 4,
+        "Q": 24,
+        "Z": 4
+      },
+      "segments": 43
     },
     {
       "coordinate_profile": "font960-translate-y",
@@ -1235,6 +1291,20 @@
     },
     {
       "coordinate_profile": "font960-translate-y",
+      "id": "videocam.fill0",
+      "input_sha256": "61930a865dbcadc1ca5bb51994be9ca4b7cf7fe1b1870f88f69bcbc54bab2e28",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 14,
+        "M": 3,
+        "Q": 12,
+        "Z": 3
+      },
+      "segments": 32
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
       "id": "view_quilt.fill0",
       "input_sha256": "4865f5368d49843edb92d3aff3b03367a273d817f06fd9c2e059d5cfdfb57027",
       "maximum_float32_error": "0",
@@ -1291,6 +1361,20 @@
     },
     {
       "coordinate_profile": "font960-translate-y",
+      "id": "wifi.fill0",
+      "input_sha256": "f7c825d97360b22a97e7b5636fbf68ef08fab3de679811553d3eb07590163488",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 0,
+        "M": 3,
+        "Q": 40,
+        "Z": 3
+      },
+      "segments": 46
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
       "id": "wifi_off.fill0",
       "input_sha256": "dbeddf5cbfcaaaa541b3a9399ac52a7b4117c2fd1b6463b6dfb32847dddb56cf",
       "maximum_float32_error": "0",
@@ -1312,13 +1396,13 @@
     "sf_literals": 50
   },
   "counts": {
-    "artwork": 93,
-    "bindings": 110,
-    "concepts": 84,
-    "material_names": 86,
-    "sf_literals": 95
+    "artwork": 99,
+    "bindings": 116,
+    "concepts": 90,
+    "material_names": 90,
+    "sf_literals": 101
   },
   "generator_sha256": "f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685",
-  "manifest_sha256": "225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d",
+  "manifest_sha256": "cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3",
   "profile": "material-rounded-24-absolute-v1"
 }

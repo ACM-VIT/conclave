@@ -49,6 +49,11 @@
       "ios": "13.0"
     },
     {
+      "name": "bell",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
       "name": "cable.connector",
       "year": "2021",
       "ios": "15.0"
@@ -129,6 +134,11 @@
       "ios": "13.0"
     },
     {
+      "name": "key",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
       "name": "keyboard",
       "year": "2019",
       "ios": "13.0"
@@ -140,6 +150,16 @@
     },
     {
       "name": "lock.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "megaphone",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
+      "name": "mic",
       "year": "2019",
       "ios": "13.0"
     },
@@ -229,12 +249,22 @@
       "ios": "16.0"
     },
     {
+      "name": "video",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
       "name": "video.badge.plus",
       "year": "2019",
       "ios": "13.0"
     },
     {
       "name": "waveform",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "wifi",
       "year": "2019",
       "ios": "13.0"
     },
