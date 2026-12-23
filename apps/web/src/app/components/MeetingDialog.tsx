@@ -5,6 +5,22 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
 
+const isRadio = (element: Element): element is HTMLInputElement =>
+  element instanceof HTMLInputElement && element.type === "radio";
+
+const tabStopsIn = (dialog: HTMLElement): HTMLElement[] => {
+  const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE));
+  return focusable.filter((element) => {
+    if (!isRadio(element)) return true;
+    const group = focusable.filter(isRadio).filter(({ name }) => name === element.name);
+    const stop =
+      group.find((radio) => radio === document.activeElement) ??
+      group.find((radio) => radio.checked) ??
+      group[0];
+    return element === stop;
+  });
+};
+
 export const dialogPrimaryButtonClass =
   "inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[#F95F4A] px-4 text-[14px] font-medium text-white transition-[filter] duration-150 hover:brightness-[1.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/45";
 export const dialogSecondaryButtonClass =
@@ -49,11 +65,9 @@ export default function MeetingDialog({
       }
       const dialog = dialogRef.current;
       if (event.key !== "Tab" || !dialog) return;
-      const focusable = Array.from(
-        dialog.querySelectorAll<HTMLElement>(FOCUSABLE),
-      );
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
+      const tabStops = tabStopsIn(dialog);
+      const first = tabStops[0];
+      const last = tabStops[tabStops.length - 1];
       if (!first || !last) return;
       const active = document.activeElement;
       const outside = !dialog.contains(active);
