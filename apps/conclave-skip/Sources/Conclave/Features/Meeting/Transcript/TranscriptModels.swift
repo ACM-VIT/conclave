@@ -6,8 +6,6 @@ import UIKit
 
 enum LiveNotesPhase: String, CaseIterable, Equatable {
     case loading, idle, starting, live, paused, stopping, takeoverNeeded, ended, unavailable
-
-    var sendsSpeech: Bool { self == LiveNotesPhase.live || self == LiveNotesPhase.stopping }
 }
 
 enum TranscriptLink: String, CaseIterable, Equatable {

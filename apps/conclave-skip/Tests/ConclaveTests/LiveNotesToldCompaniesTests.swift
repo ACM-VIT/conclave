@@ -26,7 +26,7 @@ struct LiveNotesToldCompaniesTests {
             transcript.controllerUserId = controller
             transcript.markSessionSnapshot()
             transcript.connectionStatus = .connected
-            transcript.sessionStatus = "live"
+            transcript.applyServerSessionStatus("live")
         }
 
         func room(captions: String? = nil, minutes: String = "gpt-5.4-mini", textIsOn: Bool = true) throws {
@@ -131,7 +131,7 @@ struct LiveNotesToldCompaniesTests {
             seat.viewModel.transcriptState.setIssue(issue)
             #expect(seat.notice() == "Sarvam,OpenAI", "\(issue) says nothing about who hears the speech")
         }
-        seat.viewModel.transcriptState.sessionStatus = "paused"
+        seat.viewModel.transcriptState.applyServerSessionStatus("paused")
         #expect(seat.notice() == nil)
     }
 
