@@ -109,12 +109,17 @@ export function useRoomAi(
   const epoch = useRef(0);
   const loadedRef = useRef<RoomAiState | null>(null);
   const waitingRef = useRef(new Set<(state: RoomAiState | null) => void>());
+  const load = useCallback((next: RoomAiState | null) => {
+    loadedRef.current = next;
+    setState(next ?? emptyRoomAiState());
+    setReady(next !== null);
+    if (next) for (const settle of waitingRef.current) settle(next);
+  }, []);
   useEffect(() => {
     ++epoch.current;
     for (const settle of waitingRef.current) settle(null);
     let active = true;
-    setState(emptyRoomAiState());
-    setReady(false);
+    load(null);
     setConnected(Boolean(joined && socket?.connected));
     if (!socket || !joined) return;
     const refresh = () => {
@@ -136,26 +141,19 @@ export function useRoomAi(
               return;
             }
             const next = parseRoomAiState(result?.state);
-            if (next) {
-              setState(next);
-              setReady(true);
-            }
+            if (next) load(next);
           },
         );
     };
     const changed = (value: unknown) => {
       if (!active || !socket.connected) return;
       const next = parseRoomAiState(value);
-      if (next) {
-        setState(next);
-        setReady(true);
-      }
+      if (next) load(next);
     };
     const disconnected = () => {
       ++epoch.current;
       setConnected(false);
-      setReady(false);
-      setState(emptyRoomAiState());
+      load(null);
     };
     const reconnected = () => setConnected(true);
     socket.on("connect", reconnected);
@@ -169,12 +167,7 @@ export function useRoomAi(
       socket.off("disconnect", disconnected);
       socket.off("ai:changed", changed);
     };
-  }, [socket, joined, currentUserId, roomId]);
-
-  useEffect(() => {
-    loadedRef.current = ready ? state : null;
-    if (ready) for (const settle of waitingRef.current) settle(state);
-  }, [ready, state]);
+  }, [socket, joined, currentUserId, roomId, load]);
 
   const whenReady = useCallback(async () => {
     if (loadedRef.current) return loadedRef.current;
@@ -219,14 +212,13 @@ export function useRoomAi(
               resolve(result?.error || "Room AI settings could not be saved.");
               return;
             }
-            setState(next);
-            setReady(true);
+            load(next);
             resolve(null);
           },
         );
       });
     },
-    [socket, joined, roomId],
+    [socket, joined, roomId, load],
   );
   const configure = useCallback((provider: RoomAiProvider, apiKey: string | null | undefined, model?: string | null) => saveConfiguration({provider, ...(apiKey === null ? {remove: true} : apiKey !== undefined ? {apiKey} : {}), ...(model !== undefined ? {model} : {})}), [saveConfiguration]);
   const configureFeature = useCallback((feature: AiFeature, settings: Partial<AiFeatureSettings>) => saveConfiguration({feature, settings}), [saveConfiguration]);
