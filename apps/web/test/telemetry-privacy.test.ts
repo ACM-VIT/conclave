@@ -10,6 +10,7 @@ import {
 } from "../src/app/lib/call-quality-metrics";
 import { beforeSend, type EventSource } from "../src/app/lib/telemetry-privacy";
 import {
+  createOutboundSchemas,
   FIRST_PARTY_SCRIPTS,
   TELEMETRY_EVENTS,
   type TelemetryEventProps,
@@ -89,6 +90,23 @@ const exceptionEvent = (): CaptureResult & { properties: Record<string, any> } =
 const frameFiles = (event: ReturnType<typeof build>) =>
   event.properties.$exception_list[0].stacktrace.frames.map((frame: { filename: string }) => frame.filename);
 
+describe("PostHog's location lookup", () => {
+  const names = Object.keys(TELEMETRY_EVENTS) as Array<keyof typeof TELEMETRY_EVENTS>;
+
+  it.each(names)("is turned off on %s", (event) => {
+    const properties = { ...exceptionEvent().properties, $geoip_disable: false };
+    expect(build({ uuid: SDK_ID, event, properties }).properties.$geoip_disable).toBe(true);
+  });
+
+  it("cannot be left on by an event that fits the schema", () => {
+    const schemaOf = createOutboundSchemas({ token: KEY, clientVersion: BUILD, chunkFiles: null });
+    for (const name of names) {
+      const form = schemaOf(name).shape.$geoip_disable;
+      expect([true, false, undefined].map((value) => form?.safeParse(value).success)).toEqual([true, false, false]);
+    }
+  });
+});
+
 describe("the event the browser sends", () => {
   it("names the route and a constant host, never the site, a room code or a query", () => {
     const { properties } = build(exceptionEvent());
@@ -113,6 +131,7 @@ describe("the event the browser sends", () => {
       client_version: BUILD,
       $lib: "web",
       $process_person_profile: false,
+      $geoip_disable: true,
     });
     expect(properties.$exception_list[0].stacktrace.frames[0]).toEqual({
       platform: "web:javascript",

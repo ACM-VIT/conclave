@@ -32,6 +32,7 @@ import {
   type TelemetryEventProps,
   UNKNOWN_BUILD,
 } from "./telemetry-schema";
+import { startVisit } from "./telemetry-visitor-id";
 
 type TelemetryProps = Record<string, unknown>;
 
@@ -74,6 +75,7 @@ type Phase =
 
 let phase: Phase = { name: "idle" };
 let outbox: Outbox | null = null;
+let visitorId: string | null = null;
 
 // True while reports are built for a page that is going away: they all go in
 // the one beacon that follows, so an exception asks for no early send.
@@ -122,9 +124,6 @@ let unloading = false;
 let frozen = false;
 const leaving = (): boolean => unloading || frozen || document.visibilityState === "hidden";
 
-// posthog-js merges local storage, then session storage, into every event.
-// Storage keeps only the SDK's own ids; anything else, such as a value a
-// script seeded there, is removed from both on load.
 const dropStoredProperties = (client: PostHog): void => {
   for (const key of Object.keys(client.persistence?.properties() ?? {})) {
     if (!isStoredProperty(key)) client.unregister(key);
@@ -221,16 +220,6 @@ const queueBuilt = (built: CaptureResult, at: number | null): void => {
   outbox?.add(event, { urgent: built.event === "$exception", deferred: buildingForUnload });
 };
 
-const storedDistinctId = (key: string): string | null => {
-  try {
-    const stored: unknown = JSON.parse(localStorage.getItem(`ph_${key}_posthog`) ?? "null");
-    const id = stored !== null && typeof stored === "object" && "distinct_id" in stored ? stored.distinct_id : null;
-    return typeof id === "string" ? id : null;
-  } catch {
-    return null;
-  }
-};
-
 /**
  * Puts reports in the outbox without the SDK, for a page going away before
  * it has loaded (or one whose SDK failed to load): each event is built from
@@ -239,8 +228,8 @@ const storedDistinctId = (key: string): string | null => {
  * frames, which only the SDK can read.
  */
 const queueWithoutSdk = (reports: Report[]): void => {
-  if (!posthogKey || reports.length === 0) return;
-  const distinctId = storedDistinctId(posthogKey) ?? randomUuid();
+  if (!posthogKey || !visitorId || reports.length === 0) return;
+  const distinctId = visitorId;
   const source = {
     storedKeys: new Set<string>(),
     token: posthogKey,
@@ -351,7 +340,7 @@ const installLifecycleFlush = (): void => {
   );
 };
 
-const initPostHog = (client: PostHog, key: string): void => {
+const initPostHog = (client: PostHog, key: string, distinctID: string): void => {
   client.init(key, {
     api_host: INGEST_PATH,
     ui_host: "https://eu.posthog.com",
@@ -363,6 +352,8 @@ const initPostHog = (client: PostHog, key: string): void => {
     advanced_disable_flags: true,
     disable_external_dependency_loading: true,
     save_campaign_params: false,
+    persistence: "memory",
+    bootstrap: { distinctID },
     person_profiles: "identified_only",
     capture_exceptions: {
       capture_unhandled_errors: true,
@@ -448,6 +439,8 @@ export function startTelemetry(): void {
   if (phase.name !== "idle" || !posthogKey || !telemetryEnabled) return;
   if (typeof window === "undefined") return;
   phase = { name: "loading", pending: [] };
+  const id = startVisit();
+  visitorId = id;
   const unloadRequests = keepaliveRequests();
   outbox = createOutbox({
     token: posthogKey,
@@ -481,7 +474,7 @@ export function startTelemetry(): void {
     async ([{ PostHog: Client }]) => {
       // Our own instance, never the module's shared one.
       const client = new Client();
-      initPostHog(client, posthogKey);
+      initPostHog(client, posthogKey, id);
       phase = { name: "holding", client, pending: phase.name === "loading" ? phase.pending : [] };
       await manifestReady;
       if (phase.name === "holding") open(client, leaving());

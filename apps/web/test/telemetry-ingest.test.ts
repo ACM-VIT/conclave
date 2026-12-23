@@ -106,6 +106,7 @@ describe("forwardCapture", () => {
           $host: "conclave-web",
           $lib: "web",
           $process_person_profile: false,
+          $geoip_disable: true,
           $os: "Mac OS X",
           $browser_language: "en",
           $current_url: "/[code]",
@@ -127,6 +128,15 @@ describe("forwardCapture", () => {
     expect(response.status).toBe(200);
     expect(sentBody(upstream).batch[0].properties).toMatchObject({ joinMode: "meeting", $browser_language: "en" });
   });
+
+  it.each([{}, { $geoip_disable: false }, { $geoip_disable: "no" }])(
+    "tells PostHog not to look up a location, whatever the browser says: %o",
+    async (said) => {
+      const { upstream } = await forward(post(JSON.stringify(captureBody([event(said)])), "application/json"));
+
+      expect(sentBody(upstream).batch[0].properties).toMatchObject({ $geoip_disable: true });
+    },
+  );
 
   it("accepts only the event capture endpoint", async () => {
     const json = JSON.stringify(captureBody([event()]));
@@ -622,6 +632,7 @@ describe("the outbound schema at /ingest", () => {
           $lib_version: "1.453.1",
           $host: "conclave-web",
           $process_person_profile: false,
+          $geoip_disable: true,
           boundary: "panel",
           $exception_list: [
             {
