@@ -1,17 +1,17 @@
 FROM node:22.24.0-trixie-slim
 
 WORKDIR /app
-
+ENV pnpm_config_node_linker=isolated
 RUN npm install --global pnpm@12.30.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 COPY packages/shared-browser/package.json packages/shared-browser/package.json
-RUN pnpm install --filter @conclave/shared-browser... --frozen-lockfile --node-linker=isolated
+RUN pnpm install --filter @conclave/shared-browser... --frozen-lockfile
 
 COPY packages/shared-browser/tsconfig.json packages/shared-browser/tsconfig.json
 COPY packages/shared-browser/src packages/shared-browser/src
-RUN pnpm -C packages/shared-browser --config.verify-deps-before-run=false run build
+RUN pnpm -C packages/shared-browser run build
 
 EXPOSE 3040
 

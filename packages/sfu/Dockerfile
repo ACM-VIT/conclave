@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 ENV PYTHON=/usr/bin/python3
-
+ENV pnpm_config_node_linker=isolated
 RUN npm install --global pnpm@12.30.1
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -22,12 +22,12 @@ COPY packages/meeting-core/package.json packages/meeting-core/package.json
 COPY packages/sfu/package.json packages/sfu/package.json
 COPY packages/shared-browser/package.json packages/shared-browser/package.json
 COPY packages/ui-tokens/package.json packages/ui-tokens/package.json
-RUN pnpm install --filter @conclave/sfu... --frozen-lockfile --node-linker=isolated --prod
+RUN pnpm install --filter @conclave/sfu... --frozen-lockfile --prod
 
 COPY packages ./packages
 RUN node packages/sfu/scripts/ensure-mediasoup-worker.mjs
 FROM build AS canary
-RUN pnpm install --filter @conclave/sfu... --frozen-lockfile --node-linker=isolated
+RUN pnpm install --filter @conclave/sfu... --frozen-lockfile
 RUN pnpm --filter @conclave/sfu run build:canary
 
 # Runtime stage: Node, the installed production dependencies (including the
