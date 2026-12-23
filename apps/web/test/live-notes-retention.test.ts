@@ -135,12 +135,15 @@ const notes = async () => {
     transcriptModel: "gpt-live-transcribe", qaModel: "gpt-6.1-sol",
   });
   await say(host, { type: "audio.chunk", audio: AUDIO.speech });
-  await say(host, { type: "audio.commit" });
-  providers.at(-1)!.emit(openAiCommitted("line"));
-  providers.at(-1)!.emit(openAiFinal("line", "Something private."));
-  await settle();
+  const caption = async (id: string, words: string) => {
+    await say(host, { type: "audio.commit" });
+    providers.at(-1)!.emit(openAiCommitted(id));
+    providers.at(-1)!.emit(openAiFinal(id, words));
+    await settle();
+  };
+  await caption("line", "Something private.");
   expect(kept()).toBe(true);
-  return { host, join, say, at, restart, kept };
+  return { host, join, say, caption, at, restart, kept };
 };
 
 it.each([
@@ -176,14 +179,16 @@ it.each([
 
 it.each([
   ["speech", { type: "audio.chunk", audio: AUDIO.speech }],
+  ["words heard in quiet audio", { type: "audio.chunk", audio: AUDIO.silence }, "Very soft words."],
   ["a question", { type: "qa.ask", id: "q", question: "What was decided?" }],
   ["a minutes refresh", { type: "minutes.refresh" }],
   ["a pause", { type: "session.pause" }],
   ["a language switch", { type: "session.takeover", transportMode: "sfu", transcriptModel: "gpt-live-transcribe", qaModel: "gpt-6.1-sol", language: "hi" }],
-])("keeps the notes six hours after %s, across a restart", async (_, message) => {
+])("keeps the notes six hours after %s, across a restart", async (_, message, words = "") => {
   const room = await notes();
   await room.at(4);
   await room.say(room.host, message);
+  if (words) await room.caption("soft", words);
   room.restart();
   await room.join("guest");
   await room.at(9.9);

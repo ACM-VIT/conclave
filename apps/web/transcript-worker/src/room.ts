@@ -331,6 +331,10 @@ export class TranscriptRoom {
     );
   }
 
+  private noteActivity(at = Date.now()): void {
+    this.lastActivityAt = Math.max(this.lastActivityAt, at);
+  }
+
   private async expireSnapshot(): Promise<boolean> {
     if (!this.session || Date.now() < this.lastActivityAt + this.retentionMs()) return false;
     this.resetInMemorySession(this.session.roomId, this.session.qaModel);
@@ -897,6 +901,10 @@ export class TranscriptRoom {
       refuse(permission.message);
       return;
     }
+    const tabTakesOwnNotesBack =
+      takeover && message.language === undefined && viewer.userId === this.session?.controller?.userId &&
+      existingStatus !== "idle" && existingStatus !== "error";
+    if (!tabTakesOwnNotesBack) this.noteActivity();
 
     const revision = this.sessionRevision;
     const roomId = this.session?.roomId || "unknown";
@@ -1236,6 +1244,7 @@ export class TranscriptRoom {
     if (!paused && status !== "paused") {
       return;
     }
+    this.noteActivity();
     if (paused) {
       this.flushToLive();
       this.endRelayTurn(this.latestSpeaker ?? normalizeSpeaker(undefined, viewer), "Transcript audio commit failed.");
@@ -1292,6 +1301,7 @@ export class TranscriptRoom {
       savedUnsent: false,
     };
     if (!this.transcriptionSession && !this.shouldBufferTranscriptionAudio()) return;
+    if (chunk.voice !== "quiet") this.noteActivity(createdAt);
     this.audio.add(chunk);
     this.flushToLive();
     if (chunk.owner.kind !== "queued" && this.isController(viewer) && this.session?.controller) {
@@ -2088,6 +2098,7 @@ export class TranscriptRoom {
     if (isActive(line)) {
       const text = words || line.text.trim();
       if (text && isPlaced(line)) {
+        this.noteActivity(line.place.startMs);
         this.ledger.end(line, "final", text);
         changed = this.recordFinalSegment(this.lineSegment(line), text);
       } else if (isPlaced(line) && connection.session.provider === "sarvam" && line.heard) {
@@ -2921,6 +2932,8 @@ export class TranscriptRoom {
       this.minutesTimer = null;
     }
     this.minutesDirtySince = this.minutesDirtySince || Date.now();
+    this.noteActivity();
+    this.persistInBackground();
     await this.regenerateMinutes();
   }
 
@@ -3055,6 +3068,8 @@ export class TranscriptRoom {
     }
     const question = trimText(message.question || "", 800);
     if (!question) return;
+    this.noteActivity();
+    this.persistInBackground();
 
     const revision = this.sessionRevision;
     const signal = this.responseAbort.signal;
@@ -3205,7 +3220,6 @@ export class TranscriptRoom {
           locale: this.transcriptionConnectionOptions.locale,
         }
       : undefined;
-    if (this.viewers.size) this.lastActivityAt = Date.now();
     const snapshot = {
       lastActivityAt: this.lastActivityAt,
       session: this.session,
