@@ -1144,10 +1144,19 @@ export default function TranscriptPanel({
   useEffect(() => {
     sessionRef.current = session;
   }, [session]);
+  const currentNotesRef = useRef<AbortSignal | undefined>(undefined);
+  useEffect(() => {
+    const notes = new AbortController();
+    currentNotesRef.current = notes.signal;
+    return () => notes.abort();
+  }, [session.startedAt]);
   const askAboutNotes = useCallback(
     async (question: string) =>
-      (await confirmAiUse("assistant", (room) => notesQuestionCompanies(sessionRef.current, room))) &&
-      ask(question),
+      (await confirmAiUse(
+        "assistant",
+        (room) => notesQuestionCompanies(sessionRef.current, room),
+        currentNotesRef.current,
+      )) && ask(question),
     [ask, confirmAiUse],
   );
 
