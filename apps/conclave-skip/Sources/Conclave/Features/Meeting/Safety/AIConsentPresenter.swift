@@ -55,15 +55,13 @@ final class AIConsentPresenter {
     }
 
     func allowsLiveNotes(options: TranscriptStartOptions, host: AIConsentHost? = nil, proceed next: @escaping () -> Void) -> Bool {
-        guard allows(AIConsentKind.liveNotes, host: host, companies: { room in
+        allowsNotes(host: host, companies: { room in
             AIProviderPolicy.startingLiveNotes(room: room, options: options)
-        }, proceed: next) else { return false }
-        if let room { agreedLiveNotes = AIProviderPolicy.startingLiveNotes(room: room, options: options) }
-        return true
+        }, proceed: next)
     }
 
     func allowsResumedNotes(transcriptModel: String, qaModel: String, proceed next: @escaping () -> Void) -> Bool {
-        allows(AIConsentKind.liveNotes, host: nil, companies: { room in
+        allowsNotes(host: nil, companies: { room in
             AIProviderPolicy.liveNotes(room: room, transcriptModel: transcriptModel, qaModel: qaModel)
         }, proceed: next)
     }
@@ -128,6 +126,13 @@ final class AIConsentPresenter {
         room = nil
         knowsRoom = false
         agreedLiveNotes = []
+    }
+
+    private func allowsNotes(host: AIConsentHost?, companies: @escaping (RoomAIState) -> [String],
+                             proceed next: @escaping () -> Void) -> Bool {
+        guard allows(AIConsentKind.liveNotes, host: host, companies: companies, proceed: next) else { return false }
+        if let room { agreedLiveNotes = companies(room) }
+        return true
     }
 
     private func allows(_ kind: AIConsentKind, host: AIConsentHost?, companies: @escaping (RoomAIState) -> [String],
