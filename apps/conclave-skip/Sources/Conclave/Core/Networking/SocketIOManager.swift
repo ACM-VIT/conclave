@@ -1353,6 +1353,11 @@ final class SocketIOManager {
         return try JSONDecoder().decode(TranscriptTokenResponse.self, from: data)
     }
 
+    func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
+        let data = try await emit(event: ReportSubmitRequest.event, payload: request)
+        return try JSONDecoder().decode(ReportSubmitResponse.self, from: data).ok
+    }
+
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {
         let data = try await emitAckOnly(event: SocketEvent.transcriptSfuRelayStatus)
         return try JSONDecoder().decode(TranscriptSfuRelayStatusResponse.self, from: data)

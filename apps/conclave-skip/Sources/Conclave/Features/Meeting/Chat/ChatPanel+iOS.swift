@@ -118,6 +118,10 @@ final class ChatRowActions {
         chat.showSender(userId: userId)
     }
 
+    func report(_ rowId: String) {
+        chat.reportMessage(rowId: rowId)
+    }
+
     func jumpToReply(_ messageId: String) {
         chat.jumpTo(messageId: messageId)
     }

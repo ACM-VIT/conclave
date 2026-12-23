@@ -1300,6 +1300,11 @@ internal class SocketIOManager {
         return decodeTranscriptTokenResponse(data)
     }
 
+    internal suspend fun submitReport(request: ReportSubmitRequest): Boolean {
+        val data = emit(ReportSubmitRequest.event, request)
+        return JSONDecoder().decode(ReportSubmitResponse::class, from = data).ok
+    }
+
     internal suspend fun getTranscriptSfuRelayStatus(): TranscriptSfuRelayStatusResponse {
         val data = emitAckOnly(SocketEvent.transcriptSfuRelayStatus)
         return decodeTranscriptSfuRelayStatusResponse(data)

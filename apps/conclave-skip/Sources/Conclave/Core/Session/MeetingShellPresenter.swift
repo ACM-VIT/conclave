@@ -118,6 +118,9 @@ final class MeetingShellPresenter {
             }
         } else {
             chat.closePanel()
+            if !chatPanelIsCurrent {
+                chat.report.hostDidClose(ReportHost.chat)
+            }
         }
         guard chat.isShown != reportedChatShown else { return }
         reportedChatShown = chat.isShown

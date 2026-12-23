@@ -97,6 +97,8 @@ final class PeoplePresenter {
 
     var speaking: TileSpeakingStore { stage.speaking }
 
+    var report: ReportPresenter { shell.chat.report }
+
     func apply(_ next: PeopleInputs) {
         applyCount += 1
 
@@ -182,6 +184,7 @@ final class PeoplePresenter {
         openPresentationID = 0
         openDestination = PanelDestination.none
         if localAudioSource != PeopleActionSource.tileMenu { dismissLocalAudio() }
+        report.hostDidClose(ReportHost.people)
         coverage = PanelStageCoverage.none
         isOnHostPage = false
         if focusRequest != nil { focusRequest = nil }
@@ -338,6 +341,10 @@ final class PeoplePresenter {
             shell.chat.showSender(userId: model.serverId)
             rebuild(previousViewer: snapshot.viewerRole)
             return ControlTapResult.dispatched
+        case .report:
+            let host = source == PeopleActionSource.tileMenu ? ReportHost.stage : ReportHost.people
+            return report.present(ReportTarget.participant(userId: model.serverId, name: displayName(model)), host: host)
+                ? ControlTapResult.dispatched : ControlTapResult.ignored
         case .lowerOwnHand:
             _ = shell.toggleHand()
             return ControlTapResult.dispatched

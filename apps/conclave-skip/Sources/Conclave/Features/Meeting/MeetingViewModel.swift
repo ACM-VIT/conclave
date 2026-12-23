@@ -1422,6 +1422,10 @@ final class MeetingViewModel {
             self?.performChatCommand(request)
         }
 
+        chat.report.submit = { [weak self] request in
+            await self?.submitReport(request) ?? false
+        }
+
         chat.gifSearch = { kind, query, page in
             await KlipyService.searchPage(kind: kind, query: query, page: page)
         }
@@ -1429,6 +1433,10 @@ final class MeetingViewModel {
             await LinkEmbedService.fetchPreview(url: url)
         }
         bindChatInputs()
+    }
+
+    private func submitReport(_ request: ReportSubmitRequest) async -> Bool {
+        (try? await socketManager.submitReport(request)) ?? false
     }
 
     func openTranscriptStream() {

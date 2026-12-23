@@ -2303,4 +2303,20 @@
     <string name="chat_clip_play">Play clip</string>
     <string name="chat_clip_unmute">Unmute clip</string>
     <string name="chat_clip_mute">Mute clip</string>
+    <string name="saf_report">Report</string>
+    <string name="saf_report_person">Report %1$s</string>
+    <string name="saf_report_message">Report message</string>
+    <string name="saf_reason_harassment">Harassment or bullying</string>
+    <string name="saf_reason_hate">Hate</string>
+    <string name="saf_reason_sexual">Sexual content</string>
+    <string name="saf_reason_violence">Violence or threats</string>
+    <string name="saf_reason_spam">Spam or scam</string>
+    <string name="saf_reason_other">Something else</string>
+    <string name="saf_report_details">Add details</string>
+    <string name="saf_report_footnote">We send this to the Conclave team with the meeting code and both people’s names and account details. %1$s is not told.</string>
+    <string name="saf_report_footnote_message">The message is included.</string>
+    <string name="saf_report_footnote_assistant">We send this to the Conclave team with the meeting code and your name and account details. The message is included.</string>
+    <string name="saf_send_report">Send Report</string>
+    <string name="saf_report_sent">Report sent.</string>
+    <string name="saf_report_failed">Couldn’t send the report. Email %1$s instead.</string>
 </resources>

@@ -710,6 +710,9 @@
     "A teammate is guessing" : {
       "extractionState" : "manual"
     },
+    "Add details" : {
+      "extractionState" : "manual"
+    },
     "AI" : {
       "extractionState" : "manual"
     },
@@ -2124,6 +2127,9 @@
     "Couldn’t send the notice." : {
       "extractionState" : "manual"
     },
+    "Couldn’t send the report. Email %@ instead." : {
+      "extractionState" : "manual"
+    },
     "Couldn’t send your question." : {
       "extractionState" : "manual"
     },
@@ -2663,6 +2669,12 @@
       "extractionState" : "manual"
     },
     "Guest" : {
+      "extractionState" : "manual"
+    },
+    "Harassment or bullying" : {
+      "extractionState" : "manual"
+    },
+    "Hate" : {
       "extractionState" : "manual"
     },
     "HD" : {
@@ -4614,6 +4626,9 @@
     "Ready to send" : {
       "extractionState" : "manual"
     },
+    "Reason" : {
+      "extractionState" : "manual"
+    },
     "Recap posted to chat" : {
       "extractionState" : "manual"
     },
@@ -4789,6 +4804,19 @@
       "extractionState" : "manual"
     },
     "Replying to yourself" : {
+      "extractionState" : "manual"
+    },
+    "Report" : {
+      "extractionState" : "manual"
+    },
+    "Report %@" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Report message" : {
+      "extractionState" : "manual"
+    },
+    "Report sent." : {
       "extractionState" : "manual"
     },
     "Request" : {
@@ -5028,6 +5056,9 @@
     "Send Privately To" : {
       "extractionState" : "manual"
     },
+    "Send Report" : {
+      "extractionState" : "manual"
+    },
     "Send To" : {
       "extractionState" : "manual"
     },
@@ -5080,6 +5111,9 @@
       "extractionState" : "manual"
     },
     "Settings closed." : {
+      "extractionState" : "manual"
+    },
+    "Sexual content" : {
       "extractionState" : "manual"
     },
     "Shallows" : {
@@ -5277,6 +5311,9 @@
     "Someone" : {
       "extractionState" : "manual"
     },
+    "Something else" : {
+      "extractionState" : "manual"
+    },
     "Something went wrong while joining. Try again." : {
       "extractionState" : "manual"
     },
@@ -5293,6 +5330,9 @@
       "extractionState" : "manual"
     },
     "Sounds play only on this device." : {
+      "extractionState" : "manual"
+    },
+    "Spam or scam" : {
       "extractionState" : "manual"
     },
     "Sparkles" : {
@@ -5612,6 +5652,9 @@
       "extractionState" : "manual"
     },
     "The Imposter Escapes" : {
+      "extractionState" : "manual"
+    },
+    "The message is included." : {
       "extractionState" : "manual"
     },
     "The previous app view stopped before its edits could be verified. Continuing may lose those edits. Changes saved to the room will be kept." : {
@@ -6163,6 +6206,9 @@
     "View on the Web" : {
       "extractionState" : "manual"
     },
+    "Violence or threats" : {
+      "extractionState" : "manual"
+    },
     "Visible to everyone" : {
       "extractionState" : "manual"
     },
@@ -6321,6 +6367,12 @@
       "extractionState" : "manual"
     },
     "We couldn’t reach Conclave. Check your connection and try again." : {
+      "extractionState" : "manual"
+    },
+    "We send this to the Conclave team with the meeting code and both people’s names and account details. %@ is not told." : {
+      "extractionState" : "manual"
+    },
+    "We send this to the Conclave team with the meeting code and your name and account details. The message is included." : {
       "extractionState" : "manual"
     },
     "Weak Connection" : {

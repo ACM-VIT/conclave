@@ -100,6 +100,8 @@ final class SocketIOManager {
     var testLastSendSuppressedEmbeds = false
     var testChatReactionError: Error?
     var testChatReactionResult: [ChatMessageReaction]?
+    var testReports: [ReportSubmitRequest] = []
+    var testReportDelivers = true
 
     func connect(sfuURL: String, token: String) async throws {
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
@@ -370,6 +372,10 @@ final class SocketIOManager {
             expiresAt: 0,
             capabilities: TranscriptTokenCapabilities(start: false, takeover: false, stop: false, ask: false, relayAudio: false)
         )
+    }
+    func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
+        testReports.append(request)
+        return testReportDelivers
     }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {
         TranscriptSfuRelayStatusResponse(mode: "sfu", status: "unsupported", available: false, reason: nil, updatedAt: 0)

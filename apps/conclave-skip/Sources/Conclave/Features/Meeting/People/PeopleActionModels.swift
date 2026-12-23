@@ -133,6 +133,7 @@ struct PeopleActionTitles: Equatable {
 
     let hideMessages: String
     let showMessages: String
+    let report: String
     let changeName: String
     let lowerHand: String
     let mute: String

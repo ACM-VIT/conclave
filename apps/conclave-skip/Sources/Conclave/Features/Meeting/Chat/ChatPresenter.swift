@@ -126,6 +126,12 @@ final class ChatPresenter {
         embeds.onResolved = { [weak self] _ in
             self?.embedDidResolve()
         }
+        report.isSenderHidden = { [weak self] userId in
+            self?.isSenderHidden(userId) ?? false
+        }
+        report.hideSender = { [weak self] userId in
+            self?.hideSender(userId: userId)
+        }
     }
 
     func apply(_ next: ChatInputs, change: ChatInputChange) {
@@ -247,6 +253,7 @@ final class ChatPresenter {
         slowTasks = [:]
         slowRowIds = [:]
         rowStore.reset()
+        report.reset()
         drafts.reset()
         embeds.reset()
         embedURLCache = [:]
@@ -564,6 +571,15 @@ final class ChatPresenter {
         suppressesNewRowTracking = true
         rebuildRows(previousRowIds: currentTimeline.rowIds)
         suppressesNewRowTracking = false
+    }
+
+    func reportMessage(rowId: String) {
+        let row = rows.entry(for: rowId).row
+        guard row.canReport else { return }
+        let target = row.kind == ChatRowKind.assistant
+            ? ReportTarget.assistantMessage(messageId: row.serverId, name: row.senderName)
+            : ReportTarget.message(messageId: row.serverId, senderId: row.senderId, senderName: row.senderName)
+        report.present(target, host: ReportHost.chat)
     }
 
     func isSenderHidden(_ userId: String) -> Bool {
@@ -908,7 +924,7 @@ final class ChatPresenter {
             canCopyLink: !firstLink.isEmpty,
             canRetry: message.delivery == ChatDelivery.failed && message.isRetryable,
             canDelete: message.delivery == ChatDelivery.failed,
-            canReport: false,
+            canReport: !message.isOwn && !serverId.isEmpty && (message.isAssistant ? assistantDone : !message.senderId.isEmpty),
             canPlayVoice: VoiceMessagePolicy.canPlay(kind: kind, voiceEnabled: inputs.voiceEnabled, text: body),
             isAtReactionCap: chips.count >= ChatReactionRules.maxDistinctPerMessage,
             canHideSender: !message.isOwn && !message.isAssistant && !message.senderId.isEmpty && kind != ChatRowKind.action,
