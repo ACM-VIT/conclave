@@ -334,17 +334,23 @@ final class TranscriptState {
 
     var controllerUserId: String = "" {
         didSet {
-            if oldValue != controllerUserId { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != controllerUserId else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel {
         didSet {
-            if oldValue != sessionTranscriptModel { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != sessionTranscriptModel else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionQaModel = TranscriptConfiguration.defaultAssistantModel {
         didSet {
-            if oldValue != sessionQaModel { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != sessionQaModel else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionTransportMode = "sfu"

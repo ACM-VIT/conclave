@@ -3211,6 +3211,9 @@
     "Live Notes" : {
       "extractionState" : "manual"
     },
+    "Live notes are on. What you say is sent to %@ to write captions and notes." : {
+      "extractionState" : "manual"
+    },
     "Live Notes Are Unavailable" : {
       "extractionState" : "manual"
     },
@@ -3227,9 +3230,6 @@
       "extractionState" : "manual"
     },
     "Live chess duel" : {
-      "extractionState" : "manual"
-    },
-    "Live notes are on for this meeting." : {
       "extractionState" : "manual"
     },
     "Live notes aren’t available in this meeting." : {
@@ -4054,6 +4054,9 @@
       "extractionState" : "manual"
     },
     "Offline" : {
+      "extractionState" : "manual"
+    },
+    "OK" : {
       "extractionState" : "manual"
     },
     "On" : {
@@ -6954,6 +6957,9 @@
       "extractionState" : "manual"
     },
     "Your Preview" : {
+      "extractionState" : "manual"
+    },
+    "Your question, the chat and the live notes go to %@ to write the answer." : {
       "extractionState" : "manual"
     },
     "Your Voice" : {

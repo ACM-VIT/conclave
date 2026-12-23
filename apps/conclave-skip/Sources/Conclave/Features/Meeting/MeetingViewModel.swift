@@ -8511,6 +8511,8 @@ final class MeetingViewModel {
             pendingFirstName: state.pendingUserRows.first?.displayName ?? "",
             isScreenSharing: state.isScreenSharing,
             liveNotes: transcriptState.liveNotes,
+            liveNotesProviders: liveNotesProviders(),
+            startedLiveNotes: !state.userId.isEmpty && transcriptState.controllerUserId == state.userId,
             catchUpMinutes: CatchUpPolicy.minutes(phase: transcriptState.phase,
                                                   sessionStartedAtMillis: transcriptState.sessionStartedAtMillis,
                                                   joinedAtMillis: presenceJoinedAtMillis,

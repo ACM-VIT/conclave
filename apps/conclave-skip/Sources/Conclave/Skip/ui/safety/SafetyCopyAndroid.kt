@@ -35,3 +35,6 @@ internal fun aiConsentMessageOf(context: Context, prompt: AIConsentPrompt): Stri
 
 internal fun aiConsentConfirmOf(context: Context, kind: AIConsentKind): String =
     conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "saf_start_live_notes" else "saf_continue")
+
+internal fun liveNotesNoticeOf(context: Context, encodedProviders: String): String =
+    conclaveStringOf(context, "stg_banner_live_notes", aiProviderNamesOf(context, AIProviderPolicy.decoded(encodedProviders).toList()))

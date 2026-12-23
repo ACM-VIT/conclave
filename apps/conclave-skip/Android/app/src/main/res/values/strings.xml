@@ -637,7 +637,7 @@
     <string name="stg_banner_share_restore">Reconnected, but screen sharing stopped.</string>
     <string name="stg_banner_share_stalled">Your screen share isn’t sending. Return to the shared screen or share again.</string>
     <string name="stg_banner_notice_from">From %1$s:</string>
-    <string name="stg_banner_live_notes">Live notes are on for this meeting.</string>
+    <string name="stg_banner_live_notes">Live notes are on. What you say is sent to %1$s to write captions and notes.</string>
     <plurals name="stg_banner_catch_up">
         <item quantity="one">Catch up on the last %1$d min</item>
         <item quantity="other">Catch up on the last %1$d min</item>
@@ -2323,4 +2323,5 @@
     <string name="saf_consent_assistant">Your question, the chat and the live notes go to %1$s to write the answer.</string>
     <string name="saf_start_live_notes">Start Live Notes</string>
     <string name="saf_continue">Continue</string>
+    <string name="saf_ok">OK</string>
 </resources>

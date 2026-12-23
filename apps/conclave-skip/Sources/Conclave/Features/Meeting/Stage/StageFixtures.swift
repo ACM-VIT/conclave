@@ -596,6 +596,7 @@ enum StageFixtureScript {
                                pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName,
                                isScreenSharing: isScreenSharing, shareIssue: shareIssue,
                                shareIssueSerial: shareIssue.isEmpty ? 0 : 1, liveNotes: liveNotes,
+                               liveNotesProviders: AIProviderPolicy.encoded([AIProviderPolicy.sarvam, AIProviderPolicy.anthropic]),
                                catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly, connectionQuality: connectionQuality,
                                microphonePermissionRevoked: microphonePermissionRevoked,
                                showsNotificationsPrime: showsNotificationsPrime)

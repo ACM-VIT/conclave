@@ -39,14 +39,23 @@ struct NoticeBannerLane: View {
     let stage: StagePresenter
 
     var body: some View {
-        let top = CGFloat(stage.noticeGeometry.bannerTop)
-        VStack(spacing: 0) {
-            ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
+        let geometry = stage.noticeGeometry
+        let staysAboveControls = stage.banner?.needsAnswer ?? false
+        ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
+            if staysAboveControls {
+                ViewThatFits(in: .vertical) {
+                    NoticeBannerView(stage: stage)
+                    ScrollView {
+                        NoticeBannerView(stage: stage)
+                    }
+                }
+            } else {
                 NoticeBannerView(stage: stage)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.top, top)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.top, CGFloat(geometry.bannerTop))
+        .padding(.bottom, staysAboveControls ? CGFloat(geometry.toastBottom) + NoticeLaneMetrics.toastGap : 0)
     }
 }
 
@@ -60,11 +69,11 @@ struct NoticeBannerView: View {
             let card = NoticeCard(kind: NoticeCopy.bannerKind(notice), title: NoticeCopy.bannerTitle(notice),
                                   text: NoticeCopy.bannerBody(notice), announcement: NoticeCopy.bannerText(notice),
                                   actions: actions(notice),
-                                  onDismiss: notice.isDismissible ? { stage.dismissNotice(id: notice.id) } : nil,
+                                  onDismiss: notice.hasCloseButton ? { stage.dismissNotice(id: notice.id) } : nil,
                                   announces: notice.announcement != NoticeAnnouncement.none,
                                   isAssertive: notice.announcement == NoticeAnnouncement.assertiveOnce,
-                                  lineLimit: expanded ? nil : ConclaveBannerLaneMetrics.lineLimit,
-                                  identifier: "stage.banner." + notice.kind)
+                                  lineLimit: expanded || notice.needsAnswer ? nil : ConclaveBannerLaneMetrics.lineLimit,
+                                  identifier: "stage.banner." + notice.kind, allowsSwipe: !notice.needsAnswer)
             if notice.hasAction(NoticeAction.catchUp) {
                 card
                     .onTapGesture { stage.performNoticeAction(noticeId: notice.id, actionId: NoticeAction.catchUp) }
@@ -202,7 +211,7 @@ enum NoticeCopy {
             if notice.name.isEmpty { return notice.serverText }
             return ConclaveStrings.format("From %@:", notice.name) + " " + notice.serverText
         case NoticeKind.liveNotesStarted:
-            return ConclaveStrings.text("Live notes are on for this meeting.")
+            return AIConsentCopy.notice(notice.detail)
         case NoticeKind.catchUp:
             return ConclaveStrings.format("Catch Up Minutes %lld", notice.count)
         case NoticeKind.audioOnly:
@@ -235,6 +244,8 @@ enum NoticeCopy {
         case NoticeAction.useAudioOnly: return ConclaveStrings.text("Use Audio Only")
         case NoticeAction.endNow: return ConclaveStrings.text("End Now")
         case NoticeAction.vote: return ConclaveStrings.text("Vote")
+        case NoticeAction.acknowledge: return ConclaveStrings.text("OK")
+        case NoticeAction.leave: return ConclaveStrings.text("Leave")
         case NoticeAction.expand: return expanded ? ConclaveStrings.text("Less") : ConclaveStrings.text("More")
         default: return ""
         }

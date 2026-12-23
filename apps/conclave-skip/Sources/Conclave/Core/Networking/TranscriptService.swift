@@ -456,6 +456,30 @@ final class TranscriptService {
     }
 
     private func applySession(_ session: [String: Any]) {
+        let nextControllerName: String?
+        var nextControllerUserId = ""
+        if let controller = session["controller"] as? [String: Any] {
+            let trimmed = (controller["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            nextControllerName = trimmed?.isEmpty == false ? trimmed : nil
+
+            nextControllerUserId = ((controller["userId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            nextControllerName = nil
+        }
+        if state.controllerName != nextControllerName {
+            state.controllerName = nextControllerName
+        }
+        if state.controllerUserId != nextControllerUserId {
+            state.controllerUserId = nextControllerUserId
+        }
+        if let transcriptModel = session["transcriptModel"] as? String, !transcriptModel.isEmpty,
+           state.sessionTranscriptModel != transcriptModel {
+            state.sessionTranscriptModel = transcriptModel
+        }
+        if let qaModel = session["qaModel"] as? String, !qaModel.isEmpty,
+           state.sessionQaModel != qaModel {
+            state.sessionQaModel = qaModel
+        }
         if let status = session["status"] as? String, !status.isEmpty {
             if state.sessionStatus != status { state.sessionStatus = status }
             if status == "error" || status == "idle" {
@@ -475,33 +499,9 @@ final class TranscriptService {
                 startedByThisClient = false
             }
         }
-        if let transcriptModel = session["transcriptModel"] as? String, !transcriptModel.isEmpty,
-           state.sessionTranscriptModel != transcriptModel {
-            state.sessionTranscriptModel = transcriptModel
-        }
-        if let qaModel = session["qaModel"] as? String, !qaModel.isEmpty,
-           state.sessionQaModel != qaModel {
-            state.sessionQaModel = qaModel
-        }
         if let transportMode = session["transportMode"] as? String, !transportMode.isEmpty,
            state.sessionTransportMode != transportMode {
             state.sessionTransportMode = transportMode
-        }
-        let nextControllerName: String?
-        var nextControllerUserId = ""
-        if let controller = session["controller"] as? [String: Any] {
-            let trimmed = (controller["displayName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
-            nextControllerName = trimmed?.isEmpty == false ? trimmed : nil
-
-            nextControllerUserId = ((controller["userId"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        } else {
-            nextControllerName = nil
-        }
-        if state.controllerName != nextControllerName {
-            state.controllerName = nextControllerName
-        }
-        if state.controllerUserId != nextControllerUserId {
-            state.controllerUserId = nextControllerUserId
         }
         if session.keys.contains("error") {
             let rawError = (session["error"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
