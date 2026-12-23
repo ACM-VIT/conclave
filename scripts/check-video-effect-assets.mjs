@@ -34,6 +34,10 @@ const fail = (message, details = undefined) => {
 
 const visionPackage = path.join(repoRoot, "node_modules/@mediapipe/tasks-vision");
 const { version } = JSON.parse(fs.readFileSync(path.join(visionPackage, "package.json"), "utf8"));
+const { dependencies } = JSON.parse(fs.readFileSync(path.join(repoRoot, "apps/web/package.json"), "utf8"));
+if (dependencies["@mediapipe/tasks-vision"] !== version) {
+  fail("the Tasks Vision asset URL requires an exact SDK version", version);
+}
 const wasmDir = path.join(visionPackage, "wasm");
 for (const file of fs.readdirSync(wasmDir).filter((name) => name.startsWith("vision_wasm_"))) {
   const asset = path.join(webPublicDir, "mediapipe/tasks-vision", version, "wasm", file);
