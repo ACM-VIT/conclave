@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
-import { assistantCompanies } from "../lib/ai-consent";
+import { assistantCompanies, type ConsentCompany } from "../lib/ai-consent";
 import type {
   ChatGifAttachment,
   ChatImageAttachment,
@@ -32,6 +32,7 @@ import { replaceEmojiShortcodesInMessage } from "../lib/emoji-shortcodes";
 import { publicChatOnly, unconfirmedMessageId } from "../lib/public-chat";
 import { ServerError } from "../lib/server-error";
 import {
+  AiConsentRequiredError,
   ConclaveAssistantApiKeyRequiredError,
   type AssistantChatMessage,
   type ConclaveAssistantModel,
@@ -46,9 +47,10 @@ import {
   mergeAssistantTask,
   parseConclaveMention,
   streamConclaveAssistant,
+  type StreamConclaveAssistantResult,
 } from "../lib/conclave-assistant";
 import { logCallError } from "../lib/call-error-capture";
-import type { ConfirmAiUse } from "./useAiConsent";
+import type { AiConsentController } from "./useAiConsent";
 
 export interface ConclaveAssistantContext {
   transcript: string;
@@ -80,7 +82,8 @@ interface PendingConclaveAssistantRequest {
   context: ConclaveAssistantContext;
 }
 
-interface UseMeetChatOptions {
+interface UseMeetChatOptions
+  extends Pick<AiConsentController, "confirmAiUse" | "agreedCompanies" | "agreeAfterRefusal"> {
   socketRef: React.MutableRefObject<Socket | null>;
   currentUserId?: string;
   currentUserDisplayName?: string;
@@ -106,7 +109,6 @@ interface UseMeetChatOptions {
   isTtsDisabled?: boolean;
   assistantEnabled?: boolean;
   getAssistantContext?: () => ConclaveAssistantContext;
-  confirmAiUse: ConfirmAiUse;
 }
 
 export function useMeetChat({
@@ -130,6 +132,8 @@ export function useMeetChat({
   assistantEnabled = true,
   getAssistantContext,
   confirmAiUse,
+  agreedCompanies,
+  agreeAfterRefusal,
 }: UseMeetChatOptions) {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatOverlayMessages, setChatOverlayMessages] = useState<ChatMessage[]>(
@@ -256,9 +260,13 @@ export function useMeetChat({
         decision: AssistantToolApprovalDecision;
         approval: AssistantToolApproval;
       },
-    ) => {
+    ): Promise<boolean> => {
       const controller = new AbortController();
       assistantControllersRef.current.add(controller);
+      let settleTaken!: (taken: boolean) => void;
+      const taken = new Promise<boolean>((resolve) => {
+        settleTaken = resolve;
+      });
       patchAssistantMessage(
         request.answerId,
         githubIssueApproval
@@ -277,7 +285,7 @@ export function useMeetChat({
             },
       );
 
-      requestConclaveAuthorization(
+      const requestAnswer = (companies: ConsentCompany[]) => requestConclaveAuthorization(
         request.answerId,
         request.questionMessageId,
       )
@@ -286,6 +294,7 @@ export function useMeetChat({
             answerId: request.answerId,
             question: request.question,
             relayToken: token,
+            agreedCompanies: companies,
             apiKey,
             model,
             history: request.history,
@@ -293,6 +302,7 @@ export function useMeetChat({
             transcriptActive: request.context.transcriptActive,
             signal: controller.signal,
             githubIssueApproval,
+            onAccepted: () => settleTaken(true),
             onDelta: (fullText) => {
               if (controller.signal.aborted) return;
               patchAssistantMessage(request.answerId, { content: fullText });
@@ -363,9 +373,32 @@ export function useMeetChat({
               );
             },
           }),
-        )
+        );
+
+      const requestAnswerOnceAgreed = async (): Promise<StreamConclaveAssistantResult | null> => {
+        for (;;) {
+          const companies = agreedCompanies("assistant");
+          try {
+            return await requestAnswer(companies);
+          } catch (error) {
+            if (!(error instanceof AiConsentRequiredError)) throw error;
+            if (!(await agreeAfterRefusal("assistant", error.refusal, companies, controller.signal))) {
+              return null;
+            }
+          }
+        }
+      };
+
+      requestAnswerOnceAgreed()
         .then((result) => {
           if (controller.signal.aborted) return;
+          if (!result) {
+            setChatMessages((prev) =>
+              prev.filter((message) => message.id !== request.answerId),
+            );
+            settleTaken(false);
+            return;
+          }
           if (result.status === "approval_required") return;
           patchAssistantMessage(request.answerId, {
             content:
@@ -407,9 +440,13 @@ export function useMeetChat({
         })
         .finally(() => {
           assistantControllersRef.current.delete(controller);
+          settleTaken(true);
         });
+      return taken;
     },
     [
+      agreeAfterRefusal,
+      agreedCompanies,
       patchAssistantMessage,
       relayConclavePacket,
       requestConclaveAuthorization,
@@ -426,11 +463,11 @@ export function useMeetChat({
   );
 
   const confirmAssistantUse = useCallback(
-    async (model?: ConclaveAssistantModel) => {
+    async () => {
       let hasLoaded = false;
       const accepted = await confirmAiUse("assistant", (room) => {
         hasLoaded = true;
-        return assistantCompanies(room, model ?? chosenAssistantModel());
+        return assistantCompanies(room, chosenAssistantModel());
       });
       if (!accepted && !hasLoaded && socketRef.current?.connected) {
         appendLocalMessage("Conclave AI hasn't loaded yet. Try again.");
@@ -441,24 +478,22 @@ export function useMeetChat({
   );
 
   const resolveAssistantToolApproval = useCallback(
-    async (answerId: string, decision: AssistantToolApprovalDecision) => {
-      if (!pendingToolApprovalsRef.current.has(answerId)) return;
-      if (!(await confirmAssistantUse())) return;
+    (answerId: string, decision: AssistantToolApprovalDecision) => {
       const pending = pendingToolApprovalsRef.current.get(answerId);
       if (!pending) return;
       pendingToolApprovalsRef.current.delete(answerId);
-      startConclaveStream(
+      void startConclaveStream(
         pending.request,
         assistantApiKeyRef.current || undefined,
         chosenAssistantModel(),
         { decision, approval: pending.approval },
       );
     },
-    [chosenAssistantModel, confirmAssistantUse, startConclaveStream],
+    [chosenAssistantModel, startConclaveStream],
   );
 
   const askConclave = useCallback(
-    (rawQuestion: string, questionMessageId: string): string | null => {
+    async (rawQuestion: string, questionMessageId: string): Promise<string | null> => {
       if (!assistantEnabled) {
         appendLocalMessage("Conclave AI isn't available in this room.");
         return null;
@@ -504,12 +539,12 @@ export function useMeetChat({
           transcriptActive: false,
         },
       };
-      startConclaveStream(
+      const taken = await startConclaveStream(
         request,
         assistantApiKeyRef.current || undefined,
         chosenAssistantModel(),
       );
-      return answerId;
+      return taken ? answerId : null;
     },
     [
       assistantEnabled,
@@ -522,8 +557,7 @@ export function useMeetChat({
   );
 
   const submitAssistantApiKey = useCallback(
-    async (apiKey: string, model: ConclaveAssistantModel) => {
-      if (!(await confirmAssistantUse(model))) return;
+    (apiKey: string, model: ConclaveAssistantModel) => {
       const trimmed = apiKey.trim();
       assistantApiKeyRef.current = trimmed;
       assistantModelChosenRef.current = true;
@@ -532,10 +566,10 @@ export function useMeetChat({
       pendingAssistantRequestRef.current = null;
       setAssistantApiKeyPrompt({ visible: false, error: null, model });
       if (pendingRequest) {
-        startConclaveStream(pendingRequest, trimmed || undefined, model);
+        void startConclaveStream(pendingRequest, trimmed || undefined, model);
       }
     },
-    [confirmAssistantUse, startConclaveStream],
+    [startConclaveStream],
   );
 
   const cancelAssistantApiKeyPrompt = useCallback(() => {

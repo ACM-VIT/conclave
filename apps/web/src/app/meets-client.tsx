@@ -1136,6 +1136,8 @@ export default function MeetsClient({
     request: aiConsentRequest,
     answer: answerAiConsent,
     confirmAiUse,
+    agreedCompanies,
+    agreeAfterRefusal,
     agreed: agreedAiCompanies,
   } = useAiConsent(connectionState !== "disconnected", loadRoomAi);
   const confirmNotesStart = useCallback(
@@ -1233,6 +1235,8 @@ export default function MeetsClient({
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
     confirmAiUse,
+    agreedCompanies,
+    agreeAfterRefusal,
   });
 
   const shownChatMessages = useMemo(

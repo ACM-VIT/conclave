@@ -5,13 +5,16 @@ import {
 } from "@conclave/ai/models";
 import type { RoomAiState } from "@conclave/ai/room";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
+import {
+  agreedCompaniesSchema,
+  type AiConsentCompany as ConsentCompany,
+} from "@conclave/meeting-core/ai-consent";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import { z } from "zod";
 import { CONCLAVE_ASSISTANT_GLOBAL_MODEL } from "./conclave-assistant";
 
-const CONSENT_COMPANIES = ["sarvam", "openai", "anthropic"] as const;
-export type ConsentCompany = (typeof CONSENT_COMPANIES)[number];
-export type AiUse = "liveNotes" | "assistant";
+export type { ConsentCompany };
+export type AiUse = "liveNotes" | "minutes" | "assistant";
 
 type NotesRoomAi = Pick<RoomAiState, "assistantModel" | "features">;
 export type NotesModels = Pick<TranscriptSessionState, "transcriptModel" | "qaModel">;
@@ -104,28 +107,40 @@ export const companyNames = (companies: readonly ConsentCompany[]): string => {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${last}` : last;
 };
 
-export const aiConsentCopy = (use: AiUse, companies: readonly ConsentCompany[]) =>
-  use === "liveNotes"
-    ? {
-        title: "Start live notes?",
-        text: `Live notes send everyone's speech to ${companyNames(companies)} to write captions, notes and minutes. Everyone in the meeting is told.`,
-        accept: "Start Live Notes",
-      }
-    : {
-        title: "Ask Conclave AI?",
-        text: `Your question, the chat and the live notes go to ${companyNames(companies)} to write the answer.`,
-        accept: "Continue",
-      };
+export const aiConsentCopy = (use: AiUse, companies: readonly ConsentCompany[]) => {
+  const names = companyNames(companies);
+  return {
+    liveNotes: {
+      title: "Start live notes?",
+      text: `Live notes send everyone's speech to ${names} to write captions, notes and minutes. Everyone in the meeting is told.`,
+      accept: "Start Live Notes",
+    },
+    minutes: {
+      title: "Update the minutes?",
+      text: `The live notes go to ${names} to write the minutes.`,
+      accept: "Continue",
+    },
+    assistant: {
+      title: "Ask Conclave AI?",
+      text: `Your question, the chat and the live notes go to ${names} to write the answer.`,
+      accept: "Continue",
+    },
+  }[use];
+};
 
 export const liveNotesNoticeText = (companies: readonly ConsentCompany[]): string =>
   `Live notes are on. What you say is sent to ${companyNames(companies)} to write captions and notes.`;
 
 const CONSENT_STORAGE_KEY = "conclave:ai-consent";
-const companiesSchema = z.array(z.enum(CONSENT_COMPANIES)).catch([]);
-const consentSchema = z.object({ liveNotes: companiesSchema, assistant: companiesSchema });
+const companiesSchema = agreedCompaniesSchema.catch([]);
+const consentSchema = z.object({
+  liveNotes: companiesSchema,
+  minutes: companiesSchema,
+  assistant: companiesSchema,
+});
 export type AiConsent = z.infer<typeof consentSchema>;
 
-export const noAiConsent = (): AiConsent => ({ liveNotes: [], assistant: [] });
+export const noAiConsent = (): AiConsent => ({ liveNotes: [], minutes: [], assistant: [] });
 
 export const readAiConsent = (): AiConsent => {
   try {
@@ -141,6 +156,14 @@ export const withAiConsent = (
   use: AiUse,
   companies: readonly ConsentCompany[],
 ): AiConsent => ({ ...consent, [use]: [...new Set([...consent[use], ...companies])] });
+
+export const companiesAgreedFor = (use: AiUse, ...consents: AiConsent[]): ConsentCompany[] => [
+  ...new Set(
+    consents.flatMap((consent) =>
+      use === "minutes" ? [...consent.liveNotes, ...consent.minutes] : consent[use],
+    ),
+  ),
+];
 
 export const saveAiConsent = (use: AiUse, companies: readonly ConsentCompany[]): void => {
   try {
