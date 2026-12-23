@@ -326,7 +326,7 @@
   },
   "packages/sfu/server/apps/authority/roomAuthority.ts": {
     "conclave/no-comments": {
-      "count": 125
+      "count": 124
     }
   },
   "packages/sfu/server/apps/authority/store.ts": {
@@ -481,7 +481,7 @@
   },
   "packages/sfu/server/socket/handlers/joinRoom.ts": {
     "conclave/no-comments": {
-      "count": 100
+      "count": 97
     }
   },
   "packages/sfu/server/socket/handlers/mediaHandlers.ts": {
