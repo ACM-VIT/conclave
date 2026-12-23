@@ -129,8 +129,11 @@ az role assignment create --assignee-object-id "$PRINCIPAL" --assignee-principal
 Make the encryption key on your own machine, never on the VM:
 
 ```bash
-age-keygen -o conclave-backup.key   # prints "Public key: age1..."
+age-keygen -pq=false -o conclave-backup.key   # prints "Public key: age1..."
 ```
+
+age 1.4 makes a post-quantum key (`age1pq1...`) by default, which the VM's age
+1.1.1 (Ubuntu 24.04) cannot encrypt to; `-pq=false` makes a classic one.
 
 Store `conclave-backup.key` in the password manager. Only the public key goes
 to the VM.
