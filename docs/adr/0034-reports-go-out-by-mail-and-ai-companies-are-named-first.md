@@ -26,8 +26,14 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 **An AI company is named before it gets anything.** The rules for who gets what are in `lib/ai-consent.ts`, next to the text that names them.
 
 6. Whoever is about to start live notes or ask Conclave AI sees a sheet that names each company in use, once per company and per use on that device. A new company asks again.
-7. The names come only from settings the SFU has sent. Until those arrive nothing is asked and nothing goes out, because the empty state would name the default company. The settings are read again after the answer: if a host changed the model while the sheet was open, the sheet comes back with the new names.
-8. The question about live notes is asked where the request to start or move captions is sent, so a caption language switch and an automatic resume cannot skip it. If every company was agreed to before, nothing is shown.
+7. The sheet before a request takes its names only from settings the SFU has sent. Until those arrive nothing is asked and nothing goes out, because the empty state would name the default company.
+8. The server has the last word. Only the server knows which company it is about to use, and a host can change that after any check a client makes. So every request that makes it send speech, chat or notes carries `agreedCompanies`, the companies this person agreed to for that use. The server works out the companies the request needs and compares them with the list, always with `aiConsentRefusal`. If one is missing it sends nothing, changes nothing and answers with a refusal that names every company the request needs.
+   - A missing or unreadable list means that the person agreed to nothing.
+   - The list goes with `POST /api/conclave/assistant`, `session.start`, `session.takeover`, `session.resume`, `minutes.refresh` and `qa.ask`. A caption language switch and an automatic resume are takeovers, so they cannot skip it.
+   - The route answers 403. The worker answers `consent.required`, and only to the person who asked.
+   - After a refusal the client shows the sheet with the names it got, and repeats the request after a yes. If the server refuses a company that was already on the list it got, the client shows an error instead of asking again.
+   - A yes to live notes also covers the minutes, because its sheet names the company that writes them. A yes to the minutes does not cover speech.
+   - What the worker does by itself carries no list: minutes written in the background, a new connection to the same company, a restore after a restart. It continues notes that a person agreed to start, and the notice below names the companies.
 9. Each person has one set of companies they have been told about in this meeting. A company joins the set when they press OK on a notice that names it, when they agree to it to start or resume the notes that are running, or when they pick it in the room's AI settings. A yes from an earlier meeting does not count, and neither does a pick made before they knew that notes are on.
 10. The notice shows while a company in use is missing from that set, and at no other time. It names every company in use and blocks nothing: the microphone and the call controls keep working while it is open.
 11. The company that gets speech is that of `hearingModel` in the notes session: the model of the connection that takes audio now, or null when there is none or notes are paused. `transcriptModel` is not enough, because a takeover names the next model while speech still goes to the old one. The transcript worker derives it from the open connection, sends it on every change and never saves it. While live captions reconnect it is null, and the notice stays on `transcriptModel`, because the held speech goes there. The models that write notes and answers follow the room's settings at once, so those are named from the settings.
@@ -41,8 +47,9 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - Direct messages now stay in the memory of the SFU until the room closes. The privacy policy has to say so.
 - A report about a meeting that ended, or about a message older than the last 500, has to be written by hand. The support page says how.
 - Consent is remembered by the browser. Another browser or a cleared one asks again.
-- The transcript worker has to be deployed with the web app, or a person who joins during a takeover gets no notice until it is done.
-- The voice agent sends the room's audio to OpenAI and has no sheet yet.
+- The transcript worker, the web app and the native app have to be released together. A client that sends no list is refused every time, and one that does not know the refusal shows nothing for it.
+- A refused question costs one more round trip: the client asks the SFU for a new authorization before it sends the question again.
+- The voice agent sends the room's audio to OpenAI. A cloned voice sends text to ElevenLabs. The check of a chat picture sends it to OpenAI. Each uses one fixed company, has no sheet yet and carries no list.
 - Revisit when reports arrive faster than one mailbox can be read.
 
 ## Alternatives considered
@@ -52,6 +59,8 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - **Keep only public messages:** rejected. A direct message is where a person is most likely to be harassed.
 - **Say yes before the mail worker answers:** rejected. The person would think that somebody will read a report that was lost.
 - **One consent for all AI:** rejected. A person who agreed to one company has not agreed to the next one a host picks.
+- **Let the client check the settings again right before it sends:** rejected. It makes the gap shorter and never closes it, because the server picks the company after the request arrives.
+- **Keep each person's answers on the server:** rejected. A meeting has no database of people, and a guest has no account to store them under.
 
 ## Code
 
@@ -61,13 +70,16 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `packages/sfu/server/reportEmails.ts`: `buildReportEmailMessage`, `reportEmailAddress`
 - `packages/sfu/server/emailWorker.ts`: `sendEmailMessages`
 - `packages/sfu/test/report-handlers.test.ts`, `packages/sfu/test/meeting-privacy.test.ts`
+- `packages/meeting-core/src/ai-consent.ts`: `agreedCompaniesSchema`, `aiConsentRefusal`, `aiConsentRefusalSchema`, `notesConsentRefusalSchema`
 - `packages/meeting-core/src/transcript-types.ts`: `TranscriptSessionState`
-- `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`
+- `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`, `refuseWithoutConsent`
+- `apps/web/src/app/api/conclave/assistant/route.ts`: `POST`
 - `apps/web/src/app/lib/ai-consent.ts`: `companiesInUse`, `chosenNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
-- `apps/web/src/app/hooks/useAiConsent.ts`: `confirmAiUse`
-- `apps/web/src/app/hooks/useMeetingTranscript.ts`: `requestSession`, `isSessionKnown`
+- `apps/web/src/app/hooks/useAiConsent.ts`: `confirmAiUse`, `agreedCompanies`, `agreeAfterRefusal`
+- `apps/web/src/app/hooks/useMeetChat.ts`: `requestAnswerOnceAgreed`
+- `apps/web/src/app/hooks/useMeetingTranscript.ts`: `requestSession`, `repeatOnceAgreed`, `isSessionKnown`
 - `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`, `ownChanges`
 - `packages/sfu/server/socket/handlers/roomAiHandlers.ts`: `ai:configure`
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
 - `apps/web/src/app/lib/public-chat.ts`: `publicChatOnly`
-- `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/transcript-hearing-model.test.ts`, `apps/web/test/transcript-takeover-outcome.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`
+- `packages/meeting-core/test/ai-consent.test.ts`, `apps/web/test/ai-consent-server.test.ts`, `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/transcript-hearing-model.test.ts`, `apps/web/test/transcript-takeover-outcome.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`
