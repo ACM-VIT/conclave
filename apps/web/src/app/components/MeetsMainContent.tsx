@@ -3063,6 +3063,7 @@ export default function MeetsMainContent({
         isAdmin &&
         isHostControlsOpen && (
           <MeetSettingsPanel
+            key={meetingPanelKey("host-controls", currentUserId, roomId)}
             onOpenAiSettings={roomAi ? handleOpenAiPanel : undefined}
             isRoomLocked={isRoomLocked}
             onToggleLock={onToggleLock}

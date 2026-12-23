@@ -5,7 +5,7 @@ import { telemetry } from "../lib/telemetry";
 import PanelNoticeSlot from "./PanelNoticeSlot";
 
 export function meetingPanelKey(
-  panel: "chat" | "transcript",
+  panel: "chat" | "transcript" | "host-controls",
   userId: string,
   roomId: string,
 ) {
