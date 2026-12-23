@@ -2746,3 +2746,40 @@ describe("someone a host blocked without removing them", () => {
     expect(passesHeldBy(member).length).toBeGreaterThan(heldWhenBlocked);
   });
 });
+
+describe("account privacy across admission and recovery", () => {
+  it("keeps a private account behind one lobby row and separate seats across a handover", async () => {
+    const state = makeState();
+    const owner = { ...host, userId: "owner", email: "owner@example.test", createsCode: true };
+    const account = { ...invitee, name: "Reader" };
+    const started = await join(state, owner);
+    const first = await join(state, account);
+    expect(first.status).toBe("waiting");
+    const row = started.peer.emit.mock.calls.find(([event]) => event === "userRequestedJoin")?.[1] as { userId: string };
+    expect(row.userId).not.toContain("@");
+    expect(await send(started.peer, "admitUser", { userId: row.userId })).toMatchObject({ success: true });
+    const admitted = await askAgain(first);
+    const id = first.context.currentClient!.id;
+    expect(id.split("#")[0]).toBe(row.userId);
+    expect(id.split("#")[1]).not.toBe(account.sessionId);
+    expect(await send(started.peer, "promoteHost", { userId: id })).toMatchObject({ success: true });
+    const second = await join(state, { ...account, sessionId: "second-tab" });
+    expect(second.response.hostUserIds).toContain(second.context.currentClient!.id);
+    expect(second.context.currentClient!.id).not.toBe(id);
+    expect(second.context.currentClient!.id.split("#")[0]).toBe(row.userId);
+    const replacement = await join(state, account, { socketId: "replacement" });
+    expect(replacement.context.currentClient!.id).toBe(id);
+    expect(roomOf(state).getClient(id)).toBe(replacement.context.currentClient);
+    const recovered = await restart(state);
+    const back = await join(recovered, owner, { roomRecoveryPass: started.response.roomRecoveryPass });
+    expect(back.response.hostUserId).toBe(started.response.hostUserId);
+    const returning = await join(recovered, account, { roomRecoveryPass: admitted.roomRecoveryPass });
+    expect(returning.response.hostUserIds).toContain(id);
+    const blocked = await send(back.peer, "admin:blockUsers", { userKeys: [row.userId] });
+    expect(blocked).toMatchObject({ success: true });
+    expect(JSON.stringify(blocked)).not.toContain("@");
+    expect((await join(recovered, { ...account, sessionId: "third" })).response.error).toContain("not allowed");
+    expect(await send(back.peer, "admin:unblockUsers", { userKeys: [row.userId] })).toMatchObject({ success: true });
+    expect((await join(recovered, account)).status).toBe("waiting");
+  });
+});
