@@ -263,6 +263,7 @@ interface MeetsMainContentProps {
   chatInput: string;
   setChatInput: Dispatch<SetStateAction<string>>;
   sendChat: (content: string, options?: SendChatMessageOptions) => Promise<boolean>;
+  askAssistant: (content: string) => Promise<string | null>;
   confirmAiUse: ConfirmAiUse;
   liveNotesNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
@@ -554,6 +555,7 @@ export default function MeetsMainContent({
   chatInput,
   setChatInput,
   sendChat,
+  askAssistant,
   confirmAiUse,
   liveNotesNotice,
   sendChatGif,
@@ -1714,7 +1716,7 @@ export default function MeetsMainContent({
     endNow,
     postRecapAndEnd,
   } = useMeetingRecap({
-    sendChat,
+    askAssistant,
     canPost: canPostRecapToChat,
     chatMessages,
     endRoom: endRoomForEveryone,
@@ -2397,7 +2399,7 @@ export default function MeetsMainContent({
             aria-modal="true"
             aria-label="End call for everyone"
           >
-            {endStep === "confirm" ? (
+            {endStep !== "posting" ? (
               <>
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   End call for everyone?
@@ -2409,8 +2411,9 @@ export default function MeetsMainContent({
                 <div className="mt-4 flex flex-col gap-2">
                   <button
                     type="button"
+                    disabled={endStep === "requesting"}
                     onClick={() => void postRecapAndEnd()}
-                    className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
+                    className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
                   >
                     Post recap and end
                   </button>

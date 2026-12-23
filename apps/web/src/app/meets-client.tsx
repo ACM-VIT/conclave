@@ -1198,6 +1198,7 @@ export default function MeetsClient({
     setChatInput,
     toggleChat,
     sendChat,
+    askAssistant,
     sendChatGif,
     sendChatImage,
     isChatOpenRef,
@@ -3613,6 +3614,7 @@ export default function MeetsClient({
         chatInput={chatInput}
         setChatInput={setChatInput}
         sendChat={sendChat}
+        askAssistant={askAssistant}
         confirmAiUse={confirmAiUse}
         liveNotesNotice={
           liveNotesNotice.isShown ? (

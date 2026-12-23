@@ -458,10 +458,10 @@ export function useMeetChat({
   );
 
   const askConclave = useCallback(
-    (rawQuestion: string, questionMessageId: string) => {
+    (rawQuestion: string, questionMessageId: string): string | null => {
       if (!assistantEnabled) {
         appendLocalMessage("Conclave AI isn't available in this room.");
-        return;
+        return null;
       }
 
       const question =
@@ -509,6 +509,7 @@ export function useMeetChat({
         assistantApiKeyRef.current || undefined,
         chosenAssistantModel(),
       );
+      return answerId;
     },
     [
       assistantEnabled,
@@ -773,6 +774,24 @@ export function useMeetChat({
     });
   }, []);
 
+  const sendQuestion = useCallback(
+    async (
+      content: string,
+      question: string,
+      suppressEmbeds = false,
+    ): Promise<string | null> => {
+      const message = await sendChatInternal(
+        content,
+        undefined,
+        undefined,
+        undefined,
+        suppressEmbeds,
+      );
+      return message && askConclave(question, message.id);
+    },
+    [askConclave, sendChatInternal],
+  );
+
   const deliverChat = useCallback(
     (content: string, options?: SendChatMessageOptions) => {
       if (isObserverMode) return;
@@ -786,17 +805,7 @@ export function useMeetChat({
       const suppressEmbeds = options?.suppressEmbeds === true;
       const conclaveQuestion = parseConclaveMention(trimmed);
       if (conclaveQuestion !== null) {
-        void sendChatInternal(
-          trimmed,
-          undefined,
-          undefined,
-          undefined,
-          suppressEmbeds,
-        ).then((message) => {
-          if (message) {
-            askConclave(conclaveQuestion, message.id);
-          }
-        });
+        void sendQuestion(trimmed, conclaveQuestion, suppressEmbeds);
         return;
       }
 
@@ -920,22 +929,32 @@ export function useMeetChat({
       onLeaveRoom,
       isTtsDisabled,
       replyTarget,
-      askConclave,
+      sendQuestion,
     ],
   );
+
+  const canAskConclave =
+    assistantEnabled && !isObserverMode && (!isChatLocked || isAdmin);
 
   const sendChat = useCallback(
     async (content: string, options?: SendChatMessageOptions): Promise<boolean> => {
       const asksConclave =
-        assistantEnabled &&
-        !isObserverMode &&
-        (!isChatLocked || isAdmin) &&
-        parseConclaveMention(content.trim()) !== null;
+        canAskConclave && parseConclaveMention(content.trim()) !== null;
       if (asksConclave && !(await confirmAssistantUse())) return false;
       deliverChat(content, options);
       return true;
     },
-    [assistantEnabled, confirmAssistantUse, deliverChat, isAdmin, isChatLocked, isObserverMode],
+    [canAskConclave, confirmAssistantUse, deliverChat],
+  );
+
+  const askAssistant = useCallback(
+    async (content: string): Promise<string | null> => {
+      const question = parseConclaveMention(content);
+      if (question === null || !canAskConclave) return null;
+      if (!(await confirmAssistantUse())) return null;
+      return sendQuestion(content, question);
+    },
+    [canAskConclave, confirmAssistantUse, sendQuestion],
   );
 
   const sendChatGif = useCallback(
@@ -1107,6 +1126,7 @@ export function useMeetChat({
     setChatInput,
     toggleChat,
     sendChat,
+    askAssistant,
     sendChatGif,
     sendChatImage,
     isChatOpenRef,

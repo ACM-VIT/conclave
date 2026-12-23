@@ -1,75 +1,89 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CONCLAVE_ASSISTANT_USER_ID,
-  type AssistantChatMessage,
-} from "../lib/conclave-assistant";
+import type { AssistantChatMessage } from "../lib/conclave-assistant";
 import type { ChatMessage } from "../lib/types";
 
 const RECAP_REQUEST =
   "@Conclave wrap up the meeting. Post a short recap: what we covered, decisions made, and action items with owners.";
 const RECAP_WAIT_MS = 30_000;
 
+type EndFlow =
+  | { step: "idle" | "confirm" | "requesting" }
+  | { step: "posting"; answerId: string };
+
 type UseMeetingRecapOptions = {
-  sendChat: (content: string) => Promise<boolean>;
+  askAssistant: (content: string) => Promise<string | null>;
   canPost: boolean;
   chatMessages: ChatMessage[];
   endRoom?: () => Promise<boolean> | boolean;
 };
 
 export function useMeetingRecap({
-  sendChat,
+  askAssistant,
   canPost,
   chatMessages,
   endRoom,
 }: UseMeetingRecapOptions) {
-  const [endStep, setEndStep] = useState<"idle" | "confirm" | "posting">(
-    "idle",
-  );
-  const requestedAtRef = useRef(0);
+  const [endFlow, setEndFlow] = useState<EndFlow>({ step: "idle" });
+  const requestRef = useRef<Promise<string | null> | null>(null);
+
+  const requestRecap = useCallback((): Promise<string | null> => {
+    if (!canPost) return Promise.resolve(null);
+    requestRef.current ??= askAssistant(RECAP_REQUEST).finally(() => {
+      requestRef.current = null;
+    });
+    return requestRef.current;
+  }, [askAssistant, canPost]);
 
   const postRecap = useCallback(
-    async (): Promise<boolean> => canPost && (await sendChat(RECAP_REQUEST)),
-    [canPost, sendChat],
+    async (): Promise<boolean> => (await requestRecap()) !== null,
+    [requestRecap],
   );
 
-  const offerRecap = useCallback(() => setEndStep("confirm"), []);
-  const cancelEnd = useCallback(() => setEndStep("idle"), []);
+  const offerRecap = useCallback(() => setEndFlow({ step: "confirm" }), []);
+  const cancelEnd = useCallback(() => setEndFlow({ step: "idle" }), []);
   const endNow = useCallback(() => {
-    setEndStep("idle");
+    setEndFlow({ step: "idle" });
     void endRoom?.();
   }, [endRoom]);
 
   const postRecapAndEnd = useCallback(async () => {
-    requestedAtRef.current = Date.now();
     if (!canPost) {
       endNow();
       return;
     }
-    if (await postRecap()) setEndStep("posting");
-  }, [canPost, endNow, postRecap]);
-
-  useEffect(() => {
-    if (endStep !== "posting") return;
-    const requestedAt = requestedAtRef.current;
-    const settled = chatMessages.some((message) => {
-      if (message.userId !== CONCLAVE_ASSISTANT_USER_ID) return false;
-      if (message.timestamp < requestedAt) return false;
-      const status = (message as AssistantChatMessage).assistantStatus;
-      return status === "done" || status === "error";
+    setEndFlow({ step: "requesting" });
+    const answerId = await requestRecap();
+    setEndFlow((current) => {
+      if (current.step !== "requesting") return current;
+      return answerId === null
+        ? { step: "confirm" }
+        : { step: "posting", answerId };
     });
-    if (settled) endNow();
-  }, [chatMessages, endNow, endStep]);
+  }, [canPost, endNow, requestRecap]);
 
   useEffect(() => {
-    if (endStep !== "posting") return;
+    if (endFlow.step !== "posting") return;
+    const answer: AssistantChatMessage | undefined = chatMessages.find(
+      (message) => message.id === endFlow.answerId,
+    );
+    if (
+      answer?.assistantStatus === "done" ||
+      answer?.assistantStatus === "error"
+    ) {
+      endNow();
+    }
+  }, [chatMessages, endFlow, endNow]);
+
+  useEffect(() => {
+    if (endFlow.step !== "posting") return;
     const timer = window.setTimeout(endNow, RECAP_WAIT_MS);
     return () => window.clearTimeout(timer);
-  }, [endNow, endStep]);
+  }, [endFlow, endNow]);
 
   return {
-    endStep,
+    endStep: endFlow.step,
     postRecap,
     offerRecap,
     cancelEnd,
