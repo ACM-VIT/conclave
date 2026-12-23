@@ -27,3 +27,6 @@
     public static void checkNotNullParameter(java.lang.Object, java.lang.String, java.lang.String);
     public static void checkParameterIsNotNull(java.lang.Object, java.lang.String);
 }
+
+-keepattributes SourceFile,LineNumberTable
+-dontobfuscate
