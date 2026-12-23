@@ -1,3 +1,4 @@
+import com.android.build.api.artifact.SingleArtifact
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.nio.ByteBuffer
@@ -185,8 +186,9 @@ android {
         release {
             signingConfig = signingConfigs.findByName("release")
 
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             isDebuggable = false
             manifestPlaceholders["CONCLAVE_DEBUG_VIEWER_PROFILE"] = "false"
             manifestPlaceholders["CONCLAVE_AUTH_BASE_URL"] = productionConclaveBaseUrl
@@ -220,9 +222,7 @@ abstract class CrashCodeManifestTask : DefaultTask() {
         fun add(path: String, bytes: () -> ByteArray) {
             if (!path.endsWith(".class") || OWN_PREFIXES.none { path.startsWith(it) }) return
             val source = sourceFile(bytes()) ?: return
-            val entry = path.removeSuffix(".class").replace('/', '.') + "\t" + source
-            val digest = MessageDigest.getInstance("SHA-256").digest(entry.toByteArray(Charsets.UTF_8))
-            hashes.add(ByteBuffer.wrap(digest, 0, 8).long)
+            hashes.add(frameHash(path.removeSuffix(".class"), source))
         }
         for (jar in classJars.get()) {
             ZipFile(jar.asFile).use { zip ->
@@ -286,6 +286,77 @@ abstract class CrashCodeManifestTask : DefaultTask() {
 
     companion object {
         val OWN_PREFIXES = listOf("conclave/", "skip/")
+
+        fun frameHash(internalName: String, source: String): Long {
+            val entry = internalName.replace('/', '.') + "\t" + source
+            val digest = MessageDigest.getInstance("SHA-256").digest(entry.toByteArray(Charsets.UTF_8))
+            return ByteBuffer.wrap(digest).long
+        }
+    }
+}
+
+abstract class VerifyCrashCodeFramesTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val archives: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val dexdump: RegularFileProperty
+
+    @TaskAction
+    fun verify() {
+        check(!archives.isEmpty) { "No release artifacts to check" }
+        for (archive in archives) {
+            ZipFile(archive).use { verifyArchive(archive, it) }
+        }
+    }
+
+    private fun verifyArchive(archive: File, zip: ZipFile) {
+        val bundle = archive.extension == "aab"
+        val manifest = if (bundle) "base/assets/crash-code-frames.bin" else "assets/crash-code-frames.bin"
+        val entry = checkNotNull(zip.getEntry(manifest)) { "${archive.name} is missing $manifest" }
+        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+        check(bytes.isNotEmpty() && bytes.size % Long.SIZE_BYTES == 0) { "Invalid $manifest in ${archive.name}" }
+        val hashes = ByteBuffer.wrap(bytes).asLongBuffer()
+        val missing = mutableSetOf<Long>()
+        while (hashes.hasRemaining()) missing.add(hashes.get())
+        val total = missing.size
+
+        val dexPath = Regex(if (bundle) """base/dex/classes\d*\.dex""" else """classes\d*\.dex""")
+        val dex = temporaryDir.resolve("classes.dex")
+        try {
+            for (file in zip.entries()) {
+                if (!dexPath.matches(file.name)) continue
+                zip.getInputStream(file).use { input -> dex.outputStream().use { input.copyTo(it) } }
+                checkDex(dex, missing)
+            }
+        } finally {
+            dex.delete()
+        }
+        val result = "${archive.name} matches ${total - missing.size} of $total crash frame hashes"
+        check(missing.isEmpty()) { "$result. Release DEX lost class names or source files from $manifest" }
+        logger.lifecycle(result)
+    }
+
+    private fun checkDex(dex: File, missing: MutableSet<Long>) {
+        val process = ProcessBuilder(dexdump.get().asFile.absolutePath, dex.absolutePath)
+            .redirectError(ProcessBuilder.Redirect.INHERIT)
+            .start()
+        var name: String? = null
+        process.inputStream.bufferedReader().forEachLine { line ->
+            if (line.startsWith("  Class descriptor")) {
+                name = line.substringAfter("'L").substringBefore(";'")
+            } else if (line.startsWith("  source_file_idx")) {
+                val owner = name ?: return@forEachLine
+                if (CrashCodeManifestTask.OWN_PREFIXES.any { owner.startsWith(it) }) {
+                    val source = line.substringAfter('(').substringBeforeLast(')')
+                    missing.remove(CrashCodeManifestTask.frameHash(owner, source))
+                }
+                name = null
+            }
+        }
+        check(process.waitFor() == 0) { "dexdump failed on $dex" }
     }
 }
 
@@ -301,6 +372,28 @@ androidComponents {
                 CrashCodeManifestTask::classDirectories,
             )
         variant.sources.assets?.addGeneratedSourceDirectory(manifest, CrashCodeManifestTask::outputDirectory)
+    }
+
+    onVariants(selector().withBuildType("release")) { variant ->
+        val name = variant.name.replaceFirstChar { it.uppercase() }
+        val buildTools = android.buildToolsVersion
+        val tool = sdkComponents.sdkDirectory.map { it.file("build-tools/$buildTools/dexdump") }
+        val loader = variant.artifacts.getBuiltArtifactsLoader()
+        val apks = variant.artifacts.get(SingleArtifact.APK).map { directory ->
+            val outputs = checkNotNull(loader.load(directory)) { "Missing APK metadata in $directory" }
+            outputs.elements.map { File(it.outputFile) }
+        }
+        val verifyApks = tasks.register<VerifyCrashCodeFramesTask>("verify${name}PackageCrashFrames") {
+            archives.from(apks)
+            dexdump.set(tool)
+        }
+        val bundle = variant.artifacts.get(SingleArtifact.BUNDLE)
+        val verifyBundle = tasks.register<VerifyCrashCodeFramesTask>("verify${name}BundleCrashFrames") {
+            archives.from(bundle)
+            dexdump.set(tool)
+        }
+        tasks.named { it == "assemble$name" }.configureEach { dependsOn(verifyApks) }
+        tasks.named { it == "bundle$name" }.configureEach { dependsOn(verifyBundle) }
     }
 }
 
