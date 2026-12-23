@@ -7,7 +7,11 @@ import { emptyRoomAiState, type RoomAiState } from "@conclave/ai/room";
 import AiConsentDialog from "../src/app/components/AiConsentDialog";
 import { useAiConsent, type ConfirmAiUse } from "../src/app/hooks/useAiConsent";
 import { useMeetChat } from "../src/app/hooks/useMeetChat";
-import { useRoomAi } from "../src/app/hooks/useRoomAi";
+import {
+  configureRoomAiForFeature,
+  useRoomAi,
+  type RoomAiController,
+} from "../src/app/hooks/useRoomAi";
 import {
   assistantCompanies,
   liveNotesCompanies,
@@ -243,6 +247,7 @@ describe("asking before speech or text goes to a company", () => {
 describe("a question to Conclave AI in the chat", () => {
   const question = "@Conclave when is the launch?";
   let chat!: ReturnType<typeof useMeetChat>;
+  let roomAi!: RoomAiController;
   let answerSettings!: (state: RoomAiState) => void;
   let loseSettings!: () => void;
   const send = vi.fn();
@@ -265,7 +270,7 @@ describe("a question to Conclave AI in the chat", () => {
   };
 
   function Meeting({ roomId }: { roomId: string }) {
-    const roomAi = useRoomAi(socket as unknown as Socket, true, "me", false, roomId);
+    roomAi = useRoomAi(socket as unknown as Socket, true, "me", false, roomId);
     const consent = useAiConsent(true, roomAi.whenReady);
     chat = useMeetChat({
       socketRef: { current: socket as unknown as Socket },
@@ -307,6 +312,18 @@ describe("a question to Conclave AI in the chat", () => {
     await say(question);
     await act(async () => loseSettings());
     await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
+    expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
+  });
+
+  it("asks about the company that was just saved with a new key", async () => {
+    saveAiConsent("assistant", ["openai"]);
+    await act(async () => answerSettings(room({ features: { assistant: { model: OPENAI } } })));
+    const saved = room({ features: { assistant: { model: ANTHROPIC } } });
+    send.mockImplementation((_event, _data, ack) => ack(null, { state: saved }));
+    await act(async () => {
+      expect(await configureRoomAiForFeature(roomAi, { anthropic: "sk-ant-test" }, ANTHROPIC)).toBeNull();
+      void chat.submitAssistantApiKey("", ANTHROPIC);
+    });
     expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
   });
 
