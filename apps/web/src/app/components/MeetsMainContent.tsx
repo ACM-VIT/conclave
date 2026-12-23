@@ -3088,7 +3088,6 @@ export default function MeetsMainContent({
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}
             webinarConfig={webinarConfig}
-            webinarRole={webinarRole}
             webinarLink={webinarLink}
             onSetWebinarLink={onSetWebinarLink}
             onGetWebinarConfig={onGetWebinarConfig}
