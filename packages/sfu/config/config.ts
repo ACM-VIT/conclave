@@ -488,7 +488,7 @@ export const config = {
     ),
     initialAvailableOutgoingBitrate: toNumber(
       process.env.SFU_WEBRTC_INITIAL_OUTGOING_BITRATE,
-      4_000_000,
+      800_000,
       {
         integer: true,
         min: MIN_CONFIGURED_WEBRTC_BITRATE_BPS,
