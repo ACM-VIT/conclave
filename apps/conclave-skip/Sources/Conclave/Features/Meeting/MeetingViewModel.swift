@@ -6772,6 +6772,7 @@ final class MeetingViewModel {
         let previousConnectionState = state.connectionState
 
         beginShellRefreshBatch()
+        state.joinFormErrorMessage = nil
         if MeetingCallSessionPolicy.startsNewCallSession(
             isRecoveryJoin: isRecoveryJoin,
             reuseExistingSocket: reuseExistingSocket,
@@ -6819,7 +6820,6 @@ final class MeetingViewModel {
         }
         self.state.waitingMessage = nil
         self.state.serverRestartNotice = nil
-        self.state.joinFormErrorMessage = nil
         self.state.isNetworkOffline = effectiveNetworkOffline
 
         self.state.errorMessage = nil
