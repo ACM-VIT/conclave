@@ -471,6 +471,16 @@ function WebinarLink({
   const ending = draftEnding ?? config.linkSlug ?? "";
   const isNewEnding = ending !== config.linkSlug;
   const isEndingValid = WEBINAR_LINK_CODE_PATTERN.test(ending);
+  const messageId = useId();
+  const message = hasFailed
+    ? isNewEnding
+      ? "That didn't save. Try another ending."
+      : "That didn't save. Try again."
+    : isReplacing || isSaving || (isNewEnding && isEndingValid)
+      ? "The current link will stop working."
+      : isNewEnding
+        ? "Use 3 or more letters, numbers or hyphens."
+        : null;
 
   const takeLink = async (request?: () => Promise<WebinarLinkResponse | null>) => {
     const response = await request?.();
@@ -500,13 +510,14 @@ function WebinarLink({
 
   return (
     <div className="px-4 py-2">
-      {hasFailed ? (
-        <p role="alert" className="text-[13px]" style={{ color: color.danger }}>
-          {isNewEnding ? "That didn't save. Try another ending." : "That didn't save. Try again."}
-        </p>
-      ) : isReplacing || isNewEnding || isSaving ? (
-        <p role="status" className="text-[13px]" style={{ color: color.textMuted }}>
-          The current link will stop working.
+      {message ? (
+        <p
+          id={messageId}
+          role={hasFailed ? "alert" : "status"}
+          className="text-[13px]"
+          style={{ color: hasFailed ? color.danger : color.textMuted }}
+        >
+          {message}
         </p>
       ) : (
         <p className="truncate text-[13px]" style={{ color: color.textMuted }}>
@@ -551,6 +562,7 @@ function WebinarLink({
           type="text"
           aria-label="Link ending"
           aria-invalid={isNewEnding && !isEndingValid}
+          aria-describedby={message ? messageId : undefined}
           value={ending}
           autoCapitalize="none"
           autoComplete="off"
