@@ -13,26 +13,26 @@ On severely constrained downlinks (80-150 kbps, or 6-participant calls with a de
 
 ## Decision
 
-1. Pause non-focus webcams (`paused: true`) in `emergencyMode` so audio and the focus camera get the full constrained downlink.
-2. Add `stepDownlinkVideoProtection` in `apps/web/src/app/lib/downlink-video-protection.ts` wired into `useAdaptiveConsumerPreferences`. When SFU telemetry shows downlink starvation (`currentLayers` absent or `consumerOnlyScore <= 1` while `producerScore >= 5` and `!producerPaused`, or severe receive RTT >= 600 ms with loss/emergency/dropped layers) for 3.5 s, pause the webcam consumer to silence mediasoup probator traffic and protect audio. Probe recovery calmly on base layer `0` with `[12s, 20s, 35s]` backoff (or resume after 2.5 s if incoming bitrate >= 180 kbps), ignoring sender-side pauses (`producerScore < 5`).
-3. Return `null` from `getRenderableParticipantVideoStream` for adaptively paused webcams (never screen shares), add `useRemoteVideoStall` (`requestVideoFrameCallback`, 3.5 s stall threshold for non-screen-share webcams) keeping `<video>` mounted with `opacity-0` so Chromium decodes the first resumed frame immediately, show the solid avatar tile with subtle `"Video paused for audio"` text, and suppress promotional coachmarks via `suppressPromotionalTips` while degraded or paused.
-4. Lower the default `SFU_WEBRTC_INITIAL_OUTGOING_BITRATE` in `packages/sfu/config/config.ts` from `4_000_000` to `800_000` bps.
+1. Route every webcam consumer pause decision through one authoritative check (`resolveWebcamConsumerPause` in `useAdaptiveConsumerPreferences.ts`) so emergency non-focus pauses, downlink starvation pauses, Data Saver off-stage parking, and screen-share/poor offscreen parking cannot bypass or undo one another.
+2. Add `stepDownlinkVideoProtection` in `apps/web/src/app/lib/downlink-video-protection.ts` wired into `useAdaptiveConsumerPreferences`. When SFU telemetry shows downlink starvation (`currentLayers` absent on layered consumers or `consumerOnlyScore <= 1` while `producerScore >= 5` and `!producerPaused`, or severe receive RTT >= 600 ms with loss/emergency/dropped layers) for 3.5 s, pause the webcam consumer to silence mediasoup probator traffic and protect audio. Detect `hasSelectableLayers` from the consumer's actual RTP encodings (`consumerHasSelectableLayers`) so single-layer consumers (Safari/H.264) recover on `consumerOnlyScore` without requiring `currentLayers`. Probe recovery calmly on base layer `0` with `[12s, 20s, 35s]` backoff (or resume after 2.5 s if incoming bitrate >= 180 kbps), enforcing `DOWNLINK_PROBE_MAX_DURATION_MS` before returning any continuing probe state so alternating healthy/starved readings always end by the deadline.
+3. Return `null` from `getRenderableParticipantVideoStream` for adaptively paused webcams (never screen shares), add `useRemoteVideoStall` (`requestVideoFrameCallback`, 3.5 s stall threshold for non-screen-share webcams, pre-paint `useLayoutEffect` first-frame gate keyed by stream identity) keeping `<video>` mounted with `opacity-0` so Chromium decodes the first resumed frame immediately, reattach portrait backdrops when resuming from placeholder, render the existing quiet `#18181b` + `<Avatar />` tile chrome matching iOS/Android `RemoteVideoHealthPolicy` and camera-off web tiles without novel captions, and suppress promotional coachmarks via `suppressPromotionalTips` while degraded or paused.
+4. Lower the default `SFU_WEBRTC_INITIAL_OUTGOING_BITRATE` in `packages/sfu/config/config.ts` (`DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS` / `resolveInitialAvailableOutgoingBitrate`) from `4_000_000` to `800_000` bps while preserving explicit environment overrides.
 
 ## Consequences
 
-- Downlinks at 80-150 kbps and degraded multi-party viewers shed starved webcam traffic cleanly instead of oscillating probator bursts against Opus audio.
-- Remote video stalls (whether sender-paused or downlink-paused) resolve cleanly to the participant avatar within 3.5 s and recover immediately when frames resume.
+- Downlinks at 80-150 kbps and degraded multi-party viewers shed starved webcam traffic cleanly instead of oscillating probator bursts against Opus audio, including when Data Saver is active or when cameras are single-layer.
+- Remote video stalls (whether sender-paused or downlink-paused) resolve cleanly to the participant avatar within 3.5 s with no open-gate blank flash and recover immediately (including portrait blurred backdrops) when frames resume.
 - Good links ramp from 800 kbps to full HD within ~1-2 s via Transport-CC without startup queue bursts on slow links.
 
 ## Code
 
-- `apps/web/src/app/lib/downlink-video-protection.ts`: `stepDownlinkVideoProtection`, `isDownlinkVideoStarved`, `INITIAL_DOWNLINK_VIDEO_PROTECTION_STATE`, `DownlinkVideoProtectionMode`
+- `apps/web/src/app/lib/downlink-video-protection.ts`: `stepDownlinkVideoProtection`, `isDownlinkVideoStarved`, `INITIAL_DOWNLINK_VIDEO_PROTECTION_STATE`, `DownlinkVideoProtectionMode`, `DOWNLINK_PROBE_MAX_DURATION_MS`
 - `apps/web/src/app/lib/adaptive-consumer-score.ts`: `readConsumerScore`, `readProducerScore`
-- `apps/web/src/app/hooks/useAdaptiveConsumerPreferences.ts`: `useAdaptiveConsumerPreferences`, `getDesiredPreferences`
+- `apps/web/src/app/hooks/useAdaptiveConsumerPreferences.ts`: `useAdaptiveConsumerPreferences`, `getDesiredPreferences`, `consumerHasSelectableLayers`
 - `apps/web/src/app/lib/participant-media.ts`: `getRenderableParticipantVideoStream`
 - `apps/web/src/app/hooks/useRemoteVideoStall.ts`: `useRemoteVideoStall`, `REMOTE_VIDEO_STALL_MS`
 - `apps/web/src/app/components/ParticipantVideo.tsx`
 - `apps/web/src/app/components/GridLayout.tsx`
 - `apps/web/src/app/components/ControlsBar.tsx`
 - `apps/web/src/app/components/MeetsMainContent.tsx`
-- `packages/sfu/config/config.ts`: `initialAvailableOutgoingBitrate`
+- `packages/sfu/config/config.ts`: `DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS`, `resolveInitialAvailableOutgoingBitrate`, `initialAvailableOutgoingBitrate`
