@@ -8,6 +8,8 @@ import type {
 import { Room } from "../config/classes/Room.js";
 import {
   config,
+  DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS,
+  resolveInitialAvailableOutgoingBitrate,
   resolveWebRtcTransportProtocolPolicy,
 } from "../config/config.js";
 
@@ -93,6 +95,23 @@ describe("Room WebRTC transport policy", () => {
     );
   });
 
+  it("defaults initial outgoing BWE to 800 kbps and honors valid overrides", () => {
+    expect(resolveInitialAvailableOutgoingBitrate({})).toBe(
+      DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS,
+    );
+    expect(DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS).toBe(800_000);
+    expect(
+      resolveInitialAvailableOutgoingBitrate({
+        SFU_WEBRTC_INITIAL_OUTGOING_BITRATE: "1000000",
+      }),
+    ).toBe(1_000_000);
+    expect(
+      resolveInitialAvailableOutgoingBitrate({
+        SFU_WEBRTC_INITIAL_OUTGOING_BITRATE: "1000",
+      }),
+    ).toBe(DEFAULT_INITIAL_AVAILABLE_OUTGOING_BITRATE_BPS);
+  });
+
   it("seeds outgoing BWE only on consumer transports", async () => {
     const harness = makeRoomHarness();
 
@@ -105,9 +124,6 @@ describe("Room WebRTC transport policy", () => {
           config.webRtcTransport.initialAvailableOutgoingBitrate,
       }),
     );
-    expect(
-      config.webRtcTransport.initialAvailableOutgoingBitrate,
-    ).toBeLessThanOrEqual(800_000);
     expect(harness.setMaxIncomingBitrate).not.toHaveBeenCalled();
   });
 });
