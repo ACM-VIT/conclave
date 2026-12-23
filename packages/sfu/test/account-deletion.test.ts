@@ -194,6 +194,68 @@ it("keeps only encrypted credentials for a failed revocation and retries the ori
   expect(data.records.deletionTask.size).toBe(0);
 });
 
+const cancelEvents = async (eventIds: string[]) => {
+  const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
+  if (!profile) throw new Error("Missing profile");
+  await store.commit(connectHostCalendar(profile.id, {
+    accessToken: "access-token", accessTokenExpiresAt: Date.now() + 172_800_000, refreshToken: "private-token",
+  }));
+  expect((await remove()).status).toBe(200);
+  await store.commit((tx) => {
+    const task = tx.all("deletionTask").find(({ value }) => value.action.kind === "calendar")?.value;
+    if (task?.action.kind !== "calendar") throw new Error("Missing calendar cleanup");
+    tx.put("deletionTask", { ...task, action: { ...task.action, eventIds } });
+    return done(null);
+  });
+};
+
+it("ends Google access even when an event can never be deleted", async () => {
+  await cancelEvents(["stuck", "good"]);
+  const deleted: string[] = [];
+  let revoked = 0;
+  mail.mockImplementation(async (url, options) => {
+    if (options?.method === "DELETE") {
+      if (String(url).includes("/stuck?")) return new Response("{}", { status: 503 });
+      deleted.push(String(url));
+      return new Response(null, { status: 204 });
+    }
+    if (url === "https://oauth2.googleapis.com/revoke") revoked++;
+    return Response.json({ ok: true });
+  });
+  await settle();
+  expect(deleted).toHaveLength(1);
+  expect(revoked).toBe(0);
+  const end = Date.now() + 86_400_000;
+  while (Date.now() < end) {
+    await settle();
+    vi.setSystemTime(Date.now() + 600_000);
+  }
+  expect(deleted).toHaveLength(1);
+  expect(revoked).toBe(1);
+  expect(data.records.deletionTask.size).toBe(0);
+});
+
+it("keeps its hold on a slow calendar cleanup so that no other worker repeats it", async () => {
+  const eventIds = Array.from({ length: 12 }, (_, index) => `event-${index}`);
+  await cancelEvents(eventIds);
+  let deletes = 0;
+  let revoked = 0;
+  mail.mockImplementation(async (url, options) => {
+    if (options?.method === "DELETE") {
+      deletes++;
+      vi.setSystemTime(Date.now() + 14_000);
+      if (deletes <= eventIds.length) await settle();
+      return new Response(null, { status: 204 });
+    }
+    if (url === "https://oauth2.googleapis.com/revoke") revoked++;
+    return Response.json({ ok: true });
+  });
+  await settle();
+  expect(deletes).toBe(eventIds.length);
+  expect(revoked).toBe(1);
+  expect(data.records.deletionTask.size).toBe(0);
+});
+
 it("does not revoke a calendar while a booking insert can still land", async () => {
   const profile = await store.read((view) => view.all("profile").find(({ value }) => value.email === owner)?.value);
   if (!profile) throw new Error("Missing profile");

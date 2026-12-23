@@ -67,6 +67,27 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(onDisk().filter((text) => text.includes("other@example.com"))).toEqual(unrelated);
   });
 
+  it("leaves no email behind when a write that stalled lands under newer versions", async () => {
+    const stalled = createFileRoomRecoveryStore(directory);
+    const other = createFileRoomRecoveryStore(directory);
+    const owned = sfu().overRecord({ ...room, ownerEmail: "host@example.com" });
+    const forgotten = { ...owned, ownerEmail: null, ownerForgotten: true as const };
+    await stalled.write(CHANNEL, owned, null);
+    const [name] = readdirSync(directory);
+    let looks = 0;
+    const landed = await stalled.update(CHANNEL, () => {
+      looks += 1;
+      if (looks > 1) return null;
+      void other.update(CHANNEL, () => forgotten);
+      void other.update(CHANNEL, () => forgotten);
+      for (const version of [1, 2]) rmSync(join(directory, name, `${version}.json`));
+      return owned;
+    });
+    expect(landed).toBe(false);
+    expect(looks).toBe(2);
+    expect(readdirSync(join(directory, name))).toEqual(["3.json"]);
+  });
+
   it("remembers the host of a code a guest made once that code is booked", async () => {
     const guestMade = { ...room, incarnationId: "guest-room", ownerEmail: null, hostUserKey: null, adminUserKeys: new Set<string>() };
     sfu().noteRunning(guestMade);
