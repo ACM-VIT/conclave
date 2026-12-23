@@ -1,16 +1,18 @@
 // @vitest-environment happy-dom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { Socket } from "socket.io-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { emptyRoomAiState, type RoomAiState } from "@conclave/ai/room";
 import AiConsentDialog from "../src/app/components/AiConsentDialog";
 import { useAiConsent, type ConfirmAiUse } from "../src/app/hooks/useAiConsent";
 import { useMeetChat } from "../src/app/hooks/useMeetChat";
-import type { RoomAiController } from "../src/app/hooks/useRoomAi";
+import { useRoomAi } from "../src/app/hooks/useRoomAi";
 import {
   assistantCompanies,
   liveNotesCompanies,
   nextNotesModels,
+  saveAiConsent,
   type ConsentCompany,
 } from "../src/app/lib/ai-consent";
 
@@ -26,7 +28,7 @@ let root: Root;
 let confirmAiUse!: ConfirmAiUse;
 
 function Device({ inMeeting = true }: { inMeeting?: boolean }) {
-  const consent = useAiConsent(inMeeting);
+  const consent = useAiConsent(inMeeting, async () => emptyRoomAiState());
   confirmAiUse = consent.confirmAiUse;
   return <AiConsentDialog request={consent.request} answer={consent.answer} />;
 }
@@ -219,43 +221,99 @@ describe("asking before speech or text goes to a company", () => {
 });
 
 describe("a question to Conclave AI in the chat", () => {
-  it("is not sent to the room or the company when the person cancels", async () => {
-    const emit = vi.fn();
-    const socketRef = { current: { emit, connected: true } } as unknown as Parameters<
-      typeof useMeetChat
-    >[0]["socketRef"];
-    const roomAi = { state: room({ assistantModel: ANTHROPIC }) } as RoomAiController;
-    let chat!: ReturnType<typeof useMeetChat>;
-    function Meeting() {
-      const consent = useAiConsent(true);
-      chat = useMeetChat({ socketRef, getRoomAi: () => roomAi, confirmAiUse: consent.confirmAiUse });
-      return <AiConsentDialog request={consent.request} answer={consent.answer} />;
-    }
-    await act(async () => root.render(<Meeting />));
+  const question = "@Conclave when is the launch?";
+  let chat!: ReturnType<typeof useMeetChat>;
+  let answerSettings!: (state: RoomAiState) => void;
+  const send = vi.fn();
+  const socket = {
+    connected: true,
+    timeout: () => socket,
+    on: () => {},
+    off: () => {},
+    emit: (event: string, ...args: unknown[]) => {
+      if (event !== "ai:settings") return void send(event, ...args);
+      const ack = args.at(-1) as (error: Error | null, result: unknown) => void;
+      answerSettings = (state) => ack(null, { state });
+    },
+  };
 
+  function Meeting({ roomId }: { roomId: string }) {
+    const roomAi = useRoomAi(socket as unknown as Socket, true, "me", false, roomId);
+    const consent = useAiConsent(true, roomAi.whenReady);
+    chat = useMeetChat({
+      socketRef: { current: socket as unknown as Socket },
+      confirmAiUse: consent.confirmAiUse,
+    });
+    return <AiConsentDialog request={consent.request} answer={consent.answer} />;
+  }
+  const join = (roomId = "room") => act(async () => root.render(<Meeting roomId={roomId} />));
+  const say = async (content: string) => {
     const sent = vi.fn();
     await act(async () => {
-      void chat.sendChat("@Conclave when is the launch?").then(sent);
+      void chat.sendChat(content).then(sent);
     });
-    expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
-    expect(emit).not.toHaveBeenCalled();
-    await press("Cancel");
-    expect(sent).toHaveBeenCalledWith(false);
-    expect(emit).not.toHaveBeenCalled();
+    return sent;
+  };
 
-    await act(async () => {
-      void chat.sendChat("no question here").then(sent);
-    });
+  beforeEach(async () => {
+    send.mockReset();
+    await join();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("waits for the room's AI settings before it picks the company to name", async () => {
+    saveAiConsent("assistant", ["openai"]);
+    const sent = await say(question);
+    expect(send).not.toHaveBeenCalled();
     expect(sheet()).toBeNull();
-    expect(emit).toHaveBeenCalledTimes(1);
 
-    await act(async () => {
-      void chat.sendChat("@Conclave when is the launch?").then(sent);
-    });
+    await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
+    expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
+    expect(send).not.toHaveBeenCalled();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing and says so when the settings never load", async () => {
+    vi.useFakeTimers();
+    saveAiConsent("assistant", ["openai"]);
+    const sent = await say(question);
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(sent).toHaveBeenCalledWith(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(chat.chatMessages.map(({ content }) => content)).toEqual([
+      "Conclave AI hasn't loaded yet. Try again.",
+    ]);
+  });
+
+  it("does not carry a waiting question into another meeting", async () => {
+    saveAiConsent("assistant", ["openai"]);
+    const sent = await say(question);
+    await join("another-room");
+    await act(async () => answerSettings(room({ assistantModel: OPENAI })));
+    expect(sent).toHaveBeenCalledWith(false);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("is not sent to the room or the company when the person cancels", async () => {
+    await act(async () => answerSettings(room({ assistantModel: ANTHROPIC })));
+    const cancelled = await say(question);
+    expect(sheet()?.textContent).toContain("go to Anthropic to write the answer.");
+    expect(send).not.toHaveBeenCalled();
+    await press("Cancel");
+    expect(cancelled).toHaveBeenCalledWith(false);
+    expect(send).not.toHaveBeenCalled();
+
+    await say("no question here");
+    expect(sheet()).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await say(question);
     await press("Continue");
-    expect(emit).toHaveBeenLastCalledWith(
+    expect(send).toHaveBeenLastCalledWith(
       "sendChat",
-      expect.objectContaining({ content: "@Conclave when is the launch?" }),
+      expect.objectContaining({ content: question }),
       expect.any(Function),
     );
   });
