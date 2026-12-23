@@ -116,6 +116,7 @@ import type {
   PersistedTranscriptionConfig,
   QaAskEnvelope,
   SessionStartEnvelope,
+  StoredTranscriptSession,
   Viewer,
 } from "./types";
 import {
@@ -150,7 +151,7 @@ import {
   trimText,
 } from "./utils";
 
-const createIdleSession = (roomId: string): TranscriptSessionState => ({
+const createIdleSession = (roomId: string): StoredTranscriptSession => ({
   roomId,
   status: "idle",
   controller: null,
@@ -198,7 +199,8 @@ export class TranscriptRoom {
   private hasPendingAudio = false;
   private pendingPlace: SpeechPlace | null = null;
   private pendingAudioSamples = 0;
-  private session: TranscriptSessionState | null = null;
+  private session: StoredTranscriptSession | null = null;
+  private announcedHearingModel: string | null = null;
   private sessionRevision = 0;
   private segments: TranscriptSegment[] = [];
   private minutes: TranscriptMinutesSnapshot = createEmptyMinutes();
@@ -420,7 +422,7 @@ export class TranscriptRoom {
     return { config, providerLanguage };
   }
 
-  private ensureSession(roomId: string): TranscriptSessionState {
+  private ensureSession(roomId: string): StoredTranscriptSession {
     if (!this.session) {
       this.session = createIdleSession(roomId);
       this.minutes = createEmptyMinutes();
@@ -553,10 +555,19 @@ export class TranscriptRoom {
     }
   }
 
+  private get hearingModel(): string | null {
+    return this.audioPaused ? null : (this.liveConnection?.transcriptModel ?? null);
+  }
+
+  private shownSession(): TranscriptSessionState | null {
+    return this.session && { ...this.session, hearingModel: this.hearingModel };
+  }
+
   private broadcastSession(): void {
+    this.announcedHearingModel = this.hearingModel;
     this.broadcast({
       type: "session.state",
-      session: this.session,
+      session: this.shownSession(),
       globalOpenAiKeyAvailable: this.hasGlobalOpenAiKey(),
       globalProviderKeysAvailable: this.globalProviderKeysAvailable(),
       serviceVersion: this.serviceVersion(),
@@ -862,7 +873,7 @@ export class TranscriptRoom {
   private broadcastHandoffRequested(): void {
     this.broadcast({
       type: "handoff.requested",
-      session: this.session,
+      session: this.shownSession(),
       globalOpenAiKeyAvailable: this.hasGlobalOpenAiKey(),
       globalProviderKeysAvailable: this.globalProviderKeysAvailable(),
       serviceVersion: this.serviceVersion(),
@@ -1192,7 +1203,7 @@ export class TranscriptRoom {
     await this.state.storage.delete("snapshot");
     this.broadcast({
       type: "snapshot",
-      session: this.session,
+      session: this.shownSession(),
       globalOpenAiKeyAvailable: this.hasGlobalOpenAiKey(),
       globalProviderKeysAvailable: this.globalProviderKeysAvailable(),
       serviceVersion: this.serviceVersion(),
@@ -1801,7 +1812,7 @@ export class TranscriptRoom {
           },
         },
       });
-      return new ProviderConnection(epoch, session);
+      return new ProviderConnection(epoch, session, options.transcriptModel);
     } catch (error) {
       if (controller.signal.aborted) {
         throw new Error(String(controller.signal.reason));
@@ -1820,8 +1831,15 @@ export class TranscriptRoom {
 
   private useLiveConnection(connection: ProviderConnection): void {
     this.lastProvider = connection.session.provider;
+    this.setLiveConnection(connection);
+  }
+
+  private setLiveConnection(connection: ProviderConnection | null): void {
     this.liveConnection = connection;
-    this.transcriptionSession = connection.session;
+    this.transcriptionSession = connection?.session ?? null;
+    queueMicrotask(() => {
+      if (this.session && this.hearingModel !== this.announcedHearingModel) this.broadcastSession();
+    });
   }
 
   private supersedeTranscriptionRecovery(): void {
@@ -1839,8 +1857,7 @@ export class TranscriptRoom {
     this.liveConnection?.session.settle?.();
     this.transcriptionConnectionEpoch += 1;
     const live = this.liveConnection;
-    this.liveConnection = null;
-    this.transcriptionSession = null;
+    this.setLiveConnection(null);
     this.transcriptionConnectionOptions = null;
     if (!keepOwed) this.audio.clear();
     if (live) this.handOffLiveLines(live, false);
@@ -1876,8 +1893,7 @@ export class TranscriptRoom {
     }
     this.audio.removeUnowned();
     this.providerDrains.set(live.epoch, live);
-    this.liveConnection = null;
-    this.transcriptionSession = null;
+    this.setLiveConnection(null);
     this.resetTranscriptionAudioState();
     this.settleDrain(live);
     this.armLineTimer();
@@ -2454,8 +2470,7 @@ export class TranscriptRoom {
   private detachConnection(connection: ProviderConnection, ackTimedOut: boolean): void {
     connection.session.settle?.();
     if (this.liveConnection === connection) {
-      this.liveConnection = null;
-      this.transcriptionSession = null;
+      this.setLiveConnection(null);
     }
     this.transcriptionConnectionEpoch += 1;
     this.handOffLiveLines(connection, ackTimedOut);
@@ -2713,7 +2728,7 @@ export class TranscriptRoom {
     return {
       type: "snapshot",
       viewerConnectionId: viewer.id,
-      session: this.session,
+      session: this.shownSession(),
       globalOpenAiKeyAvailable: this.hasGlobalOpenAiKey(),
       globalProviderKeysAvailable: this.globalProviderKeysAvailable(),
       serviceVersion: this.serviceVersion(),

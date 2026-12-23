@@ -140,6 +140,7 @@ export class ProviderConnection {
   constructor(
     readonly epoch: number,
     readonly session: LiveTranscriptionSession,
+    readonly transcriptModel: string,
   ) {}
 
   bind(providerItemId: string, lineId: string): void {

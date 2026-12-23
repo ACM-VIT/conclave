@@ -66,8 +66,10 @@ export type Viewer = {
   rateLimits: TranscriptRateLimitState;
 };
 
+export type StoredTranscriptSession = Omit<TranscriptSessionState, "hearingModel">;
+
 export type PersistedSnapshot = {
-  session: TranscriptSessionState;
+  session: StoredTranscriptSession;
   segments: TranscriptSegment[];
   minutes: TranscriptMinutesSnapshot;
   minutesCompactedAt?: number;

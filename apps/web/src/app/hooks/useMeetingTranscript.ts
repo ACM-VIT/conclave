@@ -192,6 +192,7 @@ const buildIdleSession = (roomId: string): TranscriptSessionState => ({
   status: "idle",
   controller: null,
   transcriptModel: DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
+  hearingModel: null,
   qaModel: DEFAULT_TRANSCRIPT_QA_MODEL,
   transportMode: "browser",
   keySource: null,
