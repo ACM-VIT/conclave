@@ -123,6 +123,17 @@ struct LiveNotesToldCompaniesTests {
         #expect(seat.notice() == "Sarvam,OpenAI", "nobody has read about OpenAI yet")
     }
 
+    @Test func aProblemOnThisPhoneDoesNotHideWhoIsListening() throws {
+        let seat = Seat()
+        seat.notes(captions: Self.sarvam)
+        for issue in [TranscriptIssue.noPermission, .controlsReconnecting, .server] {
+            seat.viewModel.transcriptState.setIssue(issue)
+            #expect(seat.notice() == "Sarvam,OpenAI", "\(issue) says nothing about who hears the speech")
+        }
+        seat.viewModel.transcriptState.sessionStatus = "paused"
+        #expect(seat.notice() == nil)
+    }
+
     @Test func anotherMeetingStartsWithNobodyTold() throws {
         let seat = Seat()
         seat.notes(captions: Self.sarvam)
