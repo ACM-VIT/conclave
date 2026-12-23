@@ -170,6 +170,19 @@ describe("the webinar page", () => {
     expect(alertText()).toBe("That didn't save. Try another ending.");
   });
 
+  it("says what a link ending needs when it is too short to save", async () => {
+    const help = () => document.getElementById(field("Link ending").getAttribute("aria-describedby") ?? "")?.textContent;
+    await show({ webinarConfig: { ...WEBINAR, linkSlug: "tea-talk" }, webinarLink: LINK });
+    await press(/^Webinar/);
+    await type("Link ending", "te");
+    expect(button("Save")!.disabled).toBe(true);
+    expect(field("Link ending").getAttribute("aria-invalid")).toBe("true");
+    expect(help()).toBe("Use 3 or more letters, numbers or hyphens.");
+    await type("Link ending", "tea");
+    expect(button("Save")!.disabled).toBe(false);
+    expect(help()).toBe("The current link will stop working.");
+  });
+
   it("offers only a link that still opens this webinar", async () => {
     await show({ webinarConfig: { ...WEBINAR, linkSlug: "set-by-another-host" }, webinarLink: LINK });
     await press(/^Webinar/);
