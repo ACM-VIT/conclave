@@ -41,8 +41,8 @@ struct ChatPoliciesTests {
                               timestampMillis: base + offset, delivery: delivery, failure: failure, isRetryable: retryable)
     }
 
-    static func presenter(_ inputs: ChatInputs) -> ChatPresenter {
-        let chat = ChatPresenter()
+    static func presenter(_ inputs: ChatInputs, aiConsent: AIConsentPresenter? = nil) -> ChatPresenter {
+        let chat = ChatPresenter(aiConsent: aiConsent ?? AIConsentFixtures.accepted())
         chat.now = { base + 600_000 }
         chat.sleep = { _ in }
         chat.apply(inputs, change: .messages)
@@ -196,7 +196,7 @@ struct ChatPoliciesTests {
     @Test func daySeparatorsMarkOnlyDayChanges() throws {
         let today = Self.base + 600_000
         let yesterday = today - 86_400_000
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { today }
         chat.apply(Self.inputs([
             ChatMessageInput.make(id: "s-1", senderId: Self.avery, senderName: "Avery Lee", content: "old", timestampMillis: yesterday),

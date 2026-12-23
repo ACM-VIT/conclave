@@ -34,7 +34,7 @@ class ChatBridgeTests {
             reactions = skip.lib.Array(reactions), isHistory = true)
 
     private fun presenter(messages: List<ChatMessageInput>): ChatPresenter {
-        val chat = ChatPresenter()
+        val chat = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
         chat.now = { base + 600_000.0 }
         chat.apply(inputs(messages), ChatInputChange.messages)
         return chat

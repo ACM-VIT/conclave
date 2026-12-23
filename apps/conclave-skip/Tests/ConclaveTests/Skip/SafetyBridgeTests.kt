@@ -73,10 +73,41 @@ class SafetyBridgeTests {
         assertFalse(sent)
     }
 
+    @Test fun theRoomsModelsNameTheProvidersOnJoinAndOnChange() = runBlocking {
+        val claude = JSONObject().put("model", "claude-opus-5-5").put("enabled", true)
+        val state = JSONObject().put("assistantModel", "claude-opus-5-5").put("features", JSONObject()
+            .put("assistant", JSONObject.NULL).put("minutes", claude).put("questions", JSONObject.NULL)
+            .put("transcription", JSONObject().put("model", "saaras:v3").put("enabled", true)))
+        val (manager, wire) = connect(mapOf("ai:settings" to JSONObject().put("state", state)))
+        val seen = mutableListOf<RoomAIState>()
+        manager.onRoomAIChanged = { seen.add(it) }
+        val joined = manager.getRoomAIState()
+        assertEquals(listOf("Sarvam", "Anthropic", "OpenAI"),
+            AIProviderPolicy.liveNotes(room = joined, transcriptModel = "gpt-4o-transcribe", qaModel = "gpt-5.4-mini").toList())
+        assertEquals(listOf("Anthropic"), AIProviderPolicy.assistant(room = joined).toList())
+        wire.push("ai:changed", JSONObject().put("assistantModel", "gpt-5.4-mini").put("features", JSONObject.NULL))
+        assertEquals(listOf("OpenAI"), AIProviderPolicy.assistant(room = seen.single()).toList())
+    }
+
     @Test fun detailsStopAtTheServerLimitWithoutSplittingACharacter() {
         assertEquals("a".repeat(1_000), ReportPolicy.clampedDetails("a".repeat(1_200)))
         assertEquals("a".repeat(999), ReportPolicy.clampedDetails("a".repeat(999) + "😀b"))
         assertEquals("a".repeat(998) + "😀", ReportPolicy.clampedDetails("a".repeat(998) + "😀b"))
         assertEquals("short", ReportPolicy.clampedDetails("short"))
+    }
+
+    @Test fun everyProviderIsNamedInAReadableList() {
+        assertEquals("OpenAI", aiProviderNamesOf(context, listOf("OpenAI")))
+        assertEquals("Sarvam and Anthropic", aiProviderNamesOf(context, listOf("Sarvam", "Anthropic")))
+        assertEquals("Sarvam, OpenAI, and Anthropic",
+            aiProviderNamesOf(context, AIProviderPolicy.decoded("Sarvam,OpenAI,Anthropic").toList()))
+    }
+
+    @Test fun aConsentIsRememberedForEachProvider() {
+        val defaults = IsolatedDefaults.make()
+        val store = AIConsentStore(defaults = defaults)
+        store.accept(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI")))
+        assertTrue(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI"))))
+        assertFalse(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("Anthropic"))))
     }
 }

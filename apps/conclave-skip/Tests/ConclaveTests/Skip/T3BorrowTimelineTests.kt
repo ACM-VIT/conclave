@@ -50,7 +50,7 @@ class T3BorrowTimelineTests {
         attachment = attachment)
 
     private fun presenter(gate: ChatSendGate = ChatSendGate.allowed): ChatPresenter {
-        val chat = ChatPresenter()
+        val chat = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
         chat.now = { base + clock }
         chat.sleep = { _ -> kotlinx.coroutines.delay(60_000) }
         chat.apply(inputs(gate), ChatInputChange.messages)
@@ -212,7 +212,7 @@ class T3BorrowTimelineTests {
 
     @Test
     fun composerDidFocusBumpsOnlyTheFocusRevision() {
-        val actions = ChatRowActions(ChatPresenter(), RuntimeEnvironment.getApplication())
+        val actions = ChatRowActions(ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make())), RuntimeEnvironment.getApplication())
         assertEquals(0, actions.composerFocusRevision)
         actions.composerDidFocus()
         actions.composerDidFocus()
