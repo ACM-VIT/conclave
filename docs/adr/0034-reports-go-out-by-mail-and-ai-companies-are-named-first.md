@@ -20,8 +20,8 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 1. The answer is `{ ok: true }` only after the mail worker accepted the mail. Anything else is an error, and the sheet then gives the address to write to.
 2. Nobody in the meeting is told, the host included.
 3. The SFU keeps the last 500 messages of a room, direct messages included, and the last 200 people who left. It keeps them in memory, for reports only, until the room closes. They are never replayed to a client.
-4. A direct message can be reported by the person it was sent to and by nobody else. Anyone else gets the answer for a message that does not exist.
-5. Reports are limited per person, per room and for the whole server, all at once. A refusal by one limit uses up nothing in the others.
+4. A direct message can be reported by the person it was sent to and by nobody else. Anyone else, its author included, gets the answer for a message that does not exist.
+5. Reports are limited per browser tab, per person, per room and for the whole server, all at once. A refusal by one limit uses up nothing in the others.
    - A person is an account, or the identity the room keeps for one guest across tabs. A socket and a seat are not people.
    - A guest can throw their pass away and come back as somebody new, so only the room and server limits protect the mailbox from guests.
    - Guests and signed-in people have separate room and server budgets. A flood from throwaway guests cannot keep a signed-in person from being heard.
@@ -38,14 +38,18 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
    - After a refusal the client shows the sheet with the names it got, and repeats the request after a yes. If the server refuses a company that was already on the list it got, the client shows an error instead of asking again.
    - A yes belongs to the notes, the meeting and the request it was asked for. The refusal names the notes in `notesStartedAt`, or null when there are none, and the repeated request sends that back. The worker refuses it when other notes, or none, are in the room by then. The client also closes the sheet when the notes or the meeting change.
    - When a start, a takeover or a resume goes through, the worker answers the person who asked with `consent.accepted`, which names the companies and the notes. It comes before the news that the notes are on. A resume of notes that somebody else resumed a moment earlier gets the same answer.
+   - The worker reads the room's settings from the SFU as the person who asks. For work it does by itself it reads them as anybody who is still in the meeting, because the SFU answers nobody who left. When it cannot read them it writes no minutes, and a person who asked gets an error. Its own keys count only in a meeting that has no settings to read.
    - A yes to live notes also covers the minutes, because its sheet names the company that writes them. A yes to the minutes does not cover speech.
    - What the worker does by itself carries no list: minutes written in the background, a new connection to the same company, a restore after a restart. It continues notes that a person agreed to start, and the notice below names the companies.
-9. Each person has one set of companies they have been told about in this meeting. A company joins the set when they press OK on a notice that names it, or when they pick it in the room's AI settings after they knew that notes are on. A `consent.accepted` also counts as told, for its companies and for those notes only. A yes for anything else, such as a chat question or an earlier meeting, does not count. Who controls the notes does not matter: another host can resume them, and the controller can be in a second browser that asked nobody.
+9. Each person has one set of companies they have been told about in this meeting. A company joins the set when they press OK on a notice that names it, or when they pick it in the room's AI settings. A `consent.accepted` also counts as told, for its companies and for those notes only. A yes for anything else, such as a chat question or an earlier meeting, does not count. Who controls the notes does not matter: another host can resume them, and the controller can be in a second browser that asked nobody.
+   - A pick counts only when the person made it while they knew that these notes were on. It is stored at that moment. Settings compared later cannot show when a change was made, or that it was undone.
+   - A pick is gone when the notes end, when the room stops using the company, or when the page is loaded again. The person then sees the notice once more, which is the safe mistake.
 10. The notice shows while a company in use is missing from that set, and at no other time. It names every company in use and blocks nothing: the microphone and the call controls keep working while it is open.
 11. The company that gets speech is that of `hearingModel` in the notes session: the model of the connection that takes audio now, or null when there is none or notes are paused. `transcriptModel` is not enough, because a takeover names the next model while speech still goes to the old one. The transcript worker derives it from the open connection, sends it on every change and never saves it. While live captions reconnect it is null, and the notice stays on `transcriptModel`, because the held speech goes there. The models that write notes and answers follow the room's settings at once, so those are named from the settings.
 12. When the browser cannot reach the meeting or the notes worker, the notice keeps the last companies the server named. Speech may still be going there.
 13. A question to Conclave AI ends with a named outcome: `posted`, `needs_key`, `needs_approval`, `declined`, `failed` or `cancelled`. It is `posted` only when the answer is finished and the SFU has confirmed that the room has it. "Post recap and end" ends the call on `posted` and on nothing else, however long it takes. Every other outcome leads back to the question, and a recap that is posted later, for example after the host adds a key in chat, does not end the call.
 14. Only public chat goes with a question. A direct message never does, not even one the person asking has sent.
+15. Logs name rooms, seats and message IDs. They hold no message text, no display name and no email address.
 
 ## Consequences
 
@@ -88,16 +92,16 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `packages/sfu/test/report-handlers.test.ts`, `packages/sfu/test/meeting-privacy.test.ts`
 - `packages/meeting-core/src/ai-consent.ts`: `agreedCompaniesSchema`, `aiConsentRefusal`, `aiConsentRefusalSchema`, `notesConsentRefusalSchema`, `notesConsentAcceptedSchema`
 - `packages/meeting-core/src/transcript-types.ts`: `TranscriptSessionState`
-- `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`, `refuseWithoutConsent`, `refuseForOtherNotes`, `confirmConsent`
+- `apps/web/transcript-worker/src/room.ts`: `hearingModel`, `setLiveConnection`, `refuseWithoutConsent`, `refuseForOtherNotes`, `confirmConsent`, `readRoomSettings`, `usesRoomSettings`
 - `apps/web/src/app/api/conclave/assistant/route.ts`: `POST`
-- `apps/web/src/app/lib/ai-consent.ts`: `companiesInUse`, `chosenNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
+- `apps/web/src/app/lib/ai-consent.ts`: `companiesInUse`, `selectedNotesCompanies`, `pickedNotesCompanies`, `assistantCompanies`, `aiConsentCopy`, `readToldCompanies`
 - `apps/web/src/app/hooks/useAiConsent.ts`: `confirmAiUse`, `agreedCompanies`, `agreeAfterRefusal`
 - `apps/web/src/app/hooks/useMeetChat.ts`: `AssistantOutcome`, `requestAnswerOnceAgreed`, `relayFinalConclavePacket`, `currentMeetingRef`
 - `packages/sfu/server/socket/handlers/chatHandlers.ts`: `relayConclaveAnswer`
 - `apps/web/src/app/hooks/useMeetingRecap.ts`: `useMeetingRecap`
 - `apps/web/src/app/components/ReportDialog.tsx`: `waitText`
 - `apps/web/src/app/hooks/useMeetingTranscript.ts`: `requestSession`, `repeatOnceAgreed`, `leaveCurrentNotes`, `isSessionKnown`, `agreedNotes`
-- `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`, `ownChanges`
+- `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`, `onOwnChange`
 - `packages/sfu/server/socket/handlers/roomAiHandlers.ts`: `ai:configure`
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
 - `apps/web/src/app/lib/public-chat.ts`: `publicChatOnly`
