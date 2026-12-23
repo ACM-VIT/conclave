@@ -205,7 +205,7 @@ export const deleteInstantVoiceClone = async (voiceId: string): Promise<void> =>
     {
       method: "DELETE",
       signal: AbortSignal.timeout(10_000),
-      redirect: "error",
+      redirect: "manual",
       headers: { "xi-api-key": requireElevenLabsApiKey() },
     },
   );

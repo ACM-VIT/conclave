@@ -18,7 +18,7 @@ const eraseScheduledData = async (email: string) => {
       "x-sfu-secret": secret || "development-secret",
       "x-user-email": email,
     },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(45_000),
   });
   if (!response.ok) throw new Error("Account cleanup failed");

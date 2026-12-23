@@ -33,7 +33,7 @@ const exchangeAppleCode = async (code: string | undefined, subject: string): Pro
       grant_type: "authorization_code",
       code,
     }),
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(5_000),
   });
   if (!response.ok) throw new Error(`Apple answered ${response.status}`);
