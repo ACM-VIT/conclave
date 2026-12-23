@@ -14,7 +14,7 @@ export type ConsentCompany = (typeof CONSENT_COMPANIES)[number];
 export type AiUse = "liveNotes" | "assistant";
 
 type NotesRoomAi = Pick<RoomAiState, "assistantModel" | "features">;
-type NotesModels = Pick<TranscriptSessionState, "transcriptModel" | "qaModel">;
+export type NotesModels = Pick<TranscriptSessionState, "transcriptModel" | "qaModel">;
 
 export const hasSeparateNotesProfiles = (room: NotesRoomAi | undefined): boolean =>
   Boolean(room?.features?.minutes || room?.features?.questions);

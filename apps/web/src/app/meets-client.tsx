@@ -14,7 +14,6 @@ import { HOTKEYS } from "./lib/hotkeys";
 import type { Socket } from "socket.io-client";
 import type { ReportRequest } from "@conclave/meeting-core/report";
 import { SFU_EVENTS } from "@conclave/meeting-core/sfu-events";
-import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import type { RoomInfo } from "@/lib/sfu-types";
 import { useSession } from "@/lib/auth-client";
 import { readJoinTokenUserKey } from "./lib/join-token-identity";
@@ -86,6 +85,7 @@ import {
   liveNotesCompanies,
   liveNotesNoticeText,
   nextNotesModels,
+  type NotesModels,
 } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
@@ -1151,10 +1151,10 @@ export default function MeetsClient({
     confirmAiUse,
     agreed: agreedAiCompanies,
   } = useAiConsent(connectionState !== "disconnected", loadRoomAi);
-  const confirmLiveNotesResume = useCallback(
-    (session: TranscriptSessionState) =>
+  const confirmNotesStart = useCallback(
+    (models: NotesModels) =>
       confirmAiUse("liveNotes", (room) =>
-        liveNotesCompanies(nextNotesModels(session, room), room),
+        liveNotesCompanies(nextNotesModels(models, room), room),
       ),
     [confirmAiUse],
   );
@@ -2648,7 +2648,7 @@ export default function MeetsClient({
     getTranscriptSfuRelayStatus: socket.getTranscriptSfuRelayStatus,
     startTranscriptSfuRelay: socket.startTranscriptSfuRelay,
     stopTranscriptSfuRelay: socket.stopTranscriptSfuRelay,
-    confirmAutomaticResume: confirmLiveNotesResume,
+    confirmNotesStart,
   });
 
   const transcriptActive = transcript.isLive || transcript.isPaused;

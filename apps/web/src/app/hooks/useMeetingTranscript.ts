@@ -19,6 +19,7 @@ import type {
   TranscriptTokenResponse,
   TranscriptTransportMode,
 } from "../lib/types";
+import type { NotesModels } from "../lib/ai-consent";
 import {
   DEFAULT_TRANSCRIPT_QA_MODEL,
   DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
@@ -73,7 +74,7 @@ interface UseMeetingTranscriptOptions {
     request: TranscriptSfuRelayStartRequest,
   ) => Promise<TranscriptSfuRelayStartResponse | null>;
   stopTranscriptSfuRelay?: () => Promise<TranscriptSfuRelayStopResponse | null>;
-  confirmAutomaticResume?: (session: TranscriptSessionState) => Promise<boolean>;
+  confirmNotesStart: (models: NotesModels) => Promise<boolean>;
 }
 
 interface StartTranscriptOptions {
@@ -185,8 +186,6 @@ type BufferedTranscriptClientMessage = {
   bytes: number;
 };
 
-const resumeWithoutAsking = async () => true;
-
 const buildIdleSession = (roomId: string): TranscriptSessionState => ({
   roomId,
   status: "idle",
@@ -289,7 +288,7 @@ export function useMeetingTranscript({
   getTranscriptSfuRelayStatus,
   startTranscriptSfuRelay,
   stopTranscriptSfuRelay,
-  confirmAutomaticResume = resumeWithoutAsking,
+  confirmNotesStart,
 }: UseMeetingTranscriptOptions) {
   const [connectionStatus, setConnectionStatus] =
     useState<TranscriptConnectionStatus>("idle");
@@ -1262,49 +1261,52 @@ export function useMeetingTranscript({
     [send, startSfuRelay, waitForAcceptedSession, waitForSfuRelayStartToken],
   );
 
+  const requestSession = useCallback(
+    async (
+      type: "session.start" | "session.takeover",
+      options: StartTranscriptOptions & NotesModels & { transportMode: TranscriptTransportMode },
+      isStillWanted: () => boolean = () => true,
+    ): Promise<boolean> => {
+      const { transcriptModel, qaModel, transportMode } = options;
+      const stopSerialAtRequest = explicitStopSerialRef.current;
+      do {
+        if (!(await connect())) return false;
+        if (transportMode === "sfu" && !(await ensureSfuRelayAvailable())) return false;
+        if (!(await confirmNotesStart({ transcriptModel, qaModel }))) return false;
+      } while (!hasUsableOpenSocket(socketRef.current));
+      if (explicitStopSerialRef.current !== stopSerialAtRequest || !isStillWanted()) return false;
+      suppressAutoTakeoverUntilRef.current = 0;
+      sfuRelayStartTokenRef.current = null;
+      clearSfuRelayStartTokenWaiters();
+      const requestId = createRequestId();
+      if (!send({ type, requestId, ...options })) return false;
+      if (transportMode !== "sfu") return true;
+      return finishSfuSessionRequest(stopSerialAtRequest, requestId);
+    },
+    [
+      clearSfuRelayStartTokenWaiters,
+      confirmNotesStart,
+      connect,
+      ensureSfuRelayAvailable,
+      finishSfuSessionRequest,
+      send,
+    ],
+  );
+
   const start = useCallback(
     async (options: StartTranscriptOptions): Promise<boolean> => {
       if (!canStart) {
         setPermissionError();
         return false;
       }
-      const stopSerialAtRequest = explicitStopSerialRef.current;
-      const connected = await connect();
-      if (!connected) return false;
-      suppressAutoTakeoverUntilRef.current = 0;
-      const transportMode = options.transportMode ?? "browser";
-      if (transportMode === "sfu" && !(await ensureSfuRelayAvailable())) {
-        return false;
-      }
-      sfuRelayStartTokenRef.current = null;
-      clearSfuRelayStartTokenWaiters();
-      if (explicitStopSerialRef.current !== stopSerialAtRequest) return false;
-      const requestId = createRequestId();
-      const sent = send({
-        type: "session.start",
-        requestId,
-        apiKey: options.apiKey,
-        assistantApiKey: options.assistantApiKey,
-        transcriptModel:
-          options.transcriptModel ?? DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
+      return requestSession("session.start", {
+        ...options,
+        transcriptModel: options.transcriptModel ?? DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
         qaModel: options.qaModel ?? DEFAULT_TRANSCRIPT_QA_MODEL,
-        transportMode,
-        language: options.language,
-        providerLanguage: options.providerLanguage,
+        transportMode: options.transportMode ?? "browser",
       });
-      if (!sent) return false;
-      if (transportMode !== "sfu") return true;
-      return finishSfuSessionRequest(stopSerialAtRequest, requestId);
     },
-    [
-      canStart,
-      clearSfuRelayStartTokenWaiters,
-      connect,
-      ensureSfuRelayAvailable,
-      send,
-      finishSfuSessionRequest,
-      setPermissionError,
-    ],
+    [canStart, requestSession, setPermissionError],
   );
 
   const takeover = useCallback(
@@ -1313,46 +1315,26 @@ export function useMeetingTranscript({
         setPermissionError();
         return false;
       }
-      const stopSerialAtRequest = explicitStopSerialRef.current;
-      const connected = await connect();
-      if (!connected) return false;
-      suppressAutoTakeoverUntilRef.current = 0;
-      const transportMode = options.transportMode ?? session.transportMode;
-      if (transportMode === "sfu" && !(await ensureSfuRelayAvailable())) {
-        return false;
-      }
-      sfuRelayStartTokenRef.current = null;
-      clearSfuRelayStartTokenWaiters();
-      if (explicitStopSerialRef.current !== stopSerialAtRequest) return false;
-      const requestId = createRequestId();
-      const sent = send({
-        type: "session.takeover",
-        requestId,
-        apiKey: options.apiKey,
-        assistantApiKey: options.assistantApiKey,
-        transcriptModel:
-          options.transcriptModel ?? session.transcriptModel,
-        qaModel: options.qaModel ?? session.qaModel,
-        transportMode,
-        language: options.language,
-        providerLanguage: options.providerLanguage,
-      });
-      if (!sent) return false;
-      if (transportMode !== "sfu") return true;
-      return finishSfuSessionRequest(stopSerialAtRequest, requestId);
+      const asked = sessionRef.current;
+      return requestSession(
+        "session.takeover",
+        {
+          ...options,
+          transcriptModel: options.transcriptModel ?? asked.transcriptModel,
+          qaModel: options.qaModel ?? asked.qaModel,
+          transportMode: options.transportMode ?? asked.transportMode,
+        },
+        () => {
+          const { status, startedAt, controller } = sessionRef.current;
+          return (
+            startedAt === asked.startedAt &&
+            controller?.userId === asked.controller?.userId &&
+            (asked.status !== "takeover_needed" || status === "takeover_needed")
+          );
+        },
+      );
     },
-    [
-      canTakeover,
-      clearSfuRelayStartTokenWaiters,
-      connect,
-      ensureSfuRelayAvailable,
-      send,
-      session.qaModel,
-      session.transcriptModel,
-      session.transportMode,
-      finishSfuSessionRequest,
-      setPermissionError,
-    ],
+    [canTakeover, requestSession, setPermissionError],
   );
 
   useEffect(() => {
@@ -1376,14 +1358,8 @@ export function useMeetingTranscript({
     ].join(":");
     if (autoTakeoverAttemptRef.current === attemptKey) return;
     autoTakeoverAttemptRef.current = attemptKey;
-    void confirmAutomaticResume(sessionRef.current).then((accepted) => {
-      const { status, controller } = sessionRef.current;
-      if (accepted && status === "takeover_needed" && controller?.userId === currentUserId) {
-        void takeover({});
-      }
-    });
+    void takeover({});
   }, [
-    confirmAutomaticResume,
     currentUserId,
     hasGlobalKeysForTranscriptModel,
     isViewOnly,
