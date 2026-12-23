@@ -1026,6 +1026,7 @@ export function useMeetChat({
       const asksConclave =
         canAskConclave && parseConclaveMention(content.trim()) !== null;
       const consent = asksConclave ? await confirmAssistantUse() : "agreed";
+      if (consent === "cancelled") return;
       if (consent === "agreed") deliverChat(content, options);
       else setChatInput((current) => current || content);
     },
