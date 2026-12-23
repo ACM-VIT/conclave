@@ -34,6 +34,8 @@ services:
       SFU_CORS_ORIGINS: ${SFU_CORS_ORIGINS:-https://conclave.acmvit.in}
       SFU_ALLOW_OPEN_CORS: ${SFU_ALLOW_OPEN_CORS:-}
       SFU_LOG_LEVEL: ${SFU_LOG_LEVEL:-}
+      SFU_POSTHOG_KEY: ${SFU_POSTHOG_KEY:-}
+      SFU_POSTHOG_HOST: ${SFU_POSTHOG_HOST:-}
       SFU_INSTANCE_ID: "sfu-a"
       SFU_DEPLOY_ID: ${SFU_DEPLOY_ID:-}
       SFU_PUBLIC_URL: ${SFU_A_PUBLIC_URL:-}
@@ -111,6 +113,8 @@ services:
       SFU_CORS_ORIGINS: ${SFU_CORS_ORIGINS:-https://conclave.acmvit.in}
       SFU_ALLOW_OPEN_CORS: ${SFU_ALLOW_OPEN_CORS:-}
       SFU_LOG_LEVEL: ${SFU_LOG_LEVEL:-}
+      SFU_POSTHOG_KEY: ${SFU_POSTHOG_KEY:-}
+      SFU_POSTHOG_HOST: ${SFU_POSTHOG_HOST:-}
       SFU_INSTANCE_ID: "sfu-b"
       SFU_DEPLOY_ID: ${SFU_DEPLOY_ID:-}
       SFU_PUBLIC_URL: ${SFU_B_PUBLIC_URL:-}
