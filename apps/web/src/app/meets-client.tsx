@@ -83,10 +83,7 @@ import { useLiveNotesNotice } from "./hooks/useLiveNotesNotice";
 import {
   chosenNotesCompanies,
   companiesInUse,
-  liveNotesCompanies,
   liveNotesNoticeText,
-  nextNotesModels,
-  type NotesModels,
 } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
@@ -1140,13 +1137,6 @@ export default function MeetsClient({
     agreeAfterRefusal,
     agreed: agreedAiCompanies,
   } = useAiConsent(connectionState !== "disconnected", loadRoomAi);
-  const confirmNotesStart = useCallback(
-    (models: NotesModels) =>
-      confirmAiUse("liveNotes", (room) =>
-        liveNotesCompanies(nextNotesModels(models, room), room),
-      ),
-    [confirmAiUse],
-  );
   const {
     ttsSpeakerId,
     activeTtsMessageId,
@@ -2635,7 +2625,8 @@ export default function MeetsClient({
     getTranscriptSfuRelayStatus: socket.getTranscriptSfuRelayStatus,
     startTranscriptSfuRelay: socket.startTranscriptSfuRelay,
     stopTranscriptSfuRelay: socket.stopTranscriptSfuRelay,
-    confirmNotesStart,
+    agreedCompanies,
+    agreeAfterRefusal,
   });
 
   const transcriptActive = transcript.isLive || transcript.isPaused;
