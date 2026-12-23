@@ -37,7 +37,8 @@
       ],
       "type": "consent.required",
       "request": "session.start",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": null
     },
     {
       "code": "ai_consent_required",
@@ -47,7 +48,8 @@
       ],
       "type": "consent.required",
       "request": "session.takeover",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
     },
     {
       "code": "ai_consent_required",
@@ -56,7 +58,8 @@
         "sarvam"
       ],
       "type": "consent.required",
-      "request": "session.resume"
+      "request": "session.resume",
+      "notesStartedAt": 1766500000000
     },
     {
       "code": "ai_consent_required",
@@ -65,7 +68,8 @@
         "sarvam"
       ],
       "type": "consent.required",
-      "request": "minutes.refresh"
+      "request": "minutes.refresh",
+      "notesStartedAt": 1766500000000
     },
     {
       "code": "ai_consent_required",
@@ -75,7 +79,8 @@
       ],
       "type": "consent.required",
       "request": "qa.ask",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
     }
   ],
   "unreadableRefusals": [
@@ -84,7 +89,8 @@
       "companies": [],
       "type": "consent.required",
       "request": "qa.ask",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
     },
     {
       "code": "ai_consent_required",
@@ -93,14 +99,16 @@
       ],
       "type": "consent.required",
       "request": "qa.ask",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
     },
     {
       "code": "ai_consent_required",
       "companies": "sarvam",
       "type": "consent.required",
       "request": "qa.ask",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
     },
     {
       "code": "something_else",
@@ -110,13 +118,25 @@
       ],
       "type": "consent.required",
       "request": "qa.ask",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
     },
     {
       "code": "ai_consent_required",
       "type": "consent.required",
       "request": "qa.ask",
-      "requestId": "request-1"
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
     }
-  ]
+  ],
+  "reportSent": {
+    "ok": true
+  },
+  "reportFailed": {
+    "error": "Couldn't send the report."
+  },
+  "reportLimited": {
+    "error": "Too many reports right now.",
+    "retryAfterMs": 90001
+  }
 }

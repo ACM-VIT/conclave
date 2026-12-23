@@ -193,9 +193,61 @@ struct LiveNotesNoticeTests {
         try rig.answer(true)
         #expect(rig.worker.sent.last == "session.resume")
         rig.session("live", controller: "me")
+        #expect(companies(rig) == "OpenAI,Anthropic" && notice(rig) == nil)
+    }
+
+    private func notice(_ rig: AISendRig) -> String? {
         let center = MeetingNoticeCenter()
         _ = center.applyState(rig.viewModel.makeStageNoticeInputs(), nowMillis: 0)
-        #expect(companies(rig) == "OpenAI,Anthropic" && center.aiNotice == nil)
+        return center.aiNotice?.detail
+    }
+
+    private func seated(assistant: [String] = []) async throws -> AISendRig {
+        let rig = AISendRig(assistant: assistant)
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        return rig
+    }
+
+    @Test func aHostWhoResumesSomebodyElsesNotesIsNotToldAgain() async throws {
+        let rig = try await seated()
+        rig.session("paused", controller: "bob", startedAt: 1_000)
+        rig.viewModel.resumeTranscription()
+        try rig.answer(true)
+        #expect(rig.worker.sent == ["session.resume"])
+        rig.session("live", controller: "bob", startedAt: 1_000)
+        #expect(companies(rig) == "OpenAI" && notice(rig) == nil, "they just said yes to it for these notes")
+        try await rig.serverSends(AISendRig.room(text: AISendRig.claude))
+        #expect(notice(rig) == "OpenAI,Anthropic")
+    }
+
+    @Test func whoeverStartedOrTookOverIsNotToldAgainWhenSomebodyElseTakesOver() async throws {
+        for status in ["idle", "takeover_needed"] {
+            let rig = try await seated()
+            rig.session(status, controller: "bob", startedAt: status == "idle" ? NSNull() : 1_000)
+            rig.viewModel.startTranscription()
+            try rig.answer(true)
+            rig.session("starting", controller: "me", startedAt: 1_000, accepting: true)
+            rig.session("live", controller: "cai", startedAt: 1_000)
+            #expect(companies(rig) == "OpenAI" && notice(rig) == nil, "\(status)")
+        }
+    }
+
+    @Test func aYesWhoseRequestWasNotAcceptedDoesNotCount() async throws {
+        let rig = try await seated()
+        rig.viewModel.startTranscription()
+        try rig.answer(true)
+        rig.session("live", controller: "me", startedAt: 1_000)
+        #expect(notice(rig) == "OpenAI", "these notes were started from another device")
+        rig.say(["type": "error", "message": "Transcript is already controlled."])
+        rig.session("live", controller: "me", startedAt: 1_000)
+        #expect(notice(rig) == "OpenAI")
+    }
+
+    @Test func aYesToAChatQuestionSaysNothingAboutTheSpeech() async throws {
+        let rig = try await seated(assistant: ["OpenAI"])
+        rig.session("live", controller: "me")
+        #expect(notice(rig) == "OpenAI")
     }
 
     @Test func aStopThatTheServerRefusesDoesNotHideTheNotice() async throws {

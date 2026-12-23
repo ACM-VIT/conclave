@@ -133,10 +133,12 @@ final class AISendRig {
     }
 
     func session(_ status: String, captions: String = openAITranscribe, text: String = gpt, controller: String = "bob",
-                 hearing: Any? = nil) {
+                 hearing: Any? = nil, startedAt: Any? = nil, accepting: Bool = false) {
         var session: [String: Any] = ["status": status, "transcriptModel": captions, "qaModel": text, "transportMode": "sfu",
                                       "controller": ["userId": controller, "displayName": controller]]
         if let hearing { session["hearingModel"] = hearing }
+        if let startedAt { session["startedAt"] = startedAt }
+        if accepting { session["requestId"] = worker.messages.last { $0["requestId"] != nil }?["requestId"] }
         say(["type": "snapshot", "session": session])
     }
 
@@ -156,7 +158,7 @@ final class AISendRig {
     func runNotes(captions: String = openAITranscribe, text: String = gpt) throws {
         viewModel.startTranscription(options: TranscriptStartOptions(transcriptModel: captions, qaModel: text))
         try #require(worker.sent == ["session.start"])
-        session("live", captions: captions, text: text, controller: "me")
+        session("live", captions: captions, text: text, controller: "me", accepting: true)
     }
 
     func answer(_ accepted: Bool) throws {

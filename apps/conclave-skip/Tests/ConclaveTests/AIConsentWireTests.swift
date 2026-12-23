@@ -3,21 +3,21 @@ import Foundation
 import Testing
 @testable import Conclave
 
-struct AIConsentWire {
+struct SafetyWire {
     let companies: [String]
     let agreedLists: [[String]]
     let assistantRefusal: [String: Any]
     let notesRefusals: [[String: Any]]
     let unreadableRefusals: [[String: Any]]
 
-    static func load() throws -> AIConsentWire {
-        let url = try #require(Bundle.module.url(forResource: "AIConsentWire", withExtension: "json"))
+    static func load() throws -> SafetyWire {
+        let url = try #require(Bundle.module.url(forResource: "SafetyWire", withExtension: "json"))
         let json = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        return AIConsentWire(companies: try #require(json["companies"] as? [String]),
-                             agreedLists: try #require(json["agreedLists"] as? [[String]]),
-                             assistantRefusal: try #require(json["assistantRefusal"] as? [String: Any]),
-                             notesRefusals: try #require(json["notesRefusals"] as? [[String: Any]]),
-                             unreadableRefusals: try #require(json["unreadableRefusals"] as? [[String: Any]]))
+        return SafetyWire(companies: try #require(json["companies"] as? [String]),
+                          agreedLists: try #require(json["agreedLists"] as? [[String]]),
+                          assistantRefusal: try #require(json["assistantRefusal"] as? [String: Any]),
+                          notesRefusals: try #require(json["notesRefusals"] as? [[String: Any]]),
+                          unreadableRefusals: try #require(json["unreadableRefusals"] as? [[String: Any]]))
     }
 }
 
@@ -32,21 +32,30 @@ struct AIConsentWireTests {
         return rig
     }
 
-    private func send(_ request: String, from rig: AISendRig) {
+    private func send(_ request: String, from rig: AISendRig, notes: Any? = nil) {
         switch request {
         case "session.start":
             rig.viewModel.startTranscription()
         case "session.takeover":
-            rig.session("takeover_needed")
+            rig.session("takeover_needed", startedAt: notes)
             rig.viewModel.startTranscription()
         case "session.resume":
-            rig.session("paused")
+            rig.session("paused", startedAt: notes)
             rig.viewModel.resumeTranscription()
         case "qa.ask":
+            rig.session("live", startedAt: notes)
             rig.viewModel.askTranscript("What did we decide?")
         default:
+            rig.session("live", startedAt: notes)
             rig.viewModel.refreshTranscriptMinutes()
         }
+    }
+
+    private func refused(_ refusal: [String: Any], notes: [String] = ["OpenAI"]) async throws -> AISendRig {
+        let rig = try await running(notes: notes)
+        send(try #require(refusal["request"] as? String), from: rig, notes: refusal["notesStartedAt"])
+        try refuse(refusal, from: rig)
+        return rig
     }
 
     private func refuse(_ refusal: [String: Any], from rig: AISendRig) throws {
@@ -62,12 +71,13 @@ struct AIConsentWireTests {
         var fields = message ?? [:]
         fields["agreedCompanies"] = nil
         fields["requestId"] = nil
+        fields["notesStartedAt"] = nil
         return fields as NSDictionary
     }
 
     @Test func everyRequestToAnAICompanyCarriesWhatThePersonAgreedTo() async throws {
         try await AssistantWire.install()
-        let wire = try AIConsentWire.load()
+        let wire = try SafetyWire.load()
         let rig = try await running(notes: ["Sarvam", "OpenAI"], assistant: ["OpenAI", "Anthropic"])
         for refusal in wire.notesRefusals {
             let request = try #require(refusal["request"] as? String)
@@ -86,12 +96,9 @@ struct AIConsentWireTests {
     }
 
     @Test func aRefusedNotesRequestAsksAboutTheServersCompaniesAndGoesOutOnceMore() async throws {
-        for refusal in try AIConsentWire.load().notesRefusals {
+        for refusal in try SafetyWire.load().notesRefusals {
             let request = try #require(refusal["request"] as? String)
-            let rig = try await running()
-            send(request, from: rig)
-            #expect(rig.worker.sent == [request])
-            try refuse(refusal, from: rig)
+            let rig = try await refused(refusal)
             #expect(rig.consent.prompt?.providers == Self.sheet, "\(request)")
             #expect(rig.consent.prompt?.kind == (request == "qa.ask" ? .assistant : request == "minutes.refresh" ? .minutes : .liveNotes))
             #expect(rig.worker.sent == [request], "nothing goes out before the answer")
@@ -101,11 +108,62 @@ struct AIConsentWireTests {
             let second = rig.worker.messages.last
             #expect(rest(first) == rest(second), "the same request, not a new one")
             #expect(companies(second) == ["sarvam", "openai", "anthropic"], "\(request)")
+            #expect(first?["notesStartedAt"] == nil, "only the answer to a refusal names the notes it was asked about")
+            #expect(second?["notesStartedAt"] as? NSObject == refusal["notesStartedAt"] as? NSObject, "\(request)")
         }
     }
 
+    @Test func theSheetClosesWhenTheNotesItAsksAboutAreGone() async throws {
+        for refusal in try SafetyWire.load().notesRefusals {
+            let request = try #require(refusal["request"] as? String)
+            for (status, startedAt) in [("live", 1_766_500_099_000 as Any), ("idle", NSNull())] where !(request == "session.start" && status == "idle") {
+                let rig = try await refused(refusal)
+                #expect(rig.consent.prompt != nil)
+                rig.session(status, startedAt: startedAt)
+                #expect(rig.consent.prompt == nil, "\(request) was about other notes than the \(status) ones")
+                try await rig.serverSends(AISendRig.room(assistant: AISendRig.claude))
+                #expect(rig.worker.sent == [request] && rig.consent.prompt == nil)
+                #expect(rig.viewModel.transcriptState.sessionStatus == status)
+            }
+        }
+    }
+
+    @Test func theSheetStaysWhileTheSameNotesGoOn() async throws {
+        for refusal in try SafetyWire.load().notesRefusals where refusal["request"] as? String != "session.start" {
+            let request = try #require(refusal["request"] as? String)
+            let rig = try await refused(refusal)
+            let status = rig.viewModel.transcriptState.serverSessionStatus
+            rig.session(status, text: AISendRig.claude, startedAt: refusal["notesStartedAt"])
+            #expect(rig.consent.prompt != nil, "\(request)")
+            try rig.answer(true)
+            #expect(rig.worker.sent == [request, request])
+        }
+    }
+
+    @Test func aChatQuestionIsNotAboutTheNotesAndLeavingClosesEverySheet() async throws {
+        let rig = try await running(assistant: [])
+        rig.session("live", startedAt: 1_766_500_000_000)
+        #expect(rig.viewModel.chat.send(text: "@Conclave when do we ship?") == .held)
+        #expect(rig.consent.prompt?.kind == .assistant)
+        rig.session("idle", startedAt: NSNull())
+        #expect(rig.consent.prompt?.kind == .assistant)
+        rig.viewModel.leaveRoom()
+        #expect(await settle { rig.consent.prompt == nil })
+    }
+
+    @Test func aQuestionForNotesThatEndedGoesBackToItsField() async throws {
+        let rig = try await running(assistant: [])
+        rig.session("live", startedAt: 1_766_500_000_000)
+        rig.viewModel.shell.transcript.apply(rig.viewModel.makeTranscriptInputs())
+        #expect(rig.viewModel.shell.transcript.askQuestion("Who owns the deck?"))
+        #expect(rig.consent.prompt?.kind == .assistant && rig.viewModel.shell.transcript.drafts.ask.isEmpty)
+        rig.session("live", startedAt: 1_766_500_099_000)
+        #expect(rig.consent.prompt == nil && rig.viewModel.shell.transcript.drafts.ask == "Who owns the deck?")
+        #expect(rig.sentToWorker.isEmpty)
+    }
+
     @Test func aNoToTheServersCompaniesSendsNothingMore() async throws {
-        for refusal in try AIConsentWire.load().notesRefusals {
+        for refusal in try SafetyWire.load().notesRefusals {
             let request = try #require(refusal["request"] as? String)
             let rig = try await running()
             send(request, from: rig)
@@ -119,7 +177,7 @@ struct AIConsentWireTests {
     }
 
     @Test func aRefusalThatAnotherYesCannotSolveIsAnError() async throws {
-        let wire = try AIConsentWire.load()
+        let wire = try SafetyWire.load()
         for refusal in wire.notesRefusals {
             let request = try #require(refusal["request"] as? String)
             let rig = try await running(notes: ["Sarvam", "OpenAI", "Anthropic"], assistant: ["Sarvam", "OpenAI", "Anthropic"])
@@ -144,7 +202,7 @@ struct AIConsentWireTests {
     }
 
     @Test func aRefusalForAnOlderRequestSaysNothing() async throws {
-        let refusal = try #require(try AIConsentWire.load().notesRefusals.first)
+        let refusal = try #require(try SafetyWire.load().notesRefusals.first)
         let rig = try await running()
         send("session.start", from: rig)
         rig.say(refusal)
@@ -152,7 +210,7 @@ struct AIConsentWireTests {
     }
 
     @Test func aRefusedStartIsNotRepeatedOverSomebodyElsesNotes() async throws {
-        let refusal = try #require(try AIConsentWire.load().notesRefusals.first)
+        let refusal = try #require(try SafetyWire.load().notesRefusals.first)
         let rig = try await running()
         send("session.start", from: rig)
         try refuse(refusal, from: rig)
@@ -162,12 +220,12 @@ struct AIConsentWireTests {
     }
 
     @Test func aYesToTheServersCompanyCountsAsTold() async throws {
-        let refusal = try #require(try AIConsentWire.load().notesRefusals.first)
+        let refusal = try #require(try SafetyWire.load().notesRefusals.first)
         let rig = try await running()
         send("session.start", from: rig)
         try refuse(refusal, from: rig)
         try rig.answer(true)
-        rig.session("live", controller: "me", hearing: AISendRig.sarvam)
+        rig.session("live", controller: "me", hearing: AISendRig.sarvam, accepting: true)
         try await rig.serverSends(AISendRig.room(captions: AISendRig.sarvam, text: AISendRig.claude))
         let center = MeetingNoticeCenter()
         _ = center.applyState(rig.viewModel.makeStageNoticeInputs(), nowMillis: 0)
@@ -185,7 +243,7 @@ struct AIConsentWireTests {
     }
 
     private func assistantRefusal() throws -> String {
-        var answer = try AIConsentWire.load().assistantRefusal
+        var answer = try SafetyWire.load().assistantRefusal
         answer["error"] = "Agree to the AI company first."
         return String(decoding: try JSONSerialization.data(withJSONObject: answer), as: UTF8.self)
     }

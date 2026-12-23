@@ -10,16 +10,23 @@ import {
   aiConsentRefusalSchema,
   notesConsentRefusalSchema,
 } from "../src/ai-consent.ts";
+import { reportAckSchema } from "../src/report.ts";
 
 const OUTPUT = resolve(
   dirname(fileURLToPath(import.meta.url)),
-  "../../../apps/conclave-skip/Tests/ConclaveTests/Resources/AIConsentWire.json",
+  "../../../apps/conclave-skip/Tests/ConclaveTests/Resources/SafetyWire.json",
 );
 
 const refusal = aiConsentRefusal(["anthropic", "sarvam"], ["openai"]);
 const isRefusal = (value) => notesConsentRefusalSchema.safeParse(value).success;
 const withoutId = ["session.resume", "minutes.refresh"];
-const notes = { ...refusal, type: NOTES_CONSENT_REQUIRED, request: "qa.ask", requestId: "request-1" };
+const notes = {
+  ...refusal,
+  type: NOTES_CONSENT_REQUIRED,
+  request: "qa.ask",
+  requestId: "request-1",
+  notesStartedAt: 1_766_500_000_000,
+};
 const unreadable = [
   { ...notes, companies: [] },
   { ...notes, companies: ["somebody-new"] },
@@ -40,9 +47,13 @@ const fixture = {
       ...notes,
       request,
       requestId: withoutId.includes(request) ? undefined : notes.requestId,
+      notesStartedAt: request === "session.start" ? null : notes.notesStartedAt,
     }),
   ),
   unreadableRefusals: unreadable,
+  reportSent: reportAckSchema.parse({ ok: true }),
+  reportFailed: reportAckSchema.parse({ error: "Couldn't send the report." }),
+  reportLimited: reportAckSchema.parse({ error: "Too many reports right now.", retryAfterMs: 90_001 }),
 };
 const generated = `${JSON.stringify(fixture, null, 2)}\n`;
 
