@@ -302,6 +302,32 @@ rollback, even when it restores the release already recorded as last good.
 `--rollback` is available after two releases have gone out with this script.
 Before that, revert and deploy.
 
+## Old images
+
+The last step of a deploy that every instance serves removes the images of
+earlier releases that nothing can return to
+([ADR 0054](../adr/0054-a-deploy-removes-images-nothing-can-return-to.md)).
+The current release and the one `--rollback` returns to stay. A `--rollback`,
+a deploy of some instances and a deploy that stops early remove nothing. When
+the clean-up fails, the deploy says so and still exits 0.
+
+To see what the next deploy would remove, and why the rest stays:
+
+```bash
+node scripts/sfu-images.mjs list conclave   # the compose project name
+```
+
+It only reads. Set `SFU_DEPLOY_STATE_DIR` when the deploys do. A release that
+is about to be deployed can be in the list while its build runs; the clean-up
+itself runs after the release is recorded.
+
+The disk space does not come back at once. Docker keeps the layers of a removed
+image as build cache, which also grows with every build; `docker system df`
+shows it. Docker collects old cache by its own limits. To free it now, run
+`docker builder prune`: it removes the cache no image uses, for every project on
+the host, and makes the next build of each one slower, so check with whoever
+else builds there first.
+
 ## Production host
 
 - `sfu-a` and `sfu-b` on one host are blue/green redundancy, not regions; lower latency for a region needs an SFU host in that region.
