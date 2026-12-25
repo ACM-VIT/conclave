@@ -37,6 +37,15 @@ import {
   startMeetVideoPipeEffect,
 } from "../lib/meet-videopipe-runtime";
 import {
+  createSegmentationMaskBuffers,
+  MASK_CONFIDENCE_CEILING,
+  MASK_CONFIDENCE_FLOOR,
+  MASK_CONFIDENCE_GAMMA,
+  MASK_EDGE_ERODE_PASSES,
+  type SegmentationMaskBuffers,
+  shapeSegmentationMask,
+} from "../lib/segmentation-mask-shaping";
+import {
   VIDEO_EFFECTS_OUTPUT_MAX_FRAME_RATE as TARGET_FPS,
   VIDEO_EFFECTS_OUTPUT_MAX_HEIGHT as MAX_EFFECTS_OUTPUT_HEIGHT,
   VIDEO_EFFECTS_OUTPUT_MAX_WIDTH as MAX_EFFECTS_OUTPUT_WIDTH,
@@ -164,15 +173,10 @@ const MASK_TEMPORAL_RISE_ALPHA = 0.86;
 const MASK_TEMPORAL_FALL_ALPHA = 0.74;
 const MASK_REPLACEMENT_TEMPORAL_RISE_ALPHA = 0.92;
 const MASK_REPLACEMENT_TEMPORAL_FALL_ALPHA = 0.52;
-const MASK_CONFIDENCE_FLOOR = 0.32;
-const MASK_CONFIDENCE_CEILING = 0.8;
-const MASK_CONFIDENCE_GAMMA = 0.9;
-const MASK_ALPHA_CLIP = 0.05;
 const MASK_EDGE_GROW_ALPHA = 0.14;
 const MASK_EDGE_ERODE_ALPHA = 0.38;
 const MASK_REPLACEMENT_EDGE_GROW_ALPHA = 0.24;
 const MASK_REPLACEMENT_EDGE_ERODE_ALPHA = 0.3;
-const MASK_EDGE_ERODE_PASSES = 1;
 const MASK_EDGE_FEATHER_PX = 0.38;
 const MASK_REPLACEMENT_EDGE_FEATHER_PX = 0.48;
 const MASK_EDGE_REINFORCE_ALPHA = 0.92;
@@ -1296,17 +1300,6 @@ const clamp = (value: number, min: number, max: number) =>
   Math.min(Math.max(value, min), max);
 
 const smoothStep = (value: number) => value * value * (3 - 2 * value);
-
-const shapeSegmentationConfidence = (confidence: number) => {
-  const normalized = clamp(
-    (confidence - MASK_CONFIDENCE_FLOOR) /
-      (MASK_CONFIDENCE_CEILING - MASK_CONFIDENCE_FLOOR),
-    0,
-    1,
-  );
-  const shaped = Math.pow(smoothStep(normalized), MASK_CONFIDENCE_GAMMA);
-  return shaped <= MASK_ALPHA_CLIP ? 0 : shaped;
-};
 
 const getEvenDimension = (value: number) => Math.max(2, Math.floor(value / 2) * 2);
 
@@ -10510,9 +10503,7 @@ export function useVideoEffects({
     let heldSourceMotionStats = createSourceMotionStats();
     let heldSourceMotionMaskExpiresAt = 0;
     let maskImageData: ImageData | null = null;
-    let maskAlphaHistory: Uint8Array | null = null;
-    let maskEdgeGrowAlphaBuffer: Uint8Array | null = null;
-    let maskEdgeErodeScratchBuffer: Uint8Array | null = null;
+    let maskBuffers: SegmentationMaskBuffers | null = null;
     let temporalMaskFrameCount = 0;
     let temporalMaskShapeFrameCount = 0;
     let temporalMaskSmoothedFrameCount = 0;
@@ -13307,9 +13298,7 @@ export function useVideoEffects({
           maskScratchCanvas.width = width;
           maskScratchCanvas.height = height;
           maskImageData = null;
-          maskAlphaHistory = null;
-          maskEdgeGrowAlphaBuffer = null;
-          maskEdgeErodeScratchBuffer = null;
+          maskBuffers = null;
           temporalMaskShapeFrameCount = 0;
         }
 
@@ -13321,164 +13310,25 @@ export function useVideoEffects({
         ) {
           maskImageData = maskScratchCtx.createImageData(width, height);
         }
-        if (!maskAlphaHistory || maskAlphaHistory.length !== pixelCount) {
-          maskAlphaHistory = new Uint8Array(pixelCount);
-        }
         if (
-          !maskEdgeGrowAlphaBuffer ||
-          maskEdgeGrowAlphaBuffer.length !== pixelCount
+          !maskBuffers ||
+          maskBuffers.width !== width ||
+          maskBuffers.height !== height
         ) {
-          maskEdgeGrowAlphaBuffer = new Uint8Array(pixelCount);
-        }
-        if (
-          !maskEdgeErodeScratchBuffer ||
-          maskEdgeErodeScratchBuffer.length !== pixelCount
-        ) {
-          maskEdgeErodeScratchBuffer = new Uint8Array(pixelCount);
+          maskBuffers = createSegmentationMaskBuffers(width, height);
         }
         const canSmoothTemporalMask = temporalMaskShapeFrameCount > 0;
         temporalMaskSource = confidence ? "tasks-confidence" : "tasks-category";
         temporalMaskPixelCount = pixelCount;
-        const pixels = maskImageData.data;
-        const smoothMaskAlpha = (index: number, targetAlpha: number) => {
-          const previousAlpha = maskAlphaHistory?.[index] ?? targetAlpha;
-          const temporalAlpha =
-            targetAlpha >= previousAlpha
-              ? temporalMaskProfile.riseAlpha
-              : temporalMaskProfile.fallAlpha;
-          const nextAlpha =
-            !canSmoothTemporalMask
-              ? targetAlpha
-              : Math.round(
-                  previousAlpha +
-                    (targetAlpha - previousAlpha) * temporalAlpha,
-                );
-          if (maskAlphaHistory) {
-            maskAlphaHistory[index] = nextAlpha;
-          }
-          return nextAlpha;
-        };
-
-        if (confidence) {
-          for (let index = 0, offset = 0; index < pixelCount; index += 1, offset += 4) {
-            const targetAlpha = Math.round(
-              shapeSegmentationConfidence(confidence[index] ?? 0) * 255,
-            );
-            pixels[offset] = 255;
-            pixels[offset + 1] = 255;
-            pixels[offset + 2] = 255;
-            pixels[offset + 3] = smoothMaskAlpha(index, targetAlpha);
-          }
-        } else if (category) {
-          for (let index = 0, offset = 0; index < pixelCount; index += 1, offset += 4) {
-            const targetAlpha = category[index] === 1 ? 255 : 0;
-            pixels[offset] = 255;
-            pixels[offset + 1] = 255;
-            pixels[offset + 2] = 255;
-            pixels[offset + 3] = smoothMaskAlpha(index, targetAlpha);
-          }
-        }
-        if (maskEdgeGrowAlphaBuffer && maskEdgeErodeScratchBuffer) {
-          let sourceAlphaBuffer: Uint8Array | null = null;
-          let targetAlphaBuffer = maskEdgeGrowAlphaBuffer;
-          let scratchAlphaBuffer = maskEdgeErodeScratchBuffer;
-          let grewForegroundEdge = false;
-          const clipAlpha = Math.round(MASK_ALPHA_CLIP * 255);
-          const readAlpha = (buffer: Uint8Array | null, index: number) =>
-            buffer ? buffer[index] : pixels[index * 4 + 3];
-
-          if (temporalMaskProfile.edgeGrowAlpha > 0) {
-            for (let y = 0; y < height; y += 1) {
-              const rowOffset = y * width;
-              const previousRowOffset = Math.max(0, y - 1) * width;
-              const nextRowOffset = Math.min(height - 1, y + 1) * width;
-              for (let x = 0; x < width; x += 1) {
-                const index = rowOffset + x;
-                const leftIndex = rowOffset + Math.max(0, x - 1);
-                const rightIndex = rowOffset + Math.min(width - 1, x + 1);
-                const upIndex = previousRowOffset + x;
-                const downIndex = nextRowOffset + x;
-                const upLeftIndex = previousRowOffset + Math.max(0, x - 1);
-                const upRightIndex = previousRowOffset + Math.min(width - 1, x + 1);
-                const downLeftIndex = nextRowOffset + Math.max(0, x - 1);
-                const downRightIndex = nextRowOffset + Math.min(width - 1, x + 1);
-                const alpha = readAlpha(sourceAlphaBuffer, index);
-                const maxNeighborAlpha = Math.max(
-                  readAlpha(sourceAlphaBuffer, leftIndex),
-                  readAlpha(sourceAlphaBuffer, rightIndex),
-                  readAlpha(sourceAlphaBuffer, upIndex),
-                  readAlpha(sourceAlphaBuffer, downIndex),
-                  readAlpha(sourceAlphaBuffer, upLeftIndex),
-                  readAlpha(sourceAlphaBuffer, upRightIndex),
-                  readAlpha(sourceAlphaBuffer, downLeftIndex),
-                  readAlpha(sourceAlphaBuffer, downRightIndex),
-                );
-                const edgeAlpha =
-                  maxNeighborAlpha > alpha
-                    ? Math.round(
-                        alpha +
-                          (maxNeighborAlpha - alpha) *
-                            temporalMaskProfile.edgeGrowAlpha,
-                      )
-                    : alpha;
-                targetAlphaBuffer[index] = edgeAlpha <= clipAlpha ? 0 : edgeAlpha;
-              }
-            }
-            sourceAlphaBuffer = targetAlphaBuffer;
-            targetAlphaBuffer = scratchAlphaBuffer;
-            scratchAlphaBuffer = sourceAlphaBuffer;
-            grewForegroundEdge = true;
-          }
-
-          for (let pass = 0; pass < MASK_EDGE_ERODE_PASSES; pass += 1) {
-            for (let y = 0; y < height; y += 1) {
-              const rowOffset = y * width;
-              const previousRowOffset = Math.max(0, y - 1) * width;
-              const nextRowOffset = Math.min(height - 1, y + 1) * width;
-              for (let x = 0; x < width; x += 1) {
-                const index = rowOffset + x;
-                const leftIndex = rowOffset + Math.max(0, x - 1);
-                const rightIndex = rowOffset + Math.min(width - 1, x + 1);
-                const upIndex = previousRowOffset + x;
-                const downIndex = nextRowOffset + x;
-                const upLeftIndex = previousRowOffset + Math.max(0, x - 1);
-                const upRightIndex = previousRowOffset + Math.min(width - 1, x + 1);
-                const downLeftIndex = nextRowOffset + Math.max(0, x - 1);
-                const downRightIndex = nextRowOffset + Math.min(width - 1, x + 1);
-                const alpha = readAlpha(sourceAlphaBuffer, index);
-                const minNeighborAlpha = Math.min(
-                  readAlpha(sourceAlphaBuffer, leftIndex),
-                  readAlpha(sourceAlphaBuffer, rightIndex),
-                  readAlpha(sourceAlphaBuffer, upIndex),
-                  readAlpha(sourceAlphaBuffer, downIndex),
-                  readAlpha(sourceAlphaBuffer, upLeftIndex),
-                  readAlpha(sourceAlphaBuffer, upRightIndex),
-                  readAlpha(sourceAlphaBuffer, downLeftIndex),
-                  readAlpha(sourceAlphaBuffer, downRightIndex),
-                );
-                const edgeAlpha =
-                  minNeighborAlpha < alpha
-                    ? Math.round(
-                        alpha +
-                          (minNeighborAlpha - alpha) *
-                            temporalMaskProfile.edgeErodeAlpha,
-                      )
-                    : alpha;
-                targetAlphaBuffer[index] = edgeAlpha <= clipAlpha ? 0 : edgeAlpha;
-              }
-            }
-            sourceAlphaBuffer = targetAlphaBuffer;
-            const nextTarget = scratchAlphaBuffer;
-            scratchAlphaBuffer = targetAlphaBuffer;
-            targetAlphaBuffer = nextTarget;
-          }
-
-          for (let index = 0, offset = 3; index < pixelCount; index += 1, offset += 4) {
-            pixels[offset] = readAlpha(sourceAlphaBuffer, index);
-          }
-          if (grewForegroundEdge) {
-            temporalMaskEdgeGrowFrameCount += 1;
-          }
+        const grewForegroundEdge = shapeSegmentationMask(maskBuffers, {
+          confidence,
+          category,
+          profile: temporalMaskProfile,
+          smooth: canSmoothTemporalMask,
+          pixels: maskImageData.data,
+        });
+        if (grewForegroundEdge) {
+          temporalMaskEdgeGrowFrameCount += 1;
         }
         temporalMaskFrameCount += 1;
         temporalMaskShapeFrameCount += 1;
@@ -15085,9 +14935,7 @@ export function useVideoEffects({
           effectSwitchNow + VIDEO_EFFECTS_ADAPTATION_WARMUP_HOLD_MS,
         );
         resetAdaptationWarmupMetrics(adaptationState);
-        maskAlphaHistory = null;
-        maskEdgeGrowAlphaBuffer = null;
-        maskEdgeErodeScratchBuffer = null;
+        maskBuffers = null;
         temporalMaskShapeFrameCount = 0;
         consecutiveFaceNoResultCount = 0;
         latestFaceNoResultBackoffActive = false;
@@ -16468,7 +16316,7 @@ export function useVideoEffects({
             scratchHeight: maskScratchCanvas.height,
           },
           latestAgeMs: latestSegmentationMaskAgeMs,
-          hasHistory: Boolean(maskAlphaHistory),
+          hasHistory: Boolean(maskBuffers),
         };
         const framePipeline: FramePipelineStats = {
           processor:
