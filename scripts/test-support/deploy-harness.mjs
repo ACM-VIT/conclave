@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { dockerShim, dockerStandInPort } from "./docker-stand-in.mjs";
 import { pathWithout, provideFlock } from "./host-tools.mjs";
 
 // Runs the real deploy-sfu.sh against two fake SFUs (HTTP servers that report
@@ -269,260 +270,6 @@ export const startSfu = async (
   return sfu;
 };
 
-export const dockerStandIn = `#!/usr/bin/env node
-const fs = require("node:fs");
-const args = process.argv.slice(2);
-const sfus = JSON.parse(process.env.DEPLOY_TEST_SFUS);
-const logFile = process.env.DEPLOY_TEST_DOCKER_LOG;
-fs.appendFileSync(logFile, JSON.stringify(args) + "\\n");
-const out = (text) => process.stdout.write(text + "\\n");
-// docker tag, kept per run unless DEPLOY_TEST_DOCKER_TAGS shares them across
-// runs as one host would: a recreated container gets the image tagged for it.
-const tagsFile = process.env.DEPLOY_TEST_DOCKER_TAGS || process.env.DEPLOY_TEST_DOCKER_LOG + ".tags";
-const tags = fs.existsSync(tagsFile) ? JSON.parse(fs.readFileSync(tagsFile, "utf8")) : {};
-const state = async (name, read = "") => (await fetch("http://127.0.0.1:" + sfus[name].port + "/stand-in/state" + (read ? "?read=" + read : ""))).json();
-// The variable a service's image name reads, as in the compose files.
-const imageVar = (name) => "SFU_IMAGE_" + name.toUpperCase().replaceAll("-", "_");
-const configHash = (name) =>
-  "current-hash" +
-  (process.env.SFU_START_DRAINING === "true" ? "-drained" : "") +
-  (process.env.SFU_RESTART_POLICY && process.env.SFU_RESTART_POLICY !== "unless-stopped" ? "-restart-" + process.env.SFU_RESTART_POLICY : "") +
-  (process.env[imageVar(name)] && process.env[imageVar(name)] !== "vm-" + name ? "-" + process.env[imageVar(name)] : "");
-const service = (name, sfu, index) => ({
-  image: process.env[imageVar(name)] || "vm-" + name,
-  restart: process.env.SFU_RESTART_POLICY || "unless-stopped",
-  pull_policy: process.env.DEPLOY_TEST_COMPOSE_BUILDS ? "missing" : "never",
-  volumes: [{ type: "bind", source: "/tmp/conclave-test-volume", target: "/var/lib/conclave/recordings" }],
-  ...(process.env.DEPLOY_TEST_COMPOSE_BUILDS ? { build: { context: ".", dockerfile: "packages/sfu/Dockerfile" } } : {}),
-  environment: {
-    ANNOUNCED_IP: "127.0.0.1",
-    NODE_ENV: "production",
-    SFU_CORS_ORIGINS: "https://conclave.example",
-    CONCLAVE_SQLITE_PATH: "/var/lib/conclave/recordings/conclave.sqlite",
-    RECORDING_STORAGE_PATH: "/var/lib/conclave/recordings",
-    // DEPLOY_TEST_OVERLAP gives both services one RTC range, which the full
-    // preflight rejects.
-    RTC_MIN_PORT: process.env.DEPLOY_TEST_OVERLAP ? "41001" : String(40000 + index * 1000),
-    RTC_MAX_PORT: process.env.DEPLOY_TEST_OVERLAP ? "42000" : String(40999 + index * 1000),
-    SFU_INSTANCE_ID: sfu.id ?? name,
-    SFU_PORT: String(sfu.port),
-    SFU_PUBLIC_URL: "http://127.0.0.1:" + sfu.port,
-    SFU_REDIS_URL: "redis://127.0.0.1:6379/0",
-    SFU_REGION: "local",
-    SFU_REQUIRE_REDIS_ADAPTER: "1",
-    SFU_SECRET: process.env.SFU_SECRET,
-    // As the compose file passes them: a budget of 4, and a worker count
-    // only when the env sets one.
-    SFU_WEBRTC_PORT_BUDGET: "4",
-    SFU_WORKER_HOST_INSTANCES: "2",
-    ...(process.env.SFU_WORKER_COUNT ? { SFU_WORKER_COUNT: process.env.SFU_WORKER_COUNT } : {}),
-  },
-});
-const main = async () => {
-  if (args[0] === "compose") {
-    const profiles = args.filter((arg, i, all) => all[i - 1] === "--profile");
-    const rest = args.slice(1).filter((arg, i, all) => !["--env-file", "-f", "--profile"].includes(arg) && !["--env-file", "-f", "--profile"].includes(all[i - 1]));
-    const names = Object.keys(sfus);
-    // DEPLOY_TEST_REDIS_SERVICE: the compose file runs its own Redis, as
-    // staging's does.
-    if (rest[0] === "config" && rest[1] === "--services") return out([...names, ...(process.env.DEPLOY_TEST_REDIS_SERVICE ? ["redis"] : [])].join("\\n"));
-    if (rest[0] === "config" && rest[1] === "--format") {
-      const build = profiles.includes("build") && !process.env.DEPLOY_TEST_NO_IMAGE_SERVICE ? { "sfu-image": { image: "vm-sfu-build", build: { context: ".", dockerfile: "packages/sfu/Dockerfile" } } } : {};
-      return out(JSON.stringify({ name: "vm", services: { ...build, ...Object.fromEntries(names.map((n, i) => [n, service(n, sfus[n], i)])) } }));
-    }
-    // The hash covers the rendered config, so it changes with what the
-    // service's env and image name render to, as Compose's does.
-    if (rest[0] === "config" && rest[1] === "--hash") return out(rest[2] + " " + configHash(rest[2]));
-    if (rest[0] === "ps") {
-      const name = rest.at(-1);
-      if (process.env.DEPLOY_TEST_EXPECT_LOOKUP_FAILURES === name && (await state(name, "list")).listFails) return void (process.exitCode = 1);
-      return out("ctr-" + name);
-    }
-    // A build retags the service's own image, as compose does.
-    if (rest[0] === "build") {
-      tags["vm-" + rest.at(-1)] = "sha256:checkout-build";
-      return fs.writeFileSync(tagsFile, JSON.stringify(tags));
-    }
-    if (rest[0] === "stop") {
-      if (process.env.DEPLOY_TEST_COMPOSE_STOP === "fail") return void (process.exitCode = 1);
-      if (process.env.DEPLOY_TEST_COMPOSE_STOP !== "noop") {
-        await fetch("http://127.0.0.1:" + sfus[rest.at(-1)].port + "/stand-in/stop");
-      }
-      return;
-    }
-    if (rest[0] === "up" && rest.at(-1) === "redis") return;
-    if (rest[0] === "up") {
-      const name = rest.at(-1);
-      const draining = process.env.SFU_START_DRAINING === "true";
-      // The image name its variable gives it, else vm-<service>.
-      // DEPLOY_TEST_COMPOSE_IGNORES_IMAGE: a compose that starts the old
-      // image whatever it is told.
-      // A service name nothing has tagged yet names the image the instance
-      // started on, as it does on a host.
-      // DEPLOY_TEST_UNTAGGED_SERVICE_BUILDS: a host whose running images
-      // carry other names, where compose builds the checkout for a service
-      // name nothing has tagged.
-      const told = process.env[imageVar(name)] || "vm-" + name;
-      const untagged = told === "vm-" + name
-        ? (process.env.DEPLOY_TEST_UNTAGGED_SERVICE_BUILDS ? "sha256:checkout-build" : (await state(name)).firstImage)
-        : "sha256:target";
-      const image = process.env.DEPLOY_TEST_COMPOSE_IGNORES_IMAGE ? "sha256:running" : tags[told] || untagged;
-      const response = await fetch("http://127.0.0.1:" + sfus[name].port + "/stand-in/recreate?draining=" + draining + "&image=" + image + "&deployId=" + encodeURIComponent(process.env.SFU_DEPLOY_ID || "") + "&hash=" + encodeURIComponent(configHash(name)) + "&restart=" + encodeURIComponent(process.env.SFU_RESTART_POLICY || "unless-stopped"));
-      if (!response.ok) process.exitCode = 1;
-      // DEPLOY_TEST_KILL_AFTER_RECREATES: kill the deploy, as a crash or a
-      // closed SSH session would, once that many recreates have run.
-      const killAfter = Number(process.env.DEPLOY_TEST_KILL_AFTER_RECREATES || 0);
-      if (killAfter) {
-        const countFile = process.env.DEPLOY_TEST_DOCKER_LOG + ".recreates";
-        const count = (fs.existsSync(countFile) ? Number(fs.readFileSync(countFile, "utf8")) : 0) + 1;
-        fs.writeFileSync(countFile, String(count));
-        if (count === killAfter) process.kill(process.ppid, "SIGKILL");
-      }
-      return;
-    }
-    return;
-  }
-  if (args[0] === "exec") {
-    const own = process.env.DEPLOY_TEST_REDIS_OWN_RUN_ID || "own-redis";
-    if ((process.env.DEPLOY_TEST_REDIS_STATE || "running") !== "running") return void (process.exitCode = 1);
-    const answer = args.join(" ").includes("/tmp/redis.sock") ? own : process.env.DEPLOY_TEST_REDIS_URL_RUN_ID || own;
-    return out("# Server\\nredis_version:7.2.0\\nrun_id:" + answer);
-  }
-  if (args[0] === "diff") return out("");
-  if (args[0] === "stop") {
-    const name = args.at(-1).replace(/^ctr-/, "");
-    await fetch("http://127.0.0.1:" + sfus[name].port + "/stand-in/stop?carry=1");
-    return;
-  }
-  if (args[0] === "inspect" && args.at(-1) === "ctr-redis") {
-    const delayed = Number(process.env.DEPLOY_TEST_REDIS_START_DELAY_CHECKS || 0);
-    if (delayed) {
-      const looks = fs.readFileSync(process.env.DEPLOY_TEST_DOCKER_LOG, "utf8").trim().split("\\n").filter((line) => {
-        const call = JSON.parse(line);
-        return call[0] === "inspect" && call.at(-1) === "ctr-redis";
-      }).length;
-      if (looks <= delayed) return out("created");
-    }
-    return out(process.env.DEPLOY_TEST_REDIS_STATE || "running");
-  }
-  if (args[0] === "inspect") {
-    const format = args[2];
-    const name = args.at(-1).replace(/^ctr-/, "");
-    if (format.includes(".HostConfig.RestartPolicy")) return out((await state(name)).restartPolicy);
-    if (format.includes(".State.Running")) {
-      const current = await state(name);
-      const running = ["running", "restarting"].includes(current.status);
-      return out(format.includes("FinishedAt") ? running + " " + current.sourceStartedAt + " 2026-11-25T08:45:00Z" : String(running));
-    }
-    if (format.includes(".WorkingDir")) return out("/app/packages/sfu");
-    if (format.includes(".Config.Env")) {
-      if (process.env.DEPLOY_TEST_FAIL_CONFIG_INSPECT) {
-        const calls = fs.readFileSync(logFile, "utf8").trim().split("\\n").map(JSON.parse);
-        const lastHash = calls.findLastIndex((call) => call[2]?.includes("config-hash"));
-        if (lastHash >= 0 && !calls.slice(lastHash + 1, -1).some((call) => call[2]?.includes(".Config.Env"))) return void (process.exitCode = 1);
-      }
-      const current = await state(name);
-      if (current.envInspectFails) {
-        process.exitCode = 1;
-        return;
-      }
-      return out("SFU_DRAINING=" + current.bootDrained);
-    }
-    if (format.includes(".State.Status")) {
-      const current = await state(name);
-      if (current.stateInspectFails) {
-        process.exitCode = 1;
-        return;
-      }
-      if (format.includes(".RestartCount")) return out(current.status + ":" + current.restartCount);
-      return out(format.includes(".State.StartedAt") ? current.status + " " + current.startedAt : current.status);
-    }
-    if (format.includes("config-hash")) {
-      if (process.env.DEPLOY_TEST_FAIL_CONFIG_INSPECT) return void (process.exitCode = 1);
-      return out((await state(name)).configHash);
-    }
-    if (format.includes(".Image")) {
-      const current = await state(name, "image");
-      if (current.imageReadFails) {
-        process.exitCode = 1;
-        return;
-      }
-      return out(current.image);
-    }
-    return out(args.at(-1));
-  }
-  if (args[0] === "build") {
-    if (process.env.DEPLOY_TEST_BUILD_FAIL) return void (process.exitCode = 1);
-    const tag = args[args.indexOf("-t") + 1];
-    tags[tag] = tag.includes("-canary:") ? "sha256:canary-build" : "sha256:candidate-build";
-    return fs.writeFileSync(tagsFile, JSON.stringify(tags));
-  }
-  // DEPLOY_TEST_NO_COMMIT_IMAGES: no image was ever tagged for a commit.
-  if (
-    args[0] === "image" &&
-    args[1] === "inspect" &&
-    process.env.DEPLOY_TEST_NO_COMMIT_IMAGES &&
-    /:[0-9a-f]{12}$/.test(args.at(-1)) &&
-    !(args.at(-1) in tags)
-  ) {
-    process.exitCode = 1;
-    return;
-  }
-  // A rollback-<service> tag exists only once a deploy has set it, and so
-  // does a service name on a host whose images carry other names.
-  const untaggedService = process.env.DEPLOY_TEST_UNTAGGED_SERVICE_BUILDS && /^vm-sfu-[a-z]+$/.test(args.at(-1));
-  if (args[0] === "image" && args[1] === "inspect" && (/:rollback-/.test(args.at(-1)) || untaggedService) && !(args.at(-1) in tags)) {
-    process.exitCode = 1;
-    return;
-  }
-  if (args[0] === "image" && args[1] === "inspect") {
-    if (args[3]?.includes("health-deploy-id")) return out("deploy-id");
-    return args[2] === "-f" ? out(tags[args.at(-1)] || (args.at(-1).startsWith("sha256:") ? args.at(-1) : "sha256:target")) : undefined;
-  }
-  if (args[0] === "tag") {
-    if (process.env.DEPLOY_TEST_FAIL_IMAGE_TAG === args.slice(1).join(" ")) return void (process.exitCode = 1);
-    tags[args[2]] = tags[args[1]] || args[1];
-    fs.writeFileSync(tagsFile, JSON.stringify(tags));
-    for (const name of Object.keys(sfus)) {
-      if (args[2] === "vm-" + name || args[2].endsWith("-" + name)) {
-        await fetch("http://127.0.0.1:" + sfus[name].port + "/stand-in/tagged?to=" + encodeURIComponent(args[2])).catch(() => undefined);
-      }
-    }
-    if (process.env.DEPLOY_TEST_TERM_ON_CANDIDATE_TAG && /:candidate-sfu-/.test(args[2])) process.kill(process.ppid, "SIGTERM");
-    return;
-  }
-  if (args[0] === "update") {
-    const name = args.at(-1).replace(/^ctr-/, "");
-    const policy = (args.find((arg) => arg.startsWith("--restart=")) || "").slice("--restart=".length);
-    await fetch("http://127.0.0.1:" + sfus[name].port + "/stand-in/update?restart=" + encodeURIComponent(policy));
-    return;
-  }
-  // DEPLOY_TEST_NO_BUNDLE: images built before the canary bundle existed.
-  if (args[0] === "run") {
-    const image = args[args.indexOf("--entrypoint") + 2];
-    // DEPLOY_TEST_BAD_IMAGES: builds whose calls carry no media, so the
-    // canary fails against an instance running one of them.
-    // DEPLOY_TEST_KILL_ON_CANARY_FAILURE: the deploy is killed right then.
-    const target = Object.keys(sfus).find((name) => args.at(-1).endsWith(":" + sfus[name].port));
-    if (target && (process.env.DEPLOY_TEST_BAD_IMAGES || "").split(",").includes((await state(target)).image)) {
-      process.stderr.write("FAIL canary: zero RTP in both directions\\n");
-      if (process.env.DEPLOY_TEST_KILL_ON_CANARY_FAILURE) process.kill(process.ppid, "SIGKILL");
-      process.exitCode = 1;
-      return;
-    }
-    if ((process.env.DEPLOY_TEST_NO_BUNDLE || "").split(",").includes(image)) {
-      process.stderr.write("Error: Cannot find module '/app/packages/sfu/dist/canary-call.mjs'\\n");
-      process.exitCode = 1;
-      return;
-    }
-    if (target) await fetch("http://127.0.0.1:" + sfus[target].port + "/stand-in/canary", { method: "POST" });
-    return;
-  }
-  // rmi succeeds.
-};
-main();
-`;
-
 // upstream: files the next commit on origin changes, so the checkout is one
 // pull behind the revision it will deploy.
 // withoutFlock: run on a host whose PATH has no flock. script: the
@@ -586,7 +333,7 @@ export const deploy = async (
     );
     const bin = path.join(root, "bin");
     await mkdir(bin);
-    await writeFile(path.join(bin, "docker"), dockerStandIn);
+    await writeFile(path.join(bin, "docker"), dockerShim);
     await chmod(path.join(bin, "docker"), 0o755);
     if (!withoutFlock) await provideFlock(bin);
     const missing = [...(withoutFlock ? ["flock"] : []), ...(withoutPython ? ["python3"] : [])];
@@ -598,6 +345,7 @@ export const deploy = async (
       PATH: `${bin}:${hostPath}`,
       DEPLOY_TEST_SFUS: JSON.stringify(Object.fromEntries(Object.entries(sfus).map(([n, s]) => [n, { port: s.port, id: s.id }]))),
       DEPLOY_TEST_DOCKER_LOG: dockerLog,
+      DEPLOY_TEST_DOCKER_PORT: String(await dockerStandInPort()),
       SFU_DEPLOY_STATE_DIR: path.join(root, "state"),
       DRAIN_TIMEOUT_SECONDS: "2",
       DRAIN_POLL_SECONDS: "0.2",
@@ -636,9 +384,9 @@ export const deploy = async (
 export const composeUpByHand = async (sfus, { tags, dir, env: extra = {} }, name) => {
   await mkdir(dir, { recursive: true });
   const docker = path.join(dir, "docker");
-  await writeFile(docker, dockerStandIn, { mode: 0o755 });
+  await writeFile(docker, dockerShim, { mode: 0o755 });
   const log = path.join(dir, "docker.log");
-  const env = { ...process.env, ...extra, DEPLOY_TEST_SFUS: JSON.stringify(Object.fromEntries(Object.entries(sfus).map(([n, s]) => [n, { port: s.port, id: s.id }]))), DEPLOY_TEST_DOCKER_LOG: log, DEPLOY_TEST_DOCKER_TAGS: tags };
+  const env = { ...process.env, ...extra, DEPLOY_TEST_SFUS: JSON.stringify(Object.fromEntries(Object.entries(sfus).map(([n, s]) => [n, { port: s.port, id: s.id }]))), DEPLOY_TEST_DOCKER_LOG: log, DEPLOY_TEST_DOCKER_PORT: String(await dockerStandInPort()), DEPLOY_TEST_DOCKER_TAGS: tags };
   for (const variable of Object.keys(env)) if (variable.startsWith("SFU_IMAGE_") || variable === "SFU_START_DRAINING") delete env[variable];
   await run(docker, ["compose", "up", "-d", name], { env });
 };
