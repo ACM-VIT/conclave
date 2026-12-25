@@ -19,12 +19,13 @@ export default function PanelTabs<Id extends string>({
 }) {
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const current = tabs.findIndex((tab) => tab.id === active);
-    const target = {
+    const targets: Partial<Record<string, number>> = {
       ArrowRight: (current + 1) % tabs.length,
       ArrowLeft: (current - 1 + tabs.length) % tabs.length,
       Home: 0,
       End: tabs.length - 1,
-    }[event.key];
+    };
+    const target = targets[event.key];
     if (target === undefined) return;
     event.preventDefault();
     onChange(tabs[target].id);
