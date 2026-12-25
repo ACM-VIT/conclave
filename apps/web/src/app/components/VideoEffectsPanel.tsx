@@ -1,15 +1,8 @@
 "use client";
 
-import {
-  Check,
-  ImagePlus,
-  LoaderCircle,
-  Video,
-  VideoOff,
-  X,
-} from "lucide-react";
+import { Ban, ImagePlus, LoaderCircle, Video, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ChangeEvent, Dispatch, ReactNode, SetStateAction } from "react";
+import type { ChangeEvent, CSSProperties, Dispatch, ReactNode, SetStateAction } from "react";
 import { color, font } from "@conclave/ui-tokens";
 import type {
   VideoEffectsDebugStats,
@@ -20,6 +13,7 @@ import {
   type PrewarmVideoEffectsAssetsOptions,
 } from "../lib/video-effects-lazy";
 import {
+  APPEARANCE_STYLE_FILTERS,
   APPEARANCE_STYLES,
   BACKGROUND_EFFECTS,
   CUSTOM_BACKGROUND_MAX_DATA_URL_CHARS,
@@ -44,16 +38,10 @@ import {
 import PanelNoticeSlot from "./PanelNoticeSlot";
 
 type EffectsTab = "backgrounds" | "filters" | "appearance";
-type BackgroundEffectGroup = [
-  string,
-  VideoEffectOption<BackgroundEffectId>[],
-];
 type ActiveEffectStackItem = {
   key: keyof VideoEffectsState;
   label: string;
   tab: EffectsTab;
-  icon?: VideoEffectOption<string>["icon"];
-  tone?: string;
   remove: () => void;
 };
 type PendingEffectSelection = {
@@ -130,18 +118,22 @@ const CUSTOM_BACKGROUND_OUTPUT_ATTEMPTS = [
   { maxDimension: 1200, quality: 0.78 },
   { maxDimension: 960, quality: 0.72 },
 ] as const;
-const EFFECTS_ACCENT = color.accent;
 const PANEL_FONT = font.sans;
 const ICON_STROKE = 1.75;
-const SECTION_LABEL = color.textFaint;
-const EFFECT_TILE_BASE_CLASS =
-  "group relative min-h-[82px] rounded-xl border p-2 text-left transition-[background-color,border-color,filter,transform] duration-[120ms] active:brightness-95";
-const EFFECT_TILE_IDLE_CLASS =
-  "border-white/[0.14] bg-[#131316] hover:border-white/[0.24] hover:bg-[#232327]";
-const EFFECT_TILE_SELECTED_CLASS =
-  "border-[#F95F4A] bg-[#232327] hover:border-[#F95F4A] hover:bg-[#232327]";
-const EFFECT_TILE_DISABLED_CLASS =
-  "disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:border-white/[0.14] disabled:hover:bg-[#131316]";
+const PANEL_TITLE_STYLE = { fontFamily: "'PolySans Bulky Wide', sans-serif" };
+const SAMPLE_IMAGE = "/effects/background-thumbnails/coffee-shop.webp";
+const BLUR_SAMPLE_STYLES: Partial<Record<BackgroundEffectId, CSSProperties>> = {
+  "blur-light": { filter: "blur(1.5px)", transform: "scale(1.06)" },
+  "blur-strong": { filter: "blur(5px)", transform: "scale(1.2)" },
+};
+const TILE_GRID = "grid grid-cols-3 gap-2.5";
+const FILTER_GRID = "grid grid-cols-4 gap-2.5";
+const ALERT_CLASS =
+  "rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-3 py-2 text-[12.5px] leading-snug text-[#fafafa]";
+const PREVIEW_CONTROL_CLASS =
+  "inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#232327] text-white transition-colors duration-150 hover:bg-[#2e2e33]";
+const PREVIEW_CTA_CLASS =
+  "inline-flex h-10 items-center gap-2 rounded-xl bg-[#F95F4A] px-4 text-[13.5px] font-medium text-white transition-[filter] duration-150 hover:brightness-[1.05] disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40";
 
 const PANEL_STYLES = `
 .effectspanel-scroll { scrollbar-width: thin; scrollbar-color: rgba(250,250,250,0.18) transparent; }
@@ -150,18 +142,8 @@ const PANEL_STYLES = `
 .effectspanel-scroll::-webkit-scrollbar-thumb { background: rgba(250,250,250,0.18); border-radius: 2px; }
 .effectspanel-tab[aria-selected="true"] { color: ${color.text}; border-color: ${color.accent}; }
 .effectspanel-tab[aria-selected="false"] { color: ${color.textMuted}; border-color: transparent; }
-.effectspanel-tab[aria-selected="false"]:hover { color: ${color.text}; background: ${color.surfaceRaised}; }
+.effectspanel-tab[aria-selected="false"]:hover { color: ${color.text}; }
 `;
-
-const getEffectTileClassName = (selected: boolean, extraClassName = "") =>
-  [
-    EFFECT_TILE_BASE_CLASS,
-    selected ? EFFECT_TILE_SELECTED_CLASS : EFFECT_TILE_IDLE_CLASS,
-    EFFECT_TILE_DISABLED_CLASS,
-    extraClassName,
-  ]
-    .filter(Boolean)
-    .join(" ");
 
 const loadImageForCustomBackground = (file: File) =>
   new Promise<HTMLImageElement>((resolve, reject) => {
@@ -244,84 +226,89 @@ const createCustomBackgroundDataUrl = async (file: File) => {
   throw new Error("Choose a less detailed image.");
 };
 
-function EffectOptionButton<T extends string>({
-  option,
-  selected,
-  disabled = false,
+function EffectTile({
+  label,
+  selected = false,
   busy = false,
+  shape = "aspect-[4/3]",
+  image = null,
+  imageStyle,
+  caption,
+  icon: Icon,
   testId,
   onPrewarm,
   onSelect,
 }: {
-  option: VideoEffectOption<T>;
-  selected: boolean;
-  disabled?: boolean;
+  label: string;
+  selected?: boolean;
   busy?: boolean;
+  shape?: string;
+  image?: string | null;
+  imageStyle?: CSSProperties;
+  caption?: string;
+  icon: VideoEffectOption<string>["icon"];
   testId?: string;
   onPrewarm?: () => void;
   onSelect: () => void;
 }) {
-  const Icon = option.icon;
-  const previewPath = getVideoEffectPreviewPath(option);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const shownImage = image && image !== failedImage ? image : null;
   return (
     <button
       type="button"
       data-testid={testId}
-      onClick={disabled ? undefined : onSelect}
-      onFocus={disabled ? undefined : onPrewarm}
-      onPointerEnter={disabled ? undefined : onPrewarm}
-      onTouchStart={disabled ? undefined : onPrewarm}
+      onClick={onSelect}
+      onFocus={onPrewarm}
+      onPointerEnter={onPrewarm}
+      onTouchStart={onPrewarm}
       aria-pressed={selected}
-      aria-label={option.ariaLabel ?? option.label}
-      aria-busy={busy ? "true" : undefined}
-      disabled={disabled}
-      className={getEffectTileClassName(selected)}
+      aria-label={label}
+      aria-busy={busy || undefined}
+      title={caption ? undefined : label}
+      className={`relative block w-full overflow-hidden rounded-xl bg-white/[0.06] outline-2 outline-offset-2 transition-[background-color,filter] duration-150 hover:bg-white/[0.1] hover:brightness-110 focus-visible:outline-[#fafafa]/70 ${shape} ${selected ? "outline-[#F95F4A]" : "outline-transparent"}`}
     >
-      <span
-        className={`relative flex items-center justify-center overflow-hidden rounded-lg border border-white/[0.14] bg-[#0a0a0b] ${
-          previewPath
-            ? "h-14 w-full bg-cover bg-center"
-            : "h-10 w-10"
-        }`}
-        style={
-          previewPath
-            ? {
-                backgroundColor: option.tone,
-                backgroundImage: `url("${previewPath}")`,
-              }
-            : { backgroundColor: option.tone }
-        }
-      >
-        {previewPath ? null : (
-          <Icon size={18} strokeWidth={ICON_STROKE} className="text-white" />
-        )}
-        {busy ? (
-          <span className="absolute inset-0 flex items-center justify-center bg-black/45">
-            <LoaderCircle
-              size={17}
-              strokeWidth={ICON_STROKE}
-              className="animate-spin text-white"
-            />
-          </span>
-        ) : null}
-      </span>
-      <span className="mt-2 flex min-w-0 items-start justify-between gap-2">
-        <span className="min-w-0">
-          <span className="block text-[13px] font-medium leading-tight text-[#fafafa]">
-            {option.label}
-          </span>
-          {option.description ? (
-            <span className="mt-0.5 block text-[12px] leading-snug text-[#a1a1aa]">
-              {option.description}
-            </span>
-          ) : null}
+      {shownImage ? (
+        <img
+          src={shownImage}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailedImage(shownImage)}
+          className="absolute inset-0 h-full w-full object-cover"
+          style={imageStyle}
+        />
+      ) : (
+        <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 px-1 text-[#fafafa]/70">
+          <Icon size={18} strokeWidth={ICON_STROKE} />
+          <span className="max-w-full truncate text-[12px] font-medium">{caption ?? label}</span>
         </span>
-        {selected ? (
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#F95F4A] text-white">
-            <Check size={13} strokeWidth={2} />
-          </span>
-        ) : null}
-      </span>
+      )}
+      {shownImage && caption ? (
+        <span className="absolute bottom-1.5 left-1.5 max-w-[calc(100%-0.75rem)] truncate rounded-full bg-black/60 px-2 py-0.5 text-[11.5px] font-medium text-[#fafafa]">
+          {caption}
+        </span>
+      ) : null}
+      {busy ? (
+        <span className="absolute inset-0 flex items-center justify-center bg-black/45">
+          <LoaderCircle size={17} strokeWidth={ICON_STROKE} className="animate-spin text-white" />
+        </span>
+      ) : null}
+    </button>
+  );
+}
+
+function RemoveImageButton({ name, onRemove }: { name: string; onRemove: () => void }) {
+  return (
+    <button
+      type="button"
+      data-testid="custom-background-remove"
+      onClick={onRemove}
+      aria-label={`Delete ${name}`}
+      title="Delete"
+      className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-[#fafafa] transition-opacity duration-150 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+    >
+      <X size={13} strokeWidth={2} />
     </button>
   );
 }
@@ -349,28 +336,26 @@ function ToggleRow({
       aria-checked={checked}
       disabled={disabled}
       onClick={disabled ? undefined : () => onChange(!checked)}
-      className="flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition-colors duration-[120ms] hover:bg-[#232327] active:bg-[#2e2e33] disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent"
+      className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-35"
     >
       <span className="min-w-0">
-        <span className="block text-[13px] font-medium text-[#fafafa]">
+        <span className="block text-[13.5px] font-medium text-[#fafafa]">
           {label}
         </span>
         {description ? (
-          <span className="mt-0.5 block text-[12px] leading-snug text-[#a1a1aa]">
+          <span className="mt-0.5 block text-[12.5px] leading-snug text-[#fafafa]/50">
             {description}
           </span>
         ) : null}
       </span>
       <span
-        className={`relative h-6 w-10 rounded-full border transition-colors ${
-          checked
-            ? "border-[#F95F4A] bg-[#F95F4A]"
-            : "border-white/[0.14] bg-[#131316]"
+        className={`flex h-6 w-10 shrink-0 items-center rounded-full px-[3px] transition-colors duration-150 ${
+          checked ? "bg-[#F95F4A]" : "bg-white/[0.14]"
         }`}
       >
         <span
-          className={`absolute top-1 h-4 w-4 rounded-full bg-white transition-transform ${
-            checked ? "translate-x-[18px]" : "translate-x-1"
+          className={`h-[18px] w-[18px] rounded-full bg-white transition-transform duration-150 ${
+            checked ? "translate-x-4" : ""
           }`}
         />
       </span>
@@ -386,13 +371,8 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="border-t border-white/[0.14] px-4 py-3 first:border-t-0">
-      <h3
-        className="mb-2 text-[12px] font-medium"
-        style={{ color: SECTION_LABEL }}
-      >
-        {label}
-      </h3>
+    <section>
+      <h3 className="mb-2.5 text-[11.5px] font-semibold text-[#fafafa]/40">{label}</h3>
       {children}
     </section>
   );
@@ -402,8 +382,8 @@ function VideoEffectsPreview({
   stream,
   isCameraOff,
   hasLiveVideo,
-  isPreparing,
-  preparingLabel,
+  className,
+  children,
   onToggleCamera,
   cameraToggleDisabled = false,
   cameraPreviewDisabled = cameraToggleDisabled,
@@ -415,8 +395,8 @@ function VideoEffectsPreview({
   stream: MediaStream | null;
   isCameraOff: boolean;
   hasLiveVideo: boolean;
-  isPreparing: boolean;
-  preparingLabel: string;
+  className: string;
+  children: ReactNode;
   onToggleCamera?: () => void;
   cameraToggleDisabled?: boolean;
   cameraPreviewDisabled?: boolean;
@@ -450,20 +430,24 @@ function VideoEffectsPreview({
   }, [shouldShowVideo, stream]);
 
   return (
-    <div className="relative aspect-video overflow-hidden rounded-xl border border-white/[0.14] bg-[#0a0a0b]">
+    <div className={`relative overflow-hidden bg-[#121214] ${className}`}>
       <video
         ref={videoRef}
         autoPlay
         muted
         playsInline
-        className={`h-full w-full scale-x-[-1] object-cover ${
+        className={`absolute inset-0 h-full w-full scale-x-[-1] object-cover ${
           shouldShowVideo ? "" : "hidden"
         }`}
       />
       {!shouldShowVideo ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center">
-          <span className="text-[15px] font-medium text-[#fafafa]">
-            {isCameraOff ? "Camera is off" : "Camera unavailable"}
+          <span className="text-[13.5px] text-[#fafafa]/55">
+            {cameraPreviewDisabled
+              ? "Camera blocked"
+              : isCameraOff
+                ? "Turn on your camera to see effects"
+                : "Camera unavailable"}
           </span>
           {onStartPreview ? (
             <>
@@ -473,7 +457,7 @@ function VideoEffectsPreview({
                 onClick={onStartPreview}
                 disabled={cameraPreviewDisabled || isPreviewStarting}
                 aria-busy={isPreviewStarting || undefined}
-                className="inline-flex items-center gap-2 rounded-full bg-[#F95F4A] px-4 py-2 text-[13px] font-medium text-white transition-[filter] duration-[120ms] hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40"
+                className={PREVIEW_CTA_CLASS}
               >
                 {isPreviewStarting ? (
                   <LoaderCircle
@@ -486,7 +470,7 @@ function VideoEffectsPreview({
                 )}
                 Preview my camera
               </button>
-              <span className="text-[12px] leading-snug text-[#a1a1aa]">
+              <span className="text-[12.5px] leading-snug text-[#fafafa]/50">
                 Your camera stays off for the meeting.
               </span>
             </>
@@ -495,22 +479,25 @@ function VideoEffectsPreview({
               type="button"
               onClick={onToggleCamera}
               disabled={cameraToggleDisabled}
-              className="inline-flex items-center gap-2 rounded-full bg-[#F95F4A] px-4 py-2 text-[13px] font-medium text-white transition-[filter] duration-[120ms] hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40"
+              className={PREVIEW_CTA_CLASS}
             >
               <Video size={16} strokeWidth={ICON_STROKE} />
-              Turn on camera to preview
+              Turn on camera
             </button>
           ) : null}
         </div>
       ) : null}
-      {shouldShowVideo && isPreviewOnly ? (
-        <span
-          data-testid="video-effects-preview-only-badge"
-          className="absolute left-3 top-3 rounded-full bg-black/60 px-2.5 py-1 text-[12px] font-medium text-[#fafafa] backdrop-blur-sm"
-        >
-          Only visible to you
-        </span>
-      ) : null}
+      <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-1.5">
+        {shouldShowVideo && isPreviewOnly ? (
+          <span
+            data-testid="video-effects-preview-only-badge"
+            className="inline-flex h-8 items-center rounded-full bg-black/55 px-3 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
+          >
+            Only visible to you
+          </span>
+        ) : null}
+        {children}
+      </div>
       {shouldShowVideo && isPreviewOnly && onStopPreview ? (
         <button
           type="button"
@@ -518,9 +505,9 @@ function VideoEffectsPreview({
           onClick={onStopPreview}
           aria-label="Stop camera preview"
           title="Stop camera preview"
-          className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors duration-[120ms] hover:bg-black/70"
+          className={`absolute bottom-4 left-1/2 -translate-x-1/2 ${PREVIEW_CONTROL_CLASS}`}
         >
-          <VideoOff size={16} strokeWidth={ICON_STROKE} />
+          <Video size={18} />
         </button>
       ) : null}
       {shouldShowVideo && !isPreviewOnly && onToggleCamera ? (
@@ -529,22 +516,10 @@ function VideoEffectsPreview({
           onClick={onToggleCamera}
           aria-label="Turn off camera"
           title="Turn off camera"
-          className="absolute right-3 top-3 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors duration-[120ms] hover:bg-black/70"
+          className={`absolute bottom-4 left-1/2 -translate-x-1/2 ${PREVIEW_CONTROL_CLASS}`}
         >
-          <VideoOff size={16} strokeWidth={ICON_STROKE} />
+          <Video size={18} />
         </button>
-      ) : null}
-      {shouldShowVideo && isPreparing ? (
-        <div className="absolute inset-0 flex items-end justify-center bg-black/[0.18] p-3">
-          <div className="flex min-h-9 max-w-full items-center gap-2 rounded-full border border-white/[0.18] bg-[#111113]/90 px-3 text-[12px] font-medium text-[#fafafa] shadow-lg shadow-black/20">
-            <LoaderCircle
-              size={14}
-              strokeWidth={ICON_STROKE}
-              className="shrink-0 animate-spin text-[#F95F4A]"
-            />
-            <span className="truncate">{preparingLabel}</span>
-          </div>
-        </div>
       ) : null}
     </div>
   );
@@ -587,38 +562,20 @@ export default function VideoEffectsPanel({
   const customBackgroundInputRef = useRef<HTMLInputElement | null>(null);
   const appearanceStyleControlsVisible = !cameraPermissionBlocked;
   const studioLookControlVisible = !cameraPermissionBlocked;
-  const backgroundGroups = useMemo(
-    () =>
-      groupOptions(
-        BACKGROUND_EFFECTS.filter((option) => option.id !== "custom"),
-      ),
-    [],
+  const visibleBackgrounds = BACKGROUND_EFFECTS.filter((option) =>
+    cameraPermissionBlocked
+      ? option.id === "blur-light" || option.id === "blur-strong"
+      : option.id !== "custom",
   );
-  const permissionBlockedBackgroundGroups = useMemo<BackgroundEffectGroup[]>(
-    () => [
-      [
-        "Blur",
-        BACKGROUND_EFFECTS.filter(
-          (option) =>
-            option.id === "blur-light" || option.id === "blur-strong",
-        ),
-      ],
-    ],
-    [],
-  );
-  const visibleBackgroundGroups = cameraPermissionBlocked
-    ? permissionBlockedBackgroundGroups
-    : backgroundGroups;
+  const [plainBackgrounds, scenes] = [
+    visibleBackgrounds.filter((option) => !option.assetPath),
+    visibleBackgrounds.filter((option) => option.assetPath),
+  ];
   const filterGroups = useMemo(() => groupOptions(FACE_FILTERS), []);
-  const appearanceGroups = useMemo(() => groupOptions(APPEARANCE_STYLES), []);
   const availableTabs = useMemo(
     () => (!showFilters ? TABS.filter((tab) => tab.id !== "filters") : TABS),
     [showFilters],
   );
-  const tabGridClassName =
-    availableTabs.length === 2
-      ? "grid grid-cols-2 border-b border-white/[0.14] px-4"
-      : "grid grid-cols-3 border-b border-white/[0.14] px-4";
   const backgroundOptionById = useMemo(
     () => new Map(BACKGROUND_EFFECTS.map((option) => [option.id, option])),
     [],
@@ -647,35 +604,7 @@ export default function VideoEffectsPanel({
     previewVideoTrack?.id === outputTrackId;
   const cameraUnavailable = !hasLiveVideo;
   const displayedActiveCount = activeCount;
-  const selectedBackgroundLabel =
-    effects.background === "custom"
-      ? effects.customBackgroundName || "uploaded image"
-      : backgroundOptionById.get(effects.background)?.label ?? "background";
-  const selectedFilterLabel =
-    filterOptionById.get(effects.filter)?.label ?? "filter";
-  const selectedStyleLabel =
-    appearanceOptionById.get(effects.style)?.label ?? "appearance";
-  const pendingPreparingLabel = pendingEffect
-    ? `Applying ${pendingEffect.label}`
-    : null;
-  const preparingLabel =
-    pendingPreparingLabel ??
-    (effects.filter !== "none"
-      ? `Applying ${selectedFilterLabel}`
-      : effects.background !== "none"
-        ? `Applying ${selectedBackgroundLabel}`
-        : effects.style !== "none"
-          ? `Applying ${selectedStyleLabel}`
-          : effects.studioLook
-            ? "Applying studio look"
-            : effects.studioLighting
-              ? "Applying studio lighting"
-              : effects.framing
-                ? "Applying framing"
-                : "Preparing effects");
   const isRuntimePreparingEffects = status === "loading" && activeCount > 0;
-  const isPreparingEffects =
-    isRuntimePreparingEffects || Boolean(pendingEffect);
   const isOptionBusy = (
     key: PendingEffectSelection["key"],
     id: string,
@@ -818,14 +747,14 @@ export default function VideoEffectsPanel({
     }
   };
 
-  const removeCustomBackground = () => {
+  const removeCustomBackground = (id: string | null) => {
     setCustomBackgroundError(null);
-    const customBackgroundId = effects.customBackgroundId;
-    if (customBackgroundId) {
-      void deleteCustomVideoBackground(customBackgroundId)
+    if (id) {
+      void deleteCustomVideoBackground(id)
         .then(refreshCustomBackgrounds)
         .catch(() => setCustomBackgroundError("Image could not be removed."));
     }
+    if (id !== effects.customBackgroundId) return;
     onEffectsChange((current) => ({
       ...current,
       background: current.background === "custom" ? "none" : current.background,
@@ -901,8 +830,6 @@ export default function VideoEffectsPanel({
             ? effects.customBackgroundName || "Uploaded image"
             : backgroundOption.label,
         tab: "backgrounds",
-        icon: backgroundOption.icon,
-        tone: backgroundOption.tone,
         remove: () =>
           onEffectsChange((current) => ({
             ...current,
@@ -929,8 +856,6 @@ export default function VideoEffectsPanel({
         key: "filter",
         label: filterOption.label,
         tab: "filters",
-        icon: filterOption.icon,
-        tone: filterOption.tone,
         remove: () =>
           onEffectsChange((current) => ({
             ...current,
@@ -961,8 +886,6 @@ export default function VideoEffectsPanel({
         key: "style",
         label: appearanceOption.label,
         tab: "appearance",
-        icon: appearanceOption.icon,
-        tone: appearanceOption.tone,
         remove: () =>
           onEffectsChange((current) => ({
             ...current,
@@ -1006,6 +929,15 @@ export default function VideoEffectsPanel({
     showFilters,
     studioLookControlVisible,
   ]);
+
+  useEffect(() => {
+    if (!isDialogVariant) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [isDialogVariant, onClose]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -1110,7 +1042,7 @@ export default function VideoEffectsPanel({
   const panelClassName =
     isDialogVariant
       ? "video-effects-panel-dialog fixed z-50 flex flex-col overflow-hidden text-[#fafafa]"
-      : "safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[380px] flex-col overflow-hidden border-l border-white/[0.14] bg-[#18181b] text-[#fafafa] animate-panel-in";
+      : "safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[380px] flex-col overflow-hidden border-l border-white/10 text-[#fafafa] animate-panel-in";
 
   const panel = (
     <aside
@@ -1165,414 +1097,323 @@ export default function VideoEffectsPanel({
           <div className="mx-auto mobile-sheet-grabber" />
         </div>
       ) : null}
-      <header className="flex items-center justify-between border-b border-white/[0.14] px-4 py-3.5">
-        <h2 className="truncate text-[15px] font-semibold text-[#fafafa]">
-          Backgrounds and effects
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close backgrounds and effects"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#a1a1aa] transition-colors duration-[120ms] hover:bg-[#232327] hover:text-[#fafafa]"
+      <div className={isDialogVariant ? "video-effects-panel-body" : "flex min-h-0 flex-1 flex-col"}>
+        <header
+          className={`flex shrink-0 items-center justify-between gap-3 px-5 pb-3 ${isDialogVariant ? "pt-2 sm:pt-5" : "pt-4"}`}
         >
-          <X size={18} strokeWidth={ICON_STROKE} />
-        </button>
-      </header>
-      <PanelNoticeSlot />
+          <h2
+            className={`truncate leading-tight text-[#fafafa] ${isDialogVariant ? "text-[22px]" : "text-[15px] font-semibold"}`}
+            style={isDialogVariant ? PANEL_TITLE_STYLE : undefined}
+          >
+            Effects
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close backgrounds and effects"
+            className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#fafafa]/55 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]"
+          >
+            <X size={18} strokeWidth={ICON_STROKE} />
+          </button>
+        </header>
 
-      <div className="border-b border-white/[0.14] px-4 py-4">
         <VideoEffectsPreview
+          className={
+            isDialogVariant
+              ? "video-effects-panel-preview mx-5 aspect-video shrink-0 rounded-xl"
+              : "mx-5 aspect-video shrink-0 rounded-xl"
+          }
           stream={localStream}
           isCameraOff={isCameraOff}
           hasLiveVideo={hasLiveVideo}
-          isPreparing={isPreparingEffects}
-          preparingLabel={preparingLabel}
           onToggleCamera={onToggleCamera}
-          cameraToggleDisabled={
-            cameraPermissionBlocked || cameraActivationBlocked
-          }
+          cameraToggleDisabled={cameraPermissionBlocked || cameraActivationBlocked}
           cameraPreviewDisabled={cameraPermissionBlocked}
           isPreviewOnly={isCameraPreviewActive}
           isPreviewStarting={isCameraPreviewStarting}
           onStartPreview={onStartCameraPreview}
           onStopPreview={onStopCameraPreview}
-        />
-        {cameraUnavailable ? (
-          <div className="mt-3 rounded-xl border border-white/[0.14] bg-[#131316] px-3 py-2 text-[12px] leading-snug text-[#fafafa]/74">
-            {cameraPermissionBlocked
-              ? "Camera blocked"
-              : "Effects apply once your camera is on."}
-          </div>
-        ) : null}
-        {isCameraPreviewActive && hasLiveVideo && onToggleCamera ? (
-          <div className="mt-3 flex items-center justify-between gap-3 rounded-xl border border-white/[0.14] bg-[#131316] px-3 py-2">
-            <span className="text-[12px] leading-snug text-[#fafafa]/74">
-              Camera is off for the meeting.
-            </span>
-            {cameraActivationBlocked ? (
-              <span className="shrink-0 text-[12px] font-medium text-[#a1a1aa]">
-                Disabled by host
-              </span>
-            ) : (
-              <button
-                type="button"
-                data-testid="video-effects-turn-on-for-everyone"
-                onClick={onToggleCamera}
-                className="shrink-0 rounded-full border border-[#F95F4A]/40 bg-[#F95F4A]/[0.14] px-3 py-1.5 text-[12px] font-medium text-[#F95F4A] transition-colors duration-[120ms] hover:bg-[#F95F4A] hover:text-white"
-              >
-                Turn on for everyone
-              </button>
-            )}
-          </div>
-        ) : null}
-        {cameraPreviewError ? (
-          <div className="mt-2 rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-3 py-2 text-[12px] leading-snug text-[#fafafa]">
-            {cameraPreviewError}
-          </div>
-        ) : null}
-        {error ? (
-          <div className="mt-2 rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-3 py-2 text-[12px] leading-snug text-[#fafafa]">
-            {error}
-          </div>
-        ) : null}
-        {customBackgroundError ? (
-          <div className="mt-2 rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-3 py-2 text-[12px] leading-snug text-[#fafafa]">
-            {customBackgroundError}
-          </div>
-        ) : null}
-        {activeEffectStack.length > 0 ? (
-          <div
-            aria-label="Active visual effects"
-            className="mt-3 flex flex-wrap items-center gap-1.5"
-            data-video-effects-active-stack="true"
-            data-video-effects-active-stack-open="true"
-          >
-            {activeEffectStack.map((item) => (
-              <span
-                key={item.key}
-                data-video-effects-active-item={item.key}
-                className="inline-flex items-center overflow-hidden rounded-full border border-white/[0.14] bg-[#131316]"
-              >
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(item.tab)}
-                  title={`Edit ${item.label}`}
-                  className="max-w-[170px] truncate py-1.5 pl-3 pr-1 text-[12px] font-medium text-[#fafafa] transition-colors duration-[120ms] hover:text-white"
-                >
-                  {item.label}
-                </button>
-                <button
-                  type="button"
-                  onClick={item.remove}
-                  aria-label={`Remove ${item.label}`}
-                  title={`Remove ${item.label}`}
-                  className="flex h-7 w-7 shrink-0 items-center justify-center text-[#a1a1aa] transition-colors duration-[120ms] hover:text-[#fafafa]"
-                >
-                  <X size={13} strokeWidth={2} />
-                </button>
-              </span>
-            ))}
-            <button
-              type="button"
-              aria-label="Remove all visual effects"
-              onClick={() => onEffectsChange(DEFAULT_VIDEO_EFFECTS)}
-              className="rounded-full px-2.5 py-1.5 text-[12px] font-medium text-[#F95F4A] transition-colors duration-[120ms] hover:bg-[#F95F4A]/[0.10]"
+        >
+          {activeEffectStack.length > 0 ? (
+            <div
+              aria-label="Active visual effects"
+              className="pointer-events-auto flex min-w-0 max-w-full flex-wrap gap-1.5"
+              data-video-effects-active-stack="true"
+              data-video-effects-active-stack-open="true"
             >
-              Clear all
-            </button>
-          </div>
-        ) : null}
-      </div>
-
-      <div className={tabGridClassName} role="tablist">
-        {availableTabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            aria-controls={`video-effects-tabpanel-${tab.id}`}
-            id={`video-effects-tab-${tab.id}`}
-            onClick={() => setActiveTab(tab.id)}
-            className="effectspanel-tab border-b-2 px-2 py-3 text-[13px] font-medium transition-colors duration-[120ms]"
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="effectspanel-scroll min-h-0 flex-1 overflow-y-auto pb-6">
-        {activeTab === "backgrounds" ? (
-          <div
-            id="video-effects-tabpanel-backgrounds"
-            role="tabpanel"
-            aria-labelledby="video-effects-tab-backgrounds"
-          >
-            {!cameraPermissionBlocked ? (
-              <Section label="Personal">
-                <input
-                  ref={customBackgroundInputRef}
-                  data-testid="custom-background-input"
-                  className="sr-only"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={handleCustomBackgroundUpload}
-                />
-                <div className="grid grid-cols-2 gap-2">
+              {activeEffectStack.map((item) => (
+                <span
+                  key={item.key}
+                  data-video-effects-active-item={item.key}
+                  className="inline-flex h-8 max-w-full items-center rounded-full bg-black/55 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
+                >
                   <button
                     type="button"
-                    aria-label="Upload a background image"
-                    data-testid="custom-background-tile"
-                    onClick={selectCustomBackgroundUpload}
-                    className={getEffectTileClassName(
-                      false,
-                      "border-dashed border-white/[0.24] hover:border-[#F95F4A]",
-                    )}
+                    onClick={() => setActiveTab(item.tab)}
+                    title={`Edit ${item.label}`}
+                    className="min-w-0 truncate pl-3 pr-1"
                   >
-                    <span
-                      className="flex h-10 w-10 items-center justify-center rounded-xl"
-                      style={{ backgroundColor: EFFECTS_ACCENT }}
-                    >
-                      <ImagePlus
-                        size={18}
-                        strokeWidth={ICON_STROKE}
-                        className="text-white"
-                      />
-                    </span>
-                    <span className="mt-2 block text-[13px] font-medium leading-tight text-[#fafafa]">
-                      Upload image
-                    </span>
+                    {item.label}
                   </button>
-                  {customBackgrounds.map((background) => {
-                    const selected =
-                      effects.background === "custom" &&
-                      effects.customBackgroundId === background.id;
-                    return (
-                      <button
-                        key={background.id}
-                        type="button"
-                        aria-pressed={selected}
-                        aria-label={`Use ${background.name}`}
-                        data-testid="custom-background-saved-tile"
-                        onClick={() =>
-                          void selectStoredCustomBackground(background)
-                        }
-                        className={getEffectTileClassName(selected)}
-                      >
-                        <span
-                          className="flex h-14 w-full items-center justify-center overflow-hidden rounded-lg border border-white/[0.14] bg-cover bg-center"
-                          style={{
-                            backgroundColor: EFFECTS_ACCENT,
-                            backgroundImage: `url("${background.thumbnailDataUrl}")`,
-                          }}
-                        />
-                        <span className="mt-2 block truncate text-[13px] font-medium leading-tight text-[#fafafa]">
-                          {background.name}
-                        </span>
-                        {selected ? (
-                          <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#F95F4A] text-white">
-                            <Check size={13} strokeWidth={2} />
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                  {effects.customBackgroundDataUrl &&
-                  !effects.customBackgroundId ? (
-                    <button
-                      type="button"
-                      aria-pressed={effects.background === "custom"}
-                      aria-label="Use uploaded background"
-                      data-testid="custom-background-session-tile"
-                      onClick={() => {
-                        void prewarmVideoEffectsAssets({
-                          segmentation: true,
-                          reason: "background:custom:session-select",
-                        });
-                        applyEffectsChange((current) => ({
-                          ...current,
-                          background: "custom",
-                        }));
-                      }}
-                      className={getEffectTileClassName(
-                        effects.background === "custom",
-                      )}
-                    >
-                      <span
-                        className="flex h-14 w-full items-center justify-center overflow-hidden rounded-lg border border-white/[0.14] bg-cover bg-center"
-                        style={{
-                          backgroundColor: EFFECTS_ACCENT,
-                          backgroundImage: `url("${effects.customBackgroundDataUrl}")`,
-                        }}
-                      />
-                      <span className="mt-2 block truncate text-[13px] font-medium leading-tight text-[#fafafa]">
-                        {effects.customBackgroundName || "Uploaded image"}
-                      </span>
-                      {effects.background === "custom" ? (
-                        <span className="absolute right-2 top-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#F95F4A] text-white">
-                          <Check size={13} strokeWidth={2} />
-                        </span>
-                      ) : null}
-                    </button>
-                  ) : null}
-                  {effects.customBackgroundDataUrl ||
-                  effects.customBackgroundId ? (
-                    <div className="grid gap-2">
-                      <button
-                        type="button"
-                        data-testid="custom-background-change"
-                        onClick={() => {
-                          customBackgroundInputRef.current?.click();
-                        }}
-                        className="min-h-[38px] rounded-xl border border-white/[0.14] bg-[#131316] px-3 text-left text-[12px] font-medium text-[#fafafa] transition-colors duration-[120ms] hover:border-white/[0.24] hover:bg-[#232327] disabled:cursor-not-allowed disabled:text-[#71717a] disabled:hover:bg-transparent"
-                      >
-                        Change image
-                      </button>
-                      <button
-                        type="button"
-                        data-testid="custom-background-remove"
-                        onClick={removeCustomBackground}
-                        className="min-h-[38px] rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-3 text-left text-[12px] font-medium text-[#F95F4A] transition-colors duration-[120ms] hover:bg-[#F95F4A]/[0.20] disabled:cursor-not-allowed disabled:border-white/[0.14] disabled:bg-[#131316] disabled:text-[#71717a]"
-                      >
-                        Remove image
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              </Section>
-            ) : null}
-            {visibleBackgroundGroups.map(([label, options]) => (
-              <Section key={label} label={label}>
-                <div className="grid grid-cols-2 gap-2">
-                  {options.map((option) => (
-                    <EffectOptionButton
-                      key={option.id}
-                      option={option}
-                      selected={effects.background === option.id}
-                      busy={isOptionBusy(
-                        "background",
-                        option.id,
-                        effects.background === option.id,
-                      )}
-                      testId={`video-effects-background-${option.id}`}
-                      onPrewarm={() => prewarmForBackground(option.id)}
-                      onSelect={() => setBackground(option.id)}
-                    />
-                  ))}
-                </div>
-              </Section>
-            ))}
-          </div>
-        ) : null}
-
-        {activeTab === "filters" ? (
-          <div
-            id="video-effects-tabpanel-filters"
-            role="tabpanel"
-            aria-labelledby="video-effects-tab-filters"
-          >
-            {filterGroups.map(([label, options]) => (
-              <Section key={label} label={label}>
-                <div className="grid grid-cols-2 gap-2">
-                  {options.map((option) => (
-                    <EffectOptionButton
-                      key={option.id}
-                      option={option}
-                      selected={effects.filter === option.id}
-                      busy={isOptionBusy(
-                        "filter",
-                        option.id,
-                        effects.filter === option.id,
-                      )}
-                      testId={`video-effects-filter-${option.id}`}
-                      onPrewarm={() =>
-                        option.id === "none"
-                          ? undefined
-                          : void prewarmVideoEffectsAssets({
-                              faceFilter: option.id,
-                              reason: `filter:${option.id}:hover`,
-                            })
-                      }
-                      onSelect={() => setFilter(option.id)}
-                    />
-                  ))}
-                </div>
-              </Section>
-            ))}
-          </div>
-        ) : null}
-
-        {activeTab === "appearance" ? (
-          <div
-            id="video-effects-tabpanel-appearance"
-            role="tabpanel"
-            aria-labelledby="video-effects-tab-appearance"
-          >
-            <Section label="Lighting and framing">
-              <div className="grid gap-1">
-                <ToggleRow
-                  label="Studio lighting"
-                  description="Helps when the light is behind you."
-                  checked={effects.studioLighting}
-                  testId="video-effects-appearance-studio-lighting"
-                  onChange={setToggle("studioLighting")}
-                />
-                {studioLookControlVisible ? (
-                  <ToggleRow
-                    label="Studio look"
-                    description="Sharpens your features when needed."
-                    checked={effects.studioLook}
-                    testId="video-effects-appearance-studio-look"
-                    onChange={setToggle("studioLook")}
-                  />
-                ) : null}
-                <ToggleRow
-                  label="Framing"
-                  description="Keeps you centered."
-                  checked={effects.framing}
-                  testId="video-effects-appearance-framing"
-                  onChange={setToggle("framing")}
-                />
+                  <button
+                    type="button"
+                    onClick={item.remove}
+                    aria-label={`Remove ${item.label}`}
+                    title={`Remove ${item.label}`}
+                    className="flex h-8 w-7 shrink-0 items-center justify-center rounded-full pr-1 text-[#fafafa]/55 transition-colors duration-150 hover:text-[#fafafa]"
+                  >
+                    <X size={13} strokeWidth={2} />
+                  </button>
+                </span>
+              ))}
+              {activeEffectStack.length > 1 ? (
                 <button
                   type="button"
-                  data-testid="video-effects-recenter-framing"
-                  disabled={
-                    cameraUnavailable ||
-                    !effects.framing ||
-                    !onRecenterFraming
-                  }
-                  onClick={onRecenterFraming}
-                  className="ml-3 min-h-9 justify-self-start rounded-full border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-4 text-left text-[13px] font-medium text-[#fafafa] transition-colors duration-[120ms] hover:bg-[#F95F4A]/[0.20] disabled:cursor-not-allowed disabled:border-white/[0.14] disabled:bg-[#131316] disabled:text-[#71717a]"
+                  aria-label="Remove all visual effects"
+                  onClick={() => onEffectsChange(DEFAULT_VIDEO_EFFECTS)}
+                  className="h-8 rounded-full bg-black/55 px-3 text-[12.5px] font-medium text-[#fafafa]/70 backdrop-blur-sm transition-colors duration-150 hover:text-[#fafafa]"
                 >
-                  Recenter
+                  Clear all
                 </button>
-              </div>
-            </Section>
+              ) : null}
+            </div>
+          ) : null}
+        </VideoEffectsPreview>
 
-            {appearanceStyleControlsVisible
-              ? appearanceGroups.map(([label, options]) => (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <PanelNoticeSlot />
+          <div className="flex shrink-0 flex-col gap-2 px-5 pt-3 empty:hidden">
+            {isCameraPreviewActive && hasLiveVideo && onToggleCamera ? (
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[12.5px] leading-snug text-[#fafafa]/55">Camera is off for the meeting.</span>
+                {cameraActivationBlocked ? (
+                  <span className="shrink-0 text-[12.5px] font-medium text-[#fafafa]/55">Disabled by host</span>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="video-effects-turn-on-for-everyone"
+                    onClick={onToggleCamera}
+                    className="h-9 shrink-0 rounded-xl border border-white/10 bg-white/[0.06] px-3 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1]"
+                  >
+                    Turn on for everyone
+                  </button>
+                )}
+              </div>
+            ) : null}
+            {cameraPreviewError ? <div className={ALERT_CLASS}>{cameraPreviewError}</div> : null}
+            {error ? <div className={ALERT_CLASS}>{error}</div> : null}
+            {customBackgroundError ? <div className={ALERT_CLASS}>{customBackgroundError}</div> : null}
+          </div>
+
+          <div className="flex shrink-0 gap-5 border-b border-white/10 px-5" role="tablist">
+            {availableTabs.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                aria-controls={`video-effects-tabpanel-${tab.id}`}
+                id={`video-effects-tab-${tab.id}`}
+                onClick={() => setActiveTab(tab.id)}
+                className="effectspanel-tab -mb-px border-b-2 py-3 text-[13.5px] font-medium transition-colors duration-150"
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div
+            key={activeTab}
+            id={`video-effects-tabpanel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`video-effects-tab-${activeTab}`}
+            className="effectspanel-scroll min-h-0 flex-1 space-y-5 overflow-y-auto p-5"
+          >
+            {activeTab === "backgrounds" ? (
+              <div className={TILE_GRID}>
+                {plainBackgrounds.map((option) => (
+                  <EffectTile
+                    key={option.id}
+                    label={option.ariaLabel ?? option.label}
+                    caption={option.id === "none" ? "None" : option.label}
+                    icon={option.id === "none" ? Ban : option.icon}
+                    image={BLUR_SAMPLE_STYLES[option.id] ? SAMPLE_IMAGE : null}
+                    imageStyle={BLUR_SAMPLE_STYLES[option.id]}
+                    selected={effects.background === option.id}
+                    busy={isOptionBusy("background", option.id, effects.background === option.id)}
+                    testId={`video-effects-background-${option.id}`}
+                    onPrewarm={() => prewarmForBackground(option.id)}
+                    onSelect={() => setBackground(option.id)}
+                  />
+                ))}
+                {cameraPermissionBlocked ? null : (
+                  <>
+                    <input
+                      ref={customBackgroundInputRef}
+                      data-testid="custom-background-input"
+                      className="hidden"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={handleCustomBackgroundUpload}
+                    />
+                    <EffectTile
+                      label="Upload a background image"
+                      caption="Upload"
+                      icon={ImagePlus}
+                      testId="custom-background-tile"
+                      onSelect={selectCustomBackgroundUpload}
+                    />
+                    {customBackgrounds.map((background) => (
+                      <div key={background.id} className="group relative">
+                        <EffectTile
+                          label={`Use ${background.name}`}
+                          icon={ImagePlus}
+                          image={background.thumbnailDataUrl}
+                          selected={
+                            effects.background === "custom" && effects.customBackgroundId === background.id
+                          }
+                          testId="custom-background-saved-tile"
+                          onSelect={() => void selectStoredCustomBackground(background)}
+                        />
+                        <RemoveImageButton
+                          name={background.name}
+                          onRemove={() => removeCustomBackground(background.id)}
+                        />
+                      </div>
+                    ))}
+                    {effects.customBackgroundDataUrl && !effects.customBackgroundId ? (
+                      <div className="group relative">
+                        <EffectTile
+                          label="Use uploaded background"
+                          icon={ImagePlus}
+                          image={effects.customBackgroundDataUrl}
+                          selected={effects.background === "custom"}
+                          testId="custom-background-session-tile"
+                          onSelect={() => {
+                            void prewarmVideoEffectsAssets({
+                              segmentation: true,
+                              reason: "background:custom:session-select",
+                            });
+                            applyEffectsChange((current) => ({ ...current, background: "custom" }));
+                          }}
+                        />
+                        <RemoveImageButton
+                          name={effects.customBackgroundName || "uploaded image"}
+                          onRemove={() => removeCustomBackground(null)}
+                        />
+                      </div>
+                    ) : null}
+                  </>
+                )}
+                {scenes.map((option) => (
+                  <EffectTile
+                    key={option.id}
+                    label={option.ariaLabel ?? option.label}
+                    icon={option.icon}
+                    image={getVideoEffectPreviewPath(option)}
+                    selected={effects.background === option.id}
+                    busy={isOptionBusy("background", option.id, effects.background === option.id)}
+                    testId={`video-effects-background-${option.id}`}
+                    onPrewarm={() => prewarmForBackground(option.id)}
+                    onSelect={() => setBackground(option.id)}
+                  />
+                ))}
+              </div>
+            ) : null}
+
+            {activeTab === "filters"
+              ? filterGroups.map(([label, options]) => (
                   <Section key={label} label={label}>
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className={FILTER_GRID}>
                       {options.map((option) => (
-                        <EffectOptionButton
+                        <EffectTile
                           key={option.id}
-                          option={option}
-                          selected={effects.style === option.id}
-                          busy={isOptionBusy(
-                            "style",
-                            option.id,
-                            effects.style === option.id,
-                          )}
-                          testId={`video-effects-appearance-style-${option.id}`}
-                          onSelect={() => setStyle(option.id)}
+                          shape="aspect-square"
+                          label={option.ariaLabel ?? option.label}
+                          caption={option.id === "none" ? "None" : undefined}
+                          icon={option.id === "none" ? Ban : option.icon}
+                          image={getVideoEffectPreviewPath(option)}
+                          selected={effects.filter === option.id}
+                          busy={isOptionBusy("filter", option.id, effects.filter === option.id)}
+                          testId={`video-effects-filter-${option.id}`}
+                          onPrewarm={() =>
+                            option.id === "none"
+                              ? undefined
+                              : void prewarmVideoEffectsAssets({
+                                  faceFilter: option.id,
+                                  reason: `filter:${option.id}:hover`,
+                                })
+                          }
+                          onSelect={() => setFilter(option.id)}
                         />
                       ))}
                     </div>
                   </Section>
                 ))
               : null}
+
+            {activeTab === "appearance" ? (
+              <>
+                <div className="space-y-1">
+                  <ToggleRow
+                    label="Studio lighting"
+                    description="Helps when the light is behind you."
+                    checked={effects.studioLighting}
+                    testId="video-effects-appearance-studio-lighting"
+                    onChange={setToggle("studioLighting")}
+                  />
+                  {studioLookControlVisible ? (
+                    <ToggleRow
+                      label="Studio look"
+                      description="Sharpens your features when needed."
+                      checked={effects.studioLook}
+                      testId="video-effects-appearance-studio-look"
+                      onChange={setToggle("studioLook")}
+                    />
+                  ) : null}
+                  <ToggleRow
+                    label="Framing"
+                    description="Keeps you centered."
+                    checked={effects.framing}
+                    testId="video-effects-appearance-framing"
+                    onChange={setToggle("framing")}
+                  />
+                  {effects.framing && onRecenterFraming ? (
+                    <button
+                      type="button"
+                      data-testid="video-effects-recenter-framing"
+                      disabled={cameraUnavailable}
+                      onClick={onRecenterFraming}
+                      className="h-9 rounded-xl border border-white/10 bg-white/[0.06] px-3 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:text-[#fafafa]/40"
+                    >
+                      Recenter
+                    </button>
+                  ) : null}
+                </div>
+                {appearanceStyleControlsVisible ? (
+                  <Section label="Styles">
+                    <div className={TILE_GRID}>
+                      {APPEARANCE_STYLES.map((option) => (
+                        <EffectTile
+                          key={option.id}
+                          label={option.ariaLabel ?? option.label}
+                          caption={option.id === "none" ? "None" : option.label}
+                          icon={option.id === "none" ? Ban : option.icon}
+                          image={option.id === "none" ? null : SAMPLE_IMAGE}
+                          imageStyle={{ filter: APPEARANCE_STYLE_FILTERS[option.id] }}
+                          selected={effects.style === option.id}
+                          busy={isOptionBusy("style", option.id, effects.style === option.id)}
+                          testId={`video-effects-appearance-style-${option.id}`}
+                          onSelect={() => setStyle(option.id)}
+                        />
+                      ))}
+                    </div>
+                  </Section>
+                ) : null}
+              </>
+            ) : null}
           </div>
-        ) : null}
+        </div>
       </div>
     </aside>
   );
