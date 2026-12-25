@@ -5,6 +5,7 @@ import {
   DEFAULT_WHITEBOARD_PAGE_ID as PAGE,
   ensureDefaultPage,
   getPageElements,
+  getPageElementsArray,
   removeElement,
   updateElement,
 } from "../../../packages/apps-sdk/src/apps/whiteboard/core/doc/index";
@@ -56,8 +57,8 @@ it("deletes that shape in one go", () => {
 
 it("drops the other copy for good when the shape moves again", () => {
   const { alice, bob } = twoPeopleMoveOneBox();
+  expect(getPageElementsArray(alice, PAGE)).toHaveLength(2);
   updateElement(alice, PAGE, { ...box, x: 500 });
-  removeElement(alice, PAGE, "box");
   exchange(alice, bob);
-  expect(getPageElements(bob, PAGE)).toEqual([]);
+  expect(getPageElementsArray(bob, PAGE)?.toArray()).toEqual([{ ...box, x: 500 }]);
 });
