@@ -110,6 +110,23 @@ describe("parking the webcam top layer", () => {
     expect(camera.top().maxBitrate).toBe(1_650_000);
   });
 
+  it("ends unparked when the demand returns while a slow parking is under way", async () => {
+    const camera = makeProducer();
+    let finishParking = () => {};
+    camera.setParameters.mockImplementationOnce(async (next) => {
+      await new Promise<void>((resolve) => {
+        finishParking = resolve;
+      });
+      await camera.write(next);
+    });
+    const parking = setWebcamTopLayerParked(camera.producer, true);
+    const restoring = setWebcamTopLayerParked(camera.producer, false);
+    await vi.waitFor(() => expect(camera.setParameters).toHaveBeenCalled());
+    finishParking();
+    await Promise.all([parking, restoring]);
+    expect(camera.top().maxBitrate).toBe(1_650_000);
+  });
+
   it("leaves other codecs alone", async () => {
     const camera = makeProducer("cam", "video/H264");
     await setWebcamTopLayerParked(camera.producer, true);
