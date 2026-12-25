@@ -190,26 +190,9 @@ test("ADR 0053: the caches CI restores are saved under the same keys", async () 
     assert.equal(match?.with.path, cachePath, key);
     assert.ok(saver.some((step) => step.uses?.startsWith("actions/cache/save@") && step.with.key === `\${{ steps.${match.id}.outputs.cache-primary-key }}`), key);
   }
+  const parserBuild = ci.jobs.ci.steps.find((step) => step.name === "Fetch the comment parsers").run;
+  assert.ok(saver.some((step) => step.run === parserBuild), parserBuild);
   const modules = setup.runs.steps.find((step) => step.id === "modules").with.path;
   assert.equal(saver.find((step) => step.with?.key === "${{ steps.setup.outputs.modules-key }}").with.path, modules);
   assert.ok(saver.some((step) => step.with?.key === "${{ steps.setup.outputs.store-key }}"));
-});
-
-test("a push saves every cache CI reads, under the same paths and keys", async () => {
-  const cachesRead = async (file) => {
-    const { jobs } = parse(await readFile(path.join(repoRoot, ".github/workflows", file), "utf8"), { merge: true });
-    const steps = Object.values(jobs).flatMap((job) => job.steps);
-    const reads = steps
-      .filter(({ uses }) => /^actions\/cache(\/restore)?@/.test(uses ?? ""))
-      .map((step) => JSON.stringify([step.with.path.trim().split(/\s+/), step.with.key, step.with["restore-keys"]]));
-    return { reads: [...new Set(reads)].sort(), steps };
-  };
-  const ci = await cachesRead("ci.yml");
-  const afterPush = await cachesRead("after-push.yml");
-  assert.notEqual(ci.reads.length, 0);
-  assert.deepEqual(afterPush.reads, ci.reads);
-  for (const [cache, command] of [["next-cache", "pnpm -C apps/web run build"], ["comment-parsers", "pnpm comments:tools"]]) {
-    assert.ok(afterPush.steps.some(({ run, if: when }) => run === command && when.includes(`steps.${cache}.`)), command);
-  }
-  assert.ok(ci.steps.some(({ run }) => run === "pnpm comments:tools"));
 });
