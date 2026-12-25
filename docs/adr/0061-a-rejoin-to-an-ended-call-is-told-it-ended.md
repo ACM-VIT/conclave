@@ -13,9 +13,10 @@ The phone app 1.0.11 has no handler for `roomEnded`. It only knows `roomClosed`,
 
 ## Decision
 
-- The SFU remembers which meeting (`incarnationId`) ended at a code. A join with a recovery pass from that meeting is refused, whatever its token may open. The apps drop the pass when they learn of the end, so a person who opens the code again on purpose sends none.
+- The SFU remembers when the meeting at a code ended. A join with a recovery pass from before that is refused, whatever its token may open. The time decides, not the room: a call that moved to another SFU has a new room, and its earlier passes are still good. The apps drop the pass when they learn of the end, so a person who opens the code again on purpose sends none.
+- A join asks again after each wait, because the call can end while the join waits for the registry or the booking.
 - A join refused because the meeting ended carries the missed notice as `roomEnded`, with the message and who ended it. The web app handles it exactly like the event, on the first answer.
-- One function, `endRoomForEveryone`, ends a call for a host, an operator and the server. Just before the cut it sends `roomClosed`, for 1.0.11.
+- One function, `endRoomForEveryone`, ends a call for a host, an operator and the server. Just before the cut it sends `roomClosed`, for 1.0.11. People waiting to be let in get both at once: the room can be gone before the cut, when everyone in the call hangs up.
 - No client acknowledges `roomEnded`. Current apps hang up when it arrives, and that is the acknowledgement. The 400 ms (`LEAVE_ON_THEIR_OWN_MS`) stays only as the limit for clients that do not hang up, and leaves room for the host's own answer, which waits for the shared store.
 
 ## Consequences
@@ -36,6 +37,6 @@ The phone app 1.0.11 has no handler for `roomEnded`. It only knows `roomClosed`,
 - `packages/sfu/server/endRoom.ts`: `endRoomForEveryone`
 - `packages/sfu/server/socket/handlers/adminHandlers.ts`: `LEAVE_ON_THEIR_OWN_MS`
 - `packages/sfu/server/socket/handlers/joinRoom.ts`: `endedRefusal`
-- `packages/sfu/server/roomRecoveryPass.ts`: `isRecoveryPassFromMeeting`
+- `packages/sfu/server/roomRecoveryPass.ts`: `isRecoveryPassFromBefore`
 - `apps/web/src/app/hooks/useMeetSocket.ts`: `finishRoomEnded`, `MeetingEndedError`
 - `packages/sfu/test/end-room.test.ts`, `apps/web/test/rejoin-after-end.test.tsx`

@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_HOST_LEFT_MESSAGE } from "../server/admin/controlPlane.js";
 import { endRoomForEveryone } from "../server/endRoom.js";
 import { forceDrainRooms } from "../server/serverShutdown.js";
 import { config } from "../config/config.js";
-import { closeRecordedCalls, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
+import { closeRecordedCalls, durable, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
 
 const ROOM = "abc-mnop-xyz";
 const CHANNEL = `conclave:${ROOM}`;
@@ -23,8 +23,8 @@ const lastWords = (seat: Seat) => {
   });
 };
 
-const startCall = async () => {
-  const sfu = await startSfu();
+const startCall = async (stores = durable()) => {
+  const sfu = await startSfu(stores);
   const host = await sit(sfu, person("Ada", "ada@example.test"), { roomId: ROOM, sessionId: "ada", opens: true });
   const hosting = await host.join();
   const member = await sit(sfu, person("Ben", "ben@example.test"), { roomId: ROOM, sessionId: "ben" });
@@ -154,6 +154,47 @@ describe("someone whose connection dropped as the call ended", () => {
 
     expect((await rejoin(sfu, "ada", { opens: true })).status).toBe("joined");
     expect(sfu.state.rooms.size).toBe(1);
+  });
+
+  it("is told so when the call ends while their rejoin is still being answered", async () => {
+    const { sfu, member, memberPass } = await startCall();
+    member.socket.io.engine.close();
+    const registry = sfu.state.roomRegistry;
+    const renew = registry.renewRoom.bind(registry);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const renewing = vi.spyOn(registry, "renewRoom").mockImplementation(async (room) => {
+      await held;
+      return renew(room);
+    });
+
+    const back = rejoin(sfu, "ben", { pass: memberPass });
+    await expect.poll(() => renewing.mock.calls.length).toBe(1);
+    expect((await operatorEnds(sfu)).status).toBe(200);
+    release();
+
+    expect(await back).toMatchObject({ error: ENDED, roomEnded: { roomId: ROOM } });
+    expect(sfu.state.rooms.size).toBe(0);
+  });
+
+  it("is told so when the call had moved to another server without them before it ended", async () => {
+    const stores = durable();
+    const { hostPass, memberPass } = await startCall(stores);
+    const next = await startSfu(stores);
+    expect((await rejoin(next, "ada", { pass: hostPass, opens: true })).status).toBe("joined");
+    expect((await operatorEnds(next)).status).toBe(200);
+
+    expect(await rejoin(next, "ben", { pass: memberPass })).toMatchObject({ roomEnded: { roomId: ROOM } });
+    expect(next.state.rooms.size).toBe(0);
+  });
+
+  it("gets a later call back on a server that remembers an earlier one ending", async () => {
+    const stores = durable();
+    const { sfu } = await startCall(stores);
+    expect((await operatorEnds(sfu)).status).toBe(200);
+    const later = await startCall(stores);
+
+    expect((await rejoin(sfu, "ada", { pass: later.hostPass, opens: true })).status).toBe("joined");
   });
 
   it("is told so in a webinar audience, while a link that never ran says only that it is not live", async () => {

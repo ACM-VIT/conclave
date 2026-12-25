@@ -142,11 +142,15 @@ export const isRecoveryPassFor = (
   secret: string,
 ): boolean => verifiedClaims(pass, secret)?.channelId === channelId;
 
-export const isRecoveryPassFromMeeting = (
+export const isRecoveryPassFromBefore = (
   pass: unknown,
-  meeting: Pick<Room, "incarnationId">,
+  channelId: string,
+  endedAt: number,
   secret: string,
-): boolean => verifiedClaims(pass, secret)?.incarnationId === meeting.incarnationId;
+): boolean => {
+  const claims = verifiedClaims(pass, secret);
+  return claims !== null && claims.channelId === channelId && claims.issuedAtMs <= endedAt;
+};
 
 /**
  * Whether `pass` proves `userKey` was in an earlier incarnation of `room`.

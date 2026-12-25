@@ -129,7 +129,6 @@ export const markRoomEnded = (
   const endedRoom: EndedRoom = {
     roomId: room.id,
     clientId: room.clientId,
-    incarnationId: room.incarnationId,
     webinarSlug: state.webinarConfigs.get(room.channelId)?.linkSlug ?? null,
     message: options.message,
     endedAt: Date.now(),

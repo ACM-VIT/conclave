@@ -83,7 +83,7 @@ import { meetingByRoomCode } from "../../controlPlane/meetingCommands.js";
 import {
   issueRoomRecoveryPass,
   isRecoveryPassFor,
-  isRecoveryPassFromMeeting,
+  isRecoveryPassFromBefore,
   provesEarlierRoomMembership,
   ROOM_RECOVERY_PASS_TTL_MS,
 } from "../../roomRecoveryPass.js";
@@ -586,15 +586,24 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           }
         }
 
+        const refuseEnded = (ended: EndedRoom): void => {
+          Logger.info(`Join denied for ended room ${roomId} (${clientId})`);
+          respond(callback, endedRefusal(ended));
+        };
         const endedRoom = getEndedRoom(state, roomChannelId);
         if (
           endedRoom &&
-          (room || isRecoveryPassFromMeeting(data?.roomRecoveryPass, endedRoom, config.sfuSecret))
+          (room ||
+            isRecoveryPassFromBefore(data?.roomRecoveryPass, roomChannelId, endedRoom.endedAt, config.sfuSecret))
         ) {
-          Logger.info(`Join denied for ended room ${roomId} (${clientId})`);
-          respond(callback, endedRefusal(endedRoom));
+          refuseEnded(endedRoom);
           return;
         }
+        const endedMeanwhile = (): boolean => {
+          const ended = getEndedRoom(state, roomChannelId);
+          if (ended) refuseEnded(ended);
+          return ended !== null;
+        };
 
         if (room) {
           try {
@@ -602,7 +611,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             // to the creation path below, which applies the creation checks
             // and makes this joiner the creator if it creates the room.
             room = (await renewLocalRoom(state, clientId, roomId)) ?? undefined;
-            if (stopped()) return;
+            if (stopped() || endedMeanwhile()) return;
           } catch (error) {
             if (error instanceof RoomOwnershipError) {
               respondWithRoomOwner(error.owner);
@@ -796,7 +805,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         const booking = !isWebinarAttendeeJoin && normalizedJoinEmail
           ? await readRoomBooking(state, clientId, roomId)
           : null;
-        if (stopped()) return;
+        if (stopped() || endedMeanwhile()) return;
         if (state.rooms.get(roomChannelId) !== room) {
           respond(callback, { error: ROOM_LEASE_UNCONFIRMED_ERROR });
           return;
