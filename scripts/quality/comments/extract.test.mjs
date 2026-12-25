@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { extractComments, iconGeneratorOutputs, listSourceFiles, toolWorks } from "./extract.mjs";
 import { configuresNoComments, languageOf } from "./policy.mjs";
-import { localKotlinJars, swiftTriviaScratchPath } from "./tokenizers.mjs";
+import { localKotlinJars, swiftTriviaIsReady } from "./tokenizers.mjs";
 
 
 const missing = (command, args) => {
@@ -19,7 +19,7 @@ const JAVA = missing("java", ["-version"]) || missing("javac", ["-version"]);
 const NOT_FETCHED = "run `pnpm comments:tools`, the suite never downloads";
 const TOOL_REASONS = {
   swiftToolchain: SWIFT_TOOLCHAIN,
-  swift: SWIFT_TOOLCHAIN || (!existsSync(path.join(swiftTriviaScratchPath(), "checkouts", "swift-syntax")) && `swift-syntax is not fetched for scripts/quality/comments/swift-trivia; ${NOT_FETCHED}`),
+  swift: SWIFT_TOOLCHAIN || (!swiftTriviaIsReady() && `swift-syntax is not fetched for scripts/quality/comments/swift-trivia; ${NOT_FETCHED}`),
   java: JAVA,
   jdk: JAVA || (!localKotlinJars() && `no verified copy of the pinned Kotlin lexer jars is on this machine; ${NOT_FETCHED}`),
   python312: (() => {
