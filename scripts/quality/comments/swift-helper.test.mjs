@@ -101,7 +101,9 @@ test("processes that start together on a cold cache share one build", async (t) 
   assert.equal(await parse(results[0].binary), "[[10,14]]");
   assert.equal(rig.builds(), 1);
   assert.ok(results.some(({ stderr }) => /waiting for process \d+ to build/.test(stderr)));
-  assert.deepEqual(readdirSync(rig.cacheDir).filter((entry) => !/^(helper-|swift-syntax-)/.test(entry)), []);
+  const turns = readdirSync(rig.cacheDir).filter((entry) => entry.startsWith("building-"));
+  assert.equal(turns.length, 1);
+  assert.equal(readFileSync(path.join(rig.cacheDir, turns[0]), "utf8"), "done");
 });
 
 test("a damaged parser is rebuilt, never run", async (t) => {
@@ -131,7 +133,7 @@ test("a builder killed mid-build leaves nothing that is used or waited for", asy
   await building;
   child.kill("SIGKILL");
   await once(child, "exit");
-  assert.ok(existsSync(path.join(rig.cacheDir, "building")));
+  assert.equal(readFileSync(path.join(rig.cacheDir, "building-000000001"), "utf8"), String(child.pid));
   assert.equal(await parse((await rig.run({ packageDir })).binary), "[[10,14]]");
   assert.equal(rig.builds(), 2);
   await killed;
@@ -142,14 +144,15 @@ test("several processes recovering one dead builder share one build", async (t) 
   const gone = spawn("true");
   await once(gone, "close");
   for (let round = 1; round <= 5; round += 1) {
-    writeFileSync(path.join(rig.cacheDir, "building"), `${gone.pid} dead${round}`);
+    writeFileSync(path.join(rig.cacheDir, `building-${String(round * 10).padStart(9, "0")}`), String(gone.pid));
+    writeFileSync(path.join(rig.cacheDir, `turn-${gone.pid}.${"a".repeat(12)}.partial`), String(gone.pid));
     const toolchain = `Swift ${round}`;
     const packageDir = rig.checkout(`round${round}`);
     const results = await Promise.all(Array.from({ length: 6 }, () => rig.run({ packageDir, toolchain }, { BUILD_SECONDS: "0.2" })));
     assert.equal(new Set(results.map(({ binary }) => binary)).size, 1);
     assert.equal(rig.builds(), round);
   }
-  assert.deepEqual(readdirSync(rig.cacheDir).filter((entry) => !/^(helper-|swift-syntax-)/.test(entry)), []);
+  assert.equal(readdirSync(rig.cacheDir).filter((entry) => entry.startsWith("building-")).length, 1);
 });
 
 test("a build left inside the package folder is neither read nor part of the key", (t) => {
@@ -187,8 +190,8 @@ test("a parser removed after it was found is built again", { skip: process.platf
 
 test("a turn held too long by a live process is taken over", async (t) => {
   const rig = rigFor(t);
-  const turn = path.join(rig.cacheDir, "building");
-  writeFileSync(turn, `${process.pid} held`);
+  const turn = path.join(rig.cacheDir, "building-000000001");
+  writeFileSync(turn, String(process.pid));
   const old = new Date(Date.now() - 16 * 60_000);
   utimesSync(turn, old, old);
   assert.ok((await rig.run({ packageDir: rig.checkout("a") })).binary);
@@ -199,7 +202,7 @@ test("a parser that misreads the sample is not published", async (t) => {
   const { binary, error } = await rig.run({ packageDir: rig.checkout("a") }, { PARSED: "[]" });
   assert.equal(binary, undefined);
   assert.match(error, /misread a sample/);
-  assert.deepEqual(readdirSync(rig.cacheDir), ["swift-syntax-604.0.0"]);
+  assert.deepEqual(readdirSync(rig.cacheDir), ["building-000000001", "swift-syntax-604.0.0"]);
 });
 
 test("a check without fetched sources says so and only a fetch resolves packages", async (t) => {
@@ -234,7 +237,7 @@ test("a new build removes only its own unused versions", async (t) => {
   const { binary } = await rig.run({ packageDir: rig.checkout("a") });
   assert.deepEqual(
     readdirSync(rig.cacheDir).sort(),
-    [path.basename(path.dirname(binary)), "build-2.partial", "helper-1111111111111111", "notes", "swift-syntax-604.0.0"].sort(),
+    [path.basename(path.dirname(binary)), "build-2.partial", "building-000000001", "helper-1111111111111111", "notes", "swift-syntax-604.0.0"].sort(),
   );
   assert.ok(existsSync(path.join(rig.cacheDir, "../kotlin-lexer")));
 });

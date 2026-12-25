@@ -24,6 +24,7 @@ const SAMPLE = { source: "let a = 1 // x\n", ranges: "[[10,14]]" };
 const TURN_LIMIT_MS = 15 * 60_000;
 const PARTIAL_LIMIT_MS = 24 * 3_600_000;
 const UNUSED_LIMIT_MS = 14 * 24 * 3_600_000;
+const TURN = /^building-\d{9}$/;
 const OWN_ENTRIES = /^(?:helper-[0-9a-f]{16}|swift-syntax-\d+\.\d+\.\d+)$/;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -137,51 +138,50 @@ const isRunning = (pid) => {
   }
 };
 
-const removeOnce = (file, turn) => {
-  const claim = `${file}.${turn.split(" ")[1]}.partial`;
-  try {
-    writeFileSync(claim, "", { flag: "wx" });
-  } catch (error) {
-    if (error.code !== "EEXIST") throw error;
-    if (ageOf(claim) > TURN_LIMIT_MS) rmSync(claim, { force: true });
-    return;
-  }
-  if (contentsOf(file)?.toString() === turn) rmSync(file, { force: true });
-  rmSync(claim, { force: true });
+const turnsIn = (cacheDir) => readdirSync(cacheDir).filter((entry) => TURN.test(entry)).sort();
+
+const holderOf = (file) => {
+  const pid = Number(contentsOf(file)?.toString());
+  return pid > 0 && isRunning(pid) && ageOf(file) <= TURN_LIMIT_MS ? pid : undefined;
 };
 
-const takeTurn = (file) => {
-  const turn = `${process.pid} ${unique()}`;
-  const mine = `${file}.${turn.split(" ")[1]}.partial`;
-  writeFileSync(mine, turn);
+const takeTurn = (cacheDir) => {
+  const staged = path.join(cacheDir, `turn-${unique()}.partial`);
+  writeFileSync(staged, String(process.pid));
   let announced = false;
   try {
     for (;;) {
-      try {
-        linkSync(mine, file);
-        return turn;
-      } catch (error) {
-        if (error.code !== "EEXIST") throw error;
-      }
-      const held = contentsOf(file)?.toString();
-      if (held === undefined) continue;
-      const holder = Number(held.split(" ")[0]);
-      if (!isRunning(holder) || ageOf(file) > TURN_LIMIT_MS) {
-        removeOnce(file, held);
-        pause(10);
+      const last = turnsIn(cacheDir).at(-1);
+      const holder = last && holderOf(path.join(cacheDir, last));
+      if (holder) {
+        if (!announced) console.error(`comment tools: waiting for process ${holder} to build the Swift comment parser`);
+        announced = true;
+        pause(250);
         continue;
       }
-      if (!announced) console.error(`comment tools: waiting for process ${holder} to build the Swift comment parser`);
-      announced = true;
-      pause(250);
+      const next = `building-${String(Number(last?.slice(9) ?? 0) + 1).padStart(9, "0")}`;
+      const turn = path.join(cacheDir, next);
+      try {
+        linkSync(staged, turn);
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+        continue;
+      }
+      const turns = turnsIn(cacheDir);
+      if (turns.at(-1) !== next) {
+        rmSync(turn, { force: true });
+        continue;
+      }
+      for (const earlier of turns.slice(0, -1)) rmSync(path.join(cacheDir, earlier), { force: true });
+      return turn;
     }
   } finally {
-    rmSync(mine, { force: true });
+    rmSync(staged, { force: true });
   }
 };
 
-const endTurn = (file, turn) => {
-  if (contentsOf(file)?.toString() === turn) rmSync(file, { force: true });
+const endTurn = (turn) => {
+  if (existsSync(turn)) writeFileSync(turn, "done");
 };
 
 const removeUnused = (cacheDir, keep) => {
@@ -204,8 +204,7 @@ export const swiftHelper = ({ packageDir, cacheDir, toolchain, fetch = false }) 
   const isFetched = () => FETCHED.every((entry) => existsSync(path.join(fetched, entry))) && existsSync(path.join(fetched, "checkouts", "swift-syntax"));
   if (!fetch && !isFetched()) return { missing: fetched };
   mkdirSync(cacheDir, { recursive: true });
-  const turn = path.join(cacheDir, "building");
-  const held = takeTurn(turn);
+  const turn = takeTurn(cacheDir);
   try {
     const built = reuse(folder);
     if (built) return { binary: built };
@@ -217,6 +216,6 @@ export const swiftHelper = ({ packageDir, cacheDir, toolchain, fetch = false }) 
     if (result.binary) removeUnused(cacheDir, [folder, fetched]);
     return result;
   } finally {
-    endTurn(turn, held);
+    endTurn(turn);
   }
 };
