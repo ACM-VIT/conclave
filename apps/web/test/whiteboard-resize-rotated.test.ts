@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { getBoundsForElement, type Bounds } from "../../../packages/apps-sdk/src/apps/whiteboard/core/model/geometry";
+import { getBoundsForElement, rotateAround, type Bounds } from "../../../packages/apps-sdk/src/apps/whiteboard/core/model/geometry";
 import type { ShapeElement, TextElement, WhiteboardElement } from "../../../packages/apps-sdk/src/apps/whiteboard/core/model/types";
 import {
   anchorResizedElement,
   getFrameResizePoint,
   getResizedBounds,
-  rotateAround,
   startResizeFrame,
   type ResizeFrame,
   type ResizeHandle,

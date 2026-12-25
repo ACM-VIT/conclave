@@ -1,5 +1,7 @@
 import * as Y from "yjs";
 import { createAppDoc } from "#sdk/app-doc";
+import { detachArrowsFrom, followAttachedArrows } from "#whiteboard/arrows";
+import { isDrawableElement } from "#whiteboard/element-schema";
 import type { WhiteboardElement } from "../model/types.js";
 
 const ROOT_KEY = "whiteboard";
@@ -174,10 +176,42 @@ export const getPageElementsArray = (
     : null;
 };
 
+const keepOneCopyEach = (elements: WhiteboardElement[]): WhiteboardElement[] => {
+  const byId = new Map(elements.map((element) => [element.id, element]));
+  return byId.size === elements.length ? elements : [...byId.values()];
+};
+
+const deleteCopies = (
+  elements: Y.Array<WhiteboardElement>,
+  elementId: string,
+): number => {
+  const list: Array<WhiteboardElement | null> = elements.toArray();
+  let firstIndex = -1;
+  for (let index = list.length - 1; index >= 0; index -= 1) {
+    if (list[index]?.id !== elementId) continue;
+    elements.delete(index, 1);
+    firstIndex = index;
+  }
+  return firstIndex;
+};
+
+const replaceCopies = (
+  elements: Y.Array<WhiteboardElement>,
+  element: WhiteboardElement,
+): void => {
+  const index = deleteCopies(elements, element.id);
+  elements.insert(index === -1 ? elements.length : index, [element]);
+};
+
 export const getPageElements = (
   doc: Y.Doc,
   pageId: string,
-): WhiteboardElement[] => getPageElementsArray(doc, pageId)?.toArray() ?? [];
+): WhiteboardElement[] =>
+  followAttachedArrows(
+    keepOneCopyEach(
+      getPageElementsArray(doc, pageId)?.toArray().filter(isDrawableElement) ?? [],
+    ),
+  );
 
 export const ensureDefaultPage = (doc: Y.Doc): void => {
   doc.transact(() => {
@@ -299,15 +333,7 @@ export const updateElement = (
   doc.transact(() => {
     const page = getWritablePage(doc, pageId);
     if (!page) return;
-    const elements = ensurePageElements(page);
-    const list = elements.toArray();
-    const index = list.findIndex((item) => item.id === element.id);
-    if (index === -1) {
-      elements.push([element]);
-      return;
-    }
-    elements.delete(index, 1);
-    elements.insert(index, [element]);
+    replaceCopies(ensurePageElements(page), element);
   });
 };
 
@@ -319,9 +345,10 @@ export const removeElement = (
   doc.transact(() => {
     const elements = getPageElementsArray(doc, pageId);
     if (!elements) return;
-    const index = elements.toArray().findIndex((item) => item.id === elementId);
-    if (index === -1) return;
-    elements.delete(index, 1);
+    for (const arrow of detachArrowsFrom(elementId, getPageElements(doc, pageId))) {
+      replaceCopies(elements, arrow);
+    }
+    deleteCopies(elements, elementId);
   });
 };
 
