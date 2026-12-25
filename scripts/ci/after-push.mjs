@@ -17,6 +17,7 @@ export const githubApi = ({ url, repository, token }) => async (endpoint, { meth
       accept: "application/vnd.github+json",
       authorization: `Bearer ${token}`,
       "x-github-api-version": "2022-11-28",
+      ...(body && { "content-type": "application/json" }),
     },
     body: body && JSON.stringify(body),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -41,13 +42,12 @@ export async function reasonForFullRun(push, api) {
       (run) => run.event === "merge_group" && run.head_sha === push.sha && run.head_branch.startsWith(`gh-readonly-queue/${push.branch}/`),
     );
     if (queueRuns.length === 0) return "the merge queue did not test this commit";
-    let missing = [];
     for (const run of queueRuns) {
       const { jobs } = await api(`actions/runs/${run.id}/jobs?filter=latest&per_page=100`);
-      missing = missingChecks(jobs);
-      if (missing.length === 0) return undefined;
+      const missing = missingChecks(jobs);
+      if (missing.length > 0) return `a merge queue run was not green on ${missing.join(", ")}`;
     }
-    return `the merge queue run was not green on ${missing.join(", ")}`;
+    return undefined;
   } catch (error) {
     return `the merge queue result could not be read (${error.message})`;
   }

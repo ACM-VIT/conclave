@@ -27,7 +27,10 @@ async function push(t, { runs = [], jobs = green, answer = () => undefined, env 
     for await (const chunk of request) body += chunk;
     const { pathname, searchParams } = new URL(request.url, "http://localhost");
     const send = (status, value) => response.writeHead(status, { "content-type": "application/json" }).end(value && JSON.stringify(value));
-    if (pathname === DISPATCH) dispatched.push(JSON.parse(body));
+    if (pathname === DISPATCH) {
+      assert.equal(request.headers["content-type"], "application/json");
+      dispatched.push(JSON.parse(body));
+    }
     const override = answer({ pathname, tries: dispatched.length });
     if (override) return send(...override);
     if (pathname === RUNS) {
@@ -97,6 +100,13 @@ test("a queue run that was not green on every required check runs full CI", asyn
     assert.deepEqual(result.dispatched, fullRun, name);
     assert.match(result.output, new RegExp(`not green on ${name}\\b`));
   }));
+});
+
+test("a commit with one green and one red queue run runs full CI", async (t) => {
+  const answer = ({ pathname }) => pathname.endsWith("/runs/8/jobs") && [200, { jobs: withCheck("test", "failure") }];
+  for (const runs of [[queueRun({ id: 8 }), queueRun()], [queueRun(), queueRun({ id: 8 })]]) {
+    assert.deepEqual((await push(t, { runs, answer })).dispatched, fullRun);
+  }
 });
 
 test("a queue run for another branch, commit or event does not count", async (t) => {
