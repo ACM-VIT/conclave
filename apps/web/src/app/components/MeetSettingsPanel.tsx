@@ -1,18 +1,20 @@
 "use client";
 
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Copy,
   Globe,
   Image as ImageIcon,
-  Link2,
+  KeyRound,
+  Loader2,
   Lock,
   MessageCircleQuestion,
   MessageSquare,
   MessageSquareLock,
   Mic,
-  RotateCw,
+  Presentation,
   ShieldBan,
   Smile,
   Sparkles,
@@ -22,8 +24,10 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { color } from "@conclave/ui-tokens";
+import { useClipboardCopy } from "../hooks/useClipboardCopy";
+import { useSettingSaves, type SettingSaves } from "../hooks/useSettingSaves";
 import type {
   MeetingConfigSnapshot,
   MeetingUpdateRequest,
@@ -36,25 +40,28 @@ import PanelNoticeSlot from "./PanelNoticeSlot";
 const DEFAULT_WEBINAR_CAP = 500;
 const MIN_WEBINAR_CAP = 1;
 const MAX_WEBINAR_CAP = 5000;
+const MAX_INVITE_CODE_LENGTH = 256;
 const WEBINAR_LINK_CODE_PATTERN = /^[a-z0-9-]{3,32}$/;
 const normalizeWebinarLinkCodeInput = (value: string): string =>
   value.toLowerCase().replace(/[^a-z0-9-]+/g, "").slice(0, 32);
 
-const SANS = '"PolySans Trial", system-ui, -apple-system, sans-serif';
+const parseAttendeeCap = (value: string): number | null => {
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isFinite(parsed)) return null;
+  return Math.max(MIN_WEBINAR_CAP, Math.min(MAX_WEBINAR_CAP, parsed));
+};
 
 const ICON_SIZE = 18;
 const ICON_STROKE = 1.75;
+const ICON_COLOR = "rgba(250,250,250,0.55)";
 
-const ICON_OFF = "rgba(250,250,250,0.55)";
-const SECTION_LABEL = "rgba(250,250,250,0.38)";
-const TONE_ACCENT: Record<ToggleTone, string> = {
-  success: color.success,
-  warning: color.warning,
-  accent: color.accent,
-};
-
-const inputClass =
-  "w-full rounded-[10px] border border-white/[0.14] bg-[#131316] px-3 py-2.5 text-[14px] text-[#fafafa] outline-none transition-colors duration-[120ms] placeholder:text-[rgba(250,250,250,0.35)] focus:border-[rgba(250,250,250,0.28)]";
+const rowClass = "flex min-h-[44px] w-full items-center gap-3 px-4 py-2 text-left";
+const pressableRowClass = `${rowClass} transition-[background-color,opacity] duration-[120ms] hover:bg-[rgba(250,250,250,0.04)] active:bg-[rgba(250,250,250,0.07)] disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:delay-150`;
+const fieldClass =
+  "rounded-[10px] border border-white/[0.14] bg-[#131316] text-[#fafafa] outline-none transition-colors duration-[120ms] placeholder:text-[rgba(250,250,250,0.5)] focus:border-[rgba(250,250,250,0.4)]";
+const inputClass = `${fieldClass} w-full px-3 py-2.5 text-[14px]`;
+const headerButtonClass =
+  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors duration-[120ms] hover:bg-white/[0.06] hover:text-[#fafafa]";
 
 interface MeetSettingsPanelProps {
   onOpenAiSettings?: () => void;
@@ -76,13 +83,12 @@ interface MeetSettingsPanelProps {
   onToggleParticipantUnmuteAllowed?: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed?: () => void;
-  meetingRequiresInviteCode: boolean;
+  meetingConfig: MeetingConfigSnapshot;
   onGetMeetingConfig?: () => Promise<MeetingConfigSnapshot | null>;
   onUpdateMeetingConfig?: (
     update: MeetingUpdateRequest,
   ) => Promise<MeetingConfigSnapshot | null>;
   webinarConfig?: WebinarConfigSnapshot | null;
-  webinarRole?: "attendee" | "participant" | "host" | null;
   webinarLink?: string | null;
   onSetWebinarLink?: (link: string | null) => void;
   onGetWebinarConfig?: () => Promise<WebinarConfigSnapshot | null>;
@@ -94,1028 +100,698 @@ interface MeetSettingsPanelProps {
   onClose: () => void;
 }
 
-type ToggleTone = "warning" | "success" | "accent";
+type HostPage = "controls" | "invite-code" | "webinar";
 
-const parseAttendeeCap = (value: string): number | null => {
-  const parsed = Number.parseInt(value, 10);
-  if (!Number.isFinite(parsed)) return null;
-  return Math.max(MIN_WEBINAR_CAP, Math.min(MAX_WEBINAR_CAP, parsed));
+const PAGE_TITLES: Record<HostPage, string> = {
+  controls: "Host controls",
+  "invite-code": "Invite code",
+  webinar: "Webinar",
 };
 
-const copyToClipboard = async (value: string): Promise<boolean> => {
-  if (!value.trim()) return false;
-  if (
-    typeof navigator !== "undefined" &&
-    navigator.clipboard &&
-    typeof navigator.clipboard.writeText === "function"
-  ) {
-    try {
-      await navigator.clipboard.writeText(value);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-  return false;
-};
+type WebinarSwitch = "enabled" | "publicAccess" | "locked" | "qaEnabled";
+type HostSetting = WebinarSwitch | "maxAttendees" | "inviteCode" | "attendeeCode" | "attendeeLink";
+type HostSaves = SettingSaves<HostSetting>;
 
-const PANEL_STYLES = `
-@keyframes hostpanel-spin { to { transform: rotate(360deg); } }
-@keyframes hostpanel-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.55; }
-}
-.hostpanel-scroll { scrollbar-width: thin; scrollbar-color: rgba(250,250,250,0.18) transparent; }
-.hostpanel-scroll::-webkit-scrollbar { width: 4px; height: 0; }
-.hostpanel-scroll::-webkit-scrollbar-track { background: transparent; }
-.hostpanel-scroll::-webkit-scrollbar-thumb { background: rgba(250,250,250,0.18); border-radius: 2px; }
-.hostpanel-skeleton {
-  background: rgba(250,250,250,0.08);
-  animation: hostpanel-pulse 1200ms ease-in-out infinite;
-}
-@media (prefers-reduced-motion: reduce) {
-  .hostpanel-spin, .hostpanel-skeleton { animation: none; }
-}
-`;
-
-function Spinner({ size = 14 }: { size?: number }) {
-  return (
-    <span
-      aria-hidden
-      className="hostpanel-spin inline-block shrink-0 rounded-full"
-      style={{
-        width: size,
-        height: size,
-        border: "1.75px solid rgba(250,250,250,0.25)",
-        borderTopColor: "#fafafa",
-        animation: "hostpanel-spin 600ms linear infinite",
-      }}
-    />
-  );
-}
-
-function SectionHeader({
+function Group({
   label,
-  accessory,
-  first = false,
+  value,
+  children,
 }: {
-  label: string;
-  accessory?: ReactNode;
-  first?: boolean;
+  label?: string;
+  value?: string;
+  children: ReactNode;
 }) {
   return (
     <div
-      className={`flex items-center justify-between px-4 pb-1.5 ${first ? "pt-3" : "pt-2"}`}
+      role={label ? "group" : undefined}
+      aria-label={label}
+      className="border-t py-1.5 first:border-t-0"
+      style={{ borderColor: color.border }}
     >
-      <span
-        className="text-[11px] font-medium uppercase"
-        style={{ letterSpacing: "0.06em", color: SECTION_LABEL }}
-      >
-        {label}
-      </span>
-      {accessory}
+      {label ? (
+        <div className="flex min-h-[28px] items-center justify-between gap-3 px-4 pt-0.5">
+          <h3
+            className="text-[11px] font-medium uppercase"
+            style={{ letterSpacing: "0.06em", color: color.textFaint }}
+          >
+            {label}
+          </h3>
+          {value ? (
+            <span className="text-[12px]" style={{ color: color.textFaint }}>
+              {value}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      {children}
     </div>
   );
 }
 
-function Separator() {
-  return <div className="h-px w-full" style={{ backgroundColor: color.border }} />;
-}
-
-function ToggleSwitch({ isOn, tone }: { isOn: boolean; tone: ToggleTone }) {
+function RowIcon({ icon: Icon }: { icon: LucideIcon }) {
   return (
-    <span
+    <Icon
       aria-hidden
-      className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors duration-[120ms]"
-      style={{ backgroundColor: isOn ? TONE_ACCENT[tone] : "rgba(250,250,250,0.14)" }}
-    >
-      <span
-        className="absolute h-[16px] w-[16px] rounded-full bg-white transition-transform duration-[120ms]"
-        style={{ transform: isOn ? "translateX(19px)" : "translateX(3px)" }}
-      />
-    </span>
+      size={ICON_SIZE}
+      strokeWidth={ICON_STROKE}
+      className="shrink-0"
+      style={{ color: ICON_COLOR }}
+    />
   );
 }
 
 function SwitchRow({
-  icon: Icon,
+  icon,
   label,
   isOn,
-  tone,
-  onClick,
-  disabled = false,
+  isSaving = false,
+  onToggle,
 }: {
   icon: LucideIcon;
   label: string;
   isOn: boolean;
-  tone: ToggleTone;
-  onClick?: () => void;
-  disabled?: boolean;
+  isSaving?: boolean;
+  onToggle?: () => void;
 }) {
   return (
     <button
       type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-pressed={isOn}
-      className="flex min-h-[44px] w-full items-center gap-3 px-4 py-2 text-left transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.04)] active:bg-[rgba(250,250,250,0.07)] disabled:cursor-not-allowed"
+      role="switch"
+      aria-checked={isOn}
+      aria-disabled={isSaving}
+      onClick={isSaving ? undefined : onToggle}
+      disabled={!onToggle}
+      className={pressableRowClass}
     >
-      <Icon
-        size={ICON_SIZE}
-        strokeWidth={ICON_STROKE}
-        className="shrink-0"
-        style={{ color: ICON_OFF }}
-      />
-      <span className="min-w-0 flex-1 truncate text-[14px] font-normal text-[#fafafa]">
-        {label}
+      <RowIcon icon={icon} />
+      <span className="min-w-0 flex-1 truncate text-[14px] text-[#fafafa]">{label}</span>
+      <span
+        aria-hidden
+        className="relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full transition-colors duration-[120ms]"
+        style={{ backgroundColor: isOn ? color.accent : "rgba(250,250,250,0.14)" }}
+      >
+        <span
+          className="absolute h-[16px] w-[16px] rounded-full bg-white transition-transform duration-[120ms]"
+          style={{ transform: isOn ? "translateX(19px)" : "translateX(3px)" }}
+        />
       </span>
-      <ToggleSwitch isOn={isOn} tone={tone} />
     </button>
   );
 }
 
 function LinkRow({
-  icon: Icon,
+  icon,
   label,
+  value,
+  autoFocus,
   onClick,
 }: {
   icon: LucideIcon;
   label: string;
+  value?: string;
+  autoFocus?: boolean;
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex min-h-[44px] w-full items-center gap-3 px-4 py-2 text-left transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.04)] active:bg-[rgba(250,250,250,0.07)]"
-    >
-      <Icon size={ICON_SIZE} strokeWidth={ICON_STROKE} className="shrink-0" style={{ color: ICON_OFF }} />
-      <span className="min-w-0 flex-1 truncate text-[14px] font-normal text-[#fafafa]">{label}</span>
-      <ChevronRight size={16} strokeWidth={ICON_STROKE} className="shrink-0" style={{ color: ICON_OFF }} />
+    <button type="button" autoFocus={autoFocus} onClick={onClick} className={pressableRowClass}>
+      <RowIcon icon={icon} />
+      <span className="min-w-0 flex-1 truncate text-[14px] text-[#fafafa]">{label}</span>
+      {value ? (
+        <span className="shrink-0 text-[13px]" style={{ color: color.textFaint }}>
+          {value}
+        </span>
+      ) : null}
+      <ChevronRight
+        aria-hidden
+        size={16}
+        strokeWidth={ICON_STROKE}
+        className="shrink-0"
+        style={{ color: ICON_COLOR }}
+      />
     </button>
   );
 }
 
-function StatusPill({
-  label,
-  tone,
-}: {
-  label: string;
-  tone: "success" | "warning" | "off";
-}) {
-  return (
-    <span
-      className="text-[12px]"
-      style={{
-        color:
-          tone === "success"
-            ? color.success
-            : tone === "warning"
-              ? color.warning
-              : "rgba(250,250,250,0.5)",
-      }}
-    >
-      {label}
-    </span>
-  );
-}
-
-function TextButton({
+function ActionButton({
   children,
+  type = "button",
+  isPrimary = false,
+  isWorking = false,
+  disabled = false,
   onClick,
-  disabled,
-  tone = "faint",
 }: {
   children: ReactNode;
-  onClick?: () => void;
+  type?: "button" | "submit";
+  isPrimary?: boolean;
+  isWorking?: boolean;
   disabled?: boolean;
-  tone?: "faint" | "danger";
+  onClick?: () => void;
 }) {
   return (
     <button
-      type="button"
+      type={type}
       onClick={onClick}
-      disabled={disabled}
-      className="inline-flex items-center rounded-md px-1.5 py-1 text-[13px] font-normal transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.05)] disabled:cursor-not-allowed disabled:opacity-40"
-      style={{ color: tone === "danger" ? color.danger : "rgba(250,250,250,0.55)" }}
+      disabled={disabled || isWorking}
+      className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg px-3 text-[13px] font-medium transition-[background-color,border-color] duration-[120ms] disabled:cursor-not-allowed disabled:opacity-40 ${
+        isPrimary
+          ? "bg-[#F95F4A] text-white hover:bg-[#e8553f] active:bg-[#d34933]"
+          : "border border-[rgba(250,250,250,0.14)] text-white/85 hover:border-[rgba(250,250,250,0.25)] hover:bg-[rgba(250,250,250,0.05)]"
+      }`}
     >
+      {isWorking ? <Loader2 aria-hidden size={14} className="animate-spin" /> : null}
       {children}
     </button>
   );
 }
 
-function ActionBtn({
-  children,
-  onClick,
-  disabled,
-  variant = "secondary",
-  working = false,
-  className = "",
+function useSecondPress(about: string) {
+  const [armedFor, setArmedFor] = useState<string | null>(null);
+  if (armedFor !== null && armedFor !== about) setArmedFor(null);
+  const setIsArmed = (isArmed: boolean) => setArmedFor(isArmed ? about : null);
+  return [armedFor === about, setIsArmed] as const;
+}
+
+function ConfirmedAction({
+  label,
+  confirmLabel,
+  isConfirming,
+  isWorking,
+  onConfirmingChange,
+  onConfirm,
 }: {
-  children: ReactNode;
-  onClick?: () => void;
-  disabled?: boolean;
-  variant?: "secondary" | "primary";
-  working?: boolean;
-  className?: string;
+  label: string;
+  confirmLabel: string;
+  isConfirming: boolean;
+  isWorking: boolean;
+  onConfirmingChange: (isConfirming: boolean) => void;
+  onConfirm: () => void;
 }) {
-  const base =
-    "inline-flex h-8 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-[13px] font-medium transition-[background-color,border-color] duration-[120ms] disabled:cursor-not-allowed disabled:opacity-40";
-  if (variant === "primary") {
-    return (
+  const textButtonClass =
+    "rounded-md px-1.5 py-1 text-[13px] transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.05)] aria-disabled:cursor-not-allowed aria-disabled:opacity-40";
+  return (
+    <span className="flex shrink-0 items-center gap-1">
       <button
         type="button"
-        onClick={onClick}
-        disabled={disabled}
-        className={`${base} bg-[#F95F4A] text-white hover:bg-[#e8553f] active:bg-[#d34933] ${className}`}
+        aria-disabled={isWorking}
+        onClick={() => {
+          if (isWorking) return;
+          onConfirmingChange(!isConfirming);
+          if (isConfirming) onConfirm();
+        }}
+        className={textButtonClass}
+        style={{ color: isConfirming ? color.danger : color.textMuted }}
       >
-        {working ? <Spinner /> : children}
+        {isConfirming ? confirmLabel : label}
       </button>
-    );
-  }
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`${base} border border-[rgba(250,250,250,0.14)] text-white/85 hover:border-[rgba(250,250,250,0.25)] hover:bg-[rgba(250,250,250,0.05)] ${className}`}
-    >
-      {working ? <Spinner /> : children}
-    </button>
-  );
-}
-
-function InviteCodeForm({
-  label,
-  value,
-  onChange,
-  onSave,
-  onRemove,
-  hasCode,
-  working,
-  saveDisabled,
-  removeDisabled,
-  placeholder,
-  pillTone,
-  pillLabel,
-  roleBadge,
-  loading = false,
-}: {
-  label?: string;
-  value: string;
-  onChange: (next: string) => void;
-  onSave: () => void;
-  onRemove: () => void;
-  hasCode: boolean;
-  working: boolean;
-  saveDisabled: boolean;
-  removeDisabled: boolean;
-  placeholder: string;
-  pillTone?: "warning" | "off";
-  pillLabel?: string;
-  roleBadge?: ReactNode;
-  loading?: boolean;
-}) {
-  const [confirming, setConfirming] = useState(false);
-
-  return (
-    <div className="px-4 pb-3 pt-1">
-      {label ? (
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <span className="min-w-0 truncate text-[14px] text-[#fafafa]">{label}</span>
-          <div className="flex shrink-0 items-center gap-2">
-            {roleBadge}
-            {pillLabel && pillTone ? <StatusPill label={pillLabel} tone={pillTone} /> : null}
-          </div>
-        </div>
+      {isConfirming ? (
+        <button
+          type="button"
+          onClick={() => onConfirmingChange(false)}
+          className={textButtonClass}
+          style={{ color: color.textMuted }}
+        >
+          Cancel
+        </button>
       ) : null}
-
-      {loading ? (
-        <div className="space-y-2 py-1">
-          <div className="hostpanel-skeleton h-3 w-3/5 rounded" />
-          <div className="hostpanel-skeleton h-2.5 w-2/5 rounded" />
-        </div>
-      ) : (
-        <>
-          <input
-            type="text"
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            className={inputClass}
-            placeholder={placeholder}
-          />
-          <div className="mt-2 flex items-center gap-2">
-            <ActionBtn
-              variant="primary"
-              working={working}
-              disabled={saveDisabled}
-              onClick={onSave}
-              className="min-w-[72px]"
-            >
-              Save
-            </ActionBtn>
-            {confirming ? (
-              <span className="flex items-center gap-1 text-[13px] text-white/55">
-                Confirm remove?
-                <TextButton
-                  tone="danger"
-                  disabled={removeDisabled}
-                  onClick={() => {
-                    setConfirming(false);
-                    onRemove();
-                  }}
-                >
-                  Yes
-                </TextButton>
-                <TextButton onClick={() => setConfirming(false)}>Cancel</TextButton>
-              </span>
-            ) : hasCode ? (
-              <TextButton disabled={removeDisabled} onClick={() => setConfirming(true)}>
-                Remove
-              </TextButton>
-            ) : null}
-          </div>
-        </>
-      )}
-    </div>
+    </span>
   );
 }
 
-export default function MeetSettingsPanel({
-  onOpenAiSettings,
-  isRoomLocked,
-  onToggleLock,
-  isNoGuests,
-  onToggleNoGuests,
-  isChatLocked,
-  onToggleChatLock,
-  isTtsDisabled,
-  onToggleTtsDisabled,
-  isDmEnabled,
-  onToggleDmEnabled,
-  areImageAttachmentsEnabled,
-  onToggleImageAttachments,
-  isReactionsDisabled,
-  onToggleReactionsDisabled,
-  isParticipantUnmuteAllowed,
-  onToggleParticipantUnmuteAllowed,
-  isParticipantVideoAllowed,
-  onToggleParticipantVideoAllowed,
-  meetingRequiresInviteCode,
-  onGetMeetingConfig,
-  onUpdateMeetingConfig,
-  webinarConfig,
-  webinarRole,
+function CodeForm({
+  setting,
+  saves,
+  label,
+  isSet,
+  version,
+  note,
+  onSave,
+}: {
+  setting: HostSetting;
+  saves: HostSaves;
+  label: string;
+  isSet: boolean;
+  version?: string;
+  note?: string;
+  onSave: (code: string | null) => Promise<unknown> | undefined;
+}) {
+  const [code, setCode] = useState("");
+  const [isConfirming, setIsConfirming] = useSecondPress(`${isSet}:${version}`);
+  const isSaving = saves.isSaving(setting);
+  const failure = saves.failureOf(setting);
+  const messageId = useId();
+  const message = failure ?? note;
+
+  return (
+    <form
+      className="px-4 py-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!code.trim()) return;
+        setIsConfirming(false);
+        void saves.save(setting, () => onSave(code.trim()), {
+          onSaved: () => setCode((now) => (now === code ? "" : now)),
+        });
+      }}
+    >
+      <input
+        type="text"
+        aria-label={label}
+        aria-describedby={message ? messageId : undefined}
+        value={code}
+        placeholder={isSet ? "Type a new code" : "Type a code"}
+        maxLength={MAX_INVITE_CODE_LENGTH}
+        autoCapitalize="none"
+        autoComplete="off"
+        autoCorrect="off"
+        spellCheck={false}
+        onChange={(event) => {
+          setCode(event.target.value);
+          saves.forgetFailures([setting]);
+        }}
+        className={inputClass}
+      />
+      {message ? (
+        <p
+          id={messageId}
+          role={failure ? "alert" : undefined}
+          className="mt-2 text-[12px]"
+          style={{ color: failure ? color.danger : color.textFaint }}
+        >
+          {message}
+        </p>
+      ) : null}
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <ActionButton type="submit" isPrimary disabled={!code.trim()} isWorking={isSaving}>
+          {isSet ? "Change code" : "Turn on"}
+        </ActionButton>
+        {isSet ? (
+          <ConfirmedAction
+            label="Turn off"
+            confirmLabel="Yes, turn off"
+            isConfirming={isConfirming}
+            isWorking={isSaving}
+            onConfirmingChange={setIsConfirming}
+            onConfirm={() => void saves.save(setting, () => onSave(null))}
+          />
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+function AttendeeCap({
+  config,
+  saves,
+  onUpdateWebinarConfig,
+}: Pick<MeetSettingsPanelProps, "onUpdateWebinarConfig"> & {
+  config: WebinarConfigSnapshot;
+  saves: HostSaves;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const savedCap = config.maxAttendees ?? DEFAULT_WEBINAR_CAP;
+  const cap = String(savedCap);
+  const parsed = draft === null ? null : parseAttendeeCap(draft);
+
+  return (
+    <form
+      noValidate
+      className={rowClass}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (parsed === null) return;
+        if (parsed === savedCap) {
+          setDraft(null);
+          return;
+        }
+        void saves.save("maxAttendees", () => onUpdateWebinarConfig?.({ maxAttendees: parsed }), {
+          onSaved: () => setDraft((now) => (now === draft ? null : now)),
+        });
+      }}
+    >
+      <RowIcon icon={Users} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] text-[#fafafa]">Max attendees</span>
+        <span className="block truncate text-[12px]" style={{ color: color.textFaint }}>
+          {config.attendeeCount ?? 0} here now
+        </span>
+      </span>
+      <input
+        type="number"
+        aria-label="Max attendees"
+        min={MIN_WEBINAR_CAP}
+        max={MAX_WEBINAR_CAP}
+        value={draft ?? cap}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          saves.forgetFailures(["maxAttendees"]);
+        }}
+        className={`${fieldClass} order-1 h-8 w-[72px] px-2 text-right text-[13px] tabular-nums`}
+      />
+      {draft !== null && draft !== cap ? (
+        <ActionButton type="submit" isPrimary disabled={parsed === null} isWorking={saves.isSaving("maxAttendees")}>
+          Save
+        </ActionButton>
+      ) : null}
+    </form>
+  );
+}
+
+function WebinarLink({
+  config,
+  saves,
   webinarLink,
   onSetWebinarLink,
   onGetWebinarConfig,
   onUpdateWebinarConfig,
   onGenerateWebinarLink,
   onRotateWebinarLink,
-  onClose,
-}: MeetSettingsPanelProps) {
-  const [meetingInviteCodeInput, setMeetingInviteCodeInput] = useState("");
-  const [isMeetingWorking, setIsMeetingWorking] = useState(false);
-  const [isMeetingLoading, setIsMeetingLoading] = useState(Boolean(onGetMeetingConfig));
-  const [inviteCodeInput, setInviteCodeInput] = useState("");
-  const [maxAttendeesInput, setMaxAttendeesInput] = useState(
-    String(webinarConfig?.maxAttendees ?? DEFAULT_WEBINAR_CAP),
+}: Pick<
+  MeetSettingsPanelProps,
+  | "webinarLink"
+  | "onSetWebinarLink"
+  | "onGetWebinarConfig"
+  | "onUpdateWebinarConfig"
+  | "onGenerateWebinarLink"
+  | "onRotateWebinarLink"
+> & { config: WebinarConfigSnapshot; saves: HostSaves }) {
+  const [draftEnding, setDraftEnding] = useState<string | null>(null);
+  const [isReplacing, setIsReplacing] = useSecondPress(`${config.linkSlug}`);
+  const isSaving = saves.isSaving("attendeeLink");
+  const failure = saves.failureOf("attendeeLink");
+  const link =
+    config.linkSlug && webinarLink ? webinarLink.replace(/[^/]*$/, config.linkSlug) : "";
+  const { status, copy } = useClipboardCopy(link);
+  const ending = draftEnding ?? config.linkSlug ?? "";
+  const isNewEnding = ending !== config.linkSlug;
+  const isEndingValid = WEBINAR_LINK_CODE_PATTERN.test(ending);
+  const messageId = useId();
+  const message =
+    failure ??
+    (isReplacing || isSaving || (isNewEnding && isEndingValid)
+      ? "The current link will stop working."
+      : isNewEnding
+        ? "Use 3 or more letters, numbers or hyphens."
+        : null);
+  const dropSentEnding = () => setDraftEnding((now) => (now === draftEnding ? null : now));
+
+  if (!link) {
+    return (
+      <div className="flex items-center justify-between gap-3 px-4 py-2">
+        <ActionButton
+          isPrimary
+          isWorking={isSaving}
+          onClick={() =>
+            void saves.save("attendeeLink", () => onGenerateWebinarLink?.(), {
+              onSaved: async (response) => {
+                onSetWebinarLink?.(response.link);
+                return Boolean(await onGetWebinarConfig?.());
+              },
+              failure: "That didn't work. Try again.",
+            })
+          }
+        >
+          Get link
+        </ActionButton>
+        {failure ? (
+          <p role="alert" className="text-[12px]" style={{ color: color.danger }}>
+            {failure}
+          </p>
+        ) : null}
+      </div>
+    );
+  }
+
+  return (
+    <div className="px-4 py-2">
+      {message ? (
+        <p
+          id={messageId}
+          role={failure ? "alert" : "status"}
+          className="text-[13px]"
+          style={{ color: failure ? color.danger : color.textMuted }}
+        >
+          {message}
+        </p>
+      ) : (
+        <p className="truncate text-[13px]" style={{ color: color.textMuted }}>
+          {link}
+        </p>
+      )}
+      <div className="mt-2 flex items-center justify-between gap-2">
+        <ActionButton isPrimary disabled={isSaving} onClick={() => void copy()}>
+          {status === "copied" ? (
+            <Check aria-hidden size={15} strokeWidth={2} />
+          ) : (
+            <Copy aria-hidden size={15} strokeWidth={ICON_STROKE} />
+          )}
+          <span aria-live="polite">
+            {status === "copied" ? "Copied" : status === "failed" ? "Couldn't copy" : "Copy link"}
+          </span>
+        </ActionButton>
+        <ConfirmedAction
+          label="Replace link"
+          confirmLabel="Yes, replace"
+          isConfirming={isReplacing}
+          isWorking={isSaving}
+          onConfirmingChange={setIsReplacing}
+          onConfirm={() =>
+            void saves.save("attendeeLink", () => onRotateWebinarLink?.(), {
+              onSaved: (response) => {
+                onSetWebinarLink?.(response.link);
+                dropSentEnding();
+              },
+            })
+          }
+        />
+      </div>
+      <form
+        className="mt-3 flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!isEndingValid || !isNewEnding) return;
+          void saves.save("attendeeLink", () => onUpdateWebinarConfig?.({ linkSlug: ending }), {
+            onSaved: dropSentEnding,
+            failure: "That didn't save. Try another ending.",
+          });
+        }}
+      >
+        <input
+          type="text"
+          aria-label="Link ending"
+          aria-invalid={isNewEnding && !isEndingValid}
+          aria-describedby={message ? messageId : undefined}
+          value={ending}
+          autoCapitalize="none"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onChange={(event) => {
+            setDraftEnding(normalizeWebinarLinkCodeInput(event.target.value));
+            saves.forgetFailures(["attendeeLink"]);
+          }}
+          className={inputClass}
+        />
+        <ActionButton type="submit" disabled={!isEndingValid || !isNewEnding} isWorking={isSaving}>
+          Save
+        </ActionButton>
+      </form>
+    </div>
   );
-  const [editingCap, setEditingCap] = useState(false);
-  const [customLinkCodeInput, setCustomLinkCodeInput] = useState("");
-  const [isWebinarWorking, setIsWebinarWorking] = useState(false);
-  const [linkCopied, setLinkCopied] = useState(false);
-  const [rotateConfirming, setRotateConfirming] = useState(false);
-  const linkCopiedTimerRef = useRef<number | null>(null);
+}
 
-  useEffect(() => {
-    setMaxAttendeesInput(String(webinarConfig?.maxAttendees ?? DEFAULT_WEBINAR_CAP));
-  }, [webinarConfig?.maxAttendees]);
-
-  useEffect(() => {
-    setCustomLinkCodeInput(webinarConfig?.linkSlug ?? "");
-  }, [webinarConfig?.linkSlug]);
-
-  const refreshWebinarConfig = useCallback(async () => {
-    if (!onGetWebinarConfig) return;
-    await onGetWebinarConfig();
-  }, [onGetWebinarConfig]);
-
-  const refreshMeetingConfig = useCallback(async () => {
-    if (!onGetMeetingConfig) {
-      setIsMeetingLoading(false);
-      return;
-    }
-    setIsMeetingLoading(true);
-    try {
-      await onGetMeetingConfig();
-    } finally {
-      setIsMeetingLoading(false);
-    }
-  }, [onGetMeetingConfig]);
-
-  useEffect(() => {
-    void refreshWebinarConfig();
-  }, [refreshWebinarConfig]);
-
-  useEffect(() => {
-    void refreshMeetingConfig();
-  }, [refreshMeetingConfig]);
-
-  useEffect(() => {
-    return () => {
-      if (linkCopiedTimerRef.current !== null) {
-        window.clearTimeout(linkCopiedTimerRef.current);
-        linkCopiedTimerRef.current = null;
-      }
-    };
-  }, []);
-
-  const showLinkCopied = useCallback(() => {
-    setLinkCopied(true);
-    if (linkCopiedTimerRef.current !== null) {
-      window.clearTimeout(linkCopiedTimerRef.current);
-    }
-    linkCopiedTimerRef.current = window.setTimeout(() => {
-      setLinkCopied(false);
-      linkCopiedTimerRef.current = null;
-    }, 1600);
-  }, []);
-
-  const withMeetingTask = useCallback(
-    async (task: () => Promise<void>, options?: { clearInviteInput?: boolean }) => {
-      setIsMeetingWorking(true);
-      try {
-        await task();
-        if (options?.clearInviteInput) {
-          setMeetingInviteCodeInput("");
-        }
-      } catch (error) {
-        console.error("Meeting action failed:", error);
-      } finally {
-        setIsMeetingWorking(false);
-      }
+function WebinarPage({
+  config,
+  saves,
+  ...host
+}: MeetSettingsPanelProps & { config: WebinarConfigSnapshot; saves: HostSaves }) {
+  const { onUpdateWebinarConfig } = host;
+  const failure = config.enabled
+    ? saves.failureOf("enabled", "publicAccess", "locked", "qaEnabled", "maxAttendees")
+    : saves.failureOf("enabled");
+  const switchFor = (setting: WebinarSwitch, isOn: boolean) => ({
+    isOn,
+    isSaving: saves.isSaving(setting),
+    onToggle: () => {
+      const update: Pick<WebinarUpdateRequest, WebinarSwitch> = { [setting]: !isOn };
+      void saves.save(setting, () => onUpdateWebinarConfig?.(update));
     },
-    [],
-  );
-
-  const withWebinarTask = useCallback(
-    async (task: () => Promise<void>, options?: { clearInviteInput?: boolean }) => {
-      setIsWebinarWorking(true);
-      try {
-        await task();
-        if (options?.clearInviteInput) {
-          setInviteCodeInput("");
-        }
-      } catch (error) {
-        console.error("Webinar action failed:", error);
-      } finally {
-        setIsWebinarWorking(false);
-      }
-    },
-    [],
-  );
-
-  const updateMeetingConfig = useCallback(
-    async (update: MeetingUpdateRequest) => {
-      if (!onUpdateMeetingConfig) {
-        throw new Error("Meeting invite code controls are unavailable.");
-      }
-      const next = await onUpdateMeetingConfig(update);
-      if (!next) {
-        throw new Error("Meeting invite code update was rejected.");
-      }
-    },
-    [onUpdateMeetingConfig],
-  );
-
-  const updateWebinarConfig = useCallback(
-    async (update: WebinarUpdateRequest) => {
-      if (!onUpdateWebinarConfig) {
-        throw new Error("Webinar controls are unavailable.");
-      }
-      const next = await onUpdateWebinarConfig(update);
-      if (!next) {
-        throw new Error("Webinar update was rejected.");
-      }
-    },
-    [onUpdateWebinarConfig],
-  );
-
-  const applyWebinarLink = useCallback(
-    async (response: WebinarLinkResponse | null) => {
-      if (!response?.link || !response.slug) {
-        throw new Error("Webinar link unavailable.");
-      }
-      onSetWebinarLink?.(response.link);
-      setCustomLinkCodeInput(response.slug);
-      await copyToClipboard(response.link);
-    },
-    [onSetWebinarLink],
-  );
-
-  const currentLink = webinarLink?.trim() || "";
-  const attendeeCapCandidate = parseAttendeeCap(maxAttendeesInput);
-  const attendeeCount = webinarConfig?.attendeeCount ?? 0;
-  const attendeeCap = webinarConfig?.maxAttendees ?? DEFAULT_WEBINAR_CAP;
-  const isWebinarEnabled = Boolean(webinarConfig?.enabled);
-  const hasWebinar = webinarConfig != null;
-  const normalizedCustomLinkCode = customLinkCodeInput.trim().toLowerCase();
-  const isCustomLinkCodeValid =
-    normalizedCustomLinkCode.length === 0 ||
-    WEBINAR_LINK_CODE_PATTERN.test(normalizedCustomLinkCode);
-
-  const accessSummary = isRoomLocked
-    ? "Locked"
-    : isNoGuests
-      ? "Signed-in only"
-      : "Open to all";
-  const accessTone: "success" | "warning" | "off" = isRoomLocked
-    ? "warning"
-    : isNoGuests
-      ? "warning"
-      : "off";
+  });
 
   return (
     <>
-      <style>{PANEL_STYLES}</style>
-      <div
-        className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[360px] flex-col overflow-hidden border-l border-white/10 bg-[#18181b] animate-panel-in"
-        style={{ fontFamily: SANS }}
-      >
-        <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
-          <h2 className="text-[15px] font-semibold text-[#fafafa]">Host controls</h2>
+      <Group>
+        <SwitchRow icon={Presentation} label="Webinar mode" {...switchFor("enabled", config.enabled)} />
+        {config.enabled ? (
+          <>
+            <SwitchRow icon={Globe} label="Public access" {...switchFor("publicAccess", config.publicAccess)} />
+            <SwitchRow icon={Lock} label="Stop new attendees" {...switchFor("locked", config.locked)} />
+            <SwitchRow
+              icon={MessageCircleQuestion}
+              label="Attendee Q&A"
+              {...switchFor("qaEnabled", config.qaEnabled !== false)}
+            />
+            <AttendeeCap config={config} saves={saves} onUpdateWebinarConfig={onUpdateWebinarConfig} />
+          </>
+        ) : null}
+        {failure ? (
+          <p role="alert" className="px-4 py-2 text-[12px]" style={{ color: color.danger }}>
+            {failure}
+          </p>
+        ) : null}
+      </Group>
+      {config.enabled ? (
+        <>
+          <Group label="Attendee link">
+            <WebinarLink config={config} saves={saves} {...host} />
+          </Group>
+          <Group label="Attendee code" value={config.requiresInviteCode ? "On" : "Off"}>
+            <CodeForm
+              setting="attendeeCode"
+              saves={saves}
+              label="Attendee code"
+              isSet={config.requiresInviteCode}
+              version={config.inviteCodeVersion}
+              onSave={(inviteCode) => onUpdateWebinarConfig?.({ inviteCode })}
+            />
+          </Group>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function ControlsPage({
+  returnedFrom,
+  onOpen,
+  ...host
+}: MeetSettingsPanelProps & { returnedFrom?: HostPage; onOpen: (page: HostPage) => void }) {
+  return (
+    <>
+      <Group label="Access">
+        <SwitchRow icon={Lock} label="Lock meeting" isOn={host.isRoomLocked} onToggle={host.onToggleLock} />
+        <SwitchRow icon={ShieldBan} label="Block guests" isOn={host.isNoGuests} onToggle={host.onToggleNoGuests} />
+        <LinkRow
+          icon={KeyRound}
+          label="Invite code"
+          value={host.meetingConfig.requiresInviteCode ? "On" : "Off"}
+          autoFocus={returnedFrom === "invite-code"}
+          onClick={() => onOpen("invite-code")}
+        />
+      </Group>
+      <Group label="People can">
+        <SwitchRow
+          icon={Mic}
+          label="Unmute"
+          isOn={host.isParticipantUnmuteAllowed}
+          onToggle={host.onToggleParticipantUnmuteAllowed}
+        />
+        <SwitchRow
+          icon={Video}
+          label="Turn on video"
+          isOn={host.isParticipantVideoAllowed}
+          onToggle={host.onToggleParticipantVideoAllowed}
+        />
+        <SwitchRow icon={MessageSquareLock} label="Chat" isOn={!host.isChatLocked} onToggle={host.onToggleChatLock} />
+        <SwitchRow icon={MessageSquare} label="Message privately" isOn={host.isDmEnabled} onToggle={host.onToggleDmEnabled} />
+        <SwitchRow
+          icon={ImageIcon}
+          label="Send images"
+          isOn={host.areImageAttachmentsEnabled}
+          onToggle={host.onToggleImageAttachments}
+        />
+        <SwitchRow
+          icon={Volume2}
+          label="Have messages read aloud"
+          isOn={!host.isTtsDisabled}
+          onToggle={host.onToggleTtsDisabled}
+        />
+        <SwitchRow icon={Smile} label="React" isOn={!host.isReactionsDisabled} onToggle={host.onToggleReactionsDisabled} />
+      </Group>
+      {host.onOpenAiSettings || host.webinarConfig ? (
+        <Group>
+          {host.onOpenAiSettings ? (
+            <LinkRow icon={Sparkles} label="Room AI" onClick={host.onOpenAiSettings} />
+          ) : null}
+          {host.webinarConfig ? (
+            <LinkRow
+              icon={Presentation}
+              label="Webinar"
+              value={host.webinarConfig.enabled ? "On" : "Off"}
+              autoFocus={returnedFrom === "webinar"}
+              onClick={() => onOpen("webinar")}
+            />
+          ) : null}
+        </Group>
+      ) : null}
+    </>
+  );
+}
+
+export default function MeetSettingsPanel(props: MeetSettingsPanelProps) {
+  const { onGetMeetingConfig, onGetWebinarConfig, onUpdateMeetingConfig, webinarConfig, onClose } = props;
+  const [view, setView] = useState<{ page: HostPage; returnedFrom?: HostPage }>({ page: "controls" });
+  if (view.page === "webinar" && !webinarConfig) setView({ page: "controls" });
+  const { page } = view;
+  const saves = useSettingSaves<HostSetting>();
+
+  useEffect(() => {
+    void onGetMeetingConfig?.();
+  }, [onGetMeetingConfig]);
+
+  useEffect(() => {
+    void onGetWebinarConfig?.();
+  }, [onGetWebinarConfig]);
+
+  return (
+    <aside
+      aria-label="Host controls"
+      className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full flex-col overflow-hidden border-l border-white/10 bg-[#18181b] animate-panel-in sm:w-[360px]"
+    >
+      <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-4 py-3">
+        {page === "controls" ? null : (
           <button
             type="button"
-            onClick={onClose}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors duration-[120ms] hover:bg-white/[0.06] hover:text-[#fafafa]"
-            aria-label="Close host controls"
+            autoFocus
+            aria-label="Back to host controls"
+            onClick={() => {
+              setView({ page: "controls", returnedFrom: page });
+              saves.forgetFailures();
+            }}
+            className={`${headerButtonClass} -ml-2`}
           >
-            <X size={18} strokeWidth={ICON_STROKE} />
+            <ArrowLeft aria-hidden size={18} strokeWidth={ICON_STROKE} />
           </button>
-        </div>
-        <PanelNoticeSlot />
-
-        <div className="hostpanel-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2">
-          <SectionHeader
-            label="Access"
-            first
-            accessory={<StatusPill label={accessSummary} tone={accessTone} />}
-          />
-          <SwitchRow
-            icon={Lock}
-            label="Lock meeting"
-            isOn={isRoomLocked}
-            tone="warning"
-            onClick={onToggleLock}
-            disabled={!onToggleLock}
-          />
-          <SwitchRow
-            icon={ShieldBan}
-            label="Block guests"
-            isOn={isNoGuests}
-            tone="warning"
-            onClick={onToggleNoGuests}
-            disabled={!onToggleNoGuests}
-          />
-
-          <Separator />
-
-          <SectionHeader label="Participants" />
-          <SwitchRow
-            icon={Mic}
-            label="Allow unmute"
-            isOn={isParticipantUnmuteAllowed}
-            tone="success"
-            onClick={onToggleParticipantUnmuteAllowed}
-            disabled={!onToggleParticipantUnmuteAllowed}
-          />
-          <SwitchRow
-            icon={Video}
-            label="Allow video"
-            isOn={isParticipantVideoAllowed}
-            tone="success"
-            onClick={onToggleParticipantVideoAllowed}
-            disabled={!onToggleParticipantVideoAllowed}
-          />
-
-          <Separator />
-
-          <SectionHeader label="Messaging" />
-          <SwitchRow
-            icon={MessageSquareLock}
-            label="Chat"
-            isOn={!isChatLocked}
-            tone="success"
-            onClick={onToggleChatLock}
-            disabled={!onToggleChatLock}
-          />
-          <SwitchRow
-            icon={MessageSquare}
-            label="Direct messages"
-            isOn={isDmEnabled}
-            tone="success"
-            onClick={onToggleDmEnabled}
-            disabled={!onToggleDmEnabled}
-          />
-          <SwitchRow
-            icon={ImageIcon}
-            label="Images"
-            isOn={areImageAttachmentsEnabled}
-            tone="success"
-            onClick={onToggleImageAttachments}
-            disabled={!onToggleImageAttachments}
-          />
-          <SwitchRow
-            icon={Volume2}
-            label="Read aloud"
-            isOn={!isTtsDisabled}
-            tone="success"
-            onClick={onToggleTtsDisabled}
-            disabled={!onToggleTtsDisabled}
-          />
-          <SwitchRow
-            icon={Smile}
-            label="Reactions"
-            isOn={!isReactionsDisabled}
-            tone="success"
-            onClick={onToggleReactionsDisabled}
-            disabled={!onToggleReactionsDisabled}
-          />
-
-          {onOpenAiSettings ? (
-            <>
-              <Separator />
-              <SectionHeader label="AI" />
-              <LinkRow icon={Sparkles} label="Room AI" onClick={onOpenAiSettings} />
-            </>
-          ) : null}
-
-          <Separator />
-
-          <SectionHeader
-            label="Invite code"
-            accessory={
-              isMeetingLoading ? null : (
-                <StatusPill
-                  label={meetingRequiresInviteCode ? "Protected" : "Open"}
-                  tone={meetingRequiresInviteCode ? "warning" : "off"}
-                />
-              )
-            }
-          />
-          <InviteCodeForm
-            value={meetingInviteCodeInput}
-            onChange={setMeetingInviteCodeInput}
-            placeholder="Set a code"
-            hasCode={meetingRequiresInviteCode}
-            working={isMeetingWorking}
-            loading={isMeetingLoading}
-            saveDisabled={isMeetingWorking || !meetingInviteCodeInput.trim()}
-            removeDisabled={isMeetingWorking || !meetingRequiresInviteCode}
-            onSave={() =>
-              void withMeetingTask(
-                async () => {
-                  await updateMeetingConfig({
-                    inviteCode: meetingInviteCodeInput.trim(),
-                  });
-                },
-                { clearInviteInput: true },
-              )
-            }
-            onRemove={() =>
-              void withMeetingTask(async () => {
-                await updateMeetingConfig({ inviteCode: null });
-              })
-            }
-          />
-
-          {hasWebinar ? (
-            <>
-              <Separator />
-              <SectionHeader label="Webinar" />
-              <SwitchRow
-                icon={Users}
-                label="Webinar mode"
-                isOn={isWebinarEnabled}
-                tone="success"
-                onClick={() =>
-                  void withWebinarTask(async () => {
-                    await updateWebinarConfig({
-                      enabled: !Boolean(webinarConfig?.enabled),
-                    });
-                  })
-                }
-                disabled={isWebinarWorking}
-              />
-
-              {isWebinarEnabled ? (
-                <div>
-                  <SwitchRow
-                    icon={Globe}
-                    label="Public access"
-                    isOn={Boolean(webinarConfig?.publicAccess)}
-                    tone="success"
-                    onClick={() =>
-                      void withWebinarTask(async () => {
-                        await updateWebinarConfig({
-                          publicAccess: !Boolean(webinarConfig?.publicAccess),
-                        });
-                      })
-                    }
-                    disabled={isWebinarWorking}
-                  />
-                  <SwitchRow
-                    icon={Lock}
-                    label="Lock attendees"
-                    isOn={Boolean(webinarConfig?.locked)}
-                    tone="warning"
-                    onClick={() =>
-                      void withWebinarTask(async () => {
-                        await updateWebinarConfig({
-                          locked: !Boolean(webinarConfig?.locked),
-                        });
-                      })
-                    }
-                    disabled={isWebinarWorking}
-                  />
-                  <SwitchRow
-                    icon={MessageCircleQuestion}
-                    label="Attendee Q&A"
-                    isOn={webinarConfig?.qaEnabled !== false}
-                    tone="success"
-                    onClick={() =>
-                      void withWebinarTask(async () => {
-                        await updateWebinarConfig({
-                          qaEnabled: !(webinarConfig?.qaEnabled !== false),
-                        });
-                      })
-                    }
-                    disabled={isWebinarWorking}
-                  />
-
-                  <div className="flex min-h-[44px] w-full items-center gap-3 px-4 py-2">
-                    <Users
-                      size={ICON_SIZE}
-                      strokeWidth={ICON_STROKE}
-                      className="shrink-0"
-                      style={{ color: ICON_OFF }}
-                    />
-                    <span className="min-w-0 flex-1 truncate text-[14px] text-[#fafafa]">
-                      Max attendees
-                    </span>
-                    {editingCap ? (
-                      <span className="flex items-center gap-1.5">
-                        <input
-                          type="number"
-                          min={MIN_WEBINAR_CAP}
-                          max={MAX_WEBINAR_CAP}
-                          autoFocus
-                          value={maxAttendeesInput}
-                          onChange={(event) => setMaxAttendeesInput(event.target.value)}
-                          className="w-[72px] rounded-[10px] border border-white/[0.14] bg-[#131316] px-2 py-1 text-right text-[13px] text-[#fafafa] outline-none transition-colors duration-[120ms] focus:border-[rgba(250,250,250,0.28)]"
-                        />
-                        <ActionBtn
-                          variant="primary"
-                          working={isWebinarWorking}
-                          disabled={isWebinarWorking || attendeeCapCandidate == null}
-                          onClick={() =>
-                            void withWebinarTask(async () => {
-                              if (attendeeCapCandidate == null) {
-                                throw new Error("Enter a valid attendee cap.");
-                              }
-                              await updateWebinarConfig({
-                                maxAttendees: attendeeCapCandidate,
-                              });
-                              setEditingCap(false);
-                            })
-                          }
-                        >
-                          Save
-                        </ActionBtn>
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setEditingCap(true)}
-                        className="rounded-md px-1.5 py-1 text-[13px] tabular-nums transition-colors duration-[120ms] hover:bg-[rgba(250,250,250,0.05)]"
-                      >
-                        <span className="text-[#fafafa]">{attendeeCount}</span>
-                        <span className="text-white/40"> / </span>
-                        <span className="text-[#fafafa]">{attendeeCap}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <Separator />
-
-                  <InviteCodeForm
-                    label="Attendee code"
-                    value={inviteCodeInput}
-                    onChange={setInviteCodeInput}
-                    placeholder="Set a code"
-                    hasCode={Boolean(webinarConfig?.requiresInviteCode)}
-                    working={isWebinarWorking}
-                    saveDisabled={isWebinarWorking || !inviteCodeInput.trim()}
-                    removeDisabled={
-                      isWebinarWorking || !webinarConfig?.requiresInviteCode
-                    }
-                    pillTone={
-                      webinarConfig?.requiresInviteCode ? "warning" : "off"
-                    }
-                    pillLabel={
-                      webinarConfig?.requiresInviteCode ? "Protected" : "Open"
-                    }
-                    roleBadge={
-                      webinarRole ? (
-                        <span className="rounded-full border border-white/12 px-2 py-0.5 text-[11.5px] capitalize text-white/55">
-                          {webinarRole}
-                        </span>
-                      ) : null
-                    }
-                    onSave={() =>
-                      void withWebinarTask(
-                        async () => {
-                          await updateWebinarConfig({
-                            inviteCode: inviteCodeInput.trim(),
-                          });
-                        },
-                        { clearInviteInput: true },
-                      )
-                    }
-                    onRemove={() =>
-                      void withWebinarTask(async () => {
-                        await updateWebinarConfig({ inviteCode: null });
-                      })
-                    }
-                  />
-
-                  <Separator />
-
-                  <div className="px-4 pb-3 pt-1">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="text-[14px] text-[#fafafa]">Webinar link</span>
-                    </div>
-
-                    {currentLink ? (
-                      <>
-                        <div className="mb-2 flex items-center gap-2 rounded-[10px] border border-white/[0.14] bg-[#131316] px-3 py-2.5">
-                          <Link2
-                            size={ICON_SIZE}
-                            strokeWidth={ICON_STROKE}
-                            className="shrink-0 text-[rgba(250,250,250,0.56)]"
-                          />
-                          <span className="min-w-0 flex-1 truncate text-[14px] text-[rgba(250,250,250,0.56)]">
-                            {currentLink}
-                          </span>
-                        </div>
-
-                        <input
-                          type="text"
-                          value={customLinkCodeInput}
-                          onChange={(event) =>
-                            setCustomLinkCodeInput(
-                              normalizeWebinarLinkCodeInput(event.target.value),
-                            )
-                          }
-                          className={inputClass}
-                          placeholder="custom-slug"
-                          style={
-                            isCustomLinkCodeValid
-                              ? undefined
-                              : { borderColor: color.danger }
-                          }
-                        />
-                        {!isCustomLinkCodeValid ? (
-                          <p
-                            className="mt-1 text-[11.5px]"
-                            style={{ color: color.danger }}
-                          >
-                            Use 3-32 lowercase letters, numbers or hyphens.
-                          </p>
-                        ) : null}
-
-                        <div className="mt-2 flex items-center gap-2">
-                          <ActionBtn
-                            variant="secondary"
-                            working={isWebinarWorking}
-                            disabled={isWebinarWorking || !isCustomLinkCodeValid}
-                            onClick={() =>
-                              void withWebinarTask(async () => {
-                                if (!onGenerateWebinarLink) {
-                                  throw new Error("Link generation is unavailable.");
-                                }
-                                if (normalizedCustomLinkCode) {
-                                  await updateWebinarConfig({
-                                    linkSlug: normalizedCustomLinkCode,
-                                  });
-                                }
-                                const response = await onGenerateWebinarLink();
-                                await applyWebinarLink(response);
-                              })
-                            }
-                          >
-                            <Link2 size={15} strokeWidth={ICON_STROKE} />
-                            Generate
-                          </ActionBtn>
-
-                          {rotateConfirming ? (
-                            <span className="flex items-center gap-1 text-[13px] text-white/55">
-                              Rotate?
-                              <ActionBtn
-                                variant="primary"
-                                working={isWebinarWorking}
-                                disabled={isWebinarWorking}
-                                onClick={() =>
-                                  void withWebinarTask(async () => {
-                                    if (!onRotateWebinarLink) {
-                                      throw new Error("Link rotation is unavailable.");
-                                    }
-                                    const response = await onRotateWebinarLink();
-                                    await applyWebinarLink(response);
-                                    setRotateConfirming(false);
-                                  })
-                                }
-                              >
-                                Confirm
-                              </ActionBtn>
-                              <TextButton onClick={() => setRotateConfirming(false)}>
-                                Cancel
-                              </TextButton>
-                            </span>
-                          ) : (
-                            <ActionBtn
-                              variant="secondary"
-                              disabled={isWebinarWorking}
-                              onClick={() => setRotateConfirming(true)}
-                            >
-                              <RotateCw size={15} strokeWidth={ICON_STROKE} />
-                              Rotate
-                            </ActionBtn>
-                          )}
-
-                          <ActionBtn
-                            variant="secondary"
-                            disabled={isWebinarWorking || !currentLink}
-                            onClick={() =>
-                              void withWebinarTask(async () => {
-                                const copied = await copyToClipboard(currentLink);
-                                if (!copied) {
-                                  throw new Error("Clipboard access failed.");
-                                }
-                                showLinkCopied();
-                              })
-                            }
-                          >
-                            {linkCopied ? (
-                              <Check
-                                size={15}
-                                strokeWidth={ICON_STROKE}
-                                style={{ color: color.success }}
-                              />
-                            ) : (
-                              <Copy size={15} strokeWidth={ICON_STROKE} />
-                            )}
-                            {linkCopied ? "Copied" : "Copy"}
-                          </ActionBtn>
-                        </div>
-                      </>
-                    ) : (
-                      <div className="flex items-center justify-center gap-2 rounded-[10px] border border-white/[0.14] bg-[#131316] px-3 py-3">
-                        <Link2
-                          size={ICON_SIZE}
-                          strokeWidth={ICON_STROKE}
-                          className="shrink-0 text-[rgba(250,250,250,0.56)]"
-                        />
-                        <span className="flex-1 text-[13px] text-[rgba(250,250,250,0.56)]">
-                          No link yet
-                        </span>
-                        <ActionBtn
-                          variant="primary"
-                          working={isWebinarWorking}
-                          disabled={isWebinarWorking}
-                          className="min-w-[80px]"
-                          onClick={() =>
-                            void withWebinarTask(async () => {
-                              if (!onGenerateWebinarLink) {
-                                throw new Error("Link generation is unavailable.");
-                              }
-                              const response = await onGenerateWebinarLink();
-                              await applyWebinarLink(response);
-                            })
-                          }
-                        >
-                          Generate
-                        </ActionBtn>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : null}
-            </>
-          ) : null}
-        </div>
+        )}
+        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[#fafafa]">
+          {PAGE_TITLES[page]}
+        </h2>
+        <button type="button" onClick={onClose} aria-label="Close host controls" className={headerButtonClass}>
+          <X aria-hidden size={18} strokeWidth={ICON_STROKE} />
+        </button>
       </div>
-    </>
+      <PanelNoticeSlot />
+      <div
+        key={page}
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-4 [scrollbar-color:rgba(250,250,250,0.18)_transparent] [scrollbar-width:thin]"
+      >
+        {page === "controls" ? (
+          <ControlsPage {...props} returnedFrom={view.returnedFrom} onOpen={(next) => setView({ page: next })} />
+        ) : page === "invite-code" ? (
+          <Group>
+            <CodeForm
+              setting="inviteCode"
+              saves={saves}
+              label="Invite code"
+              isSet={props.meetingConfig.requiresInviteCode}
+              version={props.meetingConfig.inviteCodeVersion}
+              note="New people can't join without this code."
+              onSave={(inviteCode) => onUpdateMeetingConfig?.({ inviteCode })}
+            />
+          </Group>
+        ) : webinarConfig ? (
+          <WebinarPage {...props} config={webinarConfig} saves={saves} />
+        ) : null}
+      </div>
+    </aside>
   );
 }

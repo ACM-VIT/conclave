@@ -131,7 +131,7 @@
   },
   "packages/meeting-core/src/guest-join-claims.ts": {
     "conclave/no-comments": {
-      "count": 14
+      "count": 12
     }
   },
   "packages/meeting-core/src/host-commands.ts": {
@@ -171,7 +171,7 @@
   },
   "packages/meeting-core/test/video-encodings.test.ts": {
     "conclave/no-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/sfu/config/classes/AdmissionLedger.ts": {
@@ -326,7 +326,7 @@
   },
   "packages/sfu/server/apps/authority/roomAuthority.ts": {
     "conclave/no-comments": {
-      "count": 125
+      "count": 124
     }
   },
   "packages/sfu/server/apps/authority/store.ts": {
@@ -481,7 +481,7 @@
   },
   "packages/sfu/server/socket/handlers/joinRoom.ts": {
     "conclave/no-comments": {
-      "count": 100
+      "count": 97
     }
   },
   "packages/sfu/server/socket/handlers/mediaHandlers.ts": {

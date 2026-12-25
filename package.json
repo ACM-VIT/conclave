@@ -1,7 +1,7 @@
 {
   "name": "conclave",
   "private": true,
-  "packageManager": "pnpm@12.16.1",
+  "packageManager": "pnpm@12.30.1",
   "workspaces": [
     "apps/*",
     "packages/*"
@@ -29,9 +29,9 @@
     "test:quality-harness": "node --test scripts/quality/*.test.mjs",
     "test:deploy-preflight": "node --test scripts/deploy-sfu-preflight.test.mjs scripts/deploy-sfu.test.mjs scripts/deploy-sfu-state.test.mjs scripts/deploy-browser-service.test.mjs",
     "test:deploy-crash": "node --test scripts/deploy-sfu-crash.test.mjs",
-    "test:deploy-fuzz": "node --test scripts/deploy-sfu-fuzz.test.mjs",
-    "test:deploy-fuzz-b": "DEPLOY_FUZZ_SEED=71 DEPLOY_FUZZ_RUNS=65 node --test --test-name-pattern=fault scripts/deploy-sfu-fuzz.test.mjs",
-    "test:deploy-fuzz-c": "DEPLOY_FUZZ_SEED=136 DEPLOY_FUZZ_RUNS=65 node --test --test-name-pattern=fault scripts/deploy-sfu-fuzz.test.mjs",
+    "test:deploy-fuzz": "DEPLOY_FUZZ_SEED=1 DEPLOY_FUZZ_RUNS=52 node --test scripts/deploy-sfu-fuzz.test.mjs",
+    "test:deploy-fuzz-b": "DEPLOY_FUZZ_SEED=53 DEPLOY_FUZZ_RUNS=74 node --test --test-name-pattern=fault scripts/deploy-sfu-fuzz.test.mjs",
+    "test:deploy-fuzz-c": "DEPLOY_FUZZ_SEED=127 DEPLOY_FUZZ_RUNS=74 node --test --test-name-pattern=fault scripts/deploy-sfu-fuzz.test.mjs",
     "test:deploy-compose": "CONCLAVE_REQUIRE_DOCKER=1 node --test scripts/deploy-sfu-preflight.test.mjs",
     "test:cloudflare-manifests": "node --test scripts/cloudflare-manifests.test.mjs",
     "test:backup": "node --test scripts/backup/backup-restore.test.mjs",
@@ -59,8 +59,9 @@
     "comments:tools": "node scripts/quality/comments/tools.mjs",
     "comments:sweep": "node scripts/quality/comments/sweep.mjs && node scripts/quality/comments/ratchet.mjs --full && oxlint --disable-nested-config --prune-suppressions . && pnpm -C apps/web exec oxlint --disable-nested-config --prune-suppressions . && node scripts/quality/comments/ratchet.mjs --update",
     "comments:prune": "pnpm run comments:sweep",
-    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run test:comments && pnpm -C packages/apps-sdk run check:apps && pnpm run check:video-effect-assets && pnpm run check:swift-events && pnpm run check:native-tokens && pnpm run check:native-icons && pnpm run check:native-embed && pnpm run check:native-emoji && pnpm run check:native-game-fixtures && pnpm run check:native-test-stores && pnpm run check:join-deadlines && pnpm run check:json-store-fixtures && pnpm run check:docker-context && pnpm run check:sfu-source-manifest",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test:comments && pnpm -C packages/apps-sdk run check:apps && pnpm run check:video-effect-assets && pnpm run check:swift-events && pnpm run check:native-tokens && pnpm run check:native-icons && pnpm run check:native-embed && pnpm run check:native-emoji && pnpm run check:native-game-fixtures && pnpm run check:native-test-stores && pnpm run check:join-deadlines && pnpm run check:json-store-fixtures && pnpm run check:docker-context && pnpm run check:sfu-source-manifest && pnpm run test",
     "check:native-embed": "pnpm -C packages/apps-sdk run check:native-embed",
+    "precheck": "node scripts/slots.mjs check || true",
     "generate:native-emoji": "node scripts/gen-native-emoji-shortcodes.mjs",
     "check:native-test-stores": "node scripts/check-native-test-stores.mjs",
     "check:json-store-fixtures": "pnpm -C packages/sfu exec tsx scripts/write-staging-rollback-fixtures.ts --check",
@@ -77,11 +78,11 @@
   },
   "devDependencies": {
     "@csstools/css-tokenizer": "4.0.3",
-    "konsistent": "1.0.0-beta.13",
+    "konsistent": "1.0.0-beta.15",
     "mdast-util-from-markdown": "2.1.0",
-    "oxc-parser": "0.161.0",
-    "oxlint": "1.96.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxc-parser": "0.164.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
     "sh-syntax": "0.8.7",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "yaml": "^2.9.1"

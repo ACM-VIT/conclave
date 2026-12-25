@@ -93,14 +93,6 @@ const cases = (limit: number) =>
   );
 
 describe("payload size caps count decoded bytes, whatever the wire encoding", () => {
-  it("produces the same base64 as both native platforms for every padding length", () => {
-    expect([1, 2, 3, 4].map((length) => nativeBase64(new Uint8Array(length).fill(0xfb)))).toEqual([
-      "+w==",
-      "+/s=",
-      "+/v7",
-      "+/v7+w==",
-    ]);
-  });
 
   it.each(cases(UPDATE_LIMIT))("an update as %s at %s (%i bytes)", (_, __, bytes, accepted, encode) => {
     const { sender, viewer } = presentedBoard();

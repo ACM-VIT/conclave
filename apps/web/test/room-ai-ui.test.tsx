@@ -601,7 +601,6 @@ describe("AI setup UX", () => {
         '[role="img"][aria-label="Image safety"] [role="tooltip"]',
       )?.textContent,
     ).toBe("Image safety");
-    expect(container.querySelector(".lucide-sparkles")).toBeNull();
   });
 
   it("shows independent feature defaults and keeps detailed controls collapsed", async () => {

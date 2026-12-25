@@ -352,6 +352,13 @@ export class Client {
     return this.consumers.get(producerId);
   }
 
+  getLiveConsumerGenerations(producerId: string): Consumer[] {
+    return (this.consumerIdsByProducerId.get(producerId) ?? []).flatMap((id) => {
+      const consumer = this.consumersById.get(id);
+      return consumer && !consumer.closed ? [consumer] : [];
+    });
+  }
+
   getConsumerById(consumerId: string): Consumer | undefined {
     return this.consumersById.get(consumerId);
   }

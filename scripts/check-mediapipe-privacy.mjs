@@ -14,8 +14,6 @@ import {
 const root = resolve(import.meta.dirname, "..");
 const sdkRoot = resolve(root, "node_modules/@mediapipe/tasks-vision");
 const bundles = ["vision_bundle.mjs", "vision_bundle.cjs", "vision_bundle.js"];
-const disabledLogger =
-  "function(t){/* Conclave: optional metrics logger disabled. */t.o=void 0}(t)";
 const model = resolve(
   root,
   "apps/web/public/mediapipe/models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
@@ -31,10 +29,10 @@ const server = createServer((request, response) => {
   if (bundles.includes(bundle)) {
     let source = readFileSync(resolve(sdkRoot, bundle), "utf8");
     if (url.searchParams.has("control")) {
-      const logger = bundle.endsWith(".js") ? "Oh" : "Nh";
+      const [factory, logger] = bundle.endsWith(".js") ? ["Ch", "Rh"] : ["Rh", "Ih"];
       const restored = source.replace(
-        disabledLogger,
-        `function(t,e){e=e.runningMode??"";var r=t.h.Sa();t.o=new ${logger}(t.D(),e,r)}(t,n)`,
+        `function ${factory}(){return void 0}`,
+        `function ${factory}(t,e,r){return new ${logger}(t,e,r)}`,
       );
       assert.notEqual(restored, source, `${bundle}: patched logger line not found`);
       source = restored;

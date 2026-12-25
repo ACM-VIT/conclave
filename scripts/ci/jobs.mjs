@@ -4,6 +4,25 @@ import { fileURLToPath } from "node:url";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+const deployFuzz = {
+  budgetSeconds: 480,
+  budgetFrom: "run",
+  tmpInMemory: true,
+  passOnce: [
+    "scripts/deploy-sfu.sh",
+    "scripts/deploy-sfu.ps1",
+    "scripts/deploy-sfu-preflight.mjs",
+    "scripts/deploy-sfu-fuzz.test.mjs",
+    "scripts/host_lock.py",
+    "scripts/test-support",
+    "scripts/ci",
+    "packages/sfu/config/workerSettings.mjs",
+    "docker-compose.sfu.yml",
+    ".github/actions/setup",
+    ".github/workflows/ci.yml",
+  ],
+};
+
 export const jobs = {
   lint: {
     budgetSeconds: 150,
@@ -16,25 +35,20 @@ export const jobs = {
     ],
   },
   deploy: {
-    budgetSeconds: 540,
+    budgetSeconds: 300,
     budgetFrom: "run",
-    tasks: [{ dir: ".", script: "test:deploy-preflight" }, { dir: ".", script: "test:deploy-crash" }, { dir: ".", script: "test:deploy-compose" }],
+    tmpInMemory: true,
+    tasks: [{ dir: ".", script: "test:deploy-preflight" }, { dir: ".", script: "test:deploy-compose" }],
   },
-  "fuzz-a": {
-    budgetSeconds: 1080,
+  "deploy-crash": {
+    budgetSeconds: 300,
     budgetFrom: "run",
-    tasks: [{ dir: ".", script: "test:deploy-fuzz" }],
+    tmpInMemory: true,
+    tasks: [{ dir: ".", script: "test:deploy-crash" }],
   },
-  "fuzz-b": {
-    budgetSeconds: 1080,
-    budgetFrom: "run",
-    tasks: [{ dir: ".", script: "test:deploy-fuzz-b" }],
-  },
-  "fuzz-c": {
-    budgetSeconds: 1080,
-    budgetFrom: "run",
-    tasks: [{ dir: ".", script: "test:deploy-fuzz-c" }],
-  },
+  "fuzz-a": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz" }] },
+  "fuzz-b": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz-b" }] },
+  "fuzz-c": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz-c" }] },
   typecheck: {
     budgetSeconds: 75,
     tasks: [
@@ -64,21 +78,24 @@ export const jobs = {
   "test-sfu": {
     budgetSeconds: 110,
     budgetFrom: "run",
+    tmpInMemory: true,
     tasks: [{ dir: "packages/sfu", script: "test:unit", args: ["--shard=1/2"] }],
   },
   "test-sfu-b": {
     budgetSeconds: 110,
     budgetFrom: "run",
+    tmpInMemory: true,
     tasks: [{ dir: "packages/sfu", script: "test:unit", args: ["--shard=2/2"] }],
   },
   "test-transcript-oracle": {
-    budgetSeconds: 300,
+    budgetSeconds: 240,
     budgetFrom: "run",
     tasks: [{ dir: "apps/web", script: "test:transcript-oracle" }],
   },
   "test-backup": {
     budgetSeconds: 300,
     budgetFrom: "run",
+    tmpInMemory: true,
     tasks: [{ dir: ".", script: "test:backup" }],
   },
   "test-sfu-app-model": {
@@ -98,6 +115,7 @@ export const jobs = {
     budgetSeconds: 100,
     budgetFrom: "run",
     tasks: [
+      { dir: ".", script: "precheck" },
       { dir: ".", script: "lint:comments" },
       { dir: ".", script: "test:comments" },
       { dir: ".", script: "test:quality-harness" },

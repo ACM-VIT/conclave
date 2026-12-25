@@ -391,7 +391,7 @@
   },
   "src/app/lib/telemetry.ts": {
     "conclave/no-comments": {
-      "count": 50
+      "count": 47
     }
   },
   "src/app/lib/types.ts": {
@@ -431,7 +431,7 @@
   },
   "src/app/meets-client.tsx": {
     "conclave/no-comments": {
-      "count": 7
+      "count": 5
     }
   },
   "src/lib/bounded-request-body.ts": {

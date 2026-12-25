@@ -902,7 +902,8 @@ struct AdminControlsSheetView: View {
             action(key)
         } label: {
             HStack(spacing: ACMSpacing.xs) {
-                Text(key)
+                Text(HostControlsPolicy.accessTitle(key, names: viewModel.state.adminAccessNames,
+                                                    account: "Signed-in person", guest: "Guest"))
                     .font(ACMFont.trial(13, weight: .medium))
                     .foregroundStyle(ACMColors.text)
                     .lineLimit(1)

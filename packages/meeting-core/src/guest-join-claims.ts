@@ -129,17 +129,9 @@ export const issueSelfNamedGuestClaims = (claims: {
 }): IssuedClaims<SelfNamedGuestClaims> =>
   issue(selfNamedGuestClaimsSchema.safeParse(claims));
 
-/** The part of any join token that says who it is for. */
 const joinTokenSubjectSchema = z.object({
-  email: z.string().optional(),
-  userId: z.string().optional(),
+  userId: z.string().trim().min(1).refine((userId) => !userId.includes("@")),
 });
 
-/**
- * The user key a join token names, read the way the SFU reads it: the
- * account's email when there is one, else the user id.
- */
-export const readJoinTokenSubject = (claims: unknown): string | null => {
-  const subject = joinTokenSubjectSchema.safeParse(claims).data;
-  return subject?.email?.trim().toLowerCase() || subject?.userId?.trim() || null;
-};
+export const readJoinTokenSubject = (claims: unknown): string | null =>
+  joinTokenSubjectSchema.safeParse(claims).data?.userId ?? null;

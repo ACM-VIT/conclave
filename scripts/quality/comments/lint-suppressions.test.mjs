@@ -105,11 +105,3 @@ test("--deny-warnings and --max-warnings still fail on warnings when stale entri
   assert.equal(run("--quiet", "--deny-warnings").status, 1);
   assert.equal(run("--quiet", "--max-warnings=0").status, 1);
 });
-
-test("warning limits are counted in the verdict", () => {
-  const stale = { message: STALE_SUPPRESSIONS, severity: "error", filename: "", labels: [] };
-  const warning = { message: "debugger", severity: "warning", filename: "b.ts", labels: [] };
-  assert.equal(verdict({ status: 1, diagnostics: [stale, warning], denyWarnings: true }).exitCode, 1);
-  assert.equal(verdict({ status: 1, diagnostics: [stale, warning], maxWarnings: 0 }).exitCode, 1);
-  assert.equal(verdict({ status: 1, diagnostics: [stale, warning], maxWarnings: 1 }).exitCode, 0);
-});

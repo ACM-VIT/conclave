@@ -57,7 +57,7 @@ export const registerDisplayNameHandlers = (
           return;
         }
 
-        const displayName = normalizeDisplayName(data.displayName);
+        const displayName = normalizeDisplayName(data.displayName, user ?? {});
         if (!displayName) {
           respond(callback, { error: "Display name cannot be empty" });
           return;

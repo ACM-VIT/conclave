@@ -79,7 +79,7 @@ test("the required test check fails unless every test runner succeeds", async ()
   const workflow = parse(await readFile(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8"));
   const gate = workflow.jobs["test-result"];
   assert.equal(gate?.name, "test");
-  assert.deepEqual(gate.needs, ["test-unit", "test-sfu", "test-sfu-b", "test-transcript-oracle", "test-backup", "test-sfu-app-model"]);
+  assert.deepEqual(gate.needs, ["test-unit", "test-sfu", "test-sfu-b", "test-transcript-oracle", "test-backup", "test-sfu-app-model", "test-deploy-fuzz"]);
   assert.equal(gate.if, "${{ always() }}");
   assert.equal("continue-on-error" in gate, false);
   assert.equal(gate.steps.length, 1);
@@ -92,6 +92,7 @@ test("the required test check fails unless every test runner succeeds", async ()
     TEST_TRANSCRIPT_ORACLE_RESULT: "${{ needs.test-transcript-oracle.result }}",
     TEST_BACKUP_RESULT: "${{ needs.test-backup.result }}",
     TEST_SFU_APP_MODEL_RESULT: "${{ needs.test-sfu-app-model.result }}",
+    TEST_DEPLOY_FUZZ_RESULT: "${{ needs.test-deploy-fuzz.result }}",
   });
   const names = Object.keys(step.env);
   const allPassed = Object.fromEntries(names.map((name) => [name, "success"]));
@@ -144,11 +145,35 @@ test("the workflow runs every job in scripts/ci/jobs.mjs and never skips one", a
     workflow.jobs["test-transcript-oracle"],
     workflow.jobs["test-backup"],
     workflow.jobs["test-sfu-app-model"],
+    workflow.jobs["test-deploy-fuzz"],
   ];
   const matrix = runners.flatMap((job) => job.strategy?.matrix.job ?? [job.env.CI_JOB]);
   assert.equal(workflow.jobs.ci.env.CI_JOB, "${{ matrix.job }}");
   assert.deepEqual(matrix.toSorted(), Object.keys(jobs).toSorted());
   for (const runner of runners) assert.deepEqual(runStepProblems(runner), []);
+});
+
+test("the three fuzz jobs run seeds 1 to 200 between them, each once, and one runs the fixed cases", async () => {
+  const { scripts } = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
+  const commands = Object.entries(jobs).filter(([job]) => job.startsWith("fuzz-")).map(([, { tasks }]) => scripts[tasks[0].script]);
+  const seeds = commands.flatMap((command) => {
+    const [, first, runs] = /^DEPLOY_FUZZ_SEED=(\d+) DEPLOY_FUZZ_RUNS=(\d+) node --test /.exec(command).map(Number);
+    return Array.from({ length: runs }, (_, index) => first + index);
+  });
+  assert.deepEqual(seeds.toSorted((a, b) => a - b), Array.from({ length: 200 }, (_, index) => index + 1));
+  assert.equal(commands.filter((command) => !command.includes("--test-name-pattern")).length, 1);
+});
+
+test("a pass marker is uploaded only from the run step's own output, after it", async () => {
+  const workflow = parse(await readFile(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8"));
+  const { steps, permissions } = workflow.jobs["test-deploy-fuzz"];
+  const uploads = steps.filter(({ uses }) => uses?.startsWith("actions/upload-artifact@"));
+  assert.equal(uploads.length, 1);
+  assert.ok(steps.indexOf(uploads[0]) > steps.findIndex(({ id }) => id === "run"));
+  assert.equal(uploads[0].if, "steps.run.outputs.pass-marker != ''");
+  assert.equal(uploads[0].with.name, "${{ steps.run.outputs.pass-marker }}");
+  assert.equal(uploads[0].with.path, "${{ steps.run.outputs.pass-marker-file }}");
+  assert.deepEqual(permissions, { contents: "read", actions: "read" });
 });
 
 test("the workflow guard rejects a run step that can be skipped or ignored", () => {

@@ -2,7 +2,9 @@ import {
   GUEST_SEAT_KEY_PREFIX,
   MAX_BROWSER_GUEST_PASSES,
 } from "@conclave/meeting-core/guest-join-claims";
-import { isGuestUserKey } from "../../server/identity.js";
+import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identity.server";
+import type { WebcamTopLayerDemand } from "@conclave/meeting-core/webcam-top-layer-demand";
+import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
 import { RoomAiCredentials } from "../../server/roomAiCredentials.js";
 import { RoomApps } from "../../server/roomApps.js";
@@ -54,6 +56,11 @@ import {
   type WebcamReceiverCapacityEvaluation,
   type WebcamReceiverCapacityTransitionReservation,
 } from "../../server/webcamReceiverCapacityProof.js";
+import {
+  consumerWantsLayer,
+  getParkableTopLayer,
+  WebcamTopLayerDemandTracker,
+} from "../../server/webcamTopLayerDemand.js";
 
 export interface RoomOptions {
   incarnationId?: string;
@@ -457,6 +464,7 @@ export class Room {
   private webcamCodecPolicyUpgradeTimer: NodeJS.Timeout | null = null;
   private readonly webcamReceiverCapacityProofCoordinator:
     WebcamReceiverCapacityProofCoordinator;
+  private readonly webcamTopLayerDemand: WebcamTopLayerDemandTracker;
 
   private readonly webcamVp9Enabled: boolean;
   private guestIdentityMerger: GuestIdentityMerger | null = null;
@@ -493,6 +501,20 @@ export class Room {
           );
         },
       });
+    this.webcamTopLayerDemand = new WebcamTopLayerDemandTracker({
+      isTopLayerWanted: (producerId) => this.isWebcamTopLayerWanted(producerId),
+      tellOwner: (producerId, demand) => {
+        const owner = this.producerIndex.get(producerId)?.userId;
+        if (!owner) return;
+        this.clients
+          .get(owner)
+          ?.socket.emit("webcamTopLayerDemand", {
+            roomId: this.id,
+            producerId,
+            ...demand,
+          } satisfies WebcamTopLayerDemand);
+      },
+    });
   }
 
   get rtpCapabilities(): RtpCapabilities {
@@ -683,6 +705,22 @@ export class Room {
     this.webcamCodecPolicyUpgradeTimer.unref?.();
   }
 
+  private isWebcamTopLayerWanted(producerId: string): boolean | null {
+    const entry = this.producerIndex.get(producerId);
+    if (!entry || !this.isProducerIndexEntryActive(producerId, entry)) {
+      return null;
+    }
+    const topLayer = getParkableTopLayer(entry.producer);
+    if (topLayer === null) return null;
+    for (const client of this.clients.values()) {
+      const generations = client.getLiveConsumerGenerations(producerId);
+      if (generations.some((consumer) => consumerWantsLayer(consumer, topLayer))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private evaluateWebcamReceiverCapacityProof(
     producerId: string,
   ): WebcamReceiverCapacityEvaluation {
@@ -869,9 +907,11 @@ export class Room {
       entry.producer.kind !== "video"
     ) {
       this.webcamReceiverCapacityProofCoordinator.remove(producerId);
+      this.webcamTopLayerDemand.remove(producerId);
       return;
     }
     this.webcamReceiverCapacityProofCoordinator.refresh(producerId);
+    this.webcamTopLayerDemand.refresh(producerId);
   }
 
   refreshWebcamReceiverCapacityProofs(): void {
@@ -887,6 +927,7 @@ export class Room {
       }
     }
     this.webcamReceiverCapacityProofCoordinator.refreshAll(producerIds);
+    this.webcamTopLayerDemand.refreshAll(producerIds);
   }
 
   // Whether `userKey` still has a seat, a waiting-room entry, or anything a
@@ -962,6 +1003,7 @@ export class Room {
    * the two would leave the new right open to anyone who names the key.
    */
   private releaseGuestIdentity(userKey: string): void {
+    if (this.publicKeysByAccount.has(userKey)) this.rememberAccount(userKey);
     if (!this.guestProofsByUserKey.has(userKey)) return;
     if (this.guestIdentitiesToRelease.size === 0) {
       queueMicrotask(() => this.releaseUnheldGuestIdentities());
@@ -1563,6 +1605,7 @@ export class Room {
   }
 
   private stopWaiting(userKey: string): void {
+    this.keepNameOf(userKey, this.pendingClients.get(userKey)?.displayName);
     this.pendingClients.delete(userKey);
     const filed = this.waitingGuestByKey.get(userKey);
     if (!filed) return;
@@ -1669,12 +1712,68 @@ export class Room {
     this.trimGuestRecords();
   }
 
+  private readonly publicKeysByAccount = new Map<string, string>();
+  private readonly accountsByPublicKey = new Map<string, string>();
+  private readonly recentAccounts = new Set<string>();
+
+  private rememberAccount(userKey: string): void {
+    this.recentAccounts.delete(userKey);
+    this.recentAccounts.add(userKey);
+    if (this.recentAccounts.size <= config.lobbyDecisionRecordLimit) return;
+    for (const oldest of this.recentAccounts) {
+      this.recentAccounts.delete(oldest);
+      if (this.holdsUserKey(oldest)) return;
+      const publicKey = this.publicKeysByAccount.get(oldest);
+      this.publicKeysByAccount.delete(oldest);
+      if (publicKey) this.accountsByPublicKey.delete(publicKey);
+      return;
+    }
+  }
+
+  readonly publicUserKey = (userKey: string): string => {
+    if (!isAccountKey(userKey)) return userKey;
+    const known = this.publicKeysByAccount.get(userKey);
+    if (known !== undefined) return known;
+    const publicKey = userKeyShownIn({ clientId: this.clientId, roomId: this.id }, userKey);
+    this.publicKeysByAccount.set(userKey, publicKey);
+    this.accountsByPublicKey.set(publicKey, userKey);
+    this.rememberAccount(userKey);
+    return publicKey;
+  };
+
+  namedUserKey(name: string): string | null {
+    if (isPersonKey(name)) return this.accountsByPublicKey.get(name) ?? null;
+    return isAccountKey(name) ? name.toLowerCase() : name;
+  }
+
+  private readonly namesOfThoseWhoLeft = new Map<string, string>();
+
+  private keepNameOf(userKey: string, displayName: string | undefined): void {
+    if (!displayName) return;
+    this.namesOfThoseWhoLeft.delete(userKey);
+    this.namesOfThoseWhoLeft.set(userKey, displayName);
+    if (this.namesOfThoseWhoLeft.size <= config.lobbyDecisionRecordLimit) return;
+    for (const oldest of this.namesOfThoseWhoLeft.keys()) {
+      this.namesOfThoseWhoLeft.delete(oldest);
+      return;
+    }
+  }
+
+  lastNameOf(userKey: string): string | undefined {
+    return (
+      this.displayNamesByKey.get(userKey) ??
+      this.pendingClients.get(userKey)?.displayName ??
+      this.namesOfThoseWhoLeft.get(userKey)
+    );
+  }
+
   setUserIdentity(
     userId: string,
     userKey: string,
     displayName: string,
     options?: { forceDisplayName?: boolean; guestProof?: string },
   ): void {
+    this.publicUserKey(userKey);
     this.userKeysById.set(userId, userKey);
     if (options?.guestProof) {
       this.bindGuestProof(userKey, options.guestProof);
@@ -1756,6 +1855,7 @@ export class Room {
         }
       }
       if (!stillPresent) {
+        this.keepNameOf(departingUserKey, this.displayNamesByKey.get(departingUserKey));
         this.displayNamesByKey.delete(departingUserKey);
         this.releaseGuestIdentity(departingUserKey);
       }
@@ -2588,6 +2688,7 @@ export class Room {
       activeEntry.producer.kind === "video"
     ) {
       this.webcamReceiverCapacityProofCoordinator.remove(producerId);
+      this.webcamTopLayerDemand.remove(producerId);
     }
     this.producerIndex.delete(producerId);
   }
@@ -3491,6 +3592,7 @@ export class Room {
     this.aiCredentials.clear();
     this.cancelWebcamCodecPolicyUpgrade();
     this.webcamReceiverCapacityProofCoordinator.close();
+    this.webcamTopLayerDemand.close();
     for (const pending of this.pendingDisconnects.values()) {
       clearTimeout(pending.timeout);
       if (pending.notificationTimeout) {
@@ -3528,6 +3630,10 @@ export class Room {
       this.router.close();
     }
     this.userKeysById.clear();
+    this.publicKeysByAccount.clear();
+    this.accountsByPublicKey.clear();
+    this.recentAccounts.clear();
+    this.namesOfThoseWhoLeft.clear();
     this.hostReasonsByKey.clear();
     this.primaryHostUserKey = null;
     this.displayNamesByKey.clear();
@@ -3839,6 +3945,7 @@ export class Room {
     const report = this.onRecoverableChange;
     this.onRecoverableChange = null;
     this.restoreGuestPasses(lost.guestPasses);
+    [...lost.adminUserKeys, ...lost.readmissionRequiredUserKeys].forEach(this.publicUserKey);
     for (const userKey of lost.readmissionRequiredUserKeys) {
       this.readmissionRequiredUserKeys.add(userKey);
     }

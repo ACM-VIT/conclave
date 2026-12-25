@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireSfuSessionUser } from "@/lib/sfu-user-auth";
 import {
   deleteInstantVoiceClone,
+  ownsVoice,
   verifyVoiceToken,
 } from "@/lib/tts-voice";
 
@@ -18,7 +19,7 @@ export async function POST(request: Request): Promise<NextResponse> {
       return NextResponse.json({ error: "Missing cloned voice token." }, { status: 400 });
     }
     const voice = await verifyVoiceToken(token, { allowExpired: true });
-    if (voice.ownerId !== auth.user.id) {
+    if (!ownsVoice(auth.user, voice)) {
       return NextResponse.json(
         { error: "Only the voice owner can delete this clone." },
         { status: 403 },

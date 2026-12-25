@@ -18,21 +18,21 @@ Set AI provider keys and gateway URLs on the SFU; routed web chat and notes use 
 
 ## Telemetry
 
-Web errors and call-quality events go to PostHog through `/ingest` on our own site, never straight from the browser. The SFU sends its own exceptions and game events.
+Web errors and call-quality events go to PostHog through `/ingest` on our own site, never straight from the browser. The SFU sends its own exceptions and game events. Every event turns off PostHog's location lookup. The browser's random ID lives only in the `conclave_telemetry_id` cookie, which ends 365 days after the last visit ([ADR 0044](../adr/0044-the-browser-telemetry-id-lives-only-in-our-cookie.md)).
 
 | Where | Variable | Effect |
 | --- | --- | --- |
-| Web build | `NEXT_PUBLIC_POSTHOG_KEY` | Project key. Without it the browser sends nothing. |
-| Web server | `POSTHOG_INGEST_HOST` | PostHog host that `/ingest` forwards to. Falls back to `NEXT_PUBLIC_POSTHOG_HOST`; with neither, `/ingest` answers 503. |
+| Web build | `NEXT_PUBLIC_POSTHOG_KEY` | Project key, a build variable where `cf:build` runs (Cloudflare Workers Builds, or your shell), never committed. Without it the browser sends nothing. `scripts/deploy-web-staging.sh` clears it. |
+| Web server | `POSTHOG_INGEST_HOST` | PostHog host that `/ingest` forwards to, read at run time from the production `vars` in `apps/web/wrangler.jsonc`. Falls back to `NEXT_PUBLIC_POSTHOG_HOST`; with neither, `/ingest` answers 503. |
 | Web dev | `NEXT_PUBLIC_POSTHOG_DEV=1` | Lets `next dev` send events. |
 | Web deploy | `CI=true`, `POSTHOG_SOURCEMAPS_UPLOAD=1`, `POSTHOG_CLI_API_KEY`, `POSTHOG_CLI_PROJECT_ID`; optional `POSTHOG_CLI_HOST` (default `https://eu.posthog.com`) | `cf:build` uploads source maps only when all four are set (`apps/web/scripts/posthog-sourcemaps-policy.mjs`), and needs `posthog-cli` on `PATH`. Without it the upload warns and the deploy goes on without readable stacks. |
-| SFU | `SFU_POSTHOG_KEY`, `SFU_POSTHOG_HOST` | See `packages/sfu/server/analytics/settings.ts`. |
+| SFU | `SFU_POSTHOG_KEY`; optional `SFU_POSTHOG_HOST` (default `https://eu.i.posthog.com`) | Put them in `packages/sfu/.env` on the VM; the next `deploy-sfu.sh` passes them to `sfu-a` and `sfu-b`. Without a key, or with `SFU_POSTHOG_ENABLED=0`, the SFU sends nothing. Staging reads only `STAGING_SFU_POSTHOG_KEY`. |
 
 To roll the web Worker back to a checkout from before a Durable Object migration, build it with `node apps/web/scripts/worker-recovery.mjs <older checkout>/apps/web`, then run `pnpm -C apps/web cf:deploy` in that tree.
 
 ## Security headers
 
-The CSP in `apps/web/src/lib/security-headers.ts` is report-only. Browsers post violations to `/api/csp-report`, which logs one `[csp-report]` line per report and answers 204. The route rate-limits through the `CSP_REPORT_RATE_LIMITER` binding in `apps/web/wrangler.jsonc`; a production Worker without it answers 503 and logs nothing, so silence means nothing until reports are proven to arrive. Static files skip the Worker and take their headers from `apps/web/public/_headers`. Allowlist a new external origin in `security-headers.ts`.
+The CSP in `apps/web/src/lib/security-headers.ts` is report-only. Browsers post violations to `/api/csp-report`, which logs one `[csp-report]` line per report and answers 204. The route rate-limits through the `CSP_REPORT_RATE_LIMITER` binding in `apps/web/wrangler.jsonc`; a production Worker without it answers 503 and logs nothing, so silence means nothing until reports are proven to arrive. Static files skip the Worker and take their headers from `apps/web/public/_headers`. Allowlist a new external origin in `security-headers.ts`. `apps/web/src/instrumentation-client.ts` turns off the code zod generates at run time, which the CSP would report on every page.
 
 Moving the CSP to enforcement:
 

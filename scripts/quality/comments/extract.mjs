@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { classifyComments, isFirstPartySource, languageOf, normalizeNewlines } from "./policy.mjs";
 import { prepareKotlin, tokenizeComments } from "./tokenizers.mjs";
 
-export { CommentParserError, swiftTriviaScratchPath, toolWorks } from "./tokenizers.mjs";
+export { CommentParserError, toolWorks } from "./tokenizers.mjs";
 
 export const scanComments = (text, file) => tokenizeComments(text, file, languageOf(file));
 

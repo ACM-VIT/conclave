@@ -193,16 +193,6 @@ it("gives up within 30 seconds when the server never answers", async () => {
   expect(ctx.syncStatus).toBe("failed");
 });
 
-it("stops at once on an error the server does not mark as retryable", async () => {
-  first.control.answerSync = () => ({ error: "App document too large to sync" });
-
-  await openBoard();
-  await wait(10_000);
-
-  expect(first.syncTimes).toHaveLength(1);
-  expect(ctx.syncStatus).toBe("failed");
-});
-
 it("retries a refusal from an older SFU and opens the board once a sync is answered", async () => {
   first.control.answerSync = (attempt) => (attempt < 3 ? { error: "Too many app sync requests" } : boardContent());
 

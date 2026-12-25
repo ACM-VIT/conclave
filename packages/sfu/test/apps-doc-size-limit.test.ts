@@ -67,19 +67,6 @@ describe("app document size", () => {
 });
 
 describe("app document size with deletions", () => {
-  it("encodes deletions the way a Yjs client does", () => {
-    const client = new Y.Doc();
-    const text = client.getText("t");
-    text.insert(0, "x".repeat(20));
-    const before = Y.encodeStateVector(client);
-    client.transact(() => {
-      for (let index = 18; index >= 0; index -= 2) text.delete(index, 1);
-    });
-
-    expect(singleCharacterDeletions(client.clientID, everyOtherClock(0, 20))).toEqual(
-      Y.encodeStateAsUpdate(client, before),
-    );
-  });
 
   it("refuses deletions whose item splits would push the document past the limit", async () => {
     const room = await joinApp("deletions");

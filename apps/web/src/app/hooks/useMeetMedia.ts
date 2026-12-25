@@ -28,6 +28,7 @@ import {
   hasBrowserMediaEmergencyEvidence,
 } from "../lib/connection-quality-policy";
 import { clampMeetVolume, DEFAULT_MEET_VOLUME } from "../lib/meet-volume";
+import { holdAudioContext } from "../lib/audio-context-hold";
 import { applyAudioOutputDevice } from "../lib/audio-output";
 import {
   getUserMediaWithTimeout as captureMediaWithTimeout,
@@ -290,6 +291,7 @@ const hasInputDeviceId = (
 const getFallbackInputDeviceId = (devices: readonly MediaDeviceInfo[]) =>
   devices.find((device) => device.label && device.deviceId)?.deviceId;
 
+const NOTIFICATION_REVERB_SECONDS = 0.9;
 const TOGGLE_MUTE_STRICT_ACK_TIMEOUT_MS = 5000;
 const TOGGLE_MUTE_FAST_ACK_TIMEOUT_MS = 1500;
 const TOGGLE_MUTE_BACKGROUND_ACK_TIMEOUT_MS = 3000;
@@ -990,8 +992,9 @@ export function useMeetMedia({
         if (ctxWithReverb.__notificationReverb) {
           return ctxWithReverb.__notificationReverb;
         }
-        const seconds = 0.9;
-        const length = Math.floor(audioContext.sampleRate * seconds);
+        const length = Math.floor(
+          audioContext.sampleRate * NOTIFICATION_REVERB_SECONDS,
+        );
         const impulse = audioContext.createBuffer(
           2,
           length,
@@ -1095,24 +1098,20 @@ export function useMeetMedia({
         const peak = basePeak * notificationVolume;
 
         let cursor = now;
+        let lastNoteEnd = now;
         notes.forEach((note, index) => {
           const notePeak = peak * (1 - index * 0.08);
           playVoice(note.freq, cursor, note.dur, notePeak, lowpass);
+          lastNoteEnd = Math.max(lastNoteEnd, cursor + note.dur);
           cursor += stride;
         });
+        return lastNoteEnd + NOTIFICATION_REVERB_SECONDS - audioContext.currentTime;
       };
 
-      if (audioContext.state === "suspended") {
-        audioContext
-          .resume()
-          .then(() => {
-            playPattern();
-          })
-          .catch(() => {});
-        return;
-      }
-
-      playPattern();
+      const hold = holdAudioContext(audioContext);
+      hold.ready.then(playPattern).then((seconds) => {
+        window.setTimeout(hold.release, seconds * 1000);
+      }, hold.release);
     },
     [getAudioContext, notificationVolume]
   );
@@ -1120,9 +1119,8 @@ export function useMeetMedia({
   const primeAudioOutput = useCallback(() => {
     const audioContext = getAudioContext();
     if (!audioContext) return;
-    if (audioContext.state === "suspended") {
-      audioContext.resume().catch(() => {});
-    }
+    const hold = holdAudioContext(audioContext);
+    hold.ready.then(hold.release, hold.release);
   }, [getAudioContext]);
 
   const emitToggleMedia = useCallback(
@@ -3999,7 +3997,7 @@ export function useMeetMedia({
             getPublishNetworkProfile(),
           ),
           stopTracks: false,
-          appData: { type: "webcam" as ProducerType, paused: shouldStartPaused },
+          appData: { type: "webcam", paused: shouldStartPaused },
         });
 
         if (!recoveryHolds()) {

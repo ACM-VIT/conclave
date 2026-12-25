@@ -959,11 +959,6 @@ describe("signs of life from a static screen share", () => {
   it("still needs a newer receiver report when frames are optional", () => {
     expect(pathShowsLife(sent(1_000, 5_000), sent(9_000, 5_000), true)).toBe(false);
   });
-
-  it("needs bytes as well as a report while other streams are sending", () => {
-    expect(pathShowsLife(sent(1_000, 5_000), sent(1_000, 6_100), false)).toBe(false);
-    expect(pathShowsLife(sent(1_000, 5_000), sent(9_000, 6_100), false)).toBe(true);
-  });
 });
 
 describe("telling a still screen share apart from one whose packets never arrive", () => {

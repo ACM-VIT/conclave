@@ -3,7 +3,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
-import type { WebinarQaEntry } from "../src/app/lib/types";
+import type { WebinarConfigSnapshot, WebinarQaEntry } from "../src/app/lib/types";
 import type { WebinarQaList } from "../src/app/lib/webinarQaList";
 
 const joinInfo = { token: "test-token", sfuUrl: "http://localhost:3031" };
@@ -39,6 +39,10 @@ const createHarness = () => {
   const setWebinarQaListFromThisConnection = vi.fn((fromThisConnection: boolean) => {
     marks.push(fromThisConnection);
   });
+  let config: WebinarConfigSnapshot | null = null;
+  const setWebinarConfig: Parameters<typeof useMeetSocket>[0]["setWebinarConfig"] = (update) => {
+    config = typeof update === "function" ? update(config) : update;
+  };
   let api!: ReturnType<typeof useMeetSocket>;
   let refs!: ReturnType<typeof useMeetRefs>;
   function Harness() {
@@ -56,6 +60,7 @@ const createHarness = () => {
       displayNameInput: "Host",
       primeAudioOutput: () => {},
       chat: { setChatMessages: noop, setChatOverlayMessages: noop, setUnreadCount: noop, isChatOpenRef: { current: false } },
+      setWebinarConfig,
       setWebinarQaEntries,
       setWebinarQaListFromThisConnection,
     };
@@ -80,7 +85,7 @@ const createHarness = () => {
     await pending;
     refs.currentRoomIdRef.current = "test-room";
   };
-  return { connect, dispatch, marks, list: () => list, api };
+  return { connect, dispatch, marks, list: () => list, config: () => config, api };
 };
 
 beforeEach(() => {
@@ -125,5 +130,28 @@ it("marks it on a snapshot, and stops counting it the moment the socket disconne
   expect(afterTheSnapshot).toBe(true);
   expect(h.marks.at(-1)).toBe(false);
   expect(h.list()).toBeNull();
+  h.api.cleanup();
+});
+
+it("keeps the webinar's other settings when only the number of viewers changes", async () => {
+  const h = createHarness();
+  await h.connect();
+  const settings: WebinarConfigSnapshot = {
+    enabled: true,
+    publicAccess: true,
+    locked: true,
+    maxAttendees: 500,
+    attendeeCount: 1,
+    requiresInviteCode: true,
+    inviteCodeVersion: "first",
+    linkSlug: "tea-talk",
+    feedMode: "active-speaker",
+    qaEnabled: false,
+  };
+
+  h.dispatch("webinar:configChanged", settings);
+  h.dispatch("webinar:attendeeCountChanged", { roomId: "test-room", attendeeCount: 2, maxAttendees: 500 });
+
+  expect(h.config()).toEqual({ ...settings, attendeeCount: 2 });
   h.api.cleanup();
 });

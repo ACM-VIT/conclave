@@ -14,6 +14,8 @@ import {
   closeProducerForMediaKey,
   admitWaitingGuest,
   allowUserKeys,
+  resolveUserKey,
+  resolveUserKeys,
   applyHostGrant,
   blockUserKey,
   emitPendingUsersSnapshot,
@@ -55,9 +57,7 @@ export const INVALID_HOST_COMMAND_ERROR = "That request was not valid.";
 const DEFAULT_END_ROOM_MESSAGE =
   "This meeting has been ended by the host.";
 const MAX_END_ROOM_DELAY_MS = 30000;
-const MAX_USER_KEY_LENGTH = 256;
 const MAX_USER_ID_LENGTH = 512;
-const MAX_BULK_USER_KEYS = 100;
 const MAX_ADMIN_REASON_LENGTH = 256;
 const MAX_ADMIN_NOTICE_LENGTH = 2000;
 const MAX_ROOM_ID_LENGTH = 256;
@@ -96,21 +96,6 @@ type EndRoomAck = (payload: {
   delayMs?: number;
   error?: string;
 }) => void;
-
-const normalizeUserKey = (value: unknown): string | null => {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const userKey = value.trim();
-  if (
-    !userKey ||
-    userKey.length > MAX_USER_KEY_LENGTH ||
-    CONTROL_CHARACTER_PATTERN.test(userKey)
-  ) {
-    return null;
-  }
-  return userKey;
-};
 
 const normalizeUserId = (value: unknown): string | null => {
   if (typeof value !== "string") {
@@ -250,33 +235,6 @@ const parseTypes = (value: unknown): ProducerType[] | null | undefined => {
   }
 
   return next;
-};
-
-const parseUserKeys = (value: unknown): string[] | null => {
-  if (typeof value === "string") {
-    const normalized = normalizeUserKey(value);
-    return normalized ? [normalized] : [];
-  }
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  if (value.length > MAX_BULK_USER_KEYS) {
-    return null;
-  }
-
-  const userKeys: string[] = [];
-  for (const entry of value) {
-    if (typeof entry !== "string") {
-      return null;
-    }
-    const normalized = normalizeUserKey(entry);
-    if (!normalized) {
-      return null;
-    }
-    userKeys.push(normalized);
-  }
-
-  return Array.from(new Set(userKeys));
 };
 
 const parseEndRoomDelay = (value: unknown): number => {
@@ -789,7 +747,7 @@ export const registerAdminHandlers = (
       hostUserId: currentRoom.getHostUserId() ?? null,
       hostUserIds: currentRoom.getAdminUserIds(),
       promotedUserId: normalizedTargetId,
-      promotedUserKey: targetUserKey,
+      promotedUserKey: currentRoom.publicUserKey(targetUserKey),
     });
   });
 
@@ -937,7 +895,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1001,7 +959,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1043,11 +1001,11 @@ export const registerAdminHandlers = (
 
       emitPendingUsersSnapshot(guard.room);
 
-      Logger.warn(`Admin ${guard.adminId} blocked ${userKeys.join(", ")} in room ${guard.room.id}; kicked ${Array.from(kickedUserIds).join(", ") || "none"}`);
+      Logger.warn(`Admin ${guard.adminId} blocked ${userKeys.map(guard.room.publicUserKey).join(", ")} in room ${guard.room.id}; kicked ${Array.from(kickedUserIds).join(", ") || "none"}`);
 
       respond(cb, {
         success: true,
-        blocked: userKeys,
+        blocked: userKeys.map(guard.room.publicUserKey),
         rejectedPending,
         kickedUserIds: Array.from(kickedUserIds.values()),
         access: toRoomSnapshot(guard.room).access,
@@ -1069,7 +1027,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1085,7 +1043,7 @@ export const registerAdminHandlers = (
 
       respond(cb, {
         success: true,
-        unblocked: userKeys,
+        unblocked: userKeys.map(guard.room.publicUserKey),
         access: toRoomSnapshot(guard.room).access,
       });
     },
@@ -1106,7 +1064,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1126,7 +1084,7 @@ export const registerAdminHandlers = (
 
       respond(cb, {
         success: true,
-        revoked: userKeys,
+        revoked: userKeys.map(guard.room.publicUserKey),
         access: toRoomSnapshot(guard.room).access,
       });
     },
@@ -1173,7 +1131,7 @@ export const registerAdminHandlers = (
       return;
     }
 
-    const normalizedTargetId = normalizeUserKey(targetId);
+    const normalizedTargetId = resolveUserKey(guard.room, targetId);
     if (!normalizedTargetId) {
       respond(cb, { error: "Invalid user ID" });
       return;
@@ -1183,7 +1141,7 @@ export const registerAdminHandlers = (
     if (!outcome.ok) {
       respond(cb, decisionRecordFull("admit"));
     } else if (outcome.admitted.length > 0) {
-      Logger.info(`Admin admitted ${outcome.admitted.join(", ")} to room ${options.roomId}`);
+      Logger.info(`Admin admitted ${outcome.admitted.map(guard.room.publicUserKey).join(", ")} to room ${options.roomId}`);
       respond(cb, { success: true });
     } else {
       respond(cb, { error: WAITING_REQUEST_GONE_ERROR });
@@ -1197,7 +1155,7 @@ export const registerAdminHandlers = (
       return;
     }
 
-    const normalizedTargetId = normalizeUserKey(targetId);
+    const normalizedTargetId = resolveUserKey(guard.room, targetId);
     if (!normalizedTargetId) {
       respond(cb, { error: "Invalid user ID" });
       return;
@@ -1211,7 +1169,7 @@ export const registerAdminHandlers = (
     const rejected = rejectWaitingGuest(guard.room, normalizedTargetId);
     if (rejected.length > 0) {
       Logger.info(
-        `Admin rejected ${rejected.join(", ")} from room ${options.roomId}`,
+        `Admin rejected ${rejected.map(guard.room.publicUserKey).join(", ")} from room ${options.roomId}`,
       );
       respond(cb, { success: true });
     } else {

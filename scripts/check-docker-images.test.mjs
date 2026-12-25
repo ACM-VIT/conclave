@@ -166,7 +166,7 @@ function fakeDocker(t, { contexts = {}, current = "default", ...extra } = {}) {
     FAKE_DOCKER_CURRENT: current,
     ...extra,
   };
-  const entries = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);
+  const entries = () => loggedEntries(log);
   const calls = () => entries().filter((entry) => entry.args);
   const received = () => entries().filter((entry) => entry.received).map((entry) => entry.received);
   return { env, calls, received, dir };
@@ -368,7 +368,7 @@ function assertStoppedDuringFirstBuild(calls) {
 test("SIGINT to the process group during an image build stops the run before any later step and removes the tag", { timeout: 30_000 }, async (t) => {
   const fake = fakeDocker(t, { contexts: { default: "unix:///run/fake-docker.sock" } });
   const { child, exited } = runScript(t, { ...fake.env, FAKE_DOCKER_BUILD_HANG: path.join(fake.dir, "hang") }, { detached: true });
-  await waitFor(() => existsSync(fake.env.FAKE_DOCKER_LOG) && loggedPids(fake, "ready").length > 0, "the first build");
+  await waitFor(() => loggedPids(fake, "ready").length > 0, "the first build");
   process.kill(-child.pid, "SIGINT");
   const { code, stderr } = await exited;
   assert.equal(code, 130, stderr);
@@ -378,7 +378,7 @@ test("SIGINT to the process group during an image build stops the run before any
 test("SIGTERM to the script during an image build is forwarded to docker, stops the run and removes the tag", { timeout: 30_000 }, async (t) => {
   const fake = fakeDocker(t, { contexts: { default: "unix:///run/fake-docker.sock" } });
   const { child, exited } = runScript(t, { ...fake.env, FAKE_DOCKER_BUILD_HANG: path.join(fake.dir, "hang") });
-  await waitFor(() => existsSync(fake.env.FAKE_DOCKER_LOG) && loggedPids(fake, "ready").length > 0, "the first build");
+  await waitFor(() => loggedPids(fake, "ready").length > 0, "the first build");
   child.kill("SIGTERM");
   const { code, stderr } = await exited;
   assert.equal(code, 143, stderr);
@@ -520,7 +520,13 @@ test("a cleanup failure left after the final pass fails the run and names what i
 });
 
 function loggedPids(fake, key) {
-  return readFileSync(fake.env.FAKE_DOCKER_LOG, "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((entry) => entry[key]).map((entry) => entry[key]);
+  return loggedEntries(fake.env.FAKE_DOCKER_LOG).filter((entry) => entry[key]).map((entry) => entry[key]);
+}
+
+function loggedEntries(log) {
+  if (!existsSync(log)) return [];
+  const written = readFileSync(log, "utf8");
+  return written.slice(0, written.lastIndexOf("\n") + 1).split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
 
 function assertGone(pids) {
@@ -592,7 +598,7 @@ test("after a signal, a docker command that ignores it is killed once the grace 
   const session = new DockerSession({ graceMs: 600 });
   const docker = pinnedDocker({ host: "unix:///var/run/docker.sock" }, fake.env, session);
   const build = docker(["buildx", "build", "-t", "conclave-check-images/x:run", "."]);
-  await waitFor(() => existsSync(fake.env.FAKE_DOCKER_LOG) && loggedPids(fake, "ready").length > 0, "the build");
+  await waitFor(() => loggedPids(fake, "ready").length > 0, "the build");
   const started = Date.now();
   session.interrupt("SIGTERM");
   await assert.rejects(build, Interrupted);
@@ -647,7 +653,7 @@ test("a plugin that ignores the signal is stopped with its docker command while 
   const session = new DockerSession({ graceMs: 600, drainMs: 300 });
   const docker = pinnedDocker({ host: "unix:///var/run/docker.sock" }, fake.env, session);
   const build = docker(["buildx", "build", "-t", "conclave-check-images/x:run", "."]);
-  await waitFor(() => existsSync(fake.env.FAKE_DOCKER_LOG) && loggedPids(fake, "ready").length > 0, "the plugin");
+  await waitFor(() => loggedPids(fake, "ready").length > 0, "the plugin");
   const started = Date.now();
   session.interrupt("SIGTERM");
   await assert.rejects(build, Interrupted);
@@ -663,7 +669,7 @@ test("no process group is signalled after its docker command settled", { timeout
   const session = new DockerSession({ graceMs: 400, drainMs: 300 });
   const docker = pinnedDocker({ host: "unix:///var/run/docker.sock" }, fake.env, session);
   const build = docker(["buildx", "build", "-t", "conclave-check-images/x:run", "."]);
-  await waitFor(() => existsSync(fake.env.FAKE_DOCKER_LOG) && loggedPids(fake, "ready").length > 0, "the build");
+  await waitFor(() => loggedPids(fake, "ready").length > 0, "the build");
   const [pid] = loggedPids(fake, "buildPid");
   session.interrupt("SIGTERM");
   await assert.rejects(build, Interrupted);
@@ -695,7 +701,7 @@ test("interrupting during output drain never signals the exited docker leader's 
   const build = docker(["buildx", "build", "-t", "x", "."]).finally(() => { settled = true; });
   const rejected = assert.rejects(build, Interrupted);
   rejected.catch(() => {});
-  await waitFor(() => existsSync(fake.env.FAKE_DOCKER_LOG) && loggedPids(fake, "buildPid").length > 0, "the docker leader");
+  await waitFor(() => loggedPids(fake, "buildPid").length > 0, "the docker leader");
   const [pid] = loggedPids(fake, "buildPid");
   await waitFor(() => {
     try {

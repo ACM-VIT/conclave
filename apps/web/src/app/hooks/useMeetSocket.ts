@@ -1044,7 +1044,7 @@ interface UseMeetSocketOptions {
   setIsRoomLocked: (value: boolean) => void;
   setIsNoGuests: (value: boolean) => void;
   setIsChatLocked: (value: boolean) => void;
-  setMeetingRequiresInviteCode: (value: boolean) => void;
+  setMeetingConfig: (config: MeetingConfigSnapshot) => void;
   isTtsDisabled: boolean;
   setIsTtsDisabled: (value: boolean) => void;
   setIsDmEnabled: (value: boolean) => void;
@@ -1165,7 +1165,7 @@ export function useMeetSocket({
   setIsRoomLocked,
   setIsNoGuests,
   setIsChatLocked,
-  setMeetingRequiresInviteCode,
+  setMeetingConfig,
   isTtsDisabled,
   setIsTtsDisabled,
   setIsDmEnabled,
@@ -2399,7 +2399,7 @@ export function useMeetSocket({
         setIsTtsDisabled(false);
         setIsDmEnabled(true);
         setAreImageAttachmentsEnabled(true);
-        setMeetingRequiresInviteCode(false);
+        setMeetingConfig({ requiresInviteCode: false });
         setWebinarConfig(null);
       }
       if (resetRoomId) {
@@ -2448,7 +2448,7 @@ export function useMeetSocket({
       setIsTtsDisabled,
       setIsDmEnabled,
       setAreImageAttachmentsEnabled,
-      setMeetingRequiresInviteCode,
+      setMeetingConfig,
       setServerActiveSpeakerAvailable,
       setWebinarConfig,
       clearReactions,
@@ -4557,7 +4557,7 @@ export function useMeetSocket({
             ),
             stopTracks: false,
             appData: {
-              type: "webcam" as ProducerType,
+              type: "webcam",
               paused: shouldPauseAudio,
             },
           });
@@ -7831,9 +7831,9 @@ export function useMeetSocket({
                 response.hostUserIds ??
                   (response.hostUserId ? [response.hostUserId] : []),
               );
-              setMeetingRequiresInviteCode(
-                response.meetingRequiresInviteCode ?? false,
-              );
+              setMeetingConfig({
+                requiresInviteCode: response.meetingRequiresInviteCode ?? false,
+              });
               setWebinarRole(response.webinarRole ?? null);
               setWebinarSpeakerUserId(
                 response.webinarSpeakerUserId ??
@@ -7901,9 +7901,9 @@ export function useMeetSocket({
               currentRoomIdRef.current = targetRoomId;
               serverRoomIdRef.current = response.roomId ?? targetRoomId;
               setIsRoomLocked(response.isLocked ?? false);
-              setMeetingRequiresInviteCode(
-                response.meetingRequiresInviteCode ?? false,
-              );
+              setMeetingConfig({
+                requiresInviteCode: response.meetingRequiresInviteCode ?? false,
+              });
               setIsTtsDisabled(response.isTtsDisabled ?? false);
               setIsChatLocked(response.isChatLocked ?? false);
               setIsDmEnabled(response.isDmEnabled ?? true);
@@ -8112,7 +8112,7 @@ export function useMeetSocket({
       setConnectionState,
       setHostUserId,
       setHostUserIds,
-      setMeetingRequiresInviteCode,
+      setMeetingConfig,
       setWebinarConfig,
       setWebinarRole,
       setWebinarSpeakerUserId,
@@ -9887,9 +9887,7 @@ export function useMeetSocket({
             onLive(
               "meeting:configChanged",
               (nextConfig: MeetingConfigSnapshot) => {
-                setMeetingRequiresInviteCode(
-                  Boolean(nextConfig.requiresInviteCode),
-                );
+                setMeetingConfig(nextConfig);
               },
             );
 
@@ -9923,6 +9921,7 @@ export function useMeetSocket({
                   attendeeCount:
                     attendeeCount ?? previous?.attendeeCount ?? 0,
                   requiresInviteCode: previous?.requiresInviteCode ?? false,
+                  inviteCodeVersion: previous?.inviteCodeVersion,
                   linkSlug: previous?.linkSlug ?? null,
                   feedMode: previous?.feedMode ?? "active-speaker",
                   qaEnabled: previous?.qaEnabled ?? true,
@@ -10131,7 +10130,7 @@ export function useMeetSocket({
       setIsScreenSharing,
       setIsHandRaised,
       setIsRoomLocked,
-      setMeetingRequiresInviteCode,
+      setMeetingConfig,
       setIsTtsDisabled,
       setIsDmEnabled,
       setIsReactionsDisabled,
@@ -11579,13 +11578,13 @@ export function useMeetSocket({
               resolve(null);
               return;
             }
-            setMeetingRequiresInviteCode(Boolean(response.requiresInviteCode));
+            setMeetingConfig(response);
             resolve(response);
           },
         );
       });
     },
-    [setMeetingRequiresInviteCode, socketRef],
+    [setMeetingConfig, socketRef],
   );
 
   const updateMeetingConfig = useCallback(
@@ -11613,15 +11612,13 @@ export function useMeetSocket({
               resolve(null);
               return;
             }
-            setMeetingRequiresInviteCode(
-              Boolean(response.config.requiresInviteCode),
-            );
+            setMeetingConfig(response.config);
             resolve(response.config);
           },
         );
       });
     },
-    [setMeetingRequiresInviteCode, socketRef],
+    [setMeetingConfig, socketRef],
   );
 
   const getWebinarConfig = useCallback((): Promise<WebinarConfigSnapshot | null> => {

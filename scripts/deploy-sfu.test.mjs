@@ -7,7 +7,7 @@ import path from "node:path";
 import { describe, test as nodeTest } from "node:test";
 import { promisify } from "node:util";
 import { hasHostTool, pathWithout, provideFlock } from "./test-support/host-tools.mjs";
-import { composeUpByHand, cutRooms, deploy, dockerStandIn, passedPreflight, run, scripts, startSfu, withSfus } from "./test-support/deploy-harness.mjs";
+import { composeUpByHand, cutRooms, deploy, passedPreflight, run, scripts, startSfu, withSfus } from "./test-support/deploy-harness.mjs";
 
 // Every helper lives in test-support/deploy-harness.mjs. The tests run side
 // by side (see the end of the file).
