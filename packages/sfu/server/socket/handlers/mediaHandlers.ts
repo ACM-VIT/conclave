@@ -358,6 +358,12 @@ const applyConsumerPreferences = async (
   const { consumer } = target;
   assertCurrentConsumerGeneration(target);
 
+  if (options.paused === true) {
+    markConsumerClientPausedIntent(consumer, true);
+    await consumer.pause();
+    assertCurrentConsumerGeneration(target);
+  }
+
   if (options.preferredLayers) {
     if (isLayerCapableConsumer(consumer)) {
       try {
@@ -388,16 +394,10 @@ const applyConsumerPreferences = async (
     assertCurrentConsumerGeneration(target);
   }
 
-  if (options.paused !== undefined) {
+  if (options.paused === false) {
     assertCurrentConsumerGeneration(target);
-    // Explicit pause/resume from the owning client. Recorded so the audio
-    // heal sweep never resumes a consumer the client intentionally paused.
-    markConsumerClientPausedIntent(consumer, options.paused);
-    if (options.paused) {
-      await consumer.pause();
-    } else {
-      await consumer.resume();
-    }
+    markConsumerClientPausedIntent(consumer, false);
+    await consumer.resume();
     assertCurrentConsumerGeneration(target);
   }
 
@@ -1554,9 +1554,7 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
 
         markConsumerClientPausedIntent(consumer, false);
         const wasPaused = consumer.paused;
-        if (wasPaused) {
-          await consumer.resume();
-        }
+        await consumer.resume();
 
         if (!isCurrentConsumerGeneration(currentClient, consumer)) {
           respond(callback, {
