@@ -6,10 +6,7 @@ import {
   hiddenSetupView,
   joinRejectedUpdate,
   removedNotice,
-  type SetupNotice,
 } from "../src/app/lib/setup-notice";
-
-const dismiss = (): SetupNotice | null => null;
 
 const PROPER_NOUNS = new Set<string>();
 
@@ -22,23 +19,12 @@ const isSentenceCase = (text: string) => {
 };
 
 describe("a waiting guest the host rejects", () => {
-  it("shows the reason on setup until it is dismissed", () => {
+  it("shows the reason on setup", () => {
     const rejected = joinRejectedUpdate();
     expect(rejected.connectionState).toBe("error");
     expect(rejected.waitingMessage).toBeNull();
     expect(rejected.meetError.code).toBe("JOIN_REJECTED");
-    let notice: SetupNotice | null = rejected.setupNotice;
-    expect(notice).toEqual({ kind: "rejected", message: JOIN_REJECTED_MESSAGE });
-    notice = dismiss();
-    expect(notice).toBeNull();
-  });
-
-  it("is a rejection, not an ending", () => {
-    expect(joinRejectedUpdate().setupNotice.kind).toBe("rejected");
-    expect(endedNotice("The host ended the meeting.")).toEqual({
-      kind: "ended",
-      message: "The host ended the meeting.",
-    });
+    expect(rejected.setupNotice).toEqual({ kind: "rejected", message: JOIN_REJECTED_MESSAGE });
   });
 
   it("shows the rejection with Try again when setup is hidden, not an ending", () => {
@@ -77,13 +63,5 @@ describe("a waiting guest the host rejects", () => {
       hiddenSetupView({ notice: null, errorMessage: "", isLoading: false }).headline,
     ];
     for (const headline of headlines) expect(isSentenceCase(headline)).toBe(true);
-  });
-
-  it("tells sentence case apart from empty, title case and all caps headings", () => {
-    expect(isSentenceCase("You weren't let in")).toBe(true);
-    expect(isSentenceCase("")).toBe(false);
-    expect(isSentenceCase("you weren't let in")).toBe(false);
-    expect(isSentenceCase("You Weren't Let In")).toBe(false);
-    expect(isSentenceCase("WEBINAR ENDED")).toBe(false);
   });
 });

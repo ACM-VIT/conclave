@@ -6,16 +6,14 @@ import {
   normalizeCodeField,
   parseCodeFieldPaste,
   planFieldEdit,
-  sanitizeRoomCodeInput,
   type FieldEdit,
   type FieldState,
 } from "../src/app/lib/utils";
 
 const ORIGINS = ["https://conclave.acmvit.in", "http://localhost:3615"];
-const normalizeField = normalizeCodeField;
 
 const plan = (value: string, start: number, end: number, text: string) =>
-  planFieldEdit(value, start, end, text, sanitizeRoomCodeInput);
+  planFieldEdit(value, start, end, text, normalizeCodeField);
 
 const applied = (value: string, edit: FieldEdit) =>
   value.slice(0, edit.start) + edit.text + value.slice(edit.end);
@@ -36,24 +34,25 @@ describe("planning an edit to the join code field", () => {
     expect(plan("abc-def", 4, 4, "-wxyz")).toEqual({ start: 4, end: 4, text: "wxyz" });
     expect(plan("abc-def", 3, 3, "x-")).toEqual({ start: 3, end: 3, text: "x" });
     expect(plan("abc-def", 4, 4, "-")).toEqual({ start: 4, end: 4, text: "" });
-    expect(plan("", 0, 0, "-")).toEqual({ start: 0, end: 0, text: "" });
+    expect(plan("", 0, 0, "-")).toEqual({ start: 0, end: 0, text: "-" });
   });
 
   it("lowercases and joins typed text where it lands", () => {
     expect(plan("abc-def", 2, 2, "X")).toEqual({ start: 2, end: 2, text: "x" });
-    expect(plan("abc", 3, 3, " ")).toEqual({ start: 3, end: 3, text: "-" });
+    expect(plan("abc", 3, 3, " ")).toEqual({ start: 3, end: 3, text: " " });
+    expect(plan("abc ", 4, 4, "d")).toEqual({ start: 3, end: 4, text: "-d" });
   });
 
   it("widens a deletion that would leave two hyphens side by side", () => {
     expect(plan("abc-x-def", 4, 5, "")).toEqual({ start: 4, end: 6, text: "" });
-    expect(plan("abc-def", 0, 3, "")).toEqual({ start: 0, end: 4, text: "" });
+    expect(plan("abc-def", 0, 3, "")).toEqual({ start: 0, end: 3, text: "" });
   });
 
   it("never truncates what is typed or pasted", () => {
     const link = `https://conclave.acmvit.in/${"a".repeat(40)}`;
-    expect(planFieldEdit("", 0, 0, link, normalizeField)).toEqual({ start: 0, end: 0, text: link });
+    expect(planFieldEdit("", 0, 0, link, normalizeCodeField)).toEqual({ start: 0, end: 0, text: link });
     const long = "a".repeat(ROOM_CODE_MAX_LENGTH + 10);
-    expect(planFieldEdit(long, long.length, long.length, "b", normalizeField)).toEqual({
+    expect(planFieldEdit(long, long.length, long.length, "b", normalizeCodeField)).toEqual({
       start: long.length,
       end: long.length,
       text: "b",
@@ -71,7 +70,7 @@ describe("planning an edit to the join code field", () => {
     const failures: string[] = [];
     let takeOvers = 0;
     for (let run = 0; run < 20_000; run += 1) {
-      const value = sanitizeRoomCodeInput(pickText("ab-", random() < 0.1 ? 70 : 10));
+      const value = normalizeCodeField(pickText("ab-", random() < 0.1 ? 70 : 10));
       const start = Math.floor(random() * (value.length + 1));
       const end = start + Math.floor(random() * (value.length - start + 1));
       const text = pickText("aB- 1", 4);
@@ -83,9 +82,9 @@ describe("planning an edit to the join code field", () => {
       const ok =
         edit.start <= start &&
         edit.end >= end &&
-        result === sanitizeRoomCodeInput(naive) &&
-        sanitizeRoomCodeInput(result) === result &&
-        native === (sanitizeRoomCodeInput(naive) === naive) &&
+        result === normalizeCodeField(naive) &&
+        normalizeCodeField(result) === result &&
+        native === (normalizeCodeField(naive) === naive) &&
         JSON.stringify(plan(value, edit.start, edit.end, edit.text)) === JSON.stringify(edit);
       if (!ok) failures.push(JSON.stringify({ value, start, end, text, edit }));
     }
@@ -307,7 +306,7 @@ describe("every kind of edit to the code field", () => {
       const browser = new ReferenceHistory();
       let field = at("", 0);
       const commit = (from: number, to: number, text: string, typing: boolean) => {
-        const planned = planFieldEdit(field.value, from, to, text, normalizeField);
+        const planned = planFieldEdit(field.value, from, to, text, normalizeCodeField);
         if (planned.start === planned.end && !planned.text) {
           history.seal();
           browser.seal();
@@ -363,7 +362,7 @@ describe("every kind of edit to the code field", () => {
           const text = type.startsWith("insert") ? pick(INSERTED) : "";
           commit(range[0], range[1], text, type === "insertText");
         }
-        if (normalizeField(field.value) !== field.value) {
+        if (normalizeCodeField(field.value) !== field.value) {
           failures.push(JSON.stringify({ run, step, type, value: field.value, final: false }));
           break;
         }

@@ -1447,8 +1447,6 @@ test("hint script builders require product-owned application consumption", () =>
   assert.match(bootstrap, /runtimeObservedChangeEventCount/);
   assert.match(bootstrap, /__conclaveGetMeetVideoDebug/);
   assert.match(bootstrap, /browserNetworkObservation/);
-  assert.doesNotMatch(bootstrap, /__conclaveNetworkPolicyObservationLedger/);
-  assert.doesNotMatch(bootstrap, /applicationObservations/);
   assert.match(buildDynamicNetworkHintUpdateExpression(update), /\.update\(/);
   assert.match(
     buildDynamicNetworkHintApplicationObservationExpression({

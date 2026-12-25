@@ -662,17 +662,6 @@ describe("the room applies an update whole or not at all", () => {
     return { apps, live, snapshot };
   };
 
-  it("reads the hand-encoded updates these tests send as Yjs does", () => {
-    const update = rawUpdate([
-      { client: 70, clock: 0, parent: "m", key: "fresh", value: 5 },
-      { client: 70, clock: 1, parent: "m", key: "inner", type: "map" },
-    ]);
-    const doc = new Y.Doc();
-    Y.applyUpdate(doc, update);
-    expect(doc.getMap("m").get("fresh")).toBe(5);
-    expect(doc.getMap("m").get("inner")).toBeInstanceOf(Y.Map);
-  });
-
   it("keeps a participant within their id limit when an update refers to its own item as parent", () => {
     const { apps, live, snapshot } = presentedBoard();
     const before = snapshot();

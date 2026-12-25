@@ -1,22 +1,22 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { TranscriptSegment } from "@conclave/meeting-core/transcript-types";
-import { QUEUED_MARKER_BYTES } from "../transcript-worker/src/audio-store";
+import { QUEUED_MARKER_BYTES } from "../../transcript-worker/src/audio-store";
 import {
   SARVAM_HUM_MS,
   SARVAM_MAX_LANES,
   SARVAM_WINDOW_QUIET_MS,
   TRANSCRIPTION_GAP_MARKER as GAP,
   TRANSCRIPTION_LINE_DEADLINE_MS as DEADLINE,
-} from "../transcript-worker/src/constants";
-import { Pcm24To16Downsampler } from "../transcript-worker/src/transcription/sarvam";
-import { VOICE_HANGOVER_MS, VoiceActivity } from "../transcript-worker/src/transcription/voice-activity";
-import { orderTranscriptSegments } from "../src/app/lib/transcript-reducer";
-import { clicksPcm, noisePcm, pcmBase64, silencePcm, voicedPcm } from "./transcript-audio-fixtures";
-import { FakeProviderSocket, OPENAI, SARVAM, sarvamSpeechStart, settle, transcriptRoomRig } from "./transcript-room-rig";
+} from "../../transcript-worker/src/constants";
+import { Pcm24To16Downsampler } from "../../transcript-worker/src/transcription/sarvam";
+import { VOICE_HANGOVER_MS, VoiceActivity } from "../../transcript-worker/src/transcription/voice-activity";
+import { orderTranscriptSegments } from "../../src/app/lib/transcript-reducer";
+import { clicksPcm, noisePcm, pcmBase64, silencePcm, voicedPcm } from "../transcript-audio-fixtures";
+import { FakeProviderSocket, OPENAI, SARVAM, sarvamSpeechStart, settle, transcriptRoomRig } from "../transcript-room-rig";
 
 const { lookup, limit } = vi.hoisted(() => ({ lookup: vi.fn(), limit: { bytes: 0, real: 0 } }));
-vi.mock("../transcript-worker/src/constants", async (original) => {
-  const actual = await original<typeof import("../transcript-worker/src/constants")>();
+vi.mock("../../transcript-worker/src/constants", async (original) => {
+  const actual = await original<typeof import("../../transcript-worker/src/constants")>();
   limit.real = actual.TRANSCRIPTION_RECOVERY_MAX_AUDIO_BYTES;
   limit.bytes = limit.real;
   return {
@@ -40,7 +40,8 @@ afterEach(() => {
 });
 
 const RUNS = Number(process.env.TRANSCRIPT_ORACLE_RUNS ?? 300);
-const FIRST = Number(process.env.TRANSCRIPT_ORACLE_FROM ?? 1);
+const FROM = Number(process.env.TRANSCRIPT_ORACLE_FROM ?? 1);
+const PARTS = 4;
 const MAX_FAILURES = Number(process.env.TRANSCRIPT_ORACLE_MAX_FAILURES ?? 3);
 const STEPS = 36;
 const POOL = 240;
@@ -56,6 +57,7 @@ const MALFORMED = ["%%%%", "@@@@AAAA", "A", "====", "AB=C", "\u0000\u0001"];
 const realSetImmediate = globalThis.setImmediate.bind(globalThis);
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const TRACE = process.env.TRANSCRIPT_ORACLE_TRACE;
+let traceFile = "";
 const traceLines: string[] = [];
 const trace = (line: string) => {
   if (TRACE) traceLines.push(`${Date.now() % 1_000_000} ${line}`);
@@ -1217,7 +1219,7 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
   limit.bytes = limit.real;
   if (TRACE) {
     const fs = await import("node:fs");
-    fs.writeFileSync(TRACE, traceLines.join("\n"));
+    fs.writeFileSync(traceFile, traceLines.join("\n"));
     traceLines.length = 0;
   }
   return problems;
@@ -1283,37 +1285,47 @@ const checkSarvamRestart = async (seed: number) => {
   vi.useRealTimers();
 };
 
-const sweep = async (mode: Mode) => {
+const sweep = async (seeds: number[], mode: Mode) => {
   const failures: string[] = [];
-  for (let seed = FIRST; seed < FIRST + RUNS && failures.length < MAX_FAILURES; seed += 1) {
+  for (const seed of seeds) {
+    if (failures.length >= MAX_FAILURES) break;
     const problems = await runOnce(seed, mode);
     if (problems.length > 0) failures.push(`seed ${seed}: ${problems.join(" | ")}`);
   }
   return failures;
 };
 
-describe("captions against an independent speech script", () => {
-  it(`every line names only its own speaker's speech, in order, with nothing heard lost, across ${RUNS} runs`, async () => {
-    expect(await sweep({})).toEqual([]);
-  }, Math.max(600_000, RUNS * 2_000));
+export const checkCaptionsAgainstTheOracle = (part: 1 | 2 | 3 | 4) => {
+  if (TRACE) traceFile = `${TRACE}.part-${part}`;
+  const start = FROM + Math.floor((RUNS * (part - 1)) / PARTS);
+  const end = FROM + Math.floor((RUNS * part) / PARTS);
+  const seeds = Array.from({ length: end - start }, (_, index) => start + index);
+  const across = `seeds ${start} to ${end - 1}`;
+  const timeout = Math.max(600_000, seeds.length * 2_000);
 
-  it(`the same holds with frequent pauses and takeovers while paused, across ${RUNS} runs`, async () => {
-    expect(await sweep({ pauses: true })).toEqual([]);
-  }, Math.max(600_000, RUNS * 2_000));
+  describe("captions against an independent speech script", () => {
+    it(`every line names only its own speaker's speech, in order, with nothing heard lost, across ${across}`, async () => {
+      expect(await sweep(seeds, {})).toEqual([]);
+    }, timeout);
 
-  it(`the audio limit keeps the newest audio and every line stays on its speaker, across ${RUNS} runs`, async () => {
-    expect(await sweep({ burst: true })).toEqual([]);
-  }, Math.max(600_000, RUNS * 2_000));
+    it(`the same holds with frequent pauses and takeovers while paused, across ${across}`, async () => {
+      expect(await sweep(seeds, { pauses: true })).toEqual([]);
+    }, timeout);
 
-  it(`the same holds for six sources that join, leave and wait for a capped Sarvam lane, across ${RUNS} runs`, async () => {
-    expect(await sweep({ crowd: true })).toEqual([]);
-  }, Math.max(600_000, RUNS * 2_000));
+    it(`the audio limit keeps the newest audio and every line stays on its speaker, across ${across}`, async () => {
+      expect(await sweep(seeds, { burst: true })).toEqual([]);
+    }, timeout);
 
-  it(`a restart returns all four sockets and a slow open preserves quiet speech across ${RUNS} runs`, async () => {
-    for (let seed = FIRST; seed < FIRST + RUNS; seed += 1) await checkSarvamRestart(seed);
-  }, Math.max(600_000, RUNS * 2_000));
+    it(`the same holds for six sources that join, leave and wait for a capped Sarvam lane, across ${across}`, async () => {
+      expect(await sweep(seeds, { crowd: true })).toEqual([]);
+    }, timeout);
 
-  it("each hard transition happened in the runs above", () => {
-    expect(Object.entries(suiteCounters).filter(([, count]) => count === 0)).toEqual([]);
+    it(`a restart returns all four sockets and a slow open preserves quiet speech across ${across}`, async () => {
+      for (const seed of seeds) await checkSarvamRestart(seed);
+    }, timeout);
+
+    it("each hard transition happened in the runs above", () => {
+      expect(Object.entries(suiteCounters).filter(([, count]) => count === 0)).toEqual([]);
+    });
   });
-});
+};
