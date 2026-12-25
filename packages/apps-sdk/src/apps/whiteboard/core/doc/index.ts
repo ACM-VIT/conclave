@@ -1,6 +1,7 @@
 import * as Y from "yjs";
 import { createAppDoc } from "#sdk/app-doc";
 import { detachArrowsFrom, followAttachedArrows } from "#whiteboard/arrows";
+import { isDrawableElement } from "#whiteboard/element-schema";
 import type { WhiteboardElement } from "../model/types.js";
 
 const ROOT_KEY = "whiteboard";
@@ -184,10 +185,10 @@ const deleteCopies = (
   elements: Y.Array<WhiteboardElement>,
   elementId: string,
 ): number => {
-  const list = elements.toArray();
+  const list: Array<WhiteboardElement | null> = elements.toArray();
   let firstIndex = -1;
   for (let index = list.length - 1; index >= 0; index -= 1) {
-    if (list[index].id !== elementId) continue;
+    if (list[index]?.id !== elementId) continue;
     elements.delete(index, 1);
     firstIndex = index;
   }
@@ -207,7 +208,9 @@ export const getPageElements = (
   pageId: string,
 ): WhiteboardElement[] =>
   followAttachedArrows(
-    keepOneCopyEach(getPageElementsArray(doc, pageId)?.toArray() ?? []),
+    keepOneCopyEach(
+      getPageElementsArray(doc, pageId)?.toArray().filter(isDrawableElement) ?? [],
+    ),
   );
 
 export const ensureDefaultPage = (doc: Y.Doc): void => {

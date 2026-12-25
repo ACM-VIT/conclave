@@ -280,6 +280,8 @@ const strokes = (doc: Y.Doc) =>
     .filter((element) => "points" in element)
     .map((element) => JSON.stringify((element as unknown as { points: unknown[] }).points));
 
+const rect = { type: "shape", shape: "rect", strokeColor: "#fff", strokeWidth: 2 };
+
 describe("leaving a saved whiteboard", () => {
   const board = async () => {
     const server = createWhiteboardDoc();
@@ -289,7 +291,7 @@ describe("leaving a saved whiteboard", () => {
     await mount(sfu.socket, () => null, [whiteboardApp as never, wheelApp as never]);
     const pageId = getActivePageId(ctx.getDoc("whiteboard"))!;
     const add = (id: string) =>
-      addElement(ctx.getDoc("whiteboard"), pageId, { id, type: "rect", x: 0, y: 0, width: 5, height: 5 } as never);
+      addElement(ctx.getDoc("whiteboard"), pageId, { id, ...rect, x: 0, y: 0, width: 5, height: 5 } as never);
     const read = (doc: Y.Doc) => getPageElements(doc, pageId).map(({ id }) => id);
     const reopen = async () => {
       await act(async () => { expect(await ctx.presentApp("whiteboard")).toEqual({ ok: true }); });
@@ -536,11 +538,11 @@ describe("app updates stay inside the server's budget", () => {
     const live = ctx.getDoc("whiteboard");
 
     await act(async () => {
-      addElement(live, pageId, { id: "refused", type: "rect", x: 0, y: 0, width: 5, height: 5 } as never);
+      addElement(live, pageId, { id: "refused", ...rect, x: 0, y: 0, width: 5, height: 5 } as never);
     });
     await advance(10);
     await act(async () => {
-      addElement(live, pageId, { id: "unsent", type: "rect", x: 10, y: 10, width: 5, height: 5 } as never);
+      addElement(live, pageId, { id: "unsent", ...rect, x: 10, y: 10, width: 5, height: 5 } as never);
     });
     const sentBeforeRefusal = sfu.sentAt.length;
     await advance(2_000);
@@ -571,11 +573,11 @@ describe("app updates stay inside the server's budget", () => {
     sfu.state.syncDelayMs = 200;
 
     await act(async () => {
-      addElement(live, pageId, { id: "refused", type: "rect", x: 0, y: 0, width: 5, height: 5 } as never);
+      addElement(live, pageId, { id: "refused", ...rect, x: 0, y: 0, width: 5, height: 5 } as never);
     });
     await advance(100);
     await act(async () => {
-      addElement(live, pageId, { id: "during", type: "rect", x: 10, y: 10, width: 5, height: 5 } as never);
+      addElement(live, pageId, { id: "during", ...rect, x: 10, y: 10, width: 5, height: 5 } as never);
     });
     await advance(2_000);
 
@@ -595,7 +597,7 @@ describe("app updates stay inside the server's budget", () => {
     sfu.state.syncDelayMs = 1_000;
 
     await act(async () => {
-      addElement(live, pageId, { id: "refused", type: "rect", x: 0, y: 0, width: 5, height: 5 } as never);
+      addElement(live, pageId, { id: "refused", ...rect, x: 0, y: 0, width: 5, height: 5 } as never);
     });
     await advance(100);
     for (let index = 0; index < 40; index += 1) {
@@ -893,7 +895,7 @@ describe("app updates stay inside the server's budget", () => {
 
     for (let index = 0; index < 30; index += 1) {
       await act(async () => {
-        addElement(ctx.getDoc("whiteboard"), pageId, { id: `offline-${index}`, type: "rect", x: index, y: 0, width: 5, height: 5 } as never);
+        addElement(ctx.getDoc("whiteboard"), pageId, { id: `offline-${index}`, ...rect, x: index, y: 0, width: 5, height: 5 } as never);
       });
       await advance(20);
     }
@@ -920,7 +922,7 @@ describe("app updates stay inside the server's budget", () => {
     sfu.state.refusalsLeft = 4;
 
     await act(async () => {
-      addElement(live, pageId, { id: "doomed", type: "rect", x: 0, y: 0, width: 5, height: 5 } as never);
+      addElement(live, pageId, { id: "doomed", ...rect, x: 0, y: 0, width: 5, height: 5 } as never);
     });
     await advance(5_000);
 

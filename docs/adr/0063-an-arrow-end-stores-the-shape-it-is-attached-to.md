@@ -28,6 +28,7 @@ If two copies of one element exist, every reader shows the later one in the list
 - Two people who each move one shape of an arrow never write the arrow, and both see it between the two new places.
 - Every read of a page with an attached arrow looks up the shapes by ID once.
 - Both ends cannot be attached to the same shape. An arrow drawn inside one shape stays a free arrow.
+- An attached arrow reads another element, so one malformed element could take every arrow down with it. `getPageElements` leaves out elements that do not match `elementSchema.ts`, such as one without its text or one placed more than a million units away. They stay in the document and are never drawn.
 - Undoing the creation of a shape does not go through `removeElement`. If someone else had attached an arrow to that shape, the arrow returns to its saved coordinates.
 - Arrows saved before this change name no shape and stay where they were drawn.
 
@@ -40,5 +41,6 @@ If two copies of one element exist, every reader shows the later one in the list
 
 - `packages/apps-sdk/src/apps/whiteboard/core/tools/arrowSnap.ts`: `followAttachedArrows`, `detachArrowsFrom`, `moveArrowEnd`, `pullArrow`
 - `packages/apps-sdk/src/apps/whiteboard/core/doc/index.ts`: `getPageElements`, `removeElement`, `keepOneCopyEach`
+- `packages/apps-sdk/src/apps/whiteboard/core/model/elementSchema.ts`: `isDrawableElement`
 - `apps/web/test/whiteboard-attached-arrows.test.ts`
 - `apps/web/test/whiteboard-concurrent-edits.test.ts`

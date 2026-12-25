@@ -47,6 +47,7 @@
     "#sdk/text": "./src/sdk/text.ts",
     "#sdk/graphemes": "./src/sdk/graphemes.ts",
     "#sdk/app-doc": "./src/sdk/doc/createAppDoc.ts",
+    "#whiteboard/element-schema": "./src/apps/whiteboard/core/model/elementSchema.ts",
     "#whiteboard/geometry": "./src/apps/whiteboard/core/model/geometry.ts",
     "#whiteboard/arrows": "./src/apps/whiteboard/core/tools/arrowSnap.ts",
     "#native-embed/protocol": "./src/native-embed/protocol.ts"
