@@ -147,7 +147,6 @@ export interface ControlsBarProps {
   isPopoutSupported?: boolean;
   onOpenPopout?: () => void;
   onClosePopout?: () => void;
-  meetingRequiresInviteCode?: boolean;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
   webinarLink?: string | null;

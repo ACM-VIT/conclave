@@ -347,7 +347,7 @@ interface MeetsMainContentProps {
   onToggleParticipantUnmuteAllowed: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed: () => void;
-  meetingRequiresInviteCode: boolean;
+  meetingConfig: MeetingConfigSnapshot;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
   webinarSpeakerUserId?: string | null;
@@ -624,7 +624,7 @@ export default function MeetsMainContent({
   onToggleParticipantUnmuteAllowed,
   isParticipantVideoAllowed,
   onToggleParticipantVideoAllowed,
-  meetingRequiresInviteCode,
+  meetingConfig,
   webinarConfig,
   webinarRole,
   webinarSpeakerUserId,
@@ -2210,7 +2210,6 @@ export default function MeetsMainContent({
     isPopoutSupported,
     onOpenPopout,
     onClosePopout,
-    meetingRequiresInviteCode,
     webinarConfig,
     webinarRole,
     webinarLink,
@@ -3086,7 +3085,7 @@ export default function MeetsMainContent({
             }
             isParticipantVideoAllowed={isParticipantVideoAllowed}
             onToggleParticipantVideoAllowed={onToggleParticipantVideoAllowed}
-            meetingRequiresInviteCode={meetingRequiresInviteCode}
+            meetingConfig={meetingConfig}
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}
             webinarConfig={webinarConfig}

@@ -482,6 +482,7 @@ export interface WebinarDemotedNotification {
 
 export interface MeetingConfigSnapshot {
   requiresInviteCode: boolean;
+  inviteCodeVersion?: string;
 }
 
 export interface MeetingUpdateRequest {
