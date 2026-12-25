@@ -3,7 +3,10 @@ import {
   type WebcamTopLayerDemand,
 } from "@conclave/meeting-core/webcam-top-layer-demand";
 import type { Consumer, Producer } from "mediasoup/types";
-import { isVp8SimulcastProducer } from "./webcamReceiverCapacityProof.js";
+import {
+  getProducerRtpParameters,
+  isVp8SimulcastProducer,
+} from "./webcamReceiverCapacityProof.js";
 
 export const TOP_LAYER_UNWANTED_DELAY_MS = 10_000;
 export const TOP_LAYER_UNWANTED_RENEW_MS = 10_000;
@@ -12,7 +15,7 @@ const MIN_PARKABLE_TOP_LAYER = 2;
 
 export const getParkableTopLayer = (producer: Producer): number | null => {
   if (!isVp8SimulcastProducer(producer)) return null;
-  const topLayer = (producer.rtpParameters.encodings?.length ?? 0) - 1;
+  const topLayer = (getProducerRtpParameters(producer).encodings?.length ?? 0) - 1;
   return topLayer >= MIN_PARKABLE_TOP_LAYER ? topLayer : null;
 };
 
