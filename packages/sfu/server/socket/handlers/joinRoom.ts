@@ -801,47 +801,6 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         const existingWebinarConfig = state.webinarConfigs.get(roomChannelId);
         const webinarConfig = existingWebinarConfig ?? createDefaultWebinarRoomConfig();
 
-        if (isWebinarAttendeeJoin) {
-          if (!webinarConfig.enabled) {
-            respond(callback, { error: "Webinar is not enabled." });
-            return;
-          }
-
-          let inviteCode = "";
-          if (data?.webinarInviteCode !== undefined) {
-            const normalizedInviteCode = normalizeIdentifier(
-              data.webinarInviteCode,
-              MAX_INVITE_CODE_LENGTH,
-            );
-            if (!normalizedInviteCode) {
-              respond(callback, { error: "Invalid webinar invite code." });
-              return;
-            }
-            inviteCode = normalizedInviteCode;
-          }
-          const inviteCodeHash = webinarConfig.inviteCodeHash;
-          const hasInviteCodeConfig = Boolean(inviteCodeHash);
-
-          if (hasInviteCodeConfig && webinarConfig.publicAccess && !inviteCode) {
-            respond(callback, { error: "Webinar invite code required." });
-            return;
-          }
-
-          if (
-            inviteCodeHash &&
-            inviteCode &&
-            !verifyInviteCode(inviteCode, inviteCodeHash)
-          ) {
-            respond(callback, { error: "Invalid webinar invite code." });
-            return;
-          }
-
-          if (webinarConfig.locked) {
-            respond(callback, { error: "Webinar is locked." });
-            return;
-          }
-        }
-
         const guestLink = planLink(room);
         if (guestLink?.blocked && !(room === knownRoom && earlyLink?.blocked)) {
           removeBlockedGuest(room, room.refuseBlockedLink(guestLink), {
@@ -999,6 +958,47 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             });
           }
         };
+
+        if (isWebinarAttendeeJoin) {
+          if (!webinarConfig.enabled) {
+            respond(callback, { error: "Webinar is not enabled." });
+            return;
+          }
+
+          let inviteCode = "";
+          if (data?.webinarInviteCode !== undefined) {
+            const normalizedInviteCode = normalizeIdentifier(
+              data.webinarInviteCode,
+              MAX_INVITE_CODE_LENGTH,
+            );
+            if (!normalizedInviteCode) {
+              respond(callback, { error: "Invalid webinar invite code." });
+              return;
+            }
+            inviteCode = normalizedInviteCode;
+          }
+          const { inviteCodeHash } = webinarConfig;
+          const isAlreadyLetIn =
+            reclaimingWebinarSeat ||
+            (room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink) &&
+              !room.needsReadmission(userKey, guestProof, guestLink));
+
+          if (inviteCodeHash && !isAlreadyLetIn) {
+            if (!inviteCode) {
+              respond(callback, { error: "Webinar invite code required." });
+              return;
+            }
+            if (!verifyInviteCode(inviteCode, inviteCodeHash)) {
+              respond(callback, { error: "Invalid webinar invite code." });
+              return;
+            }
+          }
+
+          if (webinarConfig.locked) {
+            respond(callback, { error: "Webinar is locked." });
+            return;
+          }
+        }
 
         if (
           isWebinarAttendeeJoin &&
