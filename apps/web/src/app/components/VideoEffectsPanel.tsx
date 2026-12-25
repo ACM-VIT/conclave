@@ -53,8 +53,6 @@ type PendingEffectSelection = {
     | "studioLook"
     | "framing";
   id: string;
-  label: string;
-  startedAt: number;
 };
 
 interface VideoEffectsPanelProps {
@@ -126,6 +124,7 @@ const BLUR_SAMPLE_STYLES: Partial<Record<BackgroundEffectId, CSSProperties>> = {
   "blur-light": { filter: "blur(1.5px)", transform: "scale(1.06)" },
   "blur-strong": { filter: "blur(5px)", transform: "scale(1.2)" },
 };
+const SESSION_BACKGROUND_ID = "session-upload";
 const TILE_GRID = "grid grid-cols-3 gap-2.5";
 const FILTER_GRID = "grid grid-cols-4 gap-2.5";
 const ALERT_CLASS =
@@ -318,6 +317,7 @@ function ToggleRow({
   description,
   checked,
   disabled = false,
+  busy = false,
   testId,
   onChange,
 }: {
@@ -325,6 +325,7 @@ function ToggleRow({
   description?: string;
   checked: boolean;
   disabled?: boolean;
+  busy?: boolean;
   testId?: string;
   onChange: (checked: boolean) => void;
 }) {
@@ -334,6 +335,7 @@ function ToggleRow({
       data-testid={testId}
       role="switch"
       aria-checked={checked}
+      aria-busy={busy || undefined}
       disabled={disabled}
       onClick={disabled ? undefined : () => onChange(!checked)}
       className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-35"
@@ -349,15 +351,17 @@ function ToggleRow({
         ) : null}
       </span>
       <span
-        className={`flex h-6 w-10 shrink-0 items-center rounded-full px-[3px] transition-colors duration-150 ${
+        className={`flex h-[24px] w-[40px] shrink-0 items-center rounded-full px-[3px] transition-colors duration-150 ${
           checked ? "bg-[#F95F4A]" : "bg-white/[0.14]"
         }`}
       >
         <span
-          className={`h-[18px] w-[18px] rounded-full bg-white transition-transform duration-150 ${
-            checked ? "translate-x-4" : ""
+          className={`flex h-[18px] w-[18px] items-center justify-center rounded-full bg-white text-[#18181b] transition-transform duration-150 ${
+            checked ? "translate-x-[16px]" : ""
           }`}
-        />
+        >
+          {busy ? <LoaderCircle size={12} strokeWidth={2.5} className="animate-spin" /> : null}
+        </span>
       </span>
     </button>
   );
@@ -487,7 +491,7 @@ function VideoEffectsPreview({
           ) : null}
         </div>
       ) : null}
-      <div className="absolute inset-x-3 top-3 flex max-h-[calc(100%-5rem)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+      <div className="absolute inset-x-3 top-3 flex max-h-[calc(100%-80px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
         {shouldShowVideo && isPreviewOnly ? (
           <span
             data-testid="video-effects-preview-only-badge"
@@ -610,9 +614,10 @@ export default function VideoEffectsPanel({
     id: string,
     selected: boolean,
   ) =>
-    pendingEffect
+    hasLiveVideo &&
+    (pendingEffect
       ? pendingEffect.key === key && pendingEffect.id === id
-      : isRuntimePreparingEffects && selected;
+      : isRuntimePreparingEffects && selected);
   const prewarmVideoEffectsAssets = useCallback(
     (options: PrewarmVideoEffectsAssetsOptions) => {
       if (deferPreload) return;
@@ -625,12 +630,8 @@ export default function VideoEffectsPanel({
     onEffectsChange(updater);
   };
 
-  const markPendingEffect = (
-    key: PendingEffectSelection["key"],
-    id: string,
-    label: string,
-  ) => {
-    setPendingEffect({ key, id, label, startedAt: Date.now() });
+  const markPendingEffect = (key: PendingEffectSelection["key"], id: string) => {
+    setPendingEffect({ key, id });
   };
 
   const setBackground = (background: BackgroundEffectId) => {
@@ -640,11 +641,7 @@ export default function VideoEffectsPanel({
         backgrounds: [background],
         reason: `background:${background}:select`,
       });
-      markPendingEffect(
-        "background",
-        background,
-        backgroundOptionById.get(background)?.label ?? "background",
-      );
+      markPendingEffect("background", background);
     } else {
       setPendingEffect(null);
     }
@@ -694,6 +691,7 @@ export default function VideoEffectsPanel({
       reason: `background:custom:${asset.id}:select`,
     });
     refreshCustomBackgrounds();
+    markPendingEffect("background", asset.id);
     applyEffectsChange(
       (current) => ({
         ...current,
@@ -731,6 +729,7 @@ export default function VideoEffectsPanel({
           ? `background:custom:${savedBackground.id}:upload`
           : "background:custom:upload",
       });
+      markPendingEffect("background", savedBackground?.id ?? SESSION_BACKGROUND_ID);
       applyEffectsChange(
         (current) => ({
           ...current,
@@ -770,11 +769,7 @@ export default function VideoEffectsPanel({
         faceFilter: filter,
         reason: `filter:${filter}:select`,
       });
-      markPendingEffect(
-        "filter",
-        filter,
-        filterOptionById.get(filter)?.label ?? "filter",
-      );
+      markPendingEffect("filter", filter);
     } else {
       setPendingEffect(null);
     }
@@ -783,11 +778,7 @@ export default function VideoEffectsPanel({
 
   const setStyle = (style: AppearanceStyleId) => {
     if (style !== "none") {
-      markPendingEffect(
-        "style",
-        style,
-        appearanceOptionById.get(style)?.label ?? "appearance",
-      );
+      markPendingEffect("style", style);
     } else {
       setPendingEffect(null);
     }
@@ -805,15 +796,7 @@ export default function VideoEffectsPanel({
         });
       }
       if (checked) {
-        markPendingEffect(
-          key,
-          key,
-          key === "studioLighting"
-            ? "studio lighting"
-            : key === "studioLook"
-              ? "studio look"
-              : "framing",
-        );
+        markPendingEffect(key, key);
       } else {
         setPendingEffect(null);
       }
@@ -1041,8 +1024,55 @@ export default function VideoEffectsPanel({
 
   const panelClassName =
     isDialogVariant
-      ? "video-effects-panel-dialog fixed z-50 flex flex-col overflow-hidden text-[#fafafa]"
+      ? "video-effects-panel-dialog fixed z-[120] flex flex-col overflow-hidden text-[#fafafa]"
       : "safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[380px] flex-col overflow-hidden border-l border-white/10 text-[#fafafa] animate-panel-in";
+
+  const chipSurface = hasLiveVideo ? "bg-black/55 backdrop-blur-sm" : "bg-white/[0.08]";
+  const activeEffects =
+    activeEffectStack.length > 0 ? (
+      <div
+        aria-label="Active visual effects"
+        className="flex min-w-0 max-w-full flex-wrap gap-1.5"
+        data-video-effects-active-stack="true"
+        data-video-effects-active-stack-open="true"
+      >
+        {activeEffectStack.map((item) => (
+          <span
+            key={item.key}
+            data-video-effects-active-item={item.key}
+            className={`inline-flex h-8 max-w-44 items-center rounded-full text-[12.5px] font-medium text-[#fafafa] ${chipSurface}`}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveTab(item.tab)}
+              title={`Edit ${item.label}`}
+              className="min-w-0 truncate pl-3 pr-1"
+            >
+              {item.label}
+            </button>
+            <button
+              type="button"
+              onClick={item.remove}
+              aria-label={`Remove ${item.label}`}
+              title={`Remove ${item.label}`}
+              className="flex h-8 w-7 shrink-0 items-center justify-center rounded-full pr-1 text-[#fafafa]/55 transition-colors duration-150 hover:text-[#fafafa]"
+            >
+              <X size={13} strokeWidth={2} />
+            </button>
+          </span>
+        ))}
+        {activeEffectStack.length > 1 ? (
+          <button
+            type="button"
+            aria-label="Remove all visual effects"
+            onClick={() => onEffectsChange(DEFAULT_VIDEO_EFFECTS)}
+            className={`h-8 rounded-full px-3 text-[12.5px] font-medium text-[#fafafa]/70 transition-colors duration-150 hover:text-[#fafafa] ${chipSurface}`}
+          >
+            Clear all
+          </button>
+        ) : null}
+      </div>
+    ) : null;
 
   const panel = (
     <aside
@@ -1134,55 +1164,17 @@ export default function VideoEffectsPanel({
           onStartPreview={onStartCameraPreview}
           onStopPreview={onStopCameraPreview}
         >
-          {activeEffectStack.length > 0 ? (
-            <div
-              aria-label="Active visual effects"
-              className="flex min-w-0 max-w-full flex-wrap gap-1.5"
-              data-video-effects-active-stack="true"
-              data-video-effects-active-stack-open="true"
-            >
-              {activeEffectStack.map((item) => (
-                <span
-                  key={item.key}
-                  data-video-effects-active-item={item.key}
-                  className="inline-flex h-8 max-w-44 items-center rounded-full bg-black/55 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab(item.tab)}
-                    title={`Edit ${item.label}`}
-                    className="min-w-0 truncate pl-3 pr-1"
-                  >
-                    {item.label}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={item.remove}
-                    aria-label={`Remove ${item.label}`}
-                    title={`Remove ${item.label}`}
-                    className="flex h-8 w-7 shrink-0 items-center justify-center rounded-full pr-1 text-[#fafafa]/55 transition-colors duration-150 hover:text-[#fafafa]"
-                  >
-                    <X size={13} strokeWidth={2} />
-                  </button>
-                </span>
-              ))}
-              {activeEffectStack.length > 1 ? (
-                <button
-                  type="button"
-                  aria-label="Remove all visual effects"
-                  onClick={() => onEffectsChange(DEFAULT_VIDEO_EFFECTS)}
-                  className="h-8 rounded-full bg-black/55 px-3 text-[12.5px] font-medium text-[#fafafa]/70 backdrop-blur-sm transition-colors duration-150 hover:text-[#fafafa]"
-                >
-                  Clear all
-                </button>
-              ) : null}
-            </div>
-          ) : null}
+          {hasLiveVideo ? activeEffects : null}
         </VideoEffectsPreview>
 
         <div className="flex min-h-0 flex-1 flex-col">
           <PanelNoticeSlot />
           <div className="flex shrink-0 flex-col gap-2 px-5 pt-3 empty:hidden">
+            {!hasLiveVideo && activeEffects ? (
+              <div className="max-h-[88px] overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+                {activeEffects}
+              </div>
+            ) : null}
             {isCameraPreviewActive && hasLiveVideo && onToggleCamera ? (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12.5px] leading-snug text-[#fafafa]/55">Camera is off for the meeting.</span>
@@ -1272,6 +1264,11 @@ export default function VideoEffectsPanel({
                           selected={
                             effects.background === "custom" && effects.customBackgroundId === background.id
                           }
+                          busy={isOptionBusy(
+                            "background",
+                            background.id,
+                            effects.background === "custom" && effects.customBackgroundId === background.id,
+                          )}
                           testId="custom-background-saved-tile"
                           onSelect={() => void selectStoredCustomBackground(background)}
                         />
@@ -1288,12 +1285,14 @@ export default function VideoEffectsPanel({
                           icon={ImagePlus}
                           image={effects.customBackgroundDataUrl}
                           selected={effects.background === "custom"}
+                          busy={isOptionBusy("background", SESSION_BACKGROUND_ID, effects.background === "custom")}
                           testId="custom-background-session-tile"
                           onSelect={() => {
                             void prewarmVideoEffectsAssets({
                               segmentation: true,
                               reason: "background:custom:session-select",
                             });
+                            markPendingEffect("background", SESSION_BACKGROUND_ID);
                             applyEffectsChange((current) => ({ ...current, background: "custom" }));
                           }}
                         />
@@ -1360,6 +1359,7 @@ export default function VideoEffectsPanel({
                     description="Helps when the light is behind you."
                     checked={effects.studioLighting}
                     testId="video-effects-appearance-studio-lighting"
+                    busy={isOptionBusy("studioLighting", "studioLighting", effects.studioLighting)}
                     onChange={setToggle("studioLighting")}
                   />
                   {studioLookControlVisible ? (
@@ -1368,6 +1368,7 @@ export default function VideoEffectsPanel({
                       description="Sharpens your features when needed."
                       checked={effects.studioLook}
                       testId="video-effects-appearance-studio-look"
+                      busy={isOptionBusy("studioLook", "studioLook", effects.studioLook)}
                       onChange={setToggle("studioLook")}
                     />
                   ) : null}
@@ -1376,6 +1377,7 @@ export default function VideoEffectsPanel({
                     description="Keeps you centered."
                     checked={effects.framing}
                     testId="video-effects-appearance-framing"
+                    busy={isOptionBusy("framing", "framing", effects.framing)}
                     onChange={setToggle("framing")}
                   />
                   {effects.framing && onRecenterFraming ? (
@@ -1424,7 +1426,7 @@ export default function VideoEffectsPanel({
         <button
           type="button"
           aria-label="Close backgrounds and effects"
-          className="video-effects-panel-overlay fixed inset-0 z-40 cursor-default bg-black/65 backdrop-blur-sm"
+          className="video-effects-panel-overlay fixed inset-0 z-[110] cursor-default bg-black/65 backdrop-blur-sm"
           onClick={onClose}
         />
         {panel}

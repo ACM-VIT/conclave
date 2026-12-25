@@ -162,3 +162,39 @@ it("deletes one uploaded picture at a time, and turns the background off only wi
   expect(stored.images).toEqual([]);
   expect([latest.background, latest.customBackgroundId, latest.customBackgroundDataUrl]).toEqual(["none", null, null]);
 });
+
+const liveCamera = () => {
+  const track = { kind: "video", id: "camera", readyState: "live", enabled: true };
+  return Object.assign(new MediaStream(), { getTracks: () => [track], getVideoTracks: () => [track] });
+};
+
+it("keeps the active effects off the preview while it holds the camera button", async () => {
+  await render({ initialTab: "appearance", onToggleCamera: () => {} });
+  await act(async () => switchNamed("Framing")?.click());
+  const preview = container.querySelector("video")!.parentElement!;
+  const active = () => container.querySelector("[data-video-effects-active-stack]");
+  expect(active()).not.toBeNull();
+  expect(preview.contains(active())).toBe(false);
+
+  await render({ initialTab: "appearance", localStream: liveCamera(), isCameraOff: false });
+  expect(container.querySelectorAll("[data-video-effects-active-stack]")).toHaveLength(1);
+  expect(preview.contains(active())).toBe(true);
+});
+
+it("shows that a switch or an uploaded picture is loading, but only while the camera is on", async () => {
+  stored.images = [{ id: "beach-1", name: "Beach" }];
+  const busy = () =>
+    Array.from(container.querySelectorAll('[aria-busy="true"]')).map(
+      (element) => element.getAttribute("aria-label") ?? element.textContent?.match(/^Framing/)?.[0],
+    );
+  await render({ initialTab: "appearance", localStream: liveCamera(), isCameraOff: false, status: "loading" });
+  await act(async () => switchNamed("Framing")?.click());
+  expect(busy()).toEqual(["Framing"]);
+
+  await act(async () => document.getElementById("video-effects-tab-backgrounds")?.click());
+  await act(async () => container.querySelector<HTMLElement>('[aria-label="Use Beach"]')?.click());
+  expect(busy()).toEqual(["Use Beach"]);
+
+  await render({ initialTab: "appearance", status: "loading" });
+  expect(busy()).toEqual([]);
+});
