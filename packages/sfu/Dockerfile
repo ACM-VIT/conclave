@@ -41,7 +41,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends dumb-init ca-ce
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
       /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 
-COPY --from=build --chown=root:root /app /app
+COPY --from=build --chown=root:root /app/node_modules /app/node_modules
+COPY --from=build --chown=root:root /app/package.json /app/pnpm-lock.yaml /app/pnpm-workspace.yaml /app/
+COPY --from=build --chown=root:root /app/patches /app/patches
+COPY --from=build --chown=root:root /app/packages /app/packages
 COPY --from=canary --chown=root:root /app/packages/sfu/dist/canary-call.mjs /app/packages/sfu/dist/canary-call.mjs
 LABEL org.conclave.health-deploy-id=true
 
