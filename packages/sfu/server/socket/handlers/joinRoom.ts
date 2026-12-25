@@ -1611,6 +1611,9 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           const attendeeCount = context.currentRoom.getWebinarAttendeeCount();
           state.controlPlane
             .commit(recordWebinarJoin(webinarConfig.scheduledWebinarId, attendeeCount))
+            .then((counted) => {
+              if (!counted.ok) Logger.warn(`Failed to record the webinar join metric: ${counted.reason}`);
+            })
             .catch((error: unknown) => {
               Logger.warn("Failed to record the webinar join metric", error);
             });
