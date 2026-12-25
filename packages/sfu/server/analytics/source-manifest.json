@@ -71,6 +71,8 @@
   "server/endRoom.ts",
   "server/games/aiContent.ts",
   "server/games/chessBot.ts",
+  "server/games/chessThinker.ts",
+  "server/games/chessWorker.ts",
   "server/games/config.ts",
   "server/games/decisions.ts",
   "server/games/engine.ts",
