@@ -115,6 +115,7 @@ export const jobs = {
     budgetSeconds: 100,
     budgetFrom: "run",
     tasks: [
+      { dir: ".", script: "precheck" },
       { dir: ".", script: "lint:comments" },
       { dir: ".", script: "test:comments" },
       { dir: ".", script: "test:quality-harness" },
