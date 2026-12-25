@@ -61,6 +61,7 @@
     "comments:prune": "pnpm run comments:sweep",
     "check": "pnpm run lint && pnpm run typecheck && pnpm run test:comments && pnpm -C packages/apps-sdk run check:apps && pnpm run check:video-effect-assets && pnpm run check:swift-events && pnpm run check:native-tokens && pnpm run check:native-icons && pnpm run check:native-embed && pnpm run check:native-emoji && pnpm run check:native-game-fixtures && pnpm run check:native-test-stores && pnpm run check:join-deadlines && pnpm run check:json-store-fixtures && pnpm run check:docker-context && pnpm run check:sfu-source-manifest && pnpm run test",
     "check:native-embed": "pnpm -C packages/apps-sdk run check:native-embed",
+    "precheck": "node scripts/slots.mjs check || true",
     "generate:native-emoji": "node scripts/gen-native-emoji-shortcodes.mjs",
     "check:native-test-stores": "node scripts/check-native-test-stores.mjs",
     "check:json-store-fixtures": "pnpm -C packages/sfu exec tsx scripts/write-staging-rollback-fixtures.ts --check",
