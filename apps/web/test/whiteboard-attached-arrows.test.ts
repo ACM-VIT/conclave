@@ -45,8 +45,8 @@ const change = (id: string, patch: Partial<ShapeElement>, on = doc) =>
   updateElement(on, PAGE, { ...find(id, on), ...patch } as WhiteboardElement);
 const exchange = (a: Y.Doc, b: Y.Doc) => {
   const [fromA, fromB] = [Y.encodeStateAsUpdate(a), Y.encodeStateAsUpdate(b)];
-  Y.applyUpdate(a, fromB);
-  Y.applyUpdate(b, fromA);
+  Y.applyUpdate(a, fromB, "remote");
+  Y.applyUpdate(b, fromA, "remote");
 };
 
 const attached = { start: [100 + ARROW_SNAP_GAP, 50] as XY, end: [400 - ARROW_SNAP_GAP, 50] as XY };
@@ -175,6 +175,24 @@ describe("taking an attached arrow off its shapes", () => {
     updateElement(doc, PAGE, moveArrowEnd(arrowOn(doc), "end", { x: 80, y: 50 }, getPageElements(doc, PAGE)));
     expect(drawnEnds()).toEqual({ start: [50, 50], end: [80, 50] });
   });
+});
+
+it("moves an arrow freely once the shape it was attached to is gone", () => {
+  const author = new Y.Doc();
+  ensureDefaultPage(author);
+  const undo = new Y.UndoManager(getWhiteboardRoot(author), { captureTimeout: 0 });
+  addElement(author, PAGE, right);
+  const guest = new Y.Doc();
+  exchange(author, guest);
+  drag(guest, "arrow", [100, 50], [450, 50]);
+  exchange(author, guest);
+  undo.undo();
+  exchange(author, guest);
+  expect(getPageElements(guest, PAGE)).toHaveLength(1);
+  const { start, end } = drawnEnds(guest);
+
+  drag(guest, "select", [200, 50], [205, 53]);
+  expect(drawnEnds(guest)).toEqual({ start: [start[0] + 5, start[1] + 3], end: [end[0] + 5, end[1] + 3] });
 });
 
 it("leaves an arrow saved without an attachment where it was drawn", () => {

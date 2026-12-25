@@ -195,7 +195,7 @@ export const isArrow = (element: WhiteboardElement | null): element is ArrowElem
   element?.type === "shape" && element.shape === "arrow";
 
 export const isAttachedArrow = (element: WhiteboardElement | null): element is ArrowElement =>
-  isArrow(element) && Boolean(element.startTargetId ?? element.endTargetId);
+  isArrow(element) && Boolean(element.startTargetId || element.endTargetId);
 
 export function placeArrow(arrow: ArrowElement, ends: ArrowEnds): ArrowElement {
   return {
@@ -229,14 +229,14 @@ function followTargets(
   };
   const startTarget = targetOf(arrow.startTargetId);
   const endTarget = targetOf(arrow.endTargetId);
-  if (!startTarget && !endTarget) return arrow;
+  const links = { startTargetId: startTarget?.id, endTargetId: endTarget?.id };
+  if (!startTarget && !endTarget) return { ...arrow, ...links };
   const { start, end } = getArrowEnds(arrow);
   const { anchors, outline } = aimEnds(start, end, startTarget, endTarget, ARROW_SNAP_GAP);
   const drawn = pointsForward(outline.start, outline.end, anchors.start, anchors.end)
     ? outline
     : anchors;
-  const { startTargetId, endTargetId } = arrow;
-  return placeArrow(arrow, { ...drawn, startTargetId, endTargetId });
+  return placeArrow(arrow, { ...drawn, ...links });
 }
 
 export function followAttachedArrows(elements: WhiteboardElement[]): WhiteboardElement[] {
@@ -261,16 +261,12 @@ export function detachArrowsFrom(
     .filter((arrow) => arrow.startTargetId === targetId || arrow.endTargetId === targetId)
     .map((arrow) => {
       const lastPlace = getArrowEnds(arrow);
-      const detached = placeArrow(arrow, {
-        ...lastPlace,
-        startTargetId: arrow.startTargetId === targetId ? undefined : arrow.startTargetId,
-        endTargetId: arrow.endTargetId === targetId ? undefined : arrow.endTargetId,
-      });
-      const next = getArrowEnds(followTargets(detached, remaining));
+      const released = followTargets(arrow, remaining);
+      const next = getArrowEnds(released);
       const staysPut =
         Math.hypot(next.start.x - lastPlace.start.x, next.start.y - lastPlace.start.y) < 0.5 &&
         Math.hypot(next.end.x - lastPlace.end.x, next.end.y - lastPlace.end.y) < 0.5;
-      return staysPut ? detached : placeArrow(arrow, lastPlace);
+      return staysPut ? released : placeArrow(arrow, lastPlace);
     });
 }
 

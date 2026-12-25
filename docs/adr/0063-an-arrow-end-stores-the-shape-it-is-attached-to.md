@@ -11,7 +11,7 @@ A board is a Yjs document, and each element is one plain value in a list. A chan
 
 ## Decision
 
-An arrow keeps its coordinates and may also name the shape at each end (`startTargetId`, `endTargetId`). An end without a name is a fixed point.
+An arrow keeps its coordinates and may also name the shape at each end (`startTargetId`, `endTargetId`). An end without a name, or whose shape is not on the page, is a fixed point.
 
 The drawn place of an attached end is worked out from the shape every time the board is read, in `getPageElements`. Drawing, hit testing, the eraser, the selection box and the image export all read the board there, so they agree. Moving, resizing or turning a shape writes only that shape.
 
