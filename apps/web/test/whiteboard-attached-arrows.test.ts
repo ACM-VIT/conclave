@@ -134,6 +134,21 @@ describe("an arrow drawn between two shapes", () => {
   });
 });
 
+it("follows a shape attached only to the arrow's head", () => {
+  removeElement(doc, PAGE, arrowOn(doc).id);
+  drag(doc, "arrow", [250, 300], [450, 50]);
+  change("right", { x: 200, y: 600 });
+  expect(drawnEnds()).toEqual({ start: [250, 300], end: [250, 600 - ARROW_SNAP_GAP] });
+});
+
+it("keeps the far end of a turned arrow in place when the other end moves", () => {
+  removeElement(doc, PAGE, arrowOn(doc).id);
+  drag(doc, "arrow", [200, 300], [300, 300]);
+  updateElement(doc, PAGE, { ...arrowOn(doc), rotation: Math.PI / 2 });
+  updateElement(doc, PAGE, moveArrowEnd(arrowOn(doc), "end", { x: 350, y: 400 }, getPageElements(doc, PAGE)));
+  expect(drawnEnds()).toEqual({ start: [250, 250], end: [350, 400] });
+});
+
 describe("taking an attached arrow off its shapes", () => {
   it("ignores a small slip and lets go on a real drag", () => {
     const stored = Y.encodeStateVector(doc);

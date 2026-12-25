@@ -9,6 +9,7 @@ import {
   DEFAULT_WHITEBOARD_PAGE_ID as PAGE,
   ensureDefaultPage,
   getPageElements,
+  getPageElementsArray,
   updateElement,
 } from "../../../packages/apps-sdk/src/apps/whiteboard/core/doc/index";
 import type { ArrowElement, ShapeElement } from "../../../packages/apps-sdk/src/apps/whiteboard/core/model/types";
@@ -20,7 +21,7 @@ const box = (id: string, x: number): ShapeElement => ({
   id, type: "shape", shape: "rect", x, y: 0, width: 100, height: 100, strokeColor: "#fff", strokeWidth: 2,
 });
 const arrow: ArrowElement = {
-  id: "arrow", type: "shape", shape: "arrow", x: 106, y: 50, width: 288, height: 0,
+  id: "arrow", type: "shape", shape: "arrow", x: 0, y: 300, width: 20, height: 40,
   strokeColor: "#fff", strokeWidth: 2, startTargetId: "left", endTargetId: "right",
 };
 
@@ -42,6 +43,23 @@ const pointer = async (type: string, x: number, y: number) => {
 };
 
 const ends = () => getArrowEnds(getPageElements(doc, PAGE).find(({ id }) => id === "arrow") as ArrowElement);
+
+const redraw = () => act(async () => { await vi.advanceTimersByTimeAsync(32); });
+
+const click = async (x: number, y: number) => {
+  await pointer("pointerdown", x, y);
+  await pointer("pointerup", x, y);
+};
+
+const handles = () =>
+  [...container.querySelectorAll<HTMLElement>("div")]
+    .filter(({ style }) => style.width === "7px")
+    .map(({ style, parentElement }) => {
+      const edge = (name: "left" | "top") =>
+        Number.parseFloat(parentElement!.style[name]) + 1.5 + Number.parseFloat(style[name]) + 3.5;
+      return { x: Math.round(edge("left")), y: Math.round(edge("top")) };
+    });
+const rotateHandle = () => container.querySelector('[title^="Rotation"]');
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] });
@@ -78,8 +96,7 @@ afterEach(async () => {
 });
 
 it("drags one end of a selected arrow off its shape and leaves the other end attached", async () => {
-  await pointer("pointerdown", 250, 50);
-  await pointer("pointerup", 250, 50);
+  await click(250, 50);
 
   await pointer("pointerdown", 394, 50);
   await pointer("pointermove", 300, 250);
@@ -91,4 +108,49 @@ it("drags one end of a selected arrow off its shape and leaves the other end att
   updateElement(doc, PAGE, { ...box("left", 250) });
   expect(ends().start.x).toBeCloseTo(300);
   expect(ends().start.y).toBeCloseTo(106);
+});
+
+it("drags the start of an arrow off its shape too", async () => {
+  await click(250, 50);
+  await pointer("pointerdown", 106, 50);
+  await pointer("pointermove", 200, 250);
+  await pointer("pointerup", 200, 250);
+  expect(ends().start).toEqual({ x: 200, y: 250 });
+  updateElement(doc, PAGE, { ...box("left", 0), y: 300 });
+  updateElement(doc, PAGE, { ...box("right", 400), y: 200 });
+  expect(ends()).toEqual({ start: { x: 200, y: 250 }, end: { x: 394, y: 250 } });
+});
+
+it("moves an arrow without stretching it when a corner that is no end is dragged", async () => {
+  await click(250, 50);
+  await pointer("pointerdown", 394, 50);
+  await pointer("pointermove", 300, 250);
+  await pointer("pointerup", 300, 250);
+  const before = ends();
+
+  await pointer("pointerdown", 300, before.start.y);
+  await pointer("pointermove", 340, before.start.y - 40);
+  await pointer("pointerup", 340, before.start.y - 40);
+  const after = ends();
+  expect(after.end).toEqual({ x: 340, y: 210 });
+  expect(after.end.x - after.start.x).toBeCloseTo(before.end.x - before.start.x);
+  expect(after.end.y - after.start.y).toBeCloseTo(before.end.y - before.start.y);
+});
+
+it("shows a handle on each end of an attached arrow and no way to turn it", async () => {
+  await click(250, 50);
+  expect(handles()).toEqual([{ x: 106, y: 50 }, { x: 394, y: 50 }]);
+  expect(rotateHandle()).toBeNull();
+
+  await click(450, 90);
+  expect(rotateHandle()).not.toBeNull();
+});
+
+it("lets an arrow turn again once its shapes are gone", async () => {
+  await click(250, 50);
+  const elements = getPageElementsArray(doc, PAGE)!;
+  elements.delete(0, 2);
+  await redraw();
+  expect(handles()).toEqual([{ x: 0, y: 300 }, { x: 20, y: 340 }]);
+  expect(rotateHandle()).not.toBeNull();
 });
