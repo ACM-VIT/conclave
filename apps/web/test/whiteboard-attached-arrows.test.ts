@@ -171,6 +171,13 @@ describe("taking an attached arrow off its shapes", () => {
     expect(drawnEnds().end).toEqual([50, 594]);
   });
 
+  it("attaches an end to a shape that almost touches the other one", () => {
+    addElement(doc, PAGE, box("near", { x: 102, y: 0, width: 100, height: 100 }));
+    updateElement(doc, PAGE, moveArrowEnd(arrowOn(doc), "end", { x: 150, y: 50 }, getPageElements(doc, PAGE)));
+    change("near", { x: 600 });
+    expect(drawnEnds()).toEqual({ start: attached.start, end: [600 - ARROW_SNAP_GAP, 50] });
+  });
+
   it("never attaches both ends to one shape", () => {
     updateElement(doc, PAGE, moveArrowEnd(arrowOn(doc), "end", { x: 80, y: 50 }, getPageElements(doc, PAGE)));
     expect(drawnEnds()).toEqual({ start: [50, 50], end: [80, 50] });

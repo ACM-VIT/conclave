@@ -286,7 +286,10 @@ export function moveArrowEnd(
   const ends = getArrowEnds(arrow);
   const otherEnd = end === "start" ? "end" : "start";
   const otherTargetId = end === "start" ? arrow.endTargetId : arrow.startTargetId;
-  const targetId = findSnapTarget(point, ends[otherEnd], elements, {
+  const otherElement = elements.find((element) => element.id === otherTargetId);
+  const otherTarget = otherElement ? toSnapTarget(otherElement) : null;
+  const aim = otherTarget ? centerOf(otherTarget) : ends[otherEnd];
+  const targetId = findSnapTarget(point, aim, elements, {
     excludeIds: otherTargetId === undefined ? [] : [otherTargetId],
   })?.id;
   return placeArrow(
