@@ -2268,3 +2268,7 @@ echo "SFU deploy complete: ${ORDERED_SERVICES[*]} on ${TARGET_COMMIT}."
 if [[ "$DEPLOY_BROWSER_LOCAL" == "true" ]]; then
   echo "Browser service deploy complete."
 fi
+if [[ "$ROLLBACK" != "true" ]] && all_final_serving; then
+  SFU_DEPLOY_STATE_DIR="$DEPLOY_STATE_DIR" node "${ROOT_DIR}/scripts/sfu-images.mjs" remove "$PROJECT" ||
+    echo "Some old SFU images are still on this host. The deploy itself is complete." >&2
+fi

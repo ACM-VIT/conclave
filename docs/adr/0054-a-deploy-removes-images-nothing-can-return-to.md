@@ -1,0 +1,40 @@
+# 0054. A deploy removes the SFU images nothing can return to
+
+- Status: Accepted
+- Date: 2026-12-25
+
+## Context
+
+Every deploy tags its build `<project>-sfu:<commit>` and `<project>-sfu:<commit>-candidate`, and nothing took those tags off. Each release stayed on the host for good, although `--rollback` only ever goes back one release. The production disk is 61 GB and mostly full ([ADR 0043](0043-journald-deletes-server-logs-after-30-days.md)), and a full disk stops the next build, the recordings and SQLite.
+
+`docker image prune` cannot do this. Without `-a` it skips tagged images, and with `-a` it also takes images of other projects on the host that no container happens to use.
+
+## Decision
+
+After a forward deploy that every instance serves, `deploy-sfu.sh` calls `scripts/sfu-images.mjs`, which removes the tags that script gave to builds nothing refers to any more.
+
+- Only the names the deploy gives a build are candidates: a commit hash, with or without `-candidate`, in `<project>-sfu` and `<project>-sfu-canary`.
+- An image stays when a container uses it, running or stopped, when the release record or a deploy journal names it, or when it has any other tag, such as `last-good`, `previous-good`, `rollback-<service>` or one added by hand.
+- Nothing goes when an instance's journal is not idle, a rollback is unfinished, or anything cannot be read.
+- Tags are removed by name without force, so Docker itself refuses an image that a container started using in the meantime.
+- It is the last step, runs under the deploy lock, has time limits, and cannot change the deploy's exit code.
+
+## Consequences
+
+- The host keeps the current release and the one before it. The first deploy with this script removes every older one at once.
+- Deploying an older commit than those two builds it again.
+- Docker's build cache is not touched. It can hold the same layers after the tags are gone, so the disk can show less space back than the removed sizes add up to. Pruning it affects every project on the host, so an operator does it (`docs/ops/sfu-deploys.md`).
+- An image without a tag, such as the one left by rebuilding an edited checkout, stays, because nothing shows who built it.
+
+## Alternatives considered
+
+- **`docker image prune -a --filter until=...`:** takes other projects' images, and age says nothing about whether a rollback needs an image.
+- **A label on the image and a prune by label:** images built before the label would stay, and the filter still knows nothing of the release record or the journals.
+- **A timer on the host:** runs beside deploys, needs its own lock and installation, and frees nothing a deploy could not.
+- **Keep the last N releases:** N is a guess. The release record already says which images a rollback can use.
+
+## Code
+
+- `scripts/sfu-images.mjs`: `planRemoval`, `readRecord`, `readJournal`
+- `scripts/deploy-sfu.sh`: the last step
+- `scripts/sfu-images.test.mjs`
