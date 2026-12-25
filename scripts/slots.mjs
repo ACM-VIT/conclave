@@ -11,6 +11,7 @@ const CORES_PER_CHECK = 6;
 const MEMORY_PER_CHECK = 8 * 1024 ** 3;
 const RECHECK_MS = 500;
 const START_TOLERANCE_MS = 5_000;
+const LARGEST_PID = 2 ** 31 - 1;
 const TICKET = /^\d{9}-\d+-[0-9a-f]{12}$/;
 const SELF = path.basename(fileURLToPath(import.meta.url));
 
@@ -63,7 +64,7 @@ const readTicket = (file) => {
     throw error;
   }
   const ticket = parsed(text);
-  if (Number.isInteger(ticket?.pid) && ticket.pid > 0) return ticket;
+  if (Number.isInteger(ticket?.pid) && ticket.pid > 0 && ticket.pid <= LARGEST_PID) return ticket;
   rmSync(file, { force: true });
   return undefined;
 };
@@ -202,7 +203,8 @@ const runInSlot = async (args) => {
 
 const status = async () => {
   mkdirSync(slotsRoot(), { recursive: true });
-  for (const name of readdirSync(slotsRoot()).sort()) {
+  const queues = readdirSync(slotsRoot(), { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  for (const name of queues.map((entry) => entry.name).sort()) {
     const tickets = await survey(path.join(slotsRoot(), name));
     if (tickets.length > 0) console.log([`${name}, first come first served:`, ...tickets.map(describe)].join("\n"));
   }

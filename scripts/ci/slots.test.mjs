@@ -121,7 +121,8 @@ test("commands run in arrival order, one at a time, and keep their exit codes", 
 test("arrivals in the same instant never exceed the limit", async (t) => {
   const rig = rigFor(t);
   const ids = Array.from({ length: 8 }, (_, index) => `w${index}`);
-  const codes = await Promise.all(ids.map((id) => rig.run("build", 1, id, rig.work(id)).done));
+  const slowWork = (id) => ["sh", "-c", 'echo "start $1" >> "$2"; sleep 0.25; echo "end $1" >> "$2"', "sh", id, path.join(rig.root, "log")];
+  const codes = await Promise.all(ids.map((id) => rig.run("build", 1, id, slowWork(id)).done));
   assert.deepEqual(codes, ids.map(() => 0));
   assert.equal(rig.lines().length, 16);
   assert.equal(overlapIn(rig.lines()), 1);
@@ -191,10 +192,23 @@ test("a ticket whose process id was reused or that is unreadable holds nothing",
   writeFileSync(path.join(folder, `000000001-${process.pid}-${"a".repeat(12)}`), JSON.stringify({ pid: process.pid, started: Date.now() - 86_400_000, label: "old", since: 0 }));
   writeFileSync(path.join(folder, `000000002-1-${"b".repeat(12)}`), "{");
   writeFileSync(path.join(folder, `000000003-1-${"c".repeat(12)}`), JSON.stringify({ pid: 0 }));
+  writeFileSync(path.join(folder, `000000004-1-${"d".repeat(12)}`), JSON.stringify({ pid: 99_999_999_999_999, started: 0 }));
   const run = rig.run("build", 1, "a", rig.work("a"));
   assert.equal(await run.done, 0);
   assert.equal(run.output, "");
   assert.deepEqual(readdirSync(folder).map((name) => name.split("-")[1]), [String(run.pid)]);
+});
+
+test("status lists the queue and passes over a stray file", async (t) => {
+  const rig = rigFor(t);
+  const run = rig.run("build", 1, "a", rig.work("a", true));
+  await rig.logged("start a");
+  writeFileSync(path.join(rig.queue, ".DS_Store"), "");
+  const status = rig.start(process.execPath, [SLOTS, "status"]);
+  assert.equal(await status.done, 0);
+  assert.match(status.output, /^build, first come first served:\n {2}a \(process \d+/);
+  rig.open("a");
+  assert.equal(await run.done, 0);
 });
 
 test("a pnpm check inside a pnpm check does not wait for its own parent", async (t) => {
