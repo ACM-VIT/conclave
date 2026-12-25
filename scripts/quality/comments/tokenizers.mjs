@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "oxc-parser";
-import { swiftHelper, swiftSyntaxVersion } from "./swift-helper.mjs";
+import { swiftHelper, swiftHelperIsReady, swiftSyntaxVersion } from "./swift-helper.mjs";
 
 export class CommentParserError extends Error {}
 
@@ -131,9 +131,12 @@ const scanPython = (text, file) => {
 
 const SWIFT_TRIVIA_PACKAGE = path.join(HERE, "swift-trivia");
 
-const swiftTriviaCache = () => toolCache("swift-trivia");
+const swiftTriviaOptions = (swift) => ({ packageDir: SWIFT_TRIVIA_PACKAGE, cacheDir: toolCache("swift-trivia"), toolchain: swift.output });
 
-export const swiftTriviaScratchPath = () => path.join(swiftTriviaCache(), `swift-syntax-${swiftSyntaxVersion(SWIFT_TRIVIA_PACKAGE)}`);
+export const swiftTriviaIsReady = () => {
+  const swift = toolWorks("swift");
+  return swift.ok && swiftHelperIsReady(swiftTriviaOptions(swift));
+};
 
 let swiftTriviaBinary;
 
@@ -143,10 +146,10 @@ const swiftTrivia = (file) => {
   if (swiftTriviaBinary) return swiftTriviaBinary;
   const swift = toolWorks("swift");
   if (!swift.ok) fail(file, `a working Swift toolchain is required to read Swift comments: ${swift.reason}`);
-  const helper = swiftHelper({ packageDir: SWIFT_TRIVIA_PACKAGE, cacheDir: swiftTriviaCache(), toolchain: swift.output });
+  const helper = swiftHelper(swiftTriviaOptions(swift));
   const version = swiftSyntaxVersion(SWIFT_TRIVIA_PACKAGE);
   if (helper.missing) fail(file, `the Swift comment parser needs swift-syntax ${version} in ${helper.missing}; ${NEVER_DOWNLOADS}`);
-  if (helper.error) fail(file, `could not build scripts/quality/comments/swift-trivia (swift-syntax ${version}):\n${helper.error}`);
+  if (helper.error !== undefined) fail(file, `could not build scripts/quality/comments/swift-trivia (swift-syntax ${version}):\n${helper.error}`);
   swiftTriviaBinary = helper.binary;
   return helper.binary;
 };
@@ -261,7 +264,7 @@ export const installCommentTools = () => {
   const swift = toolWorks("swift");
   if (!swift.ok) record("swift-trivia", true, `skipped, ${swift.reason}`);
   else {
-    const helper = swiftHelper({ packageDir: SWIFT_TRIVIA_PACKAGE, cacheDir: swiftTriviaCache(), toolchain: swift.output, fetch: true });
+    const helper = swiftHelper({ ...swiftTriviaOptions(swift), fetch: true });
     record("swift-trivia", helper.error === undefined || `could not build:\n${helper.error.trim()}`, `ready at ${helper.binary}`);
   }
   return report;

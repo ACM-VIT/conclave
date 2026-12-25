@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { helperKey, swiftHelper } from "./swift-helper.mjs";
+import { helperKey, swiftHelper, swiftHelperIsReady } from "./swift-helper.mjs";
 
 const PACKAGE = fileURLToPath(new URL("./swift-trivia", import.meta.url));
 const MODULE = new URL("./swift-helper.mjs", import.meta.url).href;
@@ -15,6 +15,7 @@ const DAY_MS = 24 * 3_600_000;
 const FAKE_SWIFT = `#!/bin/sh
 echo "$@" >> "$RIG/calls.log"
 [ "$1" = build ] || exit 0
+[ -z "$KILLED" ] || kill -9 $$
 while [ $# -gt 0 ]; do
   [ "$1" = --scratch-path ] && scratch=$2
   shift
@@ -106,11 +107,16 @@ test("processes that start together on a cold cache share one build", async (t) 
   assert.equal(readFileSync(path.join(rig.cacheDir, turns[0]), "utf8"), "done");
 });
 
+const replaceWithFile = (folder) => {
+  rmSync(folder, { recursive: true });
+  writeFileSync(folder, "");
+};
+
 test("a damaged parser is rebuilt, never run", async (t) => {
   const rig = rigFor(t);
   const packageDir = rig.checkout("a");
   const { binary } = await rig.run({ packageDir });
-  for (const damage of [() => truncateSync(binary, 12), () => writeFileSync(binary, "#!/bin/sh\necho []\n"), () => rmSync(binary), () => rmSync(path.join(path.dirname(binary), "sha256"))]) {
+  for (const damage of [() => truncateSync(binary, 12), () => writeFileSync(binary, "#!/bin/sh\necho []\n"), () => rmSync(binary), () => rmSync(path.join(path.dirname(binary), "sha256")), () => replaceWithFile(path.dirname(binary))]) {
     const before = rig.builds();
     damage();
     assert.equal(await parse((await rig.run({ packageDir })).binary), "[[10,14]]");
@@ -210,6 +216,40 @@ test("a check waiting for its turn marks its sources as used, and says so if the
   writeFileSync(turn, "done");
   assert.equal((await result).missing, rig.fetched);
   assert.equal(rig.builds(), 0);
+});
+
+test("processes that waited longer than a turn lasts still build once", async (t) => {
+  const rig = rigFor(t);
+  const turn = path.join(rig.cacheDir, "building-000000001");
+  writeFileSync(turn, String(process.pid));
+  const waiting = ["a", "b", "c"].map((name) => rig.start({ packageDir: rig.checkout(name) }, { BUILD_SECONDS: "1" }));
+  await Promise.all(waiting.map(({ child }) => once(child.stderr, "data")));
+  const old = new Date(Date.now() - 16 * 60_000);
+  for (const entry of readdirSync(rig.cacheDir)) if (entry.startsWith("turn-")) utimesSync(path.join(rig.cacheDir, entry), old, old);
+  writeFileSync(turn, "done");
+  const results = await Promise.all(waiting.map(({ result }) => result));
+  assert.equal(new Set(results.map(({ binary }) => binary)).size, 1);
+  assert.equal(rig.builds(), 1);
+});
+
+test("using a built parser keeps its sources, and either one is enough to be ready", async (t) => {
+  const rig = rigFor(t);
+  const options = { packageDir: rig.checkout("a"), cacheDir: rig.cacheDir, toolchain: "Swift 6" };
+  assert.equal(swiftHelperIsReady(options), true);
+  await rig.run(options);
+  const old = new Date(Date.now() - 15 * DAY_MS);
+  utimesSync(rig.fetched, old, old);
+  await rig.run(options);
+  assert.ok(Date.now() - statSync(rig.fetched).mtimeMs < DAY_MS);
+  rmSync(rig.fetched, { recursive: true });
+  assert.equal(swiftHelperIsReady(options), true);
+  assert.equal(swiftHelperIsReady({ ...options, toolchain: "Swift 7" }), false);
+});
+
+test("a build ended by a signal is reported as an error", async (t) => {
+  const rig = rigFor(t);
+  const { error } = await rig.run({ packageDir: rig.checkout("a") }, { KILLED: "1" });
+  assert.match(error, /swift build ended with SIGKILL/);
 });
 
 test("a parser that misreads the sample is not published", async (t) => {
