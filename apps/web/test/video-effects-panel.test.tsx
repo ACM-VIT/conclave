@@ -9,13 +9,20 @@ import {
   type VideoEffectsState,
 } from "../src/app/lib/video-effects";
 
-const stored = vi.hoisted(() => ({ images: [] as Array<{ id: string; name: string }> }));
+const stored = vi.hoisted(() => ({ images: [] as Array<{ id: string; name: string }>, opening: undefined as Promise<void> | undefined, saving: undefined as Promise<void> | undefined }));
 vi.mock("../src/app/lib/video-effects-custom-backgrounds", async (original) => ({
   ...(await original<object>()),
   listCustomVideoBackgrounds: async () => [...stored.images],
   touchCustomVideoBackground: async (id: string) => {
     const image = stored.images.find((candidate) => candidate.id === id);
+    await stored.opening;
     return image && { ...image, dataUrl: `data:image/jpeg;base64,${id}` };
+  },
+  saveCustomVideoBackground: async ({ name, dataUrl }: { name: string; dataUrl: string }) => {
+    await stored.saving;
+    const image = { id: `saved-${name}`, name, dataUrl, thumbnailDataUrl: dataUrl };
+    stored.images.push(image);
+    return image;
   },
   deleteCustomVideoBackground: async (id: string) => {
     stored.images = stored.images.filter((image) => image.id !== id);
@@ -161,4 +168,94 @@ it("deletes one uploaded picture at a time, and turns the background off only wi
   await press("Delete Beach");
   expect(stored.images).toEqual([]);
   expect([latest.background, latest.customBackgroundId, latest.customBackgroundDataUrl]).toEqual(["none", null, null]);
+});
+
+const liveCamera = () => {
+  const track = { kind: "video", id: "camera", readyState: "live", enabled: true };
+  return Object.assign(new MediaStream(), { getTracks: () => [track], getVideoTracks: () => [track] });
+};
+
+it("keeps the active effects off the preview while it holds the camera button", async () => {
+  await render({ initialTab: "appearance", onToggleCamera: () => {} });
+  await act(async () => switchNamed("Framing")?.click());
+  const preview = container.querySelector("video")!.parentElement!;
+  const active = () => container.querySelector("[data-video-effects-active-stack]");
+  expect(active()).not.toBeNull();
+  expect(preview.contains(active())).toBe(false);
+
+  await render({ initialTab: "appearance", localStream: liveCamera(), isCameraOff: false });
+  expect(container.querySelectorAll("[data-video-effects-active-stack]")).toHaveLength(1);
+  expect(preview.contains(active())).toBe(true);
+});
+
+it("shows that a switch or an uploaded picture is loading, but only while the camera is on", async () => {
+  stored.images = [{ id: "beach-1", name: "Beach" }];
+  const busy = () =>
+    Array.from(container.querySelectorAll('[aria-busy="true"]')).map(
+      (element) => element.getAttribute("aria-label") ?? element.textContent?.match(/^Framing/)?.[0],
+    );
+  await render({ initialTab: "appearance", localStream: liveCamera(), isCameraOff: false, status: "loading" });
+  await act(async () => switchNamed("Framing")?.click());
+  expect(busy()).toEqual(["Framing"]);
+  await act(async () => container.querySelector<HTMLElement>('[aria-label="Remove Framing"]')?.click());
+  expect(busy()).toEqual([]);
+
+  await act(async () => document.getElementById("video-effects-tab-backgrounds")?.click());
+  await act(async () => container.querySelector<HTMLElement>('[aria-label="Use Beach"]')?.click());
+  expect(busy()).toEqual(["Use Beach"]);
+
+  await render({ initialTab: "appearance", status: "loading" });
+  expect(busy()).toEqual([]);
+});
+
+it.each([["Delete Beach", "none"], ["Ocean terrace", "ocean-terrace"]])("forgets a picture that was still opening when the person pressed %s", async (next, background) => {
+  stored.images = [{ id: "beach-1", name: "Beach" }];
+  let open = () => {};
+  stored.opening = new Promise((resolve) => { open = resolve; });
+  await render({ initialTab: "backgrounds" });
+  const press = (label: string) =>
+    act(async () => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click());
+  await press("Use Beach");
+  await press(next);
+  await act(async () => open());
+  stored.opening = undefined;
+
+  expect([latest.background, latest.customBackgroundId]).toEqual([background, null]);
+});
+
+it.each([
+  ["Use Beach", "custom", "beach-1"],
+  ["Ocean terrace", "ocean-terrace", null],
+  [null, "custom", "saved-Desk.png"],
+])("keeps the newest choice when an upload finishes after pressing %s", async (next, background, id) => {
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 16, height: 9, close: () => {} }));
+  const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: () => {}, drawImage: () => {} } as never);
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,desk");
+  stored.images = [{ id: "beach-1", name: "Beach" }];
+  let finish = () => {};
+  stored.saving = new Promise((resolve) => { finish = resolve; });
+  await render({ initialTab: "backgrounds" });
+  const input = byTestId("custom-background-input") as HTMLInputElement;
+  Object.defineProperty(input, "files", { value: [new File(["x"], "Desk.png", { type: "image/png" })] });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  if (next) await act(async () => container.querySelector<HTMLElement>(`[aria-label="${next}"]`)?.click());
+  await act(async () => finish());
+  stored.saving = undefined;
+  context.mockRestore();
+  encode.mockRestore();
+
+  expect([latest.background, latest.customBackgroundId]).toEqual([background, id]);
+  expect(container.querySelector('[aria-label="Use Desk.png"]')).not.toBeNull();
+});
+
+it("keeps focus on an effect's chip when it opens another tab", async () => {
+  await render({ initialTab: "backgrounds" });
+  await act(async () => byTestId("video-effects-background-ocean-terrace")?.click());
+  await act(async () => document.getElementById("video-effects-tab-filters")?.click());
+  const chip = container.querySelector<HTMLElement>('[title="Edit Ocean terrace"]')!;
+  chip.focus();
+  await act(async () => chip.click());
+
+  expect(byTestId("video-effects-background-ocean-terrace")).not.toBeNull();
+  expect(document.activeElement).toBe(chip);
 });
