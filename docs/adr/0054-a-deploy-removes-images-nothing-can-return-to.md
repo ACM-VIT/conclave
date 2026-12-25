@@ -23,7 +23,7 @@ After a forward deploy that every instance serves, `deploy-sfu.sh` calls `script
 
 - The host keeps the current release and the one before it. The first deploy with this script removes every older one at once.
 - Deploying an older commit than those two builds it again.
-- Docker's build cache is not touched. It can hold the same layers after the tags are gone, so the disk can show less space back than the removed sizes add up to. Pruning it affects every project on the host, so an operator does it (`docs/ops/sfu-deploys.md`).
+- Taking a tag off frees no disk by itself. Docker keeps the layers as build cache until its own garbage collection or a prune takes them; while a tag holds them, neither can. On Docker 28.5 two old releases kept their 1.75 GB until `docker builder prune`. That command affects every project on the host, so an operator runs it (`docs/ops/sfu-deploys.md`).
 - An image without a tag, such as the one left by rebuilding an edited checkout, stays, because nothing shows who built it.
 
 ## Alternatives considered
@@ -37,4 +37,4 @@ After a forward deploy that every instance serves, `deploy-sfu.sh` calls `script
 
 - `scripts/sfu-images.mjs`: `planRemoval`, `readRecord`, `readJournal`
 - `scripts/deploy-sfu.sh`: the last step
-- `scripts/sfu-images.test.mjs`
+- `scripts/sfu-images.test.mjs`: `test:sfu-images`, in the `test-backup` CI job because `deploy` is at its time limit

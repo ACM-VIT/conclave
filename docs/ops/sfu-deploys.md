@@ -321,9 +321,11 @@ It only reads. Set `SFU_DEPLOY_STATE_DIR` when the deploys do. A release that
 is about to be deployed can be in the list while its build runs; the clean-up
 itself runs after the release is recorded.
 
-Docker's build cache is separate and grows with every build. `docker system df`
-shows it. `docker builder prune` removes what no image uses, for every project
-on the host, and makes the next build of each one slower, so check with whoever
+The disk space does not come back at once. Docker keeps the layers of a removed
+image as build cache, which also grows with every build; `docker system df`
+shows it. Docker collects old cache by its own limits. To free it now, run
+`docker builder prune`: it removes the cache no image uses, for every project on
+the host, and makes the next build of each one slower, so check with whoever
 else builds there first.
 
 ## Production host
