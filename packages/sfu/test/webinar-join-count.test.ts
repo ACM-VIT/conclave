@@ -129,6 +129,19 @@ describe.skipIf(!hasRedis)("ADR 0058: counting joins of one webinar on Redis", (
     expect(await joinsStored(rival.store, id)).toBe(rivals);
   });
 
+  it("counts the wait in line towards the time limit, so a join whose limit passed in line makes no attempt", async () => {
+    const rival = await open();
+    const { store, scripts, onScript } = await open({ ...PATIENT, contentionLimitMs: 100 });
+    const id = await schedule(rival.store, "launch");
+    onScript(async () => {
+      await rival.store.commit(recordWebinarJoin(id, 0));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    });
+    const results = await Promise.all([store.commit(recordWebinarJoin(id, 0)), store.commit(recordWebinarJoin(id, 0))]);
+    expect(results.map((result) => result.ok)).toEqual([false, false]);
+    expect(scripts()).toBe(1);
+  });
+
   it("commits to another webinar while joins of a busy one wait in line", async () => {
     const { store, onScript } = await open();
     const [busy, quiet] = [await schedule(store, "busy"), await schedule(store, "quiet")];
