@@ -8,12 +8,13 @@ class FakeContext {
   calls: string[] = [];
   resumeWorks = true;
   suspendWorks = true;
+  delay = ENGINE_DELAY_MS;
   private queue: Promise<void> = Promise.resolve();
 
   private change(call: string, state: AudioContextState, works: () => boolean) {
     this.calls.push(call);
     const done = this.queue.then(async () => {
-      await new Promise((resolve) => setTimeout(resolve, ENGINE_DELAY_MS));
+      await new Promise((resolve) => setTimeout(resolve, this.delay));
       if (!works()) throw new Error(`${call} refused`);
       if (this.state !== "closed") this.state = state;
     });
@@ -126,6 +127,18 @@ describe("holding the sound engine awake", () => {
     await settle();
     await expect(next.ready).resolves.toBeUndefined();
     expect(context.state).toBe("running");
+  });
+
+  it("sleeps again when the browser wakes it after the last hold has gone", async () => {
+    const { context, hold } = setUp();
+    context.delay = AUDIO_CONTEXT_IDLE_MS * 2;
+    hold().release();
+    await vi.advanceTimersByTimeAsync(context.delay);
+    expect(context.state).toBe("running");
+    context.delay = ENGINE_DELAY_MS;
+    await beIdle();
+    expect(context.state).toBe("suspended");
+    expect(context.calls).toEqual(["resume", "suspend"]);
   });
 
   it("does not take a refused sleep for a sleeping engine", async () => {

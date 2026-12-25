@@ -37,6 +37,7 @@ const wake = async (context: AudioContext, state: HoldState) => {
   if (context.state === "running" && !state.putToSleep) return;
   await context.resume();
   state.putToSleep = false;
+  if (state.holds === 0 && state.idleTimer === null) sleepWhenIdle(context, state);
 };
 
 export const holdAudioContext = (context: AudioContext): AudioContextHold => {
