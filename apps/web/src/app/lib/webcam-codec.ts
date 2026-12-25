@@ -47,6 +47,10 @@ const serializeProducerProfileMutation = (
   return operation;
 };
 
+const PARKED_TOP_LAYER_MAX_BITRATE = 200_000;
+
+const parkedTopLayerBitrates = new WeakMap<Producer, number>();
+
 const SOFTWARE_VP8_SENSITIVE_CODEC_MIME_TYPES = [
   "video/H264",
   "video/VP8",
@@ -859,6 +863,51 @@ const getVp9SvcEncodingCap = (
 
 const getVp9SvcScaleResolutionDownBy = (): number => 1;
 
+const parkEncoding = <Encoding extends RTCRtpEncodingParameters>(
+  encoding: Encoding,
+): Encoding => ({
+  ...encoding,
+  maxBitrate: Math.min(
+    encoding.maxBitrate ?? PARKED_TOP_LAYER_MAX_BITRATE,
+    PARKED_TOP_LAYER_MAX_BITRATE,
+  ),
+});
+
+const applyWebcamTopLayerParkingNow = async (
+  producer: Producer,
+  parked: boolean,
+): Promise<void> => {
+  const sender = producer.rtpSender;
+  if (!sender || producer.closed || !isVp8SimulcastProducer(producer)) return;
+  const unparkedBitrate = parkedTopLayerBitrates.get(producer);
+  if (parked === (unparkedBitrate !== undefined)) return;
+  const parameters = sender.getParameters();
+  const encodings = parameters.encodings ?? [];
+  const layerRanks = getEncodingRanks(encodings);
+  const topLayer = layerRanks.indexOf(Math.max(...layerRanks));
+  const topBitrate = encodings[topLayer]?.maxBitrate;
+  if (topBitrate === undefined) return;
+  await sender.setParameters({
+    ...parameters,
+    encodings: encodings.map((encoding, index) => {
+      if (index !== topLayer) return encoding;
+      return parked
+        ? parkEncoding(encoding)
+        : { ...encoding, maxBitrate: unparkedBitrate };
+    }),
+  });
+  if (parked) parkedTopLayerBitrates.set(producer, topBitrate);
+  else parkedTopLayerBitrates.delete(producer);
+};
+
+export const setWebcamTopLayerParked = (
+  producer: Producer,
+  parked: boolean,
+): Promise<void> =>
+  serializeProducerProfileMutation(producer, () =>
+    applyWebcamTopLayerParkingNow(producer, parked),
+  );
+
 const applyWebcamEncodingCaps = async (
   producer: Producer,
   quality: VideoQuality,
@@ -971,6 +1020,12 @@ const applyWebcamEncodingCaps = async (
             : {}),
         };
       });
+      if (encodings.length > 1 && parkedTopLayerBitrates.has(producer)) {
+        const topLayer = layerRanks.indexOf(highestLayerRank);
+        const topEncoding = nextEncodings[topLayer];
+        parkedTopLayerBitrates.set(producer, topEncoding.maxBitrate);
+        nextEncodings[topLayer] = parkEncoding(topEncoding);
+      }
       await setSenderParametersWithPreferences(
         sender,
         { ...parameters, encodings: nextEncodings },
