@@ -68,6 +68,7 @@
   "server/controlPlane/webinarCommands.ts",
   "server/cors.ts",
   "server/createSfuServer.ts",
+  "server/endRoom.ts",
   "server/games/aiContent.ts",
   "server/games/chessBot.ts",
   "server/games/chessThinker.ts",

@@ -29,6 +29,7 @@ import {
   cleanupStaleRoom,
   clearEndedRoom,
   getEndedRoom,
+  getEndedWebinar,
   getOrCreateRoomWithOrigin,
   holdsRoomLease,
   noteRoomRunning,
@@ -82,6 +83,7 @@ import { meetingByRoomCode } from "../../controlPlane/meetingCommands.js";
 import {
   issueRoomRecoveryPass,
   isRecoveryPassFor,
+  isRecoveryPassUpTo,
   provesEarlierRoomMembership,
   ROOM_RECOVERY_PASS_TTL_MS,
 } from "../../roomRecoveryPass.js";
@@ -187,6 +189,14 @@ const decideOpening = async (gate: {
   if (gate.opensForAnyone) return { opens: true };
   return { opens: false, refusal: "No room found." };
 };
+
+const endedRefusal = (
+  ended: EndedRoom,
+  error: string = ended.message,
+): JoinRoomErrorResponse => ({
+  error,
+  roomEnded: { roomId: ended.roomId, message: ended.message, endedBy: ended.endedBy },
+});
 
 const JOIN_SUPERSEDED_ERROR = "A newer join for this tab took its place.";
 
@@ -360,6 +370,12 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           return;
         }
 
+        const refuseWebinarNotLive = (): void => {
+          const error = "Webinar is not live.";
+          const ended = getEndedWebinar(state, clientId, requestedRoomId);
+          respond(callback, ended ? endedRefusal(ended, error) : { error });
+        };
+
         endJoinTurn = await takeJoinTurn(state, seatIdOf(userKey, identity.sessionId));
         if (overtaken()) return;
         let roomId = requestedRoomId;
@@ -385,7 +401,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           );
           if (overtaken() || !socket.connected) return;
           if (scheduledEntry.kind === "closed") {
-            respond(callback, { error: "Webinar is not live." });
+            refuseWebinarNotLive();
             return;
           }
           scheduledWebinarForAttendee = scheduledEntry.webinar;
@@ -396,7 +412,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             clientId,
           );
           if (!attendeeRoomId) {
-            respond(callback, { error: "Webinar is not live." });
+            refuseWebinarNotLive();
             return;
           }
           roomId = attendeeRoomId;
@@ -570,13 +586,24 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           }
         }
 
-        // A meeting being ended for everyone takes no one in.
-        const endedRoom = getEndedRoom(state, roomChannelId) ?? null;
-        if (endedRoom && room) {
+        const refuseEnded = (ended: EndedRoom): void => {
           Logger.info(`Join denied for ended room ${roomId} (${clientId})`);
-          respond(callback, { error: endedRoom.message });
+          respond(callback, endedRefusal(ended));
+        };
+        const endedRoom = getEndedRoom(state, roomChannelId);
+        if (
+          endedRoom &&
+          (room ||
+            isRecoveryPassUpTo(data?.roomRecoveryPass, roomChannelId, endedRoom.generation, config.sfuSecret))
+        ) {
+          refuseEnded(endedRoom);
           return;
         }
+        const endedMeanwhile = (): boolean => {
+          const ended = getEndedRoom(state, roomChannelId);
+          if (ended) refuseEnded(ended);
+          return ended !== null;
+        };
 
         if (room) {
           try {
@@ -584,7 +611,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             // to the creation path below, which applies the creation checks
             // and makes this joiner the creator if it creates the room.
             room = (await renewLocalRoom(state, clientId, roomId)) ?? undefined;
-            if (stopped()) return;
+            if (stopped() || endedMeanwhile()) return;
           } catch (error) {
             if (error instanceof RoomOwnershipError) {
               respondWithRoomOwner(error.owner);
@@ -633,7 +660,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           const hasReservedLocalPlacement = assignment?.kind === "placement";
 
           if (isWebinarAttendeeJoin && !scheduledWebinarForAttendee) {
-            respond(callback, { error: "Webinar is not live." });
+            refuseWebinarNotLive();
             return null;
           }
           // Someone waiting for the next meeting who asks again before it is
@@ -684,7 +711,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           if (!opening.opens) {
             if (keepWaiting()) return null;
             Logger.info(`Join refused for ${roomId} (${clientId}): ${opening.refusal}`);
-            respond(callback, { error: opening.refusal });
+            respond(callback, endedRoom ? endedRefusal(endedRoom) : { error: opening.refusal });
             return null;
           }
           // Opening the room is its own piece of work, kept on the connection:
@@ -778,7 +805,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         const booking = !isWebinarAttendeeJoin && normalizedJoinEmail
           ? await readRoomBooking(state, clientId, roomId)
           : null;
-        if (stopped()) return;
+        if (stopped() || endedMeanwhile()) return;
         if (state.rooms.get(roomChannelId) !== room) {
           respond(callback, { error: ROOM_LEASE_UNCONFIRMED_ERROR });
           return;

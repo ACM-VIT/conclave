@@ -3,8 +3,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
 import { useCallQualityMetrics } from "../src/app/hooks/useCallQualityMetrics";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
-import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
-import type { ConnectionState } from "../src/app/lib/types";
+import { useMeetSocket, type RemoteCallEnding } from "../src/app/hooks/useMeetSocket";
+import type { ConnectionState, JoinRoomErrorResponse } from "../src/app/lib/types";
 import { requestJoinInfo } from "../src/app/lib/join-info-request";
 import { readJoinTokenUserKey } from "../src/app/lib/join-token-identity";
 import { ASSUMED_RELAY_LIFETIME_MS } from "../src/app/lib/relay-credentials";
@@ -426,6 +426,9 @@ export class CallRig {
   sockets: FakeSocket[] = [];
   generations: Generation[] = [];
   joinRequests: Array<{ at: number; outcome: string }> = [];
+  joinPayloads: Array<{ roomRecoveryPass?: string }> = [];
+  joinRefusal: JoinRoomErrorResponse | null = null;
+  endings: Array<RemoteCallEnding | "endedByMe"> = [];
   heldRoutes: Pending[] = [];
   log: string[] = [];
   republishDelayMs: Record<LocalKind, number> = { audio: 0, video: 0 };
@@ -686,6 +689,8 @@ export class CallRig {
   private handle(_socket: FakeSocket, event: string, payload: Record<string, unknown> | undefined, ack: Ack | null) {
     switch (event) {
       case "joinRoom":
+        this.joinPayloads.push(payload ?? {});
+        if (this.joinRefusal) return this.ack(ack, this.joinRefusal);
         return this.ack(ack, {
           status: "joined",
           roomId: ROOM,
@@ -1055,6 +1060,13 @@ export class CallRig {
       requestCameraProducerRecovery: () => this.requestRepublish("video"),
       setMeetError: (error: { code?: string } | null) => {
         this.meetErrors.push(error);
+      },
+      onCallEnded: (ending: RemoteCallEnding) => {
+        this.endings.push(ending);
+        return true;
+      },
+      onLocalRoomEnded: () => {
+        this.endings.push("endedByMe");
       },
       adoptJoinIdentity: (token: string) => {
         const issued = readJoinTokenUserKey(token);

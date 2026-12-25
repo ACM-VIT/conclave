@@ -52,15 +52,13 @@ import { recordAdminAudit } from "../admin/adminAudit.js";
 import { createTranscriptSpectatorToken } from "../socket/handlers/transcriptHandlers.js";
 import {
   confirmRoomLease,
-  forceCloseRoom,
   getRoomChannelId,
   readRoomBooking,
   holdsRoomLease,
-  isCurrentRoom,
-  markRoomEnded,
   ROOM_LEASE_UNCONFIRMED_ERROR,
   withSharedWriteScope,
 } from "../rooms.js";
+import { endRoomForEveryone } from "../endRoom.js";
 import { forceDrainRooms } from "../serverShutdown.js";
 import { resolveCorsOrigins } from "../cors.js";
 import { secretsMatch } from "../secret.js";
@@ -322,18 +320,6 @@ export const createSfuApp = ({
     }
 
     return lookup;
-  };
-
-  const forceCloseRoomWithSockets = (
-    io: SocketIOServer,
-    room: Room,
-    pendingSockets: Array<{ disconnect: (close?: boolean) => void }> = [],
-  ): boolean => {
-    io.in(room.channelId).disconnectSockets(true);
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.disconnect(true);
-    }
-    return forceCloseRoom(state, room);
   };
 
   const handleUserMediaControl = (
@@ -1824,46 +1810,13 @@ export const createSfuApp = ({
     }
 
     const room = lookup.room;
-    const roomChannelId = room.channelId;
     const body = requestBody(req);
     const delayMs = parseEndRoomDelay(body.delayMs);
-    const message = parseEndRoomMessage(body.message);
-
-    const pendingSockets = Array.from(
-      room.pendingClients.values(),
-      (pending) => pending.socket,
-    );
-
-    markRoomEnded(state, room, {
-      message,
+    endRoomForEveryone(io, state, room, {
+      message: parseEndRoomMessage(body.message),
       endedBy: "operator",
+      closeAfterMs: delayMs,
     });
-
-    io.to(roomChannelId).emit("roomEnded", {
-      roomId: room.id,
-      message,
-      endedBy: "operator",
-    });
-
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.emit("roomEnded", {
-        roomId: room.id,
-        message,
-        endedBy: "operator",
-      });
-    }
-
-    const closeNow = () => {
-      // A delayed close must not hit a newer room reopened on this channel.
-      if (!isCurrentRoom(state, room)) return;
-      forceCloseRoomWithSockets(io, room, pendingSockets);
-    };
-
-    if (delayMs > 0) {
-      setTimeout(closeNow, delayMs);
-    } else {
-      closeNow();
-    }
 
     res.json({
       success: true,
