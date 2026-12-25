@@ -9,12 +9,13 @@ import {
   type VideoEffectsState,
 } from "../src/app/lib/video-effects";
 
-const stored = vi.hoisted(() => ({ images: [] as Array<{ id: string; name: string }> }));
+const stored = vi.hoisted(() => ({ images: [] as Array<{ id: string; name: string }>, opening: undefined as Promise<void> | undefined }));
 vi.mock("../src/app/lib/video-effects-custom-backgrounds", async (original) => ({
   ...(await original<object>()),
   listCustomVideoBackgrounds: async () => [...stored.images],
   touchCustomVideoBackground: async (id: string) => {
     const image = stored.images.find((candidate) => candidate.id === id);
+    await stored.opening;
     return image && { ...image, dataUrl: `data:image/jpeg;base64,${id}` };
   },
   deleteCustomVideoBackground: async (id: string) => {
@@ -197,4 +198,19 @@ it("shows that a switch or an uploaded picture is loading, but only while the ca
 
   await render({ initialTab: "appearance", status: "loading" });
   expect(busy()).toEqual([]);
+});
+
+it.each([["Delete Beach", "none"], ["Ocean terrace", "ocean-terrace"]])("forgets a picture that was still opening when the person pressed %s", async (next, background) => {
+  stored.images = [{ id: "beach-1", name: "Beach" }];
+  let open = () => {};
+  stored.opening = new Promise((resolve) => { open = resolve; });
+  await render({ initialTab: "backgrounds" });
+  const press = (label: string) =>
+    act(async () => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click());
+  await press("Use Beach");
+  await press(next);
+  await act(async () => open());
+  stored.opening = undefined;
+
+  expect([latest.background, latest.customBackgroundId]).toEqual([background, null]);
 });

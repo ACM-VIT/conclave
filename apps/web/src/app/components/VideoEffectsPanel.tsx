@@ -634,7 +634,9 @@ export default function VideoEffectsPanel({
     setPendingEffect({ key, id });
   };
 
+  const openingBackgroundRef = useRef<string | null>(null);
   const setBackground = (background: BackgroundEffectId) => {
+    openingBackgroundRef.current = null;
     if (background !== "none") {
       void prewarmVideoEffectsAssets({
         segmentation: true,
@@ -678,9 +680,11 @@ export default function VideoEffectsPanel({
     background: CustomVideoBackgroundSummary,
   ) => {
     setCustomBackgroundError(null);
+    openingBackgroundRef.current = background.id;
     const asset =
       (await touchCustomVideoBackground(background.id)) ??
       (await getCustomVideoBackground(background.id));
+    if (openingBackgroundRef.current !== background.id) return;
     if (!asset) {
       setCustomBackgroundError("Uploaded image is no longer available.");
       refreshCustomBackgrounds();
@@ -729,6 +733,7 @@ export default function VideoEffectsPanel({
           ? `background:custom:${savedBackground.id}:upload`
           : "background:custom:upload",
       });
+      openingBackgroundRef.current = null;
       markPendingEffect("background", savedBackground?.id ?? SESSION_BACKGROUND_ID);
       applyEffectsChange(
         (current) => ({
@@ -748,6 +753,7 @@ export default function VideoEffectsPanel({
 
   const removeCustomBackground = (id: string | null) => {
     setCustomBackgroundError(null);
+    if (openingBackgroundRef.current === id) openingBackgroundRef.current = null;
     if (id) {
       void deleteCustomVideoBackground(id)
         .then(refreshCustomBackgrounds)
@@ -1292,6 +1298,7 @@ export default function VideoEffectsPanel({
                               segmentation: true,
                               reason: "background:custom:session-select",
                             });
+                            openingBackgroundRef.current = null;
                             markPendingEffect("background", SESSION_BACKGROUND_ID);
                             applyEffectsChange((current) => ({ ...current, background: "custom" }));
                           }}
