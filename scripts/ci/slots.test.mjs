@@ -159,7 +159,7 @@ test("the slot belongs to the command itself, so killing or stopping it cannot l
   const rig = rigFor(t);
   const first = rig.run("build", 1, "a", ["sh", "-c", 'echo "command $$"; exec "$@"', "sh", ...rig.work("a", true)]);
   await rig.logged("start a");
-  assert.match(first.output, new RegExp(`command ${first.pid}\\n`));
+  await rig.says(first, new RegExp(`command ${first.pid}\\n`));
   first.kill("SIGSTOP");
   const second = rig.run("build", 1, "b", rig.work("b"));
   await rig.says(second, /Waiting for 1 of these to finish/);
