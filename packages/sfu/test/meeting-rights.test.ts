@@ -130,6 +130,23 @@ describe("what a host decides about a person by their ID", () => {
     expect((await (await ben(sfu)).join()).status).toBe("waiting");
   });
 
+  it("lets nobody but a current host remove someone", async () => {
+    const sfu = await startSfu();
+    const { host, member, hostId, memberId } = await callOfTwo(sfu);
+    member.socket.emit("kickUser", { userId: hostId });
+    expect(await idOf(member)).toBe(memberId);
+    expect(await idOf(host)).toBe(hostId);
+
+    await host.ask("promoteHost", { userId: memberId });
+    await member.heard("hostAssigned");
+    await host.ask("admin:blockUsers", { userKeys: [personOf(memberId)], kickPresent: false });
+    await member.heard("hostRemoved");
+    expect(await member.tell("kickUser", { userId: hostId })).toEqual({
+      error: "Admin privileges required",
+    });
+    expect(await idOf(host)).toBe(hostId);
+  });
+
   it("refuses an ID nobody in this meeting has", async () => {
     const sfu = await startSfu();
     const { host } = await callOfTwo(sfu);

@@ -1152,6 +1152,24 @@ export default function MeetsClient({
     transcriptActive: false,
   });
   const getAssistantContextRef = useRef(() => assistantContextRef.current);
+  const getPeopleInCall = useCallback(
+    () =>
+      Array.from(participants.values())
+        .filter(
+          (participant) =>
+            participant.userId !== userId &&
+            !participant.isLeaving &&
+            !isSystemUserId(participant.userId),
+        )
+        .map((participant) => ({
+          userId: participant.userId,
+          name: resolveDisplayName(participant.userId),
+          isHost:
+            participant.userId === hostUserId ||
+            hostUserIds.includes(participant.userId),
+        })),
+    [hostUserId, hostUserIds, participants, resolveDisplayName, userId],
+  );
 
   const {
     chatMessages,
@@ -1198,6 +1216,7 @@ export default function MeetsClient({
     outgoingTtsVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
+    getPeopleInCall,
   });
 
   const handlePreferredVideoPublishTrackRejected = useCallback(

@@ -28,6 +28,12 @@ import {
   isSupportedChatImageType,
 } from "../lib/chat-images";
 import { replaceEmojiShortcodesInMessage } from "../lib/emoji-shortcodes";
+import {
+  peopleCalled,
+  removeFromCall,
+  whyNotRemovable,
+  type PersonInCall,
+} from "../lib/remove-person";
 import { ServerError } from "../lib/server-error";
 import {
   ConclaveAssistantApiKeyRequiredError,
@@ -36,11 +42,13 @@ import {
   type ConclaveAssistantRelayPacket,
   type ConclaveAssistantHistoryItem,
   type AssistantToolApproval,
+  type AssistantCardAnswer,
   type AssistantToolApprovalDecision,
   CONCLAVE_ASSISTANT_GLOBAL_MODEL,
   CONCLAVE_ASSISTANT_NAME,
   CONCLAVE_ASSISTANT_USER_ID,
   completeAssistantTasks,
+  messagesForAi,
   mergeAssistantTask,
   parseConclaveMention,
   streamConclaveAssistant,
@@ -103,7 +111,15 @@ interface UseMeetChatOptions {
   isTtsDisabled?: boolean;
   assistantEnabled?: boolean;
   getAssistantContext?: () => ConclaveAssistantContext;
+  getPeopleInCall?: () => PersonInCall[];
 }
+
+interface RemovalCard {
+  people: PersonInCall[];
+  left: Set<string>;
+}
+
+const nobodyInCall = (): PersonInCall[] => [];
 
 export function useMeetChat({
   socketRef,
@@ -125,6 +141,7 @@ export function useMeetChat({
   isTtsDisabled,
   assistantEnabled = true,
   getAssistantContext,
+  getPeopleInCall = nobodyInCall,
 }: UseMeetChatOptions) {
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [chatOverlayMessages, setChatOverlayMessages] = useState<ChatMessage[]>(
@@ -160,6 +177,19 @@ export function useMeetChat({
     >
   >(new Map());
 
+  const pendingRemovalsRef = useRef<Map<string, RemovalCard>>(new Map());
+  const getPeopleInCallRef = useRef(getPeopleInCall);
+
+  useEffect(() => {
+    getPeopleInCallRef.current = getPeopleInCall;
+    const here = new Set(getPeopleInCall().map(({ userId }) => userId));
+    for (const { people, left } of pendingRemovalsRef.current.values()) {
+      for (const { userId } of people) {
+        if (!here.has(userId)) left.add(userId);
+      }
+    }
+  }, [getPeopleInCall]);
+
   useEffect(() => {
     chatMessagesRef.current = chatMessages;
   }, [chatMessages]);
@@ -171,6 +201,7 @@ export function useMeetChat({
       }
       assistantControllersRef.current.clear();
       pendingToolApprovalsRef.current.clear();
+      pendingRemovalsRef.current.clear();
     },
     [],
   );
@@ -183,11 +214,19 @@ export function useMeetChat({
   );
 
   const patchAssistantMessage = useCallback(
-    (answerId: string, patch: Partial<AssistantChatMessage>) => {
+    (
+      answerId: string,
+      patch:
+        | Partial<AssistantChatMessage>
+        | ((message: AssistantChatMessage) => Partial<AssistantChatMessage>),
+    ) => {
       setChatMessages((prev) =>
         prev.map((message) =>
           message.id === answerId
-            ? ({ ...(message as AssistantChatMessage), ...patch })
+            ? {
+                ...message,
+                ...(typeof patch === "function" ? patch(message) : patch),
+              }
             : message,
         ),
       );
@@ -362,6 +401,35 @@ export function useMeetChat({
         .then((result) => {
           if (controller.signal.aborted) return;
           if (result.status === "approval_required") return;
+          if (result.status === "remove_person") {
+            const people = peopleCalled(
+              result.name,
+              getPeopleInCallRef.current(),
+            );
+            if (people.length > 0) {
+              pendingRemovalsRef.current.set(request.answerId, {
+                people,
+                left: new Set(),
+              });
+            }
+            patchAssistantMessage(request.answerId, ({ tasks }) => ({
+              content:
+                people.length > 0
+                  ? ""
+                  : result.name
+                    ? `No one else here is called ${result.name}.`
+                    : "Name one person to remove.",
+              assistantStatus:
+                people.length > 0 ? "approval_required" : "done",
+              reasoningStatus: "done",
+              tasks: tasks?.filter((task) => task.status === "done"),
+              removal: {
+                state: people.length > 0 ? "asking" : "settled",
+                people,
+              },
+            }));
+            return;
+          }
           patchAssistantMessage(request.answerId, {
             content:
               result.text.trim() || "I didn't catch anything to answer.",
@@ -412,8 +480,53 @@ export function useMeetChat({
     ],
   );
 
+  const answerRemovalCard = useCallback(
+    async (answerId: string, userId: string | null) => {
+      const card = pendingRemovalsRef.current.get(answerId);
+      if (!card) return;
+      pendingRemovalsRef.current.delete(answerId);
+      const settle = (content: string) =>
+        patchAssistantMessage(answerId, {
+          content,
+          assistantStatus: "done",
+          removal: { state: "settled", people: [] },
+        });
+      const person = card.people.find((candidate) => candidate.userId === userId);
+      if (!person) {
+        settle("Cancelled.");
+        return;
+      }
+      const stayed = getPeopleInCall().filter(
+        (candidate) => !card.left.has(candidate.userId),
+      );
+      const refusal = whyNotRemovable(person, stayed, isAdmin);
+      if (refusal) {
+        settle(refusal);
+        return;
+      }
+      patchAssistantMessage(answerId, {
+        removal: { state: "removing", people: [person] },
+      });
+      const error = await removeFromCall(socketRef.current, person.userId);
+      settle(
+        error
+          ? `Couldn’t remove ${person.name}. ${error}`
+          : `Removed ${person.name}.`,
+      );
+    },
+    [getPeopleInCall, isAdmin, patchAssistantMessage, socketRef],
+  );
+
   const resolveAssistantToolApproval = useCallback(
-    (answerId: string, decision: AssistantToolApprovalDecision) => {
+    (answerId: string, decision: AssistantCardAnswer) => {
+      if (pendingRemovalsRef.current.has(answerId)) {
+        void answerRemovalCard(
+          answerId,
+          typeof decision === "object" ? decision.removeUserId : null,
+        );
+        return;
+      }
+      if (typeof decision === "object") return;
       const pending = pendingToolApprovalsRef.current.get(answerId);
       if (!pending) return;
       pendingToolApprovalsRef.current.delete(answerId);
@@ -424,7 +537,7 @@ export function useMeetChat({
         { decision, approval: pending.approval },
       );
     },
-    [startConclaveStream],
+    [answerRemovalCard, startConclaveStream],
   );
 
   const askConclave = useCallback(
@@ -438,7 +551,9 @@ export function useMeetChat({
         rawQuestion.trim() ||
         "Introduce yourself and briefly tell me what you can help with in this meeting.";
 
-      const history: ConclaveAssistantHistoryItem[] = chatMessagesRef.current
+      const history: ConclaveAssistantHistoryItem[] = messagesForAi(
+        chatMessagesRef.current,
+      )
         .filter(
           (message) =>
             message.userId !== "system" && !message.gif && !message.image,
