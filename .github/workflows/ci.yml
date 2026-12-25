@@ -23,13 +23,13 @@ jobs:
   ci:
     name: ${{ matrix.job }}
     runs-on: &ci-runner ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ startsWith(matrix.job, 'fuzz-') && 20 || 10 }}
+    timeout-minutes: 10
     env:
       CI_JOB: ${{ matrix.job }}
     strategy:
       fail-fast: false
       matrix:
-        job: [lint, typecheck, build, checks, deploy, fuzz-a, fuzz-b, fuzz-c]
+        job: [lint, typecheck, build, checks, deploy, deploy-crash]
     steps: &ci-steps
       - run: echo "CI_JOB_STARTED_AT=$(date +%s%3N)" >> "$GITHUB_ENV"
 
@@ -62,6 +62,15 @@ jobs:
           key: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
+      - name: Check toolchains for the comment ratchet
+        id: toolchains
+        if: env.CI_JOB == 'checks'
+        run: |
+          swift --version > "$RUNNER_TEMP/swift-version"
+          cat "$RUNNER_TEMP/swift-version"
+          echo "swift=$(sha256sum < "$RUNNER_TEMP/swift-version" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+
       - name: Cache the comment parsers
         if: env.CI_JOB == 'checks'
         uses: actions/cache@v6.1.0
@@ -69,13 +78,8 @@ jobs:
           path: |
             ~/.cache/conclave/swift-trivia
             ~/.cache/conclave/kotlin-lexer
-          key: comment-parsers-${{ runner.os }}-${{ hashFiles('scripts/quality/comments/swift-trivia/Package.resolved', 'scripts/quality/comments/tokenizers.mjs') }}
-
-      - name: Check toolchains for the comment ratchet
-        if: env.CI_JOB == 'checks'
-        run: |
-          swift --version
-          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          key: comment-parsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchains.outputs.swift }}-${{ hashFiles('scripts/quality/comments/swift-trivia/**', 'scripts/quality/comments/kotlin-lexer/**', 'scripts/quality/comments/swift-helper.mjs', 'scripts/quality/comments/tokenizers.mjs') }}
+          restore-keys: comment-parsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchains.outputs.swift }}-
 
       - name: Fetch the comment parsers
         if: env.CI_JOB == 'checks'
@@ -86,6 +90,16 @@ jobs:
         env:
           COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || inputs.before || 'origin/staging' }}
           COMMENT_RATCHET_MODE: ${{ (github.event.merge_group.base_sha || inputs.before) && 'exact' || 'merge-base' }}
+          CI_MARKER_TOKEN: ${{ startsWith(env.CI_JOB, 'fuzz-') && github.token || '' }}
+
+      - if: steps.run.outputs.pass-marker != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ${{ steps.run.outputs.pass-marker }}
+          path: ${{ steps.run.outputs.pass-marker-file }}
+          retention-days: 30
+          overwrite: true
 
   test-unit:
     runs-on: *ci-runner
@@ -133,9 +147,24 @@ jobs:
       CI_JOB: test-sfu-app-model
     steps: *ci-steps
 
+  test-deploy-fuzz:
+    name: ${{ matrix.job }}
+    runs-on: *ci-runner
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CI_JOB: ${{ matrix.job }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [fuzz-a, fuzz-b, fuzz-c]
+    steps: *ci-steps
+
   test-result:
     name: test
-    needs: [test-unit, test-sfu, test-sfu-b, test-transcript-oracle, test-backup, test-sfu-app-model]
+    needs: [test-unit, test-sfu, test-sfu-b, test-transcript-oracle, test-backup, test-sfu-app-model, test-deploy-fuzz]
     if: ${{ always() }}
     runs-on: *ci-runner
     timeout-minutes: 1
@@ -147,10 +176,12 @@ jobs:
           TEST_TRANSCRIPT_ORACLE_RESULT: ${{ needs.test-transcript-oracle.result }}
           TEST_BACKUP_RESULT: ${{ needs.test-backup.result }}
           TEST_SFU_APP_MODEL_RESULT: ${{ needs.test-sfu-app-model.result }}
+          TEST_DEPLOY_FUZZ_RESULT: ${{ needs.test-deploy-fuzz.result }}
         run: |
           test "$TEST_UNIT_RESULT" = success &&
           test "$TEST_SFU_RESULT" = success &&
           test "$TEST_SFU_B_RESULT" = success &&
           test "$TEST_TRANSCRIPT_ORACLE_RESULT" = success &&
           test "$TEST_BACKUP_RESULT" = success &&
-          test "$TEST_SFU_APP_MODEL_RESULT" = success
+          test "$TEST_SFU_APP_MODEL_RESULT" = success &&
+          test "$TEST_DEPLOY_FUZZ_RESULT" = success

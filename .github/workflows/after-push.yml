@@ -62,6 +62,13 @@ jobs:
           path: apps/web/.next/cache
           key: ${{ steps.next-cache.outputs.cache-primary-key }}
 
+      - id: toolchains
+        run: |
+          swift --version > "$RUNNER_TEMP/swift-version"
+          cat "$RUNNER_TEMP/swift-version"
+          echo "swift=$(sha256sum < "$RUNNER_TEMP/swift-version" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+
       - id: comment-parsers
         uses: actions/cache/restore@v6.1.0
         with:
@@ -69,7 +76,7 @@ jobs:
           path: &comment-parser-paths |
             ~/.cache/conclave/swift-trivia
             ~/.cache/conclave/kotlin-lexer
-          key: comment-parsers-${{ runner.os }}-${{ hashFiles('scripts/quality/comments/swift-trivia/Package.resolved', 'scripts/quality/comments/tokenizers.mjs') }}
+          key: comment-parsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchains.outputs.swift }}-${{ hashFiles('scripts/quality/comments/swift-trivia/**', 'scripts/quality/comments/kotlin-lexer/**', 'scripts/quality/comments/swift-helper.mjs', 'scripts/quality/comments/tokenizers.mjs') }}
 
       - if: steps.comment-parsers.outputs.cache-hit != 'true'
         run: pnpm comments:tools
