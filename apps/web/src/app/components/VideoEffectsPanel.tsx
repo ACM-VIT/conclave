@@ -20,6 +20,7 @@ import {
   DEFAULT_VIDEO_EFFECTS,
   FACE_FILTERS,
   getVideoEffectPreviewPath,
+  hasActiveVideoEffects,
   type AppearanceStyleId,
   type BackgroundEffectId,
   type FaceFilterId,
@@ -38,12 +39,6 @@ import {
 import PanelNoticeSlot from "./PanelNoticeSlot";
 
 type EffectsTab = "backgrounds" | "filters" | "appearance";
-type ActiveEffectStackItem = {
-  key: keyof VideoEffectsState;
-  label: string;
-  tab: EffectsTab;
-  remove: () => void;
-};
 type PendingEffectSelection = {
   key:
     | "background"
@@ -389,7 +384,6 @@ function VideoEffectsPreview({
   isCameraOff,
   hasLiveVideo,
   className,
-  children,
   onToggleCamera,
   cameraToggleDisabled = false,
   cameraPreviewDisabled = cameraToggleDisabled,
@@ -402,7 +396,6 @@ function VideoEffectsPreview({
   isCameraOff: boolean;
   hasLiveVideo: boolean;
   className: string;
-  children: ReactNode;
   onToggleCamera?: () => void;
   cameraToggleDisabled?: boolean;
   cameraPreviewDisabled?: boolean;
@@ -455,66 +448,55 @@ function VideoEffectsPreview({
         }`}
       />
       {!shouldShowVideo ? (
-        <div className="absolute inset-0 flex flex-col overflow-y-auto [scrollbar-width:none]">
-          <div className="min-h-[44px] flex-[1_1_96px] overflow-y-auto overscroll-contain px-3 pt-[12px] [scrollbar-width:thin]">
-            {children}
-          </div>
-          <div className="flex shrink-0 flex-col items-center gap-[10px] px-[12px] py-[8px] text-center">
-            {cameraMessage ? (
-              <span className="text-[13.5px] text-[#fafafa]/55">{cameraMessage}</span>
-            ) : null}
-            {onStartPreview ? (
-              <>
-                <button
-                  type="button"
-                  data-testid="video-effects-start-preview"
-                  onClick={onStartPreview}
-                  disabled={cameraPreviewDisabled || isPreviewStarting}
-                  aria-busy={isPreviewStarting || undefined}
-                  className={PREVIEW_CTA_CLASS}
-                >
-                  {isPreviewStarting ? (
-                    <LoaderCircle
-                      size={16}
-                      strokeWidth={ICON_STROKE}
-                      className="animate-spin"
-                    />
-                  ) : (
-                    <Video size={16} strokeWidth={ICON_STROKE} />
-                  )}
-                  Preview my camera
-                </button>
-                <span className="text-[12.5px] leading-snug text-[#fafafa]/50">
-                  Your camera stays off for the meeting.
-                </span>
-              </>
-            ) : onToggleCamera ? (
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-[10px] px-[12px] text-center">
+          {cameraMessage ? (
+            <span className="text-[13.5px] text-[#fafafa]/55">{cameraMessage}</span>
+          ) : null}
+          {onStartPreview ? (
+            <>
               <button
                 type="button"
-                onClick={onToggleCamera}
-                disabled={cameraToggleDisabled}
+                data-testid="video-effects-start-preview"
+                onClick={onStartPreview}
+                disabled={cameraPreviewDisabled || isPreviewStarting}
+                aria-busy={isPreviewStarting || undefined}
                 className={PREVIEW_CTA_CLASS}
               >
-                <Video size={16} strokeWidth={ICON_STROKE} />
-                Turn on camera
+                {isPreviewStarting ? (
+                  <LoaderCircle
+                    size={16}
+                    strokeWidth={ICON_STROKE}
+                    className="animate-spin"
+                  />
+                ) : (
+                  <Video size={16} strokeWidth={ICON_STROKE} />
+                )}
+                Preview my camera
               </button>
-            ) : null}
-          </div>
-          <div className="min-h-0 flex-[1_999_96px]" />
+              <span className="text-[12.5px] leading-snug text-[#fafafa]/50">
+                Your camera stays off for the meeting.
+              </span>
+            </>
+          ) : onToggleCamera ? (
+            <button
+              type="button"
+              onClick={onToggleCamera}
+              disabled={cameraToggleDisabled}
+              className={PREVIEW_CTA_CLASS}
+            >
+              <Video size={16} strokeWidth={ICON_STROKE} />
+              Turn on camera
+            </button>
+          ) : null}
         </div>
       ) : null}
-      {shouldShowVideo ? (
-        <div className="absolute inset-x-3 top-[12px] flex max-h-[calc(100%-80px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-          {isPreviewOnly ? (
-            <span
-              data-testid="video-effects-preview-only-badge"
-              className="inline-flex h-[32px] items-center rounded-full bg-black/55 px-3 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
-            >
-              Only visible to you
-            </span>
-          ) : null}
-          {children}
-        </div>
+      {shouldShowVideo && isPreviewOnly ? (
+        <span
+          data-testid="video-effects-preview-only-badge"
+          className="absolute left-3 top-[12px] inline-flex h-[32px] items-center rounded-full bg-black/55 px-3 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
+        >
+          Only visible to you
+        </span>
       ) : null}
       {shouldShowVideo && isPreviewOnly ? (
         <div className="absolute inset-x-3 bottom-[16px] flex items-center justify-center gap-2">
@@ -593,6 +575,7 @@ export default function VideoEffectsPanel({
   const [pendingEffect, setPendingEffect] =
     useState<PendingEffectSelection | null>(null);
   const customBackgroundInputRef = useRef<HTMLInputElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const appearanceStyleControlsVisible = !cameraPermissionBlocked;
   const studioLookControlVisible = !cameraPermissionBlocked;
   const visibleBackgrounds = BACKGROUND_EFFECTS.filter((option) =>
@@ -608,18 +591,6 @@ export default function VideoEffectsPanel({
   const availableTabs = useMemo(
     () => (!showFilters ? TABS.filter((tab) => tab.id !== "filters") : TABS),
     [showFilters],
-  );
-  const backgroundOptionById = useMemo(
-    () => new Map(BACKGROUND_EFFECTS.map((option) => [option.id, option])),
-    [],
-  );
-  const filterOptionById = useMemo(
-    () => new Map(FACE_FILTERS.map((option) => [option.id, option])),
-    [],
-  );
-  const appearanceOptionById = useMemo(
-    () => new Map(APPEARANCE_STYLES.map((option) => [option.id, option])),
-    [],
   );
   const hasLiveVideo = Boolean(
     localStream
@@ -844,119 +815,15 @@ export default function VideoEffectsPanel({
       }
       applyEffectsChange((current) => ({ ...current, [key]: checked }));
     };
-  const activeEffectStack = useMemo<ActiveEffectStackItem[]>(() => {
-    const stack: ActiveEffectStackItem[] = [];
-    const backgroundOption = backgroundOptionById.get(effects.background);
-    if (backgroundOption && effects.background !== "none") {
-      stack.push({
-        key: "background",
-        label:
-          effects.background === "custom"
-            ? effects.customBackgroundName || "Uploaded image"
-            : backgroundOption.label,
-        tab: "backgrounds",
-        remove: () => {
-          startBackgroundChoice();
-          onEffectsChange((current) => ({
-            ...current,
-            background: DEFAULT_VIDEO_EFFECTS.background,
-            customBackgroundId:
-              current.background === "custom"
-                ? DEFAULT_VIDEO_EFFECTS.customBackgroundId
-                : current.customBackgroundId,
-            customBackgroundDataUrl:
-              current.background === "custom"
-                ? DEFAULT_VIDEO_EFFECTS.customBackgroundDataUrl
-                : current.customBackgroundDataUrl,
-            customBackgroundName:
-              current.background === "custom"
-                ? DEFAULT_VIDEO_EFFECTS.customBackgroundName
-                : current.customBackgroundName,
-          }));
-        },
-      });
-    }
-
-    const filterOption = filterOptionById.get(effects.filter);
-    if (showFilters && filterOption && effects.filter !== "none") {
-      stack.push({
-        key: "filter",
-        label: filterOption.label,
-        tab: "filters",
-        remove: () =>
-          onEffectsChange((current) => ({
-            ...current,
-            filter: DEFAULT_VIDEO_EFFECTS.filter,
-          })),
-      });
-    }
-
-    if (effects.studioLighting) {
-      stack.push({
-        key: "studioLighting",
-        label: "Studio lighting",
-        tab: "appearance",
-        remove: () =>
-          onEffectsChange((current) => ({
-            ...current,
-            studioLighting: DEFAULT_VIDEO_EFFECTS.studioLighting,
-          })),
-      });
-    }
-    const appearanceOption = appearanceOptionById.get(effects.style);
-    if (
-      appearanceStyleControlsVisible &&
-      appearanceOption &&
-      effects.style !== "none"
-    ) {
-      stack.push({
-        key: "style",
-        label: appearanceOption.label,
-        tab: "appearance",
-        remove: () =>
-          onEffectsChange((current) => ({
-            ...current,
-            style: DEFAULT_VIDEO_EFFECTS.style,
-          })),
-      });
-    }
-    if (studioLookControlVisible && effects.studioLook) {
-      stack.push({
-        key: "studioLook",
-        label: "Studio look",
-        tab: "appearance",
-        remove: () =>
-          onEffectsChange((current) => ({
-            ...current,
-            studioLook: DEFAULT_VIDEO_EFFECTS.studioLook,
-          })),
-      });
-    }
-    if (effects.framing) {
-      stack.push({
-        key: "framing",
-        label: "Framing",
-        tab: "appearance",
-        remove: () =>
-          onEffectsChange((current) => ({
-            ...current,
-            framing: DEFAULT_VIDEO_EFFECTS.framing,
-          })),
-      });
-    }
-
-    return stack;
-  }, [
-    appearanceOptionById,
-    appearanceStyleControlsVisible,
-    backgroundOptionById,
-    effects,
-    filterOptionById,
-    onEffectsChange,
-    showFilters,
-    startBackgroundChoice,
-    studioLookControlVisible,
-  ]);
+  const hasActiveEffects = hasActiveVideoEffects(
+    showFilters ? effects : { ...effects, filter: "none" },
+  );
+  const clearAllEffects = () => {
+    startBackgroundChoice();
+    setPendingEffect(null);
+    onEffectsChange(DEFAULT_VIDEO_EFFECTS);
+    closeButtonRef.current?.focus();
+  };
 
   useEffect(() => {
     if (!isDialogVariant) return;
@@ -1072,56 +939,6 @@ export default function VideoEffectsPanel({
       ? "video-effects-panel-dialog fixed z-[120] flex flex-col overflow-hidden text-[#fafafa]"
       : "safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[380px] flex-col overflow-hidden border-l border-white/10 text-[#fafafa] animate-panel-in";
 
-  const chipSurface = hasLiveVideo ? "bg-black/55 backdrop-blur-sm" : "bg-white/[0.08]";
-  const activeEffects =
-    activeEffectStack.length > 0 ? (
-      <div
-        aria-label="Active visual effects"
-        className="flex min-w-0 max-w-full flex-wrap gap-1.5"
-        data-video-effects-active-stack="true"
-        data-video-effects-active-stack-open="true"
-      >
-        {activeEffectStack.map((item) => (
-          <span
-            key={item.key}
-            data-video-effects-active-item={item.key}
-            className={`inline-flex h-[32px] max-w-44 items-center rounded-full text-[12.5px] font-medium text-[#fafafa] ${chipSurface}`}
-          >
-            <button
-              type="button"
-              onClick={() => setActiveTab(item.tab)}
-              title={`Edit ${item.label}`}
-              className="min-w-0 truncate pl-3 pr-1"
-            >
-              {item.label}
-            </button>
-            <button
-              type="button"
-              onClick={item.remove}
-              aria-label={`Remove ${item.label}`}
-              title={`Remove ${item.label}`}
-              className="flex h-[32px] w-7 shrink-0 items-center justify-center rounded-full pr-1 text-[#fafafa]/55 transition-colors duration-150 hover:text-[#fafafa]"
-            >
-              <X size={13} strokeWidth={2} />
-            </button>
-          </span>
-        ))}
-        {activeEffectStack.length > 1 ? (
-          <button
-            type="button"
-            aria-label="Remove all visual effects"
-            onClick={() => {
-              startBackgroundChoice();
-              onEffectsChange(DEFAULT_VIDEO_EFFECTS);
-            }}
-            className={`h-[32px] rounded-full px-3 text-[12.5px] font-medium text-[#fafafa]/70 transition-colors duration-150 hover:text-[#fafafa] ${chipSurface}`}
-          >
-            Clear all
-          </button>
-        ) : null}
-      </div>
-    ) : null;
-
   const panel = (
     <aside
       data-testid="video-effects-panel"
@@ -1185,14 +1002,27 @@ export default function VideoEffectsPanel({
           >
             Effects
           </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close backgrounds and effects"
-            className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#fafafa]/55 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]"
-          >
-            <X size={18} strokeWidth={ICON_STROKE} />
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {hasActiveEffects ? (
+              <button
+                type="button"
+                aria-label="Clear all effects"
+                onClick={clearAllEffects}
+                className="h-[36px] rounded-full px-3 text-[13px] font-medium text-[#fafafa]/60 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]"
+              >
+                Clear all
+              </button>
+            ) : null}
+            <button
+              ref={closeButtonRef}
+              type="button"
+              onClick={onClose}
+              aria-label="Close backgrounds and effects"
+              className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#fafafa]/55 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]"
+            >
+              <X size={18} strokeWidth={ICON_STROKE} />
+            </button>
+          </div>
         </header>
 
         <VideoEffectsPreview
@@ -1211,9 +1041,7 @@ export default function VideoEffectsPanel({
           isPreviewStarting={isCameraPreviewStarting}
           onStartPreview={onStartCameraPreview}
           onStopPreview={onStopCameraPreview}
-        >
-          {activeEffects}
-        </VideoEffectsPreview>
+        />
 
         <div className="flex min-h-0 flex-1 flex-col">
           <PanelNoticeSlot />
@@ -1409,13 +1237,12 @@ export default function VideoEffectsPanel({
                       busy={isOptionBusy("framing", "framing", effects.framing)}
                       onChange={setToggle("framing")}
                     />
-                    {effects.framing && onRecenterFraming ? (
+                    {effects.framing && onRecenterFraming && hasLiveVideo ? (
                       <button
                         type="button"
                         data-testid="video-effects-recenter-framing"
-                        disabled={cameraUnavailable}
                         onClick={onRecenterFraming}
-                        className="absolute right-[52px] top-1/2 h-[32px] -translate-y-1/2 rounded-xl border border-white/10 bg-[#1b1b1e] px-[12px] text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-[#28282c] disabled:cursor-not-allowed disabled:text-[#fafafa]/40"
+                        className="absolute right-[52px] top-1/2 h-[32px] -translate-y-1/2 rounded-xl border border-white/10 bg-[#1b1b1e] px-[12px] text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-[#28282c]"
                       >
                         Recenter
                       </button>

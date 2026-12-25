@@ -115,16 +115,20 @@ it("shows a filter as its picture, and as its icon when the picture cannot load"
   expect(byTestId("video-effects-filter-cowboy")?.querySelector("svg")).not.toBeNull();
 });
 
-it("names what is on over the preview and takes each effect off on its own", async () => {
+it("clears every effect at once, and offers that only while something is on", async () => {
   await render({ initialTab: "backgrounds" });
+  const clearAll = () => container.querySelector<HTMLElement>('[aria-label="Clear all effects"]');
+  expect(clearAll()).toBeNull();
   await act(async () => byTestId("video-effects-background-ocean-terrace")?.click());
   await act(async () => document.getElementById("video-effects-tab-filters")?.click());
   await act(async () => byTestId("video-effects-filter-cowboy")?.click());
+  expect([latest.background, latest.filter]).toEqual(["ocean-terrace", "cowboy"]);
 
-  expect(byTestId("video-effects-filter-cowboy")?.getAttribute("aria-pressed")).toBe("true");
-  await act(async () => container.querySelector<HTMLElement>('[aria-label="Remove Cowboy"]')?.click());
+  await act(async () => clearAll()?.click());
 
-  expect([latest.background, latest.filter]).toEqual(["ocean-terrace", "none"]);
+  expect(latest).toEqual(DEFAULT_VIDEO_EFFECTS);
+  expect(clearAll()).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Close backgrounds and effects");
 });
 
 it("closes the join card dialog on Escape", async () => {
@@ -175,19 +179,6 @@ const liveCamera = () => {
   return Object.assign(new MediaStream(), { getTracks: () => [track], getVideoTracks: () => [track] });
 };
 
-it.each([["off", true], ["on", false]])("lists the active effects over the preview and nowhere else while the camera is %s", async (_, isCameraOff) => {
-  await render({ initialTab: "appearance", onToggleCamera: () => {}, localStream: isCameraOff ? null : liveCamera(), isCameraOff });
-  const preview = container.querySelector("video")!.parentElement!;
-  const choices = container.querySelector('[role="tabpanel"]')!;
-  const before = choices.childElementCount;
-  await act(async () => switchNamed("Framing")?.click());
-
-  const active = container.querySelectorAll("[data-video-effects-active-stack]");
-  expect(active).toHaveLength(1);
-  expect(preview.contains(active[0])).toBe(true);
-  expect(choices.childElementCount).toBe(before);
-});
-
 it("shows that a switch or an uploaded picture is loading, but only while the camera is on", async () => {
   stored.images = [{ id: "beach-1", name: "Beach" }];
   const busy = () =>
@@ -197,7 +188,7 @@ it("shows that a switch or an uploaded picture is loading, but only while the ca
   await render({ initialTab: "appearance", localStream: liveCamera(), isCameraOff: false, status: "loading" });
   await act(async () => switchNamed("Framing")?.click());
   expect(busy()).toEqual(["Framing"]);
-  await act(async () => container.querySelector<HTMLElement>('[aria-label="Remove Framing"]')?.click());
+  await act(async () => switchNamed("Framing")?.click());
   expect(busy()).toEqual([]);
 
   await act(async () => document.getElementById("video-effects-tab-backgrounds")?.click());
@@ -208,13 +199,14 @@ it("shows that a switch or an uploaded picture is loading, but only while the ca
   expect(busy()).toEqual([]);
 });
 
-it.each([["Delete Beach", "none"], ["Ocean terrace", "ocean-terrace"]])("forgets a picture that was still opening when the person pressed %s", async (next, background) => {
+it.each([["Delete Beach", "ocean-terrace"], ["Ocean terrace", "ocean-terrace"], ["Clear all effects", "none"]])("forgets a picture that was still opening when the person pressed %s", async (next, background) => {
   stored.images = [{ id: "beach-1", name: "Beach" }];
   let open = () => {};
   stored.opening = new Promise((resolve) => { open = resolve; });
   await render({ initialTab: "backgrounds" });
   const press = (label: string) =>
     act(async () => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click());
+  await press("Ocean terrace");
   await press("Use Beach");
   await press(next);
   await act(async () => open());
@@ -246,16 +238,4 @@ it.each([
 
   expect([latest.background, latest.customBackgroundId]).toEqual([background, id]);
   expect(container.querySelector('[aria-label="Use Desk.png"]')).not.toBeNull();
-});
-
-it("keeps focus on an effect's chip when it opens another tab", async () => {
-  await render({ initialTab: "backgrounds" });
-  await act(async () => byTestId("video-effects-background-ocean-terrace")?.click());
-  await act(async () => document.getElementById("video-effects-tab-filters")?.click());
-  const chip = container.querySelector<HTMLElement>('[title="Edit Ocean terrace"]')!;
-  chip.focus();
-  await act(async () => chip.click());
-
-  expect(byTestId("video-effects-background-ocean-terrace")).not.toBeNull();
-  expect(document.activeElement).toBe(chip);
 });
