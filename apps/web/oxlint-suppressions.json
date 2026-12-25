@@ -391,7 +391,7 @@
   },
   "src/app/lib/telemetry.ts": {
     "conclave/no-comments": {
-      "count": 50
+      "count": 47
     }
   },
   "src/app/lib/types.ts": {
