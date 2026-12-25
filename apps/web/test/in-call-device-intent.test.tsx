@@ -528,6 +528,22 @@ it.each([
   expect(notLive(world, rig.rig())).toEqual([]);
 });
 
+it.each([["video", "cam-2"], ["audio", "mic-2"]] as const)("a switch that fails leaves a newer pick of the same device alone (%s)", async (kind, wanted) => {
+  const rig = await join();
+  world.refusals.set("getUserMedia", 1);
+  world.holds.add("capture");
+  const switches: Array<Promise<unknown>> = [];
+  const pick = (deviceId: string) => act(async () => { switches.push(rig.rig().switchDevice(kind, deviceId)); });
+  await pick(wanted);
+  await until("the first switch", () => pendingOf("capture") === 1);
+  await pick("default");
+  await pick(wanted);
+  await releaseAll(rig, ...switches);
+
+  const live = rig.rig().refs.localStreamRef.current?.getTracks().find((track) => track.kind === kind);
+  expect([rig.rig().selected[kind], live?.getSettings().deviceId]).toEqual([wanted, wanted]);
+});
+
 it.each([
   ["the picked microphone", [], "mic-2"],
   ["the default once the picked microphone is unplugged", ["mic-2"], "default"],
