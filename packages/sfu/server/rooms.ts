@@ -120,7 +120,7 @@ export const markRoomEnded = (
     | "incarnationId"
     | "takesOverRecordOf"
     | "ownerEmail"
-  >,
+  > & { ownershipGeneration?: number | null },
   options: {
     message: string;
     endedBy: string;
@@ -129,6 +129,7 @@ export const markRoomEnded = (
   const endedRoom: EndedRoom = {
     roomId: room.id,
     clientId: room.clientId,
+    generation: room.ownershipGeneration ?? null,
     webinarSlug: state.webinarConfigs.get(room.channelId)?.linkSlug ?? null,
     message: options.message,
     endedAt: Date.now(),

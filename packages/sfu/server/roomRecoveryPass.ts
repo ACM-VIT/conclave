@@ -142,14 +142,19 @@ export const isRecoveryPassFor = (
   secret: string,
 ): boolean => verifiedClaims(pass, secret)?.channelId === channelId;
 
-export const isRecoveryPassFromBefore = (
+export const isRecoveryPassUpTo = (
   pass: unknown,
   channelId: string,
-  endedAt: number,
+  lastGeneration: number | null,
   secret: string,
 ): boolean => {
   const claims = verifiedClaims(pass, secret);
-  return claims !== null && claims.channelId === channelId && claims.issuedAtMs <= endedAt;
+  return (
+    claims?.channelId === channelId &&
+    claims.generation !== undefined &&
+    lastGeneration !== null &&
+    claims.generation <= lastGeneration
+  );
 };
 
 /**

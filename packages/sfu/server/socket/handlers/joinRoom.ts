@@ -83,7 +83,7 @@ import { meetingByRoomCode } from "../../controlPlane/meetingCommands.js";
 import {
   issueRoomRecoveryPass,
   isRecoveryPassFor,
-  isRecoveryPassFromBefore,
+  isRecoveryPassUpTo,
   provesEarlierRoomMembership,
   ROOM_RECOVERY_PASS_TTL_MS,
 } from "../../roomRecoveryPass.js";
@@ -594,7 +594,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         if (
           endedRoom &&
           (room ||
-            isRecoveryPassFromBefore(data?.roomRecoveryPass, roomChannelId, endedRoom.endedAt, config.sfuSecret))
+            isRecoveryPassUpTo(data?.roomRecoveryPass, roomChannelId, endedRoom.generation, config.sfuSecret))
         ) {
           refuseEnded(endedRoom);
           return;

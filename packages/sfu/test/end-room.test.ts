@@ -1,3 +1,4 @@
+import jwt from "jsonwebtoken";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_HOST_LEFT_MESSAGE } from "../server/admin/controlPlane.js";
 import { endRoomForEveryone } from "../server/endRoom.js";
@@ -193,8 +194,10 @@ describe("someone whose connection dropped as the call ended", () => {
     const { sfu } = await startCall(stores);
     expect((await operatorEnds(sfu)).status).toBe(200);
     const later = await startCall(stores);
+    const { issuedAtMs, ...claims } = jwt.decode(later.hostPass) as { issuedAtMs: number };
+    const signedByASlowClock = jwt.sign({ ...claims, issuedAtMs: issuedAtMs - 30_000 }, config.sfuSecret);
 
-    expect((await rejoin(sfu, "ada", { pass: later.hostPass, opens: true })).status).toBe("joined");
+    expect((await rejoin(sfu, "ada", { pass: signedByASlowClock, opens: true })).status).toBe("joined");
   });
 
   it("is told so in a webinar audience, while a link that never ran says only that it is not live", async () => {
