@@ -8,7 +8,8 @@ import {
   type GamePlayer,
 } from "../types.js";
 import { payloadField, requireOneOf, requireString } from "../validation.js";
-import { pickBotMove, type BotLevel } from "../chessBot.js";
+import { pickQuickMove, type BotLevel, type BotMove } from "../chessBot.js";
+import { createChessThinker } from "../chessThinker.js";
 
 type ChessPhase = "lobby" | "playing" | "results";
 type ChessMode = "duel" | "teams" | "computer";
@@ -57,6 +58,8 @@ type SideOffer = {
   byName: string;
 };
 
+type BotTurn = { dueAt: number; giveUpAt: number; seed: number };
+
 type ChessState = {
   phase: ChessPhase;
   mode: ChessMode;
@@ -66,7 +69,7 @@ type ChessState = {
   allowTakebacks: boolean;
   botSide: ChessSide | null;
   botLevel: BotLevel;
-  botMoveDueAt: number | null;
+  botTurn: BotTurn | null;
   clocks: Record<ChessSide, number | null>;
   fen: string;
   fens: string[];
@@ -97,6 +100,12 @@ export type ChessMove =
   | { type: "declineTakeback" };
 
 export const CHESS_BOT_ID = "@chess-bot";
+
+const TICK_MS = 500;
+const BOT_PATIENCE_MS = 2_000;
+const LAST_TICK_MARGIN_MS = TICK_MS + 100;
+
+const thinker = createChessThinker();
 
 const PROMOTIONS = ["q", "r", "b", "n"] as const;
 const SQUARE_RE = /^[a-h][1-8]$/;
@@ -279,7 +288,7 @@ const timeoutState = (state: ChessState, ctx: GameContext): ChessState | null =>
     clocks,
     drawOffer: null,
     takebackRequest: null,
-    botMoveDueAt: null,
+    botTurn: null,
     result: { winner, reason: "timeout" },
     finishedAt: ctx.now,
   };
@@ -300,10 +309,23 @@ const scheduleBot = (state: ChessState, ctx: GameContext): ChessState => {
     return state;
   }
   if (sideForTurn(state.turn) !== state.botSide) {
-    return state.botMoveDueAt == null ? state : { ...state, botMoveDueAt: null };
+    return state.botTurn == null ? state : { ...state, botTurn: null };
   }
-  if (state.botMoveDueAt != null) return state;
-  return { ...state, botMoveDueAt: ctx.now + botThinkDelayMs(state, ctx) };
+  if (state.botTurn != null) return state;
+  const dueAt = ctx.now + botThinkDelayMs(state, ctx);
+  const remaining = state.clocks[state.botSide] ?? Infinity;
+  return {
+    ...state,
+    botTurn: {
+      dueAt,
+      giveUpAt: Math.min(
+        dueAt + BOT_PATIENCE_MS,
+        dueAt + remaining / 10,
+        ctx.now + remaining - LAST_TICK_MARGIN_MS,
+      ),
+      seed: ctx.rng.int(2 ** 32),
+    },
+  };
 };
 
 type BoardMoveInput = {
@@ -352,7 +374,7 @@ const applyBoardMove = (
     turnStartedAt: result ? null : ctx.now,
     drawOffer: null,
     takebackRequest: null,
-    botMoveDueAt: null,
+    botTurn: null,
     result,
     finishedAt: result ? ctx.now : null,
     moves: [
@@ -397,7 +419,7 @@ const applyTakeback = (state: ChessState, ctx: GameContext, side: ChessSide): Ch
     clocks: resolveClocks(state, ctx.now),
     drawOffer: null,
     takebackRequest: null,
-    botMoveDueAt: null,
+    botTurn: null,
   };
 };
 
@@ -418,7 +440,7 @@ export const chessModule: GameModule<ChessState> = {
   minPlayers: 1,
   maxPlayers: 32,
   spectatable: true,
-  tickMs: 500,
+  tickMs: TICK_MS,
   options: [
     {
       id: "mode",
@@ -536,7 +558,7 @@ export const chessModule: GameModule<ChessState> = {
       allowTakebacks: selectOption(ctx.config, "takebacks", "on") !== "off",
       botSide,
       botLevel,
-      botMoveDueAt: null,
+      botTurn: null,
       clocks: { white: timeControlMs, black: timeControlMs },
       fen,
       fens: [fen],
@@ -598,7 +620,7 @@ export const chessModule: GameModule<ChessState> = {
           clocks: resolveClocks(state, ctx.now),
           drawOffer: null,
           takebackRequest: null,
-          botMoveDueAt: null,
+          botTurn: null,
           result: {
             winner: otherSide(side),
             reason: "resignation",
@@ -637,7 +659,7 @@ export const chessModule: GameModule<ChessState> = {
           clocks: resolveClocks(state, ctx.now),
           drawOffer: null,
           takebackRequest: null,
-          botMoveDueAt: null,
+          botTurn: null,
           result: { winner: "draw", reason: "agreement", byPlayerId: move.playerId, byName: playerName(ctx, move.playerId) },
           finishedAt: ctx.now,
         };
@@ -703,7 +725,15 @@ export const chessModule: GameModule<ChessState> = {
     }
   },
 
-  onTick(state, ctx): ChessState {
+  background({ botTurn, fen, fens, botLevel }) {
+    if (!botTurn) return null;
+    return {
+      key: `${fens.length}:${botTurn.seed}:${fen}`,
+      run: (signal) => thinker.think({ fen, level: botLevel, seed: botTurn.seed, recentFens: fens }, signal),
+    };
+  },
+
+  onTick(state, ctx, background): ChessState {
     if (state.phase !== "playing") return state;
 
     const timedOut = timeoutState(state, ctx);
@@ -712,9 +742,10 @@ export const chessModule: GameModule<ChessState> = {
     const turnSide = sideForTurn(state.turn);
 
     if (state.mode === "computer" && state.botSide === turnSide) {
-      if (state.botMoveDueAt == null) return scheduleBot(state, ctx);
-      if (ctx.now < state.botMoveDueAt) return state;
-      const botMove = pickBotMove(state.fen, state.botLevel, ctx.rng, state.fens);
+      if (state.botTurn == null) return scheduleBot(state, ctx);
+      if (ctx.now < state.botTurn.dueAt) return state;
+      if (!background && ctx.now < state.botTurn.giveUpAt) return state;
+      const botMove = (background?.value as BotMove | null | undefined) ?? pickQuickMove(state.fen);
       if (!botMove) return state;
       return applyBoardMove(state, ctx, botMove, {
         id: CHESS_BOT_ID,
