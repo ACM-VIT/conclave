@@ -1,35 +1,78 @@
 "use client";
 
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { X } from "lucide-react";
 import { color } from "@conclave/ui-tokens";
 
+const EDGE_GAP = 8;
+const ARROW_INSET = 23;
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.max(min, Math.min(value, max));
+
 interface CoachmarkProps {
+  anchorRef: RefObject<HTMLElement | null>;
   title: string;
   description?: string;
   onDismiss: () => void;
-  arrowLeft?: string;
-  className?: string;
   width?: string;
   visual?: React.ReactNode;
 }
 
 export default function Coachmark({
+  anchorRef,
   title,
   description,
   onDismiss,
-  arrowLeft = "50%",
-  className = "",
   width = "w-[15rem]",
   visual,
 }: CoachmarkProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [placement, setPlacement] = useState({ left: 0, arrowLeft: 0 });
+
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!panel) return;
+    const place = () => {
+      const anchor = anchorRef.current?.getBoundingClientRect();
+      const origin = panel.offsetParent;
+      if (!anchor || !origin) return;
+      const panelWidth = panel.offsetWidth;
+      const container = origin.getBoundingClientRect();
+      const holdsPanel = container.width >= panelWidth;
+      const windowRight = document.documentElement.clientWidth - EDGE_GAP;
+      const min = holdsPanel ? Math.max(EDGE_GAP, container.left) : EDGE_GAP;
+      const max = (holdsPanel ? Math.min(windowRight, container.right) : windowRight) - panelWidth;
+      const target = anchor.left + anchor.width / 2;
+      const panelLeft = clamp(target - panelWidth / 2, min, Math.max(min, max));
+      const left = panelLeft - container.left - origin.clientLeft;
+      const arrowLeft = clamp(target - panelLeft, ARROW_INSET, panelWidth - ARROW_INSET);
+      setPlacement((current) =>
+        current.left === left && current.arrowLeft === arrowLeft ? current : { left, arrowLeft },
+      );
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    if (anchorRef.current) observer.observe(anchorRef.current);
+    for (let element: Element | null = panel; element; element = element.parentElement) {
+      observer.observe(element);
+    }
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [anchorRef]);
+
   return (
     <div
+      ref={panelRef}
       role="status"
       className={
-        `absolute bottom-full left-1/2 z-50 mb-3 ${width} -translate-x-1/2 ` +
-        "origin-bottom animate-[meet-popover-in_150ms_cubic-bezier(0.22,1,0.36,1)] " +
-        className
+        `absolute bottom-full z-50 mb-3 ${width} max-w-[calc(100vw-1rem)] ` +
+        "origin-bottom animate-[meet-popover-in_150ms_cubic-bezier(0.22,1,0.36,1)]"
       }
+      style={{ left: placement.left }}
     >
       <div
         className="rounded-2xl border p-3 pr-2.5"
@@ -63,7 +106,7 @@ export default function Coachmark({
       </div>
       <div
         className="absolute top-full h-[7px] w-[14px] -translate-x-1/2 overflow-hidden"
-        style={{ left: arrowLeft }}
+        style={{ left: placement.arrowLeft }}
         aria-hidden
       >
         <div
