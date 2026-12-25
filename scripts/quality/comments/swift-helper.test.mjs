@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, statSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -195,6 +195,21 @@ test("a turn held too long by a live process is taken over", async (t) => {
   const old = new Date(Date.now() - 16 * 60_000);
   utimesSync(turn, old, old);
   assert.ok((await rig.run({ packageDir: rig.checkout("a") })).binary);
+});
+
+test("a check waiting for its turn marks its sources as used, and says so if they are gone", async (t) => {
+  const rig = rigFor(t);
+  const turn = path.join(rig.cacheDir, "building-000000001");
+  writeFileSync(turn, String(process.pid));
+  const old = new Date(Date.now() - 15 * DAY_MS);
+  utimesSync(rig.fetched, old, old);
+  const { child, result } = rig.start({ packageDir: rig.checkout("a") });
+  await once(child.stderr, "data");
+  assert.ok(Date.now() - statSync(rig.fetched).mtimeMs < DAY_MS);
+  rmSync(rig.fetched, { recursive: true });
+  writeFileSync(turn, "done");
+  assert.equal((await result).missing, rig.fetched);
+  assert.equal(rig.builds(), 0);
 });
 
 test("a parser that misreads the sample is not published", async (t) => {

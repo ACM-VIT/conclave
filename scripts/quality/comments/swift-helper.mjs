@@ -72,15 +72,17 @@ const publishedIn = (folder) => {
   return contents !== undefined && recorded === sha256(contents) ? binary : undefined;
 };
 
-const reuse = (folder) => {
+const markUsed = (folder) => {
   const now = new Date();
   try {
     utimesSync(folder, now, now);
   } catch (error) {
-    if (error.code === "ENOENT") return undefined;
+    return error.code !== "ENOENT";
   }
-  return publishedIn(folder);
+  return true;
 };
+
+const reuse = (folder) => (markUsed(folder) ? publishedIn(folder) : undefined);
 
 const publish = (built, folder) => {
   const staged = `${folder}.${unique()}.partial`;
@@ -204,6 +206,7 @@ export const swiftHelper = ({ packageDir, cacheDir, toolchain, fetch = false }) 
   const isFetched = () => FETCHED.every((entry) => existsSync(path.join(fetched, entry))) && existsSync(path.join(fetched, "checkouts", "swift-syntax"));
   if (!fetch && !isFetched()) return { missing: fetched };
   mkdirSync(cacheDir, { recursive: true });
+  markUsed(fetched);
   const turn = takeTurn(cacheDir);
   try {
     const built = reuse(folder);
@@ -211,6 +214,8 @@ export const swiftHelper = ({ packageDir, cacheDir, toolchain, fetch = false }) 
     if (fetch) {
       const failure = swift(["package", "--package-path", packageDir, "--scratch-path", fetched, "resolve"]);
       if (failure !== undefined) return { error: failure };
+    } else if (!isFetched()) {
+      return { missing: fetched };
     }
     const result = build({ packageDir, fetched, folder });
     if (result.binary) removeUnused(cacheDir, [folder, fetched]);
