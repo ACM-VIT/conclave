@@ -1,5 +1,7 @@
 "use client";
 
+import type { KeyboardEvent } from "react";
+
 export default function PanelTabs<Id extends string>({
   tabs,
   active,
@@ -15,10 +17,25 @@ export default function PanelTabs<Id extends string>({
   label?: string;
   className?: string;
 }) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = tabs.findIndex((tab) => tab.id === active);
+    const target = {
+      ArrowRight: (current + 1) % tabs.length,
+      ArrowLeft: (current - 1 + tabs.length) % tabs.length,
+      Home: 0,
+      End: tabs.length - 1,
+    }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    onChange(tabs[target].id);
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[target]?.focus();
+  };
+
   return (
     <div
       role="tablist"
       aria-label={label}
+      onKeyDown={handleKeyDown}
       className={`flex shrink-0 gap-5 border-b border-white/10 ${className}`}
     >
       {tabs.map((tab) => (
@@ -27,6 +44,7 @@ export default function PanelTabs<Id extends string>({
           type="button"
           role="tab"
           aria-selected={active === tab.id}
+          tabIndex={active === tab.id ? 0 : -1}
           aria-controls={`${idPrefix}-tabpanel-${tab.id}`}
           id={`${idPrefix}-tab-${tab.id}`}
           data-testid={`${idPrefix}-tab-${tab.id}`}
