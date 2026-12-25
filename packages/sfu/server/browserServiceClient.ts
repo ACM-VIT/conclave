@@ -54,10 +54,6 @@ const resolveBackendMode = (): BrowserBackendMode => {
   const configured = process.env.SFU_BROWSER_BACKEND?.trim().toLowerCase();
   if (configured === "service" || configured === "chromium") return "service";
   if (configured === "kitesurf") return "kitesurf";
-
-  if (process.env.BROWSER_PROVIDER?.trim().toLowerCase() === "kitesurf") {
-    return "kitesurf";
-  }
   return cloudflareCredentials() ? "kitesurf" : "service";
 };
 
