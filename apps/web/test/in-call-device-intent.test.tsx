@@ -477,19 +477,55 @@ describe.each([
   });
 });
 
-it("a camera turned off while its unplugged pick was opening does not open the default camera", async () => {
-  const rig = await join({ mic: false, camera: false, picks: { video: "cam-2" } });
-  world.unpluggedDevices.add("cam-2");
-  world.holds.add("capture");
-  let turningOn: Promise<unknown> = Promise.resolve();
-  await act(async () => { turningOn = rig.rig().media.toggleCamera(); });
-  await until("the camera capture", () => pendingOf("capture") === 1);
-  let turningOff: Promise<unknown> = Promise.resolve();
-  await act(async () => { turningOff = rig.rig().media.toggleCamera(); });
-  await releaseAll(rig, turningOn, turningOff);
+describe.each([
+  ["video", "cam-2"],
+  ["audio", "mic-2"],
+] as const)("another device is never opened behind the person's back (%s)", (kind, picked) => {
+  const press = (rig: InCallRig) =>
+    kind === "video" ? rig.rig().media.toggleCamera() : rig.rig().media.toggleMute();
 
-  expect(opened("video")).toBe(0);
-  expect(unwanted(world, rig.rig())).toEqual([]);
+  it("when it is turned off again while its unplugged pick was opening", async () => {
+    const rig = await join({ mic: false, camera: false, skipMutedMicWarmup: true, picks: { [kind]: picked } });
+    world.unpluggedDevices.add(picked);
+    world.holds.add("capture");
+    let turningOn: Promise<unknown> = Promise.resolve();
+    await act(async () => { turningOn = press(rig); });
+    await until("the capture", () => pendingOf("capture") === 1);
+    let turningOff: Promise<unknown> = Promise.resolve();
+    await act(async () => { turningOff = press(rig); });
+    await releaseAll(rig, turningOn, turningOff);
+
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(1);
+    expect(opened(kind)).toBe(0);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("when its pick is unplugged while it is off", async () => {
+    const rig = await join({ mic: false, camera: false, skipMutedMicWarmup: true, picks: { [kind]: picked } });
+    world.unpluggedDevices.add(picked);
+    await act(async () => world.deviceListeners.forEach((listener) => listener()));
+    await vi.waitFor(async () => {
+      await rig.settle();
+      expect(rig.rig().selected[kind]).toBe("default");
+    }, { timeout: 3000 });
+    await rig.settle();
+
+    expect(navigator.mediaDevices.getUserMedia).not.toHaveBeenCalled();
+  });
+});
+
+it.each([
+  ["video", "cam-2", false],
+  ["audio", "mic-2", false],
+  ["audio", "mic-2", true],
+] as const)("a switch that fails names the device still in use again (%s, %s, noise cancellation %s)", async (kind, busy, noiseCancellation) => {
+  const rig = await join({ noiseCancellation });
+  world.failCaptures = [kind];
+  await act(async () => { await rig.rig().switchDevice(kind, busy); });
+  await rig.settle();
+
+  expect(rig.rig().selected[kind]).toBe("default");
+  expect(notLive(world, rig.rig())).toEqual([]);
 });
 
 it.each([

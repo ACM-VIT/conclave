@@ -699,7 +699,7 @@ export const installMediaWorld = (world: World) => {
       { kind: "audioinput", deviceId: "mic-2", label: "Mic 2", groupId: "g2" },
       { kind: "videoinput", deviceId: "default", label: "Camera", groupId: "g3" },
       { kind: "videoinput", deviceId: "cam-2", label: "Camera 2", groupId: "g4" },
-    ]),
+    ].filter(({ deviceId }) => !world.unpluggedDevices.has(deviceId))),
     addEventListener: vi.fn((type: string, listener: () => void) => {
       if (type === "devicechange") world.deviceListeners.add(listener);
     }),
@@ -723,6 +723,7 @@ export type RigApi = {
   media: ReturnType<typeof useMeetMedia>;
   socket: ReturnType<typeof useMeetSocket>;
   selected: Partial<Record<Kind, string>>;
+  switchDevice: (kind: Kind, deviceId: string) => Promise<void>;
   setNoiseCancellation: (enabled: boolean) => void;
   setVideoEffects: (count: number) => void;
 };
@@ -905,6 +906,11 @@ export const createInCallRig = async (
       media,
       socket: socketApi,
       selected: { audio: selectedAudioInputDeviceId, video: selectedVideoInputDeviceId },
+      switchDevice: (kind, deviceId) => {
+        if (kind === "audio") return media.handleAudioInputDeviceChange(deviceId);
+        setSelectedVideoInputDeviceId(deviceId);
+        return media.handleVideoInputDeviceChange(deviceId);
+      },
       setNoiseCancellation,
       setVideoEffects,
     };
