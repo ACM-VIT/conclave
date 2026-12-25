@@ -692,6 +692,10 @@ class AppModuleDrawables(unittest.TestCase):
                 for forbidden in [chr(0x2013), chr(0x2014), '\r', '/Users/']:
                     self.assertNotIn(forbidden, text)
 
+    def test_brand_source_is_the_mark_the_web_app_serves(self):
+        self.assertEqual((g.ROOT / g.BRAND_MARK).read_bytes(),
+                         (g.ROOT / 'apps/web/public/favicon.svg').read_bytes())
+
     def test_brand_source_is_pinned_and_parsed_strictly(self):
         self.assertEqual(g.digest((g.ROOT / g.BRAND_MARK).read_bytes()), g.BRAND_MARK_SHA)
         parsed = g.parse_brand_mark(BRAND_FIXTURE)

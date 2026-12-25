@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./caption-languages": "./src/caption-languages.ts",
     "./chat-commands": "./src/chat-commands.ts",
+    "./chat-limits": "./src/chat-limits.ts",
     "./grid-layout": "./src/grid-layout.ts",
     "./guest-join-claims": "./src/guest-join-claims.ts",
     "./guest-pass-identifiers": "./src/guest-pass-identifiers.ts",

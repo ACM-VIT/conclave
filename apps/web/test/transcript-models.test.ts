@@ -5,13 +5,13 @@ import {
   getTranscriptTranscriptionModelConfig,
   getTranscriptTranscriptionProvider,
   LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
-  TRANSCRIPT_QA_MODELS,
+  CURRENT_RESPONSE_MODELS,
 } from "@conclave/meeting-core/transcript-models";
 
 describe("transcript model registry", () => {
   it("uses current OpenAI defaults and exposes Claude alternatives", () => {
     expect(DEFAULT_TRANSCRIPT_QA_MODEL).toBe("gpt-6.1-sol");
-    expect(TRANSCRIPT_QA_MODELS.map((model) => model.id)).toEqual([
+    expect(CURRENT_RESPONSE_MODELS.map((model) => model.id)).toEqual([
       "gpt-6.1-sol",
       "gpt-6-luna",
       "gpt-6-astra",
@@ -25,8 +25,8 @@ describe("transcript model registry", () => {
   it("keeps unknown response models conservative", () => {
     expect(getTranscriptResponseModelConfig("custom-model")).toMatchObject({
       id: "custom-model",
-      supportsReasoning: false,
-      supportsTextVerbosity: false,
+      reasoningSupport: "unknown",
+      textVerbositySupport: "unknown",
       supportsStructuredOutputs: false,
     });
   });

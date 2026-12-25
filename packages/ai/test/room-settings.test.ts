@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AI_RESPONSE_MODELS } from "../src/models.js";
+import { CURRENT_RESPONSE_MODELS } from "../src/models.js";
 import {
   AI_FEATURES,
   AI_GENERATION_LIMITS,
@@ -20,7 +20,7 @@ describe("room feature configuration", () => {
       expect(settings.maxOutputTokens).toBe(32768);
       expect(settings.researchTokens).toBe(16384);
     }
-    for (const model of AI_RESPONSE_MODELS) {
+    for (const model of CURRENT_RESPONSE_MODELS) {
       expect(model.minutesMaxOutputTokens).toBeGreaterThan(10_000);
       expect(model.qaMaxOutputTokens).toBeGreaterThan(10_000);
     }

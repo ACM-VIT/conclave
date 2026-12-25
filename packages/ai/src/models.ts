@@ -31,14 +31,16 @@ export interface TranscriptTranscriptionModelConfig {
   supportsRealtime: boolean;
 }
 
+export type TuningSupport = "supported" | "unsupported" | "unknown";
+
 export interface TranscriptResponseModelConfig {
   maxOutputTokens?: number;
   provider: AiTextProvider;
   id: string;
   label: string;
   description: string;
-  supportsReasoning: boolean;
-  supportsTextVerbosity: boolean;
+  reasoningSupport: TuningSupport;
+  textVerbositySupport: TuningSupport;
   supportsStructuredOutputs: boolean;
   minutesReasoningEffort?: TranscriptReasoningEffort;
   qaReasoningEffort?: TranscriptReasoningEffort;
@@ -47,6 +49,11 @@ export interface TranscriptResponseModelConfig {
   minutesMaxOutputTokens: number;
   qaMaxOutputTokens: number;
 }
+
+type ModelTuningSupport = Pick<
+  TranscriptResponseModelConfig,
+  "reasoningSupport" | "textVerbositySupport"
+>;
 
 export const TRANSCRIPT_TRANSCRIPTION_MODELS = [
   {
@@ -102,8 +109,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "openai",
     label: "GPT-6.1 Sol",
     description: "Balanced speed, cost and intelligence.",
-    supportsReasoning: true,
-    supportsTextVerbosity: true,
+    reasoningSupport: "supported",
+    textVerbositySupport: "supported",
     supportsStructuredOutputs: true,
     minutesReasoningEffort: "medium",
     qaReasoningEffort: "low",
@@ -117,8 +124,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "openai",
     label: "GPT-6 Luna",
     description: "Fast, efficient everyday assistance.",
-    supportsReasoning: true,
-    supportsTextVerbosity: true,
+    reasoningSupport: "supported",
+    textVerbositySupport: "supported",
     supportsStructuredOutputs: true,
     minutesReasoningEffort: "medium",
     qaReasoningEffort: "low",
@@ -132,8 +139,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "openai",
     label: "GPT-6 Astra",
     description: "Most demanding reasoning and synthesis.",
-    supportsReasoning: true,
-    supportsTextVerbosity: true,
+    reasoningSupport: "supported",
+    textVerbositySupport: "supported",
     supportsStructuredOutputs: true,
     minutesReasoningEffort: "medium",
     qaReasoningEffort: "low",
@@ -147,8 +154,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "openai",
     label: "GPT-5.6 Terra",
     description: "Best meeting reasoning, synthesis, and Q&A quality.",
-    supportsReasoning: true,
-    supportsTextVerbosity: true,
+    reasoningSupport: "supported",
+    textVerbositySupport: "supported",
     supportsStructuredOutputs: true,
     minutesReasoningEffort: "high",
     qaReasoningEffort: "medium",
@@ -162,8 +169,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "openai",
     label: "GPT-5.6 Luna",
     description: "Fast for general meeting use cases.",
-    supportsReasoning: true,
-    supportsTextVerbosity: true,
+    reasoningSupport: "supported",
+    textVerbositySupport: "supported",
     supportsStructuredOutputs: true,
     minutesReasoningEffort: "medium",
     qaReasoningEffort: "medium",
@@ -177,8 +184,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "openai",
     label: "GPT-5.6 Sol",
     description: "Highest quality frontier intelligence model.",
-    supportsReasoning: true,
-    supportsTextVerbosity: true,
+    reasoningSupport: "supported",
+    textVerbositySupport: "supported",
     supportsStructuredOutputs: true,
     minutesReasoningEffort: "low",
     qaReasoningEffort: "low",
@@ -192,8 +199,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "anthropic",
     label: "Claude Sonnet 5.5",
     description: "Balanced speed and quality for meeting summaries and tools.",
-    supportsReasoning: true,
-    supportsTextVerbosity: false,
+    reasoningSupport: "supported",
+    textVerbositySupport: "unsupported",
     supportsStructuredOutputs: true,
     minutesMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
     qaMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
@@ -203,8 +210,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "anthropic",
     label: "Claude Haiku 5.5",
     description: "Fast, efficient summaries and everyday questions.",
-    supportsReasoning: true,
-    supportsTextVerbosity: false,
+    reasoningSupport: "supported",
+    textVerbositySupport: "unsupported",
     supportsStructuredOutputs: true,
     minutesMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
     qaMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
@@ -214,8 +221,8 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "anthropic",
     label: "Claude Opus 5.5",
     description: "Complex synthesis and multi-step tool use.",
-    supportsReasoning: true,
-    supportsTextVerbosity: false,
+    reasoningSupport: "supported",
+    textVerbositySupport: "unsupported",
     supportsStructuredOutputs: true,
     minutesMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
     qaMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
@@ -225,21 +232,21 @@ const RESPONSE_MODEL_CONFIGS = [
     provider: "anthropic",
     label: "Claude Fable 5.1",
     description: "Most demanding reasoning and long-running work.",
-    supportsReasoning: true,
-    supportsTextVerbosity: false,
+    reasoningSupport: "supported",
+    textVerbositySupport: "unsupported",
     supportsStructuredOutputs: true,
     minutesMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
     qaMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
   },
 ] as const satisfies readonly TranscriptResponseModelConfig[];
 
-export const TRANSCRIPT_QA_MODELS = RESPONSE_MODEL_CONFIGS.filter(
+export const CURRENT_RESPONSE_MODELS = RESPONSE_MODEL_CONFIGS.filter(
   (model) => !model.id.startsWith("gpt-5.6-"),
 );
 
 export const DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL =
   TRANSCRIPT_TRANSCRIPTION_MODELS[0].id;
-export const DEFAULT_TRANSCRIPT_QA_MODEL = TRANSCRIPT_QA_MODELS[0].id;
+export const DEFAULT_TRANSCRIPT_QA_MODEL = CURRENT_RESPONSE_MODELS[0].id;
 
 export const getTranscriptTranscriptionModelConfig = (
   modelId: string,
@@ -277,14 +284,31 @@ export const getTranscriptResponseModelConfig = (
     label: modelId,
     provider: "openai",
     description: "Custom OpenAI-compatible response model",
-    supportsReasoning: false,
-    supportsTextVerbosity: false,
+    reasoningSupport: "unknown",
+    textVerbositySupport: "unknown",
     supportsStructuredOutputs: false,
     minutesMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
     qaMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
   };
 
-export const AI_RESPONSE_MODELS = TRANSCRIPT_QA_MODELS;
+const DOCUMENTED_OPENAI_TUNING: Readonly<
+  Record<string, ModelTuningSupport | undefined>
+> = {
+  "gpt-6-sol": { reasoningSupport: "supported", textVerbositySupport: "unknown" },
+  "gpt-6.2-sol": { reasoningSupport: "supported", textVerbositySupport: "unknown" },
+  "gpt-6.2-astra": { reasoningSupport: "supported", textVerbositySupport: "unknown" },
+  "gpt-6.3-astra": { reasoningSupport: "supported", textVerbositySupport: "supported" },
+};
+
+const openAiTuningSupport = (undatedId: string): ModelTuningSupport => {
+  const { reasoningSupport, textVerbositySupport } =
+    RESPONSE_MODEL_CONFIGS.find((model) => model.id === undatedId) ??
+    DOCUMENTED_OPENAI_TUNING[undatedId] ?? {
+      reasoningSupport: "unknown",
+      textVerbositySupport: "unknown",
+    };
+  return { reasoningSupport, textVerbositySupport };
+};
 
 const responseModelProfile = (
   id: string,
@@ -308,8 +332,9 @@ const responseModelProfile = (
       ? `GPT-${openai[1]} ${family[0].toUpperCase()}${family.slice(1)}${openai[3] ? ` (${openai[3]})` : ""}`
       : id,
     description: "Available from your provider account.",
-    supportsReasoning: false,
-    supportsTextVerbosity: false,
+    ...(claude
+      ? { reasoningSupport: "unknown", textVerbositySupport: "unsupported" }
+      : openAiTuningSupport(`gpt-${openai![1]}-${family}`)),
     supportsStructuredOutputs: true,
     minutesMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
     qaMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,

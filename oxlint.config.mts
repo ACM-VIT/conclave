@@ -82,6 +82,7 @@ export default defineConfig({
         "packages/meeting-core/test/**/*.ts",
         "packages/apps-sdk/src/**/*.{ts,tsx}",
         "packages/shared-browser/src/**/*.ts",
+        "packages/ui-tokens/src/**/*.{ts,tsx}",
       ],
       rules: { ...baseRules, ...typedRules },
     },
@@ -93,10 +94,6 @@ export default defineConfig({
           { object: "Math", property: "random", message: "Game modules take randomness from ctx.rng, so one seed replays a game." },
         ],
       },
-    },
-    {
-      files: ["packages/ui-tokens/src/**/*.{ts,tsx}"],
-      rules: baseRules,
     },
     {
       files: ["packages/ai/**"],

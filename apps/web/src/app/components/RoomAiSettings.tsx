@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import {
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   AI_PROVIDERS,
 } from "@conclave/ai/models";
 import { ROOM_AI_PROVIDERS, type RoomAiProvider } from "@conclave/ai/room";
@@ -84,7 +84,7 @@ export default function RoomAiSettings({
           if (!discovered.models.length) {
             initialModel = null;
           } else {
-            const preferred = AI_RESPONSE_MODELS.find(
+            const preferred = CURRENT_RESPONSE_MODELS.find(
               (entry) => entry.provider === provider,
             )?.id;
             initialModel = (

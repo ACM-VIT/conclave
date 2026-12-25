@@ -1,7 +1,7 @@
 import {
   AI_PROVIDERS,
   AI_ENDPOINTS,
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   getTranscriptResponseModelConfig,
   getResponseProvider,
   isResponseModel,
@@ -9,12 +9,21 @@ import {
   type AiModelCatalog,
   type AiTextProvider,
   type TranscriptResponseModelConfig,
+  type TuningSupport,
 } from "@conclave/ai/models";
 import { baseUrl } from "#request-options";
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 const supported = (value: unknown) => record(value).supported === true;
+const reportedSupport = (value: unknown): TuningSupport | undefined => {
+  const reported = record(value).supported;
+  return typeof reported === "boolean"
+    ? reported
+      ? "supported"
+      : "unsupported"
+    : undefined;
+};
 
 const catalogBaseUrl = (provider: AiTextProvider, env: AiEnvironment) =>
   provider === "openai"
@@ -25,7 +34,7 @@ const catalogBaseUrl = (provider: AiTextProvider, env: AiEnvironment) =>
         env.ANTHROPIC_BASE_URL,
       ) ?? AI_ENDPOINTS.anthropic.apiBase);
 
-export const modelVerificationCache = new Map<
+export const successfulModelVerifications = new Map<
   string,
   { expiresAt: number; model: TranscriptResponseModelConfig }
 >();
@@ -61,7 +70,7 @@ export async function fetchAiModelCatalog(options: {
   const fallback: AiModelCatalog = {
     provider,
     source: "built-in",
-    models: AI_RESPONSE_MODELS.filter((model) => model.provider === provider),
+    models: CURRENT_RESPONSE_MODELS.filter((model) => model.provider === provider),
   };
   if (!apiKey) return fallback;
   const root = catalogBaseUrl(provider, env);
@@ -157,6 +166,9 @@ export async function fetchAiModelCatalog(options: {
         const config = getTranscriptResponseModelConfig(row.id as string);
         return {
           ...config,
+          reasoningSupport:
+            reportedSupport(record(row.capabilities).effort) ??
+            config.reasoningSupport,
           ...(typeof row.display_name === "string"
             ? { label: row.display_name.slice(0, 100) }
             : {}),
