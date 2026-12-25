@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { once } from "node:events";
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -256,20 +256,23 @@ createServer((req, res) => {
 }).listen(Number(port), host);
 `;
 
-const handedOutPorts = new Set();
-const freePort = () =>
+const canListen = (port, host) =>
   new Promise((resolve) => {
-    const probe = createNetServer().listen(0, "127.0.0.1", () => {
-      const { port } = probe.address();
-      probe.close(() => (handedOutPorts.has(port) ? freePort().then(resolve) : (handedOutPorts.add(port), resolve(port))));
-    });
+    const probe = createNetServer();
+    probe.once("error", () => resolve(false));
+    probe.listen(port, host, () => probe.close(() => resolve(true)));
   });
+const handedOutPorts = new Set();
+const freePort = async () => {
+  for (;;) {
+    const port = randomInt(20_000, 32_000);
+    if (handedOutPorts.has(port)) continue;
+    handedOutPorts.add(port);
+    if ((await canListen(port, "127.0.0.1")) && (!ipv6Loopback || (await canListen(port, "::1")))) return port;
+  }
+};
 
-const ipv6Loopback = await new Promise((resolve) => {
-  const probe = createNetServer();
-  probe.once("error", () => resolve(false));
-  probe.listen(0, "::1", () => probe.close(() => resolve(true)));
-});
+const ipv6Loopback = await canListen(0, "::1");
 
 const fakeEngine = async () => {
   const server = createServer((req, res) => {
