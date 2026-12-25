@@ -10,8 +10,11 @@ final class TranscriptWebSocket {
     var onClosed: ((String?) -> Void)?
 
     #if SKIP
+    private var bridge: TranscriptWebSocketBridge?
+
     func connect(urlString: String) {
-        TranscriptWebSocketBridge.connect(url: urlString) { event, payload in
+        bridge?.close()
+        bridge = TranscriptWebSocketBridge(url: urlString) { event, payload in
             Task { @MainActor in
                 switch event {
                 case "open":
@@ -28,11 +31,12 @@ final class TranscriptWebSocket {
     }
 
     func send(_ text: String) {
-        TranscriptWebSocketBridge.send(text: text)
+        bridge?.send(text: text)
     }
 
     func close() {
-        TranscriptWebSocketBridge.close()
+        bridge?.close()
+        bridge = nil
     }
     #else
     private var task: URLSessionWebSocketTask?
