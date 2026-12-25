@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { buildSwiftTrivia, currentSwiftTrivia } from "./tokenizers.mjs";
 
 const FAKE_SWIFT = `#!/bin/sh
+echo "$1" >> "$(dirname "$0")/calls"
 if [ "$1" = "--version" ]; then cat "$(dirname "$0")/version"; exit 0; fi
 echo build >> "$(dirname "$0")/builds"
 [ -e "$(dirname "$0")/broken" ] && { echo "error: broken" >&2; exit 1; }
@@ -83,8 +84,10 @@ for (const [name, change] of Object.entries(changes)) {
 test("a toolchain with its compiler beside swift is told apart without running swift", (t) => {
   const it = rig(t, { frontend: true });
   it.build();
-  put(it.at("bin/version"), "never read\n");
+  const calls = readFileSync(it.at("bin/calls"), "utf8");
   assert.equal(it.current(), it.binary);
+  assert.equal(readFileSync(it.at("bin/calls"), "utf8"), calls);
+  assert.doesNotMatch(calls, /--version/);
   put(it.at("bin/swift-frontend"), "compiler number two", 0o755);
   assert.equal(it.current(), undefined);
 });
