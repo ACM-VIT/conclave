@@ -262,7 +262,7 @@ describe("chess vs computer", () => {
     expect(tick(waiting, 5_500).moves).toHaveLength(2);
 
     const short = play(
-      { ...started(config, { players: [players[0]] }), clocks: { white: 60_000, black: 1_000 } } as ChessState,
+      { ...started(config, { players: [players[0]] }), clocks: { white: 60_000, black: 1_000 } },
       "host", "e2", "e4", 2_000, config,
     );
     const hurried = tick(short, 2_400);
@@ -359,7 +359,7 @@ describe("chess bot engine", () => {
     );
     expect(game.fen()).toBe(fen);
     expect(game.history()).toEqual([]);
-    expect(() => game.move(move!)).not.toThrow();
+    expect(() => game.move(move)).not.toThrow();
   });
 
   it("takes a mate or a hanging queen without a search", () => {
