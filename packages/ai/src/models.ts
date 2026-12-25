@@ -240,13 +240,13 @@ const RESPONSE_MODEL_CONFIGS = [
   },
 ] as const satisfies readonly TranscriptResponseModelConfig[];
 
-export const TRANSCRIPT_QA_MODELS = RESPONSE_MODEL_CONFIGS.filter(
+export const CURRENT_RESPONSE_MODELS = RESPONSE_MODEL_CONFIGS.filter(
   (model) => !model.id.startsWith("gpt-5.6-"),
 );
 
 export const DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL =
   TRANSCRIPT_TRANSCRIPTION_MODELS[0].id;
-export const DEFAULT_TRANSCRIPT_QA_MODEL = TRANSCRIPT_QA_MODELS[0].id;
+export const DEFAULT_TRANSCRIPT_QA_MODEL = CURRENT_RESPONSE_MODELS[0].id;
 
 export const getTranscriptTranscriptionModelConfig = (
   modelId: string,
@@ -290,8 +290,6 @@ export const getTranscriptResponseModelConfig = (
     minutesMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
     qaMaxOutputTokens: AI_GENERATION_LIMITS.outputTokens,
   };
-
-export const AI_RESPONSE_MODELS = TRANSCRIPT_QA_MODELS;
 
 const DOCUMENTED_OPENAI_TUNING: Readonly<
   Record<string, ModelTuningSupport | undefined>

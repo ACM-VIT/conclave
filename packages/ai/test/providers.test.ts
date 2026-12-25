@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { modelVerificationCache } from "../src/catalog-server.js";
+import { successfulModelVerifications } from "../src/catalog-server.js";
 import {
   createAiTextSession,
   describeAiError,
@@ -68,7 +68,7 @@ const claudeEvents = (
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  modelVerificationCache.clear();
+  successfulModelVerifications.clear();
 });
 
 describe("provider routing", () => {
@@ -98,7 +98,7 @@ describe("provider routing", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
     await generateAiText(request);
     expect(lists).toBe(4);
-    expect([...modelVerificationCache.keys()].join(" ")).not.toContain(
+    expect([...successfulModelVerifications.keys()].join(" ")).not.toContain(
       request.apiKey,
     );
   });

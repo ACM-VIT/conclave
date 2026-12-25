@@ -1,7 +1,7 @@
 import {
   AI_PROVIDERS,
   AI_ENDPOINTS,
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   getTranscriptResponseModelConfig,
   getResponseProvider,
   isResponseModel,
@@ -34,7 +34,7 @@ const catalogBaseUrl = (provider: AiTextProvider, env: AiEnvironment) =>
         env.ANTHROPIC_BASE_URL,
       ) ?? AI_ENDPOINTS.anthropic.apiBase);
 
-export const modelVerificationCache = new Map<
+export const successfulModelVerifications = new Map<
   string,
   { expiresAt: number; model: TranscriptResponseModelConfig }
 >();
@@ -70,7 +70,7 @@ export async function fetchAiModelCatalog(options: {
   const fallback: AiModelCatalog = {
     provider,
     source: "built-in",
-    models: AI_RESPONSE_MODELS.filter((model) => model.provider === provider),
+    models: CURRENT_RESPONSE_MODELS.filter((model) => model.provider === provider),
   };
   if (!apiKey) return fallback;
   const root = catalogBaseUrl(provider, env);

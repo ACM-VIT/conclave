@@ -6,7 +6,7 @@ import {
 } from "@conclave/ai/models";
 import {
   fetchAiModelCatalog,
-  modelVerificationCache,
+  successfulModelVerifications,
   modelVerificationCacheKey,
 } from "#catalog-server";
 import { createOpenAiTextSession, generateOpenAiText } from "#openai";
@@ -53,10 +53,10 @@ async function resolveDiscoveredOptions(
   const provider = getResponseProvider(options.model);
   const cacheKey = await modelVerificationCacheKey({ ...options, provider });
   options.signal?.throwIfAborted();
-  for (const [key, entry] of modelVerificationCache) {
-    if (entry.expiresAt <= Date.now()) modelVerificationCache.delete(key);
+  for (const [key, entry] of successfulModelVerifications) {
+    if (entry.expiresAt <= Date.now()) successfulModelVerifications.delete(key);
   }
-  let model = modelVerificationCache.get(cacheKey)?.model;
+  let model = successfulModelVerifications.get(cacheKey)?.model;
   if (!model) {
     const catalog = await fetchAiModelCatalog({
       ...options,
@@ -77,11 +77,11 @@ async function resolveDiscoveredOptions(
         new Error("The selected model is unavailable for this account."),
         { status: 404 },
       );
-    while (modelVerificationCache.size >= 128)
-      modelVerificationCache.delete(
-        modelVerificationCache.keys().next().value!,
+    while (successfulModelVerifications.size >= 128)
+      successfulModelVerifications.delete(
+        successfulModelVerifications.keys().next().value!,
       );
-    modelVerificationCache.set(cacheKey, {
+    successfulModelVerifications.set(cacheKey, {
       expiresAt: Date.now() + 60_000,
       model,
     });

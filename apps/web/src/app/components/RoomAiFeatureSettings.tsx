@@ -5,7 +5,7 @@ import { ChevronDown, Loader2 } from "lucide-react";
 import { color } from "@conclave/ui-tokens";
 import {
   AI_PROVIDERS,
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   getTranscriptResponseModelConfig,
   LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
   type AiProvider,
@@ -56,7 +56,7 @@ export default function RoomAiFeatureSettings({
               ? "Key needed"
               : "Enabled";
         const modelLabel =
-          [...AI_RESPONSE_MODELS, ...LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS, ...DECISION_MODELS].find(
+          [...CURRENT_RESPONSE_MODELS, ...LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS, ...DECISION_MODELS].find(
             (model) => model.id === settings.model,
           )?.label ??
           (

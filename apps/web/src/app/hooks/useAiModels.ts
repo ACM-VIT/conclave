@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   isProviderApiKey,
   type AiModelCatalog,
   type AiTextProvider,
@@ -20,7 +20,7 @@ export function useAiModels(
 ) {
   const { enabled = true, provider, apiKey = "" } = options;
   const [models, setModels] =
-    useState<readonly TranscriptResponseModelConfig[]>(AI_RESPONSE_MODELS);
+    useState<readonly TranscriptResponseModelConfig[]>(CURRENT_RESPONSE_MODELS);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
@@ -33,7 +33,7 @@ export function useAiModels(
     setError(null);
     setLoading(false);
     if (!enabled || !ready || !requestModels) {
-      setModels(AI_RESPONSE_MODELS);
+      setModels(CURRENT_RESPONSE_MODELS);
       return;
     }
     const personalKey = apiKey.trim();
@@ -43,7 +43,7 @@ export function useAiModels(
         personalKey.length < 20 ||
         !isProviderApiKey(provider, personalKey))
     ) {
-      setModels(AI_RESPONSE_MODELS);
+      setModels(CURRENT_RESPONSE_MODELS);
       if (force.current)
         setError("Enter a valid provider key to refresh models.");
       force.current = false;
