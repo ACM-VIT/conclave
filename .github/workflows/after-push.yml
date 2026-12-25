@@ -1,0 +1,88 @@
+name: After push
+
+"on":
+  push:
+    branches: [staging, main]
+
+permissions:
+  contents: read
+
+jobs:
+  queue-result:
+    runs-on: &runner ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: node scripts/ci/after-push.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_FORCED: ${{ github.event.forced }}
+
+  save-caches:
+    runs-on: *runner
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - id: setup
+        uses: ./.github/actions/setup
+
+      - if: steps.setup.outputs.modules-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: |
+            node_modules
+            apps/*/node_modules
+            packages/*/node_modules
+          key: ${{ steps.setup.outputs.modules-key }}
+
+      - if: steps.setup.outputs.modules-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ${{ steps.setup.outputs.store-path }}
+          key: ${{ steps.setup.outputs.store-key }}
+
+      - id: next-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: apps/web/.next/cache
+          key: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
+
+      - if: steps.next-cache.outputs.cache-hit != 'true'
+        run: pnpm -C apps/web run build
+
+      - if: steps.next-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: apps/web/.next/cache
+          key: ${{ steps.next-cache.outputs.cache-primary-key }}
+
+      - id: toolchains
+        run: |
+          swift --version > "$RUNNER_TEMP/swift-version"
+          cat "$RUNNER_TEMP/swift-version"
+          echo "swift=$(sha256sum < "$RUNNER_TEMP/swift-version" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+
+      - id: comment-parsers
+        uses: actions/cache/restore@v6.1.0
+        with:
+          lookup-only: true
+          path: &comment-parser-paths |
+            ~/.cache/conclave/swift-trivia
+            ~/.cache/conclave/kotlin-lexer
+          key: comment-parsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchains.outputs.swift }}-${{ hashFiles('scripts/quality/comments/swift-trivia/**', 'scripts/quality/comments/kotlin-lexer/**', 'scripts/quality/comments/swift-helper.mjs', 'scripts/quality/comments/tokenizers.mjs') }}
+
+      - if: steps.comment-parsers.outputs.cache-hit != 'true'
+        run: pnpm comments:tools
+
+      - if: steps.comment-parsers.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: *comment-parser-paths
+          key: ${{ steps.comment-parsers.outputs.cache-primary-key }}
