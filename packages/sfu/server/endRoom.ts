@@ -9,23 +9,23 @@ export const endRoomForEveryone = (
   room: Room,
   { message, endedBy, closeAfterMs = 0 }: { message: string; endedBy: string; closeAfterMs?: number },
 ): void => {
+  const notice = { roomId: room.id, message, endedBy };
+  const closed = { roomId: room.id, reason: message };
   const waiting = () => Array.from(room.pendingClients.values(), (pending) => pending.socket);
 
-  const notice = { roomId: room.id, message, endedBy };
   markRoomEnded(state, room, { message, endedBy });
   io.to(room.channelId).emit("roomEnded", notice);
-  for (const socket of waiting()) socket.emit("roomEnded", notice);
+  for (const socket of waiting()) {
+    socket.emit("roomEnded", notice);
+    socket.emit("roomClosed", closed);
+  }
 
   const close = () => {
     if (!isCurrentRoom(state, room)) return;
-    const closed = { roomId: room.id, reason: message };
     const stillWaiting = waiting();
     io.to(room.channelId).emit("roomClosed", closed);
     io.in(room.channelId).disconnectSockets(true);
-    for (const socket of stillWaiting) {
-      socket.emit("roomClosed", closed);
-      socket.disconnect(true);
-    }
+    for (const socket of stillWaiting) socket.disconnect(true);
     forceCloseRoom(state, room);
   };
   if (closeAfterMs > 0) setTimeout(close, closeAfterMs);

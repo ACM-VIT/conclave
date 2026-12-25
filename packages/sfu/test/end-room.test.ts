@@ -91,6 +91,18 @@ describe("ending a call for everyone", () => {
     expect(sfu.state.rooms.size).toBe(0);
   });
 
+  it("tells someone still waiting to be let in, though everyone in the call has already left", async () => {
+    const { sfu, host, member } = await startCall();
+    const knocking = await sit(sfu, person("Kim", "kim@example.test"), { roomId: ROOM, sessionId: "kim" });
+    expect((await knocking.join()).status).toBe("waiting");
+    for (const seat of [host, member]) seat.socket.on("roomEnded", seat.leave);
+
+    await host.tell("admin:endRoom", {}).catch(() => undefined);
+
+    expect(await knocking.heard("roomEnded")).toMatchObject({ message: ENDED });
+    expect(await knocking.heard("roomClosed")).toEqual({ roomId: ROOM, reason: ENDED });
+  });
+
   it("keeps a delayed end's promise to those who stay, and lets no one in meanwhile", async () => {
     const { sfu, host, member } = await startCall();
     const cut = lastWords(member);
