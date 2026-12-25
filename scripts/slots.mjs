@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, watch, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 
 const CORES_PER_CHECK = 6;
 const MEMORY_PER_CHECK = 8 * 1024 ** 3;
-const RECHECK_MS = 2_000;
+const RECHECK_MS = 500;
 const START_TOLERANCE_MS = 5_000;
 const TICKET = /^\d{9}-\d+-[0-9a-f]{12}$/;
 const SELF = path.basename(fileURLToPath(import.meta.url));
@@ -44,34 +44,47 @@ const ancestorsOf = (table, pid) => {
   return found;
 };
 
-const readTicket = (file) => {
+const ticketNames = (folder) => readdirSync(folder).filter((name) => TICKET.test(name)).sort();
+
+const parsed = (text) => {
   try {
-    return JSON.parse(readFileSync(file, "utf8"));
+    return JSON.parse(text);
   } catch {
     return undefined;
   }
 };
 
-const ticketsIn = (folder) =>
-  readdirSync(folder)
-    .filter((name) => TICKET.test(name))
-    .sort()
-    .map((name) => ({ name, ...readTicket(path.join(folder, name)) }));
+const readTicket = (file) => {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+  const ticket = parsed(text);
+  if (Number.isInteger(ticket?.pid) && ticket.pid > 0) return ticket;
+  rmSync(file, { force: true });
+  return undefined;
+};
 
 const survey = async (folder) => {
-  const tickets = ticketsIn(folder);
+  const tickets = ticketNames(folder).flatMap((name) => {
+    const ticket = readTicket(path.join(folder, name));
+    return ticket ? [{ ...ticket, name }] : [];
+  });
   if (tickets.length === 0) return [];
-  const table = await processTable(["-p", tickets.map(({ pid }) => pid ?? 0).join(",")]);
+  const table = await processTable(["-p", tickets.map(({ pid }) => pid).join(",")]);
   return tickets.filter((ticket) => {
     const found = table.get(ticket.pid);
     const alive = found && !found.state.startsWith("Z") && Math.abs(found.started - ticket.started) <= START_TOLERANCE_MS;
     if (!alive) rmSync(path.join(folder, ticket.name), { force: true });
-    return alive && !found.state.startsWith("T");
+    return alive && !(ticket.yieldsWhenStopped && found.state.startsWith("T"));
   });
 };
 
 const join = (folder, ticket) => {
-  const last = Math.max(0, ...ticketsIn(folder).map(({ name }) => Number(name.slice(0, 9))));
+  const last = Math.max(0, ...ticketNames(folder).map((name) => Number(name.slice(0, 9))));
   const name = `${String(last + 1).padStart(9, "0")}-${ticket.pid}-${randomBytes(6).toString("hex")}`;
   const staged = path.join(folder, `${name}.partial`);
   writeFileSync(staged, JSON.stringify(ticket));
@@ -82,7 +95,7 @@ const join = (folder, ticket) => {
 const joinLast = async (folder, ticket) => {
   for (;;) {
     const name = join(folder, ticket);
-    if (ticketsIn(folder).at(-1)?.name === name) return name;
+    if (ticketNames(folder).at(-1) === name) return name;
     rmSync(path.join(folder, name), { force: true });
     await new Promise((resolve) => setTimeout(resolve, 5 + Math.random() * 45));
   }
@@ -122,12 +135,12 @@ const watchChanges = (folder) => {
 const minutes = (ms) => `${Math.max(0, Math.round(ms / 60_000))} min`;
 const describe = ({ label, pid, since }) => `  ${label} (process ${pid}, ${minutes(Date.now() - since)})`;
 
-export const takeSlot = async ({ name, holder, table, label, limit, hint, root = slotsRoot() }) => {
+export const takeSlot = async ({ name, holder, table, label, limit, hint, yieldsWhenStopped = false, root = slotsRoot() }) => {
   const folder = path.join(root, name);
   mkdirSync(folder, { recursive: true });
   const ahead = new Set((await survey(folder)).map(({ pid }) => pid));
-  if (ancestorsOf(table, holder.pid).some(({ pid }) => ahead.has(pid))) return () => {};
-  const mine = await joinLast(folder, { pid: holder.pid, started: holder.started, label, since: Date.now() });
+  if (ancestorsOf(table, holder.pid).some(({ pid }) => ahead.has(pid))) return;
+  const mine = await joinLast(folder, { pid: holder.pid, started: holder.started, label, yieldsWhenStopped, since: Date.now() });
   const release = () => rmSync(path.join(folder, mine), { force: true });
   const changes = watchChanges(folder);
   try {
@@ -137,7 +150,7 @@ export const takeSlot = async ({ name, holder, table, label, limit, hint, root =
       const at = tickets.findIndex((ticket) => ticket.name === mine);
       if (at === -1) throw new Error(`the ticket ${mine} is gone from ${folder}`);
       const slots = await limit();
-      if (at < slots) return release;
+      if (at < slots) return;
       const front = tickets.slice(0, at);
       const key = front.map((ticket) => ticket.name).join();
       if (key !== shown) console.error([`slots: ${name} runs ${slots} at a time. Waiting for ${at - slots + 1} of these to finish:`, ...front.map(describe), hint].filter(Boolean).join("\n"));
@@ -172,6 +185,7 @@ const holdForCheck = async () => {
     table,
     label: process.cwd(),
     limit: async () => fixed ?? checkLimit({ building: await isBusy("build") }),
+    yieldsWhenStopped: true,
     hint: "To start now: CONCLAVE_CHECK_SLOTS=off pnpm check",
   });
 };
@@ -180,15 +194,10 @@ const runInSlot = async (args) => {
   const [name, limitText, label, dashes, ...command] = args;
   const limit = Number(limitText);
   if (!/^[\w-]+$/.test(name ?? "") || !Number.isInteger(limit) || limit < 1 || !label || dashes !== "--" || command.length === 0) return usage();
+  if (!process.execve) throw new Error(`run needs Node 22.15 or newer, this is ${process.version}`);
   const table = await processTable(["-ax"]);
-  const release = await takeSlot({ name, holder: table.get(process.pid), table, label, limit: async () => limit });
-  process.on("exit", release);
-  const child = spawn(command[0], command.slice(1), { stdio: "inherit" });
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => child.kill(signal));
-  return new Promise((resolve, reject) => {
-    child.on("error", reject);
-    child.on("close", (code, signal) => resolve(code ?? 128 + os.constants.signals[signal]));
-  });
+  await takeSlot({ name, holder: table.get(process.pid), table, label, limit: async () => limit });
+  process.execve("/bin/sh", ["sh", "-c", 'exec "$@"', "sh", ...command], process.env);
 };
 
 const status = async () => {

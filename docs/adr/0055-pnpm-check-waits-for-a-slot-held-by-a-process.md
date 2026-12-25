@@ -17,12 +17,15 @@ The number of slots is one per 6 cores and 8 GB of memory, at least one, and one
 
 Any failure in the queue lets the check run. `slots.mjs run`, which other tools use as an exclusive lock, stops instead.
 
+`slots.mjs run` replaces itself with the command once it has the slot (`process.execve`), so the ticket belongs to the command. A wrapper with a child could be killed alone, and the next command would start beside the child.
+
 ## Consequences
 
 - A crash, `kill -9`, a reused process id and a sleeping machine all free or keep the slot correctly without cleanup.
 - A gate that hangs but stays alive keeps its slot. The waiting message names its process and `CONCLAVE_CHECK_SLOTS=off` starts without waiting.
-- The next check notices a finished one within two seconds, because a process that ends changes no file.
-- A stopped process (`Ctrl-Z`) does not count while it is stopped.
+- The next check notices a finished one within half a second, because a process that ends changes no file.
+- A check stopped with `Ctrl-Z` does not count while it is stopped. A stopped `slots.mjs run` command keeps its slot, because it is exclusive.
+- When `pnpm` alone is killed, the step it was running can outlive the slot for a while. The limit is there to share the machine, so a short overlap is better than a slot held by a leftover process. The same holds for processes a `slots.mjs run` command leaves behind.
 
 ## Alternatives considered
 

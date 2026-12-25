@@ -17,9 +17,13 @@ const WORK = `
 import { appendFileSync, existsSync, watch } from "node:fs";
 const [id, log, gate] = process.argv.slice(2);
 appendFileSync(log, "start " + id + "\\n");
-if (gate !== undefined && !existsSync(gate)) {
+if (gate !== undefined) {
   const alive = setInterval(() => {}, 1000);
-  await new Promise((resolve) => watch(new URL(".", "file://" + gate), () => existsSync(gate) && resolve()));
+  await new Promise((resolve) => {
+    const look = () => existsSync(gate) && resolve();
+    watch(new URL(".", "file://" + gate), look);
+    look();
+  });
   clearInterval(alive);
 }
 appendFileSync(log, "end " + id + "\\n");
@@ -121,7 +125,6 @@ test("arrivals in the same instant never exceed the limit", async (t) => {
   assert.deepEqual(codes, ids.map(() => 0));
   assert.equal(rig.lines().length, 16);
   assert.equal(overlapIn(rig.lines()), 1);
-  assert.deepEqual(readdirSync(path.join(rig.queue, "build")), []);
 });
 
 test("a waiting pnpm check names the holder and the override, and starts when the holder ends", async (t) => {
@@ -152,13 +155,31 @@ test("a killed pnpm check frees its slot", async (t) => {
   await first.done;
 });
 
-test("a stopped holder does not keep others waiting", async (t) => {
+test("the slot belongs to the command itself, so killing or stopping it cannot leave it running without the slot", async (t) => {
   const rig = rigFor(t);
-  const first = rig.run("build", 1, "a", rig.work("a", true));
+  const first = rig.run("build", 1, "a", ["sh", "-c", 'echo "command $$"; exec "$@"', "sh", ...rig.work("a", true)]);
   await rig.logged("start a");
+  assert.match(first.output, new RegExp(`command ${first.pid}\\n`));
   first.kill("SIGSTOP");
-  assert.equal(await rig.run("build", 1, "b", rig.work("b")).done, 0);
-  first.kill("SIGCONT");
+  const second = rig.run("build", 1, "b", rig.work("b"));
+  await rig.says(second, /Waiting for 1 of these to finish/);
+  await new Promise((resolve) => setTimeout(resolve, 1_200));
+  assert.deepEqual(rig.lines(), ["start a"]);
+  first.kill("SIGKILL");
+  assert.equal(await second.done, 0);
+});
+
+test("a stopped pnpm check does not keep others waiting", async (t) => {
+  const rig = rigFor(t);
+  const first = rig.check("a");
+  await rig.logged("start a");
+  const second = rig.check("b");
+  await rig.says(second, /check runs 1 at a time/);
+  const holder = Number(/a \(process (\d+)/.exec(second.output)[1]);
+  process.kill(holder, "SIGSTOP");
+  rig.open("b");
+  assert.equal(await second.done, 0);
+  process.kill(holder, "SIGCONT");
   rig.open("a");
   assert.equal(await first.done, 0);
 });
@@ -169,8 +190,11 @@ test("a ticket whose process id was reused or that is unreadable holds nothing",
   mkdirSync(folder, { recursive: true });
   writeFileSync(path.join(folder, `000000001-${process.pid}-${"a".repeat(12)}`), JSON.stringify({ pid: process.pid, started: Date.now() - 86_400_000, label: "old", since: 0 }));
   writeFileSync(path.join(folder, `000000002-1-${"b".repeat(12)}`), "{");
-  assert.equal(await rig.run("build", 1, "a", rig.work("a")).done, 0);
-  assert.deepEqual(readdirSync(folder), []);
+  writeFileSync(path.join(folder, `000000003-1-${"c".repeat(12)}`), JSON.stringify({ pid: 0 }));
+  const run = rig.run("build", 1, "a", rig.work("a"));
+  assert.equal(await run.done, 0);
+  assert.equal(run.output, "");
+  assert.deepEqual(readdirSync(folder).map((name) => name.split("-")[1]), [String(run.pid)]);
 });
 
 test("a pnpm check inside a pnpm check does not wait for its own parent", async (t) => {
