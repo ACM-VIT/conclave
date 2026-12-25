@@ -9,14 +9,12 @@ import {
 } from "@conclave/apps-sdk";
 import { color } from "@conclave/ui-tokens";
 import {
-  GAME_DOCK_HEADER_CLASS,
   GAME_DOCK_PANEL_CLASS,
-  GAME_DOCK_TITLE_CLASS,
-  GameDockCloseButton,
   GameDockResizeHandle,
   HEAD_FONT,
 } from "../games/gameUi";
 import PanelNoticeSlot from "../PanelNoticeSlot";
+import PanelHeader from "../PanelHeader";
 
 /**
  * An app that opens beside the call for this viewer alone. Opening one
@@ -132,10 +130,7 @@ export function AppsPanel({
         maxWidth={maxDockWidth}
         onWidthChange={onDockWidthChange}
       />
-      <div className={GAME_DOCK_HEADER_CLASS}>
-        <h2 className={GAME_DOCK_TITLE_CLASS}>Apps</h2>
-        <GameDockCloseButton onClose={onClose} label="Close apps" />
-      </div>
+      <PanelHeader title="Apps" onClose={onClose} closeLabel="Close apps" closeTitle="Close apps" />
 
       <PanelNoticeSlot />
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">

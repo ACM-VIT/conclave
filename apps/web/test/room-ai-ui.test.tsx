@@ -89,7 +89,7 @@ describe("AI setup UX", () => {
   it("shows interruption feedback alongside a preserved partial answer", async () => {
     const notes = {...transcript(), session: {...transcript().session, status: "live"}, qaMessages: [{id: "partial", role: "assistant", content: "The incomplete answer", status: "error", error: "Response interrupted. Ask again.", createdAt: 1, updatedAt: 2}]} as MeetingTranscriptController;
     await act(async () => root.render(<TranscriptPanel transcript={notes} onClose={() => {}} />));
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === "ask")!.click());
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === "Ask")!.click());
     expect(container.textContent).toContain("The incomplete answer");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Response interrupted. Ask again.");
   });

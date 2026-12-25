@@ -14,6 +14,7 @@ import {
   type BrowserFamily,
 } from "../lib/blocked-media";
 import { isLikelyMobileOrTabletNavigator } from "../lib/network-information";
+import { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
 
 interface BlockedMediaDialogProps {
   devices: readonly BlockedDevice[];
@@ -101,9 +102,9 @@ export default function BlockedMediaDialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="-mr-1 -mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#fafafa]/50 transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
+            className={`-mr-2 -mt-2 ${PANEL_ICON_BUTTON_CLASS}`}
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 

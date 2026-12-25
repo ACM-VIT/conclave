@@ -37,6 +37,8 @@ import {
   type CustomVideoBackgroundSummary,
 } from "../lib/video-effects-custom-backgrounds";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import PanelHeader, { PANEL_TEXT_BUTTON_CLASS } from "./PanelHeader";
+import PanelTabs from "./PanelTabs";
 
 type EffectsTab = "backgrounds" | "filters" | "appearance";
 type PendingEffectSelection = {
@@ -113,7 +115,6 @@ const CUSTOM_BACKGROUND_OUTPUT_ATTEMPTS = [
 ] as const;
 const PANEL_FONT = font.sans;
 const ICON_STROKE = 1.75;
-const PANEL_TITLE_STYLE = { fontFamily: "'PolySans Bulky Wide', sans-serif" };
 const SAMPLE_IMAGE = "/effects/background-thumbnails/coffee-shop.webp";
 const BLUR_SAMPLE_STYLES: Partial<Record<BackgroundEffectId, CSSProperties>> = {
   "blur-light": { filter: "blur(1.5px)", transform: "scale(1.06)" },
@@ -134,9 +135,6 @@ const PANEL_STYLES = `
 .effectspanel-scroll::-webkit-scrollbar { width: 4px; height: 0; }
 .effectspanel-scroll::-webkit-scrollbar-track { background: transparent; }
 .effectspanel-scroll::-webkit-scrollbar-thumb { background: rgba(250,250,250,0.18); border-radius: 2px; }
-.effectspanel-tab[aria-selected="true"] { color: ${color.text}; border-color: ${color.accent}; }
-.effectspanel-tab[aria-selected="false"] { color: ${color.textMuted}; border-color: transparent; }
-.effectspanel-tab[aria-selected="false"]:hover { color: ${color.text}; }
 `;
 
 const loadImageForCustomBackground = (file: File) =>
@@ -818,6 +816,7 @@ export default function VideoEffectsPanel({
   const hasActiveEffects = hasActiveVideoEffects(
     showFilters ? effects : { ...effects, filter: "none" },
   );
+  const gutterClass = isDialogVariant ? "px-5" : "px-4";
   const clearAllEffects = () => {
     startBackgroundChoice();
     setPendingEffect(null);
@@ -993,43 +992,30 @@ export default function VideoEffectsPanel({
         </div>
       ) : null}
       <div className={isDialogVariant ? "video-effects-panel-body" : "flex min-h-0 flex-1 flex-col"}>
-        <header
-          className={`flex shrink-0 items-center justify-between gap-3 px-5 pb-3 ${isDialogVariant ? "pt-2 sm:pt-5" : "pt-4"}`}
+        <PanelHeader
+          title="Effects"
+          size={isDialogVariant ? "dialog" : "panel"}
+          closeRef={closeButtonRef}
+          onClose={onClose}
+          closeLabel="Close backgrounds and effects"
         >
-          <h2
-            className={`truncate leading-tight text-[#fafafa] ${isDialogVariant ? "text-[22px]" : "text-[15px] font-semibold"}`}
-            style={isDialogVariant ? PANEL_TITLE_STYLE : undefined}
-          >
-            Effects
-          </h2>
-          <div className="flex shrink-0 items-center gap-2">
-            {hasActiveEffects ? (
-              <button
-                type="button"
-                aria-label="Clear all effects"
-                onClick={clearAllEffects}
-                className="h-[36px] rounded-full px-3 text-[13px] font-medium text-[#fafafa]/60 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]"
-              >
-                Clear all
-              </button>
-            ) : null}
+          {hasActiveEffects ? (
             <button
-              ref={closeButtonRef}
               type="button"
-              onClick={onClose}
-              aria-label="Close backgrounds and effects"
-              className="-mr-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#fafafa]/55 transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]"
+              aria-label="Clear all effects"
+              onClick={clearAllEffects}
+              className={PANEL_TEXT_BUTTON_CLASS}
             >
-              <X size={18} strokeWidth={ICON_STROKE} />
+              Clear all
             </button>
-          </div>
-        </header>
+          ) : null}
+        </PanelHeader>
 
         <VideoEffectsPreview
           className={
             isDialogVariant
               ? "video-effects-panel-preview mx-5 aspect-video shrink-0 rounded-xl"
-              : "mx-5 aspect-video shrink-0 rounded-xl"
+              : "mx-4 aspect-video shrink-0 rounded-xl"
           }
           stream={localStream}
           isCameraOff={isCameraOff}
@@ -1045,35 +1031,26 @@ export default function VideoEffectsPanel({
 
         <div className="flex min-h-0 flex-1 flex-col">
           <PanelNoticeSlot />
-          <div className="flex shrink-0 flex-col gap-2 px-5 pt-3 empty:hidden">
+          <div className={`flex shrink-0 flex-col gap-2 pt-3 empty:hidden ${gutterClass}`}>
             {cameraPreviewError ? <div className={ALERT_CLASS}>{cameraPreviewError}</div> : null}
             {error ? <div className={ALERT_CLASS}>{error}</div> : null}
             {customBackgroundError ? <div className={ALERT_CLASS}>{customBackgroundError}</div> : null}
           </div>
 
-          <div className="flex shrink-0 gap-5 border-b border-white/10 px-5" role="tablist">
-            {availableTabs.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab.id}
-                aria-controls={`video-effects-tabpanel-${tab.id}`}
-                id={`video-effects-tab-${tab.id}`}
-                onClick={() => setActiveTab(tab.id)}
-                className="effectspanel-tab -mb-px border-b-2 py-3 text-[13.5px] font-medium transition-colors duration-150"
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
+          <PanelTabs
+            tabs={availableTabs}
+            active={activeTab}
+            onChange={setActiveTab}
+            idPrefix="video-effects"
+            className={`pt-2 ${gutterClass}`}
+          />
 
           <div
             key={activeTab}
             id={`video-effects-tabpanel-${activeTab}`}
             role="tabpanel"
             aria-labelledby={`video-effects-tab-${activeTab}`}
-            className="effectspanel-scroll min-h-0 flex-1 space-y-5 overflow-y-auto p-5"
+            className={`effectspanel-scroll min-h-0 flex-1 space-y-5 overflow-y-auto py-5 ${gutterClass}`}
           >
             {activeTab === "backgrounds" ? (
               <div className={TILE_GRID}>
