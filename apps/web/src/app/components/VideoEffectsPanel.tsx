@@ -130,7 +130,7 @@ const FILTER_GRID = "grid grid-cols-4 gap-2.5";
 const ALERT_CLASS =
   "rounded-xl border border-[#F95F4A]/30 bg-[#F95F4A]/[0.14] px-3 py-2 text-[12.5px] leading-snug text-[#fafafa]";
 const PREVIEW_CONTROL_CLASS =
-  "inline-flex h-11 w-11 items-center justify-center rounded-full bg-[#232327] text-white transition-colors duration-150 hover:bg-[#2e2e33]";
+  "inline-flex h-[44px] w-[44px] items-center justify-center rounded-full bg-[#232327] text-white transition-colors duration-150 hover:bg-[#2e2e33]";
 const PREVIEW_CTA_CLASS =
   "inline-flex h-10 items-center gap-2 rounded-xl bg-[#F95F4A] px-4 text-[13.5px] font-medium text-white transition-[filter] duration-150 hover:brightness-[1.05] disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40";
 
@@ -491,7 +491,7 @@ function VideoEffectsPreview({
           ) : null}
         </div>
       ) : null}
-      <div className="absolute inset-x-3 top-3 flex max-h-[calc(100%-80px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+      <div className="absolute inset-x-3 top-[12px] flex max-h-[calc(100%-80px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
         {shouldShowVideo && isPreviewOnly ? (
           <span
             data-testid="video-effects-preview-only-badge"
@@ -509,7 +509,7 @@ function VideoEffectsPreview({
           onClick={onStopPreview}
           aria-label="Stop camera preview"
           title="Stop camera preview"
-          className={`absolute bottom-4 left-1/2 -translate-x-1/2 ${PREVIEW_CONTROL_CLASS}`}
+          className={`absolute bottom-[16px] left-1/2 -translate-x-1/2 ${PREVIEW_CONTROL_CLASS}`}
         >
           <Video size={18} />
         </button>
@@ -520,7 +520,7 @@ function VideoEffectsPreview({
           onClick={onToggleCamera}
           aria-label="Turn off camera"
           title="Turn off camera"
-          className={`absolute bottom-4 left-1/2 -translate-x-1/2 ${PREVIEW_CONTROL_CLASS}`}
+          className={`absolute bottom-[16px] left-1/2 -translate-x-1/2 ${PREVIEW_CONTROL_CLASS}`}
         >
           <Video size={18} />
         </button>
@@ -615,9 +615,10 @@ export default function VideoEffectsPanel({
     selected: boolean,
   ) =>
     hasLiveVideo &&
+    selected &&
     (pendingEffect
       ? pendingEffect.key === key && pendingEffect.id === id
-      : isRuntimePreparingEffects && selected);
+      : isRuntimePreparingEffects);
   const prewarmVideoEffectsAssets = useCallback(
     (options: PrewarmVideoEffectsAssetsOptions) => {
       if (deferPreload) return;
@@ -1176,11 +1177,6 @@ export default function VideoEffectsPanel({
         <div className="flex min-h-0 flex-1 flex-col">
           <PanelNoticeSlot />
           <div className="flex shrink-0 flex-col gap-2 px-5 pt-3 empty:hidden">
-            {!hasLiveVideo && activeEffects ? (
-              <div className="max-h-[88px] overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-                {activeEffects}
-              </div>
-            ) : null}
             {isCameraPreviewActive && hasLiveVideo && onToggleCamera ? (
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[12.5px] leading-snug text-[#fafafa]/55">Camera is off for the meeting.</span>
@@ -1227,6 +1223,7 @@ export default function VideoEffectsPanel({
             aria-labelledby={`video-effects-tab-${activeTab}`}
             className="effectspanel-scroll min-h-0 flex-1 space-y-5 overflow-y-auto p-5"
           >
+            {hasLiveVideo ? null : activeEffects}
             {activeTab === "backgrounds" ? (
               <div className={TILE_GRID}>
                 {plainBackgrounds.map((option) => (

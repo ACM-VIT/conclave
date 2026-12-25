@@ -191,6 +191,8 @@ it("shows that a switch or an uploaded picture is loading, but only while the ca
   await render({ initialTab: "appearance", localStream: liveCamera(), isCameraOff: false, status: "loading" });
   await act(async () => switchNamed("Framing")?.click());
   expect(busy()).toEqual(["Framing"]);
+  await act(async () => container.querySelector<HTMLElement>('[aria-label="Remove Framing"]')?.click());
+  expect(busy()).toEqual([]);
 
   await act(async () => document.getElementById("video-effects-tab-backgrounds")?.click());
   await act(async () => container.querySelector<HTMLElement>('[aria-label="Use Beach"]')?.click());
