@@ -9,8 +9,10 @@ test("measurement contract fingerprints every critical harness source", () => {
   const first = buildMeasurementContract();
   const second = buildMeasurementContract();
 
+  assert.equal(first.schemaVersion, VIDEO_QUALITY_HARNESS_VERSION);
   assert.equal(VIDEO_QUALITY_HARNESS_VERSION, 13);
   assert.equal(first.measurementContractId, second.measurementContractId);
+  assert.match(first.measurementContractId, /^[a-f0-9]{64}$/);
   assert.ok(Object.keys(first.sourceHashes).length >= 7);
   for (const source of [
     "run-headless-video-quality.mjs",

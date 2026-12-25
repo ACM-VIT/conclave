@@ -66,6 +66,7 @@ test("renders all 48 roles per scheme as unsigned ARGB Int64, plus typed metrics
   assert.equal(constants.get("androidExtendedGameBoardDark"), constants.get("iosGameBoardDark"));
   assert.equal(native.ios.game.boardLight, native.neutral.zinc500);
   assert.equal(native.ios.game.boardDark, native.neutral.zinc700);
+  assert.doesNotMatch(swift, /SwiftUI|UIKit/);
 });
 
 function assetColors(json) {

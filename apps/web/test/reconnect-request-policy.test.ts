@@ -306,6 +306,13 @@ describe("the recovery a Retry starts fresh", () => {
     }),
   };
 
+  it("uses a fixture that differs from a fresh Retry in every per-attempt field", () => {
+    expect(Object.keys(dirty).sort()).toEqual(Object.keys(userRetry).sort());
+    for (const key of Object.keys(userRetry) as Array<keyof ReconnectAttemptState>) {
+      expect(dirty[key], key).not.toEqual(userRetry[key]);
+    }
+  });
+
   it("keeps nothing of the run it interrupts", () => {
     const restarted = restartForUserRetry({
       attempt: dirty,
