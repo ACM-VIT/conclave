@@ -37,6 +37,7 @@ let root: Root;
 let plugged: Record<Kind, string[]>;
 let permission: Record<Kind, Permission>;
 let namesHidden: boolean;
+let namesNeedCapture: boolean;
 let tracks: MediaStreamTrack[];
 let holds: Array<() => void> | null;
 let deviceListeners: Set<() => void>;
@@ -67,9 +68,11 @@ const getUserMedia = vi.fn(async (constraints: MediaStreamConstraints) => {
   return new MediaStream(asked.map((kind, index) => openTrack(kind, ids[index])));
 });
 
-const enumerateDevices = vi.fn(async () =>
-  KINDS.flatMap((kind) => {
-    const visible = permission[kind] === "granted" && !namesHidden;
+const enumerateDevices = vi.fn(async () => {
+  await Promise.resolve();
+  return KINDS.flatMap((kind) => {
+    const inUse = tracks.some((track) => track.kind === kind && track.readyState === "live");
+    const visible = permission[kind] === "granted" && !namesHidden && (inUse || !namesNeedCapture);
     const ids = visible ? plugged[kind] : plugged[kind].slice(0, 1).map(() => "");
     return ids.map((deviceId) => ({
       kind: `${kind}input`,
@@ -77,14 +80,15 @@ const enumerateDevices = vi.fn(async () =>
       label: deviceId && `${deviceId} label`,
       groupId: "",
     }));
-  }),
-);
+  });
+});
 
 beforeEach(async () => {
   browser = new Window({ url: "https://conclave.example/kite-moss-pale" });
   plugged = { audio: ["mic-a", "mic-b"], video: ["cam-a", "cam-b"] };
   permission = { audio: "granted", video: "granted" };
   namesHidden = false;
+  namesNeedCapture = false;
   tracks = [];
   holds = null;
   deviceListeners = new Set();
@@ -342,6 +346,15 @@ describe.each(KINDS)("before the browser shows device names (%s)", (kind) => {
     expect(listed(other)).toEqual([]);
     expect(live(kind)).toEqual([]);
     expect(button(TURN_ON[kind])).toBeDefined();
+  });
+
+  it("reads the names before it lets the device go", async () => {
+    namesNeedCapture = true;
+    await openCard();
+    await press(kind);
+
+    expect(listed(kind)).toEqual(plugged[kind]);
+    expect(live(kind)).toEqual([]);
   });
 
   it.each([{ key: " " }, { key: "Enter" }, { key: "ArrowDown", altKey: true }])("asks on the opening key %o", async (init) => {

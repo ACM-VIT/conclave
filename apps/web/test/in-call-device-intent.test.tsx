@@ -528,6 +528,22 @@ it.each([
   expect(notLive(world, rig.rig())).toEqual([]);
 });
 
+it.each([["video", "cam-2"], ["audio", "mic-2"]] as const)("a switch that fails leaves a newer pick of the same device alone (%s)", async (kind, wanted) => {
+  const rig = await join();
+  world.refusals.set("getUserMedia", 1);
+  world.holds.add("capture");
+  const switches: Array<Promise<unknown>> = [];
+  const pick = (deviceId: string) => act(async () => { switches.push(rig.rig().switchDevice(kind, deviceId)); });
+  await pick(wanted);
+  await until("the first switch", () => pendingOf("capture") === 1);
+  await pick("default");
+  await pick(wanted);
+  await releaseAll(rig, ...switches);
+
+  const live = rig.rig().refs.localStreamRef.current?.getTracks().find((track) => track.kind === kind);
+  expect([rig.rig().selected[kind], live?.getSettings().deviceId]).toEqual([wanted, wanted]);
+});
+
 it.each([
   ["the picked microphone", [], "mic-2"],
   ["the default once the picked microphone is unplugged", ["mic-2"], "default"],
@@ -537,6 +553,125 @@ it.each([
 
   expect(lastOpened("audio").deviceId).toBe(expected);
   expect(rig.rig().selected.audio).toBe(expected);
+});
+
+describe("a microphone picked while another request is still running", () => {
+  const press = (rig: InCallRig) => rig.rig().media.toggleMute();
+  const start = async (running: Array<Promise<unknown>>, action: () => Promise<unknown>) =>
+    act(async () => { running.push(action()); });
+  const inCall = (rig: InCallRig) => ({
+    picked: rig.rig().selected.audio,
+    sending: liveMicrophoneSource()?.deviceId,
+  });
+
+  it.each(["is muted again", "fails"])("stays closed when the unmute before it %s, and is the one the next unmute opens", async (outcome) => {
+    const rig = await join({ mic: false, camera: false, skipMutedMicWarmup: true });
+    const running: Array<Promise<unknown>> = [];
+    if (outcome === "fails") world.refusals.set("getUserMedia", 1);
+    world.holds.add("capture");
+    await start(running, () => press(rig));
+    await until("the unmute's microphone request", () => pendingOf("capture") === 1);
+    await start(running, () => rig.rig().switchDevice("audio", "mic-2"));
+    if (outcome === "is muted again") await start(running, () => press(rig));
+    await releaseAll(rig, ...running);
+
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(inCall(rig)).toEqual({ picked: "mic-2", sending: undefined });
+    expect(unwanted(world, rig.rig())).toEqual([]);
+
+    await act(async () => { await press(rig); });
+    await rig.settle();
+    expect(inCall(rig)).toEqual({ picked: "mic-2", sending: "mic-2" });
+    expect(await sendingWithin(rig)).toEqual([]);
+  });
+
+  it("is let go when the microphone is muted while the switch opens it", async () => {
+    const rig = await join({ mic: false, camera: false, skipMutedMicWarmup: true });
+    const running: Array<Promise<unknown>> = [];
+    world.refusals.set("getUserMedia", 1);
+    world.holds.add("capture");
+    await start(running, () => press(rig));
+    await until("the first unmute", () => pendingOf("capture") === 1);
+    await start(running, () => press(rig));
+    await start(running, () => rig.rig().switchDevice("audio", "mic-2"));
+    await start(running, () => press(rig));
+    await act(async () => world.releaseOne(0));
+    await until("the switch", () => pendingOf("capture") === 1);
+    await start(running, () => press(rig));
+    await releaseAll(rig, ...running);
+
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(inCall(rig)).toEqual({ picked: "mic-2", sending: undefined });
+  });
+
+  it("replaces the microphone that a muted warmup recovery was reopening", async () => {
+    const rig = await join({ mic: false, camera: false });
+    const running: Array<Promise<unknown>> = [];
+    world.holds.add("capture");
+    await act(async () => liveMicrophoneSource()?.lose());
+    await until("the recovery's microphone request", () => pendingOf("capture") === 1);
+    await start(running, () => rig.rig().switchDevice("audio", "mic-2"));
+    await releaseAll(rig, ...running);
+    await act(async () => { await press(rig); });
+    await rig.settle();
+
+    expect(inCall(rig)).toEqual({ picked: "mic-2", sending: "mic-2" });
+    expect(await sendingWithin(rig)).toEqual([]);
+  });
+
+  it("is the only one opened when a recovery was waiting for its transport", async () => {
+    const rig = await join({ camera: false });
+    const running: Array<Promise<unknown>> = [];
+    const before = opened("audio");
+    rig.rig().refs.producerTransportRef.current = null;
+    world.holds.add("producerTransport");
+    await act(async () => liveMicrophoneSource()?.lose());
+    await until("the held transport request", () => pendingOf("producerTransport") === 1);
+    await start(running, () => press(rig));
+    await start(running, () => rig.rig().switchDevice("audio", "mic-2"));
+    await start(running, () => press(rig));
+    await releaseAll(rig, ...running);
+
+    expect(world.tracks.filter((track) => track.kind === "audio" && track.source === "device").slice(before).map((track) => track.deviceId)).toEqual(["mic-2"]);
+    expect(inCall(rig)).toEqual({ picked: "mic-2", sending: "mic-2" });
+    expect(await sendingWithin(rig)).toEqual([]);
+  });
+});
+
+describe("a camera turned off while the join was still asking for it", () => {
+  const joinAsking = async (mic: boolean, picks = {}) => {
+    current = await createInCallRig(world, { picks });
+    const rig = current;
+    rig.rig().refs.skipMutedMicWarmupRef.current = true;
+    await setIntents(rig, mic, true);
+    world.holds.add("capture");
+    let joining: Promise<unknown> = Promise.resolve();
+    await act(async () => { joining = rig.rig().socket.joinRoom(); });
+    await until("the join's request", () => pendingOf("capture") === 1);
+    await act(async () => { await rig.rig().media.toggleCamera(); });
+    return { rig, joining };
+  };
+
+  it("is not asked for on its own after the request for both fails", async () => {
+    world.refusals.set("getUserMedia", 1);
+    const { rig, joining } = await joinAsking(true);
+    await releaseAll(rig, joining);
+
+    expect(rig.rig().state.isCameraOff).toBe(true);
+    expect(opened("video")).toBe(0);
+    expect(notLive(world, rig.rig())).toEqual([]);
+  });
+
+  it("does not make the join open the default once it is on again", async () => {
+    world.unpluggedDevices.add("cam-2");
+    const { rig, joining } = await joinAsking(false, { video: "cam-2" });
+    let turningOn: Promise<unknown> = Promise.resolve();
+    await act(async () => { turningOn = rig.rig().media.toggleCamera(); });
+    await releaseAll(rig, joining, turningOn);
+
+    expect(opened("video")).toBe(1);
+    expect(notLive(world, rig.rig())).toEqual([]);
+  });
 });
 
 describe("presses and publishes that race each other", () => {

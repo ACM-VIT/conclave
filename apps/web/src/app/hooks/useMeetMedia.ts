@@ -1599,6 +1599,7 @@ export function useMeetMedia({
     (...args: Parameters<typeof captureMediaWithTimeout>) => captureFor("queue", ...args),
     [captureFor],
   );
+  const inputPicksRef = useRef({ audio: 0, video: 0 });
   const openDevices = useCallback(
     async (
       holder: CameraCaptureHolder,
@@ -1606,12 +1607,13 @@ export function useMeetMedia({
       options: Parameters<typeof captureMediaWithTimeout>[1],
       stillWanted: () => boolean,
     ) => {
+      const picks = { ...inputPicksRef.current };
       const { stream, replacement } = await captureOrDefault(
         constraints,
         (next) => captureFor(holder, next, options),
         stillWanted,
       );
-      if (replacement) {
+      if (replacement && picks[replacement.kind] === inputPicksRef.current[replacement.kind]) {
         const { kind, missingId, deviceId } = replacement;
         const select = kind === "audio" ? setSelectedAudioInputDeviceId : setSelectedVideoInputDeviceId;
         select((current) => (current === missingId ? deviceId : current));
@@ -2276,13 +2278,14 @@ export function useMeetMedia({
             timeoutMs: MEDIA_CAPTURE_PERMISSION_TIMEOUT_MS,
             generation,
           },
-          () => (requestAudio ? claimIsCurrent(audioClaim) : cameraChosen()),
+          () => (requestAudio ? claimIsCurrent(audioClaim) : claimHolds(videoClaim)),
         );
       };
       const { streams: acquiredStreams, failures } = await acquireLocalTracks({
         audio: shouldRequestAudio,
         video: shouldRequestVideo,
         request: requestTracks,
+        stillWanted: (device) => (device === "audio" ? claimIsCurrent(audioClaim) : claimHolds(videoClaim)),
       });
       const acquiredTracks = acquiredStreams.flatMap((stream) =>
         stream.getTracks().filter((track) => track.readyState === "live"),
@@ -2399,15 +2402,19 @@ export function useMeetMedia({
 
   const handleAudioInputDeviceChange = useCallback(
     async (deviceId: string) => {
+      const pick = (inputPicksRef.current.audio += 1);
       setSelectedAudioInputDeviceId(deviceId);
 
       if (connectionState !== "joined") return;
       const liveMicrophone = () => getFirstLiveTrack(localStreamRef.current?.getAudioTracks() ?? []);
-      if (!microphoneChosen() && !audioProducerRef.current && !liveMicrophone()) return;
+      const microphoneInUse = () => {
+        const producer = audioProducerRef.current;
+        return microphoneChosen() || Boolean(producer && !producer.closed) || Boolean(liveMicrophone());
+      };
       const generation = captureGeneration();
       const switchHolds = () => generation === captureGeneration() && !mediaOperationsDisposedRef.current;
       await runMicTrackOperation(async () => {
-        if (!switchHolds()) return;
+        if (!switchHolds() || !microphoneInUse()) return;
 
         const stagedTracks = new Set<MediaStreamTrack>();
         const stopPendingTracks = () => {
@@ -2428,11 +2435,11 @@ export function useMeetMedia({
           const audioTracks = newStream.getAudioTracks();
           for (const track of audioTracks) stagedTracks.add(track);
           const rawAudioTrack = audioTracks[0];
-          if (!rawAudioTrack || !switchHolds()) return;
+          if (!rawAudioTrack || !switchHolds() || !microphoneInUse()) return;
 
           const newAudioTrack = await prepareAudioPublishTrack(rawAudioTrack, generation);
           stagedTracks.add(newAudioTrack);
-          if (!switchHolds()) return;
+          if (!switchHolds() || !microphoneInUse()) return;
 
           setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
           const previousStream = localStreamRef.current;
@@ -2460,6 +2467,7 @@ export function useMeetMedia({
         } catch (err) {
           if (switchHolds() && !isCaptureReleased(err)) {
             logCallError("[Meets] Failed to switch audio input device", err);
+            if (pick !== inputPicksRef.current.audio) return;
             const kept = liveMicrophone();
             const keptId = kept && (getNoiseCancellationSourceTrack(kept) ?? kept).getSettings().deviceId;
             if (keptId) setSelectedAudioInputDeviceId((current) => (current === deviceId ? keptId : current));
@@ -2489,6 +2497,7 @@ export function useMeetMedia({
 
   const handleVideoInputDeviceChange = useCallback(
     async (deviceId: string) => {
+      const pick = (inputPicksRef.current.video += 1);
       if (connectionState !== "joined") return;
       if (!deviceIntents.get().video.chosen) return;
 
@@ -2584,6 +2593,7 @@ export function useMeetMedia({
           if (claimHolds(claim)) settleClaim(claim, true);
           if (isCaptureReleased(err)) return;
           logCallError("[Meets] Failed to switch video input device", err);
+          if (pick !== inputPicksRef.current.video) return;
           const keptId = getFirstLiveTrack(localStreamRef.current?.getVideoTracks() ?? [])?.getSettings().deviceId;
           if (keptId) setSelectedVideoInputDeviceId((current) => (current === deviceId ? keptId : current));
         }
@@ -3981,7 +3991,11 @@ export function useMeetMedia({
         const originalAudioTrack = audioTrack;
 
         if (!audioTrack || audioTrack.readyState !== "live") {
-          if (!microphoneChosen() && !claimIsCurrent(claim)) return;
+          if (!claimIsCurrent(claim)) {
+            if (microphoneChosen()) requestAudioProducerRecovery();
+            return;
+          }
+          if (!microphoneChosen() && !mediaState.hasAudioPermission) return;
           const stream = await openDevices(
             "queue",
             { audio: buildAudioConstraints(selectedAudioInputDeviceId) },
