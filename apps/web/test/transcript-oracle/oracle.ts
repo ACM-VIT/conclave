@@ -57,6 +57,7 @@ const MALFORMED = ["%%%%", "@@@@AAAA", "A", "====", "AB=C", "\u0000\u0001"];
 const realSetImmediate = globalThis.setImmediate.bind(globalThis);
 const realSetTimeout = globalThis.setTimeout.bind(globalThis);
 const TRACE = process.env.TRANSCRIPT_ORACLE_TRACE;
+let traceFile = "";
 const traceLines: string[] = [];
 const trace = (line: string) => {
   if (TRACE) traceLines.push(`${Date.now() % 1_000_000} ${line}`);
@@ -1218,7 +1219,7 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
   limit.bytes = limit.real;
   if (TRACE) {
     const fs = await import("node:fs");
-    fs.writeFileSync(TRACE, traceLines.join("\n"));
+    fs.writeFileSync(traceFile, traceLines.join("\n"));
     traceLines.length = 0;
   }
   return problems;
@@ -1295,6 +1296,7 @@ const sweep = async (seeds: number[], mode: Mode) => {
 };
 
 export const checkCaptionsAgainstTheOracle = (part: 1 | 2 | 3 | 4) => {
+  if (TRACE) traceFile = `${TRACE}.part-${part}`;
   const start = FROM + Math.floor((RUNS * (part - 1)) / PARTS);
   const end = FROM + Math.floor((RUNS * part) / PARTS);
   const seeds = Array.from({ length: end - start }, (_, index) => start + index);
