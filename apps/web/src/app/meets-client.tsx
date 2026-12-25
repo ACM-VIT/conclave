@@ -646,8 +646,8 @@ export default function MeetsClient({
     setHostUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
-    meetingRequiresInviteCode,
-    setMeetingRequiresInviteCode,
+    meetingConfig,
+    setMeetingConfig,
     webinarConfig,
     setWebinarConfig,
     webinarRole,
@@ -2457,7 +2457,7 @@ export default function MeetsClient({
     setIsRoomLocked,
     setIsNoGuests,
     setIsChatLocked,
-    setMeetingRequiresInviteCode,
+    setMeetingConfig,
     isTtsDisabled,
     setIsTtsDisabled,
     setIsDmEnabled,
@@ -3644,7 +3644,7 @@ export default function MeetsClient({
         isNetworkOffline={isNetworkOffline}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}
-        meetingRequiresInviteCode={meetingRequiresInviteCode}
+        meetingConfig={meetingConfig}
         webinarConfig={webinarConfig}
         webinarRole={webinarRole}
         webinarSpeakerUserId={webinarSpeakerUserId}
