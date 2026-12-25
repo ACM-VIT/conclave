@@ -66,7 +66,6 @@ export const createChessThinker = ({
       return;
     }
     worker = started;
-    started.unref();
     started.on("message", (message: FromChessWorker) => {
       if (worker !== started) return;
       if (message.type === "ready") {
@@ -84,6 +83,7 @@ export const createChessThinker = ({
     started.on("exit", () => {
       if (worker === started) fail("exited");
     });
+    started.unref();
     arm(bootMs, () => fail("did not start in time"));
   };
 

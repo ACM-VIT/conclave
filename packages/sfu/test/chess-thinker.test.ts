@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createChessThinker, type ChessThinker, type ChessThinkerOptions } from "../server/games/chessThinker.js";
 
@@ -66,6 +69,15 @@ describe("ADR 0060: the chess bot thinks in a worker", () => {
     expect(await Promise.all([first, second, ask(thinker, "b")])).toEqual([echoed("a"), null, echoed("b")]);
     expect(started).toBe(1);
   });
+
+  it("does not keep a finished process alive", async () => {
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ["--import", "tsx", fileURLToPath(new URL("./fixtures/one-chess-question.ts", import.meta.url)), MATE_IN_ONE],
+      { timeout: 15_000 },
+    );
+    expect(stdout.trim()).toBe("moved");
+  }, 20_000);
 
   it("lets an idle worker go and starts another when a game needs it", async () => {
     const thinker = thinkerWith({ idleMs: 0 });
