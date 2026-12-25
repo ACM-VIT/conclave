@@ -1,7 +1,7 @@
 # Build stage: the compiler toolchain and pnpm exist only here.
 # Using debian-slim instead of alpine because mediasoup ships pre-built for glibc only.
 # Trixie supplies the glibc/libstdc++ versions required by current mediasoup worker prebuilds.
-FROM node:22.24.0-trixie-slim AS build
+FROM node:22.24.0-trixie-slim AS dependencies
 
 WORKDIR /app
 
@@ -24,10 +24,13 @@ COPY packages/shared-browser/package.json packages/shared-browser/package.json
 COPY packages/ui-tokens/package.json packages/ui-tokens/package.json
 RUN pnpm install --filter @conclave/sfu... --frozen-lockfile --prod
 
+FROM dependencies AS build
 COPY packages ./packages
 RUN node packages/sfu/scripts/ensure-mediasoup-worker.mjs
-FROM build AS canary
+
+FROM dependencies AS canary
 RUN pnpm install --filter @conclave/sfu... --frozen-lockfile
+COPY packages ./packages
 RUN pnpm --filter @conclave/sfu run build:canary
 
 # Runtime stage: Node, the installed production dependencies (including the
