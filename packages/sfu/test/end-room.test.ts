@@ -7,6 +7,7 @@ import { closeRecordedCalls, letIn, person, sit, startSfu, type Seat, type Sfu }
 
 const ROOM = "abc-mnop-xyz";
 const CHANNEL = `conclave:${ROOM}`;
+const ENDED = "This meeting has been ended by the host.";
 
 afterEach(closeRecordedCalls);
 
@@ -25,10 +26,10 @@ const lastWords = (seat: Seat) => {
 const startCall = async () => {
   const sfu = await startSfu();
   const host = await sit(sfu, person("Ada", "ada@example.test"), { roomId: ROOM, sessionId: "ada", opens: true });
-  await host.join();
+  const hosting = await host.join();
   const member = await sit(sfu, person("Ben", "ben@example.test"), { roomId: ROOM, sessionId: "ben" });
-  await letIn(host, member, byAdmitting(host));
-  return { sfu, host, member };
+  const inCall = await letIn(host, member, byAdmitting(host));
+  return { sfu, host, member, hostPass: hosting.roomRecoveryPass, memberPass: inCall.roomRecoveryPass };
 };
 
 const openWebinar = async (host: Seat): Promise<string> => {
@@ -42,6 +43,24 @@ const operatorEnds = (sfu: Sfu, body: object = {}) =>
     headers: { "content-type": "application/json", "x-sfu-secret": config.sfuSecret, "x-sfu-client": "conclave" },
     body: JSON.stringify(body),
   });
+
+const rejoin = async (
+  sfu: Sfu,
+  who: string,
+  { pass, ...options }: { pass?: string; opens?: boolean; watches?: boolean; roomId?: string } = {},
+) => {
+  const back = await sit(sfu, person(who, `${who}@example.test`), {
+    roomId: ROOM,
+    sessionId: who,
+    claims: options.watches ? {} : { allowRoomCreation: true },
+    ...options,
+  });
+  return back.tell("joinRoom", {
+    roomId: options.roomId ?? ROOM,
+    sessionId: who,
+    ...(pass ? { roomRecoveryPass: pass } : {}),
+  });
+};
 
 describe("ending a call for everyone", () => {
   it.each([
@@ -80,9 +99,8 @@ describe("ending a call for everyone", () => {
     await member.heard("roomEnded");
     host.leave();
 
-    const knocking = await sit(sfu, person("Kim", "kim@example.test"), { roomId: ROOM, sessionId: "kim", opens: true });
-    const late = await knocking.tell("joinRoom", { roomId: ROOM, sessionId: "kim" }) as { error?: string };
-    expect(late.error).toBe("Back at three");
+    const late = await rejoin(sfu, "kim", { opens: true });
+    expect(late).toMatchObject({ error: "Back at three", roomEnded: { message: "Back at three" } });
     expect(member.socket.connected).toBe(true);
 
     expect(await cut).toEqual(["roomEnded", "roomClosed", "io server disconnect"]);
@@ -97,5 +115,49 @@ describe("ending a call for everyone", () => {
     expect((await cut)[0]).toBe("roomEnded");
     expect(member.socket.connected).toBe(false);
     expect(sfu.state.rooms.size).toBe(0);
+  });
+});
+
+describe("someone whose connection dropped as the call ended", () => {
+  const dropThenEnd = async (dropped: "host" | "member") => {
+    const call = await startCall();
+    call[dropped].socket.io.engine.close();
+    expect((await operatorEnds(call.sfu)).status).toBe(200);
+    expect(call.sfu.state.rooms.size).toBe(0);
+    return call;
+  };
+
+  it("is told it ended instead of reopening it alone, though their link may open the code", async () => {
+    const { sfu, memberPass } = await dropThenEnd("member");
+    const back = await rejoin(sfu, "ben", { pass: memberPass });
+    expect(back).toMatchObject({ error: ENDED, roomEnded: { roomId: ROOM, message: ENDED } });
+    expect(sfu.state.rooms.size).toBe(0);
+  });
+
+  it("is told so as a host too, and can still open the code again on purpose", async () => {
+    const { sfu, hostPass } = await dropThenEnd("host");
+    const back = await rejoin(sfu, "ada", { pass: hostPass, opens: true });
+    expect(back).toMatchObject({ roomEnded: { endedBy: "operator" } });
+    expect(sfu.state.rooms.size).toBe(0);
+
+    expect((await rejoin(sfu, "ada", { opens: true })).status).toBe("joined");
+    expect(sfu.state.rooms.size).toBe(1);
+  });
+
+  it("is told so in a webinar audience, while a link that never ran says only that it is not live", async () => {
+    const { sfu, host } = await startCall();
+    const slug = await openWebinar(host);
+    const viewer = await sit(sfu, person("Eve"), { roomId: slug, sessionId: "eve", watches: true });
+    await viewer.join();
+    viewer.socket.io.engine.close();
+    await host.ask("admin:endRoom", {});
+    await expect.poll(() => sfu.state.rooms.size).toBe(0);
+
+    expect(await rejoin(sfu, "eve", { roomId: slug, watches: true })).toMatchObject({
+      error: "Webinar is not live.", roomEnded: { message: ENDED },
+    });
+    expect(await rejoin(sfu, "eve", { roomId: "another-link", watches: true })).toEqual({
+      error: "Webinar is not live.",
+    });
   });
 });

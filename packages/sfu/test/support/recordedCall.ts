@@ -43,6 +43,7 @@ export type Sent = {
   players: Array<{ id: string; name: string }>;
   producerId: string;
   queue: Array<{ userId: string }>;
+  roomEnded?: { roomId: string; message: string; endedBy: string };
   roomRecoveryPass: string;
   slug: string;
   state: Record<string, unknown>;

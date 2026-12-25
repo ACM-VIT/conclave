@@ -33,6 +33,8 @@ import { planWorkers, type WorkerPlan } from "../utilities/workerPlan.js";
 export type EndedRoom = {
   roomId: string;
   clientId: string;
+  incarnationId: string;
+  webinarSlug: string | null;
   message: string;
   endedAt: number;
   endedBy: string;

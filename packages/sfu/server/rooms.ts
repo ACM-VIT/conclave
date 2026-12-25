@@ -75,6 +75,18 @@ export const getEndedRoom = (
   channelId: string,
 ): EndedRoom | null => state.endedRooms.get(channelId) ?? null;
 
+export const getEndedWebinar = (
+  state: SfuState,
+  clientId: string,
+  slug: string,
+): EndedRoom | null => {
+  const wanted = slug.trim().toLowerCase();
+  for (const ended of state.endedRooms.values()) {
+    if (ended.webinarSlug === wanted && ended.clientId === clientId) return ended;
+  }
+  return null;
+};
+
 const getRoomWorkerLoads = (state: SfuState): Map<number, WorkerLoad> => {
   const loads = new Map<number, WorkerLoad>();
   for (const [pid, pendingRooms] of state.workerRoomReservations) {
@@ -117,6 +129,8 @@ export const markRoomEnded = (
   const endedRoom: EndedRoom = {
     roomId: room.id,
     clientId: room.clientId,
+    incarnationId: room.incarnationId,
+    webinarSlug: state.webinarConfigs.get(room.channelId)?.linkSlug ?? null,
     message: options.message,
     endedAt: Date.now(),
     endedBy: options.endedBy,

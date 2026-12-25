@@ -75,11 +75,18 @@ export interface JoinRoomResponse extends JoinRoomAnswerFields {
   roomRecoveryPass?: string;
 }
 
+export interface RoomEndedNotification {
+  roomId: string;
+  message: string;
+  endedBy: string;
+}
+
 export interface JoinRoomErrorResponse {
   error: string;
   roomId?: string;
   redirectInstanceId?: string;
   redirectUrl?: string;
+  roomEnded?: RoomEndedNotification;
 }
 
 export interface ActiveSpeakerChangedNotification {

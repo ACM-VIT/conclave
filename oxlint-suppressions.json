@@ -481,7 +481,7 @@
   },
   "packages/sfu/server/socket/handlers/joinRoom.ts": {
     "conclave/no-comments": {
-      "count": 97
+      "count": 96
     }
   },
   "packages/sfu/server/socket/handlers/mediaHandlers.ts": {
