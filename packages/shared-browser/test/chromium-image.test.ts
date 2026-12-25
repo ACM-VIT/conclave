@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import puppeteer from "puppeteer-core";
 import { ContainerManager, VNC_AUTH_IMAGE_LABEL } from "../src/ContainerManager.js";
+import { chromePath, skipWithoutChrome } from "./support/chrome.js";
 import { fakeDocker, fakeDockerEngine, freePort, hardenedImage as hardened, listenHttp } from "./support/docker.js";
 
 const STRONG_TOKEN = randomBytes(32).toString("hex");
@@ -122,16 +122,7 @@ test("consecutive sessions on the same port get viewer URLs that differ outside 
     }
 });
 
-const chromePath = [
-    process.env.CHROME_PATH,
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    "/usr/bin/google-chrome",
-    "/usr/bin/google-chrome-stable",
-    "/usr/bin/chromium",
-    "/usr/bin/chromium-browser",
-].find((path): path is string => Boolean(path && existsSync(path)));
-
-test("an open viewer loads a fresh page when its session is replaced on the same port", { skip: chromePath ? false : "no Chrome or Chromium on this machine" }, async () => {
+test("an open viewer loads a fresh page when its session is replaced on the same port", { skip: skipWithoutChrome }, async () => {
     const loads: string[] = [];
     const viewer = createHttpServer((req, res) => {
         if (req.url?.startsWith("/vnc_lite.html")) loads.push(req.url);
