@@ -563,6 +563,7 @@ export default function VideoEffectsPanel({
   >([]);
   const [pendingEffect, setPendingEffect] =
     useState<PendingEffectSelection | null>(null);
+  const tabPanelRef = useRef<HTMLDivElement | null>(null);
   const customBackgroundInputRef = useRef<HTMLInputElement | null>(null);
   const appearanceStyleControlsVisible = !cameraPermissionBlocked;
   const studioLookControlVisible = !cameraPermissionBlocked;
@@ -635,9 +636,14 @@ export default function VideoEffectsPanel({
     setPendingEffect({ key, id });
   };
 
-  const openingBackgroundRef = useRef<string | null>(null);
+  const backgroundChoiceRef = useRef<{ opening?: string }>({});
+  const startBackgroundChoice = useCallback((opening?: string) => {
+    const choice = { opening };
+    backgroundChoiceRef.current = choice;
+    return () => backgroundChoiceRef.current === choice;
+  }, []);
   const setBackground = (background: BackgroundEffectId) => {
-    openingBackgroundRef.current = null;
+    startBackgroundChoice();
     if (background !== "none") {
       void prewarmVideoEffectsAssets({
         segmentation: true,
@@ -681,11 +687,11 @@ export default function VideoEffectsPanel({
     background: CustomVideoBackgroundSummary,
   ) => {
     setCustomBackgroundError(null);
-    openingBackgroundRef.current = background.id;
+    const isLatestChoice = startBackgroundChoice(background.id);
     const asset =
       (await touchCustomVideoBackground(background.id)) ??
       (await getCustomVideoBackground(background.id));
-    if (openingBackgroundRef.current !== background.id) return;
+    if (!isLatestChoice()) return;
     if (!asset) {
       setCustomBackgroundError("Uploaded image is no longer available.");
       refreshCustomBackgrounds();
@@ -715,6 +721,7 @@ export default function VideoEffectsPanel({
     event.currentTarget.value = "";
     if (!file) return;
     setCustomBackgroundError(null);
+    const isLatestChoice = startBackgroundChoice();
     try {
       const dataUrl = await createCustomBackgroundDataUrl(file);
       let savedBackground: CustomVideoBackground | null = null;
@@ -728,13 +735,13 @@ export default function VideoEffectsPanel({
       } catch {
         savedBackground = null;
       }
+      if (!isLatestChoice()) return;
       void prewarmVideoEffectsAssets({
         segmentation: true,
         reason: savedBackground?.id
           ? `background:custom:${savedBackground.id}:upload`
           : "background:custom:upload",
       });
-      openingBackgroundRef.current = null;
       markPendingEffect("background", savedBackground?.id ?? SESSION_BACKGROUND_ID);
       applyEffectsChange(
         (current) => ({
@@ -754,7 +761,7 @@ export default function VideoEffectsPanel({
 
   const removeCustomBackground = (id: string | null) => {
     setCustomBackgroundError(null);
-    if (openingBackgroundRef.current === id) openingBackgroundRef.current = null;
+    if (backgroundChoiceRef.current.opening === id) startBackgroundChoice();
     if (id) {
       void deleteCustomVideoBackground(id)
         .then(refreshCustomBackgrounds)
@@ -820,7 +827,8 @@ export default function VideoEffectsPanel({
             ? effects.customBackgroundName || "Uploaded image"
             : backgroundOption.label,
         tab: "backgrounds",
-        remove: () =>
+        remove: () => {
+          startBackgroundChoice();
           onEffectsChange((current) => ({
             ...current,
             background: DEFAULT_VIDEO_EFFECTS.background,
@@ -836,7 +844,8 @@ export default function VideoEffectsPanel({
               current.background === "custom"
                 ? DEFAULT_VIDEO_EFFECTS.customBackgroundName
                 : current.customBackgroundName,
-          })),
+          }));
+        },
       });
     }
 
@@ -917,6 +926,7 @@ export default function VideoEffectsPanel({
     filterOptionById,
     onEffectsChange,
     showFilters,
+    startBackgroundChoice,
     studioLookControlVisible,
   ]);
 
@@ -928,6 +938,10 @@ export default function VideoEffectsPanel({
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [isDialogVariant, onClose]);
+
+  useEffect(() => {
+    tabPanelRef.current?.scrollTo(0, 0);
+  }, [activeTab]);
 
   useEffect(() => {
     setActiveTab(initialTab);
@@ -1072,7 +1086,10 @@ export default function VideoEffectsPanel({
           <button
             type="button"
             aria-label="Remove all visual effects"
-            onClick={() => onEffectsChange(DEFAULT_VIDEO_EFFECTS)}
+            onClick={() => {
+              startBackgroundChoice();
+              onEffectsChange(DEFAULT_VIDEO_EFFECTS);
+            }}
             className={`h-8 rounded-full px-3 text-[12.5px] font-medium text-[#fafafa]/70 transition-colors duration-150 hover:text-[#fafafa] ${chipSurface}`}
           >
             Clear all
@@ -1217,7 +1234,7 @@ export default function VideoEffectsPanel({
           </div>
 
           <div
-            key={activeTab}
+            ref={tabPanelRef}
             id={`video-effects-tabpanel-${activeTab}`}
             role="tabpanel"
             aria-labelledby={`video-effects-tab-${activeTab}`}
@@ -1295,7 +1312,7 @@ export default function VideoEffectsPanel({
                               segmentation: true,
                               reason: "background:custom:session-select",
                             });
-                            openingBackgroundRef.current = null;
+                            startBackgroundChoice();
                             markPendingEffect("background", SESSION_BACKGROUND_ID);
                             applyEffectsChange((current) => ({ ...current, background: "custom" }));
                           }}

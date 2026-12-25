@@ -9,7 +9,7 @@ import {
   type VideoEffectsState,
 } from "../src/app/lib/video-effects";
 
-const stored = vi.hoisted(() => ({ images: [] as Array<{ id: string; name: string }>, opening: undefined as Promise<void> | undefined }));
+const stored = vi.hoisted(() => ({ images: [] as Array<{ id: string; name: string }>, opening: undefined as Promise<void> | undefined, saving: undefined as Promise<void> | undefined }));
 vi.mock("../src/app/lib/video-effects-custom-backgrounds", async (original) => ({
   ...(await original<object>()),
   listCustomVideoBackgrounds: async () => [...stored.images],
@@ -17,6 +17,12 @@ vi.mock("../src/app/lib/video-effects-custom-backgrounds", async (original) => (
     const image = stored.images.find((candidate) => candidate.id === id);
     await stored.opening;
     return image && { ...image, dataUrl: `data:image/jpeg;base64,${id}` };
+  },
+  saveCustomVideoBackground: async ({ name, dataUrl }: { name: string; dataUrl: string }) => {
+    await stored.saving;
+    const image = { id: `saved-${name}`, name, dataUrl, thumbnailDataUrl: dataUrl };
+    stored.images.push(image);
+    return image;
   },
   deleteCustomVideoBackground: async (id: string) => {
     stored.images = stored.images.filter((image) => image.id !== id);
@@ -215,4 +221,41 @@ it.each([["Delete Beach", "none"], ["Ocean terrace", "ocean-terrace"]])("forgets
   stored.opening = undefined;
 
   expect([latest.background, latest.customBackgroundId]).toEqual([background, null]);
+});
+
+it.each([
+  ["Use Beach", "custom", "beach-1"],
+  ["Ocean terrace", "ocean-terrace", null],
+  [null, "custom", "saved-Desk.png"],
+])("keeps the newest choice when an upload finishes after pressing %s", async (next, background, id) => {
+  vi.stubGlobal("createImageBitmap", async () => ({ width: 16, height: 9, close: () => {} }));
+  const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ fillRect: () => {}, drawImage: () => {} } as never);
+  const encode = vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue("data:image/jpeg;base64,desk");
+  stored.images = [{ id: "beach-1", name: "Beach" }];
+  let finish = () => {};
+  stored.saving = new Promise((resolve) => { finish = resolve; });
+  await render({ initialTab: "backgrounds" });
+  const input = byTestId("custom-background-input") as HTMLInputElement;
+  Object.defineProperty(input, "files", { value: [new File(["x"], "Desk.png", { type: "image/png" })] });
+  await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+  if (next) await act(async () => container.querySelector<HTMLElement>(`[aria-label="${next}"]`)?.click());
+  await act(async () => finish());
+  stored.saving = undefined;
+  context.mockRestore();
+  encode.mockRestore();
+
+  expect([latest.background, latest.customBackgroundId]).toEqual([background, id]);
+  expect(container.querySelector('[aria-label="Use Desk.png"]')).not.toBeNull();
+});
+
+it("keeps focus on an effect's chip when it opens another tab", async () => {
+  await render({ initialTab: "backgrounds" });
+  await act(async () => byTestId("video-effects-background-ocean-terrace")?.click());
+  await act(async () => document.getElementById("video-effects-tab-filters")?.click());
+  const chip = container.querySelector<HTMLElement>('[title="Edit Ocean terrace"]')!;
+  chip.focus();
+  await act(async () => chip.click());
+
+  expect(byTestId("video-effects-background-ocean-terrace")).not.toBeNull();
+  expect(document.activeElement).toBe(chip);
 });
