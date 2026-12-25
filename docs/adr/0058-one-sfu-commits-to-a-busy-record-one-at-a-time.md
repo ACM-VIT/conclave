@@ -24,6 +24,7 @@ The join handler logs a join the store refuses, with the reason and nothing abou
 ## Consequences
 
 - One SFU counts joins as fast as Redis answers them one after another. More joins than fit in 5 s are refused, and each is logged.
+- This relies on a Redis close to the SFU. With Redis on the same host, 500 joins at once are all counted; with 2 ms added each way, a test counted 194 of 500 before the time limit.
 - A host who saves a webinar during a burst waits behind the joins already in line, at most 5 s plus the attempt in progress.
 - A command holds one turn only and never waits for a second, so turns cannot deadlock.
 - Commands that meet on something other than their first read, such as bookings of different hosts on the active meetings tag, still race each other and rely on the retries.
