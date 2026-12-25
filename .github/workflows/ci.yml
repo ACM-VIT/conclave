@@ -75,7 +75,7 @@ jobs:
       - name: Check toolchains for the comment ratchet
         if: env.CI_JOB == 'checks'
         run: |
-          swift --version
+          command -v swift
           python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
 
       - name: Fetch the comment parsers

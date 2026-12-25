@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -141,20 +141,73 @@ let swiftTriviaBinary;
 
 const NEVER_DOWNLOADS = "run `pnpm comments:tools` once to fetch it; the comment check never downloads anything";
 
-const buildSwiftTrivia = (scratch) => {
-  const build = spawnSync("swift", ["build", "-c", "release", "--package-path", SWIFT_TRIVIA_PACKAGE, "--scratch-path", scratch], {
+const SWIFT_BUILD_FLAGS = ["-c", "release"];
+
+const digestOf = (data) => createHash("sha256").update(data).digest("hex");
+
+const swiftToolchain = () => {
+  const found = (process.env.PATH ?? "").split(path.delimiter).map((dir) => path.join(dir, "swift")).find((file) => existsSync(file));
+  if (!found) return undefined;
+  const compiler = path.join(path.dirname(realpathSync(found)), "swift-frontend");
+  if (existsSync(compiler)) {
+    const file = realpathSync(compiler);
+    const { size, mtimeMs } = statSync(file);
+    return { file, size, mtimeMs };
+  }
+  const probe = spawnSync(found, ["--version"], { encoding: "utf8" });
+  return probe.status === 0 && probe.stdout ? { version: probe.stdout } : undefined;
+};
+
+const packageFiles = (root) =>
+  readdirSync(root, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(root, path.join(entry.parentPath, entry.name)))
+    .filter((file) => /^(Package\.|Sources\/)/.test(file))
+    .sort()
+    .map((file) => [file, sha256Of(path.join(root, file))]);
+
+const swiftTriviaFiles = (scratch) => ({
+  binary: path.join(scratch, "release", "swift-comment-trivia"),
+  stampFile: path.join(scratch, "swift-comment-trivia.stamp"),
+});
+
+const swiftTriviaStamp = (binary, root) => {
+  const toolchain = swiftToolchain();
+  if (!toolchain || !existsSync(binary)) return undefined;
+  return digestOf(JSON.stringify([packageFiles(root), SWIFT_BUILD_FLAGS, process.platform, process.arch, toolchain, sha256Of(binary)]));
+};
+
+export const currentSwiftTrivia = (scratch, root = SWIFT_TRIVIA_PACKAGE) => {
+  const { binary, stampFile } = swiftTriviaFiles(scratch);
+  if (!existsSync(stampFile)) return undefined;
+  const recorded = readFileSync(stampFile, "utf8").trim();
+  return recorded !== "" && recorded === swiftTriviaStamp(binary, root) ? binary : undefined;
+};
+
+export const buildSwiftTrivia = (scratch, root = SWIFT_TRIVIA_PACKAGE) => {
+  const { binary, stampFile } = swiftTriviaFiles(scratch);
+  rmSync(stampFile, { force: true });
+  const build = spawnSync("swift", ["build", ...SWIFT_BUILD_FLAGS, "--package-path", root, "--scratch-path", scratch], {
     encoding: "utf8",
     stdio: ["ignore", "ignore", "pipe"],
   });
-  const binary = path.join(scratch, "release", "swift-comment-trivia");
-  return build.status === 0 && existsSync(binary) ? { binary } : { error: build.stderr ?? build.error?.message ?? "" };
+  if (build.status !== 0 || !existsSync(binary)) return { error: build.stderr ?? build.error?.message ?? "" };
+  const stamp = swiftTriviaStamp(binary, root);
+  if (stamp) {
+    const temp = `${stampFile}.${uniqueSuffix()}.partial`;
+    writeFileSync(temp, `${stamp}\n`);
+    renameSync(temp, stampFile);
+  }
+  return { binary };
 };
 
 const swiftTrivia = (file) => {
   if (swiftTriviaBinary) return swiftTriviaBinary;
+  const scratch = swiftTriviaScratchPath();
+  swiftTriviaBinary = currentSwiftTrivia(scratch);
+  if (swiftTriviaBinary) return swiftTriviaBinary;
   const swift = toolWorks("swift");
   if (!swift.ok) fail(file, `a working Swift toolchain is required to read Swift comments: ${swift.reason}`);
-  const scratch = swiftTriviaScratchPath();
   if (!existsSync(path.join(scratch, "checkouts", "swift-syntax"))) {
     fail(file, `the Swift comment parser needs swift-syntax ${swiftSyntaxVersion()} in ${scratch}; ${NEVER_DOWNLOADS}`);
   }
@@ -178,7 +231,7 @@ const KOTLIN_JARS = [
 ];
 const KOTLIN_HELPER = path.join(HERE, "kotlin-lexer", "KotlinComments.java");
 
-const sha256Of = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+const sha256Of = (file) => digestOf(readFileSync(file));
 
 const gradleCopyOf = (artifact) => {
   const root = path.join(os.homedir(), ".gradle", "caches", "modules-2", "files-2.1", "org.jetbrains.kotlin", artifact, KOTLIN_VERSION);
@@ -266,8 +319,10 @@ export const installCommentTools = () => {
       record(name, installJar(download, jar), "downloaded from Maven Central and verified");
     }
   }
-  const swift = toolWorks("swift");
-  if (!swift.ok) record("swift-trivia", true, `skipped, ${swift.reason}`);
+  const current = currentSwiftTrivia(swiftTriviaScratchPath());
+  const swift = current ? { ok: true } : toolWorks("swift");
+  if (current) record("swift-trivia", true, `already built at ${current}`);
+  else if (!swift.ok) record("swift-trivia", true, `skipped, ${swift.reason}`);
   else {
     const built = buildSwiftTrivia(swiftTriviaScratchPath());
     record("swift-trivia", built.error === undefined || `could not build:\n${built.error.trim()}`, `built at ${built.binary}`);
