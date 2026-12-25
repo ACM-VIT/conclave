@@ -797,13 +797,12 @@ function JoinScreen({
     if (captureSlotsRef.current[kind]) return;
     if (livePreviewTracks().some((track) => track.kind === kind)) return refreshDevices();
     const request = beginCapture("names", [kind]);
-    let listed: Promise<void> | undefined;
     try {
       const stream = await getUserMediaWithTimeout(
         { [kind]: true },
         { label: `prejoin ${kind} device names`, timeoutMs: MEDIA_CAPTURE_PERMISSION_TIMEOUT_MS },
       );
-      listed = refreshDevices();
+      await refreshDevices();
       replacePreviewTracks([], stream.getTracks());
       if (request.currentKinds().length > 0) markDeviceAvailable(kind);
     } catch (err) {
@@ -811,7 +810,6 @@ function JoinScreen({
     } finally {
       request.release();
     }
-    await listed;
   };
 
   const togglePreviewDevice = (kind: PrejoinMediaKind, enabled: boolean) => {
