@@ -1,6 +1,6 @@
 # 0056. A camera parks its top layer by bitrate, on a lease from the server
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-25
 
 ## Context
