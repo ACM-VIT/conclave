@@ -7,7 +7,7 @@
 
 The Redis control-plane store ([ADR 0024](0024-one-atomic-control-plane-store.md)) commits optimistically: read, run the command, then write only if nothing it read has changed. Every attendee join of a scheduled webinar adds one to the count on the same webinar record, and all of them reach the SFU that holds the room. When many join at once, each round of attempts lets one commit through and refuses the rest.
 
-A command had 12 attempts with short waits. With 400 real socket clients joining one webinar at once, all 400 got in and the join count said 112 and 115 in two runs. The join handler did not look at the result, so nothing was logged. Reads validate the same way and had the same 12 attempts, so with 500 people arriving within 200 ms, 182 of 1500 simulated joins failed outright because the webinar could not be read.
+A command had 12 attempts with short waits. With 400 real socket clients joining one webinar at once, all 400 got in and the join count said 112 and 115 in two runs. The join handler did not look at the result, so nothing was logged. Reads validate the same way and had the same 12 attempts, so with 500 people arriving within 200 ms, 182 and 558 of 1500 simulated joins in two runs failed outright because the webinar could not be read.
 
 ## Decision
 
