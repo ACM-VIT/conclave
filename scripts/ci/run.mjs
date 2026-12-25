@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import path from "node:path";
@@ -33,7 +33,19 @@ process.on("exit", () => {
   for (const folder of ownFolders) rmSync(folder, { recursive: true, force: true });
 });
 
-if (job.tmpInMemory && github && process.platform === "linux") taskEnv.TMPDIR = ownFolder("/dev/shm");
+const folderInMemory = () => {
+  try {
+    const folder = ownFolder("/dev/shm");
+    const helper = path.join(folder, "helper");
+    writeFileSync(helper, "#!/bin/sh\n", { mode: 0o755 });
+    execFileSync(helper);
+    rmSync(helper);
+    return folder;
+  } catch (error) {
+    console.log(`Test files stay on the disk, as /dev/shm cannot hold them: ${error.message}`);
+  }
+};
+if (job.tmpInMemory && github && process.platform === "linux") taskEnv.TMPDIR = folderInMemory() ?? tmpdir();
 
 let workRoot = repoRoot;
 let marker = null;
