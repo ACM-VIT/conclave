@@ -4,6 +4,24 @@ import { fileURLToPath } from "node:url";
 
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
+const deployFuzz = {
+  budgetSeconds: 600,
+  budgetFrom: "run",
+  passOnce: [
+    "scripts/deploy-sfu.sh",
+    "scripts/deploy-sfu.ps1",
+    "scripts/deploy-sfu-preflight.mjs",
+    "scripts/deploy-sfu-fuzz.test.mjs",
+    "scripts/host_lock.py",
+    "scripts/test-support",
+    "scripts/ci",
+    "packages/sfu/config/workerSettings.mjs",
+    "docker-compose.sfu.yml",
+    ".github/actions/setup",
+    ".github/workflows/ci.yml",
+  ],
+};
+
 export const jobs = {
   lint: {
     budgetSeconds: 150,
@@ -20,21 +38,9 @@ export const jobs = {
     budgetFrom: "run",
     tasks: [{ dir: ".", script: "test:deploy-preflight" }, { dir: ".", script: "test:deploy-crash" }, { dir: ".", script: "test:deploy-compose" }],
   },
-  "fuzz-a": {
-    budgetSeconds: 1080,
-    budgetFrom: "run",
-    tasks: [{ dir: ".", script: "test:deploy-fuzz" }],
-  },
-  "fuzz-b": {
-    budgetSeconds: 1080,
-    budgetFrom: "run",
-    tasks: [{ dir: ".", script: "test:deploy-fuzz-b" }],
-  },
-  "fuzz-c": {
-    budgetSeconds: 1080,
-    budgetFrom: "run",
-    tasks: [{ dir: ".", script: "test:deploy-fuzz-c" }],
-  },
+  "fuzz-a": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz" }] },
+  "fuzz-b": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz-b" }] },
+  "fuzz-c": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz-c" }] },
   typecheck: {
     budgetSeconds: 75,
     tasks: [

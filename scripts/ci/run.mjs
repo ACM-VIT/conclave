@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
-import { appendFileSync } from "node:fs";
-import { availableParallelism } from "node:os";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import path from "node:path";
 import { jobs, repoRoot, taskCommand, taskName } from "./jobs.mjs";
+import { earlierPass, inputsOf, markerName, writeInputs } from "./pass-once.mjs";
 
 const jobName = process.argv[2];
 const job = jobs[jobName];
@@ -20,11 +22,43 @@ const github = process.env.GITHUB_ACTIONS === "true";
 const parallelism = availableParallelism();
 if (github) console.log(`Runner CPUs available to Node: ${parallelism}`);
 
+const { CI_MARKER_TOKEN: _markerToken, ...taskEnv } = process.env;
+const ownFolders = [];
+const ownFolder = (parent) => {
+  const folder = mkdtempSync(path.join(parent, "ci-"));
+  ownFolders.push(folder);
+  return folder;
+};
+process.on("exit", () => {
+  for (const folder of ownFolders) rmSync(folder, { recursive: true, force: true });
+});
+
+let workRoot = repoRoot;
+let marker = null;
+if (job.passOnce) {
+  const inputs = inputsOf(job);
+  workRoot = ownFolder(tmpdir());
+  writeInputs(inputs, workRoot);
+  try {
+    marker = markerName(jobName, job, inputs);
+    const passedIn = await earlierPass(marker);
+    if (passedIn) {
+      const line = `### ${jobName}: already passed on the same ${inputs.size} files and toolchain in ${passedIn}`;
+      console.log(`\n${line}\n${marker}`);
+      if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${line}\n`);
+      process.exit(0);
+    }
+    console.log(`No earlier pass for ${marker}, so ${jobName} runs.`);
+  } catch (error) {
+    console.log(`Could not look for an earlier pass, so ${jobName} runs: ${error.message}`);
+  }
+}
+
 function run(task) {
   const command = taskCommand(task);
   const began = Date.now();
   return new Promise((resolve) => {
-    const child = spawn(command, { cwd: repoRoot, shell: true, env: { ...process.env, FORCE_COLOR: "1" } });
+    const child = spawn(command, { cwd: workRoot, shell: true, env: { ...taskEnv, FORCE_COLOR: "1" } });
     const chunks = [];
     child.stdout.on("data", (chunk) => chunks.push(chunk));
     child.stderr.on("data", (chunk) => chunks.push(chunk));
@@ -111,3 +145,8 @@ if (overBudget) {
   console.log(github ? `::error title=${jobName} budget::${message}` : `OVER BUDGET ${message}`);
 }
 process.exitCode = failures.length || overBudget || skipped ? 1 : 0;
+if (marker && process.exitCode === 0 && process.env.GITHUB_OUTPUT) {
+  const file = path.join(process.env.RUNNER_TEMP ?? tmpdir(), `${jobName}.passed.txt`);
+  writeFileSync(file, `${marker}\n${lines.join("\n")}\n`);
+  appendFileSync(process.env.GITHUB_OUTPUT, `pass-marker=${marker}\npass-marker-file=${file}\n`);
+}
