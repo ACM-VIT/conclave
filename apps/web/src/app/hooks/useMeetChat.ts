@@ -113,6 +113,11 @@ interface UseMeetChatOptions {
   getPeopleInCall?: () => PersonInCall[];
 }
 
+interface RemovalCard {
+  people: PersonInCall[];
+  left: Set<string>;
+}
+
 const nobodyInCall = (): PersonInCall[] => [];
 
 export function useMeetChat({
@@ -171,11 +176,17 @@ export function useMeetChat({
     >
   >(new Map());
 
-  const pendingRemovalsRef = useRef<Map<string, PersonInCall[]>>(new Map());
+  const pendingRemovalsRef = useRef<Map<string, RemovalCard>>(new Map());
   const getPeopleInCallRef = useRef(getPeopleInCall);
 
   useEffect(() => {
     getPeopleInCallRef.current = getPeopleInCall;
+    const here = new Set(getPeopleInCall().map(({ userId }) => userId));
+    for (const { people, left } of pendingRemovalsRef.current.values()) {
+      for (const { userId } of people) {
+        if (!here.has(userId)) left.add(userId);
+      }
+    }
   }, [getPeopleInCall]);
 
   useEffect(() => {
@@ -387,7 +398,10 @@ export function useMeetChat({
               getPeopleInCallRef.current(),
             );
             if (people.length > 0) {
-              pendingRemovalsRef.current.set(request.answerId, people);
+              pendingRemovalsRef.current.set(request.answerId, {
+                people,
+                left: new Set(),
+              });
             }
             patchAssistantMessage(request.answerId, {
               content:
@@ -456,8 +470,8 @@ export function useMeetChat({
 
   const answerRemovalCard = useCallback(
     async (answerId: string, userId: string | null) => {
-      const people = pendingRemovalsRef.current.get(answerId);
-      if (!people) return;
+      const card = pendingRemovalsRef.current.get(answerId);
+      if (!card) return;
       pendingRemovalsRef.current.delete(answerId);
       const settle = (content: string) =>
         patchAssistantMessage(answerId, {
@@ -465,12 +479,15 @@ export function useMeetChat({
           assistantStatus: "done",
           removal: { state: "settled", people: [] },
         });
-      const person = people.find((candidate) => candidate.userId === userId);
+      const person = card.people.find((candidate) => candidate.userId === userId);
       if (!person) {
         settle("Cancelled.");
         return;
       }
-      const refusal = whyNotRemovable(person, getPeopleInCall(), isAdmin);
+      const stayed = getPeopleInCall().filter(
+        (candidate) => !card.left.has(candidate.userId),
+      );
+      const refusal = whyNotRemovable(person, stayed, isAdmin);
       if (refusal) {
         settle(refusal);
         return;

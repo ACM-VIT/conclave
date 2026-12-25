@@ -85,18 +85,18 @@ const button = (label: string) =>
   );
 const press = (label: string) => act(async () => button(label)!.click());
 
-const hostAsksToRemove = async (name: string) => {
+const sse = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
+const hostAsks = async (question: string, body: BodyInit) => {
   vi.stubGlobal(
     "fetch",
-    async () =>
-      new Response(`data: ${JSON.stringify({ type: "remove_person", name })}\n\n`, {
-        headers: { "content-type": "text/event-stream" },
-      }),
+    async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
   );
   await render();
-  await act(async () => chat.sendChat(`@Conclave remove ${name}`));
+  await act(async () => chat.sendChat(`@Conclave ${question}`));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 };
+const hostAsksToRemove = (name: string, before: object[] = []) =>
+  hostAsks(`remove ${name}`, [...before, { type: "remove_person", name }].map(sse).join(""));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -188,6 +188,22 @@ describe("the card that removes someone", () => {
     await press("Remove");
     expect(removals).toEqual([]);
     expect(container.textContent).toContain(line);
+  });
+
+  it("does nothing when that Sam left and came back with the same seat before the press", async () => {
+    people = [person("sam#1", "Sam")];
+    await hostAsksToRemove("Sam");
+    people = [];
+    await render();
+    people = [person("sam#1", "Sam")];
+    await render();
+    await press("Remove");
+    expect(removals).toEqual([]);
+    expect(container.textContent).toContain("Sam left since you asked. Nobody was removed.");
+
+    await hostAsksToRemove("Sam");
+    await press("Remove");
+    expect(removals).toEqual(["sam#1"]);
   });
 
   it("shows why the server refused", async () => {

@@ -1158,6 +1158,7 @@ export default function MeetsClient({
         .filter(
           (participant) =>
             participant.userId !== userId &&
+            !participant.isLeaving &&
             !isSystemUserId(participant.userId),
         )
         .map((participant) => ({
