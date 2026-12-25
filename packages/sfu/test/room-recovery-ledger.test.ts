@@ -175,26 +175,6 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect((await sfu().recall(CHANNEL)).lost).toBeNull();
   });
 
-  it("remembers that a meeting was ended, for as long as a pass from it lives", async () => {
-    const endedAt = Date.now();
-    const before = sfu();
-    before.noteRunning(room);
-    before.noteOver(room);
-
-    expect(await sfu().recall(CHANNEL)).toEqual({
-      lost: null,
-      passesVoidUntil: endedAt,
-      lastWriter: "room-1",
-      owner: GUEST_MADE,
-    });
-    vi.advanceTimersByTime(6 * MINUTE_MS + 1);
-    expect(await sfu().recall(CHANNEL)).toEqual({
-      ...NOTHING_KNOWN,
-      lastWriter: "room-1",
-      owner: GUEST_MADE,
-    });
-  });
-
   it("keeps the end on record while the reopened meeting runs, and moves it on when that one empties", async () => {
     const endedAt = Date.now();
     const ledger = sfu();

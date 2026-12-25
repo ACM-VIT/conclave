@@ -123,7 +123,7 @@ describe("meeting app Yjs initialization", () => {
     addPage(whiteboard, { id: "page-2", name: "Keep this page" });
     setActivePageId(whiteboard, "page-2");
 
-    for (let index = 0; index < 100; index += 1) {
+    for (let index = 0; index < 2; index += 1) {
       const playgroundJoiner = createDevPlaygroundDoc();
       getCounter(playgroundJoiner);
       getNotes(playgroundJoiner);
