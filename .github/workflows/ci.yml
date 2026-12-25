@@ -95,7 +95,7 @@ jobs:
         with:
           name: ${{ steps.run.outputs.pass-marker }}
           path: ${{ steps.run.outputs.pass-marker-file }}
-          retention-days: 90
+          retention-days: 30
           overwrite: true
 
       - if: always() && github.event_name == 'push' && env.CI_JOB == 'typecheck' && steps.setup.outcome == 'success' && steps.setup.outputs.modules-hit != 'true'
