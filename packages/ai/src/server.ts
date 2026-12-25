@@ -1,6 +1,8 @@
 import {
   getResponseProvider,
+  getTranscriptResponseModelConfig,
   isBuiltInResponseModel,
+  type TranscriptTextVerbosity,
 } from "@conclave/ai/models";
 import {
   fetchAiModelCatalog,
@@ -18,19 +20,27 @@ export { createOpenAiClient } from "#openai";
 export { AiTaskLimitError, describeAiError } from "#errors";
 export { fetchAiModelCatalog };
 
+const ANSWER_LENGTH_INSTRUCTIONS: Record<TranscriptTextVerbosity, string> = {
+  low: "Keep the final answer concise.",
+  medium: "Use a moderate amount of detail in the final answer.",
+  high: "Provide a thorough, detailed final answer.",
+};
+
 function featureOptions(options: AiTextOptions): AiTextOptions {
   if (!options.feature) return options;
   const settings = resolveAiFeatureSettings(options.env, options.feature);
   if (!settings.enabled) throw new Error("This AI feature is disabled in Room AI settings.");
+  const customVerbosity = settings.verbosity === "default" ? undefined : settings.verbosity;
+  const tunesVerbosity = getTranscriptResponseModelConfig(options.model).textVerbositySupport === "supported";
   return {
     ...options,
     maxOutputTokens: settings.maxOutputTokens,
     researchTokens: settings.researchTokens,
     maxSearchUses: settings.maxSearchUses,
     timeoutMs: settings.timeoutMs,
-    instructions: [options.instructions, settings.instructions, getResponseProvider(options.model) === "anthropic" && settings.verbosity !== "default" ? settings.verbosity === "low" ? "Keep the final answer concise." : settings.verbosity === "high" ? "Provide a thorough, detailed final answer." : "Use a moderate amount of detail in the final answer." : ""].filter(Boolean).join("\n\n"),
+    instructions: [options.instructions, settings.instructions, customVerbosity && !tunesVerbosity ? ANSWER_LENGTH_INSTRUCTIONS[customVerbosity] : ""].filter(Boolean).join("\n\n"),
     reasoningEffort: settings.reasoningEffort !== "default" ? settings.reasoningEffort : getResponseProvider(options.model) === "anthropic" ? undefined : options.reasoningEffort,
-    ...(settings.verbosity !== "default" ? { verbosity: settings.verbosity } : {}),
+    ...(customVerbosity ? { verbosity: tunesVerbosity ? customVerbosity : undefined } : {}),
     tools: settings.searchEnabled ? [...(options.tools ?? []), ...(options.tools?.some(tool => tool.type === "web_search") ? [] : [{ type: "web_search" as const }])] : options.tools?.filter(tool => tool.type !== "web_search"),
   };
 }
@@ -82,6 +92,10 @@ async function resolveDiscoveredOptions(
       options.maxOutputTokens,
       model.maxOutputTokens ?? AI_GENERATION_LIMITS.maxOutputTokens,
     ),
+    reasoningEffort:
+      model.reasoningSupport === "supported"
+        ? options.reasoningEffort
+        : undefined,
     researchTokens: Math.min(options.researchTokens ?? AI_GENERATION_LIMITS.researchTokens, model.maxOutputTokens ?? AI_GENERATION_LIMITS.maxOutputTokens),
   };
 }

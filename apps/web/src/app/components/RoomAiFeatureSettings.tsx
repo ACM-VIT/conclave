@@ -6,6 +6,7 @@ import { color } from "@conclave/ui-tokens";
 import {
   AI_PROVIDERS,
   AI_RESPONSE_MODELS,
+  getTranscriptResponseModelConfig,
   LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
   type AiProvider,
 } from "@conclave/ai/models";
@@ -135,6 +136,10 @@ function FeatureEditor({
   const [saved, setSaved] = useState(false);
   const text = AI_FEATURES[feature].kind === "text";
   const provider = featureProvider(feature, draft.model);
+  const { reasoningSupport } =
+    catalog.models.find((model) => model.id === draft.model) ??
+    getTranscriptResponseModelConfig(draft.model);
+  const tunesReasoning = reasoningSupport === "supported";
   const owns = (name: AiProvider): boolean => {
     if (name === "elevenlabs") return false;
     const status = controller.state[name];
@@ -292,7 +297,8 @@ function FeatureEditor({
                     Reasoning
                     <select
                       aria-label="Reasoning"
-                      value={draft.reasoningEffort}
+                      disabled={!tunesReasoning}
+                      value={tunesReasoning ? draft.reasoningEffort : "default"}
                       onChange={(event) =>
                         update(
                           "reasoningEffort",
@@ -332,6 +338,13 @@ function FeatureEditor({
                     </select>
                   </label>
                 </div>
+                {tunesReasoning || catalog.loading ? null : (
+                  <p className="text-[12px] text-[#a1a1aa]">
+                    {reasoningSupport === "unknown"
+                      ? "Reasoning is not confirmed for this model."
+                      : "This model has no reasoning setting."}
+                  </p>
+                )}
                 <label className="flex min-h-8 items-center justify-between text-[13px] text-[#d4d4d8]">
                   Web search
                   <input

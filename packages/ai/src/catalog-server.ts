@@ -9,12 +9,21 @@ import {
   type AiModelCatalog,
   type AiTextProvider,
   type TranscriptResponseModelConfig,
+  type TuningSupport,
 } from "@conclave/ai/models";
 import { baseUrl } from "#request-options";
 
 const record = (value: unknown): Record<string, unknown> =>
   value && typeof value === "object" ? (value as Record<string, unknown>) : {};
 const supported = (value: unknown) => record(value).supported === true;
+const reportedSupport = (value: unknown): TuningSupport | undefined => {
+  const reported = record(value).supported;
+  return typeof reported === "boolean"
+    ? reported
+      ? "supported"
+      : "unsupported"
+    : undefined;
+};
 
 const catalogBaseUrl = (provider: AiTextProvider, env: AiEnvironment) =>
   provider === "openai"
@@ -157,6 +166,9 @@ export async function fetchAiModelCatalog(options: {
         const config = getTranscriptResponseModelConfig(row.id as string);
         return {
           ...config,
+          reasoningSupport:
+            reportedSupport(record(row.capabilities).effort) ??
+            config.reasoningSupport,
           ...(typeof row.display_name === "string"
             ? { label: row.display_name.slice(0, 100) }
             : {}),

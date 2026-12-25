@@ -25,8 +25,8 @@ describe("transcript model registry", () => {
   it("keeps unknown response models conservative", () => {
     expect(getTranscriptResponseModelConfig("custom-model")).toMatchObject({
       id: "custom-model",
-      supportsReasoning: false,
-      supportsTextVerbosity: false,
+      reasoningSupport: "unknown",
+      textVerbositySupport: "unknown",
       supportsStructuredOutputs: false,
     });
   });
