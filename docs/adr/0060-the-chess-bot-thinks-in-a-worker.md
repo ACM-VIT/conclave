@@ -13,7 +13,7 @@ The hard chess bot searches for up to 400 ms per move. The search ran inside the
 - The chess bot asks for its move as soon as its turn starts, so the search runs during the pause the bot makes before it moves. The key holds the ply, the turn's random seed and the position.
 - One worker per SFU process answers every bot, one question at a time. It starts with the first question and stops after five minutes without one. It has the same node and time budget as before.
 - A worker that crashes, or takes more than 2 s for one question, is replaced, and that question is answered with `null`. A worker that cannot start answers `null` to everyone waiting.
-- The game, not the worker, guards the bot's clock. On `null`, or 2 s after the move was due (a tenth of the bot's remaining time if that is less), the bot plays `pickQuickMove`: the best position after one move, with no search. It takes a few milliseconds on the main loop.
+- The game, not the worker, guards the bot's clock. On `null`, or 2 s after the move was due (a tenth of the bot's remaining time if that is less, and never past the last tick before its clock runs out), the bot plays `pickQuickMove`: the best position after one move, with no search. It takes a few milliseconds on the main loop.
 - The search makes every move through `withMove`, which takes it back even when the budget stops the search, so the board is always the position it was given.
 
 ## Consequences

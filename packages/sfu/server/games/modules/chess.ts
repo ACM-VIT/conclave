@@ -101,7 +101,9 @@ export type ChessMove =
 
 export const CHESS_BOT_ID = "@chess-bot";
 
+const TICK_MS = 500;
 const BOT_PATIENCE_MS = 2_000;
+const LAST_TICK_MARGIN_MS = TICK_MS + 100;
 
 const thinker = createChessThinker();
 
@@ -316,7 +318,11 @@ const scheduleBot = (state: ChessState, ctx: GameContext): ChessState => {
     ...state,
     botTurn: {
       dueAt,
-      giveUpAt: dueAt + Math.min(BOT_PATIENCE_MS, remaining / 10),
+      giveUpAt: Math.min(
+        dueAt + BOT_PATIENCE_MS,
+        dueAt + remaining / 10,
+        ctx.now + remaining - LAST_TICK_MARGIN_MS,
+      ),
       seed: ctx.rng.int(2 ** 32),
     },
   };
@@ -434,7 +440,7 @@ export const chessModule: GameModule<ChessState> = {
   minPlayers: 1,
   maxPlayers: 32,
   spectatable: true,
-  tickMs: 500,
+  tickMs: TICK_MS,
   options: [
     {
       id: "mode",

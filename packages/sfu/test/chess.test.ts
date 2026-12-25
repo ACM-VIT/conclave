@@ -261,13 +261,23 @@ describe("chess vs computer", () => {
     expect(tick(waiting, 5_000).moves).toHaveLength(1);
     expect(tick(waiting, 5_500).moves).toHaveLength(2);
 
-    const short = play(
-      { ...started(config, { players: [players[0]] }), clocks: { white: 60_000, black: 1_000 } },
+  });
+
+  it.each([
+    { left: 700, tickAt: 250 },
+    { left: 1_000, tickAt: 400 },
+    { left: 1_500, tickAt: 450 },
+  ])("moves on the last tick before its clock runs out, with $left ms left", ({ left, tickAt }) => {
+    const config: GameConfig = { ...soloConfig, timeControl: "60+0" };
+    let state = play(
+      { ...started(config, { players: [players[0]] }), clocks: { white: 60_000, black: left } },
       "host", "e2", "e4", 2_000, config,
     );
-    const hurried = tick(short, 2_400);
-    expect(hurried.moves).toHaveLength(2);
-    expect(hurried.result).toBeNull();
+    for (let now = 2_000 + tickAt; now < 4_000; now += chessModule.tickMs!) {
+      state = chessModule.onTick!(state, context(now, { config }));
+    }
+    expect(view(state, 4_000).moves).toHaveLength(2);
+    expect(view(state, 4_000).result).toBeNull();
   });
 
   it("drops the bot's answer to a position that was taken back", async () => {
