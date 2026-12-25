@@ -4,6 +4,8 @@ export interface RejoinMedia {
   isMicOn: boolean;
   isCameraOn: boolean;
   isAudioOnly: boolean;
+  microphoneId?: string;
+  cameraId?: string;
 }
 
 export type RejoinTarget = { roomId: string; clientId: string };
@@ -18,6 +20,8 @@ const RejoinIntent = z.object({
   isMicOn: z.boolean(),
   isCameraOn: z.boolean(),
   isAudioOnly: z.boolean(),
+  microphoneId: z.string().optional(),
+  cameraId: z.string().optional(),
 });
 
 type RejoinStorage = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -70,6 +74,8 @@ export function readRejoinIntent(
     isMicOn: intent.isMicOn,
     isCameraOn: intent.isCameraOn && !intent.isAudioOnly,
     isAudioOnly: intent.isAudioOnly,
+    microphoneId: intent.microphoneId,
+    cameraId: intent.cameraId,
   };
 }
 

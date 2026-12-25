@@ -42,6 +42,7 @@ import {
   isCaptureReleased,
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
+import { captureOrDefault } from "../lib/picked-device";
 import { installProducer } from "../lib/producer-slot";
 import type { DeviceIntentStore } from "../lib/device-intent";
 import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
@@ -1598,6 +1599,26 @@ export function useMeetMedia({
     (...args: Parameters<typeof captureMediaWithTimeout>) => captureFor("queue", ...args),
     [captureFor],
   );
+  const openDevices = useCallback(
+    async (
+      holder: CameraCaptureHolder,
+      constraints: MediaStreamConstraints,
+      options: Parameters<typeof captureMediaWithTimeout>[1],
+    ) => {
+      const { stream, replacement } = await captureOrDefault(
+        constraints,
+        (next) => captureFor(holder, next, options),
+        () => !constraints.video || cameraChosen(),
+      );
+      if (replacement) {
+        const { kind, missingId, deviceId } = replacement;
+        const select = kind === "audio" ? setSelectedAudioInputDeviceId : setSelectedVideoInputDeviceId;
+        select((current) => (current === missingId ? deviceId : current));
+      }
+      return stream;
+    },
+    [cameraChosen, captureFor, setSelectedAudioInputDeviceId, setSelectedVideoInputDeviceId],
+  );
   useEffect(() => {
     let cameraChosenNow = deviceIntents.get().video.chosen;
     return deviceIntents.subscribe(() => {
@@ -2243,7 +2264,7 @@ export function useMeetMedia({
           video: videoConstraintsForRequest,
         });
 
-        return captureFor(
+        return openDevices(
           "requester",
           {
             audio: audioConstraints,
@@ -2365,7 +2386,7 @@ export function useMeetMedia({
     attachLocalVideoTrackHandlers,
     buildAudioConstraints,
     buildVideoConstraints,
-    captureFor,
+    openDevices,
     prepareAudioPublishTrack,
     localStreamRef,
     permissionHintTimeoutRef,
@@ -3652,7 +3673,8 @@ export function useMeetMedia({
         }
 
         if (!audioTrack) {
-          const stream = await getUserMediaWithTimeout(
+          const stream = await openDevices(
+            "queue",
             { audio: buildAudioConstraints(selectedAudioInputDeviceId) },
             {
               label: "microphone unmute",
@@ -3755,6 +3777,7 @@ export function useMeetMedia({
     claimHolds,
     settleClaim,
     selectedAudioInputDeviceId,
+    openDevices,
     prepareAudioPublishTrack,
     stopLocalTrack,
     buildAudioConstraints,
@@ -3947,7 +3970,8 @@ export function useMeetMedia({
         const originalAudioTrack = audioTrack;
 
         if (!audioTrack || audioTrack.readyState !== "live") {
-          const stream = await getUserMediaWithTimeout(
+          const stream = await openDevices(
+            "queue",
             { audio: buildAudioConstraints(selectedAudioInputDeviceId) },
             {
               label: "microphone producer recovery",
@@ -4077,6 +4101,7 @@ export function useMeetMedia({
     localStream,
     isMediaRecoveryBlocked,
     selectedAudioInputDeviceId,
+    openDevices,
     prepareAudioPublishTrack,
     stopLocalTrack,
     buildAudioConstraints,
@@ -4379,7 +4404,8 @@ export function useMeetMedia({
         await openSendPath();
         if (!claimHolds(claim)) return;
 
-        const stream = await getUserMediaWithTimeout(
+        const stream = await openDevices(
+          "queue",
           { video: buildVideoConstraints() },
           {
             label: "camera toggle",
@@ -4533,6 +4559,7 @@ export function useMeetMedia({
     setMediaError,
     emitToggleCamera,
     waitForPreferredVideoPublishTrack,
+    openDevices,
     buildVideoConstraints,
     getPublishNetworkProfile,
     produceCameraTrackWithRawFallback,
@@ -5627,7 +5654,8 @@ export function useMeetMedia({
         );
 
         if (!videoTrack || videoTrack.readyState !== "live") {
-          const stream = await getUserMediaWithTimeout(
+          const stream = await openDevices(
+            "queue",
             { video: buildVideoConstraints() },
             {
               label: "camera producer recovery",
@@ -5824,6 +5852,7 @@ export function useMeetMedia({
     localStreamRef,
     videoQualityRef,
     waitForPreferredVideoPublishTrack,
+    openDevices,
     buildVideoConstraints,
     getPublishNetworkProfile,
     produceCameraTrackWithRawFallback,

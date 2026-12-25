@@ -13,6 +13,7 @@ import {
   type FakeTrack,
   type Hold,
   type InCallRig,
+  type InCallRigOptions,
 } from "./in-call-rig";
 
 let world: World;
@@ -37,8 +38,11 @@ const setIntents = async (rig: InCallRig, mic: boolean, camera: boolean) => {
   });
 };
 
-const join = async ({ mic = true, camera = true, noiseCancellation = false } = {}) => {
-  current = await createInCallRig(world, { noiseCancellation });
+type JoinOptions = { mic?: boolean; camera?: boolean; skipMutedMicWarmup?: boolean } & InCallRigOptions;
+
+const join = async ({ mic = true, camera = true, skipMutedMicWarmup = false, ...options }: JoinOptions = {}) => {
+  current = await createInCallRig(world, options);
+  current.rig().refs.skipMutedMicWarmupRef.current = skipMutedMicWarmup;
   await setIntents(current, mic, camera);
   await act(async () => {
     await current!.rig().socket.joinRoom();
@@ -440,6 +444,63 @@ describe("a chosen device ends up sending", () => {
     expect(rig.rig().state.isCameraOff).toBe(true);
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
+});
+
+describe.each([
+  ["video", "cam-2"],
+  ["audio", "mic-2"],
+] as const)("a device picked on the join card while it was off (%s)", (kind, picked) => {
+  const joinWithBothOff = () =>
+    join({ mic: false, camera: false, skipMutedMicWarmup: true, picks: { [kind]: picked } });
+  const press = (rig: InCallRig) =>
+    kind === "video" ? rig.rig().media.toggleCamera() : rig.rig().media.toggleMute();
+
+  it("is the one the call opens when it is turned on", async () => {
+    const rig = await joinWithBothOff();
+    expect(opened(kind)).toBe(0);
+    await act(async () => { await press(rig); });
+    await rig.settle();
+
+    expect(world.tracks.filter((track) => track.kind === kind && track.source === "device").map((track) => track.deviceId)).toEqual([picked]);
+    expect(notLive(world, rig.rig())).toEqual([]);
+  });
+
+  it("gives way to the default, and to its name in the menu, when it is no longer plugged in", async () => {
+    const rig = await joinWithBothOff();
+    world.unpluggedDevices.add(picked);
+    await act(async () => { await press(rig); });
+    await rig.settle();
+
+    expect(notLive(world, rig.rig())).toEqual([]);
+    expect(lastOpened(kind).deviceId).toBe("default");
+    expect(rig.rig().selected[kind]).toBe("default");
+  });
+});
+
+it("a camera turned off while its unplugged pick was opening does not open the default camera", async () => {
+  const rig = await join({ mic: false, camera: false, picks: { video: "cam-2" } });
+  world.unpluggedDevices.add("cam-2");
+  world.holds.add("capture");
+  let turningOn: Promise<unknown> = Promise.resolve();
+  await act(async () => { turningOn = rig.rig().media.toggleCamera(); });
+  await until("the camera capture", () => pendingOf("capture") === 1);
+  let turningOff: Promise<unknown> = Promise.resolve();
+  await act(async () => { turningOff = rig.rig().media.toggleCamera(); });
+  await releaseAll(rig, turningOn, turningOff);
+
+  expect(opened("video")).toBe(0);
+  expect(unwanted(world, rig.rig())).toEqual([]);
+});
+
+it.each([
+  ["the picked microphone", [], "mic-2"],
+  ["the default once the picked microphone is unplugged", ["mic-2"], "default"],
+])("a muted join warms up %s", async (_, unplugged, expected) => {
+  world.unpluggedDevices = new Set(unplugged);
+  const rig = await join({ mic: false, camera: false, picks: { audio: "mic-2" } });
+
+  expect(lastOpened("audio").deviceId).toBe(expected);
+  expect(rig.rig().selected.audio).toBe(expected);
 });
 
 describe("presses and publishes that race each other", () => {

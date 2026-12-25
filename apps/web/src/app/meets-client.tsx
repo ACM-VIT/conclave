@@ -1001,6 +1001,8 @@ export default function MeetsClient({
     networkManagedVideoQualityRef,
     allowNetworkAutoDowngrade:
       connectionState === "disconnected" || connectionState === "waiting",
+    initialAudioInputDeviceId: rejoinMedia?.microphoneId,
+    initialVideoInputDeviceId: rejoinMedia?.cameraId,
   });
 
   const cameraPublishSettings = useMemo(
@@ -2798,6 +2800,8 @@ export default function MeetsClient({
       isMicOn: !isMuted,
       isCameraOn: !isCameraOff,
       isAudioOnly: viewSettings.audioOnlyMode,
+      microphoneId: selectedAudioInputDeviceId,
+      cameraId: selectedVideoInputDeviceId,
     };
     const kind = connectionState === "joined" ? "left" : "connectionLost";
     handleStopVoiceAgent();
@@ -2816,6 +2820,8 @@ export default function MeetsClient({
     isCameraOff,
     isMuted,
     playNotificationSoundForEvents,
+    selectedAudioInputDeviceId,
+    selectedVideoInputDeviceId,
     setIsCameraOff,
     setIsMuted,
     socket.cleanup,
