@@ -279,10 +279,9 @@ const getArrowEndAtPoint = (
   point: { x: number; y: number }
 ): ArrowEnd | null => {
   const ends = getArrowEnds(arrow);
-  const isGrabbed = (end: ArrowEnd) =>
-    Math.hypot(point.x - ends[end].x, point.y - ends[end].y) <= RESIZE_HANDLE_HIT_RADIUS;
-  if (isGrabbed("end")) return "end";
-  return isGrabbed("start") ? "start" : null;
+  const distanceTo = (end: ArrowEnd) => Math.hypot(point.x - ends[end].x, point.y - ends[end].y);
+  const nearest = distanceTo("start") < distanceTo("end") ? "start" : "end";
+  return distanceTo(nearest) <= RESIZE_HANDLE_HIT_RADIUS ? nearest : null;
 };
 
 const getResizeMinimums = (element: ResizeSession["startElement"]) => {

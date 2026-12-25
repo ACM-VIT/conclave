@@ -159,6 +159,16 @@ it("lets an arrow turn again once its shapes are gone", async () => {
   expect(rotateHandle()).not.toBeNull();
 });
 
+it("grabs the start of an arrow so short that both ends are within reach", async () => {
+  updateElement(doc, PAGE, { ...arrow, x: 200, y: 400, width: 6, height: 0, startTargetId: undefined, endTargetId: undefined });
+  await redraw();
+  await click(203, 400);
+  await pointer("pointerdown", 200, 400);
+  await pointer("pointermove", 150, 450);
+  await pointer("pointerup", 150, 450);
+  expect(ends()).toEqual({ start: { x: 150, y: 450 }, end: { x: 206, y: 400 } });
+});
+
 it.each<[string, [number, number], [number, number]]>([
   ["an arrow end", [250, 50], [394, 50]],
   ["a corner of a shape", [450, 50], [500, 100]],
