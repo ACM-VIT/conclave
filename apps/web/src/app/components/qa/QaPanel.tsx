@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronUp, MessageCircleQuestion, X } from "lucide-react";
+import { ChevronUp, MessageCircleQuestion } from "lucide-react";
 import { color, font } from "@conclave/ui-tokens";
 import type {
   WebinarQaEntry,
@@ -10,6 +10,7 @@ import type {
 } from "../../lib/types";
 import PanelNoticeSlot from "../PanelNoticeSlot";
 import { useConnectionRequest } from "../../hooks/useConnectionRequest";
+import PanelHeader from "../PanelHeader";
 
 const ICON_STROKE = 1.75;
 const MAX_QUESTION_LENGTH = 500;
@@ -97,14 +98,14 @@ const statusChip = (
  */
 export type QaAudience = "webinar" | "meeting";
 
-const COPY: Record<QaAudience, { subtitle: string; placeholder: string; off: string }> = {
+const COPY: Record<QaAudience, { audience: string; placeholder: string; off: string }> = {
   webinar: {
-    subtitle: "Only hosts see your question until they answer it.",
+    audience: "Only hosts see your question until they answer it.",
     placeholder: "Ask the host a question",
     off: "The host turned Q&A off for this webinar.",
   },
   meeting: {
-    subtitle: "Everyone in the meeting can see questions.",
+    audience: "Everyone in the meeting can see questions.",
     placeholder: "Ask a question",
     off: "Q&A is off.",
   },
@@ -220,25 +221,7 @@ export function QaPanel({
         fontFamily: font.sans,
       }}
     >
-      <header
-        className="flex items-center justify-between border-b px-4 py-3"
-        style={{ borderColor: color.border }}
-      >
-        <div className="min-w-0">
-          <h2 className="truncate text-[15px] font-semibold">Q&A</h2>
-          <p className="mt-0.5 text-[12px]" style={{ color: color.textFaint }}>
-            {copy.subtitle}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close Q&A"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors duration-150 hover:bg-white/[0.06] hover:text-[#fafafa]"
-        >
-          <X size={18} strokeWidth={ICON_STROKE} />
-        </button>
-      </header>
+      <PanelHeader title="Q&A" onClose={onClose} closeLabel="Close Q&A" />
       <PanelNoticeSlot />
 
       <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-3.5">
@@ -345,6 +328,9 @@ export function QaPanel({
           {submitError ? (
             <p className="mb-2 text-[12px] text-[#F95F4A]">{submitError}</p>
           ) : null}
+          <p className="mb-2 text-[12px]" style={{ color: color.textFaint }}>
+            {copy.audience}
+          </p>
           <div className="flex items-end gap-2">
             <textarea
               ref={composerRef}

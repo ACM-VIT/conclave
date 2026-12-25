@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { LinkSafetyModalProps } from "streamdown";
 import { color } from "@conclave/ui-tokens";
+import PanelHeader from "../PanelHeader";
 
 function UrlPreview({ url }: { url: string }) {
   try {
@@ -98,34 +99,9 @@ export function LinkSafetyDialog({
           borderColor: color.border,
         }}
       >
-        <div
-          className="flex items-center gap-2.5 border-b px-4 py-3"
-          style={{ borderColor: color.border }}
-        >
-          <ExternalLink
-            size={16}
-            strokeWidth={2}
-            className="shrink-0"
-            style={{ color: color.textFaint }}
-          />
-          <h2
-            className="flex-1 text-[14px] font-semibold"
-            style={{ color: color.text }}
-          >
-            Open external link?
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded border px-1.5 py-px text-[10px]"
-            style={{ borderColor: color.border, color: color.textFaint }}
-          >
-            esc
-          </button>
-        </div>
+        <PanelHeader title="Open external link?" onClose={onClose} closeLabel="Close" />
 
-        <div className="flex flex-col gap-3 px-4 py-4">
+        <div className="flex flex-col gap-3 px-4 pb-4">
           <p
             className="text-[12.5px] leading-relaxed"
             style={{ color: color.textMuted }}

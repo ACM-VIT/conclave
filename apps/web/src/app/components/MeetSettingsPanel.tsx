@@ -1,7 +1,6 @@
 "use client";
 
 import {
-  ArrowLeft,
   Check,
   ChevronRight,
   Copy,
@@ -21,7 +20,6 @@ import {
   Users,
   Video,
   Volume2,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
@@ -36,6 +34,7 @@ import type {
   WebinarUpdateRequest,
 } from "../lib/types";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import PanelHeader from "./PanelHeader";
 
 const DEFAULT_WEBINAR_CAP = 500;
 const MIN_WEBINAR_CAP = 1;
@@ -60,8 +59,6 @@ const pressableRowClass = `${rowClass} transition-[background-color,opacity] dur
 const fieldClass =
   "rounded-[10px] border border-white/[0.14] bg-[#131316] text-[#fafafa] outline-none transition-colors duration-[120ms] placeholder:text-[rgba(250,250,250,0.5)] focus:border-[rgba(250,250,250,0.4)]";
 const inputClass = `${fieldClass} w-full px-3 py-2.5 text-[14px]`;
-const headerButtonClass =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors duration-[120ms] hover:bg-white/[0.06] hover:text-[#fafafa]";
 
 interface MeetSettingsPanelProps {
   onOpenAiSettings?: () => void;
@@ -747,28 +744,20 @@ export default function MeetSettingsPanel(props: MeetSettingsPanelProps) {
       aria-label="Host controls"
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full flex-col overflow-hidden border-l border-white/10 bg-[#18181b] animate-panel-in sm:w-[360px]"
     >
-      <div className="flex shrink-0 items-center gap-2 border-b border-white/10 px-4 py-3">
-        {page === "controls" ? null : (
-          <button
-            type="button"
-            autoFocus
-            aria-label="Back to host controls"
-            onClick={() => {
-              setView({ page: "controls", returnedFrom: page });
-              saves.forgetFailures();
-            }}
-            className={`${headerButtonClass} -ml-2`}
-          >
-            <ArrowLeft aria-hidden size={18} strokeWidth={ICON_STROKE} />
-          </button>
-        )}
-        <h2 className="min-w-0 flex-1 truncate text-[15px] font-semibold text-[#fafafa]">
-          {PAGE_TITLES[page]}
-        </h2>
-        <button type="button" onClick={onClose} aria-label="Close host controls" className={headerButtonClass}>
-          <X aria-hidden size={18} strokeWidth={ICON_STROKE} />
-        </button>
-      </div>
+      <PanelHeader
+        title={PAGE_TITLES[page]}
+        backLabel="Back to host controls"
+        onBack={
+          page === "controls"
+            ? undefined
+            : () => {
+                setView({ page: "controls", returnedFrom: page });
+                saves.forgetFailures();
+              }
+        }
+        onClose={onClose}
+        closeLabel="Close host controls"
+      />
       <PanelNoticeSlot />
       <div
         key={page}

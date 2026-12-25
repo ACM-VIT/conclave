@@ -6,16 +6,14 @@ import { useGame } from "@conclave/apps-sdk";
 import type { GameConfig, GameOptionSpec } from "@conclave/apps-sdk";
 import { color, radius } from "@conclave/ui-tokens";
 import {
-  GAME_DOCK_HEADER_CLASS,
   GAME_DOCK_PANEL_CLASS,
-  GAME_DOCK_TITLE_CLASS,
-  GameDockCloseButton,
   GameDockResizeHandle,
   GhostButton,
   HEAD_FONT,
   PrimaryButton,
 } from "./gameUi";
 import PanelNoticeSlot from "../PanelNoticeSlot";
+import PanelHeader from "../PanelHeader";
 
 type CatalogEntry = {
   id: string;
@@ -152,22 +150,14 @@ export function GamesPanel({
         maxWidth={maxDockWidth}
         onWidthChange={onDockWidthChange}
       />
-      <div className={GAME_DOCK_HEADER_CLASS}>
-        {configuring && !vote ? (
-          <button
-            type="button"
-            onClick={() => setConfiguring(null)}
-            aria-label="Back"
-            className="-ml-1 mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-          >
-            <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden>
-              <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        ) : null}
-        <h2 className={GAME_DOCK_TITLE_CLASS}>{title}</h2>
-        <GameDockCloseButton onClose={onClose} label="Close games" />
-      </div>
+      <PanelHeader
+        title={title}
+        backLabel="Back"
+        onBack={configuring && !vote ? () => setConfiguring(null) : undefined}
+        onClose={onClose}
+        closeLabel="Close games"
+        closeTitle="Close games"
+      />
 
       <PanelNoticeSlot />
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">

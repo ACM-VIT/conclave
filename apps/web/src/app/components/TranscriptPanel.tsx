@@ -15,7 +15,6 @@ import {
   ListTodo,
   Loader2,
   Lock,
-  MessageSquareText,
   Pause,
   Play,
   RefreshCw,
@@ -23,7 +22,6 @@ import {
   Settings2,
   Square,
   Tag,
-  X,
 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import type {
@@ -80,6 +78,8 @@ import { useAiModels } from "../hooks/useAiModels";
 import RoomAiSettings from "./RoomAiSettings";
 import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRoomAi";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import PanelHeader, { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
+import PanelTabs from "./PanelTabs";
 
 interface TranscriptPanelProps {
   roomAi?: RoomAiController;
@@ -91,6 +91,12 @@ interface TranscriptPanelProps {
 }
 
 type TranscriptTab = "transcript" | "ask" | "minutes";
+
+const TRANSCRIPT_TABS: readonly { id: TranscriptTab; label: string }[] = [
+  { id: "transcript", label: "Transcript" },
+  { id: "ask", label: "Ask" },
+  { id: "minutes", label: "Minutes" },
+];
 
 type TranscriptGroup = {
   key: string;
@@ -1090,16 +1096,16 @@ export default function TranscriptPanel({
     transcript.canTakeover &&
     keysOutliveTakeover &&
     switchProvider === sessionProvider;
-  const tabs = useMemo<TranscriptTab[]>(
+  const tabs = useMemo(
     () =>
       transcript.isViewOnly
-        ? ["transcript", "minutes"]
-        : ["transcript", "ask", "minutes"],
+        ? TRANSCRIPT_TABS.filter((tab) => tab.id !== "ask")
+        : TRANSCRIPT_TABS,
     [transcript.isViewOnly],
   );
 
   useEffect(() => {
-    if (!tabs.includes(activeTab)) {
+    if (!tabs.some((tab) => tab.id === activeTab)) {
       setActiveTab("transcript");
     }
   }, [activeTab, tabs]);
@@ -1129,78 +1135,35 @@ export default function TranscriptPanel({
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full flex-col border-l border-white/10 bg-[#18181b] animate-panel-in sm:w-[360px]"
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
-      <div className="shrink-0 border-b border-white/10 px-4 py-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#fafafa]">
-              Transcript
-              <span className="inline-flex shrink-0 items-center rounded-md border border-[#F95F4A]/30 bg-[#F95F4A]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F95F4A]">
-                Beta
-              </span>
-            </h2>
-            {isRunning && session.controller ? (
-              <p className="mt-0.5 truncate text-[11.5px] text-[#a1a1aa]">
-                Hosted by {session.controller.displayName}
-                {session.keySource === "global" ? "" : ""}
-              </p>
-            ) : transcript.isViewOnly ? (
-              <p className="mt-0.5 truncate text-[11.5px] text-[#a1a1aa]">
-                View only
-              </p>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1">
-            {roomAi && !transcript.isViewOnly ? (
-              <button
-                type="button"
-                onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
-                aria-label="Room AI settings"
-                aria-expanded={settingsOpen}
-                title="Room AI settings"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] hover:bg-white/[0.06] hover:text-white"
-              >
-                <Settings2 size={16} />
-              </button>
-            ) : null}
-            <button
-              onClick={onClose}
-              aria-label="Close transcript"
-              title="Close transcript"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-            >
-              <X size={18} strokeWidth={1.75} />
-            </button>
-          </div>
-        </div>
-
-        {isRunning ? (
-          <div className="mt-3 flex items-center gap-2">
-            {tabs.map((tab) => {
-              const Icon =
-                tab === "transcript"
-                  ? FileText
-                  : tab === "ask"
-                    ? MessageSquareText
-                    : ListChecks;
-              return (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={[
-                    "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold capitalize transition-colors",
-                    activeTab === tab
-                      ? "bg-white/[0.10] text-[#fafafa]"
-                      : "text-[#a1a1aa] hover:bg-white/[0.05] hover:text-[#fafafa]",
-                  ].join(" ")}
-                >
-                  <Icon size={14} strokeWidth={1.8} />
-                  {tab}
-                </button>
-              );
-            })}
-          </div>
+      <PanelHeader
+        title="Transcript"
+        note={
+          isRunning && session.controller
+            ? `Hosted by ${session.controller.displayName}`
+            : transcript.isViewOnly
+              ? "View only"
+              : "Beta"
+        }
+        onClose={onClose}
+        closeLabel="Close transcript"
+        closeTitle="Close transcript"
+      >
+        {roomAi && !transcript.isViewOnly ? (
+          <button
+            type="button"
+            aria-label="Room AI settings"
+            aria-expanded={settingsOpen}
+            title="Room AI settings"
+            onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
+            className={PANEL_ICON_BUTTON_CLASS}
+          >
+            <Settings2 size={16} />
+          </button>
         ) : null}
-      </div>
+      </PanelHeader>
+      {isRunning ? (
+        <PanelTabs tabs={tabs} active={activeTab} onChange={setActiveTab} idPrefix="transcript" />
+      ) : null}
       <PanelNoticeSlot />
 
       {settingsOpen && roomAi ? (
@@ -1339,7 +1302,12 @@ export default function TranscriptPanel({
             </div>
           </div>
 
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div
+            id={`transcript-tabpanel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`transcript-tab-${activeTab}`}
+            className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
             {activeTab === "transcript" ? (
               <TranscriptView segments={transcript.allSegments} />
             ) : activeTab === "ask" && !transcript.isViewOnly ? (

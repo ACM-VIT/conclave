@@ -1267,7 +1267,6 @@ export default function MeetsMainContent({
     setParticipantAudioBlocked(false);
     setParticipantAudioPlaybackAttempt(0);
   }, [isJoined]);
-  const visibleParticipantCount = nonSystemParticipants.length;
   const mentionableParticipants = useMemo(
     () =>
       nonSystemParticipants
@@ -3171,7 +3170,6 @@ export default function MeetsMainContent({
         <MeetViewPanel
           settings={viewSettings}
           onSettingsChange={onViewSettingsChange}
-          participantCount={visibleParticipantCount + 1}
           onClose={handleCloseViewPanel}
         />
       )}
