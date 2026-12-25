@@ -78,6 +78,7 @@ async function joinWith(mic: State, camera: State) {
       if (failing) throw FAILURES[(failing === "microphone" ? mic : camera) as Exclude<State, "ok">]();
       return {} as MediaStream;
     },
+    stillWanted: () => true,
   });
   return createMediaDeviceError(failures, "PERMISSION_DENIED");
 }

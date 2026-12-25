@@ -21,6 +21,7 @@ export class World {
   holds = new Set<Hold>();
   pending: Array<{ hold: Hold; release: () => void }> = [];
   failCaptures: Kind[] = [];
+  unpluggedDevices = new Set<string>();
   joinRefusal: string | null = null;
   produceRoundTripMs = Number(process.env.IN_CALL_PRODUCE_RTT_MS ?? 0);
   roundTripsInFlight = 0;
@@ -677,6 +678,11 @@ export const installMediaWorld = (world: World) => {
       const kinds: Kind[] = [];
       if (constraints?.audio) kinds.push("audio");
       if (constraints?.video) kinds.push("video");
+      if (kinds.some((kind) => world.unpluggedDevices.has(deviceIdOf(constraints?.[kind])))) {
+        const error = new Error("the device is not plugged in");
+        error.name = "OverconstrainedError";
+        throw error;
+      }
       const failed = kinds.find((kind) => world.failCaptures.includes(kind));
       if (failed) {
         const error = new Error(`${failed} unavailable`);
@@ -693,7 +699,7 @@ export const installMediaWorld = (world: World) => {
       { kind: "audioinput", deviceId: "mic-2", label: "Mic 2", groupId: "g2" },
       { kind: "videoinput", deviceId: "default", label: "Camera", groupId: "g3" },
       { kind: "videoinput", deviceId: "cam-2", label: "Camera 2", groupId: "g4" },
-    ]),
+    ].filter(({ deviceId }) => !world.unpluggedDevices.has(deviceId))),
     addEventListener: vi.fn((type: string, listener: () => void) => {
       if (type === "devicechange") world.deviceListeners.add(listener);
     }),
@@ -716,6 +722,8 @@ export type RigApi = {
   state: RigState;
   media: ReturnType<typeof useMeetMedia>;
   socket: ReturnType<typeof useMeetSocket>;
+  selected: Partial<Record<Kind, string>>;
+  switchDevice: (kind: Kind, deviceId: string) => Promise<void>;
   setNoiseCancellation: (enabled: boolean) => void;
   setVideoEffects: (count: number) => void;
 };
@@ -731,7 +739,12 @@ const withDefaults = <T extends object>(supplied: T) =>
           : undefined,
   });
 
-export const createInCallRig = async (world: World, { noiseCancellation = false } = {}) => {
+export type InCallRigOptions = { noiseCancellation?: boolean; picks?: Partial<Record<Kind, string>> };
+
+export const createInCallRig = async (
+  world: World,
+  { noiseCancellation = false, picks = {} }: InCallRigOptions = {},
+) => {
   const { socket, dispatch } = createSocket(world);
   let connections = 0;
   const io = vi.fn(() => {
@@ -761,8 +774,8 @@ export const createInCallRig = async (world: World, { noiseCancellation = false 
     const state = useMeetState({ initialRoomId: "test-room", deviceIntents: refs.deviceIntents });
     const [isNoiseCancellationEnabled, setNoiseCancellation] = useState(noiseCancellation);
     const [activeVideoEffectsCount, setVideoEffects] = useState(0);
-    const [selectedAudioInputDeviceId, setSelectedAudioInputDeviceId] = useState<string | undefined>(undefined);
-    const [selectedVideoInputDeviceId, setSelectedVideoInputDeviceId] = useState<string | undefined>(undefined);
+    const [selectedAudioInputDeviceId, setSelectedAudioInputDeviceId] = useState(picks.audio);
+    const [selectedVideoInputDeviceId, setSelectedVideoInputDeviceId] = useState(picks.video);
     const ensureProducerTransportRef = useRef<(() => Promise<unknown>) | null>(null);
     const republishScreenShareRef = useRef(null);
     const getVideoPublishTrackRef = useRef(null);
@@ -887,7 +900,20 @@ export const createInCallRig = async (world: World, { noiseCancellation = false 
       ensureProducerTransportRef.current = socketApi.ensureProducerTransport as () => Promise<unknown>;
     }, [socketApi.ensureProducerTransport]);
 
-    rig = { refs, state, media, socket: socketApi, setNoiseCancellation, setVideoEffects };
+    rig = {
+      refs,
+      state,
+      media,
+      socket: socketApi,
+      selected: { audio: selectedAudioInputDeviceId, video: selectedVideoInputDeviceId },
+      switchDevice: (kind, deviceId) => {
+        if (kind === "audio") return media.handleAudioInputDeviceChange(deviceId);
+        setSelectedVideoInputDeviceId(deviceId);
+        return media.handleVideoInputDeviceChange(deviceId);
+      },
+      setNoiseCancellation,
+      setVideoEffects,
+    };
     return null;
   }
 

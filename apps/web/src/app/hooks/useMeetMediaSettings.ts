@@ -25,6 +25,8 @@ interface UseMeetMediaSettingsOptions {
   videoQualityRef: React.MutableRefObject<VideoQuality>;
   networkManagedVideoQualityRef?: React.MutableRefObject<boolean>;
   allowNetworkAutoDowngrade: boolean;
+  initialAudioInputDeviceId?: string;
+  initialVideoInputDeviceId?: string;
 }
 
 const getInitialVideoQuality = (
@@ -50,6 +52,8 @@ export function useMeetMediaSettings({
   videoQualityRef,
   networkManagedVideoQualityRef,
   allowNetworkAutoDowngrade,
+  initialAudioInputDeviceId,
+  initialVideoInputDeviceId,
 }: UseMeetMediaSettingsOptions) {
   const [mediaQualitySettings, setMediaQualitySettingsState] =
     useState<MediaQualitySettings>(readStoredMediaQualitySettings);
@@ -69,11 +73,11 @@ export function useMeetMediaSettings({
     getInitialNoiseCancellationEnabled,
   );
   const [selectedAudioInputDeviceId, setSelectedAudioInputDeviceId] =
-    useState<string>();
+    useState(initialAudioInputDeviceId);
   const [selectedAudioOutputDeviceId, setSelectedAudioOutputDeviceId] =
     useState<string>();
   const [selectedVideoInputDeviceId, setSelectedVideoInputDeviceId] =
-    useState<string>();
+    useState(initialVideoInputDeviceId);
 
   if (mediaQualitySettingsRef.current !== mediaQualitySettings) {
     mediaQualitySettingsRef.current = mediaQualitySettings;

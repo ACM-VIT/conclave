@@ -2605,6 +2605,10 @@ export default function MeetsMainContent({
             videoEffects={videoEffects}
             onVideoEffectsChange={onVideoEffectsChange}
             onPrejoinMediaCommit={onPrejoinMediaCommit}
+            selectedAudioInputDeviceId={selectedAudioInputDeviceId}
+            selectedVideoInputDeviceId={selectedVideoInputDeviceId}
+            onAudioInputDeviceChange={onAudioInputDeviceChange}
+            onVideoInputDeviceChange={onVideoInputDeviceChange}
             onEnterStart={onEnterMeetingStart}
           />
         )

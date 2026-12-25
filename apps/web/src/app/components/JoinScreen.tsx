@@ -11,15 +11,13 @@ import {
   Mic,
   MicOff,
   Plus,
-  ChevronDown,
   Check,
   Link2,
   Link2Off,
   Info,
   X,
-  type LucideIcon,
 } from "lucide-react";
-import { memo, useCallback, useEffect, useEffectEvent, useId, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import { prefetchConclaveAnimation } from "../lib/conclaveAnimation";
 import { prefetchConclaveLock } from "../lib/conclaveSound";
 import type { Dispatch, SetStateAction } from "react";
@@ -55,6 +53,8 @@ import { markMeetingCreatedHere } from "../lib/new-meeting";
 import type { SetupNotice } from "../lib/setup-notice";
 import RoomPresenceBadge from "./RoomPresenceBadge";
 import BlockedMediaDialog from "./BlockedMediaDialog";
+import DeviceSelect from "./DeviceSelect";
+import { useInputDevices } from "../hooks/useInputDevices";
 import { useMediaPermissionState } from "../hooks/useMediaPermissionState";
 import {
   blockedDevicesNowGranted,
@@ -79,6 +79,7 @@ import {
   MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
 } from "../lib/media-capture-timeout";
 import { onCapturesReleased } from "../lib/media-captures";
+import { captureOrDefault } from "../lib/picked-device";
 import { prewarmVideoEffectsAssetsDeferred } from "../lib/video-effects-lazy";
 import type { VideoEffectsBridgeState } from "./VideoEffectsBridge";
 import {
@@ -160,7 +161,10 @@ const buildGuestUser = (
 };
 
 type PrejoinMediaKind = "audio" | "video";
-type PrejoinCapture = { source: "choice" | "restore" | "permissions" };
+type PrejoinCapture = { source: "choice" | "restore" | "permissions" | "names"; borrowed?: MediaStream };
+const stopBorrowed = (capture: PrejoinCapture | undefined) =>
+  capture?.borrowed?.getTracks().forEach((track) => track.stop());
+type BlockedRequest = { device: BlockedDevice; asked: "capture" | "names" };
 type PrejoinCaptureSlots = Partial<Record<PrejoinMediaKind, PrejoinCapture>>;
 const PREJOIN_MEDIA_KINDS: readonly PrejoinMediaKind[] = ["audio", "video"];
 
@@ -195,6 +199,10 @@ interface JoinScreenProps {
   videoEffects: VideoEffectsState;
   onVideoEffectsChange: Dispatch<SetStateAction<VideoEffectsState>>;
   onPrejoinMediaCommit?: (handoff: PrejoinMediaHandoff) => void;
+  selectedAudioInputDeviceId?: string;
+  selectedVideoInputDeviceId?: string;
+  onAudioInputDeviceChange?: (deviceId: string) => void;
+  onVideoInputDeviceChange?: (deviceId: string) => void;
   onEnterStart?: (action: "new" | "join") => void;
 }
 
@@ -275,64 +283,6 @@ const warnJoinMedia = (event: string, payload?: unknown) => {
   console.warn(`[JoinScreen media] ${event}`, payload);
 };
 
-type DeviceOption = { deviceId: string; label: string };
-
-const deviceLabel = (options: DeviceOption[], selectedId: string) =>
-  (options.find((option) => option.deviceId === selectedId) ?? options[0])?.label;
-
-function DeviceSelect({
-  icon: Icon,
-  value,
-  options,
-  onChange,
-  ariaLabel,
-  placeholder,
-}: {
-  icon: LucideIcon;
-  value: string;
-  options: DeviceOption[];
-  onChange: (deviceId: string) => void;
-  ariaLabel: string;
-  placeholder: string;
-}) {
-  const disabled = options.length === 0;
-  return (
-    <div className="relative min-w-0">
-      <Icon
-        size={15}
-        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#fafafa]/45"
-      />
-      <select
-        aria-label={ariaLabel}
-        disabled={disabled}
-        value={disabled ? "" : value || options[0]?.deviceId || ""}
-        onChange={(event) => onChange(event.target.value)}
-        className="h-10 w-full cursor-pointer appearance-none truncate rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-8 text-[13px] text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.05] focus:border-[#F95F4A]/60 focus:outline-none disabled:cursor-default disabled:text-[#fafafa]/40 disabled:hover:bg-white/[0.03]"
-      >
-        {disabled ? (
-          <option value="" className="bg-[#18181b] text-[#fafafa]">
-            {placeholder}
-          </option>
-        ) : (
-          options.map((option) => (
-            <option
-              key={option.deviceId}
-              value={option.deviceId}
-              className="bg-[#18181b] text-[#fafafa]"
-            >
-              {option.label}
-            </option>
-          ))
-        )}
-      </select>
-      <ChevronDown
-        size={15}
-        className={`pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 ${disabled ? "text-[#fafafa]/20" : "text-[#fafafa]/45"}`}
-      />
-    </div>
-  );
-}
-
 function JoinScreen({
   roomId,
   onRoomIdChange,
@@ -360,6 +310,10 @@ function JoinScreen({
   videoEffects,
   onVideoEffectsChange,
   onPrejoinMediaCommit,
+  selectedAudioInputDeviceId,
+  selectedVideoInputDeviceId,
+  onAudioInputDeviceChange,
+  onVideoInputDeviceChange,
   onEnterStart,
 }: JoinScreenProps) {
   const pageClientId = resolveMeetingClientId(clientId);
@@ -397,10 +351,8 @@ function JoinScreen({
   const [isEffectsOpen, setIsEffectsOpen] = useState(false);
   const [guestName, setGuestName] = useState("");
   const [isSigningOut, setIsSigningOut] = useState(false);
-  const [audioInputs, setAudioInputs] = useState<DeviceOption[]>([]);
-  const [videoInputs, setVideoInputs] = useState<DeviceOption[]>([]);
-  const [selectedAudioId, setSelectedAudioId] = useState("");
-  const [selectedVideoId, setSelectedVideoId] = useState("");
+  const { microphones, cameras, refreshDevices } = useInputDevices();
+  const [lastLiveIds, setLastLiveIds] = useState<Partial<Record<PrejoinMediaKind, string>>>({});
   const [pending, setPending] = useState<{ mode: "new" | "join"; destination: RoomDestination } | null>(null);
 
   const { data: session } = useSession();
@@ -443,32 +395,37 @@ function JoinScreen({
   const previewStream = processedPreviewStream ?? localStream;
   const cameraPermissionState = useMediaPermissionState("camera");
   const microphonePermissionState = useMediaPermissionState("microphone");
-  const [blockedDevices, setBlockedDevices] = useState<BlockedDevice[]>([]);
+  const [blockedRequests, setBlockedRequests] = useState<BlockedRequest[]>([]);
+  const blockedDevices = blockedRequests.map(({ device }) => device);
   const [isRetryingBlocked, setIsRetryingBlocked] = useState(false);
   const blockedRetryRef = useRef<AbortController | null>(null);
   const markDeviceAvailable = (kind: PrejoinMediaKind) => {
     const device = BLOCKED_DEVICE_OF[kind];
-    setBlockedDevices((current) =>
-      current.includes(device)
-        ? current.filter((candidate) => candidate !== device)
+    setBlockedRequests((current) =>
+      current.some((request) => request.device === device)
+        ? current.filter((request) => request.device !== device)
         : current,
     );
   };
-  const reportCaptureFailure = (kind: PrejoinMediaKind, error: unknown) => {
+  const reportCaptureFailure = (
+    kind: PrejoinMediaKind,
+    error: unknown,
+    asked: BlockedRequest["asked"] = "capture",
+  ) => {
     const device = BLOCKED_DEVICE_OF[kind];
     void isCaptureBlocked(device, error).then((blocked) => {
       if (!blocked || captureSlotsRef.current[kind]) return;
-      if (kind === "video" && audioOnlyRef.current) return;
+      if (asked === "capture" && kind === "video" && audioOnlyRef.current) return;
       const isLive = localStreamRef.current
         ?.getTracks()
         .some((track) => track.kind === kind && track.readyState === "live");
       if (isLive) return;
-      setBlockedDevices((current) =>
-        current.includes(device)
-          ? current
-          : BLOCKED_DEVICE_ORDER.filter(
-              (candidate) => candidate === device || current.includes(candidate),
-            ),
+      setBlockedRequests((current) =>
+        BLOCKED_DEVICE_ORDER.flatMap((candidate) =>
+          candidate === device
+            ? [{ device, asked }]
+            : current.filter((request) => request.device === candidate),
+        ),
       );
     });
   };
@@ -499,6 +456,10 @@ function JoinScreen({
   };
 
   const setCaptureSlots = (next: PrejoinCaptureSlots) => {
+    for (const kind of PREJOIN_MEDIA_KINDS) {
+      const owner = captureSlotsRef.current[kind];
+      if (owner !== next[kind]) stopBorrowed(owner);
+    }
     captureSlotsRef.current = next;
     setIsRequestingPermissions(
       PREJOIN_MEDIA_KINDS.some((kind) => next[kind]?.source === "permissions"),
@@ -527,8 +488,13 @@ function JoinScreen({
     const next = { ...captureSlotsRef.current };
     for (const kind of kinds) next[kind] = owner;
     setCaptureSlots(next);
+    const currentKinds = () => kinds.filter((kind) => captureSlotsRef.current[kind] === owner);
     return {
-      currentKinds: () => kinds.filter((kind) => captureSlotsRef.current[kind] === owner),
+      currentKinds,
+      borrow: (stream: MediaStream) => {
+        owner.borrowed = stream;
+        if (currentKinds().length === 0) stopBorrowed(owner);
+      },
       release: () => cancelCaptures((candidate) => candidate === owner),
     };
   };
@@ -584,13 +550,24 @@ function JoinScreen({
     cancelCaptures((owner) => owner.source === "restore");
   };
 
+  const pickedDeviceId = (kind: PrejoinMediaKind) =>
+    kind === "audio" ? selectedAudioInputDeviceId : selectedVideoInputDeviceId;
+  const recordPick = (kind: PrejoinMediaKind, deviceId: string) =>
+    (kind === "audio" ? onAudioInputDeviceChange : onVideoInputDeviceChange)?.(deviceId);
+  const previewConstraints = (
+    kind: PrejoinMediaKind,
+    deviceId = pickedDeviceId(kind),
+  ): MediaTrackConstraints => ({
+    ...(kind === "audio"
+      ? DEFAULT_AUDIO_CONSTRAINTS
+      : getPrejoinVideoConstraints(shouldRunPreviewVideoEffects)),
+    ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+  });
+
   const requestMicrophoneAndCamera = async () => {
     markUserMediaChoice();
     const wantsVideo = !audioOnlyRef.current;
     const request = beginCapture("permissions", wantsVideo ? PREJOIN_MEDIA_KINDS : ["audio"]);
-    const videoConstraints = wantsVideo
-      ? getPrejoinVideoConstraints(shouldRunPreviewVideoEffects)
-      : false;
     const permissionCapture = (constraints: MediaStreamConstraints, label: string) =>
       getUserMediaWithTimeout(constraints, {
         label,
@@ -600,7 +577,7 @@ function JoinScreen({
     setPermissionRequestError(null);
     try {
       const stream = await permissionCapture(
-        { audio: DEFAULT_AUDIO_CONSTRAINTS, video: videoConstraints },
+        { audio: previewConstraints("audio"), video: wantsVideo && previewConstraints("video") },
         "prejoin microphone and camera permission request",
       );
       const grantedKinds = request.currentKinds();
@@ -613,21 +590,24 @@ function JoinScreen({
         error: err instanceof Error ? { name: err.name, message: err.message } : err,
       });
       const results = await Promise.allSettled(retryKinds.map((kind) =>
-        permissionCapture(
-          kind === "audio" ? { audio: DEFAULT_AUDIO_CONSTRAINTS } : { video: videoConstraints },
-          `prejoin ${kind} fallback permission request`,
+        captureOrDefault(
+          { [kind]: previewConstraints(kind) },
+          (constraints) => permissionCapture(constraints, `prejoin ${kind} fallback permission request`),
+          () => request.currentKinds().includes(kind),
         ),
       ));
       const tracks = results.flatMap((result) =>
-        result.status === "fulfilled" ? result.value.getTracks() : [],
+        result.status === "fulfilled" ? result.value.stream.getTracks() : [],
       );
       const currentKinds = request.currentKinds();
       replacePreviewTracks(currentKinds, tracks);
       results.forEach((result, index) => {
         const kind = retryKinds[index];
         if (!currentKinds.includes(kind)) return;
-        if (result.status === "fulfilled") markDeviceAvailable(kind);
-        else reportCaptureFailure(kind, result.reason);
+        if (result.status === "fulfilled") {
+          markDeviceAvailable(kind);
+          if (result.value.replacement) recordPick(kind, result.value.replacement.deviceId);
+        } else reportCaptureFailure(kind, result.reason);
       });
       if (currentKinds.length === 0) return;
       const missing = currentKinds.filter(
@@ -726,6 +706,7 @@ function JoinScreen({
     return () => {
       blockedRetryRef.current?.abort();
       blockedRetryRef.current = null;
+      PREJOIN_MEDIA_KINDS.forEach((kind) => stopBorrowed(captureSlotsRef.current[kind]));
       captureSlotsRef.current = {};
       const handedOffTrackIds = handedOffTrackIdsRef.current;
       logJoinMedia("unmount_stop_local_stream", {
@@ -788,16 +769,16 @@ function JoinScreen({
   ) => {
     if (kind === "video" && audioOnlyRef.current) return;
     const request = beginCapture(source, [kind]);
-    const constraints = kind === "audio"
-      ? DEFAULT_AUDIO_CONSTRAINTS
-      : getPrejoinVideoConstraints(shouldRunPreviewVideoEffects);
+    const liveTrack = () => livePreviewTracks().find((track) => track.kind === kind);
+    const isSwitch = Boolean(liveTrack());
     try {
-      const stream = await getUserMediaWithTimeout(
-        { [kind]: deviceId ? { ...constraints, deviceId: { exact: deviceId } } : constraints },
-        {
-          label: `prejoin ${kind} ${deviceId ? "device switch" : "toggle"}`,
+      const { stream, replacement } = await captureOrDefault(
+        { [kind]: previewConstraints(kind, deviceId) },
+        (constraints) => getUserMediaWithTimeout(constraints, {
+          label: `prejoin ${kind} ${isSwitch ? "device switch" : "toggle"}`,
           timeoutMs: MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
-        },
+        }),
+        () => !isSwitch && request.currentKinds().length > 0,
       );
       const tracks = stream.getTracks();
       const currentKinds = request.currentKinds();
@@ -806,15 +787,37 @@ function JoinScreen({
         return;
       }
       replacePreviewTracks(currentKinds, tracks);
-      if (currentKinds.includes(kind)) markDeviceAvailable(kind);
+      if (!currentKinds.includes(kind)) return;
+      markDeviceAvailable(kind);
+      if (replacement) recordPick(kind, replacement.deviceId);
     } catch (err) {
       if (request.currentKinds().length !== 0) {
+        const keptId = liveTrack()?.getSettings().deviceId;
+        if (keptId) recordPick(kind, keptId);
         warnJoinMedia("get_user_media_preview_failed", {
           kind, deviceId,
           error: err instanceof Error ? { name: err.name, message: err.message } : err,
         });
         if (source === "choice") reportCaptureFailure(kind, err);
       }
+    } finally {
+      request.release();
+    }
+  };
+
+  const revealDevices = async (kind: PrejoinMediaKind) => {
+    if (captureSlotsRef.current[kind]) return;
+    if (livePreviewTracks().some((track) => track.kind === kind)) return refreshDevices();
+    const request = beginCapture("names", [kind]);
+    try {
+      request.borrow(await getUserMediaWithTimeout(
+        { [kind]: true },
+        { label: `prejoin ${kind} device names`, timeoutMs: MEDIA_CAPTURE_PERMISSION_TIMEOUT_MS },
+      ));
+      await refreshDevices();
+      if (request.currentKinds().length > 0) markDeviceAvailable(kind);
+    } catch (err) {
+      if (request.currentKinds().length > 0) reportCaptureFailure(kind, err, "names");
     } finally {
       request.release();
     }
@@ -913,7 +916,11 @@ function JoinScreen({
       settlePreviewForEntry();
       saveRejoinIntent(
         { roomId: destination.roomCode, clientId: destination.clientId },
-        previewMedia(livePreviewTracks()),
+        {
+          ...previewMedia(livePreviewTracks()),
+          microphoneId: selectedAudioInputDeviceId,
+          cameraId: selectedVideoInputDeviceId,
+        },
       );
       window.location.assign(path);
       return;
@@ -933,11 +940,16 @@ function JoinScreen({
     const retry = new AbortController();
     blockedRetryRef.current = retry;
     setIsRetryingBlocked(true);
+    const askedFor = (device: BlockedDevice, asked: BlockedRequest["asked"]) =>
+      devices.includes(device) &&
+      blockedRequests.some((request) => request.device === device && request.asked === asked);
     try {
-      if (devices.includes("microphone") && !isMicOn) await toggleMic();
+      if (askedFor("microphone", "names")) await revealDevices("audio");
+      if (askedFor("microphone", "capture") && !isMicOn) await toggleMic();
       if (retry.signal.aborted) return;
+      if (askedFor("camera", "names")) await revealDevices("video");
       if (
-        devices.includes("camera") &&
+        askedFor("camera", "capture") &&
         !audioOnlyRef.current &&
         !livePreviewTracks().some((track) => track.kind === "video")
       ) {
@@ -1089,53 +1101,28 @@ function JoinScreen({
       )
     : undefined;
 
-  const refreshDevices = useCallback(async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    try {
-      const devices = await navigator.mediaDevices.enumerateDevices();
-      setAudioInputs(
-        devices
-          .filter((d) => d.kind === "audioinput" && d.deviceId)
-          .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Microphone ${i + 1}` })),
-      );
-      setVideoInputs(
-        devices
-          .filter((d) => d.kind === "videoinput" && d.deviceId)
-          .map((d, i) => ({ deviceId: d.deviceId, label: d.label || `Camera ${i + 1}` })),
-      );
-    } catch {
+  useEffect(() => {
+    if (isRoutedRoom) document.getElementById(codeInputId)?.focus({ preventScroll: true });
+  }, [codeInputId, isRoutedRoom]);
+
+  useEffect(() => {
+    void refreshDevices();
+  }, [cameraPermissionState, microphonePermissionState, localStream, refreshDevices]);
+
+  useEffect(() => {
+    for (const track of localStream?.getTracks() ?? []) {
+      const { deviceId } = track.getSettings();
+      if (deviceId) setLastLiveIds((ids) => ({ ...ids, [track.kind]: deviceId }));
     }
-  }, []);
+  }, [localStream]);
 
-  useEffect(() => {
-    void refreshDevices();
-    if (!navigator.mediaDevices?.addEventListener) return;
-    const onDeviceChange = () => {
-      void refreshDevices();
-    };
-    navigator.mediaDevices.addEventListener("devicechange", onDeviceChange);
-    return () =>
-      navigator.mediaDevices.removeEventListener("devicechange", onDeviceChange);
-  }, [refreshDevices]);
-
-  useEffect(() => {
-    void refreshDevices();
-    const videoId = localStream?.getVideoTracks()[0]?.getSettings().deviceId;
-    if (videoId) setSelectedVideoId(videoId);
-    const audioId = localStream?.getAudioTracks()[0]?.getSettings().deviceId;
-    if (audioId) setSelectedAudioId(audioId);
-  }, [localStream, refreshDevices]);
-
-  const handleSelectVideoDevice = (deviceId: string) => {
+  const pickDevice = (kind: PrejoinMediaKind, deviceId: string) => {
+    const pending = captureSlotsRef.current[kind];
+    const isTurningOn = Boolean(pending && pending.source !== "names");
+    const isOn = kind === "audio" ? isMicOn : isCameraOn;
     markUserMediaChoice();
-    setSelectedVideoId(deviceId);
-    if (isCameraOn) return capturePreviewDevice("video", "choice", deviceId);
-  };
-
-  const handleSelectAudioDevice = (deviceId: string) => {
-    markUserMediaChoice();
-    setSelectedAudioId(deviceId);
-    if (isMicOn) return capturePreviewDevice("audio", "choice", deviceId);
+    recordPick(kind, deviceId);
+    if (isOn || isTurningOn) void capturePreviewDevice(kind, "choice", deviceId);
   };
 
   const inviteLink =
@@ -1150,11 +1137,21 @@ function JoinScreen({
     onDisplayNameInputChange(nextName);
   };
 
+  const joinButton = (
+    <button
+      onClick={joinMeeting}
+      disabled={!canSubmit}
+      className={isRoutedRoom ? CTA_PRIMARY : CTA_JOIN_INLINE}
+    >
+      Join
+    </button>
+  );
+
   return (
     <div className="relative min-h-screen w-full bg-[#0a0a0b] text-[#fafafa] [&_:is(a,button,input,select,textarea)]:scroll-mt-[calc(env(safe-area-inset-top,0px)+5rem)]">
       <main className="flex min-h-dvh w-full flex-col items-stretch px-0 pt-[calc(env(safe-area-inset-top,0px)+5rem)] sm:items-center sm:justify-center sm:px-4 sm:pb-10 short-screen:pb-4">
-        <div className="flex w-full flex-1 flex-col overflow-hidden bg-[#0e0e10] sm:block sm:flex-none sm:max-w-4xl sm:rounded-2xl sm:border sm:border-white/10 md:grid md:min-h-[520px] md:grid-cols-2 short-screen:grid short-screen:min-h-0 short-screen:grid-cols-2">
-          <div className="relative flex min-h-[calc(76px+9.25rem)] flex-1 flex-col bg-[#121214] sm:aspect-video sm:h-auto sm:flex-none md:aspect-auto md:min-h-[520px] short-screen:aspect-auto short-screen:min-h-[calc(76px+9.25rem)]">
+        <div className="flex w-full flex-1 flex-col overflow-hidden bg-[#0e0e10] sm:block sm:flex-none sm:max-w-5xl sm:rounded-2xl sm:border sm:border-white/10 md:grid md:grid-cols-2 lg:grid-cols-[4fr_3fr] short-screen:grid short-screen:grid-cols-2">
+          <div className="relative flex min-h-[calc(76px+9.25rem)] flex-1 flex-col bg-[#121214] sm:aspect-video sm:h-auto sm:flex-none md:aspect-auto short-screen:aspect-auto short-screen:min-h-[calc(76px+9.25rem)]">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -1313,7 +1310,7 @@ function JoinScreen({
                 </div>
               </div>
 
-          <div className="flex min-h-0 shrink-0 flex-col justify-start gap-3 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-4 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] md:min-h-[520px] md:justify-center short-screen:min-h-0 short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
+          <div className="flex min-h-0 shrink-0 flex-col gap-3 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-6 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] short-screen:gap-3.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
             <div className="space-y-1.5">
               <h1
                 className="text-[22px] leading-tight text-[#fafafa]"
@@ -1328,7 +1325,7 @@ function JoinScreen({
               ) : null}
             </div>
               {isSignedInUser ? (
-                <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl bg-white/[0.03] py-1.5 pl-3.5 pr-1.5">
+                <div className="flex h-12 items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] pl-4 pr-1.5 short-screen:h-11">
                   <div className="min-w-0">
                     <p className="truncate text-[13.5px] font-medium leading-5">{previewName}</p>
                     {accountDetail ? (
@@ -1359,33 +1356,37 @@ function JoinScreen({
                     placeholder="Enter your name"
                     className={FIELD}
                   />
+                  <div className="flex items-center gap-3 py-1">
+                    <div className="h-px flex-1 bg-white/10" />
+                    <span className="text-[12px] text-[#fafafa]/40">or</span>
+                    <div className="h-px flex-1 bg-white/10" />
+                  </div>
+                  <a href={getSignInHref()} className={CTA_GHOST}>
+                    Sign in
+                  </a>
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-2">
                 <DeviceSelect
                   icon={isCameraOn ? Video : VideoOff}
-                  ariaLabel="Camera"
-                  value={selectedVideoId}
-                  options={isCameraOn ? videoInputs : []}
-                  placeholder={
-                    isCameraOn
-                      ? "Camera"
-                      : deviceLabel(videoInputs, selectedVideoId) ?? "Camera off"
-                  }
-                  onChange={handleSelectVideoDevice}
+                  label="Camera"
+                  emptyLabel="No camera"
+                  isOn={isCameraOn}
+                  devices={cameras}
+                  deviceId={selectedVideoInputDeviceId ?? lastLiveIds.video}
+                  onSelect={(deviceId) => pickDevice("video", deviceId)}
+                  onReveal={() => revealDevices("video")}
                 />
                 <DeviceSelect
                   icon={isMicOn ? Mic : MicOff}
-                  ariaLabel="Microphone"
-                  value={selectedAudioId}
-                  options={isMicOn ? audioInputs : []}
-                  placeholder={
-                    isMicOn
-                      ? "Microphone"
-                      : deviceLabel(audioInputs, selectedAudioId) ?? "Mic off"
-                  }
-                  onChange={handleSelectAudioDevice}
+                  label="Microphone"
+                  emptyLabel="No mic"
+                  isOn={isMicOn}
+                  devices={microphones}
+                  deviceId={selectedAudioInputDeviceId ?? lastLiveIds.audio}
+                  onSelect={(deviceId) => pickDevice("audio", deviceId)}
+                  onReveal={() => revealDevices("audio")}
                 />
               </div>
 
@@ -1400,8 +1401,7 @@ function JoinScreen({
                   </button>
               )}
 
-
-              <div className={`space-y-1.5 ${isRoutedRoom ? "" : "pt-1 sm:pt-2"}`}>
+              <div className="space-y-1.5">
                 <div className="flex min-h-[16px] items-center gap-2">
                   <label
                     htmlFor={codeInputId}
@@ -1421,7 +1421,7 @@ function JoinScreen({
                     />
                   ) : null}
                 </div>
-                <div className={isRoutedRoom ? "space-y-1.5" : "flex gap-2"}>
+                <div className="flex gap-2">
                   <div className="relative min-w-0 flex-1">
                     <input
                       id={codeInputId}
@@ -1444,7 +1444,6 @@ function JoinScreen({
                       }}
                       placeholder="Enter a code or link"
                       readOnly={isRoutedRoom}
-                      autoFocus={isRoutedRoom}
                       aria-invalid={codeResolution.tooLong || undefined}
                       aria-describedby={
                         codeResolution.tooLong ? codeProblemId : inviteLink === null ? noLinkReasonId : undefined
@@ -1500,28 +1499,10 @@ function JoinScreen({
                           : ""}
                     </span>
                   </div>
-                  <button
-                    onClick={joinMeeting}
-                    disabled={!canSubmit}
-                    className={isRoutedRoom ? CTA_PRIMARY : CTA_JOIN_INLINE}
-                  >
-                    Join
-                  </button>
+                  {isRoutedRoom ? null : joinButton}
                 </div>
               </div>
-
-              {!isSignedInUser && (
-                <>
-                  <div className="flex items-center gap-3 py-1">
-                    <div className="h-px flex-1 bg-white/10" />
-                    <span className="text-[12px] text-[#fafafa]/40">or</span>
-                    <div className="h-px flex-1 bg-white/10" />
-                  </div>
-                  <a href={getSignInHref()} className={CTA_GHOST}>
-                    Sign in
-                  </a>
-                </>
-              )}
+              {isRoutedRoom ? joinButton : null}
           </div>
         </div>
       </main>
@@ -1538,7 +1519,7 @@ function JoinScreen({
           devices={blockedDevices}
           isRetrying={isRetryingBlocked}
           onRetry={() => void retryBlockedDevices()}
-          onClose={() => setBlockedDevices([])}
+          onClose={() => setBlockedRequests([])}
         />
       ) : null}
       {isEffectsOpen && (
