@@ -12,8 +12,20 @@ import { createSfuState } from "../server/state.js";
 type Answer = { id: string; producerId: string; error?: string; success?: boolean };
 type Handler = (data: unknown, callback: (answer: Answer) => void) => Promise<void>;
 
-const HEADER_BYTES = 12;
 const PACKETS = 20;
+const OPUS = { mimeType: "audio/opus", payloadType: 111, clockRate: 48_000, channels: 2 };
+const VP8 = { mimeType: "video/VP8", payloadType: 96, clockRate: 90_000 };
+const VP8_KEY_FRAME = [0x10, 0x00];
+
+const rtpPacket = (payloadType: number, ssrc: number, sequence: number, payload: Buffer): Buffer => {
+  const header = Buffer.alloc(12);
+  header.writeUInt8(0x80, 0);
+  header.writeUInt8(payloadType, 1);
+  header.writeUInt16BE(sequence, 2);
+  header.writeUInt32BE(sequence * 960, 4);
+  header.writeUInt32BE(ssrc, 8);
+  return Buffer.concat([header, payload]);
+};
 
 let worker: Worker;
 let router: Router;
@@ -21,7 +33,10 @@ let router: Router;
 beforeAll(async () => {
   worker = await createWorker({ logLevel: "none" });
   router = await worker.createRouter({
-    mediaCodecs: [{ kind: "audio", mimeType: "audio/opus", clockRate: 48_000, channels: 2 }],
+    mediaCodecs: [
+      { kind: "audio", mimeType: "audio/opus", clockRate: 48_000, channels: 2 },
+      { kind: "video", mimeType: "video/VP8", clockRate: 90_000 },
+    ],
   });
 });
 
@@ -66,51 +81,60 @@ const startCall = async () => {
 
   const speaker = join("speaker");
   speaker.client.producerTransport = (await router.createDirectTransport()) as unknown as WebRtcTransport;
-  const { error: publishError, producerId } = await speaker.ask("produce", {
-    kind: "audio",
-    rtpParameters: {
-      codecs: [{ mimeType: "audio/opus", payloadType: 111, clockRate: 48_000, channels: 2 }],
-      encodings: [{ ssrc: 4242 }],
-    },
-    appData: { type: "webcam" },
-  });
-  expect(publishError).toBeUndefined();
+  const publish = async (kind: "audio" | "video", codec: object, ssrcs: number[]): Promise<string> => {
+    const { error, producerId } = await speaker.ask("produce", {
+      kind,
+      rtpParameters: { codecs: [codec], encodings: ssrcs.map((ssrc) => ({ ssrc })) },
+      appData: { type: "webcam" },
+    });
+    expect(error).toBeUndefined();
+    return producerId;
+  };
+  const send = (producerId: string, packet: Buffer) => room.getActiveProducerById(producerId)?.send(packet);
 
+  const microphone = await publish("audio", OPUS, [4242]);
   let sequence = 0;
-  const speak = (): string[] => {
-    const words: string[] = [];
-    for (let index = 0; index < PACKETS; index += 1) {
+  const speak = (): string[] =>
+    Array.from({ length: PACKETS }, () => {
       sequence += 1;
       const word = `word ${sequence}`;
-      const packet = Buffer.alloc(HEADER_BYTES + word.length);
-      packet.writeUInt8(0x80, 0);
-      packet.writeUInt8(111, 1);
-      packet.writeUInt16BE(sequence, 2);
-      packet.writeUInt32BE(sequence * 960, 4);
-      packet.writeUInt32BE(4242, 8);
-      packet.write(word, HEADER_BYTES);
-      room.getActiveProducerById(producerId)?.send(packet);
-      words.push(word);
-    }
-    return words;
+      send(microphone, rtpPacket(OPUS.payloadType, 4242, sequence, Buffer.from(word)));
+      return word;
+    });
+
+  const turnOnCamera = async () => {
+    const layers = ["small", "large"].map((name, index) => ({ name, ssrc: 7000 + index }));
+    const camera = await publish("video", VP8, layers.map(({ ssrc }) => ssrc));
+    let frame = 0;
+    const film = () => {
+      frame += 1;
+      for (const { name, ssrc } of layers) {
+        send(camera, rtpPacket(VP8.payloadType, ssrc, frame, Buffer.from([...VP8_KEY_FRAME, ...Buffer.from(`frame ${name}`)])));
+      }
+    };
+    return { camera, film };
   };
 
-  const listen = async (seat: ReturnType<typeof join>) => {
-    const transport = await router.createDirectTransport();
-    seat.client.consumerTransport = transport as unknown as WebRtcTransport;
+  const receive = async (seat: ReturnType<typeof join>, producerId: string) => {
     const { error, id: consumerId } = await seat.ask("consume", {
       producerId,
       rtpCapabilities: router.rtpCapabilities,
     });
     expect(error).toBeUndefined();
-    const heard: string[] = [];
+    const received: string[] = [];
     seat.client.getConsumerById(consumerId)?.on("rtp", (packet) => {
-      heard.push(/word \d+/.exec(packet.toString("latin1"))?.[0] ?? "");
+      received.push(/(word|frame) \w+/.exec(packet.toString("latin1"))?.[0] ?? "");
     });
+    return { consumerId, received };
+  };
+  const listen = async (seat: ReturnType<typeof join>) => {
+    const transport = await router.createDirectTransport();
+    seat.client.consumerTransport = transport as unknown as WebRtcTransport;
+    const { consumerId, received: heard } = await receive(seat, microphone);
     return { ...seat, consumerId, heard, transport };
   };
 
-  return { join, listen, speak };
+  return { join, listen, receive, speak, turnOnCamera };
 };
 
 describe("a speaker in a call", () => {
@@ -157,5 +181,46 @@ describe("a speaker in a call", () => {
     const words = call.speak();
 
     await vi.waitFor(() => expect(listener.heard).toEqual(words));
+  });
+
+  it("is heard by a listener whose resume overtakes a pause further down a batch", async () => {
+    const call = await startCall();
+    const listener = await call.listen(call.join("ana"));
+    const { camera } = await call.turnOnCamera();
+    const picture = await call.receive(listener, camera);
+
+    const batch = listener.ask("setConsumerPreferencesBatch", {
+      updates: [
+        { consumerId: picture.consumerId, priority: 100 },
+        { consumerId: listener.consumerId, paused: true },
+      ],
+    });
+    const resumed = listener.ask("resumeConsumer", { consumerId: listener.consumerId });
+    expect(await Promise.all([batch, resumed])).toEqual([
+      expect.objectContaining({ success: true }),
+      expect.objectContaining({ success: true }),
+    ]);
+    const words = call.speak();
+
+    await vi.waitFor(() => expect(listener.heard).toEqual(words));
+  });
+
+  it("is seen again, on the layer asked for, when a resume overtakes a pause that picks one", async () => {
+    const call = await startCall();
+    const viewer = await call.listen(call.join("ana"));
+    const { camera, film } = await call.turnOnCamera();
+    const { consumerId, received } = await call.receive(viewer, camera);
+    for (let shot = 0; shot < 3; shot += 1) film();
+
+    await Promise.all([
+      viewer.ask("setConsumerPreferences", { consumerId, preferredLayers: { spatialLayer: 0 }, paused: true }),
+      viewer.ask("resumeConsumer", { consumerId, requestKeyFrame: true }),
+    ]);
+
+    await vi.waitFor(() => {
+      film();
+      expect(received.length).toBeGreaterThan(3);
+    });
+    expect(new Set(received)).toEqual(new Set(["frame small"]));
   });
 });

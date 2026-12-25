@@ -10,12 +10,12 @@ A speaker was once heard by only some people (issue #177). Audio consumers start
 Two pieces of server code can pause a consumer: `consume`, which never does it for audio, and `setConsumerPreferences`. No app pauses audio with the second one, and the phone app 1.0.11 never sends it. What could still go wrong was a race inside the server:
 
 - mediasoup changes `consumer.paused` only when the worker answers. `resumeConsumer` read it while a pause was on its way, saw a running consumer and sent nothing. The pause then landed.
-- `setConsumerPreferences` waited for its layers and priority before it sent the pause, so a resume that arrived later could go out first.
+- `setConsumerPreferences` waited for its layers and priority before it sent the pause, so a resume that arrived later could go out first. In a batch each pause also waited for every item before it.
 
 ## Decision
 
 - `resumeConsumer` always sends the resume. The worker handles requests in order, so it undoes any pause sent before it.
-- A pause is sent as soon as its request is handled, before layers and priority. A resume still goes last, so video starts on the right layer.
+- A pause is sent as soon as its request is handled, before layers and priority. A batch starts all its items at once. A resume still goes last, so video starts on the right layer.
 - There is no sweep. The other paths make new consumers through `consume`, so their audio starts unpaused: a reconnect, a replaced seat, a move to another server and a rebuilt transport. An ICE restart leaves the consumers as they were.
 
 ## Consequences

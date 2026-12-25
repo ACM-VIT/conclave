@@ -1769,22 +1769,17 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        const results: SetConsumerPreferencesBatchResponse["results"] = [];
-        for (const update of updates) {
-          try {
-            results.push(
-              await applyConsumerPreferencesData(room, currentClient, update),
-            );
-          } catch (error) {
-            results.push({
-              error: (error as Error).message,
+        const results: SetConsumerPreferencesBatchResponse["results"] = await Promise.all(
+          updates.map((update) =>
+            applyConsumerPreferencesData(room, currentClient, update).catch((error: Error) => ({
+              error: error.message,
               consumerId:
                 typeof update?.consumerId === "string"
                   ? update.consumerId
                   : undefined,
-            });
-          }
-        }
+            })),
+          ),
+        );
 
         respond(callback, {
           success: true,
