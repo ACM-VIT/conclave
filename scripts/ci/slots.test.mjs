@@ -47,7 +47,7 @@ const rigFor = (t) => {
   const project = (id, check = `node ${path.join(root, "work.mjs")} ${id} ${log} ${gateOf(id)}`) => {
     const dir = path.join(root, id);
     mkdirSync(dir);
-    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: id, scripts: { precheck: `node ${SLOTS} check || true`, check } }));
+    writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: id, scripts: { precheck: `node "${SLOTS}" check || true`, check } }));
     return dir;
   };
   const start = (command, args, { cwd = root, env = {} } = {}) => {
