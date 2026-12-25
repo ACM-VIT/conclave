@@ -200,6 +200,8 @@ test("ADR 0053: the caches CI restores are saved under the same keys", async () 
     assert.equal(match?.with.path, cachePath, key);
     assert.ok(saver.some((step) => step.uses?.startsWith("actions/cache/save@") && step.with.key === `\${{ steps.${match.id}.outputs.cache-primary-key }}`), key);
   }
+  const toolchains = (steps) => steps.find((step) => step.id === "toolchains").run;
+  assert.equal(toolchains(saver), toolchains(ci.jobs.ci.steps));
   const parserBuild = ci.jobs.ci.steps.find((step) => step.name === "Fetch the comment parsers").run;
   assert.ok(saver.some((step) => step.run === parserBuild), parserBuild);
   const modules = setup.runs.steps.find((step) => step.id === "modules").with.path;
