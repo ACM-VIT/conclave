@@ -260,7 +260,6 @@ export const TELEMETRY_EVENTS = {
   meet_stale_consumer_recovered: staleConsumer,
   meet_stale_consumer_recovery_failed: staleConsumer.extend({ failureReason: STALE_CONSUMER_FAILURE }),
   meet_admin_notice_received: z.object({ level: z.enum(["info", "warning", "error"]) }),
-  meet_audio_consumer_auto_resumed: z.object({ pausedForMs: ms.nullable() }),
   meet_participant_connection_state: z.object({
     state: z.enum(["reconnecting", "reconnected"]),
     downtimeMs: ms.optional(),

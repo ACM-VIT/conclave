@@ -26,10 +26,6 @@ import { createRoomRegistry } from "./roomRegistry.js";
 import { createFileRoomRecoveryStore } from "./roomRecoveryLedger.js";
 import { startRoomRecoveryPassRefresh } from "./roomRecoveryPass.js";
 import {
-  AUDIO_CONSUMER_HEAL_INTERVAL_MS,
-  healAllRooms,
-} from "./audioConsumerHeal.js";
-import {
   hasUnconfirmedRoomLeases,
   releaseAllRoomOwnerships,
   renewRoomOwnerships,
@@ -88,7 +84,6 @@ export const createSfuServer = (
   let scheduledMeetingTickTimer: NodeJS.Timeout | null = null;
   let roomOwnershipRenewTimer: NodeJS.Timeout | null = null;
   let roomLeaseRecoveryTimer: NodeJS.Timeout | null = null;
-  let audioConsumerHealTimer: NodeJS.Timeout | null = null;
   let stopRoomRecoveryPassRefresh: (() => void) | null = null;
   const workerShutdown = new AbortController();
 
@@ -142,14 +137,6 @@ export const createSfuServer = (
       scheduledMeetingTickTimer.unref();
     }
 
-    audioConsumerHealTimer = setInterval(() => {
-      healAllRooms(state).catch((error) => {
-        Logger.warn("Audio consumer heal sweep failed", error);
-      });
-    }, AUDIO_CONSUMER_HEAL_INTERVAL_MS);
-    if (audioConsumerHealTimer.unref) {
-      audioConsumerHealTimer.unref();
-    }
     stopRoomRecoveryPassRefresh = startRoomRecoveryPassRefresh(
       state,
       config.sfuSecret,
@@ -179,10 +166,6 @@ export const createSfuServer = (
     if (roomOwnershipRenewTimer) {
       clearInterval(roomOwnershipRenewTimer);
       roomOwnershipRenewTimer = null;
-    }
-    if (audioConsumerHealTimer) {
-      clearInterval(audioConsumerHealTimer);
-      audioConsumerHealTimer = null;
     }
     stopRoomRecoveryPassRefresh?.();
     stopRoomRecoveryPassRefresh = null;

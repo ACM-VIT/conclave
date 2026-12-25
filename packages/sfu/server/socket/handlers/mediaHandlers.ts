@@ -28,10 +28,6 @@ import { Admin } from "../../../config/classes/Admin.js";
 import type { Room } from "../../../config/classes/Room.js";
 import { Logger } from "../../../utilities/loggers.js";
 import {
-  initConsumerHealState,
-  markConsumerClientPausedIntent,
-} from "../../audioConsumerHeal.js";
-import {
   getVideoKeyFrameRequestDelayMs,
   parseConsumerPriority,
   shouldExplicitlyRequestConsumerKeyFrame,
@@ -358,6 +354,11 @@ const applyConsumerPreferences = async (
   const { consumer } = target;
   assertCurrentConsumerGeneration(target);
 
+  if (options.paused === true) {
+    await consumer.pause();
+    assertCurrentConsumerGeneration(target);
+  }
+
   if (options.preferredLayers) {
     if (isLayerCapableConsumer(consumer)) {
       try {
@@ -388,16 +389,9 @@ const applyConsumerPreferences = async (
     assertCurrentConsumerGeneration(target);
   }
 
-  if (options.paused !== undefined) {
+  if (options.paused === false) {
     assertCurrentConsumerGeneration(target);
-    // Explicit pause/resume from the owning client. Recorded so the audio
-    // heal sweep never resumes a consumer the client intentionally paused.
-    markConsumerClientPausedIntent(consumer, options.paused);
-    if (options.paused) {
-      await consumer.pause();
-    } else {
-      await consumer.resume();
-    }
+    await consumer.resume();
     assertCurrentConsumerGeneration(target);
   }
 
@@ -1248,7 +1242,6 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           });
           return;
         }
-        initConsumerHealState(consumer);
 
         currentClient.addConsumer(consumer, {
           producerUserId: producerInfo.producerUserId,
@@ -1552,11 +1545,8 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        markConsumerClientPausedIntent(consumer, false);
         const wasPaused = consumer.paused;
-        if (wasPaused) {
-          await consumer.resume();
-        }
+        await consumer.resume();
 
         if (!isCurrentConsumerGeneration(currentClient, consumer)) {
           respond(callback, {
@@ -1779,22 +1769,17 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        const results: SetConsumerPreferencesBatchResponse["results"] = [];
-        for (const update of updates) {
-          try {
-            results.push(
-              await applyConsumerPreferencesData(room, currentClient, update),
-            );
-          } catch (error) {
-            results.push({
-              error: (error as Error).message,
+        const results: SetConsumerPreferencesBatchResponse["results"] = await Promise.all(
+          updates.map((update) =>
+            applyConsumerPreferencesData(room, currentClient, update).catch((error: Error) => ({
+              error: error.message,
               consumerId:
                 typeof update?.consumerId === "string"
                   ? update.consumerId
                   : undefined,
-            });
-          }
-        }
+            })),
+          ),
+        );
 
         respond(callback, {
           success: true,

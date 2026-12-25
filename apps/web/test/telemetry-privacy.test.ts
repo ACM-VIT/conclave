@@ -570,7 +570,6 @@ describe("our own fields", () => {
       failureReason: "replacement-threw",
     },
     meet_admin_notice_received: { level: "warning" },
-    meet_audio_consumer_auto_resumed: { pausedForMs: 4200 },
     meet_participant_connection_state: { state: "reconnected", downtimeMs: 3100 },
     meet_reconnect_attempt: { attempt: 2, maxAttempts: 8, usingTurnFallback: true },
     meet_reconnect_success: { attempt: 2, usingTurnFallback: false },
