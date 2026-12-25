@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CHESS_BOT_ID, chessModule } from "../server/games/modules/chess.js";
-import { pickBotMove } from "../server/games/chessBot.js";
+import { pickBotMove, searchMove } from "../server/games/chessBot.js";
 import { GameMoveError } from "../server/games/types.js";
 import type { GameConfig, GameContext, GamePlayer, GameRng } from "../server/games/types.js";
 import { Chess } from "chess.js";
@@ -300,6 +300,19 @@ describe("chess bot engine", () => {
   it("finds mate in one on hard", () => {
     const move = pickBotMove("7k/1R6/8/8/8/8/8/R3K3 w - - 0 1", "hard", rng(0.99));
     expect(move).toEqual({ from: "a1", to: "a8", promotion: undefined });
+  });
+
+  it.each([40, 200])("leaves the board as it found it when the budget stops it after %i nodes", (maxNodes) => {
+    const fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 4 4";
+    const game = new Chess(fen);
+    const move = searchMove(
+      game,
+      { depth: 4, maxNodes, maxMs: 60_000, noise: 0, randomMoveChance: 0, quiescence: true, deeperEndgames: true },
+      rng(),
+    );
+    expect(game.fen()).toBe(fen);
+    expect(game.history()).toEqual([]);
+    expect(() => game.move(move!)).not.toThrow();
   });
 
   it("returns null when the game is over", () => {
