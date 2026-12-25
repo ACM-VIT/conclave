@@ -3537,6 +3537,7 @@ export class Room {
       clearInterval(this.gameTickTimer);
       this.gameTickTimer = null;
     }
+    this.gameSession?.close();
     this.gameSession = null;
     this.gameVote = null;
   }

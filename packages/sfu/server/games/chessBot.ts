@@ -331,3 +331,13 @@ export const pickBotMove = (
   rng: GameRng,
   recentFens: readonly string[] = [],
 ): BotMove | null => searchMove(new Chess(fen), LEVELS[level], rng, recentFens);
+
+export const pickQuickMove = (fen: string): BotMove | null => {
+  const game = new Chess(fen);
+  let best: ScoredMove | null = null;
+  for (const move of orderMoves(game.moves({ verbose: true }))) {
+    const score = withMove(game, move, () => (game.isCheckmate() ? MATE : -evaluateForTurn(game)));
+    if (!best || score > best.score) best = { move, score };
+  }
+  return best && toBotMove(best.move);
+};
