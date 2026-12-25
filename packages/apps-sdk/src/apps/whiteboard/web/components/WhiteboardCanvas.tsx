@@ -16,7 +16,7 @@ import { useWhiteboardElements } from "../../shared/hooks/useWhiteboardElements"
 import { renderCanvas } from "../renderer/renderCanvas";
 import type { AppUser } from "../../../../sdk/types/index";
 import { getColorForUser } from "../../core/presence/colors";
-import type { StickyElement, TextElement, WhiteboardElement } from "../../core/model/types";
+import type { ArrowElement, StickyElement, TextElement, WhiteboardElement } from "../../core/model/types";
 import { getBoundsForElement, hitTestElement, type Bounds } from "../../core/model/geometry";
 import {
   anchorResizedElement,
@@ -26,6 +26,13 @@ import {
   type ResizeFrame,
   type ResizeHandle,
 } from "../../core/tools/resizeGeometry";
+import {
+  getArrowEnds,
+  isArrow,
+  isAttachedArrow,
+  moveArrowEnd,
+  type ArrowEnd,
+} from "../../core/tools/arrowSnap";
 
 export type WhiteboardCanvasProps = {
   doc: Y.Doc;
@@ -76,6 +83,9 @@ const ROTATE_HANDLE_OFFSET = 26;
 const ROTATE_HANDLE_HIT_RADIUS = 10;
 const ROTATION_EPSILON = 0.0001;
 const SELECTION_COLOR = "#F95F4A";
+const SELECTION_PADDING = 4;
+const SELECTION_BORDER = 1.5;
+const HANDLE_SIZE = 7;
 const ERASER_HIT_RADIUS = 12;
 
 const LASER_TTL_MS = 1000;
@@ -161,11 +171,14 @@ type RotateSession = {
   startElement: RotatableElement;
 };
 
+type ArrowEndSession = { elementId: string; end: ArrowEnd };
+
 const isResizableElement = (
   element: WhiteboardElement | null
 ): element is ResizableElement =>
   Boolean(
     element &&
+      !isArrow(element) &&
       (element.type === "shape" ||
         element.type === "sticky" ||
         element.type === "image" ||
@@ -178,6 +191,7 @@ const isRotatableElement = (
 ): element is RotatableElement =>
   Boolean(
     element &&
+      !isAttachedArrow(element) &&
       (element.type === "shape" ||
         element.type === "sticky" ||
         element.type === "image" ||
@@ -260,6 +274,17 @@ const getResizeHandleAtPoint = (
   return null;
 };
 
+const getArrowEndAtPoint = (
+  arrow: ArrowElement,
+  point: { x: number; y: number }
+): ArrowEnd | null => {
+  const ends = getArrowEnds(arrow);
+  const isGrabbed = (end: ArrowEnd) =>
+    Math.hypot(point.x - ends[end].x, point.y - ends[end].y) <= RESIZE_HANDLE_HIT_RADIUS;
+  if (isGrabbed("end")) return "end";
+  return isGrabbed("start") ? "start" : null;
+};
+
 const getResizeMinimums = (element: ResizeSession["startElement"]) => {
   if (element.type === "text") {
     return { minWidth: 24, minHeight: Math.max(12, Math.round(element.fontSize * 0.8)) };
@@ -273,10 +298,7 @@ const getResizeMinimums = (element: ResizeSession["startElement"]) => {
   if (element.type === "image") {
     return { minWidth: 16, minHeight: 16 };
   }
-  if (
-    element.type === "shape" &&
-    (element.shape === "line" || element.shape === "arrow")
-  ) {
+  if (element.type === "shape" && element.shape === "line") {
     return { minWidth: 8, minHeight: 8 };
   }
   return { minWidth: 12, minHeight: 12 };
@@ -382,6 +404,7 @@ export function WhiteboardCanvas({
   const latestCursorRef = useRef<{ x: number; y: number } | null>(null);
   const resizeSessionRef = useRef<ResizeSession | null>(null);
   const rotateSessionRef = useRef<RotateSession | null>(null);
+  const arrowEndSessionRef = useRef<ArrowEndSession | null>(null);
   const textEditorRef = useRef<HTMLTextAreaElement>(null);
   const deferredTaskTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(
     new Set()
@@ -1123,6 +1146,16 @@ export function WhiteboardCanvas({
                 return;
               }
 
+              const arrowEnd = isArrow(selectedElement)
+                ? getArrowEndAtPoint(selectedElement, point)
+                : null;
+              if (arrowEnd) {
+                event.preventDefault();
+                arrowEndSessionRef.current = { elementId: selectedElement.id, end: arrowEnd };
+                scheduleCursorSync(point.x, point.y);
+                return;
+              }
+
               const canResize = isResizableElement(selectedElement);
               if (canResize) {
                 const handle = getResizeHandleAtPoint(selectedBounds, point);
@@ -1226,6 +1259,17 @@ export function WhiteboardCanvas({
           scheduleCursorSync(point.x, point.y);
           return;
         }
+        const arrowEndSession = arrowEndSessionRef.current;
+        if (arrowEndSession) {
+          event.preventDefault();
+          const pageElements = getPageElements(doc, pageId);
+          const arrow = pageElements.find(({ id }) => id === arrowEndSession.elementId) ?? null;
+          if (isArrow(arrow)) {
+            updateElement(doc, pageId, moveArrowEnd(arrow, arrowEndSession.end, point, pageElements));
+          }
+          scheduleCursorSync(point.x, point.y);
+          return;
+        }
         const resizeSession = resizeSessionRef.current;
         if (resizeSession) {
           event.preventDefault();
@@ -1282,6 +1326,11 @@ export function WhiteboardCanvas({
     if (rotateSession) {
       rotateSessionRef.current = null;
       setSelectedId(rotateSession.elementId);
+      clearCursor();
+      return;
+    }
+    if (arrowEndSessionRef.current) {
+      arrowEndSessionRef.current = null;
       clearCursor();
       return;
     }
@@ -1476,10 +1525,23 @@ export function WhiteboardCanvas({
     () => getElementRotation(selectedElement),
     [selectedElement]
   );
-  const canResizeSelectedElement = useMemo(
-    () => isResizableElement(selectedElement),
-    [selectedElement]
-  );
+  const selectionHandles = useMemo<CSSProperties[]>(() => {
+    if (isArrow(selectedElement) && selectionBounds) {
+      const ends = getArrowEnds(selectedElement);
+      const inset = SELECTION_PADDING - SELECTION_BORDER - HANDLE_SIZE / 2;
+      return [ends.start, ends.end].map((point) => ({
+        left: point.x - selectionBounds.x + inset,
+        top: point.y - selectionBounds.y + inset,
+      }));
+    }
+    if (!isResizableElement(selectedElement)) return [];
+    return [
+      { left: -4, top: -4 },
+      { right: -4, top: -4 },
+      { left: -4, bottom: -4 },
+      { right: -4, bottom: -4 },
+    ];
+  }, [selectedElement, selectionBounds]);
   const canRotateSelectedElement = useMemo(
     () => isRotatableElement(selectedElement),
     [selectedElement]
@@ -1553,35 +1615,28 @@ export function WhiteboardCanvas({
           <div
             className="absolute pointer-events-none"
             style={{
-              left: selectionBounds.x - 4,
-              top: selectionBounds.y - 4,
+              left: selectionBounds.x - SELECTION_PADDING,
+              top: selectionBounds.y - SELECTION_PADDING,
               width: Math.max(1, selectionBounds.width) + 8,
               height: Math.max(1, selectionBounds.height) + 8,
-              border: `1.5px solid ${SELECTION_COLOR}`,
+              border: `${SELECTION_BORDER}px solid ${SELECTION_COLOR}`,
               borderRadius: 4,
             }}
           >
-            {canResizeSelectedElement
-              ? [
-                  { left: -4, top: -4 },
-                  { right: -4, top: -4 },
-                  { left: -4, bottom: -4 },
-                  { right: -4, bottom: -4 },
-                ].map((position, index) => (
-                  <div
-                    key={index}
-                    className="absolute"
-                    style={{
-                      ...position,
-                      width: 7,
-                      height: 7,
-                      borderRadius: 1,
-                      backgroundColor: "#fff",
-                      border: `1.5px solid ${SELECTION_COLOR}`,
-                    }}
-                  />
-                ))
-              : null}
+            {selectionHandles.map((position, index) => (
+              <div
+                key={index}
+                className="absolute"
+                style={{
+                  ...position,
+                  width: HANDLE_SIZE,
+                  height: HANDLE_SIZE,
+                  borderRadius: 1,
+                  backgroundColor: "#fff",
+                  border: `1.5px solid ${SELECTION_COLOR}`,
+                }}
+              />
+            ))}
             {rotateHandleVisible ? (
               <>
                 <div

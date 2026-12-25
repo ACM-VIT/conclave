@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { createAppDoc } from "#sdk/app-doc";
+import { detachArrowsFrom, followAttachedArrows } from "#whiteboard/arrows";
 import type { WhiteboardElement } from "../model/types.js";
 
 const ROOT_KEY = "whiteboard";
@@ -205,7 +206,9 @@ export const getPageElements = (
   doc: Y.Doc,
   pageId: string,
 ): WhiteboardElement[] =>
-  keepOneCopyEach(getPageElementsArray(doc, pageId)?.toArray() ?? []);
+  followAttachedArrows(
+    keepOneCopyEach(getPageElementsArray(doc, pageId)?.toArray() ?? []),
+  );
 
 export const ensureDefaultPage = (doc: Y.Doc): void => {
   doc.transact(() => {
@@ -338,7 +341,11 @@ export const removeElement = (
 ): void => {
   doc.transact(() => {
     const elements = getPageElementsArray(doc, pageId);
-    if (elements) deleteCopies(elements, elementId);
+    if (!elements) return;
+    for (const arrow of detachArrowsFrom(elementId, getPageElements(doc, pageId))) {
+      replaceCopies(elements, arrow);
+    }
+    deleteCopies(elements, elementId);
   });
 };
 

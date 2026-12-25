@@ -1,4 +1,4 @@
-import type { Point, WhiteboardElement } from "./types";
+import type { Point, WhiteboardElement } from "./types.js";
 
 export type Bounds = { x: number; y: number; width: number; height: number };
 const ROTATION_EPSILON = 0.0001;
@@ -58,6 +58,15 @@ const normalizeBounds = (
     y: normalizedY,
     width: Math.abs(width),
     height: Math.abs(height),
+  };
+};
+
+export const rotateAround = (point: Point, center: Point, rotation: number): Point => {
+  const dx = point.x - center.x;
+  const dy = point.y - center.y;
+  return {
+    x: center.x + dx * Math.cos(rotation) - dy * Math.sin(rotation),
+    y: center.y + dx * Math.sin(rotation) + dy * Math.cos(rotation),
   };
 };
 
