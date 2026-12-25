@@ -1093,6 +1093,10 @@ function JoinScreen({
     : undefined;
 
   useEffect(() => {
+    if (isRoutedRoom) document.getElementById(codeInputId)?.focus({ preventScroll: true });
+  }, [codeInputId, isRoutedRoom]);
+
+  useEffect(() => {
     void refreshDevices();
   }, [cameraPermissionState, microphonePermissionState, localStream, refreshDevices]);
 
@@ -1124,10 +1128,20 @@ function JoinScreen({
     onDisplayNameInputChange(nextName);
   };
 
+  const joinButton = (
+    <button
+      onClick={joinMeeting}
+      disabled={!canSubmit}
+      className={isRoutedRoom ? CTA_PRIMARY : CTA_JOIN_INLINE}
+    >
+      Join
+    </button>
+  );
+
   return (
     <div className="relative min-h-screen w-full bg-[#0a0a0b] text-[#fafafa] [&_:is(a,button,input,select,textarea)]:scroll-mt-[calc(env(safe-area-inset-top,0px)+5rem)]">
       <main className="flex min-h-dvh w-full flex-col items-stretch px-0 pt-[calc(env(safe-area-inset-top,0px)+5rem)] sm:items-center sm:justify-center sm:px-4 sm:pb-10 short-screen:pb-4">
-        <div className="flex w-full flex-1 flex-col overflow-hidden bg-[#0e0e10] sm:block sm:flex-none sm:max-w-4xl sm:rounded-2xl sm:border sm:border-white/10 md:grid md:min-h-[520px] md:grid-cols-2 short-screen:grid short-screen:min-h-0 short-screen:grid-cols-2">
+        <div className="flex w-full flex-1 flex-col overflow-hidden bg-[#0e0e10] sm:block sm:flex-none sm:max-w-4xl sm:rounded-2xl sm:border sm:border-white/10 md:grid md:min-h-[520px] md:grid-cols-2 short-screen:grid short-screen:min-h-[min(520px,calc(100dvh-env(safe-area-inset-top,0px)-6rem))] short-screen:grid-cols-2">
           <div className="relative flex min-h-[calc(76px+9.25rem)] flex-1 flex-col bg-[#121214] sm:aspect-video sm:h-auto sm:flex-none md:aspect-auto md:min-h-[520px] short-screen:aspect-auto short-screen:min-h-[calc(76px+9.25rem)]">
                 <video
                   ref={videoRef}
@@ -1287,7 +1301,7 @@ function JoinScreen({
                 </div>
               </div>
 
-          <div className="flex min-h-0 shrink-0 flex-col justify-start gap-3 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-4 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] md:min-h-[520px] md:justify-center short-screen:min-h-0 short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
+          <div className="flex min-h-0 shrink-0 flex-col justify-between gap-3 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-4 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] md:min-h-[520px] short-screen:min-h-0 short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
             <div className="space-y-1.5">
               <h1
                 className="text-[22px] leading-tight text-[#fafafa]"
@@ -1333,6 +1347,14 @@ function JoinScreen({
                     placeholder="Enter your name"
                     className={FIELD}
                   />
+                  <div className="flex items-center gap-3 py-1">
+                    <div className="h-px flex-1 bg-white/10" />
+                    <span className="text-[12px] text-[#fafafa]/40">or</span>
+                    <div className="h-px flex-1 bg-white/10" />
+                  </div>
+                  <a href={getSignInHref()} className={CTA_GHOST}>
+                    Sign in
+                  </a>
                 </div>
               )}
 
@@ -1370,8 +1392,7 @@ function JoinScreen({
                   </button>
               )}
 
-
-              <div className={`space-y-1.5 ${isRoutedRoom ? "" : "pt-1 sm:pt-2"}`}>
+              <div className="space-y-1.5">
                 <div className="flex min-h-[16px] items-center gap-2">
                   <label
                     htmlFor={codeInputId}
@@ -1391,7 +1412,7 @@ function JoinScreen({
                     />
                   ) : null}
                 </div>
-                <div className={isRoutedRoom ? "space-y-1.5" : "flex gap-2"}>
+                <div className="flex gap-2">
                   <div className="relative min-w-0 flex-1">
                     <input
                       id={codeInputId}
@@ -1414,7 +1435,6 @@ function JoinScreen({
                       }}
                       placeholder="Enter a code or link"
                       readOnly={isRoutedRoom}
-                      autoFocus={isRoutedRoom}
                       aria-invalid={codeResolution.tooLong || undefined}
                       aria-describedby={
                         codeResolution.tooLong ? codeProblemId : inviteLink === null ? noLinkReasonId : undefined
@@ -1470,28 +1490,10 @@ function JoinScreen({
                           : ""}
                     </span>
                   </div>
-                  <button
-                    onClick={joinMeeting}
-                    disabled={!canSubmit}
-                    className={isRoutedRoom ? CTA_PRIMARY : CTA_JOIN_INLINE}
-                  >
-                    Join
-                  </button>
+                  {isRoutedRoom ? null : joinButton}
                 </div>
               </div>
-
-              {!isSignedInUser && (
-                <>
-                  <div className="flex items-center gap-3 py-1">
-                    <div className="h-px flex-1 bg-white/10" />
-                    <span className="text-[12px] text-[#fafafa]/40">or</span>
-                    <div className="h-px flex-1 bg-white/10" />
-                  </div>
-                  <a href={getSignInHref()} className={CTA_GHOST}>
-                    Sign in
-                  </a>
-                </>
-              )}
+              {isRoutedRoom ? joinButton : null}
           </div>
         </div>
       </main>
