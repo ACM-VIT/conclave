@@ -58,6 +58,7 @@ export const jobs = {
       { dir: "packages/ai", script: "typecheck" },
       { dir: "packages/sfu", script: "typecheck" },
       { dir: "packages/shared-browser", script: "typecheck" },
+      { dir: "packages/ui-tokens", script: "typecheck" },
     ],
   },
   test: {
