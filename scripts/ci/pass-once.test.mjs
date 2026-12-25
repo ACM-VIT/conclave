@@ -47,7 +47,7 @@ test("the marker changes with every input file, its mode, the script, the shard 
   assert.equal(markerNow(), marker);
 
   const script = inputs.get("package.json");
-  await writeFile(path.join(root, "package.json"), script.content.toString().replace("DEPLOY_FUZZ_RUNS=65", "DEPLOY_FUZZ_RUNS=64"));
+  await writeFile(path.join(root, "package.json"), script.content.toString().replace(/DEPLOY_FUZZ_RUNS=\d+/, "DEPLOY_FUZZ_RUNS=1"));
   isNew(markerNow(), "the package script");
   writeInputs(new Map([["package.json", script]]), root);
 
