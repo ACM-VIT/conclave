@@ -48,6 +48,7 @@ import {
   CONCLAVE_ASSISTANT_NAME,
   CONCLAVE_ASSISTANT_USER_ID,
   completeAssistantTasks,
+  messagesForAi,
   mergeAssistantTask,
   parseConclaveMention,
   streamConclaveAssistant,
@@ -415,7 +416,9 @@ export function useMeetChat({
               content:
                 people.length > 0
                   ? ""
-                  : `No one else here is called ${result.name}.`,
+                  : result.name
+                    ? `No one else here is called ${result.name}.`
+                    : "Name one person to remove.",
               assistantStatus:
                 people.length > 0 ? "approval_required" : "done",
               reasoningStatus: "done",
@@ -548,7 +551,9 @@ export function useMeetChat({
         rawQuestion.trim() ||
         "Introduce yourself and briefly tell me what you can help with in this meeting.";
 
-      const history: ConclaveAssistantHistoryItem[] = chatMessagesRef.current
+      const history: ConclaveAssistantHistoryItem[] = messagesForAi(
+        chatMessagesRef.current,
+      )
         .filter(
           (message) =>
             message.userId !== "system" && !message.gif && !message.image,

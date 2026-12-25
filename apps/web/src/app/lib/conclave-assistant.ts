@@ -123,6 +123,12 @@ export const completeAssistantTasks = (
     task.status === "done" ? task : { ...task, status: "done" },
   );
 
+export const messagesForAi = (messages: ChatMessage[]): ChatMessage[] =>
+  messages.filter((message) => {
+    const { removal, assistantStatus } = message as AssistantChatMessage;
+    return !removal && assistantStatus !== "streaming";
+  });
+
 export interface ConclaveAssistantHistoryItem {
   name?: string;
   isAssistant?: boolean;
@@ -212,7 +218,6 @@ type AssistantStreamEvent =
   | {
       type: "remove_person";
       name: string;
-      relay?: ConclaveAssistantRelayPacket;
     }
   | {
       type: "error";

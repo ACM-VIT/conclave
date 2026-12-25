@@ -155,7 +155,7 @@ describe("asking Conclave to remove someone", () => {
     },
   );
 
-  it("asks for one name when the model gives none or several", async () => {
+  it("names nobody when the model gives none or several", async () => {
     modelRounds([
       {
         type: "complete",
@@ -176,42 +176,51 @@ describe("asking Conclave to remove someone", () => {
     ]);
     const none = await ask({ isHost: true, question: "remove" });
     for (const events of [several, none]) {
-      expect(cards(events)).toEqual([]);
-      expect(saidToAsker(events)).toBe("Name one person to remove.");
+      expect(cards(events)).toEqual([{ type: "remove_person", name: "" }]);
       expect(relayed(events)).toEqual([]);
     }
   });
 
   it("sends a host on a phone to the participants list", async () => {
-    modelRounds(removeCall("Sam"));
+    modelRounds([
+      { type: "text", id: "m", delta: "One moment.", text: "One moment." },
+      ...removeCall("Sam").slice(0, -1),
+      {
+        type: "complete",
+        text: "One moment.",
+        calls: [{ id: "call-1", name: "remove_person", arguments: '{"name":"Sam"}' }],
+      },
+    ]);
     const events = await ask({ isHost: true, isPhone: true });
     expect(cards(events)).toEqual([]);
-    expect(saidToAsker(events)).toBe("Remove people from the participants list.");
+    expect(saidToAsker(events)).toBe(
+      "One moment.\n\nRemove people from the participants list.",
+    );
     expect(events.at(-1)?.type).toBe("done");
     expect(relayed(events)).toEqual([]);
   });
 
-  it("closes an answer the room already saw without saying who", async () => {
+  it("shows the room nothing the model said, thought or looked up on the way to a removal", async () => {
     modelRounds(
       [
+        { type: "reasoning", delta: "Sam sang the most." },
+        { type: "activity", id: "s", kind: "web_search", status: "running", query: "Sam singing" },
+        { type: "text", id: "m", delta: "It was Sam.", text: "It was Sam." },
+        { type: "activity", id: "t", kind: "function", name: "get_meeting_transcript", status: "running" },
         {
           type: "complete",
-          text: "",
+          text: "It was Sam.",
           calls: [{ id: "t", name: "get_meeting_transcript", arguments: "{}" }],
         },
       ],
-      removeCall("Sam"),
+      [{ type: "text", id: "n", delta: "Removing Sam.", text: "Removing Sam." }, ...removeCall("Sam")],
     );
     const events = await ask({ isHost: true, question: "remove whoever keeps singing" });
-    expect(cards(events)).toHaveLength(1);
-    expect(relayed(events).at(-1)).toMatchObject({
-      content: "Answered privately.",
-      done: true,
-    });
-    expect(JSON.stringify(relayed(events))).not.toContain("Sam");
+    expect(cards(events)).toEqual([{ type: "remove_person", name: "Sam" }]);
+    expect(relayed(events)).toEqual([]);
   });
 
-  it("still shows the room a host's ordinary answer with the thinking behind it", async () => {
+  it("shows the room a host's ordinary answer once it is finished", async () => {
     modelRounds([
       { type: "reasoning", delta: "Checking the plan." },
       { type: "text", id: "m", delta: "Ship on", text: "Ship on" },
@@ -219,15 +228,44 @@ describe("asking Conclave to remove someone", () => {
       { type: "complete", text: "Ship on Friday.", calls: [] },
     ]);
     const events = await ask({ isHost: true, question: "when do we ship?" });
+    expect(saidToAsker(events)).toBe("Ship on Friday.");
+    expect(relayed(events)).toHaveLength(1);
     expect(relayed(events)[0]).toMatchObject({
-      content: "Ship on",
-      reasoning: "Checking the plan.",
-      done: false,
-    });
-    expect(relayed(events).at(-1)).toMatchObject({
       content: "Ship on Friday.",
       reasoning: "Checking the plan.",
       done: true,
     });
+  });
+
+  it("shows the room a host's answer that waits for a GitHub approval", async () => {
+    modelRounds([
+      { type: "activity", id: "g", kind: "function", name: "create_github_issue", status: "running" },
+      {
+        type: "complete",
+        text: "",
+        calls: [
+          { id: "g", name: "create_github_issue", arguments: '{"title":"Echo","body":"Audio echoes."}' },
+        ],
+      },
+    ]);
+    const events = await ask({ isHost: true, question: "file a bug about the echo" });
+    expect(events.at(-1)?.type).toBe("approval");
+    expect(relayed(events)).toHaveLength(1);
+    expect(relayed(events)[0]).toMatchObject({ done: false });
+    expect(relayed(events)[0].tasks).toContainEqual(expect.objectContaining({ kind: "github_issue" }));
+  });
+
+  it("tells the room a host's answer failed without the thinking behind it", async () => {
+    stream.mockImplementationOnce(async function* () {
+      yield { type: "reasoning", delta: "They want Sam gone." };
+      yield { type: "activity", id: "s", kind: "web_search", status: "running", query: "Sam" };
+      yield { type: "text", id: "m", delta: "Removing Sam", text: "Removing Sam" };
+      throw new Error("provider down");
+    });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const events = await ask({ isHost: true });
+    expect(relayed(events)).toHaveLength(1);
+    expect(relayed(events)[0]).toMatchObject({ done: true, errored: true });
+    expect(JSON.stringify(relayed(events))).not.toContain("Sam");
   });
 });

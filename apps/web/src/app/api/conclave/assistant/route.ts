@@ -870,8 +870,6 @@ export async function POST(request: Request) {
   let relayReasoningDone = false;
   let relayTasks: AssistantTask[] | undefined;
   let roomWaits = false;
-  let roomSawAnswer = false;
-  let heldReasoning = "";
 
   const makeRelayPacket = (content: string, done: boolean, errored = false) => {
     const reasoning = relayReasoning.slice(0, MAX_RELAY_REASONING_CHARS);
@@ -895,14 +893,7 @@ export async function POST(request: Request) {
 
   const roomPacket = (content: string, done = false, errored = false) => {
     if (roomWaits) return {};
-    roomSawAnswer = true;
     return { relay: makeRelayPacket(content, done, errored) };
-  };
-
-  const showRoom = (): void => {
-    roomWaits = false;
-    relayReasoning += heldReasoning;
-    heldReasoning = "";
   };
 
   const executeFunctionTool = async (call: AiToolCall): Promise<string> => {
@@ -1039,8 +1030,7 @@ export async function POST(request: Request) {
 
       const emitReasoning = (delta?: string, done?: boolean): void => {
         if (delta) {
-          if (roomWaits) heldReasoning += delta;
-          else relayReasoning += delta;
+          relayReasoning += delta;
           relayReasoningDone = false;
         }
         if (done) {
@@ -1055,26 +1045,23 @@ export async function POST(request: Request) {
       };
 
       const answerRemoval = (calls: AiToolCall[]): void => {
-        const names = removalNames(calls);
-        const line = !tokenPayload.isAdmin
-          ? "Only a host can remove people."
-          : !body.supportsToolApproval
-            ? "Remove people from the participants list."
-            : names.length !== 1
-              ? "Name one person to remove."
-              : null;
-        heldReasoning = "";
-        roomWaits = roomWaits && !roomSawAnswer;
-        if (line) {
-          writeStreamEvent({ type: "delta", delta: line, ...roomPacket(line) });
-          writeStreamEvent({ type: "done", ...roomPacket(line, true) });
+        if (tokenPayload.isAdmin && body.supportsToolApproval) {
+          const names = removalNames(calls);
+          writeStreamEvent({
+            type: "remove_person",
+            name: names.length === 1 ? names[0] : "",
+          });
           return;
         }
+        const line = tokenPayload.isAdmin
+          ? "Remove people from the participants list."
+          : "Only a host can remove people.";
         writeStreamEvent({
-          type: "remove_person",
-          name: names[0],
-          ...roomPacket(fullText.trim() || "Answered privately.", true),
+          type: "delta",
+          delta: fullText ? `\n\n${line}` : line,
+          ...roomPacket(line),
         });
+        writeStreamEvent({ type: "done", ...roomPacket(line, true) });
       };
 
       if (githubApprovalError) {
@@ -1148,11 +1135,9 @@ export async function POST(request: Request) {
         };
         for (let round = 0; round < FUNCTION_TOOL_MAX_ROUNDS; round += 1) {
           let functionCalls: AiToolCall[] = [];
-          roomWaits = tokenPayload.isAdmin === true;
           for await (const event of aiSession.stream(nextInput)) {
             completeAssistantStart();
             if (event.type === "text") {
-              showRoom();
               fullText = event.text;
               writeStreamEvent({
                 type: "delta",
@@ -1162,12 +1147,6 @@ export async function POST(request: Request) {
             } else if (event.type === "reasoning") {
               emitReasoning(event.delta, event.done);
             } else if (event.type === "activity") {
-              if (
-                event.kind === "web_search" ||
-                (event.name && event.name !== REMOVE_PERSON_TOOL_NAME)
-              ) {
-                showRoom();
-              }
               if (event.kind === "function") {
                 emitFunctionTask(
                   { id: event.id, name: event.name || "" },
@@ -1194,9 +1173,9 @@ export async function POST(request: Request) {
             answerRemoval(removals);
             return;
           }
-          showRoom();
 
           if (functionCalls.length === 0) {
+            roomWaits = false;
             const content =
               fullText.trim() || "I didn't catch anything to answer.";
             completeAssistantStart();
@@ -1215,6 +1194,7 @@ export async function POST(request: Request) {
                 requesterDisplayName,
               );
               const approval = createGithubIssueApproval(draft, approvalIdentity);
+              roomWaits = false;
               writeStreamEvent({
                 type: "approval",
                 approval,
@@ -1234,8 +1214,11 @@ export async function POST(request: Request) {
         throw new AiTaskLimitError();
       } catch (error) {
         const failure = describeAiError(error, provider, apiKey);
-        heldReasoning = "";
-        showRoom();
+        if (roomWaits) {
+          relayReasoning = "";
+          relayTasks = undefined;
+          roomWaits = false;
+        }
         console.error(
           "[Conclave] assistant stream failed:",
           JSON.stringify({ model, ...failure }),

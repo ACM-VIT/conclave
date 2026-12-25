@@ -24,6 +24,7 @@ let people: PersonInCall[];
 let isHost: boolean;
 let removals: string[];
 let answerRemoval: (answer: (response: unknown) => void) => void;
+let requests: string[];
 
 const socketRef = {
   current: {
@@ -87,10 +88,10 @@ const press = (label: string) => act(async () => button(label)!.click());
 
 const sse = (event: object) => `data: ${JSON.stringify(event)}\n\n`;
 const hostAsks = async (question: string, body: BodyInit) => {
-  vi.stubGlobal(
-    "fetch",
-    async () => new Response(body, { headers: { "content-type": "text/event-stream" } }),
-  );
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    requests.push(String(init.body));
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  });
   await render();
   await act(async () => chat.sendChat(`@Conclave ${question}`));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -106,6 +107,7 @@ beforeEach(() => {
   people = [];
   isHost = true;
   removals = [];
+  requests = [];
   answerRemoval = (answer) => answer({ success: true });
 });
 afterEach(async () => {
@@ -219,6 +221,13 @@ describe("the card that removes someone", () => {
     expect(container.textContent).not.toContain("GitHub");
   });
 
+  it("asks for one name when it got none", async () => {
+    people = [person("sam#1", "Sam")];
+    await hostAsksToRemove("");
+    expect(container.textContent).toContain("Name one person to remove.");
+    expect(button("Remove")).toBeUndefined();
+  });
+
   it("shows why the server refused", async () => {
     people = [person("sam#1", "Sam")];
     answerRemoval = (answer) => answer({ error: "Admin privileges required" });
@@ -237,6 +246,73 @@ describe("the card that removes someone", () => {
     await press("Remove");
     expect(container.textContent).toContain(`Removed ${name}.`);
     expect(container.querySelector("img, a")).toBeNull();
+  });
+});
+
+describe("what the next question tells the AI about a removal", () => {
+  const outcomes: { outcome: string; settle: () => Promise<unknown> }[] = [
+    { outcome: "a card still waiting", settle: async () => {} },
+    { outcome: "Removed", settle: () => press("Remove") },
+    { outcome: "Cancelled", settle: () => press("Cancel") },
+    {
+      outcome: "Couldn’t remove",
+      settle: () => {
+        answerRemoval = (answer) => answer({ error: "Cannot remove Sam Rivera" });
+        return press("Remove");
+      },
+    },
+    {
+      outcome: "left since you asked",
+      settle: async () => {
+        people = [];
+        await render();
+        await press("Remove");
+      },
+    },
+  ];
+  const askNext = async () => {
+    await hostAsks("summarize the chat", sse({ type: "done" }));
+    return JSON.parse(requests.at(-1)!);
+  };
+  const publicQuestion = { name: "Me", isAssistant: false, content: "@Conclave remove sam" };
+
+  it.each(outcomes)("nothing but the public question after: $outcome", async ({ settle }) => {
+    people = [person("sam#1", "Sam Rivera")];
+    await hostAsksToRemove("sam", [
+      { type: "reasoning", delta: "Sam Rivera has to go.", done: true },
+      { type: "task", task: { id: "s", kind: "web_search", status: "done", query: "Sam Rivera" } },
+      { type: "delta", delta: "Removing Sam Rivera." },
+    ]);
+    await settle();
+    const next = await askNext();
+    expect(next.history).toEqual([publicQuestion]);
+    expect(JSON.stringify(next)).not.toMatch(/Rivera|Removed|Removing|Cancelled|Couldn|left since/);
+  });
+
+  it("nothing but the public question when nobody has that name", async () => {
+    await hostAsksToRemove("sam");
+    expect(container.textContent).toContain("No one else here is called sam.");
+    expect((await askNext()).history).toEqual([publicQuestion]);
+  });
+
+  it("nothing but the public question while the first answer is still being written", async () => {
+    await hostAsks(
+      "remove sam",
+      new ReadableStream({
+        start: (stream) =>
+          stream.enqueue(new TextEncoder().encode(sse({ type: "delta", delta: "Removing Sam Rivera." }))),
+      }),
+    );
+    expect(container.textContent).toContain("Removing Sam Rivera.");
+    expect((await askNext()).history).toEqual([publicQuestion]);
+  });
+
+  it("still tells it about an ordinary answer", async () => {
+    await hostAsks("when do we ship?", [{ type: "delta", delta: "On Friday." }, { type: "done" }].map(sse).join(""));
+    expect((await askNext()).history).toMatchObject([
+      { content: "@Conclave when do we ship?" },
+      { isAssistant: true, content: "On Friday." },
+    ]);
   });
 });
 
