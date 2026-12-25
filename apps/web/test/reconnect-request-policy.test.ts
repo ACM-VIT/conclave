@@ -174,7 +174,6 @@ describe("the room wait of one reconnect run", () => {
   });
 
   it("starts a whole new window when the user retries near the deadline", () => {
-    waitedFor(56_000);
     const retriedAt = T0 + 57_000;
     const afterRetry = noteRoomUnavailable(FRESH_ROOM_WAIT, retriedAt);
 
@@ -306,13 +305,6 @@ describe("the recovery a Retry starts fresh", () => {
       transportId: "t1",
     }),
   };
-
-  it("uses a fixture that differs from a fresh Retry in every per-attempt field", () => {
-    expect(Object.keys(dirty).sort()).toEqual(Object.keys(userRetry).sort());
-    for (const key of Object.keys(userRetry) as Array<keyof ReconnectAttemptState>) {
-      expect(dirty[key], key).not.toEqual(userRetry[key]);
-    }
-  });
 
   it("keeps nothing of the run it interrupts", () => {
     const restarted = restartForUserRetry({

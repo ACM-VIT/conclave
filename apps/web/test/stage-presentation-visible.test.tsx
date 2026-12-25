@@ -179,7 +179,7 @@ it.each(MODES.flatMap((mode) => SELF_VIEWS.flatMap((selfViewMode) =>
   const button = tile?.querySelector<HTMLButtonElement>('button[aria-label="Unpin"]');
 
   expect(grid.querySelector("[data-meet-stage-main] [data-meet-presentation-tile]")).not.toBeNull();
-  expect(button, "pin is not in a rendered camera tile").toBeDefined();
+  expect(button, "pin is not in a rendered camera tile").toBeInstanceOf(HTMLButtonElement);
   expect(tile?.closest(".hidden")).toBeNull();
   expect(grid.getAttribute("data-meet-room-tiling-visible-ids")?.split(",")).toContain(id);
   expect(grid.getAttribute("data-meet-room-tiling-primary-ids")?.split(",")).toContain(id);

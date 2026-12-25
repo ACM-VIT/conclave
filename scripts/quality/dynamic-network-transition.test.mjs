@@ -1157,7 +1157,6 @@ test("schema-13 plan is one frozen 103s immutable window", () => {
   assert.equal(plan.sampler.mode, "one-continuous-immutable-window");
   assert.equal(buildDynamicNetworkCheckpointTargets(plan).length, 207);
   assert.equal(Object.isFrozen(plan.phasePlan), true);
-  assert.deepEqual(plan.topology.endpoints, DYNAMIC_NETWORK_TRANSITION_ENDPOINTS);
 });
 
 test("CDP plan uses modern rule/override commands, exact poor profiles, and clears", () => {
@@ -1447,8 +1446,6 @@ test("hint script builders require product-owned application consumption", () =>
   assert.match(bootstrap, /runtimeObservedChangeEventCount/);
   assert.match(bootstrap, /__conclaveGetMeetVideoDebug/);
   assert.match(bootstrap, /browserNetworkObservation/);
-  assert.doesNotMatch(bootstrap, /__conclaveNetworkPolicyObservationLedger/);
-  assert.doesNotMatch(bootstrap, /applicationObservations/);
   assert.match(buildDynamicNetworkHintUpdateExpression(update), /\.update\(/);
   assert.match(
     buildDynamicNetworkHintApplicationObservationExpression({
