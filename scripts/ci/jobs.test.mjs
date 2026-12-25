@@ -153,6 +153,17 @@ test("the workflow runs every job in scripts/ci/jobs.mjs and never skips one", a
   for (const runner of runners) assert.deepEqual(runStepProblems(runner), []);
 });
 
+test("the three fuzz jobs run seeds 1 to 200 between them, each once, and one runs the fixed cases", async () => {
+  const { scripts } = JSON.parse(await readFile(path.join(repoRoot, "package.json"), "utf8"));
+  const commands = Object.entries(jobs).filter(([job]) => job.startsWith("fuzz-")).map(([, { tasks }]) => scripts[tasks[0].script]);
+  const seeds = commands.flatMap((command) => {
+    const [, first, runs] = /^DEPLOY_FUZZ_SEED=(\d+) DEPLOY_FUZZ_RUNS=(\d+) node --test /.exec(command).map(Number);
+    return Array.from({ length: runs }, (_, index) => first + index);
+  });
+  assert.deepEqual(seeds.toSorted((a, b) => a - b), Array.from({ length: 200 }, (_, index) => index + 1));
+  assert.equal(commands.filter((command) => !command.includes("--test-name-pattern")).length, 1);
+});
+
 test("a pass marker is uploaded only from the run step's own output, after it", async () => {
   const workflow = parse(await readFile(path.join(repoRoot, ".github/workflows/ci.yml"), "utf8"));
   const { steps, permissions } = workflow.jobs["test-deploy-fuzz"];
