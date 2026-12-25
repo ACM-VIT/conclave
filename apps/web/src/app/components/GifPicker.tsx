@@ -269,11 +269,10 @@ function GifPicker({
 
       {stickersClipsTip.visible && !isOpen ? (
         <Coachmark
+          anchorRef={rootRef}
           title="Stickers & clips, too"
           description="Browse Klipy stickers and short video clips right here."
           onDismiss={stickersClipsTip.dismiss}
-          arrowLeft="1rem"
-          className="!left-0 !translate-x-0"
         />
       ) : null}
 
