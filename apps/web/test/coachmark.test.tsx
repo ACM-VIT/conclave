@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Coachmark from "../src/app/components/Coachmark";
 
 const TIP_WIDTH = 240;
+const observed = new Map<Element, () => void>();
 let root: Root;
 let container: HTMLDivElement;
 let windowWidth: number;
@@ -14,8 +15,19 @@ let group: { left: number; right: number };
 const span = ({ left, right }: { left: number; right: number }) =>
   ({ left, right, width: right - left }) as DOMRect;
 
+class ObserverStub {
+  constructor(private readonly onResize: () => void) {}
+  observe(element: Element) {
+    observed.set(element, this.onResize);
+  }
+  disconnect() {
+    observed.clear();
+  }
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("ResizeObserver", ObserverStub);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
     if (this.dataset.part === "button") return span(button);
     return span(group);
@@ -84,6 +96,18 @@ describe("Coachmark placement", () => {
     await act(async () => window.dispatchEvent(new Event("resize")));
     expect(onScreen().right).toBeLessThanOrEqual(1024);
     expect(onScreen().arrow).toBe(960);
+  });
+
+  it.each(["button", "group"])("follows its button when only the %s changes size", async (part) => {
+    windowWidth = 1440;
+    button = { left: 1300, right: 1340 };
+    group = { left: 1206, right: 1384 };
+    await act(async () => root.render(<Tip />));
+    button = { left: 1356, right: 1436 };
+    group = { left: 1206, right: 1440 };
+    await act(async () => observed.get(container.querySelector(`[data-part="${part}"]`)!)?.());
+    expect(onScreen().right).toBeLessThanOrEqual(1440);
+    expect(onScreen().arrow).toBe(1396);
   });
 
   it("stays inside a container wide enough to hold it", async () => {
