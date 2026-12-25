@@ -13,9 +13,9 @@ import {
 } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import {
+  type AssistantCardAnswer,
   type AssistantChatMessage,
   type AssistantTask,
-  type AssistantToolApprovalDecision,
   CONCLAVE_ASSISTANT_NAME,
 } from "../lib/conclave-assistant";
 import {
@@ -38,6 +38,7 @@ import {
 } from "./ai-elements/reasoning";
 import { Response } from "./ai-elements/response";
 import { Shimmer } from "./ai-elements/shimmer";
+import RemovePersonCard from "./RemovePersonCard";
 
 const TASK_META: Record<
   AssistantTask["kind"],
@@ -98,7 +99,7 @@ interface ConclaveMessageProps {
   isNew: boolean;
   onToolApproval?: (
     answerId: string,
-    decision: AssistantToolApprovalDecision,
+    decision: AssistantCardAnswer,
   ) => void;
 }
 
@@ -111,6 +112,7 @@ function ConclaveMessage({
   const isStreaming = status === "streaming";
   const isError = status === "error";
   const approval = message.toolApproval;
+  const removal = message.removal;
   const [approvalChecked, setApprovalChecked] = useState(false);
 
   useEffect(() => {
@@ -275,10 +277,25 @@ function ConclaveMessage({
             </div>
           ) : null}
 
+          {removal && removal.state !== "settled" ? (
+            <RemovePersonCard
+              people={removal.people}
+              isRemoving={removal.state === "removing"}
+              onRemove={(removeUserId) =>
+                onToolApproval?.(message.id, { removeUserId })
+              }
+              onCancel={() => onToolApproval?.(message.id, "deny")}
+            />
+          ) : null}
+
           {isStreaming && !hasAnswer && !hasProcess ? (
             <Shimmer className="text-[13px]">Thinking</Shimmer>
           ) : isError ? (
             <p className="text-[13px] leading-relaxed text-red-300">
+              {message.content}
+            </p>
+          ) : removal?.state === "settled" ? (
+            <p className="text-[13px] leading-relaxed text-[#fafafa] [overflow-wrap:anywhere]">
               {message.content}
             </p>
           ) : hasAnswer ? (

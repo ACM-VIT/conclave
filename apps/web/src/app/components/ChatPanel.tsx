@@ -47,7 +47,7 @@ import {
 } from "../lib/chat-images";
 import {
   type AssistantChatMessage,
-  type AssistantToolApprovalDecision,
+  type AssistantCardAnswer,
   type ConclaveAssistantModel,
   CONCLAVE_ASSISTANT_NAME,
   CONCLAVE_ASSISTANT_USER_ID,
@@ -106,7 +106,7 @@ interface ChatPanelProps {
   onCancelAssistantApiKey?: () => void;
   onAssistantToolApproval?: (
     answerId: string,
-    decision: AssistantToolApprovalDecision,
+    decision: AssistantCardAnswer,
   ) => void;
   mentionableParticipants?: MentionableParticipant[];
   replyTarget?: ChatReplyPreview | null;
