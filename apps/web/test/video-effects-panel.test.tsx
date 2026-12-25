@@ -175,17 +175,17 @@ const liveCamera = () => {
   return Object.assign(new MediaStream(), { getTracks: () => [track], getVideoTracks: () => [track] });
 };
 
-it("keeps the active effects off the preview while it holds the camera button", async () => {
-  await render({ initialTab: "appearance", onToggleCamera: () => {} });
-  await act(async () => switchNamed("Framing")?.click());
+it.each([["off", true], ["on", false]])("lists the active effects over the preview and nowhere else while the camera is %s", async (_, isCameraOff) => {
+  await render({ initialTab: "appearance", onToggleCamera: () => {}, localStream: isCameraOff ? null : liveCamera(), isCameraOff });
   const preview = container.querySelector("video")!.parentElement!;
-  const active = () => container.querySelector("[data-video-effects-active-stack]");
-  expect(active()).not.toBeNull();
-  expect(preview.contains(active())).toBe(false);
+  const choices = container.querySelector('[role="tabpanel"]')!;
+  const before = choices.childElementCount;
+  await act(async () => switchNamed("Framing")?.click());
 
-  await render({ initialTab: "appearance", localStream: liveCamera(), isCameraOff: false });
-  expect(container.querySelectorAll("[data-video-effects-active-stack]")).toHaveLength(1);
-  expect(preview.contains(active())).toBe(true);
+  const active = container.querySelectorAll("[data-video-effects-active-stack]");
+  expect(active).toHaveLength(1);
+  expect(preview.contains(active[0])).toBe(true);
+  expect(choices.childElementCount).toBe(before);
 });
 
 it("shows that a switch or an uploaded picture is loading, but only while the camera is on", async () => {

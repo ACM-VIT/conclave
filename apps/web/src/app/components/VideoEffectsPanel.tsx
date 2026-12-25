@@ -132,10 +132,10 @@ const ALERT_CLASS =
 const PREVIEW_CONTROL_CLASS =
   "inline-flex h-[44px] w-[44px] items-center justify-center rounded-full bg-[#232327] text-white transition-colors duration-150 hover:bg-[#2e2e33]";
 const PREVIEW_CTA_CLASS =
-  "inline-flex h-10 items-center gap-2 rounded-xl bg-[#F95F4A] px-4 text-[13.5px] font-medium text-white transition-[filter] duration-150 hover:brightness-[1.05] disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40";
+  "inline-flex h-[40px] items-center gap-2 rounded-xl bg-[#F95F4A] px-4 text-[13.5px] font-medium text-white transition-[filter] duration-150 hover:brightness-[1.05] disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40";
 
 const PANEL_STYLES = `
-.effectspanel-scroll { scrollbar-width: thin; scrollbar-color: rgba(250,250,250,0.18) transparent; }
+.effectspanel-scroll { scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: rgba(250,250,250,0.18) transparent; }
 .effectspanel-scroll::-webkit-scrollbar { width: 4px; height: 0; }
 .effectspanel-scroll::-webkit-scrollbar-track { background: transparent; }
 .effectspanel-scroll::-webkit-scrollbar-thumb { background: rgba(250,250,250,0.18); border-radius: 2px; }
@@ -411,6 +411,14 @@ function VideoEffectsPreview({
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const shouldShowVideo = hasLiveVideo;
+  const canTurnOn = Boolean(onStartPreview || onToggleCamera);
+  const cameraMessage = cameraPreviewDisabled
+    ? "Camera blocked"
+    : !isCameraOff
+      ? "Camera unavailable"
+      : canTurnOn
+        ? null
+        : "Turn on your camera to see effects";
 
   useEffect(() => {
     const video = videoRef.current;
@@ -445,74 +453,93 @@ function VideoEffectsPreview({
         }`}
       />
       {!shouldShowVideo ? (
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-4 text-center">
-          <span className="text-[13.5px] text-[#fafafa]/55">
-            {cameraPreviewDisabled
-              ? "Camera blocked"
-              : isCameraOff
-                ? "Turn on your camera to see effects"
-                : "Camera unavailable"}
-          </span>
-          {onStartPreview ? (
-            <>
+        <div className="absolute inset-0 flex flex-col">
+          <div className={`${cameraMessage ? "min-h-[44px]" : "min-h-[96px]"} flex-1 overflow-y-auto overscroll-contain px-3 pt-[12px] [scrollbar-width:thin]`}>
+            {children}
+          </div>
+          <div className="flex flex-col items-center gap-[10px] px-4 py-[8px] text-center">
+            {cameraMessage ? (
+              <span className="text-[13.5px] text-[#fafafa]/55">{cameraMessage}</span>
+            ) : null}
+            {onStartPreview ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="video-effects-start-preview"
+                  onClick={onStartPreview}
+                  disabled={cameraPreviewDisabled || isPreviewStarting}
+                  aria-busy={isPreviewStarting || undefined}
+                  className={PREVIEW_CTA_CLASS}
+                >
+                  {isPreviewStarting ? (
+                    <LoaderCircle
+                      size={16}
+                      strokeWidth={ICON_STROKE}
+                      className="animate-spin"
+                    />
+                  ) : (
+                    <Video size={16} strokeWidth={ICON_STROKE} />
+                  )}
+                  Preview my camera
+                </button>
+                <span className="text-[12.5px] leading-snug text-[#fafafa]/50">
+                  Your camera stays off for the meeting.
+                </span>
+              </>
+            ) : onToggleCamera ? (
               <button
                 type="button"
-                data-testid="video-effects-start-preview"
-                onClick={onStartPreview}
-                disabled={cameraPreviewDisabled || isPreviewStarting}
-                aria-busy={isPreviewStarting || undefined}
+                onClick={onToggleCamera}
+                disabled={cameraToggleDisabled}
                 className={PREVIEW_CTA_CLASS}
               >
-                {isPreviewStarting ? (
-                  <LoaderCircle
-                    size={16}
-                    strokeWidth={ICON_STROKE}
-                    className="animate-spin"
-                  />
-                ) : (
-                  <Video size={16} strokeWidth={ICON_STROKE} />
-                )}
-                Preview my camera
+                <Video size={16} strokeWidth={ICON_STROKE} />
+                Turn on camera
               </button>
-              <span className="text-[12.5px] leading-snug text-[#fafafa]/50">
-                Your camera stays off for the meeting.
-              </span>
-            </>
-          ) : onToggleCamera ? (
+            ) : null}
+          </div>
+          <div className="flex-1" />
+        </div>
+      ) : null}
+      {shouldShowVideo ? (
+        <div className="absolute inset-x-3 top-[12px] flex max-h-[calc(100%-80px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+          {isPreviewOnly ? (
+            <span
+              data-testid="video-effects-preview-only-badge"
+              className="inline-flex h-[32px] items-center rounded-full bg-black/55 px-3 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
+            >
+              Only visible to you
+            </span>
+          ) : null}
+          {children}
+        </div>
+      ) : null}
+      {shouldShowVideo && isPreviewOnly ? (
+        <div className="absolute inset-x-3 bottom-[16px] flex items-center justify-center gap-2">
+          {onStopPreview ? (
             <button
               type="button"
+              data-testid="video-effects-stop-preview"
+              onClick={onStopPreview}
+              aria-label="Stop camera preview"
+              title="Stop camera preview"
+              className={`shrink-0 ${PREVIEW_CONTROL_CLASS}`}
+            >
+              <Video size={18} />
+            </button>
+          ) : null}
+          {onToggleCamera ? (
+            <button
+              type="button"
+              data-testid="video-effects-turn-on-for-everyone"
               onClick={onToggleCamera}
               disabled={cameraToggleDisabled}
-              className={PREVIEW_CTA_CLASS}
+              className="h-[44px] rounded-full bg-[#232327] px-4 text-[13px] font-medium text-white transition-colors duration-150 hover:bg-[#2e2e33] disabled:cursor-not-allowed disabled:text-[#fafafa]/55 disabled:hover:bg-[#232327]"
             >
-              <Video size={16} strokeWidth={ICON_STROKE} />
-              Turn on camera
+              {cameraToggleDisabled ? "Disabled by host" : "Turn on for everyone"}
             </button>
           ) : null}
         </div>
-      ) : null}
-      <div className="absolute inset-x-3 top-[12px] flex max-h-[calc(100%-80px)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-        {shouldShowVideo && isPreviewOnly ? (
-          <span
-            data-testid="video-effects-preview-only-badge"
-            className="inline-flex h-8 items-center rounded-full bg-black/55 px-3 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
-          >
-            Only visible to you
-          </span>
-        ) : null}
-        {children}
-      </div>
-      {shouldShowVideo && isPreviewOnly && onStopPreview ? (
-        <button
-          type="button"
-          data-testid="video-effects-stop-preview"
-          onClick={onStopPreview}
-          aria-label="Stop camera preview"
-          title="Stop camera preview"
-          className={`absolute bottom-[16px] left-1/2 -translate-x-1/2 ${PREVIEW_CONTROL_CLASS}`}
-        >
-          <Video size={18} />
-        </button>
       ) : null}
       {shouldShowVideo && !isPreviewOnly && onToggleCamera ? (
         <button
@@ -563,7 +590,6 @@ export default function VideoEffectsPanel({
   >([]);
   const [pendingEffect, setPendingEffect] =
     useState<PendingEffectSelection | null>(null);
-  const tabPanelRef = useRef<HTMLDivElement | null>(null);
   const customBackgroundInputRef = useRef<HTMLInputElement | null>(null);
   const appearanceStyleControlsVisible = !cameraPermissionBlocked;
   const studioLookControlVisible = !cameraPermissionBlocked;
@@ -940,10 +966,6 @@ export default function VideoEffectsPanel({
   }, [isDialogVariant, onClose]);
 
   useEffect(() => {
-    tabPanelRef.current?.scrollTo(0, 0);
-  }, [activeTab]);
-
-  useEffect(() => {
     setActiveTab(initialTab);
   }, [initialTab]);
 
@@ -1061,7 +1083,7 @@ export default function VideoEffectsPanel({
           <span
             key={item.key}
             data-video-effects-active-item={item.key}
-            className={`inline-flex h-8 max-w-44 items-center rounded-full text-[12.5px] font-medium text-[#fafafa] ${chipSurface}`}
+            className={`inline-flex h-[32px] max-w-44 items-center rounded-full text-[12.5px] font-medium text-[#fafafa] ${chipSurface}`}
           >
             <button
               type="button"
@@ -1076,7 +1098,7 @@ export default function VideoEffectsPanel({
               onClick={item.remove}
               aria-label={`Remove ${item.label}`}
               title={`Remove ${item.label}`}
-              className="flex h-8 w-7 shrink-0 items-center justify-center rounded-full pr-1 text-[#fafafa]/55 transition-colors duration-150 hover:text-[#fafafa]"
+              className="flex h-[32px] w-7 shrink-0 items-center justify-center rounded-full pr-1 text-[#fafafa]/55 transition-colors duration-150 hover:text-[#fafafa]"
             >
               <X size={13} strokeWidth={2} />
             </button>
@@ -1090,7 +1112,7 @@ export default function VideoEffectsPanel({
               startBackgroundChoice();
               onEffectsChange(DEFAULT_VIDEO_EFFECTS);
             }}
-            className={`h-8 rounded-full px-3 text-[12.5px] font-medium text-[#fafafa]/70 transition-colors duration-150 hover:text-[#fafafa] ${chipSurface}`}
+            className={`h-[32px] rounded-full px-3 text-[12.5px] font-medium text-[#fafafa]/70 transition-colors duration-150 hover:text-[#fafafa] ${chipSurface}`}
           >
             Clear all
           </button>
@@ -1188,29 +1210,12 @@ export default function VideoEffectsPanel({
           onStartPreview={onStartCameraPreview}
           onStopPreview={onStopCameraPreview}
         >
-          {hasLiveVideo ? activeEffects : null}
+          {activeEffects}
         </VideoEffectsPreview>
 
         <div className="flex min-h-0 flex-1 flex-col">
           <PanelNoticeSlot />
           <div className="flex shrink-0 flex-col gap-2 px-5 pt-3 empty:hidden">
-            {isCameraPreviewActive && hasLiveVideo && onToggleCamera ? (
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-[12.5px] leading-snug text-[#fafafa]/55">Camera is off for the meeting.</span>
-                {cameraActivationBlocked ? (
-                  <span className="shrink-0 text-[12.5px] font-medium text-[#fafafa]/55">Disabled by host</span>
-                ) : (
-                  <button
-                    type="button"
-                    data-testid="video-effects-turn-on-for-everyone"
-                    onClick={onToggleCamera}
-                    className="h-9 shrink-0 rounded-xl border border-white/10 bg-white/[0.06] px-3 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1]"
-                  >
-                    Turn on for everyone
-                  </button>
-                )}
-              </div>
-            ) : null}
             {cameraPreviewError ? <div className={ALERT_CLASS}>{cameraPreviewError}</div> : null}
             {error ? <div className={ALERT_CLASS}>{error}</div> : null}
             {customBackgroundError ? <div className={ALERT_CLASS}>{customBackgroundError}</div> : null}
@@ -1234,13 +1239,12 @@ export default function VideoEffectsPanel({
           </div>
 
           <div
-            ref={tabPanelRef}
+            key={activeTab}
             id={`video-effects-tabpanel-${activeTab}`}
             role="tabpanel"
             aria-labelledby={`video-effects-tab-${activeTab}`}
             className="effectspanel-scroll min-h-0 flex-1 space-y-5 overflow-y-auto p-5"
           >
-            {hasLiveVideo ? null : activeEffects}
             {activeTab === "backgrounds" ? (
               <div className={TILE_GRID}>
                 {plainBackgrounds.map((option) => (
@@ -1393,25 +1397,27 @@ export default function VideoEffectsPanel({
                       onChange={setToggle("studioLook")}
                     />
                   ) : null}
-                  <ToggleRow
-                    label="Framing"
-                    description="Keeps you centered."
-                    checked={effects.framing}
-                    testId="video-effects-appearance-framing"
-                    busy={isOptionBusy("framing", "framing", effects.framing)}
-                    onChange={setToggle("framing")}
-                  />
-                  {effects.framing && onRecenterFraming ? (
-                    <button
-                      type="button"
-                      data-testid="video-effects-recenter-framing"
-                      disabled={cameraUnavailable}
-                      onClick={onRecenterFraming}
-                      className="h-9 rounded-xl border border-white/10 bg-white/[0.06] px-3 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.1] disabled:cursor-not-allowed disabled:text-[#fafafa]/40"
-                    >
-                      Recenter
-                    </button>
-                  ) : null}
+                  <div className="relative">
+                    <ToggleRow
+                      label="Framing"
+                      description="Keeps you centered."
+                      checked={effects.framing}
+                      testId="video-effects-appearance-framing"
+                      busy={isOptionBusy("framing", "framing", effects.framing)}
+                      onChange={setToggle("framing")}
+                    />
+                    {effects.framing && onRecenterFraming ? (
+                      <button
+                        type="button"
+                        data-testid="video-effects-recenter-framing"
+                        disabled={cameraUnavailable}
+                        onClick={onRecenterFraming}
+                        className="absolute right-[52px] top-1/2 h-[32px] -translate-y-1/2 rounded-xl border border-white/10 bg-[#1b1b1e] px-3 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-[#28282c] disabled:cursor-not-allowed disabled:text-[#fafafa]/40"
+                      >
+                        Recenter
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
                 {appearanceStyleControlsVisible ? (
                   <Section label="Styles">
