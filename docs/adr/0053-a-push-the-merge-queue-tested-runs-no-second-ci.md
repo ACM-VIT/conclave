@@ -24,7 +24,7 @@ The CI workflow has no `push` trigger. A separate workflow, After push, saves th
 ## Consequences
 
 - A push after the queue costs two small jobs. An admin merge still gets the whole of CI.
-- Optional jobs, such as the deploy fuzz runs, may still be running or may have failed in the queue run. Their result shows there and is not repeated.
+- Optional jobs, such as the deploy crash run, may still be running or may have failed in the queue run. Their result shows there and is not repeated.
 - `queue-result` holds `actions: write`, which starting a workflow needs. It runs only on pushes to staging and main.
 - A dispatched run tests the branch's newest commit, which can be later than the push that started it. The ratchet then covers the whole range.
 - `REQUIRED_CHECKS` must match the branch ruleset. A check added to the ruleset must be added there too.
