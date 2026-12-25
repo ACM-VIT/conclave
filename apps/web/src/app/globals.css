@@ -5,6 +5,13 @@
 @source "../../../../packages/apps-sdk/src/**/*.{ts,tsx}";
 
 @custom-variant short-screen (@media (min-width: 40rem) and (max-height: 45rem));
+@custom-variant peeked {
+  @media (prefers-reduced-motion: no-preference) {
+    .group:is(:hover, :has(:focus-visible)) & {
+      @slot;
+    }
+  }
+}
 
 @font-face {
   font-family: "Virgil";

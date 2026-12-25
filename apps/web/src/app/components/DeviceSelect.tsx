@@ -31,6 +31,7 @@ export default function DeviceSelect({
   const isHidden = devices === null;
   const isEmpty = devices?.length === 0;
   const selected = devices?.find((device) => device.deviceId === deviceId) ?? devices?.[0];
+  const shownName = selected?.label ?? (isEmpty ? emptyLabel : label);
 
   const reveal = async (event: SyntheticEvent<HTMLSelectElement>) => {
     event.preventDefault();
@@ -56,7 +57,7 @@ export default function DeviceSelect({
   };
 
   return (
-    <div className="relative min-w-0">
+    <div className="group relative min-w-0">
       <Icon
         size={15}
         className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#fafafa]/45"
@@ -70,7 +71,7 @@ export default function DeviceSelect({
         onMouseDown={isHidden ? revealOnPress : undefined}
         onClick={isHidden ? revealOnSimulatedClick : undefined}
         onKeyDown={isHidden ? revealOnKey : undefined}
-        className="h-10 w-full cursor-pointer appearance-none truncate rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-8 text-[13px] text-[#fafafa] transition-colors duration-150 hover:bg-white/[0.05] focus:border-[#F95F4A]/60 focus:outline-none disabled:cursor-default disabled:text-[#fafafa]/40 disabled:hover:bg-white/[0.03]"
+        className="h-10 w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-white/[0.03] pl-9 pr-8 text-[13px] text-transparent transition-colors duration-150 hover:bg-white/[0.05] focus:border-[#F95F4A]/60 focus:outline-none disabled:cursor-default disabled:hover:bg-white/[0.03]"
       >
         {selected ? (
           devices?.map((device) => (
@@ -84,10 +85,20 @@ export default function DeviceSelect({
           ))
         ) : (
           <option value="" className="bg-[#18181b] text-[#fafafa]">
-            {isEmpty ? emptyLabel : label}
+            {shownName}
           </option>
         )}
       </select>
+      <span
+        aria-hidden="true"
+        className={`@container pointer-events-none absolute inset-y-0 left-9 right-8 flex items-center overflow-hidden text-[13px] ${isEmpty ? "text-[#fafafa]/40" : "text-[#fafafa]"}`}
+      >
+        <span
+          className="max-w-full truncate peeked:max-w-none peeked:shrink-0 peeked:translate-x-[min(0px,calc(100cqw-100%))] peeked:transition-transform peeked:delay-300 peeked:duration-[1800ms] peeked:ease-in-out"
+        >
+          {shownName}
+        </span>
+      </span>
       <span id={stateId} hidden>
         {isOn ? "On" : "Off"}
       </span>
