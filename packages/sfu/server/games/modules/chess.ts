@@ -312,17 +312,18 @@ const scheduleBot = (state: ChessState, ctx: GameContext): ChessState => {
     return state.botTurn == null ? state : { ...state, botTurn: null };
   }
   if (state.botTurn != null) return state;
-  const dueAt = ctx.now + botThinkDelayMs(state, ctx);
+  const pauseEndsAt = ctx.now + botThinkDelayMs(state, ctx);
   const remaining = state.clocks[state.botSide] ?? Infinity;
+  const giveUpAt = Math.min(
+    pauseEndsAt + BOT_PATIENCE_MS,
+    pauseEndsAt + remaining / 10,
+    ctx.now + remaining - LAST_TICK_MARGIN_MS,
+  );
   return {
     ...state,
     botTurn: {
-      dueAt,
-      giveUpAt: Math.min(
-        dueAt + BOT_PATIENCE_MS,
-        dueAt + remaining / 10,
-        ctx.now + remaining - LAST_TICK_MARGIN_MS,
-      ),
+      dueAt: Math.min(pauseEndsAt, giveUpAt),
+      giveUpAt,
       seed: ctx.rng.int(2 ** 32),
     },
   };
