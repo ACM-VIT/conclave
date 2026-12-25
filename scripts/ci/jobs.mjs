@@ -7,6 +7,7 @@ export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)
 const deployFuzz = {
   budgetSeconds: 600,
   budgetFrom: "run",
+  tmpInMemory: true,
   passOnce: [
     "scripts/deploy-sfu.sh",
     "scripts/deploy-sfu.ps1",
@@ -36,6 +37,7 @@ export const jobs = {
   deploy: {
     budgetSeconds: 540,
     budgetFrom: "run",
+    tmpInMemory: true,
     tasks: [{ dir: ".", script: "test:deploy-preflight" }, { dir: ".", script: "test:deploy-crash" }, { dir: ".", script: "test:deploy-compose" }],
   },
   "fuzz-a": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz" }] },
@@ -70,11 +72,13 @@ export const jobs = {
   "test-sfu": {
     budgetSeconds: 110,
     budgetFrom: "run",
+    tmpInMemory: true,
     tasks: [{ dir: "packages/sfu", script: "test:unit", args: ["--shard=1/2"] }],
   },
   "test-sfu-b": {
     budgetSeconds: 110,
     budgetFrom: "run",
+    tmpInMemory: true,
     tasks: [{ dir: "packages/sfu", script: "test:unit", args: ["--shard=2/2"] }],
   },
   "test-transcript-oracle": {
@@ -85,6 +89,7 @@ export const jobs = {
   "test-backup": {
     budgetSeconds: 300,
     budgetFrom: "run",
+    tmpInMemory: true,
     tasks: [{ dir: ".", script: "test:backup" }],
   },
   "test-sfu-app-model": {

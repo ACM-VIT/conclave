@@ -33,6 +33,8 @@ process.on("exit", () => {
   for (const folder of ownFolders) rmSync(folder, { recursive: true, force: true });
 });
 
+if (job.tmpInMemory && github && process.platform === "linux") taskEnv.TMPDIR = ownFolder("/dev/shm");
+
 let workRoot = repoRoot;
 let marker = null;
 if (job.passOnce) {
