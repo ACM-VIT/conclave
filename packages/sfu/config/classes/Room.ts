@@ -713,8 +713,8 @@ export class Room {
     const topLayer = getParkableTopLayer(entry.producer);
     if (topLayer === null) return null;
     for (const client of this.clients.values()) {
-      const consumer = client.getConsumer(producerId);
-      if (consumer && !consumer.closed && consumerWantsLayer(consumer, topLayer)) {
+      const generations = client.getLiveConsumerGenerations(producerId);
+      if (generations.some((consumer) => consumerWantsLayer(consumer, topLayer))) {
         return true;
       }
     }

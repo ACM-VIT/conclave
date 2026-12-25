@@ -72,12 +72,13 @@ const makeRoom = () => {
     room.indexClientProducer(owner.id, camera, "webcam");
     room.refreshWebcamReceiverCapacityProof(camera.id);
   };
+  let feeds = 0;
   const watch = (id: string, camera: Producer, preferredLayers?: Layers) => {
     const viewer =
       room.getClient(id) ?? new Client({ id, socket: { emit: () => {} } as never });
     if (!room.getClient(id)) room.addClient(viewer);
     const consumer = closable({
-      id: `${id}-${camera.id}`,
+      id: `${id}-${camera.id}-${feeds += 1}`,
       producerId: camera.id,
       kind: "video",
       type: "simulcast",
@@ -206,6 +207,21 @@ describe("webcam top layer demand", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(told).toEqual([]);
     viewer.leave();
+    await vi.advanceTimersByTimeAsync(TOP_LAYER_UNWANTED_DELAY_MS);
+    expect(said(told)).toEqual([false]);
+    room.close();
+  });
+
+  it("keeps the top layer while a viewer still has an earlier feed that shows it", async () => {
+    const { room, told, publish, watch } = makeRoom();
+    const camera = makeCamera("cam");
+    publish(camera);
+    const earlier = watch("a", camera, TOP);
+    watch("a", camera, LOW);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(told).toEqual([]);
+
+    earlier.leave();
     await vi.advanceTimersByTimeAsync(TOP_LAYER_UNWANTED_DELAY_MS);
     expect(said(told)).toEqual([false]);
     room.close();
