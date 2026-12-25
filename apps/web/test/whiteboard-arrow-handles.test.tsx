@@ -14,6 +14,7 @@ import {
 } from "../../../packages/apps-sdk/src/apps/whiteboard/core/doc/index";
 import type { ArrowElement, ShapeElement } from "../../../packages/apps-sdk/src/apps/whiteboard/core/model/types";
 import { getArrowEnds } from "../../../packages/apps-sdk/src/apps/whiteboard/core/tools/arrowSnap";
+import type { ToolKind } from "../../../packages/apps-sdk/src/apps/whiteboard/core/tools/engine";
 import { DEFAULT_TOOL_SETTINGS } from "../../../packages/apps-sdk/src/apps/whiteboard/shared/constants/tools";
 import { WhiteboardCanvas } from "../../../packages/apps-sdk/src/apps/whiteboard/web/components/WhiteboardCanvas";
 
@@ -61,6 +62,22 @@ const handles = () =>
     });
 const rotateHandle = () => container.querySelector('[title^="Rotation"]');
 
+const render = (tool: ToolKind) =>
+  act(async () => {
+    root.render(
+      <WhiteboardCanvas
+        doc={doc}
+        awareness={awareness}
+        pageId={PAGE}
+        tool={tool}
+        settings={DEFAULT_TOOL_SETTINGS}
+        locked={false}
+        viewport={{ translateX: 0, translateY: 0, scale: 1 }}
+      />,
+    );
+    await vi.advanceTimersByTimeAsync(32);
+  });
+
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "setTimeout", "clearTimeout"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -71,20 +88,7 @@ beforeEach(async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => {
-    root.render(
-      <WhiteboardCanvas
-        doc={doc}
-        awareness={awareness}
-        pageId={PAGE}
-        tool="select"
-        settings={DEFAULT_TOOL_SETTINGS}
-        locked={false}
-        viewport={{ translateX: 0, translateY: 0, scale: 1 }}
-      />,
-    );
-    await vi.advanceTimersByTimeAsync(32);
-  });
+  await render("select");
 });
 
 afterEach(async () => {
@@ -153,4 +157,24 @@ it("lets an arrow turn again once its shapes are gone", async () => {
   await redraw();
   expect(handles()).toEqual([{ x: 0, y: 300 }, { x: 20, y: 340 }]);
   expect(rotateHandle()).not.toBeNull();
+});
+
+it.each<[string, [number, number], [number, number]]>([
+  ["an arrow end", [250, 50], [394, 50]],
+  ["a corner of a shape", [450, 50], [500, 100]],
+  ["the turning handle of a shape", [450, 50], [450, -26]],
+])("draws instead of changing %s after the tool changed during the drag", async (_name, select, grab) => {
+  await click(...select);
+  await pointer("pointerdown", ...grab);
+  await render("pan");
+  await pointer("pointerup", ...grab);
+  await render("pen");
+  const before = getPageElements(doc, PAGE);
+
+  await pointer("pointerdown", 600, 300);
+  await pointer("pointermove", 700, 400);
+  await pointer("pointerup", 700, 400);
+  const after = getPageElements(doc, PAGE);
+  expect(after.slice(0, 3)).toEqual(before);
+  expect(after.slice(3)).toMatchObject([{ type: "stroke" }]);
 });

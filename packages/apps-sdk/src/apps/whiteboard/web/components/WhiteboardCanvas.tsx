@@ -684,6 +684,12 @@ export function WhiteboardCanvas({
   }, [doc, pageId, tool, settings]);
 
   useEffect(() => {
+    rotateSessionRef.current = null;
+    resizeSessionRef.current = null;
+    arrowEndSessionRef.current = null;
+  }, [tool]);
+
+  useEffect(() => {
     if (tool !== "laser") endOwnLaser();
   }, [endOwnLaser, tool]);
 
