@@ -161,7 +161,9 @@ const buildGuestUser = (
 };
 
 type PrejoinMediaKind = "audio" | "video";
-type PrejoinCapture = { source: "choice" | "restore" | "permissions" | "names" };
+type PrejoinCapture = { source: "choice" | "restore" | "permissions" | "names"; borrowed?: MediaStream };
+const stopBorrowed = (capture: PrejoinCapture | undefined) =>
+  capture?.borrowed?.getTracks().forEach((track) => track.stop());
 type BlockedRequest = { device: BlockedDevice; asked: "capture" | "names" };
 type PrejoinCaptureSlots = Partial<Record<PrejoinMediaKind, PrejoinCapture>>;
 const PREJOIN_MEDIA_KINDS: readonly PrejoinMediaKind[] = ["audio", "video"];
@@ -454,6 +456,10 @@ function JoinScreen({
   };
 
   const setCaptureSlots = (next: PrejoinCaptureSlots) => {
+    for (const kind of PREJOIN_MEDIA_KINDS) {
+      const owner = captureSlotsRef.current[kind];
+      if (owner !== next[kind]) stopBorrowed(owner);
+    }
     captureSlotsRef.current = next;
     setIsRequestingPermissions(
       PREJOIN_MEDIA_KINDS.some((kind) => next[kind]?.source === "permissions"),
@@ -482,8 +488,13 @@ function JoinScreen({
     const next = { ...captureSlotsRef.current };
     for (const kind of kinds) next[kind] = owner;
     setCaptureSlots(next);
+    const currentKinds = () => kinds.filter((kind) => captureSlotsRef.current[kind] === owner);
     return {
-      currentKinds: () => kinds.filter((kind) => captureSlotsRef.current[kind] === owner),
+      currentKinds,
+      borrow: (stream: MediaStream) => {
+        owner.borrowed = stream;
+        if (currentKinds().length === 0) stopBorrowed(owner);
+      },
       release: () => cancelCaptures((candidate) => candidate === owner),
     };
   };
@@ -695,6 +706,7 @@ function JoinScreen({
     return () => {
       blockedRetryRef.current?.abort();
       blockedRetryRef.current = null;
+      PREJOIN_MEDIA_KINDS.forEach((kind) => stopBorrowed(captureSlotsRef.current[kind]));
       captureSlotsRef.current = {};
       const handedOffTrackIds = handedOffTrackIdsRef.current;
       logJoinMedia("unmount_stop_local_stream", {
@@ -798,12 +810,11 @@ function JoinScreen({
     if (livePreviewTracks().some((track) => track.kind === kind)) return refreshDevices();
     const request = beginCapture("names", [kind]);
     try {
-      const stream = await getUserMediaWithTimeout(
+      request.borrow(await getUserMediaWithTimeout(
         { [kind]: true },
         { label: `prejoin ${kind} device names`, timeoutMs: MEDIA_CAPTURE_PERMISSION_TIMEOUT_MS },
-      );
+      ));
       await refreshDevices();
-      replacePreviewTracks([], stream.getTracks());
       if (request.currentKinds().length > 0) markDeviceAvailable(kind);
     } catch (err) {
       if (request.currentKinds().length > 0) reportCaptureFailure(kind, err, "names");

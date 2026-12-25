@@ -409,6 +409,22 @@ describe.each(KINDS)("before the browser shows device names (%s)", (kind) => {
     expect(button(TURN_OFF[kind])).toBeDefined();
   });
 
+  it.each([
+    ["Join is pressed", () => click("Join")],
+    ["the device is turned on", () => click(TURN_ON[kind])],
+    ["the card closes", () => act(async () => root.unmount())],
+  ])("lets the device go while its names are still being read when %s", async (_, interrupt) => {
+    await openCard();
+    let list = () => {};
+    enumerateDevices.mockImplementationOnce(() => new Promise((resolve) => { list = () => resolve([]); }));
+    await press(kind);
+    const [names] = tracks.filter((track) => track.kind === kind);
+    expect(names.readyState).toBe("live");
+    await interrupt();
+    expect(names.readyState).toBe("ended");
+    await act(async () => list());
+  });
+
   it("stops the names capture that lands after Join and does not ask for the microphone again", async () => {
     await openCard();
     holds = [];
