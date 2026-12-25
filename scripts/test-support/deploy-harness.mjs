@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { dockerShim, dockerStandInPort } from "./docker-stand-in.mjs";
+import { dockerShim, dockerStandInEnv } from "./docker-stand-in.mjs";
 import { pathWithout, provideFlock } from "./host-tools.mjs";
 
 // Runs the real deploy-sfu.sh against two fake SFUs (HTTP servers that report
@@ -345,7 +345,7 @@ export const deploy = async (
       PATH: `${bin}:${hostPath}`,
       DEPLOY_TEST_SFUS: JSON.stringify(Object.fromEntries(Object.entries(sfus).map(([n, s]) => [n, { port: s.port, id: s.id }]))),
       DEPLOY_TEST_DOCKER_LOG: dockerLog,
-      DEPLOY_TEST_DOCKER_PORT: String(await dockerStandInPort()),
+      ...(await dockerStandInEnv()),
       SFU_DEPLOY_STATE_DIR: path.join(root, "state"),
       DRAIN_TIMEOUT_SECONDS: "2",
       DRAIN_POLL_SECONDS: "0.2",
@@ -386,7 +386,7 @@ export const composeUpByHand = async (sfus, { tags, dir, env: extra = {} }, name
   const docker = path.join(dir, "docker");
   await writeFile(docker, dockerShim, { mode: 0o755 });
   const log = path.join(dir, "docker.log");
-  const env = { ...process.env, ...extra, DEPLOY_TEST_SFUS: JSON.stringify(Object.fromEntries(Object.entries(sfus).map(([n, s]) => [n, { port: s.port, id: s.id }]))), DEPLOY_TEST_DOCKER_LOG: log, DEPLOY_TEST_DOCKER_PORT: String(await dockerStandInPort()), DEPLOY_TEST_DOCKER_TAGS: tags };
+  const env = { ...process.env, ...extra, DEPLOY_TEST_SFUS: JSON.stringify(Object.fromEntries(Object.entries(sfus).map(([n, s]) => [n, { port: s.port, id: s.id }]))), DEPLOY_TEST_DOCKER_LOG: log, ...(await dockerStandInEnv()), DEPLOY_TEST_DOCKER_TAGS: tags };
   for (const variable of Object.keys(env)) if (variable.startsWith("SFU_IMAGE_") || variable === "SFU_START_DRAINING") delete env[variable];
   await run(docker, ["compose", "up", "-d", name], { env });
 };

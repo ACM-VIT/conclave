@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 
@@ -245,6 +246,8 @@ const parse = (message) => {
   return { ppid: Number(ppid), args, env };
 };
 
+const token = randomUUID();
+
 const serve = (socket) => {
   socket.setEncoding("utf8");
   socket.on("error", () => socket.destroy());
@@ -254,7 +257,9 @@ const serve = (socket) => {
     if (!message.endsWith(MESSAGE_END)) return;
     const reply = { code: 0, out: "", err: "" };
     try {
-      await answer(parse(message.slice(0, -1)), reply);
+      const call = parse(message.slice(0, -1));
+      if (call.env.DEPLOY_TEST_DOCKER_TOKEN !== token) return void socket.destroy();
+      await answer(call, reply);
     } catch (error) {
       reply.code = 1;
       reply.err += `docker stand-in: ${error.stack}\n`;
@@ -264,12 +269,12 @@ const serve = (socket) => {
 };
 
 let listening;
-export const dockerStandInPort = () =>
+export const dockerStandInEnv = () =>
   (listening ??= new Promise((resolve, reject) => {
     const server = createServer(serve);
     server.once("error", reject);
     server.listen(0, "127.0.0.1", () => {
       server.unref();
-      resolve(server.address().port);
+      resolve({ DEPLOY_TEST_DOCKER_PORT: String(server.address().port), DEPLOY_TEST_DOCKER_TOKEN: token });
     });
   }));
