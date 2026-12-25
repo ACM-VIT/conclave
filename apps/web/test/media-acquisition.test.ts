@@ -13,7 +13,7 @@ describe("acquiring one device while the other is already live", () => {
     const request = vi.fn(async () => {
       throw denied();
     });
-    const { streams, failures } = await acquireLocalTracks({ audio: false, video: true, request });
+    const { streams, failures } = await acquireLocalTracks({ audio: false, video: true, request, stillWanted: () => true });
     expect(request).toHaveBeenCalledWith(false, true);
     expect(Object.keys(failures)).toEqual(["camera"]);
 
@@ -36,6 +36,7 @@ describe("acquiring one device while the other is already live", () => {
       request: async () => {
         throw denied();
       },
+      stillWanted: () => true,
     });
     expect(Object.keys(failures)).toEqual(["microphone"]);
     const settled = await settleLocalTracks({
@@ -54,6 +55,7 @@ describe("acquiring one device while the other is already live", () => {
       audio: true,
       video: false,
       request: async () => stream(fresh),
+      stillWanted: () => true,
     });
     const settled = await settleLocalTracks({
       acquired: streams.flatMap((s) => s.getTracks()),

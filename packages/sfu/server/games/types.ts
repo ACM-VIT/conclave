@@ -98,6 +98,13 @@ export type GamePrepareContext = {
   isAdmin(playerId: string): boolean;
 };
 
+export type GameBackgroundTask = {
+  key: string;
+  run(signal: AbortSignal): Promise<unknown>;
+};
+
+export type GameBackgroundResult = { value: unknown };
+
 type LateJoinPhasesResolver<S> = {
   bivarianceHack(state: S, ctx: GameContext): string[];
 }["bivarianceHack"];
@@ -119,7 +126,8 @@ export type GameModule<S = unknown> = {
   prepareMove?(state: S, move: GameMove, ctx: GamePrepareContext): Promise<unknown>;
   holdTick?(state: S, pending: GamePendingMove[], ctx: GameContext): boolean;
   onMove(state: S, move: GameMove, ctx: GameContext): S;
-  onTick?(state: S, ctx: GameContext): S;
+  background?(state: S): GameBackgroundTask | null;
+  onTick?(state: S, ctx: GameContext, background?: GameBackgroundResult | null): S;
 
   getPhase(state: S): string;
   publicView(state: S, ctx: GameContext): unknown;

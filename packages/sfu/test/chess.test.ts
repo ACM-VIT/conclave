@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CHESS_BOT_ID, chessModule } from "../server/games/modules/chess.js";
-import { pickBotMove } from "../server/games/chessBot.js";
+import { pickBotMove, pickQuickMove, searchMove } from "../server/games/chessBot.js";
+import { GameSession } from "../server/games/engine.js";
 import { GameMoveError } from "../server/games/types.js";
 import type { GameConfig, GameContext, GamePlayer, GameRng } from "../server/games/types.js";
 import { Chess } from "chess.js";
@@ -242,6 +243,63 @@ describe("chess vs computer", () => {
     expect(new Chess(pub.fen).isGameOver()).toBe(false);
   });
 
+  it("waits for the search instead of thinking on the tick, then plays its answer", () => {
+    const waiting = play(solo(), "host", "e2", "e4", 2_000, soloConfig);
+    const tick = (now: number, background?: { value: unknown }) =>
+      chessModule.onTick!(waiting, context(now, { config: soloConfig }), background);
+    expect(tick(3_500)).toBe(waiting);
+    const answered = view(tick(3_500, { value: { from: "a7", to: "a6" } }), 3_500);
+    expect(answered.moves.map((move) => move.san)).toEqual(["e4", "a6"]);
+  });
+
+  it("still moves when the search fails, and before its own clock runs out when no answer comes", () => {
+    const config: GameConfig = { ...soloConfig, timeControl: "60+0" };
+    const waiting = play(started(config, { players: [players[0]] }), "host", "e2", "e4", 2_000, config);
+    const tick = (state: ChessState, now: number, background?: { value: unknown }) =>
+      view(chessModule.onTick!(state, context(now, { config }), background), now);
+    expect(tick(waiting, 3_500, { value: null }).moves).toHaveLength(2);
+    expect(tick(waiting, 5_000).moves).toHaveLength(1);
+    expect(tick(waiting, 5_500).moves).toHaveLength(2);
+
+  });
+
+  it.each([
+    { left: 600, tickAt: 100 },
+    { left: 700, tickAt: 250 },
+    { left: 1_000, tickAt: 400 },
+    { left: 1_500, tickAt: 450 },
+  ])("moves on the last tick before its clock runs out, with $left ms left", ({ left, tickAt }) => {
+    const config: GameConfig = { ...soloConfig, timeControl: "60+0" };
+    let state = play(
+      { ...started(config, { players: [players[0]] }), clocks: { white: 60_000, black: left } },
+      "host", "e2", "e4", 2_000, config,
+    );
+    for (let now = 2_000 + tickAt; now < 4_000; now += chessModule.tickMs!) {
+      state = chessModule.onTick!(state, context(now, { config }));
+    }
+    expect(view(state, 4_000).moves).toHaveLength(2);
+    expect(view(state, 4_000).result).toBeNull();
+  });
+
+  it("drops the bot's answer to a position that was taken back", async () => {
+    const session = new GameSession({
+      module: chessModule, players: [players[0]], adminIds: ["host"], hostId: "host", config: soloConfig, seed: 3,
+    });
+    const pub = () => session.getPublicState().view as PublicView;
+    const move = (type: string, payload?: unknown) =>
+      expect(session.applyMove("host", type, payload)).toEqual({ ok: true });
+    move("start");
+    move("move", { from: "e2", to: "e4" });
+    move("requestTakeback");
+    move("move", { from: "d2", to: "d4" });
+    await vi.waitFor(() => {
+      session.tick(Date.now());
+      expect(pub().moves).toHaveLength(2);
+    }, { timeout: 10_000 });
+    expect(pub().moves[0].san).toBe("d4");
+    expect(pub().turnSide).toBe("white");
+  });
+
   it("applies takebacks against the computer instantly", () => {
     let state = solo();
     state = play(state, "host", "e2", "e4", 2_000, soloConfig);
@@ -300,6 +358,24 @@ describe("chess bot engine", () => {
   it("finds mate in one on hard", () => {
     const move = pickBotMove("7k/1R6/8/8/8/8/8/R3K3 w - - 0 1", "hard", rng(0.99));
     expect(move).toEqual({ from: "a1", to: "a8", promotion: undefined });
+  });
+
+  it.each([40, 200])("leaves the board as it found it when the budget stops it after %i nodes", (maxNodes) => {
+    const fen = "r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 4 4";
+    const game = new Chess(fen);
+    const move = searchMove(
+      game,
+      { depth: 4, maxNodes, maxMs: 60_000, noise: 0, randomMoveChance: 0, quiescence: true, deeperEndgames: true },
+      rng(),
+    );
+    expect(game.fen()).toBe(fen);
+    expect(game.history()).toEqual([]);
+    expect(() => game.move(move)).not.toThrow();
+  });
+
+  it("takes a mate or a hanging queen without a search", () => {
+    expect(pickQuickMove("7k/1R6/8/8/8/8/8/R3K3 w - - 0 1")).toMatchObject({ from: "a1", to: "a8" });
+    expect(pickQuickMove("rnb1kbnr/pppp1ppp/8/8/8/3q4/PPPPPPPP/RNBQKBNR w KQkq - 0 1")).toMatchObject({ to: "d3" });
   });
 
   it("returns null when the game is over", () => {
