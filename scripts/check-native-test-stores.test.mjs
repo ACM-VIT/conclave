@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { singletonProblems, sourceProblems, testProblems } from "./check-native-test-stores.mjs";
+import { problems, singletonProblems, sourceProblems, testProblems } from "./check-native-test-stores.mjs";
 
 test("a test that names the shared store fails on that line", () => {
   const found = testProblems("T.swift", "let a = 1\nlet defaults = UserDefaults.standard\n");
