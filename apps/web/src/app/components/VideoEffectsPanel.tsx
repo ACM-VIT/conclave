@@ -318,10 +318,12 @@ function ToggleRow({
   checked,
   disabled = false,
   busy = false,
+  hasAction = false,
   testId,
   onChange,
 }: {
   label: string;
+  hasAction?: boolean;
   description?: string;
   checked: boolean;
   disabled?: boolean;
@@ -340,7 +342,7 @@ function ToggleRow({
       onClick={disabled ? undefined : () => onChange(!checked)}
       className="flex min-h-[44px] w-full items-center justify-between gap-3 py-2 text-left disabled:cursor-not-allowed disabled:opacity-35"
     >
-      <span className="min-w-0">
+      <span className={`min-w-0 ${hasAction ? "pr-[84px]" : ""}`}>
         <span className="block text-[13.5px] font-medium text-[#fafafa]">
           {label}
         </span>
@@ -453,11 +455,11 @@ function VideoEffectsPreview({
         }`}
       />
       {!shouldShowVideo ? (
-        <div className="absolute inset-0 flex flex-col">
-          <div className={`${cameraMessage ? "min-h-[44px]" : "min-h-[96px]"} flex-1 overflow-y-auto overscroll-contain px-3 pt-[12px] [scrollbar-width:thin]`}>
+        <div className="absolute inset-0 flex flex-col overflow-y-auto [scrollbar-width:none]">
+          <div className="min-h-[44px] flex-[1_1_96px] overflow-y-auto overscroll-contain px-3 pt-[12px] [scrollbar-width:thin]">
             {children}
           </div>
-          <div className="flex flex-col items-center gap-[10px] px-4 py-[8px] text-center">
+          <div className="flex shrink-0 flex-col items-center gap-[10px] px-[12px] py-[8px] text-center">
             {cameraMessage ? (
               <span className="text-[13.5px] text-[#fafafa]/55">{cameraMessage}</span>
             ) : null}
@@ -498,7 +500,7 @@ function VideoEffectsPreview({
               </button>
             ) : null}
           </div>
-          <div className="flex-1" />
+          <div className="min-h-0 flex-[1_999_96px]" />
         </div>
       ) : null}
       {shouldShowVideo ? (
@@ -1401,6 +1403,7 @@ export default function VideoEffectsPanel({
                     <ToggleRow
                       label="Framing"
                       description="Keeps you centered."
+                      hasAction={Boolean(onRecenterFraming)}
                       checked={effects.framing}
                       testId="video-effects-appearance-framing"
                       busy={isOptionBusy("framing", "framing", effects.framing)}
@@ -1412,7 +1415,7 @@ export default function VideoEffectsPanel({
                         data-testid="video-effects-recenter-framing"
                         disabled={cameraUnavailable}
                         onClick={onRecenterFraming}
-                        className="absolute right-[52px] top-1/2 h-[32px] -translate-y-1/2 rounded-xl border border-white/10 bg-[#1b1b1e] px-3 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-[#28282c] disabled:cursor-not-allowed disabled:text-[#fafafa]/40"
+                        className="absolute right-[52px] top-1/2 h-[32px] -translate-y-1/2 rounded-xl border border-white/10 bg-[#1b1b1e] px-[12px] text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-[#28282c] disabled:cursor-not-allowed disabled:text-[#fafafa]/40"
                       >
                         Recenter
                       </button>
