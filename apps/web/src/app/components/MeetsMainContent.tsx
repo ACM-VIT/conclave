@@ -62,7 +62,7 @@ import { PollsPanel } from "./polls/PollsPanel";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
-import MeetingInvite, { inviteFormFor, useMeetingInvite } from "./MeetingInvite";
+import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
@@ -2849,19 +2849,15 @@ export default function MeetsMainContent({
           sidePanelReserve={dockedPanelReserve}
           isMobile={isMobile}
           soloInvite={
-            invitePhase ? {
-              form: inviteFormFor(invitePhase),
-              render: ({ form }) => (
-                <MeetingInvite
-                  phase={invitePhase}
-                  form={form}
-                  roomId={roomId}
-                  clientId={clientId}
-                  isMobile={isMobile}
-                  onDismiss={meetingInvite.dismiss}
-                />
-              ),
-            } : null
+            invitePhase ? (
+              <MeetingInvite
+                phase={invitePhase}
+                roomId={roomId}
+                clientId={clientId}
+                isMobile={isMobile}
+                onDismiss={meetingInvite.dismiss}
+              />
+            ) : null
           }
         />
       )}

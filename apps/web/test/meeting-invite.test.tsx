@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import GridLayout from "../src/app/components/GridLayout";
 import MeetingInvite, {
-  inviteFormFor,
   useMeetingInvite,
   type MeetingInvitePhase,
 } from "../src/app/components/MeetingInvite";
@@ -82,7 +81,6 @@ describe("MeetingInvite", () => {
       root.render(
         <MeetingInvite
           phase={phase}
-          form={inviteFormFor(phase)}
           roomId={roomId}
           clientId={clientId}
           isMobile={isMobile}
@@ -91,12 +89,10 @@ describe("MeetingInvite", () => {
       ),
     );
 
-  it("shows a clean address but copies the whole link and announces it", async () => {
+  it("copies the whole link and announces it", async () => {
     await renderInvite();
 
     expect(container.textContent).toContain("No one else is here yet");
-    expect(container.textContent).toContain(`${location.host}/abc-defg-hij`);
-    expect(container.textContent).not.toContain("clientId");
     await click("Copy link");
 
     expect(writeText).toHaveBeenCalledWith(
@@ -122,15 +118,27 @@ describe("MeetingInvite", () => {
 
     await click("Copy link");
 
-    expect(button("Couldn't copy")).toBeDefined();
+    expect(button("Try again")).toBeDefined();
     expect(announced()).toBe("Couldn't copy the meeting link");
+  });
+
+  it("keeps room for every button label, so copying never resizes the bar", async () => {
+    await renderInvite();
+    const labels = () =>
+      Array.from(container.querySelectorAll("button span span"), (label) => label.textContent);
+    const before = labels();
+
+    await click("Copy link");
+
+    expect(button("Copied")).toBeDefined();
+    expect(labels()).toEqual(before);
   });
 
   it("offers one Copy link action on desktop even when the browser can share", async () => {
     Object.defineProperty(navigator, "share", { configurable: true, value: vi.fn() });
     await renderInvite();
 
-    expect(button("Share invite")).toBeUndefined();
+    expect(button("Share link")).toBeUndefined();
     expect(button("Copy link")).toBeDefined();
   });
 
@@ -142,24 +150,24 @@ describe("MeetingInvite", () => {
     Object.defineProperty(navigator, "share", { configurable: true, value: share });
     await renderInvite({ isMobile: true });
 
-    await click("Share invite");
+    await click("Share link");
     expect(share).toHaveBeenCalledWith({
       title: "Join my Conclave meeting",
       url: `${location.origin}/abc-defg-hij?clientId=conclave`,
     });
     expect(writeText).not.toHaveBeenCalled();
 
-    await click("Share invite");
+    await click("Share link");
     expect(writeText).toHaveBeenCalledWith(
       `${location.origin}/abc-defg-hij?clientId=conclave`,
     );
-    expect(button("Meeting link copied")).toBeDefined();
+    expect(button("Copied")).toBeDefined();
   });
 
   it("never builds a link for a room the address bar cannot open", async () => {
     await renderInvite({ roomId: "Team-Room" });
 
-    expect(container.textContent).toContain("This room has no shareable link.");
+    expect(container.textContent).toContain("No one else is here yet");
     expect(button("Copy link")).toBeUndefined();
     expect(container.textContent).not.toContain("Team-Room");
   });
@@ -221,20 +229,14 @@ function Stage({
       viewSettings={{ ...DEFAULT_MEET_VIEW_SETTINGS, hideTilesWithoutVideo: false }}
       isMobile={isMobile}
       soloInvite={
-        phase
-          ? {
-              form: inviteFormFor(phase),
-              render: ({ form }) => (
-                <MeetingInvite
-                  phase={phase}
-                  form={form}
-                  roomId={roomId}
-                  isMobile={isMobile}
-                  onDismiss={invite.dismiss}
-                />
-              ),
-            }
-          : null
+        phase ? (
+          <MeetingInvite
+            phase={phase}
+            roomId={roomId}
+            isMobile={isMobile}
+            onDismiss={invite.dismiss}
+          />
+        ) : null
       }
     />
   );
@@ -269,15 +271,6 @@ const localTileRect = () => {
   return rectOf(tiles[0]);
 };
 
-const overlaps = (
-  a: ReturnType<typeof rectOf>,
-  b: ReturnType<typeof rectOf>,
-) =>
-  a.x < b.x + b.width &&
-  b.x < a.x + a.width &&
-  a.y < b.y + b.height &&
-  b.y < a.y + a.height;
-
 describe("Solo invite lifecycle", () => {
   it("invites you on the stage while no one else has joined", async () => {
     await renderStage([]);
@@ -293,7 +286,6 @@ describe("Solo invite lifecycle", () => {
 
     await renderStage([]);
 
-    expect(slot()?.getAttribute("data-meet-solo-invite")).toBe("above");
     expect(slotText()).toContain("Everyone else left");
     expect(slotText()).not.toContain("No one else is here yet");
   });
@@ -346,116 +338,54 @@ describe("Solo invite lifecycle", () => {
 });
 
 describe("Solo invite placement", () => {
-  const centerX = (rect: ReturnType<typeof rectOf>) => rect.x + rect.width / 2;
-  const showsAddressField = () => slotText().includes(`${location.host}/abc-defg-hij`);
-
-  it("centres the self tile on a desktop stage with a one-row invite right under it", async () => {
-    await renderStage([]);
-
-    const invite = rectOf(slot()!);
+  it.each([
+    { name: "a desktop", width: 1312, height: 752, isMobile: false },
+    { name: "a phone", width: 390, height: 700, isMobile: true },
+    { name: "a phone on its side", width: 844, height: 318, isMobile: true },
+  ])("floats inside the self tile and never resizes it on $name", async ({ width, height, isMobile }) => {
+    gridSize = { width, height };
+    await renderStage([], { isMobile });
     const tile = localTileRect();
-    expect(slot()?.getAttribute("data-meet-solo-invite")).toBe("below");
-    expect(overlaps(invite, tile)).toBe(false);
-    expect(centerX(tile)).toBeCloseTo(gridSize.width / 2, 0);
-    expect(centerX(invite)).toBeCloseTo(centerX(tile), 0);
-    expect(invite.y).toBe(tile.y + tile.height + 12);
-    expect(invite.height).toBe(44);
-    expect(invite.y + invite.height).toBeLessThanOrEqual(gridSize.height);
-    expect(slotText()).toContain("No one else is here yet");
-    expect(showsAddressField()).toBe(false);
+    const invite = rectOf(slot()!);
+
+    expect(invite.x).toBeGreaterThan(tile.x);
+    expect(invite.x + invite.width).toBeLessThan(tile.x + tile.width);
+    expect(invite.x + invite.width / 2).toBeCloseTo(tile.x + tile.width / 2, 0);
+    expect(invite.y).toBeGreaterThan(tile.y);
+    expect(invite.y + invite.height).toBeLessThan(tile.y + tile.height);
 
     await click("Copy link");
-    expect(writeText).toHaveBeenCalledWith(
-      `${location.origin}/abc-defg-hij?clientId=conclave`,
-    );
-    expect(button("Copied")).toBeDefined();
+    expect(localTileRect()).toEqual(tile);
+    expect(rectOf(slot()!)).toEqual(invite);
+
+    await click("Dismiss invite");
+    expect(slot()).toBeNull();
+    expect(localTileRect()).toEqual(tile);
   });
 
-  it("keeps the full invite panel stacked under the self tile on a phone", async () => {
-    gridSize = { width: 390, height: 700 };
-    await renderStage([], { isMobile: true });
-
-    const invite = rectOf(slot()!);
-    const tile = localTileRect();
-    expect(slot()?.getAttribute("data-meet-solo-invite")).toBe("below");
-    expect(invite.height).toBe(184);
-    expect(showsAddressField()).toBe(true);
-    expect(button("Copy link")).toBeDefined();
-    expect(overlaps(invite, tile)).toBe(false);
-    expect(invite.y).toBeGreaterThanOrEqual(tile.y + tile.height);
-    expect(invite.y + invite.height).toBeLessThanOrEqual(gridSize.height);
-  });
-
-  it.each([
-    { width: 767, fullPanel: true, height: 184 },
-    { width: 768, fullPanel: false, height: 44 },
-  ])(
-    "uses the full panel below the 768px breakpoint and one row from it ($width px)",
-    async ({ width, fullPanel, height }) => {
-      gridSize = { width, height: 700 };
-      await renderStage([]);
-
-      expect(showsAddressField()).toBe(fullPanel);
-      expect(rectOf(slot()!).height).toBe(height);
-      expect(overlaps(rectOf(slot()!), localTileRect())).toBe(false);
-    },
-  );
-
-  it("shrinks to the one-row notice above the tile on a short stage", async () => {
-    gridSize = { width: 1280, height: 230 };
+  it("puts the everyone-left notice in the same place", async () => {
     await renderStage([]);
-
     const invite = rectOf(slot()!);
-    const tile = localTileRect();
-    expect(slot()?.getAttribute("data-meet-solo-invite")).toBe("above");
-    expect(slotText()).toContain("No one else is here yet");
-    expect(button("Copy link")).toBeDefined();
-    expect(overlaps(invite, tile)).toBe(false);
-  });
-
-  it("keeps the everyone-left notice above the tile without covering it", async () => {
-    await renderStage([]);
     await renderStage([peer]);
     await renderStage([]);
 
-    const notice = rectOf(slot()!);
-    const tile = localTileRect();
-    expect(slot()?.getAttribute("data-meet-solo-invite")).toBe("above");
-    expect(overlaps(notice, tile)).toBe(false);
-    expect(notice.y + notice.height).toBeLessThanOrEqual(tile.y);
+    expect(rectOf(slot()!)).toEqual(invite);
   });
 
-  it("leaves a stage too short for the notice to the tile alone", async () => {
-    gridSize = { width: 1280, height: 150 };
+  it("leaves a tile too small for the bar alone", async () => {
+    gridSize = { width: 1280, height: 200 };
     await renderStage([]);
 
     expect(slot()).toBeNull();
     expect(localTileRect().height).toBeGreaterThan(0);
   });
 
-  it("centres the one-row invite under the pinned self view without covering it", async () => {
+  it("stays on a pinned self view", async () => {
     await renderStage([]);
     await click("Pin to spotlight");
 
-    const stage = container.querySelector<HTMLElement>("[data-meet-stage-split]");
-    expect(stage).not.toBeNull();
-    const pinned = rectOf(stage!);
-    const invite = rectOf(slot()!);
-    expect(slot()?.getAttribute("data-meet-solo-invite")).toBe("below");
-    expect(overlaps(invite, pinned)).toBe(false);
-    expect(centerX(invite)).toBeCloseTo(centerX(pinned), 0);
-    expect(invite.y).toBe(pinned.y + pinned.height + 12);
-    expect(invite.height).toBe(44);
-  });
-
-  it("gives the whole stage back to the tile after you dismiss it", async () => {
-    await renderStage([]);
-    const withInvite = localTileRect();
-
-    await click("Dismiss invite");
-
-    expect(slot()).toBeNull();
-    expect(localTileRect().height).toBeGreaterThan(withInvite.height);
+    expect(container.querySelector("[data-meet-stage-split]")).not.toBeNull();
+    expect(slotText()).toContain("No one else is here yet");
   });
 });
 
@@ -477,7 +407,7 @@ describe("Solo invite and who counts as company", () => {
           activeSpeakerId={null}
           getDisplayName={(id) => id}
           viewSettings={{ ...DEFAULT_MEET_VIEW_SETTINGS, hideTilesWithoutVideo }}
-          soloInvite={{ form: "panel", render: () => <p>Invite people</p> }}
+          soloInvite={<p>Invite people</p>}
         />,
       ),
     );
