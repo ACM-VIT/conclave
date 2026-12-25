@@ -197,8 +197,9 @@ struct ChatComposer: View {
         }
 
         .dropDestination(for: ChatPickedImageFile.self) { files, _ in
-            acceptDroppedPhotos(files)
+            acceptPhotos(files)
         }
+        .modifier(ChatPhotoPasteDestination { acceptPhotos($0) })
 
         .task {
             refreshPasteboard()
@@ -391,7 +392,8 @@ struct ChatComposer: View {
         }
     }
 
-    private func acceptDroppedPhotos(_ files: [ChatPickedImageFile]) -> Bool {
+    @discardableResult
+    private func acceptPhotos(_ files: [ChatPickedImageFile]) -> Bool {
         guard let file = files.first else { return false }
         guard acceptsPhotoIntake() else {
             ChatPickedImageFile.discard(files)
@@ -408,6 +410,18 @@ struct ChatComposer: View {
         var attributed = AttributedString(message)
         attributed.accessibilitySpeechAnnouncementPriority = .low
         AccessibilityNotification.Announcement(attributed).post()
+    }
+}
+
+private struct ChatPhotoPasteDestination: ViewModifier {
+    let onPaste: ([ChatPickedImageFile]) -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 27.0, *) {
+            content.pasteDestination(for: ChatPickedImageFile.self) { files in onPaste(files) }
+        } else {
+            content
+        }
     }
 }
 
