@@ -126,12 +126,16 @@ describe("MeetingInvite", () => {
     await renderInvite();
     const labels = () =>
       Array.from(container.querySelectorAll("button span span"), (label) => label.textContent);
+    const hidden = () =>
+      Array.from(container.querySelectorAll("button span span.invisible"), (label) => label.textContent);
     const before = labels();
+    expect(hidden()).toEqual(["Copied", "Try again"]);
 
     await click("Copy link");
 
     expect(button("Copied")).toBeDefined();
     expect(labels()).toEqual(before);
+    expect(hidden()).toEqual(["Copy link", "Try again"]);
   });
 
   it("offers one Copy link action on desktop even when the browser can share", async () => {
