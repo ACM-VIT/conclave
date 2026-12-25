@@ -83,7 +83,7 @@ interface MeetSettingsPanelProps {
   onToggleParticipantUnmuteAllowed?: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed?: () => void;
-  meetingRequiresInviteCode: boolean;
+  meetingConfig: MeetingConfigSnapshot;
   onGetMeetingConfig?: () => Promise<MeetingConfigSnapshot | null>;
   onUpdateMeetingConfig?: (
     update: MeetingUpdateRequest,
@@ -673,7 +673,7 @@ function ControlsPage({
         <LinkRow
           icon={KeyRound}
           label="Invite code"
-          value={host.meetingRequiresInviteCode ? "On" : "Off"}
+          value={host.meetingConfig.requiresInviteCode ? "On" : "Off"}
           autoFocus={returnedFrom === "invite-code"}
           onClick={() => onOpen("invite-code")}
         />
@@ -782,7 +782,8 @@ export default function MeetSettingsPanel(props: MeetSettingsPanelProps) {
               setting="inviteCode"
               saves={saves}
               label="Invite code"
-              isSet={props.meetingRequiresInviteCode}
+              isSet={props.meetingConfig.requiresInviteCode}
+              version={props.meetingConfig.inviteCodeVersion}
               note="New people can't join without this code."
               onSave={(inviteCode) => onUpdateMeetingConfig?.({ inviteCode })}
             />
