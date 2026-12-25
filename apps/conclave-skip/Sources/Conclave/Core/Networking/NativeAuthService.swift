@@ -52,10 +52,12 @@ enum NativeAuthErrorKind: String, CaseIterable, Equatable {
 struct NativeAuthError: LocalizedError {
     let message: String
     let kind: NativeAuthErrorKind
+    let serverMessage: String
 
-    init(message: String, kind: NativeAuthErrorKind = .unknown) {
+    init(message: String, kind: NativeAuthErrorKind = .unknown, serverMessage: String = "") {
         self.message = message
         self.kind = kind
+        self.serverMessage = serverMessage
     }
 
     var errorDescription: String? {
@@ -171,6 +173,16 @@ private struct NativeAuthProviderDescriptor: Decodable {
 
 private struct NativeAuthIgnoredProviderValue: Decodable {
     init(from decoder: Decoder) throws {}
+}
+
+enum NativeAppleCode {
+    static let header = "X-Conclave-Apple-Code"
+
+    static func text(_ data: Data?) -> String? {
+        guard let data, let code = String(data: data, encoding: .utf8) else { return nil }
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
 }
 
 enum NativeAuthCookiePolicy {
@@ -345,6 +357,7 @@ enum NativeAuthService {
     static func signInWithSocialToken(
         provider: NativeAuthProvider,
         idToken: String,
+        authorizationCode: String? = nil,
         nonce: String? = nil,
         accessToken: String? = nil,
         userName: String? = nil,
@@ -380,6 +393,9 @@ enum NativeAuthService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue(originString(from: trustedAuthBaseURL(from: baseURL)), forHTTPHeaderField: "Origin")
+        if provider == .apple, let code = normalizedOptional(authorizationCode) {
+            request.setValue(code, forHTTPHeaderField: NativeAppleCode.header)
+        }
         request.httpBody = try JSONEncoder().encode(requestBody)
         prepareAuthRequest(&request, url: url)
 
@@ -434,7 +450,7 @@ enum NativeAuthService {
     }
 
     @MainActor
-    static func deleteCurrentUser() async throws {
+    static func deleteCurrentUser() async throws -> String {
         beginAuthentication()
         guard let baseURL = resolveAppBaseURL(),
               let url = authURL(path: "/api/auth/delete-user", baseURL: baseURL) else {
@@ -456,14 +472,23 @@ enum NativeAuthService {
 
         guard (200...299).contains(statusCode) else {
             let message = decoded?.error ?? decoded?.message ?? responseSummary(from: data) ?? "Unable to delete account."
-            throw NativeAuthError(message: message, kind: statusKind(statusCode))
+            throw NativeAuthError(message: message, kind: statusKind(statusCode),
+                                  serverMessage: statusCode == 401 ? "" : (decoded?.error ?? decoded?.message ?? ""))
         }
 
         if decoded?.success == false {
-            throw NativeAuthError(message: decoded?.error ?? decoded?.message ?? "Unable to delete account.", kind: .server)
+            let message = decoded?.error ?? decoded?.message ?? ""
+            throw NativeAuthError(message: message.isEmpty ? "Unable to delete account." : message, kind: .server,
+                                  serverMessage: message)
         }
 
         clearStoredSessionCookies(matching: baseURL)
+        return decoded?.message ?? ""
+    }
+
+    static func serverMessage(_ error: Error) -> String {
+        guard let authError = error as? NativeAuthError else { return "" }
+        return authError.serverMessage
     }
 
     @MainActor

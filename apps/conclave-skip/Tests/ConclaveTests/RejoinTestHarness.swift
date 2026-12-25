@@ -131,7 +131,7 @@ final class RejoinHarness {
 
     func reconnectingBanner() -> MeetingNotice? {
         let banners = MeetingNoticePolicy.bannerCandidates(viewModel.makeStageNoticeInputs(), hostNotice: nil,
-                                                           liveNotesEpisode: 0, currentPanel: "",
+                                                           currentPanel: "",
                                                            platform: NoticePlatform.ios)
         return banners.first { $0.kind == NoticeKind.reconnecting }
     }

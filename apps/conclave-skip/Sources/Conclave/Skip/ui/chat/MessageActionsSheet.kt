@@ -41,7 +41,7 @@ private val ChatEmojiRowMaxWidth = 296.dp
 private val ChatEmojiGap = 8.dp
 
 @Composable
-private fun chatMenuActions(row: ChatRowModel, actions: ChatRowActions, close: () -> Unit, openViewer: () -> Unit): List<List<ChatMenuAction>> {
+private fun chatMenuActions(row: ChatRowModel, actions: ChatRowActions, close: () -> Unit, closeThen: (() -> Unit) -> Unit): List<List<ChatMenuAction>> {
     val main = mutableListOf<ChatMenuAction>()
     if (row.canReply) main.add(ChatMenuAction("reply", conclaveString("chat_action_reply"), ConclaveIcons.ReplyFill0, false) {
         close(); actions.reply(row.id)
@@ -56,12 +56,15 @@ private fun chatMenuActions(row: ChatRowModel, actions: ChatRowActions, close: (
         close(); actions.copyLink(row.id)
     })
     if (row.reactions.count > 0) main.add(ChatMenuAction("reactions", conclaveString("chat_action_reactions"), ConclaveIcons.AddReactionFill0, false) {
-        openViewer()
+        closeThen { actions.openViewer(row.id) }
     })
     val safety = mutableListOf<ChatMenuAction>()
     if (row.canHideSender) safety.add(ChatMenuAction("hide", conclaveString("chat_action_hide_sender", row.senderName),
         ConclaveIcons.VisibilityOffFill0, false) {
         close(); actions.hideSender(row.senderId)
+    })
+    if (row.canReport) safety.add(ChatMenuAction("report", conclaveString("saf_report"), ConclaveIcons.ErrorFill1, false) {
+        closeThen { actions.report(row.id) }
     })
     val failed = mutableListOf<ChatMenuAction>()
     if (row.canRetry) failed.add(ChatMenuAction("retry", conclaveString("ds_retry"), ConclaveIcons.RefreshFill0, false) { close(); actions.retry(row.id) })
@@ -150,7 +153,7 @@ internal fun MessageActionsSheet(presenter: ChatPresenter, actions: ChatRowActio
                     hideThen { }
                 }
             }
-            val groups = chatMenuActions(row, actions, close = { hideThen { } }, openViewer = { hideThen { actions.openViewer(row.id) } })
+            val groups = chatMenuActions(row, actions, close = { hideThen { } }, closeThen = hideThen)
             groups.forEachIndexed { index, group ->
                 if (index > 0 || row.canReact) HorizontalDivider()
                 for (item in group) {
@@ -189,9 +192,9 @@ internal fun MessageActionsMenu(presenter: ChatPresenter, actions: ChatRowAction
                 actions.toggle(row.id, emoji)
             }
         }
-        val groups = chatMenuActions(row, actions, close = { actions.closeMenu() }, openViewer = {
+        val groups = chatMenuActions(row, actions, close = { actions.closeMenu() }, closeThen = { after ->
             actions.closeMenu()
-            actions.openViewer(row.id)
+            after()
         })
         groups.forEachIndexed { index, group ->
             if (index > 0 || row.canReact) ConclaveMenuDivider()

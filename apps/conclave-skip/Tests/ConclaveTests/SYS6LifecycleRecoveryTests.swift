@@ -123,7 +123,7 @@ struct SYS6LifecycleRecoveryTests {
         func reconnecting(inFlight: Bool) -> MeetingNotice? {
             let inputs = StageNoticeInputs.make(isRecovering: true, reconnectAttempt: 2, reconnectAttemptLimit: 5,
                                                 isRecoveryAttemptInFlight: inFlight)
-            let banners = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: nil, liveNotesEpisode: 0,
+            let banners = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: nil,
                                                                currentPanel: "", platform: NoticePlatform.ios)
             return banners.first { $0.kind == NoticeKind.reconnecting }
         }
@@ -151,9 +151,9 @@ struct SYS6LifecycleRecoveryTests {
 
     @Test func captivePortalBannerReplacesOfflineOnAndroidOnly() {
         let inputs = StageNoticeInputs.make(isOffline: true, isCaptivePortal: true)
-        let android = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: nil, liveNotesEpisode: 0, currentPanel: "",
+        let android = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: nil, currentPanel: "",
                                                            platform: NoticePlatform.android)
-        let ios = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: nil, liveNotesEpisode: 0, currentPanel: "",
+        let ios = MeetingNoticePolicy.bannerCandidates(inputs, hostNotice: nil, currentPanel: "",
                                                        platform: NoticePlatform.ios)
         #expect(android.first?.kind == NoticeKind.captivePortal)
         #expect(android.first?.actions.map { $0.id } == [NoticeAction.openSettings])

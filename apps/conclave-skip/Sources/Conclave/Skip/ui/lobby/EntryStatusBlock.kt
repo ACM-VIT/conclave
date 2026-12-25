@@ -102,7 +102,8 @@ private fun EntryStatusContent(
     LaunchedEffect(status.routeId) { settled = true }
     var failedEntryLine by remember(status.routeId, failed) { mutableStateOf(if (failed) lineText else null) }
     LaunchedEffect(lineText) { if (lineText != failedEntryLine) failedEntryLine = null }
-    Box(actionSlot) {
+    val agreement = LegalLinks.agreement(lobbyIntent = status.intent)
+    Column(actionSlot, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         EntryPrimaryButton(
             title = title,
             enabled = enabled,
@@ -110,6 +111,7 @@ private fun EntryStatusContent(
             identifier = if (failed) "lobby.retry" else "lobby.primary",
             modifier = Modifier.focusRequester(retryFocus),
         ) { if (failed) premeeting.retryJoin() else premeeting.startOrJoin() }
+        if (agreement != null) LegalAgreementLine(agreement)
     }
     LaunchedEffect(status.routeId, failed) {
         if (failed) runCatching { retryFocus.requestFocus() }

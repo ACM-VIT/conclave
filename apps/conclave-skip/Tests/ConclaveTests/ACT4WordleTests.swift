@@ -104,7 +104,7 @@ struct ACT4WordleTests {
 
         let other = WordleFixtures.playingView(you: WordleFixtures.standing("you", "You", 2, ""), finished: 1)
             .replacingOccurrences(of: "\"r2\",\"playerName\":\"Ben\",\"triesUsed\":2", with: "\"r2\",\"playerName\":\"Ben\",\"triesUsed\":3")
-        games.apply(GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Wordle", phase: "playing",
+        games.apply(GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Letters", phase: "playing",
                                          players: ActivityFixtureScript.players(4, includingYou: true), minPlayers: 1, publicViewJSON: other,
                                          playerViewJSON: WordleFixtures.playerView(.guess), localPlayerId: "you", isHost: true,
                                          receivedAtMillis: 2))
@@ -314,7 +314,7 @@ struct ACT4WordleTests {
             #expect(games.chrome.isKnownGame && games.scene.kind == GameSceneKind.wordle, "\(state.rawValue) shows \(games.scene.kind)")
             #expect(games.scene.wordle != nil, "\(state.rawValue)")
             let stage = WordleFixtures.stageInputs(named: state.rawValue, base: base)
-            #expect(stage.isGameActive && stage.gameName == "Wordle")
+            #expect(stage.isGameActive && stage.gameName == "Letters")
         }
         #expect(WordleFixtures.stageInputs(named: "grid-6", base: base) == base)
         let session = makeSession()

@@ -88,13 +88,14 @@ internal fun AccountScreen(
     val retryText = conclaveString("pm_retry")
     val outcomeId = snapshot.outcomeId
     val outcome = snapshot.outcome
+    val outcomeText = snapshot.outcomeText
     LaunchedEffect(outcomeId) {
         if (outcomeId == 0 || !account.needsOutcomeNotice(id = outcomeId)) return@LaunchedEffect
         account.acknowledgeOutcome(id = outcomeId)
         when (outcome) {
-            AccountOutcomeKind.deleted -> snackbar.showSnackbar(message = deletedText)
+            AccountOutcomeKind.deleted -> if (outcomeText.isEmpty()) snackbar.showSnackbar(message = deletedText)
             AccountOutcomeKind.deleteFailed -> {
-                val result = snackbar.showSnackbar(message = deleteFailedText, actionLabel = retryText,
+                val result = snackbar.showSnackbar(message = outcomeText.ifEmpty { deleteFailedText }, actionLabel = retryText,
                     duration = SnackbarDuration.Long)
                 if (result == SnackbarResult.ActionPerformed) {
                     account.deleteAccount()
@@ -180,6 +181,11 @@ internal fun AccountScreen(
                         )
                     }
                 } else {
+                    if (snapshot.context == AccountContext.accountDeleted && snapshot.outcomeText.isNotEmpty()) {
+                        item("deleted") {
+                            AccountNote(snapshot.outcomeText, "account.deleted", scheme.onSurface, announces = true)
+                        }
+                    }
                     when (snapshot.providersState) {
                         ProvidersState.loading -> item("providersLoading") { AccountProvidersLoading() }
                         ProvidersState.failed -> item("providersFailed") { AccountProvidersFailed { account.retryProviders() } }

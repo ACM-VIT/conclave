@@ -243,7 +243,7 @@ class T3BorrowComposerBridgeTests {
 
     @Test
     fun theGifPickersFocusCaptureOutlivesTheComposer() {
-        val actions = ChatRowActions(ChatPresenter(), RuntimeEnvironment.getApplication())
+        val actions = ChatRowActions(ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make())), RuntimeEnvironment.getApplication())
         assertNull("a plain open restores nothing (S40 Q11)", actions.takeGifsFocusCapture())
         val capture = ChatFocusCapture.capture(wasFocused = true, imeVisible = true, touchExploration = false)
         actions.gifsFocusCapture = capture

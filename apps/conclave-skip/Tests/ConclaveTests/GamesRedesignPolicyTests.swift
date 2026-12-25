@@ -159,7 +159,7 @@ struct GamesRedesignPolicyTests {
     }
 
     @Test func gamesWithoutABodySeatKeepTheHeaderControl() {
-        let chrome = GameChromeModel(revision: 1, gameId: "wordle", name: "Wordle", phase: .playing, roundIndex: 1, roundTotal: 3,
+        let chrome = GameChromeModel(revision: 1, gameId: "wordle", name: "Letters", phase: .playing, roundIndex: 1, roundTotal: 3,
                                      seat: .watching, isHost: false, playerCount: 3, pendingCount: 0, isReconnecting: false,
                                      canEnd: false, endPending: false, endFailed: false, isKnownGame: true)
         #expect(!GameShellHeaderPolicy.bodyShowsSeat(chrome: chrome, sceneKind: GameSceneKind.wordle))

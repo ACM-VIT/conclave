@@ -327,6 +327,9 @@ private fun TranscriptAskRow(row: AskRow, maxBubbleDp: Float, onRetry: () -> Uni
 @Composable
 internal fun TranscriptAskComposer(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
     val canSend = AskRowPolicy.canSend(page.askDraft, canAsk = snapshot.canAsk, phase = snapshot.phase, link = snapshot.link)
+    fun ask() {
+        if (presenter.askQuestion(page.askDraft, afterConsent = { ask() })) page.updateAsk("")
+    }
     ConclaveComposerStack(
         identifier = "transcript.ask.composer",
         contentPadding = PaddingValues(0.dp),
@@ -339,7 +342,7 @@ internal fun TranscriptAskComposer(presenter: TranscriptPresenter, snapshot: Tra
             value = page.askDraft,
             onValueChange = { page.updateAsk(it) },
             sendEnabled = canSend,
-            onSend = { if (presenter.askQuestion(page.askDraft)) page.updateAsk("") },
+            onSend = { ask() },
             identifier = "transcript.ask.field",
             sendLabel = conclaveString("trn_ask_send"),
         )

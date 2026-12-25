@@ -184,6 +184,7 @@ private fun StageSurface(
             ReactionBurstLayer(stage)
 
             StagePeopleConfirmationHost(people)
+            AIConsentSheetHost(shell.aiConsent, AIConsentHost.stage)
             StageChrome(shell, stage, chrome, forceScreenReader, onMinimize, onRoute)
 
             NoticeLanes(stage, forceScreenReader, installsSound = !renderers.usesProbes)

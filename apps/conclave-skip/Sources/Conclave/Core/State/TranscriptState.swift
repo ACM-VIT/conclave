@@ -325,6 +325,12 @@ final class TranscriptState {
             onPanelChanged?(TranscriptPanelChange.session)
         }
     }
+    private(set) var serverSessionStatus: String = "idle"
+    private(set) var captionModelInUse: String? = nil {
+        didSet {
+            if oldValue != captionModelInUse { onStageInputChanged?() }
+        }
+    }
     var errorMessage: String?
     var controllerName: String? {
         didSet {
@@ -334,17 +340,23 @@ final class TranscriptState {
 
     var controllerUserId: String = "" {
         didSet {
-            if oldValue != controllerUserId { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != controllerUserId else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel {
         didSet {
-            if oldValue != sessionTranscriptModel { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != sessionTranscriptModel else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionQaModel = TranscriptConfiguration.defaultAssistantModel {
         didSet {
-            if oldValue != sessionQaModel { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != sessionQaModel else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionTransportMode = "sfu"
@@ -438,6 +450,13 @@ final class TranscriptState {
         failedAttempts = count
         onStageInputChanged?()
         onPanelChanged?(TranscriptPanelChange.session)
+    }
+
+    func applyServerSession(status: String, hearingModel: String? = nil) {
+        let captions = hearingModel ?? (status == "live" ? sessionTranscriptModel : nil)
+        if captionModelInUse != captions { captionModelInUse = captions }
+        serverSessionStatus = status
+        if sessionStatus != status { sessionStatus = status }
     }
 
     func markSessionSnapshot() {
@@ -654,7 +673,7 @@ final class TranscriptState {
     func resetAll() {
         clearSegments()
         connectionStatus = .idle
-        sessionStatus = "idle"
+        applyServerSession(status: "idle")
         errorMessage = nil
         controllerName = nil
         sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel

@@ -312,7 +312,7 @@ struct CHT6VoiceMessagesTests {
     #endif
 
     @Test func voiceRowsShowTheFullTextAndFollowThePlaybackSnapshot() {
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { Self.base + 600_000 }
         var log: [String] = []
         chat.onCommand = { log.append($0.logLine) }
@@ -340,7 +340,7 @@ struct CHT6VoiceMessagesTests {
     }
 
     @Test func voiceModeSendsThroughTheVoicePrefixAndRespectsPrivacyAndTheHost() {
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { Self.base + 600_000 }
         var log: [String] = []
         chat.onCommand = { log.append($0.logLine) }

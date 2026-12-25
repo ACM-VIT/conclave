@@ -1,0 +1,40 @@
+package conclave.module
+
+import android.content.Context
+import android.icu.text.ListFormatter
+
+internal fun reportTitleOf(context: Context, target: ReportTarget): String =
+    if (target.kind == ReportTargetKind.message) conclaveStringOf(context, "saf_report_message") else conclaveStringOf(context, "saf_report_person", target.name)
+
+internal fun reportReasonNameOf(context: Context, reason: ReportReason): String = conclaveStringOf(context, when (reason) {
+    ReportReason.harassment -> "saf_reason_harassment"
+    ReportReason.hate -> "saf_reason_hate"
+    ReportReason.sexual -> "saf_reason_sexual"
+    ReportReason.violence -> "saf_reason_violence"
+    ReportReason.spam -> "saf_reason_spam"
+    ReportReason.other -> "saf_reason_other"
+})
+
+internal fun reportFootnoteOf(context: Context, target: ReportTarget): String {
+    if (target.isAssistantMessage) return conclaveStringOf(context, "saf_report_footnote_assistant")
+    val text = conclaveStringOf(context, "saf_report_footnote", target.name)
+    return if (target.kind == ReportTargetKind.message) text + " " + conclaveStringOf(context, "saf_report_footnote_message") else text
+}
+
+internal fun reportFailureOf(context: Context): String = conclaveStringOf(context, "saf_report_failed", ReportContact.email)
+
+internal fun aiProviderNamesOf(context: Context, providers: List<String>): String =
+    ListFormatter.getInstance(context.resources.configuration.locales[0]).format(providers)
+
+internal fun aiConsentTitleOf(context: Context, kind: AIConsentKind): String =
+    conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "trn_title" else "chat_mention_assistant")
+
+internal fun aiConsentMessageOf(context: Context, prompt: AIConsentPrompt): String =
+    conclaveStringOf(context, if (prompt.kind == AIConsentKind.liveNotes) "saf_consent_live_notes" else "saf_consent_assistant",
+        aiProviderNamesOf(context, prompt.providers.toList()))
+
+internal fun aiConsentConfirmOf(context: Context, kind: AIConsentKind): String =
+    conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "saf_start_live_notes" else "saf_continue")
+
+internal fun liveNotesNoticeOf(context: Context, encodedProviders: String): String =
+    conclaveStringOf(context, "stg_banner_live_notes", aiProviderNamesOf(context, AIProviderPolicy.decoded(encodedProviders).toList()))

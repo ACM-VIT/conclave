@@ -438,7 +438,8 @@ struct PremeetingPresenterTests {
                 #expect(premeeting.lobbyStatus?.isPrimaryEnabled == true, "\(state): the refusal arrives in a later step")
 
             case .accountSignedOut, .accountSignedIn, .accountSignInCancel, .accountSignInFailure, .accountExpired,
-                 .accountDeleteFailure, .accountGoogleOnly, .accountAppleOnly, .accountProvidersFailed:
+                 .accountDeleteFailure, .accountDeleteAppleNote, .accountGoogleOnly, .accountAppleOnly,
+                 .accountProvidersFailed:
 
                 #expect(premeeting.root == PremeetingRootDecision.home, "\(state)")
                 #expect(AccountFixtureScript.state(named: state.rawValue) != nil, "\(state)")

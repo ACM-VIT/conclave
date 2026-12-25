@@ -149,9 +149,10 @@ private fun WebinarPrimaryBar(premeeting: PremeetingPresenter, routeId: Int) {
                 role = ConclaveButtonRole.Primary,
                 identifier = "webinar.startWatching",
                 onClick = { premeeting.startWatching() },
-                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp),
                 enabled = snapshot.isPrimaryEnabled,
             )
+            LegalAgreementLine(LegalAgreement.joining, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp))
         }
     }
 }

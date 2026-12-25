@@ -411,7 +411,7 @@ enum ChatDestination: String, CaseIterable {
 }
 
 enum ChatSendResult: String, CaseIterable {
-    case dispatched, blocked, empty
+    case dispatched, blocked, empty, awaitingConsent
 }
 
 enum ChatRouteKind: String, CaseIterable {

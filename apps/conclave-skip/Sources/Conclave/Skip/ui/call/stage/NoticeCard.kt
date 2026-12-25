@@ -74,7 +74,7 @@ internal object NoticeCardMetrics {
 internal fun NoticeCard(
     kind: ConclaveBannerKind, title: String, text: String, announcement: String, identifier: String,
     actions: List<NoticeCardAction>, onDismiss: (() -> Unit)?, maxLines: Int, announces: Boolean, isAssertive: Boolean,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier, allowsSwipe: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
     val ext = ConclaveExtendedColorsDark
@@ -103,7 +103,7 @@ internal fun NoticeCard(
         }
     }
 
-    val swipe = Modifier.pointerInput(dismissible) {
+    val swipe = if (!allowsSwipe) Modifier else Modifier.pointerInput(dismissible) {
         val tracker = VelocityTracker()
         var raw = Offset.Zero
         detectDragGestures(

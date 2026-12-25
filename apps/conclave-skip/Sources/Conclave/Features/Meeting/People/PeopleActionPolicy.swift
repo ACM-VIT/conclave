@@ -28,6 +28,7 @@ enum PeopleActionPolicy {
         if !isSelf {
             group0.append(item(person.messagesHidden ? PersonActionID.showMessages : PersonActionID.hideMessages, group: 0,
                                reason: PeopleActionReason.none))
+            group0.append(item(PersonActionID.report, group: 0, reason: PeopleActionReason.none))
         }
         if isSelf && viewer != PersonRole.attendee {
             var reason = PeopleActionReason.none
@@ -196,6 +197,7 @@ enum PeopleActionPolicy {
         case .sendPrivateMessage: return titles.sendPrivateMessage
         case .hideMessages: return titles.hideMessages
         case .showMessages: return titles.showMessages
+        case .report: return titles.report
         case .changeName: return titles.changeName
         case .lowerOwnHand: return titles.lowerHand
         case .mute: return titles.mute
@@ -235,6 +237,7 @@ enum PeopleActionPolicy {
         case .remove: return "remove_person"
         case .hideMessages: return "hide_sender"
         case .showMessages: return "visibility"
+        case .report: return "report"
         case .changeName: return "change_name"
         case .lowerOwnHand: return "lower_hand"
         case .stopScreenAudio: return "speaker_off"
@@ -270,7 +273,8 @@ enum PeopleActionPolicy {
         case .deny: return PeopleCommandKind.deny
         case .bringOnStage: return PeopleCommandKind.bringOnStage
         case .cancelStageInvite: return PeopleCommandKind.cancelStageInvite
-        case .muteForMe, .unmuteForMe, .localVolume, .pin, .unpin, .sendPrivateMessage, .hideMessages, .showMessages, .changeName, .lowerOwnHand:
+        case .muteForMe, .unmuteForMe, .localVolume, .pin, .unpin, .sendPrivateMessage, .hideMessages, .showMessages, .report, .changeName,
+             .lowerOwnHand:
             return nil
         }
     }

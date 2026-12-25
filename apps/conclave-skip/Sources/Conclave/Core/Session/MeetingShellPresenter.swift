@@ -13,13 +13,15 @@ final class MeetingShellPresenter {
 
     let ledger = MeetingActionLedger()
 
-    let chat = ChatPresenter()
+    let aiConsent: AIConsentPresenter
+
+    let chat: ChatPresenter
 
     let settings: SettingsPresenter
 
     let defaults: UserDefaults
 
-    let transcript = TranscriptPresenter()
+    let transcript: TranscriptPresenter
 
     @ObservationIgnored var onCommand: ((MeetingShellCommand, MeetingActionTicket?) -> Void)? = nil
 
@@ -80,9 +82,18 @@ final class MeetingShellPresenter {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
+        let consent = AIConsentPresenter(defaults: defaults)
+        aiConsent = consent
+        chat = ChatPresenter(aiConsent: consent)
+        transcript = TranscriptPresenter(aiConsent: consent)
         settings = SettingsPresenter(scope: SettingsScope.call, defaults: defaults)
         panels.afterSnapshotChanged = { [weak self] in
             self?.syncChatWithPanels()
+        }
+        consent.openHost = { [weak self] in
+            guard let self else { return AIConsentHost.stage }
+            if self.chatPanelIsCurrent { return AIConsentHost.chat }
+            return self.transcript.isPanelOpen ? AIConsentHost.transcript : AIConsentHost.stage
         }
     }
 
@@ -118,6 +129,10 @@ final class MeetingShellPresenter {
             }
         } else {
             chat.closePanel()
+            if !chatPanelIsCurrent {
+                chat.report.hostDidClose(ReportHost.chat)
+                aiConsent.hostDidClose(AIConsentHost.chat)
+            }
         }
         guard chat.isShown != reportedChatShown else { return }
         reportedChatShown = chat.isShown

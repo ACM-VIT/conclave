@@ -375,6 +375,7 @@ private fun chatCustomActions(row: ChatRowModel, actions: ChatRowActions): List<
     val copyLinkLabel = conclaveString("chat_action_copy_link")
     val viewLabel = conclaveString("chat_action_reactions")
     val hideLabel = conclaveString("chat_action_hide_sender", row.senderName)
+    val reportLabel = conclaveString("saf_report")
     val retryLabel = conclaveString("ds_retry")
     val deleteLabel = conclaveString("chat_delete")
     val originalLabel = conclaveString("chat_ax_go_to_original")
@@ -386,6 +387,7 @@ private fun chatCustomActions(row: ChatRowModel, actions: ChatRowActions): List<
     if (row.canCopyLink) result.add(CustomAccessibilityAction(copyLinkLabel) { actions.copyLink(row.id); true })
     if (row.reactions.count > 0) result.add(CustomAccessibilityAction(viewLabel) { actions.openViewer(row.id); true })
     if (row.canHideSender) result.add(CustomAccessibilityAction(hideLabel) { actions.hideSender(row.senderId); true })
+    if (row.canReport) result.add(CustomAccessibilityAction(reportLabel) { actions.report(row.id); true })
     if (row.canRetry) result.add(CustomAccessibilityAction(retryLabel) { actions.retry(row.id); true })
     if (row.canDelete) result.add(CustomAccessibilityAction(deleteLabel) { actions.delete(row.id); true })
     chatVoiceCustomAction(row, actions.presenter)?.let { result.add(it) }

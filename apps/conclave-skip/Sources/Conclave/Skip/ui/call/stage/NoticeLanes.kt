@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -62,9 +64,17 @@ private fun NoticeBannerLane(stage: StagePresenter) {
     val notice = stage.banner
     val retained = remember { RetainedNotice() }
     if (notice != null) retained.notice = notice
-    ConclaveBannerLane(noticeId = notice?.id, identifier = "stage.banner", modifier = Modifier.padding(top = geometry.bannerTop.dp)) {
+    val bottom = if (retained.notice?.needsAnswer == true) geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP else 0.0
+    ConclaveBannerLane(noticeId = notice?.id, identifier = "stage.banner",
+        modifier = Modifier.padding(top = geometry.bannerTop.dp, bottom = bottom.dp)) {
         val shown = retained.notice
-        if (shown != null) key(shown.id) { NoticeBanner(stage, shown) }
+        if (shown != null) key(shown.id) {
+            if (shown.needsAnswer) {
+                Column(Modifier.verticalScroll(rememberScrollState())) { NoticeBanner(stage, shown) }
+            } else {
+                NoticeBanner(stage, shown)
+            }
+        }
     }
 }
 
@@ -107,11 +117,12 @@ private fun NoticeBanner(stage: StagePresenter, notice: MeetingNotice) {
         announcement = announcement,
         identifier = "stage.banner.${notice.kind}",
         actions = actions,
-        onDismiss = if (notice.isDismissible) ({ stage.dismissNotice(id = notice.id) }) else null,
-        maxLines = if (expanded) Int.MAX_VALUE else ConclaveBannerLaneMetrics.LINE_LIMIT,
+        onDismiss = if (notice.hasCloseButton) ({ stage.dismissNotice(id = notice.id) }) else null,
+        maxLines = if (expanded || notice.needsAnswer) Int.MAX_VALUE else ConclaveBannerLaneMetrics.LINE_LIMIT,
         announces = notice.announcement != NoticeAnnouncement.none,
         isAssertive = notice.announcement == NoticeAnnouncement.assertiveOnce,
         modifier = modifier,
+        allowsSwipe = !notice.needsAnswer,
     )
 }
 
@@ -189,7 +200,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     NoticeKind.shareNotSending -> conclaveString("stg_banner_share_stalled")
     NoticeKind.hostNotice -> if (notice.name.isEmpty()) notice.serverText
         else conclaveString("stg_banner_notice_from", notice.name) + " " + notice.serverText
-    NoticeKind.liveNotesStarted -> conclaveString("stg_banner_live_notes")
+    NoticeKind.liveNotesStarted -> liveNotesNoticeOf(LocalContext.current, notice.detail)
     NoticeKind.catchUp -> conclavePlural("stg_banner_catch_up", notice.count, notice.count)
     NoticeKind.audioOnly -> conclaveString("stg_banner_audio_only")
     NoticeKind.veryPoorConnection -> conclaveString("stg_banner_poor_connection")
@@ -215,6 +226,8 @@ internal fun noticeActionTitle(actionId: String, notice: MeetingNotice, expanded
     NoticeAction.useAudioOnly -> conclaveString("stg_use_audio_only")
     NoticeAction.endNow -> conclaveString("ctl_end_now")
     NoticeAction.vote -> conclaveString("stg_vote")
+    NoticeAction.acknowledge -> conclaveString("saf_ok")
+    NoticeAction.leave -> conclaveString("stg_leave")
     NoticeAction.allow -> conclaveString("sys_allow")
     NoticeAction.notNow -> conclaveString("ds_not_now")
     NoticeAction.expand -> if (expanded) conclaveString("stg_less") else conclaveString("stg_more")

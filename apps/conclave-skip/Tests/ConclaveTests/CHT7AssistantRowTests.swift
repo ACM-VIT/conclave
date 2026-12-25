@@ -319,7 +319,7 @@ struct CHT7AssistantRowTests {
 
     @Test func theIOS17FollowCounterMovesAtMostEvery250Milliseconds() {
         let clock = CHT7Clock()
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
         chat.now = { Self.base + clock.value }
         chat.apply(Self.inputs([Self.answer("", input: ChatAssistantInput.make())]), change: .messages)
         chat.openPanel()
@@ -351,7 +351,7 @@ struct CHT7AssistantRowTests {
         #expect(listedIds.count == 3 && deltas == 10 && steps.last?.event.kind == .done)
 
         let store = Self.store(CHT7Clock())
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
         chat.now = { Self.base + 600_000 }
         store.begin(answerId: "ans", question: "Roadmap?", questionMessageId: "")
         for step in steps {
@@ -368,7 +368,8 @@ struct CHT7AssistantRowTests {
     @Test func theBusyFixtureShowsEveryAssistantStateButApproval() async {
         await ChatFixtureTestGate.acquire()
         defer { ChatFixtureTestGate.release() }
-        let shell = MeetingShellPresenter(defaults: IsolatedDefaults.make())
+        let shell = MeetingShellPresenter(defaults: AIConsentFixtures.acceptedDefaults())
+        shell.aiConsent.applyRoom(AIConsentFixtures.room)
         let driver = ChatFixtureDriver.installOnStage(state: .busy, shell: shell)
         #expect(shell.chat.rows.entry(for: "s-a1").assistant?.state == .thinking)
         #expect(shell.chat.rows.entry(for: "s-a2").assistant?.state == .streaming)
@@ -426,7 +427,7 @@ struct CHT7AssistantRowTests {
     }
 
     static func presenter(_ messages: [ChatMessageInput]) -> ChatPresenter {
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
         chat.now = { base + 600_000 }
         chat.apply(inputs(messages), change: .messages)
         return chat

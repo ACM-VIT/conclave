@@ -49,6 +49,7 @@ internal fun peopleActionTitlesOf(context: Context, name: String): PeopleActionT
     sendPrivateMessage = conclaveStringOf(context, "ppl_send_private_message"),
     hideMessages = conclaveStringOf(context, "ppl_hide_messages", name),
     showMessages = conclaveStringOf(context, "ppl_show_messages", name),
+    report = conclaveStringOf(context, "saf_report"),
     changeName = conclaveStringOf(context, "ppl_change_name"),
     lowerHand = conclaveStringOf(context, "ppl_lower_hand"),
     mute = conclaveStringOf(context, "ppl_mute"),
@@ -200,6 +201,7 @@ internal fun peopleDialogCopy(context: Context, confirmation: PeopleConfirmation
 @Composable
 internal fun PeopleConfirmationHost(people: PeoplePresenter) {
     PeopleLocalAudioSheet(people, stage = false)
+    ReportSheetHost(people.report, ReportHost.people)
     val confirmation = people.confirmation ?: return
     if (confirmation.source == PeopleActionSource.tileMenu || confirmation.source == PeopleActionSource.hostControls) return
     PeopleConfirmationDialog(people, confirmation)
@@ -209,6 +211,7 @@ internal fun PeopleConfirmationHost(people: PeoplePresenter) {
 internal fun StagePeopleConfirmationHost(people: PeoplePresenter?) {
     val presenter = people ?: return
     PeopleLocalAudioSheet(presenter, stage = true)
+    ReportSheetHost(presenter.report, ReportHost.stage)
     val confirmation = presenter.confirmation ?: return
     if (confirmation.source != PeopleActionSource.tileMenu) return
     HostingTheme(inCall = true) {

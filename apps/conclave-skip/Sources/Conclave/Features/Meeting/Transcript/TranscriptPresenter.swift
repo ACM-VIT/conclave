@@ -373,6 +373,7 @@ final class TranscriptPresenter {
     let ask = AskThread()
     let minutes = MinutesModel()
     let drafts = TranscriptDrafts()
+    @ObservationIgnored let aiConsent: AIConsentPresenter
 
     @ObservationIgnored var onCommand: ((TranscriptCommand) -> Bool)? = nil
     @ObservationIgnored var now: () -> Double = { Date().timeIntervalSince1970 * 1000.0 }
@@ -395,7 +396,9 @@ final class TranscriptPresenter {
     @ObservationIgnored private var nextAnnouncementId = 0
     @ObservationIgnored private var askTimer: Task<Void, Never>? = nil
 
-    init() {}
+    init(aiConsent: AIConsentPresenter) {
+        self.aiConsent = aiConsent
+    }
 
     var hasAskTimer: Bool { askTimer != nil }
 
@@ -453,6 +456,7 @@ final class TranscriptPresenter {
 
     func panelDidClose() {
         isPanelOpen = false
+        aiConsent.hostDidClose(AIConsentHost.transcript)
         drafts.clearKeys()
         if stopPhase == StopPhase.confirming {
             stopPhase = StopPhase.idle
@@ -466,9 +470,13 @@ final class TranscriptPresenter {
     }
 
     @discardableResult
-    func start(options: TranscriptStartOptions) -> Bool {
+    func start(options: TranscriptStartOptions, afterConsent: (() -> Void)? = nil) -> Bool {
         let current = snapshot
         guard current.offersStart else { return false }
+        let resume: () -> Void = afterConsent ?? { [weak self] in
+            _ = self?.start(options: options)
+        }
+        guard aiConsent.allowsLiveNotes(options: options, host: AIConsentHost.transcript, proceed: resume) else { return false }
         let kind = current.startKind == TranscriptStartKind.takeover ? TranscriptCommandKind.takeover : TranscriptCommandKind.start
         let accepted = dispatch(TranscriptCommand.make(kind, options: options))
         if accepted { drafts.clearKeys() }
@@ -515,9 +523,13 @@ final class TranscriptPresenter {
     }
 
     @discardableResult
-    func askQuestion(_ text: String) -> Bool {
+    func askQuestion(_ text: String, afterConsent: (() -> Void)? = nil) -> Bool {
         let trimmed = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         guard AskRowPolicy.canSend(trimmed, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link) else { return false }
+        let resume: () -> Void = afterConsent ?? { [weak self] in
+            _ = self?.askQuestion(text)
+        }
+        guard allowsQuestion(resume) else { return false }
         let accepted = dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: trimmed))
         if accepted { drafts.ask = "" }
         return accepted
@@ -528,9 +540,17 @@ final class TranscriptPresenter {
         let row = ask.row(rowId)
         guard AskRowPolicy.offersRetry(row.state), !row.question.isEmpty else { return false }
         guard AskRowPolicy.canSend(row.question, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link) else { return false }
+        guard allowsQuestion({ [weak self] in
+            _ = self?.retryAsk(rowId: rowId)
+        }) else { return false }
         let accepted = dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: row.question))
         if accepted { ask.hide(rowId) }
         return accepted
+    }
+
+    private func allowsQuestion(_ resume: @escaping () -> Void) -> Bool {
+        aiConsent.allowsTranscriptQuestion(qaModel: state?.sessionQaModel ?? TranscriptConfiguration.defaultAssistantModel,
+                                           host: AIConsentHost.transcript, proceed: resume)
     }
 
     @discardableResult
@@ -547,6 +567,9 @@ final class TranscriptPresenter {
     @discardableResult
     func postRecapToChat() -> Bool {
         guard snapshot.offersRecapToChat, snapshot.recap != RecapPhase.posting else { return false }
+        guard aiConsent.allowsAssistant(host: AIConsentHost.transcript, proceed: { [weak self] in
+            _ = self?.postRecapToChat()
+        }) else { return false }
         return dispatch(TranscriptCommand.make(TranscriptCommandKind.postRecap))
     }
 

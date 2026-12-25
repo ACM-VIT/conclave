@@ -194,6 +194,7 @@ internal fun TranscriptPage(
     if (snapshot.stop == StopPhase.confirming) {
         TranscriptStopDialog(presenter)
     }
+    AIConsentSheetHost(presenter.aiConsent, AIConsentHost.transcript)
 }
 
 internal class TranscriptPageState(val presenter: TranscriptPresenter) {
@@ -550,18 +551,19 @@ private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: Transcr
     val ready = TranscriptKeyPolicy.hasRequiredKeys(provider = page.provider, keysKnown = snapshot.keysKnown,
         openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = page.providerKey,
         assistantKey = page.assistantKey)
+    fun start() {
+        val options = TranscriptKeyPolicy.options(provider = page.provider, assistantModel = page.assistantModel,
+            openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = page.providerKey,
+            assistantKey = page.assistantKey)
+        if (presenter.start(options = options, afterConsent = { start() })) page.clearKeys()
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ConclaveButton(
             title = conclaveString(TranscriptCopy.startButton(snapshot.startKind)),
             role = ConclaveButtonRole.Primary,
             identifier = "transcript.start",
             enabled = ready,
-            onClick = {
-                val options = TranscriptKeyPolicy.options(provider = page.provider, assistantModel = page.assistantModel,
-                    openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = page.providerKey,
-                    assistantKey = page.assistantKey)
-                if (presenter.start(options = options)) page.clearKeys()
-            },
+            onClick = { start() },
         )
     }
 }
@@ -572,20 +574,20 @@ private fun TranscriptRestartBar(presenter: TranscriptPresenter, snapshot: Trans
     val ready = TranscriptKeyPolicy.hasRequiredKeys(provider = drafts.provider, keysKnown = snapshot.keysKnown,
         openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered,
         providerKey = drafts.providerKey, assistantKey = drafts.assistantKey)
+    fun start() {
+        val current = presenter.drafts
+        val options = TranscriptKeyPolicy.options(provider = current.provider, assistantModel = current.assistantModel,
+            openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = current.providerKey,
+            assistantKey = current.assistantKey)
+        if (presenter.start(options = options, afterConsent = { start() })) page.clearKeys()
+    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ConclaveButton(
             title = conclaveString("trn_start"),
             role = ConclaveButtonRole.Primary,
             identifier = "transcript.status.start",
             enabled = ready,
-            onClick = {
-                val current = presenter.drafts
-                presenter.start(options = TranscriptKeyPolicy.options(provider = current.provider,
-                    assistantModel = current.assistantModel, openAICovered = snapshot.openAICovered,
-                    sarvamCovered = snapshot.sarvamCovered, providerKey = current.providerKey,
-                    assistantKey = current.assistantKey))
-                page.clearKeys()
-            },
+            onClick = { start() },
         )
     }
 }

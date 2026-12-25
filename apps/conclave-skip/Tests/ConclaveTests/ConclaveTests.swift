@@ -1451,7 +1451,7 @@ final class ConclaveTests: XCTestCase {
         )
         let fallback = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "   ",
             minPlayers: 2,
             maxPlayers: 2,
@@ -1483,7 +1483,7 @@ final class ConclaveTests: XCTestCase {
         )
         let wordle = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "Word puzzle",
             minPlayers: 2,
             maxPlayers: 8,
@@ -1506,7 +1506,7 @@ final class ConclaveTests: XCTestCase {
         )
 
         XCTAssertEqual(GameVotePresentationPolicy.leader(in: vote)?.id, "wordle")
-        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Wordle")
+        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Letters")
         XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(noVotes), "Start leader")
         XCTAssertTrue(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 0, total: 2, hasHostActions: false))
         XCTAssertFalse(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 1, total: 2, hasHostActions: false))
@@ -8446,11 +8446,18 @@ final class ConclaveTests: XCTestCase {
             ""
         ].joined(separator: "\n")
 
-        let result = try NativeConclaveAssistantService.parseAssistantStream(body: body)
+        let result = try assistantResult(of: body)
 
         XCTAssertEqual(result.content, "Final native answer.")
         XCTAssertEqual(result.relay?.id, "answer-1")
         XCTAssertEqual(result.relay?.signature, "signed-packet")
+    }
+
+    private func assistantResult(of body: String) throws -> NativeConclaveAssistantResult {
+        let parser = NativeConclaveAssistantStreamParser()
+        let collector = NativeConclaveAssistantStreamCollector()
+        for event in parser.append(body) + parser.finish() { collector.apply(event) }
+        return try collector.result()
     }
 
     func testNativeConclaveAssistantStreamSurfacesServerError() throws {
@@ -8460,7 +8467,7 @@ final class ConclaveTests: XCTestCase {
         ])
         let body = "data: \(String(data: errorData, encoding: .utf8)!)\n\n"
 
-        XCTAssertThrowsError(try NativeConclaveAssistantService.parseAssistantStream(body: body)) { error in
+        XCTAssertThrowsError(try assistantResult(of: body)) { error in
             XCTAssertEqual(error.localizedDescription, "Enter an OpenAI API key to use Conclave AI.")
         }
     }

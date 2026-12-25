@@ -58,6 +58,10 @@ struct OutcomeView: View {
                 }
                 .frame(maxWidth: 440)
             }
+            if let agreement = LegalLinks.agreement(outcomeAction: outcome.primary) {
+                LegalAgreementLine(agreement: agreement)
+                    .frame(maxWidth: 440)
+            }
             if outcome.secondary != .none {
                 ConclaveButton(OutcomeCopy.action(outcome.secondary), role: .text, identifier: "outcome.secondary") {
                     premeeting.performOutcomeAction(outcome.secondary)

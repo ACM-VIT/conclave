@@ -102,6 +102,7 @@ internal class ChatRowActions(val presenter: ChatPresenter, private val context:
     fun copyLink(rowId: String) { writeClip(presenter.linkText(rowId)) }
     fun toggle(rowId: String, emoji: String) { presenter.toggleReaction(rowId, emoji) }
     fun retry(rowId: String) { presenter.retry(rowId) }
+    fun report(rowId: String) { presenter.reportMessage(rowId = rowId) }
 
     fun retryAssistant(rowId: String) { presenter.retryAssistant(rowId) }
 

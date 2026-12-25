@@ -85,6 +85,10 @@ internal fun OutcomeScreen(premeeting: PremeetingPresenter) {
                         Text(conclaveString(OutcomeUi.actionName(outcome.primary)), textAlign = TextAlign.Center)
                     }
                 }
+                val agreement = LegalLinks.agreement(outcomeAction = outcome.primary)
+                if (agreement != null) {
+                    LegalAgreementLine(agreement, Modifier.widthIn(max = 440.dp).padding(top = 8.dp))
+                }
                 if (outcome.secondary != OutcomeAction.none) {
                     TextButton(
                         onClick = { premeeting.performOutcomeAction(outcome.secondary) },

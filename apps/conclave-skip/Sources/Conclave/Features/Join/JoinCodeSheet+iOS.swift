@@ -214,15 +214,18 @@ private struct JoinConfirmButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            label
-                .frame(maxWidth: .infinity, minHeight: 28)
+        VStack(spacing: 8) {
+            Button(action: action) {
+                label
+                    .frame(maxWidth: .infinity, minHeight: 28)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(HostingTheme.coralFill)
+            .disabled(!isValid)
+            .accessibilityIdentifier("join.confirm")
+            LegalAgreementLine(agreement: .joining)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .tint(HostingTheme.coralFill)
-        .disabled(!isValid)
-        .accessibilityIdentifier("join.confirm")
     }
 
     @ViewBuilder

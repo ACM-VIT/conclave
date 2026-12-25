@@ -57,6 +57,7 @@ enum PremeetingFixtureState: String, CaseIterable, Equatable {
     case accountSignInFailure = "account-sign-in-failure"
     case accountExpired = "account-expired"
     case accountDeleteFailure = "account-delete-failure"
+    case accountDeleteAppleNote = "account-delete-apple-note"
     case accountGoogleOnly = "account-google-only"
     case accountAppleOnly = "account-apple-only"
     case accountProvidersFailed = "account-providers-failed"
@@ -214,7 +215,8 @@ enum PremeetingFixtureScript {
         switch state {
         case .home, .empty, .noticeInvalidLink, .noticeMovedToAudience,
              .accountSignedOut, .accountSignedIn, .accountSignInCancel, .accountSignInFailure, .accountExpired,
-             .accountDeleteFailure, .accountGoogleOnly, .accountAppleOnly, .accountProvidersFailed:
+             .accountDeleteFailure, .accountDeleteAppleNote, .accountGoogleOnly, .accountAppleOnly,
+             .accountProvidersFailed:
             return [PremeetingFixtureStep(delayMillis: 0, shell: home(), base: plain)]
         case .noticeEndedByHost:
             let notice = MeetingShellInputs.make(meetingEndedNoticeMessage: "The host ended the meeting.")

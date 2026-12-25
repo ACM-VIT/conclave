@@ -29,6 +29,7 @@ enum ConclaveMenuSymbols {
         case "private_message": return ConclaveSymbols.lockFill
         case "hide_sender": return ConclaveSymbols.eyeSlash
         case "visibility": return ConclaveSymbols.eye
+        case "report": return ConclaveSymbols.exclamationmarkCircleFill
         case "change_name": return ConclaveSymbols.pencil
         case "lower_hand": return ConclaveSymbols.handRaisedSlash
         case "request_declined": return ConclaveSymbols.handRaisedSlash
