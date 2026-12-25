@@ -212,11 +212,16 @@ async function pick(kind: Kind, deviceId: string) {
   await settle();
 }
 
-async function press(kind: Kind) {
+async function mouseDown(kind: Kind) {
   const event = new browser.MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0 });
   await act(async () => menu(kind).dispatchEvent(event as unknown as Event));
-  await settle();
   return event.defaultPrevented;
+}
+
+async function press(kind: Kind) {
+  const prevented = await mouseDown(kind);
+  await settle();
+  return prevented;
 }
 
 async function key(kind: Kind, init: { key: string; altKey?: boolean }) {
@@ -423,6 +428,28 @@ describe.each(KINDS)("before the browser shows device names (%s)", (kind) => {
     await interrupt();
     expect(names.readyState).toBe("ended");
     await act(async () => list());
+  });
+
+  it("lets the device go after a second when the browser holds the names back, and shows them once they come", async () => {
+    await openCard();
+    let list = () => {};
+    permission[kind] = "granted";
+    const devices = await enumerateDevices();
+    enumerateDevices.mockImplementationOnce(() => new Promise((resolve) => { list = () => resolve(devices); }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      await mouseDown(kind);
+      await act(async () => vi.advanceTimersByTimeAsync(999));
+      expect(tracks.map((track) => track.readyState)).toEqual(["live"]);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(tracks.map((track) => track.readyState)).toEqual(["ended"]);
+    } finally {
+      vi.useRealTimers();
+    }
+    await act(async () => list());
+
+    expect(listed(kind)).toEqual(plugged[kind]);
+    expect(button(TURN_ON[kind])).toBeDefined();
   });
 
   it("stops the names capture that lands after Join and does not ask for the microphone again", async () => {

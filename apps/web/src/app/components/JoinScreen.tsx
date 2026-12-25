@@ -166,6 +166,7 @@ const stopBorrowed = (capture: PrejoinCapture | undefined) =>
   capture?.borrowed?.getTracks().forEach((track) => track.stop());
 type BlockedRequest = { device: BlockedDevice; asked: "capture" | "names" };
 type PrejoinCaptureSlots = Partial<Record<PrejoinMediaKind, PrejoinCapture>>;
+const DEVICE_NAMES_WAIT_MS = 1000;
 const PREJOIN_MEDIA_KINDS: readonly PrejoinMediaKind[] = ["audio", "video"];
 
 interface JoinScreenProps {
@@ -814,7 +815,10 @@ function JoinScreen({
         { [kind]: true },
         { label: `prejoin ${kind} device names`, timeoutMs: MEDIA_CAPTURE_PERMISSION_TIMEOUT_MS },
       ));
-      await refreshDevices();
+      await Promise.race([
+        refreshDevices(),
+        new Promise((resolve) => setTimeout(resolve, DEVICE_NAMES_WAIT_MS)),
+      ]);
       if (request.currentKinds().length > 0) markDeviceAvailable(kind);
     } catch (err) {
       if (request.currentKinds().length > 0) reportCaptureFailure(kind, err, "names");
