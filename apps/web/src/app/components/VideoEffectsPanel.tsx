@@ -580,7 +580,7 @@ export default function VideoEffectsPanel({
   const studioLookControlVisible = !cameraPermissionBlocked;
   const visibleBackgrounds = BACKGROUND_EFFECTS.filter((option) =>
     cameraPermissionBlocked
-      ? option.id === "blur-light" || option.id === "blur-strong"
+      ? ["none", "blur-light", "blur-strong"].includes(option.id)
       : option.id !== "custom",
   );
   const [plainBackgrounds, scenes] = [

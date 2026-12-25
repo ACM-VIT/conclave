@@ -94,6 +94,18 @@ it("keeps each appearance switch wired to its own effect", async () => {
   expect(latest.studioLighting).toBe(true);
 });
 
+it("can turn off only the background when the camera is blocked", async () => {
+  await render({ blocked: true, initialTab: "appearance" });
+  await act(async () => byTestId("video-effects-appearance-studio-lighting")?.click());
+  await act(async () => document.getElementById("video-effects-tab-backgrounds")?.click());
+  await act(async () => byTestId("video-effects-background-blur-light")?.click());
+  expect(latest).toMatchObject({ background: "blur-light", studioLighting: true });
+
+  await act(async () => byTestId("video-effects-background-none")?.click());
+
+  expect(latest).toMatchObject({ background: "none", studioLighting: true });
+});
+
 it("hides studio look when the camera is blocked", async () => {
   await render({ blocked: true });
 
