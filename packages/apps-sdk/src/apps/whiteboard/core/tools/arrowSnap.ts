@@ -78,6 +78,10 @@ function centerOf(target: SnapTarget): Point {
   };
 }
 
+function isMarkWithinShape(target: SnapTarget, otherEnd: Point): boolean {
+  return isWithin(target, otherEnd, 0);
+}
+
 type SnapOptions = { excludeIds?: readonly string[]; distance?: number; gap?: number };
 
 function findSnapTarget(
@@ -94,7 +98,7 @@ function findSnapTarget(
     const target = toSnapTarget(element);
     if (!target || target.bounds.width <= 0 || target.bounds.height <= 0) continue;
     if (!isWithin(target, point, distance)) continue;
-    if (isWithin(target, otherEnd, 0)) continue;
+    if (isMarkWithinShape(target, otherEnd)) continue;
     return target;
   }
   return null;
@@ -114,6 +118,21 @@ export function snapArrowEndpoint(
   };
 }
 
+function isSameElementLink(startTarget: SnapTarget | null, endTarget: SnapTarget | null): boolean {
+  return startTarget !== null && startTarget.id === endTarget?.id;
+}
+
+function keepHeadAttachedOnly(
+  endTarget: SnapTarget,
+  start: Point,
+  end: Point,
+  gap: number,
+): { start: Point; end: Point; endTargetId: string } | null {
+  const head = outlinePointToward(endTarget, start, gap);
+  if (!pointsForward(start, head, start, end)) return null;
+  return { start, end: head, endTargetId: endTarget.id };
+}
+
 export function snapArrow(
   start: Point,
   end: Point,
@@ -123,7 +142,7 @@ export function snapArrow(
   const gap = options.gap ?? ARROW_SNAP_GAP;
   const endTarget = findSnapTarget(end, start, elements, options);
   const startTarget = findSnapTarget(start, end, elements, options);
-  if (startTarget && endTarget && startTarget.id === endTarget.id) {
+  if (isSameElementLink(startTarget, endTarget)) {
     return { start, end };
   }
   const startAnchor = startTarget ? centerOf(startTarget) : start;
@@ -139,13 +158,8 @@ export function snapArrow(
       ...(endTarget ? { endTargetId: endTarget.id } : {}),
     };
   }
-  if (endTarget) {
-    const headOnly = outlinePointToward(endTarget, start, gap);
-    if (pointsForward(start, headOnly, start, end)) {
-      return { start, end: headOnly, endTargetId: endTarget.id };
-    }
-  }
-  return { start, end };
+  const headOnly = endTarget && keepHeadAttachedOnly(endTarget, start, end, gap);
+  return headOnly ?? { start, end };
 }
 
 const MIN_SNAPPED_ARROW_LENGTH = 4;

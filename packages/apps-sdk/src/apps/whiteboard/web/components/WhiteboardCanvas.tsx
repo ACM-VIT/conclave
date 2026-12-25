@@ -81,7 +81,7 @@ const ERASER_HIT_RADIUS = 12;
 const LASER_TTL_MS = 1000;
 const LASER_MAX_POINTS = 48;
 const LASER_GAP_RESET_MS = 300;
-const LASER_HOLD_REFRESH_MS = 250;
+const LASER_STILL_HEAD_RESTAMP_MS = 250;
 
 type LaserPoint = { x: number; y: number; t: number };
 type LaserTrail = { points: LaserPoint[]; color: string };
@@ -415,7 +415,7 @@ export function WhiteboardCanvas({
     const ownTrail = trails.get("self");
     if (laserPointerIdRef.current !== null && ownTrail) {
       const head = ownTrail.points[ownTrail.points.length - 1];
-      if (head && now - head.t >= LASER_HOLD_REFRESH_MS) {
+      if (head && now - head.t >= LASER_STILL_HEAD_RESTAMP_MS) {
         ownTrail.points.push({ x: head.x, y: head.y, t: now });
         if (ownTrail.points.length > LASER_MAX_POINTS) {
           ownTrail.points.splice(0, ownTrail.points.length - LASER_MAX_POINTS);
