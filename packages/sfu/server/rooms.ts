@@ -81,10 +81,12 @@ export const getEndedWebinar = (
   slug: string,
 ): EndedRoom | null => {
   const wanted = slug.trim().toLowerCase();
+  let latest: EndedRoom | null = null;
   for (const ended of state.endedRooms.values()) {
-    if (ended.webinarSlug === wanted && ended.clientId === clientId) return ended;
+    if (ended.webinarSlug !== wanted || ended.clientId !== clientId) continue;
+    if (!latest || ended.endedAt >= latest.endedAt) latest = ended;
   }
-  return null;
+  return latest;
 };
 
 const getRoomWorkerLoads = (state: SfuState): Map<number, WorkerLoad> => {

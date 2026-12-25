@@ -216,4 +216,21 @@ describe("someone whose connection dropped as the call ended", () => {
       error: "Webinar is not live.",
     });
   });
+
+  it("hears about the webinar they watched when another room used the same link before", async () => {
+    const sfu = await startSfu();
+    const present = async (roomId: string, message: string) => {
+      const host = await sit(sfu, person("Ada", "ada@example.test"), { roomId, sessionId: roomId, opens: true });
+      await host.join();
+      await host.ask("webinar:updateConfig", { enabled: true, publicAccess: true, linkSlug: "town-hall" });
+      await host.ask("admin:endRoom", { message });
+      await expect.poll(() => sfu.state.rooms.size).toBe(0);
+    };
+    await present("abc-mnop-xyz", "See you in part two");
+    await present("def-qrst-uvw", "That was part two");
+
+    expect(await rejoin(sfu, "eve", { roomId: "town-hall", watches: true })).toMatchObject({
+      roomEnded: { roomId: "def-qrst-uvw", message: "That was part two" },
+    });
+  });
 });
