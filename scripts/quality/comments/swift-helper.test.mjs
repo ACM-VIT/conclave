@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, watch, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -30,7 +30,8 @@ printf 'cat > /dev/null\\nprintf "%s"\\n' "\${PARSED:-[[10,14]]}" >> "$scratch/r
 const rigFor = (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "swift-helper-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const cacheDir = path.join(root, "cache", "swift-trivia");
+  const shared = path.join(root, "cache");
+  const cacheDir = path.join(shared, "conclave", "swift-trivia");
   const fetched = path.join(cacheDir, "swift-syntax-604.0.0");
   mkdirSync(path.join(fetched, "checkouts", "swift-syntax"), { recursive: true });
   mkdirSync(path.join(fetched, "repositories"));
@@ -59,7 +60,7 @@ const rigFor = (t) => {
     return { child, result };
   };
   const calls = () => (existsSync(path.join(root, "calls.log")) ? readFileSync(path.join(root, "calls.log"), "utf8").trim().split("\n") : []);
-  return { root, cacheDir, fetched, checkout, run: (options, extra) => start(options, extra).result, start, builds: () => calls().filter((call) => call.startsWith("build")).length, calls };
+  return { root, shared, env, cacheDir, fetched, checkout, run: (options, extra) => start(options, extra).result, start, builds: () => calls().filter((call) => call.startsWith("build")).length, calls };
 };
 
 const parse = async (binary) => {
@@ -136,10 +137,58 @@ test("a builder killed mid-build leaves nothing that is used or waited for", asy
   await killed;
 });
 
+test("several processes recovering one dead builder share one build", async (t) => {
+  const rig = rigFor(t);
+  const gone = spawn("true");
+  await once(gone, "close");
+  for (let round = 1; round <= 5; round += 1) {
+    writeFileSync(path.join(rig.cacheDir, "building"), `${gone.pid} dead${round}`);
+    const toolchain = `Swift ${round}`;
+    const packageDir = rig.checkout(`round${round}`);
+    const results = await Promise.all(Array.from({ length: 6 }, () => rig.run({ packageDir, toolchain }, { BUILD_SECONDS: "0.2" })));
+    assert.equal(new Set(results.map(({ binary }) => binary)).size, 1);
+    assert.equal(rig.builds(), round);
+  }
+  assert.deepEqual(readdirSync(rig.cacheDir).filter((entry) => !/^(helper-|swift-syntax-)/.test(entry)), []);
+});
+
+test("a build left inside the package folder is neither read nor part of the key", (t) => {
+  const rig = rigFor(t);
+  const packageDir = rig.checkout("a");
+  const original = helperKey(packageDir, "Swift 6");
+  const build = path.join(packageDir, ".build");
+  mkdirSync(build, { mode: 0o000 });
+  try {
+    assert.equal(helperKey(packageDir, "Swift 6"), original);
+  } finally {
+    chmodSync(build, 0o700);
+  }
+});
+
+test("a parser removed after it was found is built again", { skip: process.platform === "win32" }, async (t) => {
+  const rig = rigFor(t);
+  const script = `
+    import { rmSync, readdirSync } from "node:fs";
+    import path from "node:path";
+    const { extractComments } = await import(${JSON.stringify(new URL("./extract.mjs", import.meta.url).href)});
+    const texts = () => extractComments("let a = 1 // x\\n", "A.swift").map((comment) => comment.text);
+    const first = texts();
+    for (const entry of readdirSync(process.env.CACHE)) if (entry.startsWith("helper-")) rmSync(path.join(process.env.CACHE, entry), { recursive: true });
+    console.log(JSON.stringify([first, texts()]));
+  `;
+  const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env: rig.env({ CONCLAVE_CACHE_DIR: rig.shared, CACHE: rig.cacheDir }) });
+  let stdout = "";
+  child.stdout.on("data", (chunk) => (stdout += chunk));
+  child.stderr.pipe(process.stderr);
+  await once(child, "close");
+  assert.deepEqual(JSON.parse(stdout), [["// x"], ["// x"]]);
+  assert.equal(rig.builds(), 2);
+});
+
 test("a turn held too long by a live process is taken over", async (t) => {
   const rig = rigFor(t);
   const turn = path.join(rig.cacheDir, "building");
-  writeFileSync(turn, `${process.pid}\n`);
+  writeFileSync(turn, `${process.pid} held`);
   const old = new Date(Date.now() - 16 * 60_000);
   utimesSync(turn, old, old);
   assert.ok((await rig.run({ packageDir: rig.checkout("a") })).binary);

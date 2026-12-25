@@ -152,7 +152,12 @@ const swiftTrivia = (file) => {
 };
 
 const scanSwift = (text, file) => {
-  const result = spawnSync(swiftTrivia(file), [], { input: text, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const parse = () => spawnSync(swiftTrivia(file), [], { input: text, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  let result = parse();
+  if (result.error?.code === "ENOENT") {
+    swiftTriviaBinary = undefined;
+    result = parse();
+  }
   if (result.error || result.status !== 0) fail(file, (result.error?.message ?? result.stderr ?? "").trim());
   const toIndex = utf8IndexMapper(text);
   return JSON.parse(result.stdout).map(([start, end]) => [toIndex(start), toIndex(end)]);

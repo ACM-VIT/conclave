@@ -40,12 +40,15 @@ const contentsOf = (file) => {
   }
 };
 
-const packageFiles = (packageDir) =>
-  readdirSync(packageDir, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.relative(packageDir, path.join(entry.parentPath, entry.name)))
-    .filter((file) => !file.split(path.sep).some((part) => part.startsWith(".")))
-    .sort();
+const filesUnder = (folder) =>
+  readdirSync(folder, { withFileTypes: true })
+    .filter((entry) => !entry.name.startsWith("."))
+    .flatMap((entry) => {
+      const file = path.join(folder, entry.name);
+      return entry.isDirectory() ? filesUnder(file) : [file];
+    });
+
+const packageFiles = (packageDir) => filesUnder(packageDir).map((file) => path.relative(packageDir, file)).sort();
 
 export const swiftSyntaxVersion = (packageDir) =>
   JSON.parse(readFileSync(path.join(packageDir, "Package.resolved"), "utf8")).pins.find((pin) => pin.identity === "swift-syntax").state.version;
@@ -69,15 +72,13 @@ const publishedIn = (folder) => {
 };
 
 const reuse = (folder) => {
-  const binary = publishedIn(folder);
-  if (binary === undefined) return undefined;
   const now = new Date();
   try {
     utimesSync(folder, now, now);
-  } catch {
-    return binary;
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
   }
-  return binary;
+  return publishedIn(folder);
 };
 
 const publish = (built, folder) => {
@@ -136,21 +137,38 @@ const isRunning = (pid) => {
   }
 };
 
+const removeOnce = (file, turn) => {
+  const claim = `${file}.${turn.split(" ")[1]}.partial`;
+  try {
+    writeFileSync(claim, "", { flag: "wx" });
+  } catch (error) {
+    if (error.code !== "EEXIST") throw error;
+    if (ageOf(claim) > TURN_LIMIT_MS) rmSync(claim, { force: true });
+    return;
+  }
+  if (contentsOf(file)?.toString() === turn) rmSync(file, { force: true });
+  rmSync(claim, { force: true });
+};
+
 const takeTurn = (file) => {
-  const mine = `${file}.${unique()}.partial`;
-  writeFileSync(mine, `${process.pid}\n`);
+  const turn = `${process.pid} ${unique()}`;
+  const mine = `${file}.${turn.split(" ")[1]}.partial`;
+  writeFileSync(mine, turn);
   let announced = false;
   try {
     for (;;) {
       try {
         linkSync(mine, file);
-        return;
+        return turn;
       } catch (error) {
         if (error.code !== "EEXIST") throw error;
       }
-      const holder = Number(contentsOf(file)?.toString());
-      if (holder && (!isRunning(holder) || ageOf(file) > TURN_LIMIT_MS)) {
-        rmSync(file, { force: true });
+      const held = contentsOf(file)?.toString();
+      if (held === undefined) continue;
+      const holder = Number(held.split(" ")[0]);
+      if (!isRunning(holder) || ageOf(file) > TURN_LIMIT_MS) {
+        removeOnce(file, held);
+        pause(10);
         continue;
       }
       if (!announced) console.error(`comment tools: waiting for process ${holder} to build the Swift comment parser`);
@@ -162,8 +180,8 @@ const takeTurn = (file) => {
   }
 };
 
-const endTurn = (file) => {
-  if (Number(contentsOf(file)?.toString()) === process.pid) rmSync(file, { force: true });
+const endTurn = (file, turn) => {
+  if (contentsOf(file)?.toString() === turn) rmSync(file, { force: true });
 };
 
 const removeUnused = (cacheDir, keep) => {
@@ -171,7 +189,10 @@ const removeUnused = (cacheDir, keep) => {
     const file = path.join(cacheDir, entry);
     if (keep.includes(file)) continue;
     const limit = entry.endsWith(".partial") ? PARTIAL_LIMIT_MS : OWN_ENTRIES.test(entry) ? UNUSED_LIMIT_MS : Infinity;
-    if (ageOf(file) > limit) rmSync(file, { recursive: true, force: true });
+    if (ageOf(file) <= limit) continue;
+    const discarded = path.join(cacheDir, `${unique()}.partial`);
+    renameSync(file, discarded);
+    rmSync(discarded, { recursive: true, force: true });
   }
 };
 
@@ -184,7 +205,7 @@ export const swiftHelper = ({ packageDir, cacheDir, toolchain, fetch = false }) 
   if (!fetch && !isFetched()) return { missing: fetched };
   mkdirSync(cacheDir, { recursive: true });
   const turn = path.join(cacheDir, "building");
-  takeTurn(turn);
+  const held = takeTurn(turn);
   try {
     const built = reuse(folder);
     if (built) return { binary: built };
@@ -196,6 +217,6 @@ export const swiftHelper = ({ packageDir, cacheDir, toolchain, fetch = false }) 
     if (result.binary) removeUnused(cacheDir, [folder, fetched]);
     return result;
   } finally {
-    endTurn(turn);
+    endTurn(turn, held);
   }
 };
