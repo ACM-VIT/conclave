@@ -28,10 +28,6 @@ import { Admin } from "../../../config/classes/Admin.js";
 import type { Room } from "../../../config/classes/Room.js";
 import { Logger } from "../../../utilities/loggers.js";
 import {
-  initConsumerHealState,
-  markConsumerClientPausedIntent,
-} from "../../audioConsumerHeal.js";
-import {
   getVideoKeyFrameRequestDelayMs,
   parseConsumerPriority,
   shouldExplicitlyRequestConsumerKeyFrame,
@@ -359,7 +355,6 @@ const applyConsumerPreferences = async (
   assertCurrentConsumerGeneration(target);
 
   if (options.paused === true) {
-    markConsumerClientPausedIntent(consumer, true);
     await consumer.pause();
     assertCurrentConsumerGeneration(target);
   }
@@ -396,7 +391,6 @@ const applyConsumerPreferences = async (
 
   if (options.paused === false) {
     assertCurrentConsumerGeneration(target);
-    markConsumerClientPausedIntent(consumer, false);
     await consumer.resume();
     assertCurrentConsumerGeneration(target);
   }
@@ -1248,7 +1242,6 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           });
           return;
         }
-        initConsumerHealState(consumer);
 
         currentClient.addConsumer(consumer, {
           producerUserId: producerInfo.producerUserId,
@@ -1552,7 +1545,6 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        markConsumerClientPausedIntent(consumer, false);
         const wasPaused = consumer.paused;
         await consumer.resume();
 

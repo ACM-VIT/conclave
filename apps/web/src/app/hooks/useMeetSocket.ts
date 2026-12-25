@@ -8623,31 +8623,6 @@ export function useMeetSocket({
             );
 
             onLive(
-              "consumerAutoResumed",
-              (notification: {
-                roomId?: string;
-                consumerId?: string;
-                producerId?: string;
-                pausedForMs?: number;
-              }) => {
-                if (!isRoomEvent(notification?.roomId)) return;
-                const producerId = notification?.producerId;
-                if (typeof producerId !== "string" || !producerId) return;
-                console.warn(
-                  "[Meets] Server auto-resumed a stuck audio consumer:",
-                  notification,
-                );
-                mutedConsumerSinceRef.current.delete(producerId);
-                telemetry.capture("meet_audio_consumer_auto_resumed", {
-                  pausedForMs:
-                    typeof notification.pausedForMs === "number"
-                      ? Math.round(notification.pausedForMs)
-                      : null,
-                });
-              },
-            );
-
-            onLive(
               "hostChanged",
               ({
                 roomId: eventRoomId,
