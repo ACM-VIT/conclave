@@ -18,9 +18,10 @@ const makeProducer = (id = "cam", mimeType = "video/VP8") => {
       { rid: "r2", active: true, maxBitrate: 1_650_000, maxFramerate: 30, scaleResolutionDownBy: 1 },
     ],
   };
-  const setParameters = vi.fn(async (next: typeof parameters) => {
+  const write = async (next: typeof parameters) => {
     parameters = structuredClone(next);
-  });
+  };
+  const setParameters = vi.fn(write);
   const producer = {
     id,
     kind: "video",
@@ -35,6 +36,7 @@ const makeProducer = (id = "cam", mimeType = "video/VP8") => {
   return {
     producer,
     setParameters,
+    write,
     layers: () => parameters.encodings,
     top: () => parameters.encodings[2],
   };
@@ -86,6 +88,16 @@ describe("parking the webcam top layer", () => {
     await setWebcamTopLayerParked(camera.producer, true);
     camera.setParameters.mockRejectedValueOnce(new Error("busy"));
     await expect(setWebcamTopLayerParked(camera.producer, false)).rejects.toThrow("busy");
+    await setWebcamTopLayerParked(camera.producer, false);
+    expect(camera.top().maxBitrate).toBe(1_650_000);
+  });
+
+  it("forgets a limit the sender refused while the layer was parked", async () => {
+    const camera = makeProducer();
+    await setWebcamTopLayerParked(camera.producer, true);
+    camera.setParameters.mockRejectedValue(new Error("busy"));
+    await applyWebcamProducerNetworkProfile(camera.producer, "standard", "poor").catch(() => {});
+    camera.setParameters.mockImplementation(camera.write);
     await setWebcamTopLayerParked(camera.producer, false);
     expect(camera.top().maxBitrate).toBe(1_650_000);
   });

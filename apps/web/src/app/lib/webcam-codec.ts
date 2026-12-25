@@ -1020,15 +1020,18 @@ const applyWebcamEncodingCaps = async (
             : {}),
         };
       });
-      if (encodings.length > 1 && parkedTopLayerBitrates.has(producer)) {
-        const topLayer = layerRanks.indexOf(highestLayerRank);
-        const topEncoding = nextEncodings[topLayer];
-        parkedTopLayerBitrates.set(producer, topEncoding.maxBitrate);
-        nextEncodings[topLayer] = parkEncoding(topEncoding);
-      }
+      const parkedLayer =
+        encodings.length > 1 && parkedTopLayerBitrates.has(producer)
+          ? layerRanks.indexOf(highestLayerRank)
+          : -1;
       await setSenderParametersWithPreferences(
         sender,
-        { ...parameters, encodings: nextEncodings },
+        {
+          ...parameters,
+          encodings: nextEncodings.map((encoding, index) =>
+            index === parkedLayer ? parkEncoding(encoding) : encoding,
+          ),
+        },
         {
           degradationPreference:
             publishSettings?.degradationPreference ??
@@ -1036,6 +1039,10 @@ const applyWebcamEncodingCaps = async (
           ...(senderPriority ? { priority: senderPriority } : {}),
         },
       );
+      const unparkedLayer = nextEncodings[parkedLayer];
+      if (unparkedLayer) {
+        parkedTopLayerBitrates.set(producer, unparkedLayer.maxBitrate);
+      }
       return;
     }
   }
