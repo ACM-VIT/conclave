@@ -5,9 +5,12 @@ name: CI
     branches: [staging, main]
   merge_group:
     branches: [staging, main]
-  push:
-    branches: [staging, main]
   workflow_dispatch:
+    inputs:
+      before:
+        description: The commit the branch was on before the push under test, for the comment ratchet.
+        type: string
+        default: ""
 
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
@@ -39,14 +42,10 @@ jobs:
         uses: ./.github/actions/setup
 
       - if: steps.setup.outputs.modules-hit != 'true'
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
           echo "CI_JOB_STARTED_AT=$(date +%s%3N)" >> "$GITHUB_ENV"
           echo "CI_BUDGET_FROM=setup ended, as node_modules missed the cache" >> "$GITHUB_ENV"
-          if [ "$EVENT" != "push" ]; then
-            echo "::warning title=node_modules cache miss::This $EVENT run installed node_modules without a cache. A miss on every run means staging or main has not saved a cache for this lockfile and toolchain."
-          fi
+          echo "::warning title=node_modules cache miss::This run installed node_modules without a cache. A miss on every run means the After push workflow has not saved one for this lockfile and toolchain."
 
       # The backup and restore tests run the real scripts, which need these.
       # The tests fail on CI when one is missing rather than skip.
@@ -85,29 +84,8 @@ jobs:
       - id: run
         run: node scripts/ci/run.mjs "$CI_JOB"
         env:
-          COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/staging' }}
-          COMMENT_RATCHET_MODE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && 'exact' || 'merge-base' }}
-
-      - if: always() && github.event_name == 'push' && env.CI_JOB == 'typecheck' && steps.setup.outcome == 'success' && steps.setup.outputs.modules-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: |
-            node_modules
-            apps/*/node_modules
-            packages/*/node_modules
-          key: ${{ steps.setup.outputs.modules-key }}
-
-      - if: always() && github.event_name == 'push' && env.CI_JOB == 'typecheck' && steps.setup.outcome == 'success' && steps.setup.outputs.modules-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ steps.setup.outputs.store-path }}
-          key: ${{ steps.setup.outputs.store-key }}
-
-      - if: github.event_name == 'push' && env.CI_JOB == 'build' && steps.run.outcome == 'success' && steps.next-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: apps/web/.next/cache
-          key: ${{ steps.next-cache.outputs.cache-primary-key }}
+          COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || inputs.before || 'origin/staging' }}
+          COMMENT_RATCHET_MODE: ${{ (github.event.merge_group.base_sha || inputs.before) && 'exact' || 'merge-base' }}
 
   test-unit:
     runs-on: *ci-runner
