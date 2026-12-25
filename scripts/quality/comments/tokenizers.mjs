@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "oxc-parser";
+import { swiftHelper, swiftSyntaxVersion } from "./swift-helper.mjs";
 
 export class CommentParserError extends Error {}
 
@@ -35,7 +36,7 @@ export const toolWorks = (command, args = ["--version"]) => {
     const detail = (probe.stderr || probe.stdout || "").trim().split("\n")[0];
     return { ok: false, reason: `\`${command} ${args.join(" ")}\` exited with ${probe.status}${detail ? ` (${detail})` : ""}` };
   }
-  return { ok: true };
+  return { ok: true, output: probe.stdout };
 };
 
 const scanScript = (text, file) => {
@@ -130,38 +131,24 @@ const scanPython = (text, file) => {
 
 const SWIFT_TRIVIA_PACKAGE = path.join(HERE, "swift-trivia");
 
-const swiftSyntaxVersion = () =>
-  JSON.parse(readFileSync(path.join(SWIFT_TRIVIA_PACKAGE, "Package.resolved"), "utf8")).pins.find(
-    (pin) => pin.identity === "swift-syntax",
-  ).state.version;
+const swiftTriviaCache = () => toolCache("swift-trivia");
 
-export const swiftTriviaScratchPath = () => toolCache("swift-trivia", `swift-syntax-${swiftSyntaxVersion()}`);
+export const swiftTriviaScratchPath = () => path.join(swiftTriviaCache(), `swift-syntax-${swiftSyntaxVersion(SWIFT_TRIVIA_PACKAGE)}`);
 
 let swiftTriviaBinary;
 
 const NEVER_DOWNLOADS = "run `pnpm comments:tools` once to fetch it; the comment check never downloads anything";
 
-const buildSwiftTrivia = (scratch) => {
-  const build = spawnSync("swift", ["build", "-c", "release", "--package-path", SWIFT_TRIVIA_PACKAGE, "--scratch-path", scratch], {
-    encoding: "utf8",
-    stdio: ["ignore", "ignore", "pipe"],
-  });
-  const binary = path.join(scratch, "release", "swift-comment-trivia");
-  return build.status === 0 && existsSync(binary) ? { binary } : { error: build.stderr ?? build.error?.message ?? "" };
-};
-
 const swiftTrivia = (file) => {
   if (swiftTriviaBinary) return swiftTriviaBinary;
   const swift = toolWorks("swift");
   if (!swift.ok) fail(file, `a working Swift toolchain is required to read Swift comments: ${swift.reason}`);
-  const scratch = swiftTriviaScratchPath();
-  if (!existsSync(path.join(scratch, "checkouts", "swift-syntax"))) {
-    fail(file, `the Swift comment parser needs swift-syntax ${swiftSyntaxVersion()} in ${scratch}; ${NEVER_DOWNLOADS}`);
-  }
-  const built = buildSwiftTrivia(scratch);
-  if (built.error !== undefined) fail(file, `could not build scripts/quality/comments/swift-trivia (swift-syntax ${swiftSyntaxVersion()}):\n${built.error}`);
-  swiftTriviaBinary = built.binary;
-  return built.binary;
+  const helper = swiftHelper({ packageDir: SWIFT_TRIVIA_PACKAGE, cacheDir: swiftTriviaCache(), toolchain: swift.output });
+  const version = swiftSyntaxVersion(SWIFT_TRIVIA_PACKAGE);
+  if (helper.missing) fail(file, `the Swift comment parser needs swift-syntax ${version} in ${helper.missing}; ${NEVER_DOWNLOADS}`);
+  if (helper.error) fail(file, `could not build scripts/quality/comments/swift-trivia (swift-syntax ${version}):\n${helper.error}`);
+  swiftTriviaBinary = helper.binary;
+  return helper.binary;
 };
 
 const scanSwift = (text, file) => {
@@ -269,8 +256,8 @@ export const installCommentTools = () => {
   const swift = toolWorks("swift");
   if (!swift.ok) record("swift-trivia", true, `skipped, ${swift.reason}`);
   else {
-    const built = buildSwiftTrivia(swiftTriviaScratchPath());
-    record("swift-trivia", built.error === undefined || `could not build:\n${built.error.trim()}`, `built at ${built.binary}`);
+    const helper = swiftHelper({ packageDir: SWIFT_TRIVIA_PACKAGE, cacheDir: swiftTriviaCache(), toolchain: swift.output, fetch: true });
+    record("swift-trivia", helper.error === undefined || `could not build:\n${helper.error.trim()}`, `ready at ${helper.binary}`);
   }
   return report;
 };

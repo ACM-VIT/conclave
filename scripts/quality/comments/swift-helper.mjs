@@ -1,0 +1,201 @@
+import { spawnSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import {
+  constants,
+  copyFileSync,
+  cpSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+
+const BINARY = "swift-comment-trivia";
+const BUILD = ["build", "-c", "release"];
+const FETCHED = ["checkouts", "repositories", "workspace-state.json"];
+const SAMPLE = { source: "let a = 1 // x\n", ranges: "[[10,14]]" };
+const TURN_LIMIT_MS = 15 * 60_000;
+const PARTIAL_LIMIT_MS = 24 * 3_600_000;
+const UNUSED_LIMIT_MS = 14 * 24 * 3_600_000;
+const OWN_ENTRIES = /^(?:helper-[0-9a-f]{16}|swift-syntax-\d+\.\d+\.\d+)$/;
+
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+const unique = () => `${process.pid}.${randomBytes(6).toString("hex")}`;
+const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const ageOf = (file) => Date.now() - (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? Date.now());
+
+const contentsOf = (file) => {
+  try {
+    return readFileSync(file);
+  } catch (error) {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  }
+};
+
+const packageFiles = (packageDir) =>
+  readdirSync(packageDir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.relative(packageDir, path.join(entry.parentPath, entry.name)))
+    .filter((file) => !file.split(path.sep).some((part) => part.startsWith(".")))
+    .sort();
+
+export const swiftSyntaxVersion = (packageDir) =>
+  JSON.parse(readFileSync(path.join(packageDir, "Package.resolved"), "utf8")).pins.find((pin) => pin.identity === "swift-syntax").state.version;
+
+export const helperKey = (packageDir, toolchain) =>
+  sha256(
+    JSON.stringify([
+      BUILD,
+      toolchain,
+      process.platform,
+      process.arch,
+      packageFiles(packageDir).map((file) => [file, sha256(readFileSync(path.join(packageDir, file)))]),
+    ]),
+  ).slice(0, 16);
+
+const publishedIn = (folder) => {
+  const binary = path.join(folder, BINARY);
+  const contents = contentsOf(binary);
+  const recorded = contentsOf(path.join(folder, "sha256"))?.toString().trim();
+  return contents !== undefined && recorded === sha256(contents) ? binary : undefined;
+};
+
+const reuse = (folder) => {
+  const binary = publishedIn(folder);
+  if (binary === undefined) return undefined;
+  const now = new Date();
+  try {
+    utimesSync(folder, now, now);
+  } catch {
+    return binary;
+  }
+  return binary;
+};
+
+const publish = (built, folder) => {
+  const staged = `${folder}.${unique()}.partial`;
+  try {
+    mkdirSync(staged);
+    const binary = path.join(staged, BINARY);
+    copyFileSync(built, binary, constants.COPYFILE_FICLONE);
+    const trial = spawnSync(binary, [], { input: SAMPLE.source, encoding: "utf8" });
+    if (trial.status !== 0 || trial.stdout !== SAMPLE.ranges) {
+      return { error: `the new parser misread a sample (${trial.error?.message ?? trial.signal ?? `exit ${trial.status}`}): ${trial.stdout}${trial.stderr}` };
+    }
+    writeFileSync(path.join(staged, "sha256"), `${sha256(readFileSync(binary))}\n`);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        renameSync(staged, folder);
+        break;
+      } catch (error) {
+        if (!["EEXIST", "ENOTEMPTY", "EPERM"].includes(error.code)) throw error;
+        if (publishedIn(folder)) break;
+        rmSync(folder, { recursive: true, force: true });
+      }
+    }
+    const binaryInPlace = publishedIn(folder);
+    return binaryInPlace ? { binary: binaryInPlace } : { error: `the parser was not published at ${folder}` };
+  } finally {
+    rmSync(staged, { recursive: true, force: true });
+  }
+};
+
+const swift = (args) => {
+  const result = spawnSync("swift", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  return result.status === 0 ? undefined : result.error?.message ?? `${result.stdout}${result.stderr}`;
+};
+
+const build = ({ packageDir, fetched, folder }) => {
+  const scratch = path.join(path.dirname(folder), `build-${unique()}.partial`);
+  try {
+    mkdirSync(scratch, { recursive: true });
+    for (const entry of FETCHED) {
+      cpSync(path.join(fetched, entry), path.join(scratch, entry), { recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE });
+    }
+    const failure = swift([...BUILD, "--package-path", packageDir, "--scratch-path", scratch]);
+    return failure === undefined ? publish(path.join(scratch, "release", BINARY), folder) : { error: failure };
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+};
+
+const isRunning = (pid) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error.code === "EPERM";
+  }
+};
+
+const takeTurn = (file) => {
+  const mine = `${file}.${unique()}.partial`;
+  writeFileSync(mine, `${process.pid}\n`);
+  let announced = false;
+  try {
+    for (;;) {
+      try {
+        linkSync(mine, file);
+        return;
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+      const holder = Number(contentsOf(file)?.toString());
+      if (holder && (!isRunning(holder) || ageOf(file) > TURN_LIMIT_MS)) {
+        rmSync(file, { force: true });
+        continue;
+      }
+      if (!announced) console.error(`comment tools: waiting for process ${holder} to build the Swift comment parser`);
+      announced = true;
+      pause(250);
+    }
+  } finally {
+    rmSync(mine, { force: true });
+  }
+};
+
+const endTurn = (file) => {
+  if (Number(contentsOf(file)?.toString()) === process.pid) rmSync(file, { force: true });
+};
+
+const removeUnused = (cacheDir, keep) => {
+  for (const entry of readdirSync(cacheDir)) {
+    const file = path.join(cacheDir, entry);
+    if (keep.includes(file)) continue;
+    const limit = entry.endsWith(".partial") ? PARTIAL_LIMIT_MS : OWN_ENTRIES.test(entry) ? UNUSED_LIMIT_MS : Infinity;
+    if (ageOf(file) > limit) rmSync(file, { recursive: true, force: true });
+  }
+};
+
+export const swiftHelper = ({ packageDir, cacheDir, toolchain, fetch = false }) => {
+  const folder = path.join(cacheDir, `helper-${helperKey(packageDir, toolchain)}`);
+  const ready = reuse(folder);
+  if (ready) return { binary: ready };
+  const fetched = path.join(cacheDir, `swift-syntax-${swiftSyntaxVersion(packageDir)}`);
+  const isFetched = () => FETCHED.every((entry) => existsSync(path.join(fetched, entry))) && existsSync(path.join(fetched, "checkouts", "swift-syntax"));
+  if (!fetch && !isFetched()) return { missing: fetched };
+  mkdirSync(cacheDir, { recursive: true });
+  const turn = path.join(cacheDir, "building");
+  takeTurn(turn);
+  try {
+    const built = reuse(folder);
+    if (built) return { binary: built };
+    if (fetch) {
+      const failure = swift(["package", "--package-path", packageDir, "--scratch-path", fetched, "resolve"]);
+      if (failure !== undefined) return { error: failure };
+    }
+    const result = build({ packageDir, fetched, folder });
+    if (result.binary) removeUnused(cacheDir, [folder, fetched]);
+    return result;
+  } finally {
+    endTurn(turn);
+  }
+};

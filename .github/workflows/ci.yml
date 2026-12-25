@@ -63,6 +63,15 @@ jobs:
           key: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
+      - name: Check toolchains for the comment ratchet
+        id: toolchains
+        if: env.CI_JOB == 'checks'
+        run: |
+          swift --version > "$RUNNER_TEMP/swift-version"
+          cat "$RUNNER_TEMP/swift-version"
+          echo "swift=$(sha256sum < "$RUNNER_TEMP/swift-version" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+
       - name: Cache the comment parsers
         if: env.CI_JOB == 'checks'
         uses: actions/cache@v6.1.0
@@ -70,13 +79,7 @@ jobs:
           path: |
             ~/.cache/conclave/swift-trivia
             ~/.cache/conclave/kotlin-lexer
-          key: comment-parsers-${{ runner.os }}-${{ hashFiles('scripts/quality/comments/swift-trivia/Package.resolved', 'scripts/quality/comments/tokenizers.mjs') }}
-
-      - name: Check toolchains for the comment ratchet
-        if: env.CI_JOB == 'checks'
-        run: |
-          swift --version
-          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          key: comment-parsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchains.outputs.swift }}-${{ hashFiles('scripts/quality/comments/swift-trivia/**', 'scripts/quality/comments/kotlin-lexer/**', 'scripts/quality/comments/swift-helper.mjs', 'scripts/quality/comments/tokenizers.mjs') }}
 
       - name: Fetch the comment parsers
         if: env.CI_JOB == 'checks'

@@ -1,0 +1,191 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, watch, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { helperKey, swiftHelper } from "./swift-helper.mjs";
+
+const PACKAGE = fileURLToPath(new URL("./swift-trivia", import.meta.url));
+const MODULE = new URL("./swift-helper.mjs", import.meta.url).href;
+const DAY_MS = 24 * 3_600_000;
+
+const FAKE_SWIFT = `#!/bin/sh
+echo "$@" >> "$RIG/calls.log"
+[ "$1" = build ] || exit 0
+while [ $# -gt 0 ]; do
+  [ "$1" = --scratch-path ] && scratch=$2
+  shift
+done
+[ -e "$scratch/checkouts/swift-syntax/source" ] || { echo "no sources in $scratch"; exit 1; }
+mkdir -p "$scratch/release"
+printf '#!/bin/sh\\n' > "$scratch/release/swift-comment-trivia"
+chmod +x "$scratch/release/swift-comment-trivia"
+sleep "\${BUILD_SECONDS:-0}"
+printf 'cat > /dev/null\\nprintf "%s"\\n' "\${PARSED:-[[10,14]]}" >> "$scratch/release/swift-comment-trivia"
+`;
+
+const rigFor = (t) => {
+  const root = mkdtempSync(path.join(tmpdir(), "swift-helper-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const cacheDir = path.join(root, "cache", "swift-trivia");
+  const fetched = path.join(cacheDir, "swift-syntax-604.0.0");
+  mkdirSync(path.join(fetched, "checkouts", "swift-syntax"), { recursive: true });
+  mkdirSync(path.join(fetched, "repositories"));
+  writeFileSync(path.join(fetched, "checkouts", "swift-syntax", "source"), "");
+  writeFileSync(path.join(fetched, "workspace-state.json"), "{}");
+  const bin = path.join(root, "bin");
+  mkdirSync(bin);
+  writeFileSync(path.join(bin, "swift"), FAKE_SWIFT, { mode: 0o755 });
+  const env = (extra) => ({ ...process.env, RIG: root, PATH: `${bin}${path.delimiter}${process.env.PATH}`, ...extra });
+  const checkout = (name) => {
+    const packageDir = path.join(root, name);
+    cpSync(PACKAGE, packageDir, { recursive: true, filter: (file) => path.basename(file) !== ".build" });
+    return packageDir;
+  };
+  const start = (options, extra = {}) => {
+    const script = `import(${JSON.stringify(MODULE)}).then(({ swiftHelper }) => console.log(JSON.stringify(swiftHelper(${JSON.stringify({ cacheDir, toolchain: "Swift 6", ...options })}))))`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env: env(extra) });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (chunk) => (stdout += chunk));
+    child.stderr.on("data", (chunk) => (stderr += chunk));
+    const result = once(child, "close").then(([code]) => {
+      assert.equal(code, 0, stderr);
+      return { ...JSON.parse(stdout), stderr };
+    });
+    return { child, result };
+  };
+  const calls = () => (existsSync(path.join(root, "calls.log")) ? readFileSync(path.join(root, "calls.log"), "utf8").trim().split("\n") : []);
+  return { root, cacheDir, fetched, checkout, run: (options, extra) => start(options, extra).result, start, builds: () => calls().filter((call) => call.startsWith("build")).length, calls };
+};
+
+const parse = async (binary) => {
+  const child = spawn(binary, [], { stdio: ["pipe", "pipe", "inherit"] });
+  let stdout = "";
+  child.stdout.on("data", (chunk) => (stdout += chunk));
+  child.stdin.end("let a = 1 // x\n");
+  await once(child, "close");
+  return stdout;
+};
+
+test("another checkout with the same sources reuses the built parser", async (t) => {
+  const rig = rigFor(t);
+  const first = await rig.run({ packageDir: rig.checkout("a") });
+  const second = await rig.run({ packageDir: rig.checkout("b") });
+  assert.equal(first.binary, second.binary);
+  assert.equal(await parse(second.binary), "[[10,14]]");
+  assert.equal(rig.builds(), 1);
+});
+
+test("the key follows the sources, the pinned packages and the toolchain", (t) => {
+  const rig = rigFor(t);
+  const packageDir = rig.checkout("a");
+  const original = helperKey(packageDir, "Swift 6");
+  assert.equal(helperKey(rig.checkout("b"), "Swift 6"), original);
+  assert.notEqual(helperKey(packageDir, "Swift 7"), original);
+  for (const file of ["Package.swift", "Package.resolved", "Sources/swift-comment-trivia/main.swift"]) {
+    const changed = rig.checkout(`changed-${path.basename(file)}`);
+    writeFileSync(path.join(changed, file), `${readFileSync(path.join(changed, file), "utf8")}\n`);
+    assert.notEqual(helperKey(changed, "Swift 6"), original, file);
+  }
+});
+
+test("processes that start together on a cold cache share one build", async (t) => {
+  const rig = rigFor(t);
+  const results = await Promise.all(["a", "b", "c", "d"].map((name) => rig.run({ packageDir: rig.checkout(name) }, { BUILD_SECONDS: "1" })));
+  assert.equal(new Set(results.map(({ binary }) => binary)).size, 1);
+  assert.equal(await parse(results[0].binary), "[[10,14]]");
+  assert.equal(rig.builds(), 1);
+  assert.ok(results.some(({ stderr }) => /waiting for process \d+ to build/.test(stderr)));
+  assert.deepEqual(readdirSync(rig.cacheDir).filter((entry) => !/^(helper-|swift-syntax-)/.test(entry)), []);
+});
+
+test("a damaged parser is rebuilt, never run", async (t) => {
+  const rig = rigFor(t);
+  const packageDir = rig.checkout("a");
+  const { binary } = await rig.run({ packageDir });
+  for (const damage of [() => truncateSync(binary, 12), () => writeFileSync(binary, "#!/bin/sh\necho []\n"), () => rmSync(binary), () => rmSync(path.join(path.dirname(binary), "sha256"))]) {
+    const before = rig.builds();
+    damage();
+    assert.equal(await parse((await rig.run({ packageDir })).binary), "[[10,14]]");
+    assert.equal(rig.builds(), before + 1);
+  }
+});
+
+test("a builder killed mid-build leaves nothing that is used or waited for", async (t) => {
+  const rig = rigFor(t);
+  const packageDir = rig.checkout("a");
+  const building = new Promise((resolve) => {
+    const watcher = watch(rig.root, (_, file) => {
+      if (file !== "calls.log") return;
+      watcher.close();
+      resolve();
+    });
+  });
+  const { child, result } = rig.start({ packageDir }, { BUILD_SECONDS: "2" });
+  const killed = assert.rejects(result);
+  await building;
+  child.kill("SIGKILL");
+  await once(child, "exit");
+  assert.ok(existsSync(path.join(rig.cacheDir, "building")));
+  assert.equal(await parse((await rig.run({ packageDir })).binary), "[[10,14]]");
+  assert.equal(rig.builds(), 2);
+  await killed;
+});
+
+test("a turn held too long by a live process is taken over", async (t) => {
+  const rig = rigFor(t);
+  const turn = path.join(rig.cacheDir, "building");
+  writeFileSync(turn, `${process.pid}\n`);
+  const old = new Date(Date.now() - 16 * 60_000);
+  utimesSync(turn, old, old);
+  assert.ok((await rig.run({ packageDir: rig.checkout("a") })).binary);
+});
+
+test("a parser that misreads the sample is not published", async (t) => {
+  const rig = rigFor(t);
+  const { binary, error } = await rig.run({ packageDir: rig.checkout("a") }, { PARSED: "[]" });
+  assert.equal(binary, undefined);
+  assert.match(error, /misread a sample/);
+  assert.deepEqual(readdirSync(rig.cacheDir), ["swift-syntax-604.0.0"]);
+});
+
+test("a check without fetched sources says so and only a fetch resolves packages", async (t) => {
+  const rig = rigFor(t);
+  rmSync(path.join(rig.fetched, "checkouts"), { recursive: true });
+  const packageDir = rig.checkout("a");
+  assert.equal(swiftHelper({ packageDir, cacheDir: rig.cacheDir, toolchain: "Swift 6" }).missing, rig.fetched);
+  assert.deepEqual(rig.calls(), []);
+  mkdirSync(path.join(rig.fetched, "checkouts", "swift-syntax"), { recursive: true });
+  writeFileSync(path.join(rig.fetched, "checkouts", "swift-syntax", "source"), "");
+  await rig.run({ packageDir, fetch: true });
+  await rig.run({ packageDir, fetch: true });
+  assert.deepEqual(rig.calls().map((call) => call.split(" ")[0]), ["package", "build"]);
+});
+
+test("a new build removes only its own unused versions", async (t) => {
+  const rig = rigFor(t);
+  const age = (entry, days) => {
+    const file = path.join(rig.cacheDir, entry);
+    mkdirSync(file, { recursive: true });
+    const at = new Date(Date.now() - days * DAY_MS);
+    utimesSync(file, at, at);
+  };
+  age("helper-0000000000000000", 15);
+  age("helper-1111111111111111", 13);
+  age("swift-syntax-600.0.0", 15);
+  age("swift-syntax-604.0.0", 15);
+  age("build-1.partial", 2);
+  age("build-2.partial", 0);
+  age("notes", 400);
+  age("../kotlin-lexer", 400);
+  const { binary } = await rig.run({ packageDir: rig.checkout("a") });
+  assert.deepEqual(
+    readdirSync(rig.cacheDir).sort(),
+    [path.basename(path.dirname(binary)), "build-2.partial", "helper-1111111111111111", "notes", "swift-syntax-604.0.0"].sort(),
+  );
+  assert.ok(existsSync(path.join(rig.cacheDir, "../kotlin-lexer")));
+});
