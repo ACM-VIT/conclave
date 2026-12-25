@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { AlertCircle, Bell, X } from "lucide-react";
+import { AlertCircle, Bell } from "lucide-react";
 import {
   findClearSpot,
   InCallNoticeLaneContext,
@@ -19,6 +19,7 @@ import {
   placeNoticeList,
   type LaneObstacle,
 } from "../lib/in-call-notice-lane";
+import PanelHeader from "./PanelHeader";
 
 const NOTICE_GAP_PX = 8;
 const TOGGLE_HEIGHT_PX = 36;
@@ -696,17 +697,7 @@ export default function InCallNoticeSlot({
             }}
             className="pointer-events-auto m-auto mb-[calc(env(safe-area-inset-bottom,0px)+12px)] max-h-[min(80dvh,640px)] w-[min(560px,calc(100vw-24px))] max-w-none flex-col overflow-hidden rounded-2xl border border-[#fafafa]/10 bg-[#18181b] p-0 text-[#fafafa] backdrop:bg-black/50 open:flex motion-safe:open:animate-[acm-fade-in_120ms_ease-out_both]"
           >
-            <div className="flex shrink-0 items-center justify-between py-2 pl-4 pr-2">
-              <h2 className="text-[13.5px] font-medium">Notices</h2>
-              <button
-                type="button"
-                aria-label="Close notices"
-                onClick={() => sheetRef.current?.close()}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#fafafa]/55 transition-colors duration-100 hover:bg-[#fafafa]/[0.06] hover:text-[#fafafa]"
-              >
-                <X size={18} strokeWidth={1.75} />
-              </button>
-            </div>
+            <PanelHeader title="Notices" onClose={() => sheetRef.current?.close()} closeLabel="Close notices" />
             <div ref={setSheetBody} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3" />
             <div aria-live="polite" className="sr-only">
               {spokenInSheet.map(([key, { text, urgent }]) => (urgent ? null : <p key={key}>{text}</p>))}

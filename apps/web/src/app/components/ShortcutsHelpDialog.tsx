@@ -1,6 +1,5 @@
 "use client";
 
-import { Keyboard } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { formatForDisplay, useHotkey } from "@tanstack/react-hotkeys";
 import { color } from "@conclave/ui-tokens";
@@ -9,6 +8,7 @@ import {
   announceOverlayOpen,
   subscribeOtherOverlayOpen,
 } from "./meet-overlay-bus";
+import PanelHeader from "./PanelHeader";
 
 const SHOW_SHORTCUTS_EVENT = "conclave:show-shortcuts";
 
@@ -80,32 +80,11 @@ export default function ShortcutsHelpDialog() {
           borderColor: color.border,
         }}
       >
-        <div
-          className="flex items-center gap-2.5 border-b px-4 py-3"
-          style={{ borderColor: color.border }}
-        >
-          <Keyboard
-            size={16}
-            strokeWidth={1.75}
-            className="shrink-0"
-            style={{ color: color.textFaint }}
-          />
-          <h2
-            className="flex-1 text-[14px] font-semibold"
-            style={{ color: color.text }}
-          >
-            Keyboard shortcuts
-          </h2>
-          <button
-            type="button"
-            onClick={() => setOpen(false)}
-            aria-label="Close keyboard shortcuts"
-            className="rounded border px-1.5 py-px text-[10px]"
-            style={{ borderColor: color.border, color: color.textFaint }}
-          >
-            esc
-          </button>
-        </div>
+        <PanelHeader
+          title="Keyboard shortcuts"
+          onClose={() => setOpen(false)}
+          closeLabel="Close keyboard shortcuts"
+        />
 
         <ul className="max-h-[min(56vh,460px)] overflow-y-auto p-1.5">
           {hotkeys.map((hotkey) => (

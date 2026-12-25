@@ -18,7 +18,6 @@ import {
   Square,
   Video,
   Volume2,
-  X,
   type LucideIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -55,6 +54,8 @@ import {
   type ScreenShareQualityPreset,
 } from "../lib/media-quality-settings";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import PanelHeader from "./PanelHeader";
+import PanelTabs from "./PanelTabs";
 
 type SettingsTab = "video" | "audio" | "connection";
 
@@ -112,9 +113,6 @@ const PANEL_STYLES = `
 .devicesettings-scroll::-webkit-scrollbar { width: 4px; height: 0; }
 .devicesettings-scroll::-webkit-scrollbar-track { background: transparent; }
 .devicesettings-scroll::-webkit-scrollbar-thumb { background: rgba(250,250,250,0.18); border-radius: 2px; }
-.devicesettings-tab[aria-selected="true"] { color: ${color.text}; border-color: ${color.accent}; }
-.devicesettings-tab[aria-selected="false"] { color: ${color.textMuted}; border-color: transparent; }
-.devicesettings-tab[aria-selected="false"]:hover { color: ${color.text}; background: ${color.surfaceRaised}; }
 `;
 
 const QUALITY_META: Record<
@@ -838,45 +836,10 @@ export default function DeviceSettingsPanel({
       }}
     >
       <style>{PANEL_STYLES}</style>
-      <header
-        className="flex items-center justify-between border-b px-4 py-3.5"
-        style={{ borderColor: color.border }}
-      >
-        <div className="min-w-0">
-          <h2 className="truncate text-[15px] font-semibold">Settings</h2>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close settings"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#a1a1aa] transition-colors duration-[120ms] hover:bg-[#232327] hover:text-[#fafafa]"
-        >
-          <X size={18} strokeWidth={ICON_STROKE} />
-        </button>
-      </header>
+      <PanelHeader title="Settings" onClose={onClose} closeLabel="Close settings" />
       <PanelNoticeSlot />
 
-      <div
-        className="grid grid-cols-3 border-b px-4"
-        style={{ borderColor: color.border }}
-        role="tablist"
-      >
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            aria-controls={`device-settings-tabpanel-${tab.id}`}
-            id={`device-settings-tab-${tab.id}`}
-            data-testid={`device-settings-tab-${tab.id}`}
-            onClick={() => setActiveTab(tab.id)}
-            className="devicesettings-tab border-b-2 px-2 py-3 text-[13px] font-medium transition-colors duration-[120ms]"
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <PanelTabs tabs={TABS} active={activeTab} onChange={setActiveTab} idPrefix="device-settings" />
 
       <div className="devicesettings-scroll min-h-0 flex-1 overflow-y-auto pb-6">
         {activeTab === "video" ? (

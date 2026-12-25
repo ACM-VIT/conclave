@@ -4149,24 +4149,7 @@ const run = async () => {
       });
 
       if (expectFaceLandmarks) {
-        await clickButton(cdp, "Active effects");
-        await waitFor(
-          cdp,
-          "active effects stack opened before framing-only static crop",
-          `(() => {
-          const panel = document.querySelector('[data-testid="video-effects-panel"]');
-          const stack = panel?.querySelector("[data-video-effects-active-stack='true']");
-          const removeAll = Array.from(stack?.querySelectorAll("button") ?? []).some(
-            (button) => button.getAttribute("aria-label") === "Remove all visual effects"
-          );
-          return panel?.getAttribute("data-video-effects-active-count") !== "0" &&
-            Boolean(stack) &&
-            stack?.getAttribute("data-video-effects-active-stack-open") === "true" &&
-            removeAll;
-        })()`,
-          10000,
-        );
-        await clickButton(cdp, "Remove all visual effects");
+        await clickButton(cdp, "Clear all effects");
         await waitFor(
           cdp,
           "effects disabled before framing-only static crop",
@@ -4898,24 +4881,7 @@ const run = async () => {
 
     emit("face_filter_probe_summary", { faceProbes });
 
-    await clickButton(cdp, "Active effects");
-    await waitFor(
-      cdp,
-      "active effects stack opened before removing all",
-      `(() => {
-        const panel = document.querySelector('[data-testid="video-effects-panel"]');
-        const stack = panel?.querySelector("[data-video-effects-active-stack='true']");
-        const removeAll = Array.from(stack?.querySelectorAll("button") ?? []).some(
-          (button) => button.getAttribute("aria-label") === "Remove all visual effects"
-        );
-        return panel?.getAttribute("data-video-effects-active-count") !== "0" &&
-          Boolean(stack) &&
-          stack?.getAttribute("data-video-effects-active-stack-open") === "true" &&
-          removeAll;
-      })()`,
-      10000,
-    );
-    await clickButton(cdp, "Remove all visual effects");
+    await clickButton(cdp, "Clear all effects");
     await waitFor(
       cdp,
       "effects disabled raw camera healthy",
@@ -5361,36 +5327,11 @@ const run = async () => {
       state = await collectState(cdp, "state_after_face_no_result_backoff");
     }
 
-    await clickButton(cdp, "Active effects");
+    await clickSelector(cdp, "#video-effects-tab-backgrounds");
+    await clickSelector(cdp, '[data-testid="video-effects-background-none"]');
     await waitFor(
       cdp,
-      "active effects stack contains blur and beach day",
-      `(() => {
-        const panel = document.querySelector('[data-testid="video-effects-panel"]');
-        if (!panel) return false;
-        const stack = panel.querySelector("[data-video-effects-active-stack='true']");
-        if (!stack) return false;
-        const backgroundItem = stack.querySelector("[data-video-effects-active-item='background']");
-        const filterItem = stack.querySelector("[data-video-effects-active-item='filter']");
-        const removeBlur = Array.from(stack.querySelectorAll("button")).some(
-          (button) => button.getAttribute("aria-label") === "Remove Blur"
-        );
-        const removeBeachDay = Array.from(stack.querySelectorAll("button")).some(
-          (button) => button.getAttribute("aria-label") === "Remove Beach day"
-        );
-        return panel.getAttribute("data-video-effects-active-count") === "2" &&
-          stack.getAttribute("data-video-effects-active-stack-open") === "true" &&
-          Boolean(backgroundItem) &&
-          Boolean(filterItem) &&
-          removeBlur &&
-          removeBeachDay;
-      })()`,
-      10000,
-    );
-    await clickButton(cdp, "Remove Blur");
-    await waitFor(
-      cdp,
-      "single active filter after removing background stack item",
+      "single active filter after choosing no background",
       `(() => {
         const panel = document.querySelector('[data-testid="video-effects-panel"]');
         const raw = panel?.getAttribute("data-video-effects-stats");
@@ -5400,9 +5341,6 @@ const run = async () => {
         try {
           stored = JSON.parse(localStorage.getItem("conclave:video-effects") || "null");
         } catch {}
-        const stack = panel?.querySelector("[data-video-effects-active-stack='true']");
-        const hasBackgroundItem = Boolean(stack?.querySelector("[data-video-effects-active-item='background']"));
-        const hasFilterItem = Boolean(stack?.querySelector("[data-video-effects-active-item='filter']"));
         const faceRender = stats?.faceFilterRender;
         const outputHealthy = stored?.background === "none" &&
           stored?.filter === "beach-day" &&
@@ -5411,8 +5349,6 @@ const run = async () => {
           panel?.getAttribute("data-video-effects-output-published") === "true" &&
           panel?.getAttribute("data-video-effects-preview-matches-output") === "true" &&
           Number(panel?.getAttribute("data-video-effects-black-output-count") || 1) === 0 &&
-          hasFilterItem &&
-          !hasBackgroundItem &&
           stats?.needsFace === true &&
           faceRender?.filter === "beach-day";
         if (!${JSON.stringify(expectFaceLandmarks)}) return outputHealthy;

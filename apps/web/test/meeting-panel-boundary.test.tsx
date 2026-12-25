@@ -45,7 +45,7 @@ it.each([
     const panel = container.querySelector(`aside[aria-label="${name}"]`);
     expect(panel?.querySelector('[role="alert"]')).not.toBeNull();
     const closeButton = panel?.querySelector("button");
-    expect(closeButton?.textContent?.trim()).toBe("Close panel");
+    expect(closeButton?.getAttribute("aria-label")).toBe("Close panel");
     await act(async () => closeButton?.click());
     expect(container.querySelector("aside")).toBeNull();
     expect(container.querySelector("button")?.textContent).toBe("Leave call");
