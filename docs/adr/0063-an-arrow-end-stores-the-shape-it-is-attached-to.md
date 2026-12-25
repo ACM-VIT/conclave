@@ -15,11 +15,11 @@ An arrow keeps its coordinates and may also name the shape at each end (`startTa
 
 The drawn place of an attached end is worked out from the shape every time the board is read, in `getPageElements`. Drawing, hit testing, the eraser, the selection box and the image export all read the board there, so they agree. Moving, resizing or turning a shape writes only that shape.
 
-The saved coordinates are the arrow's last place for the cases where the named shape is gone. Deleting a shape writes the drawn coordinates into its arrows and removes the name, in the same transaction, so one undo brings back both.
+The saved coordinates are the arrow's last place for the cases where the named shape is gone. Deleting a shape writes the drawn coordinates into its arrows and removes the name, in the same transaction, so one undo brings back both. If the arrow would still jump, because the two shapes overlapped, its other end is released too.
 
 When the shapes leave no room between them, the arrow runs from center to center, so it never points backwards.
 
-An attached arrow has no rotation of its own. Dragging its body further than the snap distance takes it off both shapes. Dragging one end moves or detaches only that end.
+An attached arrow has no rotation of its own. Dragging its body further than the snap distance takes it off both shapes, and bringing it back in the same drag puts it back on. Dragging one end moves or detaches only that end.
 
 If two copies of one element exist, every reader shows the later one in the list, and the next change to the element removes the rest.
 

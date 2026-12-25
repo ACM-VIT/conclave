@@ -110,6 +110,13 @@ describe("an arrow drawn between two shapes", () => {
     expect(drawnEnds().start).not.toEqual(before.start);
   });
 
+  it("keeps its last place when one of two overlapping shapes is deleted", () => {
+    change("right", { x: 60 });
+    const before = drawnEnds();
+    removeElement(doc, PAGE, "right");
+    expect(drawnEnds()).toEqual(before);
+  });
+
   it("undoes and redoes a move and a deletion together with the arrow", () => {
     const undo = new Y.UndoManager(getWhiteboardRoot(doc), { captureTimeout: 0 });
     change("right", { y: 300 });
@@ -138,6 +145,13 @@ describe("taking an attached arrow off its shapes", () => {
     expect(drawnEnds()).toEqual(free);
     change("left", { x: -300 });
     expect(drawnEnds()).toEqual(free);
+  });
+
+  it("goes back onto its shapes when the drag returns to where it began", () => {
+    drag(doc, "select", [250, 50], [250, 250], [255, 54]);
+    expect(drawnEnds()).toEqual(attached);
+    change("right", { x: 600 });
+    expect(drawnEnds().end).toEqual([600 - ARROW_SNAP_GAP, 50]);
   });
 
   it("moves one end away and leaves the other attached", () => {

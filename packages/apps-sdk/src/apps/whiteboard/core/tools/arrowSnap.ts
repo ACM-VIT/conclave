@@ -251,14 +251,27 @@ export function detachArrowsFrom(
   targetId: string,
   drawnElements: readonly WhiteboardElement[],
 ): ArrowElement[] {
+  const remaining = new Map(
+    drawnElements
+      .filter((element) => element.id !== targetId)
+      .map((element) => [element.id, element]),
+  );
   return drawnElements
     .filter(isAttachedArrow)
     .filter((arrow) => arrow.startTargetId === targetId || arrow.endTargetId === targetId)
-    .map((arrow) => ({
-      ...arrow,
-      startTargetId: arrow.startTargetId === targetId ? undefined : arrow.startTargetId,
-      endTargetId: arrow.endTargetId === targetId ? undefined : arrow.endTargetId,
-    }));
+    .map((arrow) => {
+      const lastPlace = getArrowEnds(arrow);
+      const detached = placeArrow(arrow, {
+        ...lastPlace,
+        startTargetId: arrow.startTargetId === targetId ? undefined : arrow.startTargetId,
+        endTargetId: arrow.endTargetId === targetId ? undefined : arrow.endTargetId,
+      });
+      const next = getArrowEnds(followTargets(detached, remaining));
+      const staysPut =
+        Math.hypot(next.start.x - lastPlace.start.x, next.start.y - lastPlace.start.y) < 0.5 &&
+        Math.hypot(next.end.x - lastPlace.end.x, next.end.y - lastPlace.end.y) < 0.5;
+      return staysPut ? detached : placeArrow(arrow, lastPlace);
+    });
 }
 
 export function pullArrow(arrow: ArrowElement, from: Point, to: Point): WhiteboardElement {
