@@ -487,7 +487,7 @@ function VideoEffectsPreview({
           ) : null}
         </div>
       ) : null}
-      <div className="pointer-events-none absolute inset-x-3 top-3 flex flex-wrap items-start gap-1.5">
+      <div className="absolute inset-x-3 top-3 flex max-h-[calc(100%-5rem)] flex-wrap items-start gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
         {shouldShowVideo && isPreviewOnly ? (
           <span
             data-testid="video-effects-preview-only-badge"
@@ -1137,7 +1137,7 @@ export default function VideoEffectsPanel({
           {activeEffectStack.length > 0 ? (
             <div
               aria-label="Active visual effects"
-              className="pointer-events-auto flex min-w-0 max-w-full flex-wrap gap-1.5"
+              className="flex min-w-0 max-w-full flex-wrap gap-1.5"
               data-video-effects-active-stack="true"
               data-video-effects-active-stack-open="true"
             >
@@ -1145,7 +1145,7 @@ export default function VideoEffectsPanel({
                 <span
                   key={item.key}
                   data-video-effects-active-item={item.key}
-                  className="inline-flex h-8 max-w-full items-center rounded-full bg-black/55 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
+                  className="inline-flex h-8 max-w-44 items-center rounded-full bg-black/55 text-[12.5px] font-medium text-[#fafafa] backdrop-blur-sm"
                 >
                   <button
                     type="button"

@@ -3,10 +3,24 @@ import { act, useState, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import VideoEffectsPanel from "../src/app/components/VideoEffectsPanel";
+import BlockedMediaDialog from "../src/app/components/BlockedMediaDialog";
 import {
   DEFAULT_VIDEO_EFFECTS,
   type VideoEffectsState,
 } from "../src/app/lib/video-effects";
+
+const stored = vi.hoisted(() => ({ images: [] as Array<{ id: string; name: string }> }));
+vi.mock("../src/app/lib/video-effects-custom-backgrounds", async (original) => ({
+  ...(await original<object>()),
+  listCustomVideoBackgrounds: async () => [...stored.images],
+  touchCustomVideoBackground: async (id: string) => {
+    const image = stored.images.find((candidate) => candidate.id === id);
+    return image && { ...image, dataUrl: `data:image/jpeg;base64,${id}` };
+  },
+  deleteCustomVideoBackground: async (id: string) => {
+    stored.images = stored.images.filter((image) => image.id !== id);
+  },
+}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -112,4 +126,39 @@ it("closes the join card dialog on Escape", async () => {
   await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
 
   expect(onClose).toHaveBeenCalledTimes(1);
+});
+
+it("leaves Escape to the blocked camera help while that is open on top", async () => {
+  const closePanel = vi.fn();
+  const closeHelp = vi.fn();
+  await act(async () =>
+    root.render(
+      <>
+        <Harness variant="dialog" onClose={closePanel} />
+        <BlockedMediaDialog devices={["camera"]} isRetrying={false} onRetry={() => {}} onClose={closeHelp} />
+      </>,
+    ),
+  );
+  await act(async () => document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+
+  expect(closeHelp).toHaveBeenCalledTimes(1);
+  expect(closePanel).not.toHaveBeenCalled();
+});
+
+it("deletes one uploaded picture at a time, and turns the background off only with the one in use", async () => {
+  stored.images = [{ id: "beach-1", name: "Beach" }, { id: "desk-1", name: "Desk" }];
+  await render({ initialTab: "backgrounds" });
+  const press = (label: string) =>
+    act(async () => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click());
+  await press("Use Beach");
+  expect([latest.background, latest.customBackgroundId]).toEqual(["custom", "beach-1"]);
+
+  await press("Delete Desk");
+  expect(stored.images.map((image) => image.id)).toEqual(["beach-1"]);
+  expect([latest.background, latest.customBackgroundId]).toEqual(["custom", "beach-1"]);
+  expect(container.querySelector('[aria-label="Use Desk"]')).toBeNull();
+
+  await press("Delete Beach");
+  expect(stored.images).toEqual([]);
+  expect([latest.background, latest.customBackgroundId, latest.customBackgroundDataUrl]).toEqual(["none", null, null]);
 });
