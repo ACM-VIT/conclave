@@ -206,6 +206,19 @@ describe("the card that removes someone", () => {
     expect(removals).toEqual(["sam#1"]);
   });
 
+  it("shows no unfinished step beside the card or the result", async () => {
+    people = [person("sam#1", "Sam")];
+    await hostAsksToRemove("Sam", [
+      { type: "task", task: { id: "t", kind: "transcript", status: "done" } },
+      { type: "task", task: { id: "g", kind: "github_issue", status: "running" } },
+    ]);
+    expect(container.textContent).not.toContain("Working");
+    await press("Remove");
+    expect(container.textContent).toContain("Removed Sam.");
+    expect(container.textContent).not.toContain("Working");
+    expect(container.textContent).not.toContain("GitHub");
+  });
+
   it("shows why the server refused", async () => {
     people = [person("sam#1", "Sam")];
     answerRemoval = (answer) => answer({ error: "Admin privileges required" });

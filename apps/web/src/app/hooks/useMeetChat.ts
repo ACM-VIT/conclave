@@ -213,11 +213,19 @@ export function useMeetChat({
   );
 
   const patchAssistantMessage = useCallback(
-    (answerId: string, patch: Partial<AssistantChatMessage>) => {
+    (
+      answerId: string,
+      patch:
+        | Partial<AssistantChatMessage>
+        | ((message: AssistantChatMessage) => Partial<AssistantChatMessage>),
+    ) => {
       setChatMessages((prev) =>
         prev.map((message) =>
           message.id === answerId
-            ? ({ ...(message as AssistantChatMessage), ...patch })
+            ? {
+                ...message,
+                ...(typeof patch === "function" ? patch(message) : patch),
+              }
             : message,
         ),
       );
@@ -403,7 +411,7 @@ export function useMeetChat({
                 left: new Set(),
               });
             }
-            patchAssistantMessage(request.answerId, {
+            patchAssistantMessage(request.answerId, ({ tasks }) => ({
               content:
                 people.length > 0
                   ? ""
@@ -411,11 +419,12 @@ export function useMeetChat({
               assistantStatus:
                 people.length > 0 ? "approval_required" : "done",
               reasoningStatus: "done",
+              tasks: tasks?.filter((task) => task.status === "done"),
               removal: {
                 state: people.length > 0 ? "asking" : "settled",
                 people,
               },
-            });
+            }));
             return;
           }
           patchAssistantMessage(request.answerId, {
