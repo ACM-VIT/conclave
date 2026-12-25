@@ -179,6 +179,7 @@
   "server/transcript/workerClient.ts",
   "server/webcamCodecPolicy.ts",
   "server/webcamReceiverCapacityProof.ts",
+  "server/webcamTopLayerDemand.ts",
   "server/webinar.ts",
   "server/webinarNotifications.ts",
   "types.ts",
