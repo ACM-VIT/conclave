@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [lint, typecheck, build, checks, deploy]
+        job: [lint, typecheck, build, checks, deploy, deploy-crash]
     steps: &ci-steps
       - run: echo "CI_JOB_STARTED_AT=$(date +%s%3N)" >> "$GITHUB_ENV"
 

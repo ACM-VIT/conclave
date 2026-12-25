@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 export const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
 const deployFuzz = {
-  budgetSeconds: 600,
+  budgetSeconds: 480,
   budgetFrom: "run",
   tmpInMemory: true,
   passOnce: [
@@ -35,10 +35,16 @@ export const jobs = {
     ],
   },
   deploy: {
-    budgetSeconds: 540,
+    budgetSeconds: 300,
     budgetFrom: "run",
     tmpInMemory: true,
-    tasks: [{ dir: ".", script: "test:deploy-preflight" }, { dir: ".", script: "test:deploy-crash" }, { dir: ".", script: "test:deploy-compose" }],
+    tasks: [{ dir: ".", script: "test:deploy-preflight" }, { dir: ".", script: "test:deploy-compose" }],
+  },
+  "deploy-crash": {
+    budgetSeconds: 300,
+    budgetFrom: "run",
+    tmpInMemory: true,
+    tasks: [{ dir: ".", script: "test:deploy-crash" }],
   },
   "fuzz-a": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz" }] },
   "fuzz-b": { ...deployFuzz, tasks: [{ dir: ".", script: "test:deploy-fuzz-b" }] },
@@ -82,7 +88,7 @@ export const jobs = {
     tasks: [{ dir: "packages/sfu", script: "test:unit", args: ["--shard=2/2"] }],
   },
   "test-transcript-oracle": {
-    budgetSeconds: 300,
+    budgetSeconds: 240,
     budgetFrom: "run",
     tasks: [{ dir: "apps/web", script: "test:transcript-oracle" }],
   },
