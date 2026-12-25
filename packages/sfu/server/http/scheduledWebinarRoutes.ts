@@ -238,7 +238,7 @@ export const registerScheduledWebinarRoutes = (
       }
       const { webinar } = result.value;
       await publishSavedWebinar(webinar);
-      Logger.info(`Scheduled webinar created ${webinar.id} (${webinar.linkSlug}) by ${user.email}`);
+      Logger.info(`Scheduled webinar created ${webinar.id} (${webinar.linkSlug})`);
       res.status(201).json({ scheduledWebinar: serializeScheduledWebinar(webinar) });
     }),
   );

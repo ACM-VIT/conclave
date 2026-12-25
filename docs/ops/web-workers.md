@@ -67,6 +67,7 @@ Templates live in `packages/sfu/server/email/` (preview with `pnpm -C packages/s
 - Verify the sender (`SCHEDULING_EMAIL_FROM_EMAIL` in `apps/web/wrangler.scheduling-email.jsonc`) in Cloudflare Email Service.
 - Worker: `pnpm -C apps/web exec wrangler secret put SCHEDULING_EMAIL_WORKER_SECRET --config wrangler.scheduling-email.jsonc`.
 - SFU: `SCHEDULING_EMAIL_WORKER_URL` and the same `SCHEDULING_EMAIL_WORKER_SECRET`. Other settings are read in `packages/sfu/server/schedulingEmails.ts` and `packages/sfu/server/schedulingEmailReminders.ts`.
+- Reports from a meeting go through the same Worker, so without the two variables above every report fails and the client offers the email address instead. `SCHEDULING_EMAIL_ENABLED=off` stops booking emails only. `REPORT_EMAIL_ADDRESS` on the SFU changes where reports go; the default is `REPORT_CONTACT_EMAIL` in `packages/meeting-core/src/report.ts`.
 
 ```bash
 pnpm -C apps/web exec wrangler deploy --config wrangler.scheduling-email.jsonc --dry-run

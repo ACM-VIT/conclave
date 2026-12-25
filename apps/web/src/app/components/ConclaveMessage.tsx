@@ -36,6 +36,7 @@ import {
   ReasoningContent,
   ReasoningTrigger,
 } from "./ai-elements/reasoning";
+import ChatMessageActions from "./ChatMessageActions";
 import { Response } from "./ai-elements/response";
 import { Shimmer } from "./ai-elements/shimmer";
 
@@ -100,12 +101,14 @@ interface ConclaveMessageProps {
     answerId: string,
     decision: AssistantToolApprovalDecision,
   ) => void;
+  onReport?: () => void;
 }
 
 function ConclaveMessage({
   message,
   isNew,
   onToolApproval,
+  onReport,
 }: ConclaveMessageProps) {
   const status = message.assistantStatus ?? "done";
   const isStreaming = status === "streaming";
@@ -178,115 +181,122 @@ function ConclaveMessage({
             AI
           </span>
         </div>
-        <div
-          className={`inline-block min-w-0 max-w-full overflow-hidden rounded-[18px] rounded-tl-md px-3.5 py-2.5 ${
-            isError
-              ? "bg-red-500/[0.08] ring-1 ring-red-500/20"
-              : "bg-white/[0.05] ring-1 ring-[#F95F4A]/20"
-          }`}
-        >
-          {hasReasoning ? (
-            <Reasoning
-              className={visibleTasks.length > 0 || hasAnswer ? "mb-2.5" : ""}
-              isStreaming={reasoningStreaming}
-              open={reasoningOpen}
-              onOpenChange={setReasoningOpen}
-            >
-              <ReasoningTrigger />
-              <ReasoningContent>{reasoning}</ReasoningContent>
-            </Reasoning>
-          ) : null}
+        <div className="relative flex max-w-full items-end">
+          <div
+            className={`inline-block min-w-0 max-w-full overflow-hidden rounded-[18px] rounded-tl-md px-3.5 py-2.5 ${
+              isError
+                ? "bg-red-500/[0.08] ring-1 ring-red-500/20"
+                : "bg-white/[0.05] ring-1 ring-[#F95F4A]/20"
+            }`}
+          >
+            {hasReasoning ? (
+              <Reasoning
+                className={visibleTasks.length > 0 || hasAnswer ? "mb-2.5" : ""}
+                isStreaming={reasoningStreaming}
+                open={reasoningOpen}
+                onOpenChange={setReasoningOpen}
+              >
+                <ReasoningTrigger />
+                <ReasoningContent>{reasoning}</ReasoningContent>
+              </Reasoning>
+            ) : null}
 
-          {visibleTasks.length > 0 ? (
-            <ChainOfThought
-              className="mb-2.5"
-              open={actionsOpen}
-              onOpenChange={setActionsOpen}
-            >
-              <ChainOfThoughtHeader icon={<ListTreeIcon className="size-3.5" />}>
-                {isProcessRunning ? (
-                  <Shimmer as="span">Working</Shimmer>
-                ) : (
-                  "Actions"
-                )}
-              </ChainOfThoughtHeader>
-              <ChainOfThoughtContent>
-                {visibleTasks.map((task) => (
-                  <TaskStep key={task.id} task={task} />
-                ))}
-              </ChainOfThoughtContent>
-            </ChainOfThought>
-          ) : null}
+            {visibleTasks.length > 0 ? (
+              <ChainOfThought
+                className="mb-2.5"
+                open={actionsOpen}
+                onOpenChange={setActionsOpen}
+              >
+                <ChainOfThoughtHeader icon={<ListTreeIcon className="size-3.5" />}>
+                  {isProcessRunning ? (
+                    <Shimmer as="span">Working</Shimmer>
+                  ) : (
+                    "Actions"
+                  )}
+                </ChainOfThoughtHeader>
+                <ChainOfThoughtContent>
+                  {visibleTasks.map((task) => (
+                    <TaskStep key={task.id} task={task} />
+                  ))}
+                </ChainOfThoughtContent>
+              </ChainOfThought>
+            ) : null}
 
-          {status === "approval_required" && approval ? (
-            <div className="mb-1 overflow-hidden rounded-xl border border-white/10 bg-black/25">
-              <div className="px-3.5 py-3">
-                <div className="flex items-center gap-2 text-[12px] font-semibold text-[#fafafa]">
-                  <CircleDotIcon className="size-3.5 text-[#F95F4A]" />
-                  Create GitHub issue
-                </div>
-                <p className="mt-1.5 text-[13px] font-medium leading-snug text-[#f4f4f5]">
-                  {approval.title}
-                </p>
-              </div>
-              <Collapsible className="border-t border-white/[0.08]">
-                <CollapsibleTrigger className="group/body flex w-full items-center gap-1.5 px-3.5 py-2 text-left text-[11px] font-medium text-[#a1a1aa] transition-colors hover:text-[#d4d4d8]">
-                  <ChevronDownIcon className="size-3 transition-transform group-data-[state=open]/body:rotate-180" />
-                  Issue body
-                </CollapsibleTrigger>
-                <CollapsibleContent className="web-collapsible overflow-hidden outline-none">
-                  <div className="max-h-44 overflow-y-auto px-3.5 pb-3">
-                    <Response className="web-markdown-compact text-[11.5px] leading-normal text-[#d4d4d8]">
-                      {approval.body}
-                    </Response>
+            {status === "approval_required" && approval ? (
+              <div className="mb-1 overflow-hidden rounded-xl border border-white/10 bg-black/25">
+                <div className="px-3.5 py-3">
+                  <div className="flex items-center gap-2 text-[12px] font-semibold text-[#fafafa]">
+                    <CircleDotIcon className="size-3.5 text-[#F95F4A]" />
+                    Create GitHub issue
                   </div>
-                </CollapsibleContent>
-              </Collapsible>
-              <div className="border-t border-white/[0.08] px-3.5 py-3">
-                <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-[#d4d4d8]">
-                  <input
-                    type="checkbox"
-                    checked={approvalChecked}
-                    onChange={(event) =>
-                      setApprovalChecked(event.currentTarget.checked)
-                    }
-                    className="mt-[3px] size-3.5 shrink-0 accent-[#F95F4A]"
-                  />
-                  I reviewed this issue and approve creating it.
-                </label>
-                <div className="mt-3 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => onToolApproval?.(message.id, "deny")}
-                    className="inline-flex h-8 items-center rounded-full px-3.5 text-[12px] font-medium text-[#a1a1aa] transition-colors duration-[120ms] hover:bg-white/[0.06] hover:text-[#fafafa]"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!approvalChecked}
-                    onClick={() => onToolApproval?.(message.id, "approve")}
-                    className="inline-flex h-8 items-center rounded-full bg-[#F95F4A] px-4 text-[12px] font-semibold text-white transition-[filter] duration-[120ms] hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40"
-                  >
-                    Create issue
-                  </button>
+                  <p className="mt-1.5 text-[13px] font-medium leading-snug text-[#f4f4f5]">
+                    {approval.title}
+                  </p>
+                </div>
+                <Collapsible className="border-t border-white/[0.08]">
+                  <CollapsibleTrigger className="group/body flex w-full items-center gap-1.5 px-3.5 py-2 text-left text-[11px] font-medium text-[#a1a1aa] transition-colors hover:text-[#d4d4d8]">
+                    <ChevronDownIcon className="size-3 transition-transform group-data-[state=open]/body:rotate-180" />
+                    Issue body
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="web-collapsible overflow-hidden outline-none">
+                    <div className="max-h-44 overflow-y-auto px-3.5 pb-3">
+                      <Response className="web-markdown-compact text-[11.5px] leading-normal text-[#d4d4d8]">
+                        {approval.body}
+                      </Response>
+                    </div>
+                  </CollapsibleContent>
+                </Collapsible>
+                <div className="border-t border-white/[0.08] px-3.5 py-3">
+                  <label className="flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-[#d4d4d8]">
+                    <input
+                      type="checkbox"
+                      checked={approvalChecked}
+                      onChange={(event) =>
+                        setApprovalChecked(event.currentTarget.checked)
+                      }
+                      className="mt-[3px] size-3.5 shrink-0 accent-[#F95F4A]"
+                    />
+                    I reviewed this issue and approve creating it.
+                  </label>
+                  <div className="mt-3 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onToolApproval?.(message.id, "deny")}
+                      className="inline-flex h-8 items-center rounded-full px-3.5 text-[12px] font-medium text-[#a1a1aa] transition-colors duration-[120ms] hover:bg-white/[0.06] hover:text-[#fafafa]"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!approvalChecked}
+                      onClick={() => onToolApproval?.(message.id, "approve")}
+                      className="inline-flex h-8 items-center rounded-full bg-[#F95F4A] px-4 text-[12px] font-semibold text-white transition-[filter] duration-[120ms] hover:brightness-105 disabled:cursor-not-allowed disabled:bg-[#232327] disabled:text-[#fafafa]/40"
+                    >
+                      Create issue
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
 
-          {isStreaming && !hasAnswer && !hasProcess ? (
-            <Shimmer className="text-[13px]">Thinking</Shimmer>
-          ) : isError ? (
-            <p className="text-[13px] leading-relaxed text-red-300">
-              {message.content}
-            </p>
-          ) : hasAnswer ? (
-            <Response>{message.content}</Response>
-          ) : null}
-          {isStreaming && hasAnswer ? (
-            <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-[#F95F4A] align-text-bottom" />
-          ) : null}
+            {isStreaming && !hasAnswer && !hasProcess ? (
+              <Shimmer className="text-[13px]">Thinking</Shimmer>
+            ) : isError ? (
+              <p className="text-[13px] leading-relaxed text-red-300">
+                {message.content}
+              </p>
+            ) : hasAnswer ? (
+              <Response>{message.content}</Response>
+            ) : null}
+            {isStreaming && hasAnswer ? (
+              <span className="ml-0.5 inline-block h-3.5 w-1.5 translate-y-0.5 animate-pulse rounded-sm bg-[#F95F4A] align-text-bottom" />
+            ) : null}
+          </div>
+          <ChatMessageActions
+            isOwn={false}
+            reactions={[]}
+            onReport={status === "done" && hasAnswer ? onReport : undefined}
+          />
         </div>
       </div>
     </div>

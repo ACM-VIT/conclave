@@ -31,6 +31,7 @@ import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
 import JoinScreen from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
+import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
 import CommandPalette from "./CommandPalette";
 import ShortcutsHelpDialog from "./ShortcutsHelpDialog";
@@ -59,6 +60,7 @@ import WebinarViewerChrome, {
 } from "./WebinarViewer";
 import { QaPanel } from "./qa/QaPanel";
 import { PollsPanel } from "./polls/PollsPanel";
+import TermsLine from "./TermsLine";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
@@ -67,13 +69,12 @@ import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
 import type {
+  AssistantOutcome,
   ConclaveAssistantApiKeyPromptState,
 } from "../hooks/useMeetChat";
-import {
-  CONCLAVE_ASSISTANT_USER_ID,
-  type AssistantChatMessage,
-  type AssistantToolApprovalDecision,
-  type ConclaveAssistantModel,
+import type {
+  AssistantToolApprovalDecision,
+  ConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import type {
   VideoEffectsDebugStats,
@@ -122,6 +123,7 @@ import { pollsApp } from "@conclave/apps-sdk/polls/web";
 import { qaApp } from "@conclave/apps-sdk/qa/web";
 import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
+import { recapProblemText, useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
@@ -261,7 +263,10 @@ interface MeetsMainContentProps {
   chatMessages: ChatMessage[];
   chatInput: string;
   setChatInput: Dispatch<SetStateAction<string>>;
-  sendChat: (content: string, options?: SendChatMessageOptions) => void;
+  sendChat: (content: string, options?: SendChatMessageOptions) => Promise<void>;
+  askAssistant: (content: string) => Promise<AssistantOutcome>;
+  confirmAiUse: ConfirmAiUse;
+  liveNotesNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
   sendChatImage: (
     file: File,
@@ -551,6 +556,9 @@ export default function MeetsMainContent({
   chatInput,
   setChatInput,
   sendChat,
+  askAssistant,
+  confirmAiUse,
+  liveNotesNotice,
   sendChatGif,
   sendChatImage,
   chatOverlayMessages,
@@ -1702,13 +1710,24 @@ export default function MeetsMainContent({
   }, [isTranscriptOpen, handleToggleTranscript]);
 
   const canPostRecapToChat = !isChatLocked || isAdmin;
-  const handlePostRecap = useCallback((): boolean => {
-    if (!canPostRecapToChat) return false;
-    sendChat(
-      "@Conclave wrap up the meeting. Post a short recap: what we covered, decisions made, and action items with owners.",
-    );
-    return true;
-  }, [canPostRecapToChat, sendChat]);
+  const {
+    endStep,
+    recapOutcome,
+    isRecapSlow,
+    postRecap,
+    offerRecap,
+    cancelEnd,
+    endNow,
+    postRecapAndEnd,
+  } = useMeetingRecap({
+    roomId,
+    isJoined,
+    askAssistant,
+    canPost: canPostRecapToChat,
+    endRoom: endRoomForEveryone,
+  });
+  const recapProblem = recapProblemText(recapOutcome);
+  const isRecapWaitingInChat = recapOutcome === "needs_key" || recapOutcome === "needs_approval";
 
   const handleToggleVideoFraming = useCallback(() => {
     if (!deferVideoEffectsPreload) {
@@ -1733,7 +1752,7 @@ export default function MeetsMainContent({
   }, [sendChat]);
   const handleSendChat = useCallback(
     (content: string, options?: SendChatMessageOptions) => {
-      sendChatRef.current(content, options);
+      void sendChatRef.current(content, options);
     },
     [],
   );
@@ -1822,6 +1841,11 @@ export default function MeetsMainContent({
     toggleChat();
   }, [isChatOpen, isParticipantsOpen, setIsParticipantsOpen, toggleChat]);
 
+  const handleOpenRecapChat = useCallback(() => {
+    cancelEnd();
+    if (!isChatOpen) handleToggleChat();
+  }, [cancelEnd, handleToggleChat, isChatOpen]);
+
   const previousDockOpenRef = useRef({
     chat: isChatOpen,
     participants: isParticipantsOpen,
@@ -1861,26 +1885,15 @@ export default function MeetsMainContent({
     [onPendingUserStale, setPendingUsers],
   );
 
-  const [endFlowState, setEndFlowState] = useState<
-    "idle" | "confirm" | "posting"
-  >("idle");
-  const recapRequestedAtRef = useRef(0);
-
-  const endRoomNow = useCallback(() => {
-    setEndFlowState("idle");
-    if (!endRoomForEveryone) return;
-    void endRoomForEveryone();
-  }, [endRoomForEveryone]);
-
   const handleEndRoomForEveryone = useCallback(() => {
     if (!endRoomForEveryone) return;
     const canOfferRecap =
       canPostRecapToChat &&
       transcript.isLive &&
       transcript.allSegments.length > 0 &&
-      endFlowState === "idle";
+      endStep === "idle";
     if (canOfferRecap) {
-      setEndFlowState("confirm");
+      offerRecap();
       return;
     }
     void endRoomForEveryone();
@@ -1889,37 +1902,9 @@ export default function MeetsMainContent({
     canPostRecapToChat,
     transcript.isLive,
     transcript.allSegments.length,
-    endFlowState,
+    endStep,
+    offerRecap,
   ]);
-
-  const handlePostRecapAndEnd = useCallback(() => {
-    recapRequestedAtRef.current = Date.now();
-    if (!handlePostRecap()) {
-      endRoomNow();
-      return;
-    }
-    setEndFlowState("posting");
-  }, [endRoomNow, handlePostRecap]);
-
-  useEffect(() => {
-    if (endFlowState !== "posting") return;
-    const requestedAt = recapRequestedAtRef.current;
-    const settled = chatMessages.some((message) => {
-      if (message.userId !== CONCLAVE_ASSISTANT_USER_ID) return false;
-      if (message.timestamp < requestedAt) return false;
-      const status = (message as AssistantChatMessage).assistantStatus;
-      return status === "done" || status === "error";
-    });
-    if (settled) {
-      endRoomNow();
-    }
-  }, [chatMessages, endFlowState, endRoomNow]);
-
-  useEffect(() => {
-    if (endFlowState !== "posting") return;
-    const timer = window.setTimeout(endRoomNow, 30_000);
-    return () => window.clearTimeout(timer);
-  }, [endFlowState, endRoomNow]);
 
   const hasBrowserAudio = useMemo(
     () =>
@@ -2332,6 +2317,11 @@ export default function MeetsMainContent({
                   </button>
                 ) : null}
                 {leaveRecoveryButton}
+                {isTerminalMeetingError && onStartNewMeeting ? (
+                  <div className="w-full">
+                    <TermsLine action="starting" />
+                  </div>
+                ) : null}
               </div>
             )}
           </section>
@@ -2357,6 +2347,7 @@ export default function MeetsMainContent({
           clearWebinarChrome={isWebinarAttendee}
           overPanel={isFullScreenPanelOpen}
         >
+          <InCallNotice show={Boolean(liveNotesNotice)}>{liveNotesNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaBlockedNotice)}>{mediaBlockedNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaErrorNotice)}>{mediaErrorNotice}</InCallNotice>
           <InCallNotice show={Boolean(errorNotice)}>{errorNotice}</InCallNotice>
@@ -2409,7 +2400,7 @@ export default function MeetsMainContent({
         </InCallNoticeSlot>
       ) : null}
       {isJoined && <AdminNoticePill notice={adminNotice} />}
-      {endFlowState !== "idle" ? (
+      {endStep !== "idle" ? (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55 px-4">
           <div
             className="w-full max-w-[22rem] rounded-2xl border border-white/10 bg-[#18181b] p-5"
@@ -2418,33 +2409,36 @@ export default function MeetsMainContent({
             aria-modal="true"
             aria-label="End call for everyone"
           >
-            {endFlowState === "confirm" ? (
+            {endStep === "confirm" ? (
               <>
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   End call for everyone?
                 </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                  Conclave can post a recap of the meeting to chat before the
-                  call ends.
+                <p
+                  role={recapProblem ? "alert" : undefined}
+                  className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]"
+                >
+                  {recapProblem ??
+                    "Conclave can post a recap of the meeting to chat before the call ends."}
                 </p>
                 <div className="mt-4 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={handlePostRecapAndEnd}
+                    onClick={isRecapWaitingInChat ? handleOpenRecapChat : () => void postRecapAndEnd()}
                     className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
                   >
-                    Post recap and end
+                    {isRecapWaitingInChat ? "Open chat" : "Post recap and end"}
                   </button>
                   <button
                     type="button"
-                    onClick={endRoomNow}
+                    onClick={endNow}
                     className="w-full rounded-xl border border-white/10 px-3.5 py-2.5 text-[13px] font-medium text-[#fafafa] transition-colors hover:bg-white/[0.06]"
                   >
                     End without recap
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEndFlowState("idle")}
+                    onClick={cancelEnd}
                     className="w-full rounded-xl px-3.5 py-2 text-[12.5px] font-medium text-[#a1a1aa] transition-colors hover:text-[#fafafa]"
                   >
                     Cancel
@@ -2456,18 +2450,25 @@ export default function MeetsMainContent({
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   Posting recap
                 </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                  Conclave is writing the recap in chat. The call ends for
-                  everyone once it lands.
+                <p
+                  role="status"
+                  className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]"
+                >
+                  {isRecapSlow ? "This is taking longer than usual. " : ""}
+                  The call ends for everyone once the recap is in chat.
                 </p>
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-2 text-[12px] text-[#a1a1aa]">
-                    <Loader2 size={13} className="animate-spin text-[#4F9CF9]" />
-                    Posting to chat
-                  </span>
+                <div className="mt-4 flex items-center gap-2">
+                  <Loader2 size={15} className="mr-auto animate-spin text-[#4F9CF9]" />
                   <button
                     type="button"
-                    onClick={endRoomNow}
+                    onClick={cancelEnd}
+                    className="rounded-xl px-3 py-1.5 text-[12px] font-medium text-[#a1a1aa] transition-colors hover:text-[#fafafa]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={endNow}
                     className="rounded-xl border border-white/10 px-3 py-1.5 text-[12px] font-medium text-[#fafafa] transition-colors hover:bg-white/[0.06]"
                   >
                     End now
@@ -2985,9 +2986,10 @@ export default function MeetsMainContent({
             roomAi={roomAi}
             onOpenAiSettings={roomAi ? handleOpenAiPanel : undefined}
             transcript={transcript}
+            confirmAiUse={confirmAiUse}
             onClose={handleCloseTranscript}
             initialTab={transcriptInitialTab}
-            onPostRecap={canPostRecapToChat ? handlePostRecap : undefined}
+            onPostRecap={canPostRecapToChat ? postRecap : undefined}
           />
         </MeetingPanelBoundary>
       )}

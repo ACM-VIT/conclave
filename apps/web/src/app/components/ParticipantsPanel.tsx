@@ -36,6 +36,7 @@ import {
   denyPendingUser,
 } from "../lib/admissions";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import { usePersonSafety } from "./PersonSafety";
 import { QaModerationActions } from "./qa/QaPanel";
 
 interface ParticipantsPanelProps {
@@ -113,6 +114,7 @@ function ParticipantsPanel({
   isAdmin?: boolean | null;
 }) {
   const { getParticipantVolume, setParticipantVolume } = useMeetVolume();
+  const safety = usePersonSafety();
   const participantsList = Array.from(participants.values()).filter(
     (participant) =>
       participant.userId !== currentUserId &&
@@ -883,6 +885,38 @@ function ParticipantsPanel({
                       />
                     </div>
                   </div>
+                  {safety && (
+                    <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/10 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          safety.areMessagesHidden(participant.userId)
+                            ? safety.showMessages(participant.userId)
+                            : safety.hideMessages(participant.userId)
+                        }
+                        className={neutralActionClass}
+                      >
+                        <span className="max-w-[15rem] truncate">
+                          {safety.areMessagesHidden(participant.userId)
+                            ? `Show Messages from ${displayName}`
+                            : `Hide Messages from ${displayName}`}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        onClick={() =>
+                          safety.report({
+                            userId: participant.userId,
+                            name: displayName,
+                          })
+                        }
+                        className={neutralActionClass}
+                      >
+                        Report
+                      </button>
+                    </div>
+                  )}
                   {isAdmin && !isMe && (
                     <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-white/10 pt-2.5">
                       {canPromoteParticipant && (

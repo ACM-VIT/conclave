@@ -24,11 +24,14 @@ import {
   type AppDocumentPool,
 } from "./apps/documents/pool.js";
 import { createStagingBudget, type StagingBudget } from "./apps/documents/staging.js";
+import { RateBuckets } from "./apps/authority/rate.js";
 import {
   createAppsAuthorityRuntime,
   type AppsAuthorityRuntime,
 } from "./apps/authority/index.js";
 import { planWorkers, type WorkerPlan } from "../utilities/workerPlan.js";
+
+const REPORT_BUCKETS_BEFORE_CLEANING = 1000;
 
 export type EndedRoom = {
   roomId: string;
@@ -72,6 +75,7 @@ export type SfuState = {
   appChangeStaging: StagingBudget;
   /** Null when this SFU does not run authority apps. */
   appsAuthority: AppsAuthorityRuntime | null;
+  reportLimits: RateBuckets;
   isDraining: boolean;
 };
 
@@ -127,6 +131,7 @@ export const createSfuState = (options?: {
         : config.appsAuthority.enabled
           ? createAppsAuthorityRuntime()
           : null,
+    reportLimits: new RateBuckets(REPORT_BUCKETS_BEFORE_CLEANING),
     isDraining: options?.isDraining ?? config.draining,
   };
 };

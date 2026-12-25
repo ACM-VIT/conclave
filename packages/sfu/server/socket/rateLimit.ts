@@ -199,3 +199,10 @@ export const RATE_LIMITS = {
   // One-shot reads such as an export. They can encode up to a megabyte.
   appsAuthorityQuery: { capacity: 6, refillPerSec: 1 },
 } as const satisfies Record<string, TokenBucketOptions>;
+
+export const REPORT_LIMITS = {
+  tab: { burst: 5, perSecond: 1 / 30 },
+  person: { burst: 10, perSecond: 1 / 180 },
+  room: { burst: 20, perSecond: 1 / 60 },
+  server: { burst: 60, perSecond: 1 / 30 },
+};

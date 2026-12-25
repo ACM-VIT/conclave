@@ -21,6 +21,7 @@ import {
   AI_PROVIDERS,
   resolveConfiguredResponseModel,
 } from "@conclave/ai/models";
+import { aiConsentRefusal } from "@conclave/meeting-core/ai-consent";
 import { getTranscriptResponseModelConfig } from "@conclave/meeting-core/transcript-models";
 import {
   CONCLAVE_ASSISTANT_GLOBAL_MODEL,
@@ -234,6 +235,7 @@ interface AssistantRequestBody {
   transcriptActive?: boolean;
   apiKey?: string;
   model?: string;
+  agreedCompanies?: unknown;
   supportsToolApproval?: boolean;
   githubIssueApproval?: {
     decision?: AssistantToolApprovalDecision;
@@ -769,6 +771,10 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+  const consentRefusal = body.githubIssueApproval
+    ? null
+    : aiConsentRefusal([provider], body.agreedCompanies);
+  if (consentRefusal) return Response.json(consentRefusal, { status: 403 });
 
   const rawApprovalDecision = body.githubIssueApproval?.decision;
   const approvalDecision =

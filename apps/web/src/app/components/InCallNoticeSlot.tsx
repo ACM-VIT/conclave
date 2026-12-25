@@ -559,9 +559,17 @@ export default function InCallNoticeSlot({
   }, [view, host]);
   const isExpanded = inSheet || (view === "list" && lane.count > 1);
   const compact = inSheet ? false : isExpanded ? Boolean(lane.cramped) : lane.compact;
+  const showInFull = useCallback(() => setView("sheet"), []);
   const laneContext = useMemo(
-    () => ({ compact, expanded: isExpanded, probeExpanded: view !== "stack", announce, probe }),
-    [compact, isExpanded, view, announce, probe],
+    () => ({
+      compact,
+      expanded: isExpanded,
+      probeExpanded: view !== "stack",
+      announce,
+      probe,
+      showInFull,
+    }),
+    [compact, isExpanded, view, announce, probe, showInFull],
   );
   const toggleExpanded = () => setView((current) => (current === "stack" ? "list" : "stack"));
   const more = lane.count - 1;

@@ -137,8 +137,8 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           if (!isAiFeature(data.feature)) throw new Error("Choose an AI feature.");
           member.room.aiCredentials.configureFeature(data.feature, data.settings, member.client.id, member.client instanceof Admin, readAiEnvironment(process.env));
           const state = member.room.aiCredentials.status(readAiEnvironment(process.env));
-          io.to(member.room.channelId).emit("ai:changed", state);
           callback({ state });
+          io.to(member.room.channelId).emit("ai:changed", state);
         } catch (error) { callback({ error: error instanceof Error ? error.message : "Could not save AI settings." }); }
         return;
       }
@@ -196,8 +196,8 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         const state = member.room.aiCredentials.status(
           readAiEnvironment(process.env),
         );
-        io.to(member.room.channelId).emit("ai:changed", state);
         callback({ state });
+        io.to(member.room.channelId).emit("ai:changed", state);
       } catch (error) {
         callback({
           error:

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type { Env, PersistedSnapshot, Viewer } from "../transcript-worker/src/types";
 import { captionLanguageLabel } from "../src/app/lib/caption-languages";
@@ -93,6 +94,7 @@ async function notesWorker(env: Partial<Env>, provider: Provider, saved?: Persis
         transcriptModel: MODELS[provider],
         qaModel: "gpt-6.1-sol",
         transportMode: "sfu",
+        agreedCompanies: AI_CONSENT_COMPANIES,
         language,
       }),
     shown: () => captionLanguageLabel(room.session?.language) ?? "Auto-detect",

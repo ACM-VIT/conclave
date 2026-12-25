@@ -54,6 +54,7 @@ import {
 import { markMeetingCreatedHere } from "../lib/new-meeting";
 import type { SetupNotice } from "../lib/setup-notice";
 import RoomPresenceBadge from "./RoomPresenceBadge";
+import TermsLine from "./TermsLine";
 import BlockedMediaDialog from "./BlockedMediaDialog";
 import { useMediaPermissionState } from "../hooks/useMediaPermissionState";
 import {
@@ -1390,6 +1391,7 @@ function JoinScreen({
               </div>
 
               {!isRoutedRoom && (
+                <div className="space-y-1.5">
                   <button
                     onClick={startMeeting}
                     disabled={isLoading || !nameReady}
@@ -1398,6 +1400,8 @@ function JoinScreen({
                     <Plus size={18} />
                     New meeting
                   </button>
+                  <TermsLine action="starting" />
+                </div>
               )}
 
 
@@ -1508,6 +1512,7 @@ function JoinScreen({
                     Join
                   </button>
                 </div>
+                <TermsLine action="joining" />
               </div>
 
               {!isSignedInUser && (

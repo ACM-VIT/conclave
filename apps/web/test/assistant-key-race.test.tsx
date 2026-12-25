@@ -20,15 +20,15 @@ it("keeps the replacement key when another old request rejects", async () => {
   let nextMessage = 0;
   const socketRef = {
     current: {
-      emit: (
-        event: string,
-        data: { content?: string },
-        callback: (result: unknown) => void,
-      ) => {
-        if (event === "conclave:authorize")
-          callback({ token: "fixture-token" });
-        if (event === "sendChat")
-          callback({
+      emit: (_event: string, _data: object, callback: (result: unknown) => void) =>
+        callback({ token: "fixture-token" }),
+      timeout: () => ({
+        emit: (
+          _event: string,
+          data: { content?: string },
+          callback: (error: null, result: unknown) => void,
+        ) =>
+          callback(null, {
             success: true,
             message: {
               id: `message-${++nextMessage}`,
@@ -37,12 +37,12 @@ it("keeps the replacement key when another old request rejects", async () => {
               displayName: "You",
               timestamp: Date.now(),
             },
-          });
-      },
+          }),
+      }),
     } as unknown as Socket,
   };
   function Harness() {
-    chat = useMeetChat({ socketRef });
+    chat = useMeetChat({ socketRef, roomId: "room", isInMeeting: true, confirmAiUse: async () => true, agreedCompanies: () => ["openai"], agreeAfterRefusal: async () => false });
     return null;
   }
   const rejectors: ((error: Error) => void)[] = [];

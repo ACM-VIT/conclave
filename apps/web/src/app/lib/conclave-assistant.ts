@@ -5,6 +5,11 @@ import {
 } from "@conclave/meeting-core/transcript-models";
 
 import { isResponseModel } from "@conclave/ai/models";
+import {
+  aiConsentRefusalSchema,
+  type AiConsentCompany,
+  type AiConsentRefusal,
+} from "@conclave/meeting-core/ai-consent";
 
 export const CONCLAVE_ASSISTANT_USER_ID = "conclave-assistant";
 export const CONCLAVE_ASSISTANT_NAME = "Conclave";
@@ -48,6 +53,13 @@ export class ConclaveAssistantApiKeyRequiredError extends Error {
   constructor(message = "AI provider API key required.", readonly model?: ConclaveAssistantModel) {
     super(message);
     this.name = "ConclaveAssistantApiKeyRequiredError";
+  }
+}
+
+export class AiConsentRequiredError extends Error {
+  constructor(readonly refusal: AiConsentRefusal) {
+    super("Conclave AI needs your agreement first.");
+    this.name = "AiConsentRequiredError";
   }
 }
 
@@ -145,6 +157,7 @@ interface StreamConclaveAssistantOptions {
   answerId: string;
   question: string;
   relayToken: string;
+  agreedCompanies: readonly AiConsentCompany[];
   apiKey?: string;
   model?: ConclaveAssistantModel;
   history: ConclaveAssistantHistoryItem[];
@@ -165,9 +178,10 @@ interface StreamConclaveAssistantOptions {
 }
 
 export type StreamConclaveAssistantResult =
-  | { status: "done"; text: string }
+  | { status: "done" | "cut_off"; text: string }
   | { status: "approval_required"; approval: AssistantToolApproval };
 
+const ASSISTANT_ACCEPT_TIMEOUT_MS = 20_000;
 const CONCLAVE_RELAY_MIN_INTERVAL_MS = 350;
 const CONCLAVE_RELAY_MIN_CONTENT_DELTA = 160;
 
@@ -245,10 +259,39 @@ const parseAssistantStreamFrame = (
   return parseAssistantStreamEvent(data || trimmed);
 };
 
+const postQuestion = async (
+  relayToken: string,
+  body: object,
+  signal: AbortSignal | undefined,
+): Promise<Response> => {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel, { once: true });
+  const limit = setTimeout(
+    () => request.abort(new Error("Conclave took too long to answer.")),
+    ASSISTANT_ACCEPT_TIMEOUT_MS,
+  );
+  try {
+    return await fetch("/api/conclave/assistant", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${relayToken}`,
+      },
+      body: JSON.stringify(body),
+      signal: request.signal,
+    });
+  } finally {
+    clearTimeout(limit);
+  }
+};
+
 export const streamConclaveAssistant = async ({
   answerId,
   question,
   relayToken,
+  agreedCompanies,
   apiKey,
   model,
   history,
@@ -264,37 +307,37 @@ export const streamConclaveAssistant = async ({
   onRelay,
   onDone,
 }: StreamConclaveAssistantOptions): Promise<StreamConclaveAssistantResult> => {
-  const response = await fetch("/api/conclave/assistant", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${relayToken}`,
-    },
-    body: JSON.stringify({
+  const response = await postQuestion(
+    relayToken,
+    {
       answerId,
       question,
       history,
       transcript,
       transcriptActive,
+      agreedCompanies,
       supportsToolApproval: true,
       ...(githubIssueApproval ? { githubIssueApproval } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(model ? { model } : {}),
-    }),
+    },
     signal,
-  });
+  );
 
   if (!response.ok || !response.body) {
     let message = "Conclave could not answer right now.";
     let code = "";
     let resolvedModel: ConclaveAssistantModel | undefined;
+    let refusal: AiConsentRefusal | undefined;
     try {
       const data = (await response.json()) as { error?: string; code?: string; model?: string };
+      refusal = aiConsentRefusalSchema.safeParse(data).data;
       if (data?.error) message = data.error;
       if (data?.code) code = data.code;
       if (data?.model && isConclaveAssistantModel(data.model)) resolvedModel = data.model;
     } catch {
     }
+    if (refusal) throw new AiConsentRequiredError(refusal);
     if (response.status === 428 || code === "api_key_required") {
       throw new ConclaveAssistantApiKeyRequiredError(message, resolvedModel);
     }
@@ -425,5 +468,5 @@ export const streamConclaveAssistant = async ({
   if (pendingApproval) {
     return { status: "approval_required", approval: pendingApproval };
   }
-  return { status: "done", text };
+  return { status: completed ? "done" : "cut_off", text };
 };

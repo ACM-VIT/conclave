@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import jwt from "jsonwebtoken";
 import { POST } from "../src/app/api/conclave/assistant/route";
 
@@ -50,6 +51,7 @@ const request = (
     body: JSON.stringify({
       answerId: "answer",
       question: "What did we decide?",
+      agreedCompanies: AI_CONSENT_COMPANIES,
       ...body,
     }),
   });

@@ -22,11 +22,11 @@ import { trackConclaveAnswerPacket } from "../conclaveRelayLifecycle.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { createChatImageUploadToken } from "../../chatImages.js";
+import { CONCLAVE_BOT_USER_ID } from "../../constants.js";
 
 const AT_DIRECT_MESSAGE_PATTERN = /^@(\S+)\s+([\s\S]+)$/;
 const DM_COMMAND_PATTERN = /^\/dm\s+(\S+)\s+([\s\S]+)$/i;
 const CONCLAVE_MENTION_PATTERN = /(^|\s)@conclave\b/i;
-const CONCLAVE_BOT_USER_ID = "conclave-assistant";
 const CONCLAVE_BOT_DISPLAY_NAME = "Conclave";
 const MAX_CONCLAVE_CONTENT_LENGTH = AI_GENERATION_LIMITS.relayContentChars;
 const MAX_CONCLAVE_REASONING_LENGTH = AI_GENERATION_LIMITS.relayReasoningChars;
@@ -874,21 +874,15 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           dmTargetDisplayName: dmTarget?.displayName,
         };
 
+        room.recordChatMessage(message);
         if (dmTarget) {
           targetClient!.socket.emit("chatMessage", message);
-          Logger.info(
-            `DM in room ${room.id}: ${displayName} -> ${dmTarget.displayName} (messageId=${message.id})`,
-          );
         } else {
           socket.to(room.channelId).emit("chatMessage", message);
-          room.recordChatMessage(message);
-          Logger.info(
-            `Chat in room ${room.id}: ${displayName}: ${messageContent.substring(
-              0,
-              50,
-            )}`,
-          );
         }
+        Logger.info(
+          `${dmTarget ? "Direct message" : "Message"} ${message.id} in room ${room.id}`,
+        );
 
         respond(callback, { success: true, message });
       } catch (error) {
@@ -974,77 +968,84 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
     },
   );
 
+  const relayConclaveAnswer = (data: ConclaveAnswerData): boolean => {
+    try {
+      if (!context.currentClient || !context.currentRoom) return false;
+      if (!takeToken(socket, "conclaveAnswer", RATE_LIMITS.conclave)) return false;
+
+      const room = context.currentRoom;
+      const sender = context.currentClient;
+      if (sender.isObserver) return false;
+      if (room.isChatLocked && !(sender instanceof Admin)) return false;
+
+      const packet = normalizeConclaveAnswer(data);
+      if (!packet) return false;
+      if (
+        packet.roomId !== room.id ||
+        packet.channelId !== room.channelId ||
+        packet.requesterUserId !== sender.id ||
+        packet.expiresAt < Date.now()
+      ) {
+        return false;
+      }
+
+      const expectedSignature = signRelayPacket({
+        id: packet.id,
+        roomId: packet.roomId,
+        channelId: packet.channelId,
+        requesterUserId: packet.requesterUserId,
+        questionMessageId: packet.questionMessageId,
+        content: packet.content,
+        done: packet.done,
+        reasoning: packet.reasoning,
+        reasoningDone: packet.reasoningDone,
+        tasks: packet.tasks,
+        errored: packet.errored,
+        timestamp: packet.timestamp,
+        expiresAt: packet.expiresAt,
+      });
+      if (!safeSignatureEquals(packet.signature, expectedSignature)) return false;
+
+      const message: ChatMessage = {
+        id: packet.id,
+        userId: CONCLAVE_BOT_USER_ID,
+        displayName: CONCLAVE_BOT_DISPLAY_NAME,
+        content: packet.content,
+        timestamp: packet.timestamp,
+      };
+
+      socket.to(room.channelId).emit("conclaveMessage", {
+        ...message,
+        done: packet.done,
+        ...(packet.reasoning ? { reasoning: packet.reasoning } : {}),
+        ...(packet.reasoningDone ? { reasoningDone: true } : {}),
+        ...(packet.tasks?.length ? { tasks: packet.tasks } : {}),
+        ...(packet.errored ? { errored: true } : {}),
+      });
+      trackConclaveAnswerPacket(context.activeConclaveAnswers, packet);
+
+      if (
+        packet.done &&
+        !packet.errored &&
+        packet.content.trim() &&
+        !room
+          .getChatHistorySnapshot()
+          .some((existingMessage) => existingMessage.id === packet.id)
+      ) {
+        room.recordChatMessage(message);
+      }
+      return true;
+    } catch (error) {
+      Logger.warn(`conclaveAnswer relay failed: ${(error as Error).message}`);
+      return false;
+    }
+  };
+
   socket.on(
     "conclaveAnswer",
-    (data: ConclaveAnswerData) => {
-      try {
-        if (!context.currentClient || !context.currentRoom) return;
-        if (!takeToken(socket, "conclaveAnswer", RATE_LIMITS.conclave)) return;
-
-        const room = context.currentRoom;
-        const sender = context.currentClient;
-        if (sender.isObserver) return;
-        if (room.isChatLocked && !(sender instanceof Admin)) return;
-
-        const packet = normalizeConclaveAnswer(data);
-        if (!packet) return;
-        if (
-          packet.roomId !== room.id ||
-          packet.channelId !== room.channelId ||
-          packet.requesterUserId !== sender.id ||
-          packet.expiresAt < Date.now()
-        ) {
-          return;
-        }
-
-        const expectedSignature = signRelayPacket({
-          id: packet.id,
-          roomId: packet.roomId,
-          channelId: packet.channelId,
-          requesterUserId: packet.requesterUserId,
-          questionMessageId: packet.questionMessageId,
-          content: packet.content,
-          done: packet.done,
-          reasoning: packet.reasoning,
-          reasoningDone: packet.reasoningDone,
-          tasks: packet.tasks,
-          errored: packet.errored,
-          timestamp: packet.timestamp,
-          expiresAt: packet.expiresAt,
-        });
-        if (!safeSignatureEquals(packet.signature, expectedSignature)) return;
-
-        const message: ChatMessage = {
-          id: packet.id,
-          userId: CONCLAVE_BOT_USER_ID,
-          displayName: CONCLAVE_BOT_DISPLAY_NAME,
-          content: packet.content,
-          timestamp: packet.timestamp,
-        };
-
-        socket.to(room.channelId).emit("conclaveMessage", {
-          ...message,
-          done: packet.done,
-          ...(packet.reasoning ? { reasoning: packet.reasoning } : {}),
-          ...(packet.reasoningDone ? { reasoningDone: true } : {}),
-          ...(packet.tasks?.length ? { tasks: packet.tasks } : {}),
-          ...(packet.errored ? { errored: true } : {}),
-        });
-        trackConclaveAnswerPacket(context.activeConclaveAnswers, packet);
-
-        if (
-          packet.done &&
-          !packet.errored &&
-          packet.content.trim() &&
-          !room
-            .getChatHistorySnapshot()
-            .some((existingMessage) => existingMessage.id === packet.id)
-        ) {
-          room.recordChatMessage(message);
-        }
-      } catch (error) {
-        Logger.warn(`conclaveAnswer relay failed: ${(error as Error).message}`);
-      }
+    (data: ConclaveAnswerData, callback?: (response: { success: boolean }) => void) => {
+      const success = relayConclaveAnswer(data);
+      if (typeof callback === "function") callback({ success });
     },
   );
 };

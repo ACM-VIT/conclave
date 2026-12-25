@@ -215,7 +215,7 @@ export const registerScheduledMeetingRoutes = (
         return;
       }
       Logger.info(
-        `Scheduled meeting created ${result.value.id} (${result.value.roomCode}) by ${user.email}`,
+        `Scheduled meeting created ${result.value.id} (${result.value.roomCode})`,
       );
       res.status(201).json({ scheduledMeeting: serializeMeeting(result.value) });
     }),

@@ -8,6 +8,8 @@ import type { RoomAiController } from "../src/app/hooks/useRoomAi";
 import type { TranscriptSessionState } from "../src/app/lib/types";
 import { createEmptyTranscriptMinutes } from "../src/app/lib/transcript-reducer";
 
+const agree = async () => true;
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -56,7 +58,7 @@ async function render(
 ) {
   await act(async () =>
     root.render(
-      <TranscriptPanel transcript={transcript} roomAi={roomAi} onClose={() => {}} />,
+      <TranscriptPanel confirmAiUse={agree} transcript={transcript} roomAi={roomAi} onClose={() => {}} />,
     ),
   );
 }
@@ -64,6 +66,7 @@ async function render(
 const roomUsing = (transcriptionModel: string) =>
   ({
     ready: true,
+    connected: true,
     state: { features: { transcription: { model: transcriptionModel } } },
   }) as unknown as RoomAiController;
 

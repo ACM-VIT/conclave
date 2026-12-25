@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import type { TranscriptSegment } from "@conclave/meeting-core/transcript-types";
 import { QUEUED_MARKER_BYTES } from "../transcript-worker/src/audio-store";
 import {
@@ -997,7 +998,7 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
       suiteCounters.pausesWithHeldAudio += 1;
     }
     let answered = false;
-    void tolerate(() => rig.send({ type: wanted ? "session.pause" : "session.resume" }), `step ${step} pause`).then(() => {
+    void tolerate(() => rig.send(wanted ? { type: "session.pause" } : { type: "session.resume", agreedCompanies: AI_CONSENT_COMPANIES }), `step ${step} pause`).then(() => {
       answered = true;
     });
     for (let round = 0; round < 20 && !answered; round += 1) await vi.advanceTimersByTimeAsync(250);
