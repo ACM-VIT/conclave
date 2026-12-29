@@ -7,38 +7,48 @@ import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 
-object TranscriptWebSocketBridge {
+private val transcriptClient = OkHttpClient.Builder()
+    .connectTimeout(15, TimeUnit.SECONDS)
+    .readTimeout(0, TimeUnit.MILLISECONDS)
+    .pingInterval(20, TimeUnit.SECONDS)
+    .build()
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.MILLISECONDS)
-        .pingInterval(20, TimeUnit.SECONDS)
-        .build()
+class TranscriptWebSocketBridge(url: String, onEvent: (String, String?) -> Unit) {
 
-    private var webSocket: WebSocket? = null
+    private enum class State { CONNECTING, OPEN, CLOSED }
 
-    fun connect(url: String, onEvent: (String, String?) -> Unit) {
-        close()
+    private val lock = Any()
+    private var state = State.CONNECTING
+    private var eventCallback: ((String, String?) -> Unit)? = onEvent
+    private val webSocket: WebSocket
 
+    init {
         val httpUrl = url
             .replaceFirst("wss://", "https://")
             .replaceFirst("ws://", "http://")
 
         val request = Request.Builder().url(httpUrl).build()
-        webSocket = client.newWebSocket(request, object : WebSocketListener() {
-
-            private fun emit(ws: WebSocket, event: String, payload: String?) {
-                if (webSocket === ws) {
-                    onEvent(event, payload)
-                }
-            }
+        webSocket = transcriptClient.newWebSocket(request, object : WebSocketListener() {
 
             override fun onOpen(ws: WebSocket, response: Response) {
-                emit(ws, "open", null)
+                val callback = synchronized(lock) {
+                    if (state == State.CLOSED) {
+                        null
+                    } else {
+                        state = State.OPEN
+                        eventCallback
+                    }
+                }
+                if (callback == null) {
+                    ws.cancel()
+                    return
+                }
+                callback("open", null)
             }
 
             override fun onMessage(ws: WebSocket, text: String) {
-                emit(ws, "message", text)
+                val callback = synchronized(lock) { eventCallback }
+                callback?.invoke("message", text)
             }
 
             override fun onClosing(ws: WebSocket, code: Int, reason: String) {
@@ -46,21 +56,39 @@ object TranscriptWebSocketBridge {
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
-                emit(ws, "closed", reason)
+                finish("closed", reason)
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
-                emit(ws, "error", t.localizedMessage ?: t.toString())
+                finish("error", t.localizedMessage ?: t.toString())
             }
         })
     }
 
+    private fun finish(event: String, payload: String) {
+        val callback = synchronized(lock) {
+            state = State.CLOSED
+            eventCallback.also { eventCallback = null }
+        }
+        callback?.invoke(event, payload)
+    }
+
     fun send(text: String) {
-        webSocket?.send(text)
+        webSocket.send(text)
     }
 
     fun close() {
-        webSocket?.close(1000, null)
-        webSocket = null
+        val wasOpen = synchronized(lock) {
+            if (state == State.CLOSED) return
+            val opened = state == State.OPEN
+            state = State.CLOSED
+            eventCallback = null
+            opened
+        }
+        if (wasOpen) {
+            webSocket.close(1000, null)
+        } else {
+            webSocket.cancel()
+        }
     }
 }
