@@ -216,7 +216,7 @@ internal fun TranscriptAskList(presenter: TranscriptPresenter, page: TranscriptP
         ) {
             items(count = reversed.size, key = { reversed[it] }) { index ->
                 val id = reversed[index]
-                TranscriptAskRow(thread.row(id), maxBubble.value, onRetry = { presenter.retryAsk(rowId = id) },
+                TranscriptAskRow(thread.row(id), presenter.snapshot.phase, maxBubble.value, onRetry = { presenter.retryAsk(rowId = id) },
                     onLink = { url -> ChatLinkLauncher.openInCustomTab(context, url) })
             }
         }
@@ -265,7 +265,7 @@ private fun TranscriptAskFollowEffect(thread: AskThread, listState: LazyListStat
 }
 
 @Composable
-private fun TranscriptAskRow(row: AskRow, maxBubbleDp: Float, onRetry: () -> Unit, onLink: (String) -> Unit) {
+private fun TranscriptAskRow(row: AskRow, phase: LiveNotesPhase, maxBubbleDp: Float, onRetry: () -> Unit, onLink: (String) -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -305,8 +305,10 @@ private fun TranscriptAskRow(row: AskRow, maxBubbleDp: Float, onRetry: () -> Uni
                         ConclaveText(text, line = "transcript.ask.${row.id}.failure", style = typography.bodyMedium,
                             color = scheme.onSurfaceVariant, maxLines = 4)
                     }
-                    TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.ask.${row.id}.retry")) {
-                        ConclaveText(conclaveString("ds_try_again"), line = "transcript.ask.${row.id}.retry")
+                    if (AskRowPolicy.offersRetry(row.state, phase = phase)) {
+                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.ask.${row.id}.retry")) {
+                            ConclaveText(conclaveString("ds_try_again"), line = "transcript.ask.${row.id}.retry")
+                        }
                     }
                 }
             }

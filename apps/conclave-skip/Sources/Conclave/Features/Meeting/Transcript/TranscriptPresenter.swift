@@ -570,7 +570,7 @@ final class TranscriptPresenter {
     @discardableResult
     func retryAsk(rowId: String) -> Bool {
         let row = ask.row(rowId)
-        guard AskRowPolicy.offersRetry(row.state), !row.question.isEmpty else { return false }
+        guard AskRowPolicy.offersRetry(row.state, phase: snapshot.phase), !row.question.isEmpty else { return false }
         guard canSend(row.question) else { return false }
         guard aiConsent.allowsTranscriptQuestion(qaModel: questionModel, host: AIConsentHost.transcript, key: "retry:" + rowId,
                                                  proceed: { [weak self] in
@@ -748,8 +748,8 @@ final class TranscriptPresenter {
                                        room: aiConsent.room,
                                        qaModel: TranscriptConfiguration.normalizedAssistantModel(state.sessionQaModel))
         let coverage = TranscriptKeyPolicy.coverage(picked: provider, keys: keys)
-        let body = TranscriptViewPolicy.body(phase: phase, relay: state.relay)
-        let tabs = TranscriptViewPolicy.tabs(body: body, canAsk: state.canAsk)
+        let body = TranscriptViewPolicy.body(phase: phase, relay: state.relay, hasContent: state.hasContent)
+        let tabs = TranscriptViewPolicy.tabs(body: body, phase: phase, canAsk: state.canAsk, hasQuestions: !ask.isEmpty)
         let status = TranscriptViewPolicy.status(phase: phase, link: link)
         let isViewOnly = TranscriptViewPolicy.isViewOnly(capabilitiesKnown: state.capabilitiesKnown, canStart: state.canStart,
                                                          canTakeover: state.canTakeover, canStop: canStop)
@@ -795,7 +795,7 @@ final class TranscriptPresenter {
         }
         if issue == TranscriptIssue.server {
             if ask.settlePending(errorText: state.issueServerText) { armAskTimer() }
-        } else if link != TranscriptLink.connected && phase != LiveNotesPhase.loading {
+        } else if phase == LiveNotesPhase.ended || (link != TranscriptLink.connected && phase != LiveNotesPhase.loading) {
             if ask.settlePending(errorText: "") { armAskTimer() }
         }
 
