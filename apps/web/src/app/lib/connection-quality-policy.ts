@@ -1,27 +1,25 @@
 export type NetworkQuality = "good" | "fair" | "poor" | "unknown";
 
-export const hasBrowserMediaEmergencyEvidence = ({
-  effectiveType,
-  saveData,
-  downlinkMbps,
-}: {
+type BrowserMediaHint = {
   effectiveType: string | null;
   saveData: boolean | null;
   downlinkMbps: number | null;
-}): boolean =>
-  effectiveType?.toLowerCase() === "slow-2g" ||
-  (downlinkMbps !== null && downlinkMbps <= 0.3) ||
-  (saveData === true && downlinkMbps !== null && downlinkMbps <= 0.35);
+};
+
+export const hasBrowserMediaEmergencyEvidence = (
+  { effectiveType, saveData, downlinkMbps }: BrowserMediaHint,
+  rtcQuality: NetworkQuality = "unknown",
+): boolean =>
+  rtcQuality === "unknown" &&
+  (effectiveType?.toLowerCase() === "slow-2g" ||
+    (downlinkMbps !== null && downlinkMbps <= 0.3) ||
+    (saveData === true && downlinkMbps !== null && downlinkMbps <= 0.35));
 
 export const getBrowserMediaAdaptationQuality = ({
   effectiveType,
   saveData,
   downlinkMbps,
-}: {
-  effectiveType: string | null;
-  saveData: boolean | null;
-  downlinkMbps: number | null;
-}): NetworkQuality => {
+}: BrowserMediaHint): NetworkQuality => {
   if (saveData === true) return "poor";
   if (downlinkMbps !== null) {
     if (downlinkMbps <= 0.8) return "poor";

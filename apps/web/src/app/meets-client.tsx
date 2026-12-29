@@ -3085,17 +3085,10 @@ export default function MeetsClient({
     receiveAdaptationQuality: selfReceiveAdaptationQuality,
     receiveEmergencyMode: selfReceiveEmergencyMode,
   } = selfConnectionStats;
-  const hasBrowserEmergencySignal =
-    selfConnectionStats.browserNetwork.emergency === true;
-  const browserPublishRecoveryQuality = (
-    selfConnectionStats.browserNetwork.quality === "unknown"
-      ? selfConnectionStats.browserNetwork.startupQuality
-      : selfConnectionStats.browserNetwork.quality
-  );
   const browserAllowsFairWebcamLayerRecovery =
-    !hasBrowserEmergencySignal &&
-    selfConnectionStats.browserNetwork.saveData !== true &&
-    browserPublishRecoveryQuality === "good";
+    selfConnectionStats.browserNetwork.supported &&
+    selfConnectionStats.rtcReceiveQuality !== "unknown" &&
+    !selfConnectionStats.receiveContinuityRisk;
   const webcamReceiverCapacityProofCache = useWebcamReceiverCapacityProof({
     enabled: connectionState === "joined",
     roomId,

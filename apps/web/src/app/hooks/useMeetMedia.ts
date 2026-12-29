@@ -271,7 +271,7 @@ const isPublishEmergencyProfile = (
   stats: ConnectionQualityStats | null | undefined,
   browserNetwork: ReturnType<typeof getBrowserNetworkSnapshot>,
 ) =>
-  hasBrowserMediaEmergencyEvidence(browserNetwork) ||
+  hasBrowserMediaEmergencyEvidence(browserNetwork, stats?.rtcPublishQuality) ||
   (stats?.publishEmergencyMode === true &&
     stats.publishAdaptationQuality !== "good");
 

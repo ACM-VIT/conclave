@@ -1,0 +1,16 @@
+# 0069. Use WebRTC stats for in-call quality
+
+- Status: Accepted
+- Date: 2026-12-29
+
+## Context
+
+Chrome's Network Information API can keep its last HTTP network estimate after WebRTC has recovered. In two local Chromium calls, the viewer's download reopened and the camera briefly returned to 1280 px. Chrome then reported `3g` and 900 to 1050 ms. WebRTC measured single-digit round trips and no loss, but the app asked the SFU for a 320 px camera layer.
+
+## Decision
+
+Use WebRTC quality and emergency signals for each direction once that direction has measurements. Use the browser estimate before those measurements arrive. Keep `saveData` as a user preference during the call. Keep the browser estimate available for decisions about HTTP loads.
+
+For browsers that support the Network Information API, a visible camera with a good consumer score can probe a higher layer once receive stats are available and the call has no receive continuity risk. The probe keeps its existing time limits and data saver check. The original browser support boundary preserves the probe behavior on browsers without the API.
+
+The SFU still determines which layers fit the listener's link. The client must ask for a higher layer before the SFU can send it.

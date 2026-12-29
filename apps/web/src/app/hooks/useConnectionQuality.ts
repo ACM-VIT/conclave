@@ -761,13 +761,8 @@ const applyBrowserQualityHint = (
   observed: ConnectionQuality,
   browserNetwork: BrowserNetworkSnapshot,
 ): ConnectionQuality => {
-  const browserHint = browserNetwork.quality;
-  if (browserHint === "unknown") return observed;
-  if (observed === "unknown") return browserHint;
-  if (browserNetwork.emergency || browserNetwork.saveData === true) {
-    return worstQuality(observed, browserHint);
-  }
-  return observed;
+  if (browserNetwork.saveData === true) return "poor";
+  return observed === "unknown" ? browserNetwork.quality : observed;
 };
 
 export function useConnectionQuality({
@@ -833,11 +828,8 @@ export function useConnectionQuality({
 
       if (transportEntries.length === 0) {
         if (!cancelled && pollAuthority.isCurrent(pollGeneration)) {
-          const browserMediaEmergency = hasBrowserMediaEmergencyEvidence({
-            effectiveType: browserNetwork.effectiveType,
-            saveData: browserNetwork.saveData,
-            downlinkMbps: browserNetwork.downlinkMbps,
-          });
+          const browserMediaEmergency =
+            hasBrowserMediaEmergencyEvidence(browserNetwork);
           prevPublishLossRef.current = null;
           prevReceiveLossRef.current = null;
           receiveLossWindowRef.current = [];
@@ -1044,15 +1036,15 @@ export function useConnectionQuality({
         observedReceiveQuality,
         browserNetwork,
       );
-      const publishAdaptationQuality = getPublishAdaptationQuality({
-        publishQuality,
+      const observedPublishAdaptationQuality = getPublishAdaptationQuality({
+        publishQuality: observedPublishQuality,
         packetLoss: publishLoss,
         jitterMs: publish.jitterMs,
         availableOutgoingBitrate: publish.availableBitrate,
         bandwidthLimited: publishMediaStats.video.bandwidthLimited,
       });
-      const receiveAdaptationQuality = getReceiveAdaptationQuality({
-        receiveQuality,
+      const observedReceiveAdaptationQuality = getReceiveAdaptationQuality({
+        receiveQuality: observedReceiveQuality,
         packetLoss: receiveLoss,
         jitterMs: receive.jitterMs,
         availableIncomingBitrate: receive.availableBitrate,
@@ -1061,13 +1053,11 @@ export function useConnectionQuality({
         rttMs: receive.rttMs,
         rollingLoss: receiveLoss,
       });
-      const browserMediaEmergency = hasBrowserMediaEmergencyEvidence({
-        effectiveType: browserNetwork.effectiveType,
-        saveData: browserNetwork.saveData,
-        downlinkMbps: browserNetwork.downlinkMbps,
-      });
       const publishEmergencyMode =
-        browserMediaEmergency ||
+        hasBrowserMediaEmergencyEvidence(
+          browserNetwork,
+          observedPublishQuality,
+        ) ||
         deriveDirectionalEmergencyMode({
           rttMs: null,
           packetLoss: publishLoss,
@@ -1080,7 +1070,10 @@ export function useConnectionQuality({
           bandwidthLimited: publishMediaStats.video.bandwidthLimited,
         });
       const receiveEmergencyMode =
-        browserMediaEmergency ||
+        hasBrowserMediaEmergencyEvidence(
+          browserNetwork,
+          observedReceiveQuality,
+        ) ||
         deriveDirectionalEmergencyMode({
           rttMs: null,
           packetLoss: getSustainedReceiveEmergencyLoss(receiveLossSnapshot),
@@ -1090,17 +1083,27 @@ export function useConnectionQuality({
           emergencyBitrate: INCOMING_BW_EMERGENCY_BPS,
         });
 
+      const observedQuality = worstQuality(
+        observedPublishQuality,
+        observedReceiveQuality,
+      );
       setStats({
-        quality: worstQuality(publishQuality, receiveQuality),
+        quality: applyBrowserQualityHint(observedQuality, browserNetwork),
         publishQuality,
-        publishAdaptationQuality,
+        publishAdaptationQuality: applyBrowserQualityHint(
+          observedPublishAdaptationQuality,
+          browserNetwork,
+        ),
         receiveQuality,
-        receiveAdaptationQuality,
+        receiveAdaptationQuality: applyBrowserQualityHint(
+          observedReceiveAdaptationQuality,
+          browserNetwork,
+        ),
         receiveContinuityRisk,
         rtcPublishQuality: observedPublishQuality,
         rtcReceiveQuality: observedReceiveQuality,
         emergencyMode:
-          browserNetwork.emergency ||
+          (observedQuality === "unknown" && browserNetwork.emergency) ||
           observedPublishTransportEmergencyMode ||
           observedReceiveTransportEmergencyMode,
         publishEmergencyMode,
