@@ -13,7 +13,7 @@ import { Logger } from "../utilities/loggers.js";
 
 const CHANNEL = "conclave:abc-mnop-xyz";
 const MINUTE_MS = 60_000;
-const NOTHING_KNOWN = { lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
+const NOTHING_KNOWN = { ranGeneration: null, lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
 const GUEST_MADE = { email: null };
 const room = {
   clientId: "conclave",
@@ -118,6 +118,7 @@ describe("what the SFU remembers about a room across a restart", () => {
         passGenerations: null,
       },
       passesVoidUntil: null,
+      ranGeneration: null,
       lastWriter: "room-1",
       owner: GUEST_MADE,
     });
@@ -158,6 +159,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(await sfu().recall(CHANNEL)).toEqual({
       lost: null,
       passesVoidUntil: emptiedAt,
+      ranGeneration: null,
       lastWriter: "room-1",
       owner: GUEST_MADE,
     });
@@ -196,6 +198,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(await sfu().recall(CHANNEL)).toEqual({
       lost: null,
       passesVoidUntil: endedAt + MINUTE_MS,
+      ranGeneration: null,
       lastWriter: "room-2",
       owner: GUEST_MADE,
     });

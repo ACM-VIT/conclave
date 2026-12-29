@@ -21,12 +21,14 @@ import type {
 import type { Socket } from "socket.io";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { LostRoom } from "../../server/roomRecoveryLedger.js";
+import type { RoomEnding } from "../../server/roomEndings.js";
 import type { PassGeneration } from "../../server/roomRecoveryPass.js";
 import type {
   ActiveSpeakerChangedNotification,
   ChatMessage,
   ChatMessageReaction,
   ProducerInfo,
+  RoomEndedNotification,
   VideoQuality,
   WebinarHandQueueEntry,
   WebinarQaEntry,
@@ -255,6 +257,7 @@ const LIFECYCLE_TIMERS = [
   "restorerLapseTimer",
   "lostCallTimer",
   "openingDeadlineTimer",
+  "endingTimer",
 ] as const;
 type LifecycleTimer = (typeof LIFECYCLE_TIMERS)[number];
 
@@ -440,9 +443,8 @@ export class Room {
   public awaitingOpener: { lost: LostRoom | null } | null = null;
   private lostCallEnded = false;
   private handingOff = false;
-  // A host ended the meeting for everyone. It may stay open a little longer
-  // to say so, but it is over: it hands out no more recovery passes.
-  private endedForEveryone = false;
+  private end: RoomEnding | null = null;
+  private endingTimer: NodeJS.Timeout | null = null;
   // Set while this room stands in for a call the SFU lost and nobody from
   // that call has come back yet. Until one does, or until no pass from the
   // lost call can still be good, the room has no host and whoever recreated
@@ -1792,14 +1794,14 @@ export class Room {
 
   getDisplayNameSnapshot(options?: {
     includeWebinarAttendees?: boolean;
-  }): { userId: string; displayName: string }[] {
-    const snapshot: { userId: string; displayName: string }[] = [];
+  }): { userId: string; stayId: string; displayName: string }[] {
+    const snapshot: { userId: string; stayId: string; displayName: string }[] = [];
     for (const [userId, client] of this.clients.entries()) {
       if (client.isWebinarAttendee && !options?.includeWebinarAttendees) {
         continue;
       }
       const displayName = this.getDisplayNameForUser(userId) || userId;
-      snapshot.push({ userId, displayName });
+      snapshot.push({ userId, stayId: client.stayId, displayName });
     }
     return snapshot;
   }
@@ -3872,18 +3874,25 @@ export class Room {
     return this.primaryHostUserKey;
   }
 
-  markEnded() {
-    this.endedForEveryone = true;
+  beginEnding(notice: RoomEndedNotification, closeAfterMs: number, close: () => void): RoomEnding | null {
+    if (this.end || this.handingOff) return null;
+    this.end = { notice, generation: this.ownershipGeneration };
+    if (closeAfterMs > 0) this.armLifecycleTimer("endingTimer", closeAfterMs, close);
+    return this.end;
+  }
+
+  get ending(): RoomEnding | null {
+    return this.end;
   }
 
   get hasEnded(): boolean {
-    return this.endedForEveryone;
+    return this.end !== null;
   }
 
   // Whether this room is a call of its own that the ledger should describe:
   // not one standing in for a lost call, and not one a host has ended.
   get recordsItsCall(): boolean {
-    return this.awaitingOpener === null && this.restorer === null && !this.endedForEveryone;
+    return this.awaitingOpener === null && this.restorer === null && !this.hasEnded;
   }
 
   beginHandOff(): void {

@@ -7,7 +7,7 @@ const ADMISSION_ACK_TIMEOUT_MS = 10000;
 
 type AdmissionAck = { success?: boolean; error?: string } | undefined;
 
-const readAckError = (response: unknown, fallback: string): string | null => {
+export const readAckError = (response: unknown, fallback: string): string | null => {
   if (!response || typeof response !== "object") return fallback;
   const result = response as { success?: unknown; error?: unknown };
   if (typeof result.error === "string" && result.error.trim()) {
