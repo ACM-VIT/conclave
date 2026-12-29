@@ -3456,7 +3456,7 @@ final class MeetingViewModel {
         } else {
             state.participants.removeAll()
             state.displayNames.removeAll()
-            state.voiceAssistants = []
+            state.voiceAssistantSeats = []
             state.pendingUsers.removeAll()
         }
         state.hasInitialPresenceSnapshot = false
@@ -4218,9 +4218,9 @@ final class MeetingViewModel {
     }
 
     private func applyUserJoinedNotification(_ notification: UserJoinedNotification) {
-        if isCurrentRoomEvent(notification.roomId), let session = VoiceAssistantSeat.session(notification.userId),
-           !state.voiceAssistants.contains(session) {
-            state.voiceAssistants.append(session)
+        if isCurrentRoomEvent(notification.roomId), VoiceAssistantSeat.isSeat(notification.userId),
+           !state.voiceAssistantSeats.contains(notification.userId) {
+            state.voiceAssistantSeats.append(notification.userId)
         }
         guard isCurrentRoomEvent(notification.roomId),
               let userId = normalizedParticipantUserId(notification.userId),
@@ -4242,9 +4242,8 @@ final class MeetingViewModel {
         _ notification: UserLeftNotification,
         context: SocketEventContext
     ) async {
-        if isCurrentSocketEvent(context, roomId: notification.roomId),
-           let session = VoiceAssistantSeat.session(notification.userId) {
-            state.voiceAssistants.removeAll { other in other == session }
+        if isCurrentSocketEvent(context, roomId: notification.roomId) {
+            state.voiceAssistantSeats.removeAll { seat in seat == notification.userId }
         }
         guard isCurrentSocketEvent(context, roomId: notification.roomId),
               let userId = normalizedParticipantUserId(notification.userId),
@@ -4760,7 +4759,7 @@ final class MeetingViewModel {
     func applyDisplayNameSnapshot(_ snapshot: DisplayNameSnapshotNotification) {
         guard isCurrentRoomEvent(snapshot.roomId) else { return }
         state.hasInitialPresenceSnapshot = true
-        state.voiceAssistants = snapshot.users.compactMap { user in VoiceAssistantSeat.session(user.userId) }
+        state.voiceAssistantSeats = snapshot.users.map { user in user.userId }.filter { seat in VoiceAssistantSeat.isSeat(seat) }
 
         var nextNames = state.displayNames
         var snapshotRemoteUserIds = Set<String>()
@@ -8462,7 +8461,7 @@ final class MeetingViewModel {
             liveNotesProviders: liveNotesProviders(),
             agreedLiveNotesProviders: AIProviderPolicy.encoded(
                 shell.aiConsent.agreedLiveNotes(startedAt: transcriptState.sessionStartedAtMillis)),
-            untoldAssistants: AIProviderPolicy.encoded(shell.aiConsent.untoldAssistants(state.voiceAssistants)),
+            untoldAssistants: AIProviderPolicy.encoded(shell.aiConsent.untoldAssistants(VoiceAssistantSeat.sessions(state.voiceAssistantSeats))),
             catchUpMinutes: CatchUpPolicy.minutes(phase: transcriptState.phase,
                                                   sessionStartedAtMillis: transcriptState.sessionStartedAtMillis,
                                                   joinedAtMillis: presenceJoinedAtMillis,
@@ -10757,7 +10756,7 @@ final class MeetingViewModel {
         people.resetParticipantAudio()
         state.participants.removeAll()
         state.displayNames.removeAll()
-        state.voiceAssistants = []
+        state.voiceAssistantSeats = []
         state.pendingUsers.removeAll()
         state.hasInitialPresenceSnapshot = false
         state.resetParticipantJoinSerials()

@@ -165,5 +165,7 @@ class AIConsentUsesBridgeTests {
         center.applyState(inputs(session, isAttendee = true), nowMillis = 2.0)
         assertNull(center.assistantNotice)
         assertNull(VoiceAssistantSeat.session("person_7f3c#a1"))
+        assertEquals("a copied session is told once", listOf(session),
+            VoiceAssistantSeat.sessions(skip.lib.Array(listOf("person_7f3c#agent-session-1", "person_eve#agent-session-1", "person_ann#a1"))).toList())
     }
 }

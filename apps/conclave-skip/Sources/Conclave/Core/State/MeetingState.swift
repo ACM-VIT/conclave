@@ -429,9 +429,9 @@ final class MeetingState {
     var displayNames: [String: String] = [:] {
         didSet { onStageInputChanged?(); onChatInputChanged?(ChatInputChange.roster); onPeopleInputChanged?() }
     }
-    var voiceAssistants: [String] = [] {
+    var voiceAssistantSeats: [String] = [] {
         didSet {
-            if oldValue != voiceAssistants { onStageInputChanged?() }
+            if oldValue != voiceAssistantSeats { onStageInputChanged?() }
         }
     }
     var pendingUsers: [String: String] = [:] {

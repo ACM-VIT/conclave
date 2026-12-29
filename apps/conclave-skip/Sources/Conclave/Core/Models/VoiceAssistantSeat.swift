@@ -10,4 +10,13 @@ enum VoiceAssistantSeat {
     }
 
     static func isSeat(_ userId: String) -> Bool { session(userId) != nil }
+
+    static func sessions(_ seats: [String]) -> [String] {
+        var found: [String] = []
+        for seat in seats {
+            guard let name = session(seat), !found.contains(name) else { continue }
+            found.append(name)
+        }
+        return found
+    }
 }

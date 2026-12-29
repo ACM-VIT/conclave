@@ -63,15 +63,29 @@ struct VoiceAssistantNoticeTests {
         let viewModel = call()
         let joined = try JSONDecoder().decode(UserJoinedNotification.self, from: Data(#"{"userId":"\#(Self.first)","displayName":"Voice Agent","roomId":"room-a"}"#.utf8))
         viewModel.socketManager.onUserJoined?(joined)
-        #expect(await settle { viewModel.state.voiceAssistants == ["agent-session-1"] })
+        #expect(await settle { viewModel.state.voiceAssistantSeats == [Self.first] })
         #expect(viewModel.makeStageNoticeInputs().untoldAssistants == "agent-session-1")
         let left = try JSONDecoder().decode(UserLeftNotification.self, from: Data(#"{"userId":"\#(Self.first)","roomId":"room-a"}"#.utf8))
         viewModel.socketManager.onUserLeft?(left)
-        #expect(await settle { viewModel.state.voiceAssistants.isEmpty })
+        #expect(await settle { viewModel.state.voiceAssistantSeats.isEmpty })
 
         let attendee = call(isAttendee: true)
         try roster(["person_me#s", Self.first], in: attendee)
         #expect(attendee.stage.assistantNotice == nil)
+    }
+
+    @Test func somebodyWhoCopiesTheSessionAndLeavesDoesNotTakeTheNoticeAway() async throws {
+        let viewModel = call()
+        let copy = "person_eve#agent-session-1"
+        try roster(["person_me#s", Self.first, copy], in: viewModel)
+        #expect(viewModel.makeStageNoticeInputs().untoldAssistants == "agent-session-1")
+        for (leaves, staying) in [(copy, [Self.first]), (Self.first, [])] {
+            let left = try JSONDecoder().decode(UserLeftNotification.self, from: Data(#"{"userId":"\#(leaves)","roomId":"room-a"}"#.utf8))
+            viewModel.socketManager.onUserLeft?(left)
+            #expect(await settle { viewModel.state.voiceAssistantSeats == staying })
+            viewModel.stage.applyNotices(viewModel.makeStageNoticeInputs())
+            #expect((viewModel.stage.assistantNotice != nil) == !staying.isEmpty)
+        }
     }
 
     @Test func itStandsNextToTheLiveNotesNotice() throws {
