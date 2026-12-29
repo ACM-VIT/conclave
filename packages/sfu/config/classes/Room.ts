@@ -1089,15 +1089,18 @@ export class Room {
     const userKeys = this.userKeysByGuestProof.get(guestProof);
     if (userKeys) userKeys.add(userKey);
     else this.userKeysByGuestProof.set(guestProof, new Set([userKey]));
-    if (!this.guestRecords.has(guestProof)) {
-      this.guestRecords.set(guestProof, {
-        identity: guestProof,
-        since: (this.guestPassClock += 1),
-        heldAt: null,
-        passes: new Set([guestProof]),
-      });
-    }
+    this.recordGuestPass(guestProof);
     this.reportPassesOfRecordedGuests([guestProof]);
+  }
+
+  private recordGuestPass(guestProof: string): void {
+    if (this.guestRecords.has(guestProof)) return;
+    this.guestRecords.set(guestProof, {
+      identity: guestProof,
+      since: (this.guestPassClock += 1),
+      heldAt: null,
+      passes: new Set([guestProof]),
+    });
   }
 
   private reportPassesOfRecordedGuests(passes: Iterable<string>): void {
@@ -2081,7 +2084,8 @@ export class Room {
    */
   promoteWebinarUserKey(userKey: string): boolean {
     const principal = this.principalOf(userKey);
-    return this.admissions.admitAll(
+    const endsDemotion = this.isWebinarDemotedUserKey(userKey);
+    const invited = this.admissions.admitAll(
       [
         {
           principal,
@@ -2094,6 +2098,8 @@ export class Room {
       this.tick(),
       { answersRequest: false },
     );
+    if (invited && endsDemotion) this.onRecoverableChange?.();
+    return invited;
   }
 
   /** A host takes back the stage invite of the guest behind `userKey`. */
@@ -2173,6 +2179,26 @@ export class Room {
       this.tick(),
     );
     this.releaseGuestIdentity(userKey);
+    this.onRecoverableChange?.();
+  }
+
+  webinarDemotedPrincipals(): string[] {
+    const demoted = new Set<string>();
+    for (const principal of this.admissions.refusedPrincipals("stageDemotion")) {
+      const principals = principal.startsWith("pass:")
+        ? this.principalsOfJoin("", "removal", principal.slice("pass:".length)).filter((other) => other !== "key:")
+        : this.principalsOfJoin(principal.slice("key:".length), "removal", undefined);
+      if (!this.admissions.refuses(principals, "stageDemotion")) continue;
+      for (const one of principals) demoted.add(one);
+    }
+    return [...demoted];
+  }
+
+  private restoreWebinarDemotions(principals: readonly string[]): void {
+    for (const principal of principals) {
+      if (principal.startsWith("pass:")) this.recordGuestPass(principal.slice("pass:".length));
+    }
+    this.admissions.revoke(principals, ["stageDemotion"], this.tick());
   }
 
   /**
@@ -3929,6 +3955,7 @@ export class Room {
     this.demoteSeatsWithoutRights();
     this.readmissionRequiredUserKeys.clear();
     this.blockedUsers.clear();
+    this.admissions.forget("stageDemotion");
     for (const userKey of released) this.releaseGuestIdentity(userKey);
     this.onRecoverableChange = report;
     this.onLostCallEnded?.();
@@ -3950,6 +3977,7 @@ export class Room {
     for (const userKey of lost.readmissionRequiredUserKeys) {
       this.readmissionRequiredUserKeys.add(userKey);
     }
+    this.restoreWebinarDemotions(lost.webinarDemotedPrincipals);
     const coHosts = new Set(lost.coHostUserKeys);
     for (const userKey of lost.adminUserKeys) {
       this.grantHost(userKey, coHosts.has(userKey) ? "promoted" : "fallback");
