@@ -3508,6 +3508,7 @@ export default function MeetsClient({
         onDevCameraStreamChange={setDevCameraStream}
         onPrejoinMediaCommit={handlePrejoinMediaCommit}
         isCameraOff={isCameraOff}
+        isCameraHeldBack={isCameraHeldBack}
         isMuted={isMuted}
         isHandRaised={isHandRaised}
         participants={participants}

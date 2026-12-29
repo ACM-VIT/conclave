@@ -43,6 +43,7 @@ import { isSystemUserId, truncateDisplayName } from "../lib/utils";
 import { observeRemoteVideoPresentation } from "../lib/remote-video-presentation";
 import { placeSoloInvite } from "../lib/solo-invite-placement";
 import ParticipantAudio from "./ParticipantAudio";
+import HeldBackCameraNotice from "./HeldBackCameraNotice";
 import ParticipantConnectionOverlay from "./ParticipantConnectionOverlay";
 import LocalVideoTile from "./LocalVideoTile";
 import StageNotice from "./StageNotice";
@@ -99,6 +100,7 @@ import { logCallError } from "../lib/call-error-capture";
 interface GridLayoutProps {
   localStream: MediaStream | null;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   isMuted: boolean;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
@@ -794,6 +796,7 @@ function useFlip(
 function GridLayout({
   localStream,
   isCameraOff,
+  isCameraHeldBack = false,
   isMuted,
   isHandRaised,
   participants,
@@ -2191,6 +2194,7 @@ function GridLayout({
           <LocalVideoTile
             stream={localStream}
             isCameraOff={isCameraOff}
+            isCameraHeldBack={isCameraHeldBack}
             isMuted={isMuted}
             isHandRaised={isHandRaised}
             isMirrorCamera={isMirrorCamera}
@@ -2552,6 +2556,9 @@ function GridLayout({
                   </div>
                 </div>
               )}
+              {isCameraHeldBack && !isCameraOff ? (
+                <HeldBackCameraNotice dense={localTileChrome.dense} />
+              ) : null}
               <button
                 type="button"
                 onClick={(event) => {
@@ -2734,6 +2741,7 @@ function GridLayout({
           <LocalVideoTile
             stream={localStream}
             isCameraOff={isCameraOff}
+            isCameraHeldBack={isCameraHeldBack}
             isMuted={isMuted}
             isHandRaised={isHandRaised}
             isMirrorCamera={isMirrorCamera}
