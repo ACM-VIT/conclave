@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import type { Env } from "../transcript-worker/src/types";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import { signTranscriptToken } from "./transcript-token";
@@ -113,7 +114,7 @@ const notes = async () => {
     return lastSocket;
   };
   const say = async (socket: ClientSocket, message: object) => {
-    socket.say(message);
+    socket.say({ agreedCompanies: AI_CONSENT_COMPANIES, ...message });
     await settle();
   };
   const at = async (hours: number) => {
@@ -165,6 +166,12 @@ it.each([
     await say(host, { type: "session.takeover", transportMode: "sfu", transcriptModel: "gpt-live-transcribe", qaModel: "gpt-6.1-sol" });
   }],
   ["quiet audio", ({ host, say }) => say(host, { type: "audio.chunk", audio: AUDIO.silence })],
+  ["a question refused for want of a yes", ({ host, say }) =>
+    say(host, { type: "qa.ask", id: "q", question: "What was decided?", agreedCompanies: [] })],
+  ["a minutes refresh refused for want of a yes", ({ host, say }) =>
+    say(host, { type: "minutes.refresh", agreedCompanies: [] })],
+  ["a language switch refused for want of a yes", ({ host, say }) =>
+    say(host, { type: "session.takeover", transportMode: "sfu", transcriptModel: "gpt-live-transcribe", qaModel: "gpt-6.1-sol", language: "hi", agreedCompanies: [] })],
 ] satisfies [string, (room: Awaited<ReturnType<typeof notes>>) => Promise<void>][])(
   "does not let %s restart the six quiet hours while a tab is open", async (_, happens) => {
     const room = await notes();

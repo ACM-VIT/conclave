@@ -4,49 +4,25 @@ import type {
   SchedulingEventType,
   SchedulingProfile,
 } from "../types.js";
-import { Logger } from "../utilities/loggers.js";
 import {
   renderSchedulingEmail,
   type SchedulingEmailRow,
 } from "./email/schedulingTemplates.js";
+import {
+  resolveEmailWorkerConfig,
+  sendEmailMessages,
+  type EmailAddress,
+  type EmailAttachment,
+  type EmailMessage,
+  type EmailWorkerConfig,
+} from "./emailWorker.js";
 import { buildSchedulingMeetingLink } from "./schedulingLinks.js";
-
-type SchedulingEmailAddress = {
-  email: string;
-  name?: string;
-};
-
-type SchedulingEmailAttachment = {
-  filename: string;
-  type: string;
-  content: string;
-  disposition?: "attachment" | "inline";
-  contentId?: string;
-};
-
-type SchedulingEmailMessage = {
-  to: SchedulingEmailAddress;
-  replyTo?: SchedulingEmailAddress;
-  subject: string;
-  text: string;
-  html: string;
-  headers?: Record<string, string>;
-  attachments?: SchedulingEmailAttachment[];
-};
-
-type SchedulingEmailConfig = {
-  workerUrl: string;
-  secret: string;
-};
 
 export type SchedulingEmailDeliveryResult = {
   status: ScheduledMeetingEmailNotificationStatus;
   error: string | null;
   sentAt: number | null;
 };
-
-const MAX_EMAIL_WORKER_BODY_BYTES = 64 * 1024;
-const DEFAULT_EMAIL_TIMEOUT_MS = 8000;
 
 const cleanText = (value: string | null | undefined): string =>
   (value || "").trim().replace(/\s+/g, " ");
@@ -57,7 +33,7 @@ const truncate = (value: string, maxLength: number): string =>
 const emailAddress = (
   email: string | null | undefined,
   name?: string | null,
-): SchedulingEmailAddress | null => {
+): EmailAddress | null => {
   const normalized = cleanText(email).toLowerCase();
   if (!normalized || !normalized.includes("@") || normalized.length > 320) {
     return null;
@@ -228,7 +204,7 @@ const buildIcsAttachment = (input: {
   meetingLink: string;
   attendeeName: string;
   attendeeEmail: string;
-}): SchedulingEmailAttachment => ({
+}): EmailAttachment => ({
   filename: "conclave-booking.ics",
   type: "text/calendar; method=PUBLISH; charset=UTF-8",
   disposition: "attachment",
@@ -251,7 +227,7 @@ const baseDisclaimer =
 const buildSchedulingEmailMessages = async (
   input: SchedulingEmailInput,
   purpose: SchedulingEmailPurpose,
-): Promise<SchedulingEmailMessage[]> => {
+): Promise<EmailMessage[]> => {
   const host = emailAddress(input.profile.email, input.profile.name);
   const attendee = emailAddress(
     input.meeting.attendeeEmail,
@@ -364,7 +340,7 @@ const buildSchedulingEmailMessages = async (
       : null;
 
   const sameRecipient = attendee.email === host.email;
-  const attendeeMessage: SchedulingEmailMessage = {
+  const attendeeMessage: EmailMessage = {
     to: attendee,
     ...(sameRecipient ? {} : { replyTo: host }),
     subject: attendeeCopy.subject,
@@ -403,55 +379,32 @@ const buildSchedulingEmailMessages = async (
 
 export const buildSchedulingBookingEmailMessages = (
   input: SchedulingEmailInput,
-): Promise<SchedulingEmailMessage[]> =>
+): Promise<EmailMessage[]> =>
   buildSchedulingEmailMessages(input, "confirmation");
 
 export const buildSchedulingReminderEmailMessages = (
   input: SchedulingEmailInput,
-): Promise<SchedulingEmailMessage[]> =>
+): Promise<EmailMessage[]> =>
   buildSchedulingEmailMessages(input, "reminder");
 
-export const resolveSchedulingEmailConfig = (): SchedulingEmailConfig | null => {
+export const resolveSchedulingEmailConfig = (): EmailWorkerConfig | null => {
   const enabled = process.env.SCHEDULING_EMAIL_ENABLED?.trim().toLowerCase();
   if (enabled === "0" || enabled === "false" || enabled === "off") {
     return null;
   }
-  const workerUrl =
-    process.env.SCHEDULING_EMAIL_WORKER_URL?.trim() ||
-    process.env.CLOUDFLARE_EMAIL_WORKER_URL?.trim() ||
-    "";
-  const secret =
-    process.env.SCHEDULING_EMAIL_WORKER_SECRET?.trim() ||
-    process.env.CLOUDFLARE_EMAIL_WORKER_SECRET?.trim() ||
-    "";
-  if (!workerUrl || !secret) return null;
-  const normalizedWorkerUrl = workerUrl.replace(/\/$/, "");
-  return {
-    workerUrl: normalizedWorkerUrl.endsWith("/send-booking")
-      ? normalizedWorkerUrl
-      : `${normalizedWorkerUrl}/send-booking`,
-    secret,
-  };
+  return resolveEmailWorkerConfig();
 };
 
 export const isSchedulingEmailConfigured = (): boolean =>
   Boolean(resolveSchedulingEmailConfig());
 
-const emailTimeoutMs = (): number => {
-  const configured = Number(process.env.SCHEDULING_EMAIL_TIMEOUT_MS);
-  return Number.isFinite(configured) && configured > 0
-    ? configured
-    : DEFAULT_EMAIL_TIMEOUT_MS;
-};
-
 const sendSchedulingEmailMessages = async (
-  messages: SchedulingEmailMessage[],
+  messages: EmailMessage[],
 ): Promise<SchedulingEmailDeliveryResult> => {
   const config = resolveSchedulingEmailConfig();
   if (!config) {
     return { status: "not_configured", error: null, sentAt: null };
   }
-
   if (messages.length === 0) {
     return {
       status: "failed",
@@ -459,47 +412,10 @@ const sendSchedulingEmailMessages = async (
       sentAt: null,
     };
   }
-
-  const body = JSON.stringify({ messages });
-  if (Buffer.byteLength(body, "utf8") > MAX_EMAIL_WORKER_BODY_BYTES) {
-    return {
-      status: "failed",
-      error: "Booking email payload is too large.",
-      sentAt: null,
-    };
-  }
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), emailTimeoutMs());
-  try {
-    const response = await fetch(config.workerUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${config.secret}`,
-        "Content-Type": "application/json",
-      },
-      body,
-      signal: controller.signal,
-    });
-    const data: unknown = await response.json().catch(() => null);
-    if (!response.ok) {
-      const message =
-        data && typeof data === "object" && "error" in data
-          ? String((data as { error?: unknown }).error || response.statusText)
-          : response.statusText || "Scheduling email worker request failed.";
-      throw new Error(message);
-    }
-    return { status: "sent", error: null, sentAt: Date.now() };
-  } catch (error) {
-    const message =
-      error instanceof Error && error.name === "AbortError"
-        ? "Scheduling email worker timed out."
-        : (error as Error).message || "Scheduling email delivery failed.";
-    Logger.warn("Scheduling email delivery failed", error);
-    return { status: "failed", error: message, sentAt: null };
-  } finally {
-    clearTimeout(timeout);
-  }
+  const delivery = await sendEmailMessages(config, messages);
+  return delivery.sent
+    ? { status: "sent", error: null, sentAt: delivery.sentAt }
+    : { status: "failed", error: delivery.error, sentAt: null };
 };
 
 export const sendSchedulingBookingEmails = async (

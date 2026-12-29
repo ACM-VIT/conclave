@@ -22,7 +22,7 @@ const sendReminders = async (state: SfuState): Promise<SentMessage[]> => {
   const sent: SentMessage[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
     sent.push(...(JSON.parse(String(init?.body)) as { messages: SentMessage[] }).messages);
-    return new Response("{}", { status: 200 });
+    return Response.json({ ok: true });
   });
   await sendDueSchedulingEmailReminders(state);
   return sent;
