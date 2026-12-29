@@ -45,6 +45,7 @@ import {
   isSupportedChatImageType,
   prepareChatImageFile,
 } from "../lib/chat-images";
+import type { SendChatImage } from "../lib/chat-image-upload";
 import {
   type AssistantChatMessage,
   type AssistantCardAnswer,
@@ -87,11 +88,7 @@ interface ChatPanelProps {
   onInputChange: (value: string) => void;
   onSend: (content: string, options?: SendChatMessageOptions) => void;
   onSendGif: (gif: ChatGifAttachment) => void;
-  onSendImage: (
-    file: File,
-    caption: string,
-    onProgress?: (progress: number) => void,
-  ) => Promise<boolean>;
+  onSendImage: SendChatImage;
   onClose: () => void;
   currentUserId: string;
   isChatLocked?: boolean;
@@ -555,9 +552,9 @@ function ChatPanel({
       if (pendingImage) {
         isImageUploadingRef.current = true;
         setIsImageUploading(true);
-        setImageUploadProgress(1);
+        setImageUploadProgress(0);
         setImageUploadError(null);
-        const sent = await onSendImage(
+        const outcome = await onSendImage(
           pendingImage.file,
           chatInput.trim(),
           setImageUploadProgress,
@@ -565,11 +562,11 @@ function ChatPanel({
           isImageUploadingRef.current = false;
         });
         setIsImageUploading(false);
-        if (sent) {
+        if (outcome === "sent") {
           clearPendingImage();
           onInputChange("");
           setDismissedEmbedUrl(null);
-        } else {
+        } else if (outcome === "failed") {
           setImageUploadError("Couldn’t send this image. Try again.");
         }
         return;
@@ -1105,7 +1102,7 @@ function ChatPanel({
                   </p>
                   <p role="status" className="mt-0.5 text-[11px] text-[#a1a1aa]">
                     {formatChatImageSize(pendingImage.file.size)}
-                    {isImageUploading
+                    {isImageUploading && imageUploadProgress > 0
                       ? ` · Uploading ${imageUploadProgress}%`
                       : " · Ready to send"}
                   </p>

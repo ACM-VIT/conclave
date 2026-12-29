@@ -1,5 +1,9 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
+import { agreedCompaniesSchema, type AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import jwt from "jsonwebtoken";
+import { z } from "zod";
+import type { Room } from "../config/classes/Room.js";
 
 export const CHAT_IMAGE_UPLOAD_TOKEN_TTL_SECONDS = 60;
 export const SUPPORTED_CHAT_IMAGE_TYPES = [
@@ -13,27 +17,42 @@ export const SUPPORTED_CHAT_IMAGE_TYPES = [
 export type SupportedChatImageType =
   (typeof SUPPORTED_CHAT_IMAGE_TYPES)[number];
 
-type ChatImageUploadPayload = {
-  type: "chat-image-upload";
-  roomChannelId: string;
-  userId: string;
-};
+const uploadPayloadSchema = z.object({
+  type: z.literal("chat-image-upload"),
+  roomChannelId: z.string(),
+  userId: z.string(),
+  agreedCompanies: agreedCompaniesSchema,
+});
+type ChatImageUploadPayload = z.infer<typeof uploadPayloadSchema>;
 
-export type ChatImageUploadClaims = ChatImageUploadPayload & {
-  tokenId: string;
-  expiresAt: number;
+const uploadClaimsSchema = uploadPayloadSchema
+  .extend({ jti: z.string(), exp: z.number() })
+  .transform(({ jti, exp, ...payload }) => ({ ...payload, tokenId: jti, expiresAt: exp }));
+export type ChatImageUploadClaims = z.infer<typeof uploadClaimsSchema>;
+
+export const resolveChatImageCheck = (room: Room, serverKey: string) => {
+  const settings = resolveAiFeatureSettings(
+    {},
+    "images",
+    room.aiCredentials.effectiveFeatureSettings(),
+  );
+  const apiKey = serverKey || room.aiCredentials.get("openai");
+  const companies: AiConsentCompany[] = settings.enabled && apiKey ? ["openai"] : [];
+  return { settings, apiKey, companies };
 };
 
 export const createChatImageUploadToken = (
   secret: string,
   roomChannelId: string,
   userId: string,
+  agreedCompanies: AiConsentCompany[] = [],
 ): string =>
   jwt.sign(
     {
       type: "chat-image-upload",
       roomChannelId,
       userId,
+      agreedCompanies,
     } satisfies ChatImageUploadPayload,
     secret,
     {
@@ -47,24 +66,7 @@ export const verifyChatImageUploadToken = (
   token: string,
 ): ChatImageUploadClaims | null => {
   try {
-    const decoded = jwt.verify(token, secret);
-    if (!decoded || typeof decoded !== "object") return null;
-    if (
-      decoded.type !== "chat-image-upload" ||
-      typeof decoded.roomChannelId !== "string" ||
-      typeof decoded.userId !== "string" ||
-      typeof decoded.jti !== "string" ||
-      typeof decoded.exp !== "number"
-    ) {
-      return null;
-    }
-    return {
-      type: "chat-image-upload",
-      roomChannelId: decoded.roomChannelId,
-      userId: decoded.userId,
-      tokenId: decoded.jti,
-      expiresAt: decoded.exp,
-    };
+    return uploadClaimsSchema.safeParse(jwt.verify(token, secret)).data ?? null;
   } catch {
     return null;
   }

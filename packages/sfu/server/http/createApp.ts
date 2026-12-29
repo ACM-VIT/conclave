@@ -3,7 +3,8 @@ import { deleteAccount } from "../controlPlane/deleteAccount.js";
 import { controlPlaneRoute, sendFailure } from "./controlPlaneReplies.js";
 import { AI_PROVIDERS, getProviderApiKey, readAiEnvironment, type AiEnvironment } from "@conclave/ai/models";
 import { isRoomAiProvider } from "@conclave/ai/room";
-import { isAiFeature, resolveAiFeatureSettings } from "@conclave/ai/room-settings";
+import { isAiFeature } from "@conclave/ai/room-settings";
+import { aiConsentRefusal, type AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import { ROOM_AI_ENV_FIELDS } from "@conclave/ai/room-server";
 import { MAX_BROWSER_GUEST_PASSES } from "@conclave/meeting-core/guest-join-claims";
 import type { MediaKind } from "mediasoup/types";
@@ -49,6 +50,7 @@ import {
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../admin/moderation.js";
 import { recordAdminAudit } from "../admin/adminAudit.js";
+import { announceRoomAi } from "../socket/handlers/roomAiHandlers.js";
 import { createTranscriptSpectatorToken } from "../socket/handlers/transcriptHandlers.js";
 import {
   confirmRoomLease,
@@ -77,6 +79,7 @@ import {
   consumeChatImageUploadToken,
   createChatImageReadSignature,
   detectChatImageType,
+  resolveChatImageCheck,
   sanitizeChatImageFileName,
   SUPPORTED_CHAT_IMAGE_TYPES,
   verifyChatImageReadSignature,
@@ -100,6 +103,7 @@ type ChatImageUploadLocals = {
   chatImageUpload: {
     room: Room;
     clientId: string;
+    agreedCompanies: AiConsentCompany[];
   };
 };
 
@@ -504,7 +508,11 @@ export const createSfuApp = ({
         .json({ error: "Image upload authorization was already used." });
       return;
     }
-    res.locals.chatImageUpload = { room, clientId: client.id };
+    res.locals.chatImageUpload = {
+      room,
+      clientId: client.id,
+      agreedCompanies: claims.agreedCompanies,
+    };
     next();
   };
 
@@ -519,7 +527,7 @@ export const createSfuApp = ({
       req: Request,
       res: Response<unknown, ChatImageUploadLocals>,
     ) => {
-      const { room, clientId } = res.locals.chatImageUpload;
+      const { room, clientId, agreedCompanies } = res.locals.chatImageUpload;
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
         res.status(415).json({
           error: "Choose a JPEG, PNG, GIF, WebP, or AVIF image.",
@@ -535,26 +543,30 @@ export const createSfuApp = ({
         return;
       }
 
+      const { settings, apiKey, companies } = resolveChatImageCheck(room, config.openAi.apiKey);
+      const refusal = aiConsentRefusal(companies, agreedCompanies);
+      if (refusal) {
+        res.status(403).json(refusal);
+        return;
+      }
+
       const abort = new AbortController();
       const onClose = () => { if (!res.writableEnded) abort.abort(); };
       res.on("close", onClose);
       try {
-        const imageSettings = resolveAiFeatureSettings({}, "images", room.aiCredentials.effectiveFeatureSettings());
-        const moderationApiKey =
-          config.openAi.apiKey || room.aiCredentials.get("openai");
         // Image safety is an optional AI feature. When the host has turned it
         // off, or no safety model is configured for the deployment or room,
         // uploads proceed without a safety check instead of failing. The
         // file-type, size, and capability checks above still apply. Once a
         // safety model is configured, a failed check still rejects the upload.
         const moderation =
-          imageSettings.enabled && moderationApiKey
+          companies.length > 0
             ? await moderateImage({
                 data: req.body,
                 mimeType,
-                timeoutMs: imageSettings.timeoutMs,
-                model: imageSettings.model,
-                apiKey: moderationApiKey,
+                timeoutMs: settings.timeoutMs,
+                model: settings.model,
+                apiKey,
                 signal: abort.signal,
               })
             : null;
@@ -562,7 +574,7 @@ export const createSfuApp = ({
         if (!moderation) {
           Logger.info(
             `Chat image in room ${room.id} accepted without a safety check (${
-              imageSettings.enabled
+              settings.enabled
                 ? "no image safety model is configured"
                 : "image safety is disabled in Room AI settings"
             })`,
@@ -717,7 +729,8 @@ export const createSfuApp = ({
       try {
         if (!isAiFeature(body.feature)) throw new Error("Choose an AI feature.");
         room.aiCredentials.configureFeature(body.feature, body.settings, member.id, member instanceof Admin, environment);
-        getIo?.()?.to(room.channelId).emit("ai:changed", room.aiCredentials.status(environment));
+        const io = getIo?.();
+        if (io) announceRoomAi(io, room, room.aiCredentials.status(environment));
       } catch (error) {
         res.status(403).json({error: error instanceof Error ? error.message : "Could not save AI settings."});
         return;

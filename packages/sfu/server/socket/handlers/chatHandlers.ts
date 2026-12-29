@@ -1,8 +1,12 @@
 import { AI_GENERATION_LIMITS } from "@conclave/ai/limits";
+import {
+  agreedCompaniesSchema,
+  aiConsentRefusal,
+  type AiConsentRefusal,
+} from "@conclave/meeting-core/ai-consent";
 import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-limits";
 import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import jwt from "jsonwebtoken";
-import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   ChatGifAttachment,
@@ -22,7 +26,7 @@ import type { ConnectionContext } from "../context.js";
 import { trackConclaveAnswerPacket } from "../conclaveRelayLifecycle.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
-import { createChatImageUploadToken } from "../../chatImages.js";
+import { createChatImageUploadToken, resolveChatImageCheck } from "../../chatImages.js";
 import { CONCLAVE_BOT_USER_ID } from "../../constants.js";
 
 const AT_DIRECT_MESSAGE_PATTERN = /^@(\S+)\s+([\s\S]+)$/;
@@ -640,10 +644,11 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
   socket.on(
     "chat:imageUploadAuthorize",
     (
-      _data: unknown,
+      data: { agreedCompanies?: unknown } | null | undefined,
       callback: (
         response:
           | { token: string; uploadUrl: string; maxBytes: number; timeoutMs: number }
+          | AiConsentRefusal
           | { error: string; code?: string },
       ) => void,
     ) => {
@@ -673,6 +678,13 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         return;
       }
 
+      const check = resolveChatImageCheck(room, config.openAi.apiKey);
+      const agreed = agreedCompaniesSchema.safeParse(data?.agreedCompanies).data ?? [];
+      const refusal = aiConsentRefusal(check.companies, agreed);
+      if (refusal) {
+        respond(callback, refusal);
+        return;
+      }
 
       const forwardedProtocol = socket.handshake.headers["x-forwarded-proto"];
       const forwardedHost = socket.handshake.headers["x-forwarded-host"];
@@ -692,10 +704,11 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           config.sfuSecret,
           room.channelId,
           sender.id,
+          agreed,
         ),
         uploadUrl: `${origin}/chat-images`,
         maxBytes: MAX_CHAT_IMAGE_BYTES,
-        timeoutMs: Math.max(30_000, resolveAiFeatureSettings({}, "images", room.aiCredentials.effectiveFeatureSettings()).timeoutMs + 15_000),
+        timeoutMs: Math.max(30_000, check.settings.timeoutMs + 15_000),
       });
     },
   );

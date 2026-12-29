@@ -107,6 +107,7 @@ import type {
   WebinarUpdateRequest,
   PrejoinMediaHandoff,
 } from "../lib/types";
+import type { SendChatImage } from "../lib/chat-image-upload";
 import type { ReactionStore } from "../lib/reaction-store";
 import {
   formatDisplayName,
@@ -270,11 +271,7 @@ interface MeetsMainContentProps {
   liveNotesNotice: ReactNode;
   voiceAssistantNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
-  sendChatImage: (
-    file: File,
-    caption: string,
-    onProgress?: (progress: number) => void,
-  ) => Promise<boolean>;
+  sendChatImage: SendChatImage;
   chatOverlayMessages: ChatMessage[];
   setChatOverlayMessages: Dispatch<SetStateAction<ChatMessage[]>>;
   replyTarget: ChatReplyPreview | null;
@@ -1768,15 +1765,6 @@ export default function MeetsMainContent({
     sendChatGifRef.current(gif);
   }, []);
 
-  const handleSendChatImage = useCallback(
-    (
-      file: File,
-      caption: string,
-      onProgress?: (progress: number) => void,
-    ) => sendChatImage(file, caption, onProgress),
-    [sendChatImage],
-  );
-
   const handleToggleTtsDisabled = useCallback(() => {
     if (!socket) return;
     socket.emit(
@@ -2962,7 +2950,7 @@ export default function MeetsMainContent({
             onInputChange={setChatInput}
             onSend={handleSendChat}
             onSendGif={handleSendChatGif}
-            onSendImage={handleSendChatImage}
+            onSendImage={sendChatImage}
             onClose={handleToggleChat}
             currentUserId={currentUserId}
             isChatLocked={isChatLocked}

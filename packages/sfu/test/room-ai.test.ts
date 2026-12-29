@@ -11,7 +11,8 @@ import { createSfuState } from "../server/state.js";
 import { registerRoomAiHandlers } from "../server/socket/handlers/roomAiHandlers.js";
 import { registerChatHandlers } from "../server/socket/handlers/chatHandlers.js";
 import type { ConnectionContext } from "../server/socket/context.js";
-import { createChatImageUploadToken } from "../server/chatImages.js";
+import { createChatImageUploadToken, verifyChatImageUploadToken } from "../server/chatImages.js";
+import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import type { ModerateChatImageOptions } from "../server/chatImageModeration.js";
 
 const servers: Server[] = [];
@@ -580,6 +581,7 @@ describe("server-only room credential access", () => {
         "server-secret",
         room.channelId,
         member.id,
+        ["openai"],
       );
       return fetch(`${url}/chat-images`, {
         method: "POST",
@@ -644,6 +646,43 @@ describe("server-only room credential access", () => {
     expect(response.uploadUrl).toBe("http://sfu.test/chat-images");
   });
 
+  it("sends an image to the safety check only after its sender agreed to OpenAI", async () => {
+    const { room, member, url, moderateImage } = await start();
+    const socket = { id: "socket", on: vi.fn(), handshake: { headers: { host: new URL(url).host } } };
+    registerChatHandlers({ socket, currentRoom: room, currentClient: member, io: { to: () => ({ emit: vi.fn() }) } } as unknown as ConnectionContext);
+    const handlers = Object.fromEntries(socket.on.mock.calls) as Record<string, (...args: unknown[]) => void>;
+    const authorize = (agreedCompanies?: string[]) => {
+      const answer = vi.fn();
+      handlers["chat:imageUploadAuthorize"]({ agreedCompanies }, answer);
+      return answer.mock.calls[0][0] as { token?: string };
+    };
+    const upload = (agreedCompanies: AiConsentCompany[]) =>
+      fetch(`${url}/chat-images`, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${createChatImageUploadToken("server-secret", room.channelId, member.id, agreedCompanies)}`,
+          "content-type": "image/png",
+        },
+        body: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]),
+      });
+    expect(authorize().token).toEqual(expect.any(String));
+
+    room.aiCredentials.set("openai", "sk-image-safety", member.id, false);
+    const refusal = { code: "ai_consent_required", companies: ["openai"] };
+    expect(authorize()).toEqual(refusal);
+    expect(authorize(["anthropic"])).toEqual(refusal);
+    const agreed = authorize(["openai"]).token!;
+    expect(verifyChatImageUploadToken(config.sfuSecret, agreed)?.agreedCompanies).toEqual(["openai"]);
+
+    const refused = await upload([]);
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual(refusal);
+    expect(moderateImage).not.toHaveBeenCalled();
+    expect(room.addChatImageAsset).not.toHaveBeenCalled();
+    expect((await upload(["openai"])).status).toBe(201);
+    expect(moderateImage).toHaveBeenCalledTimes(1);
+  });
+
   it("still rejects uploads when a configured safety check fails", async () => {
     const { room, member, url, moderateImage } = await start();
     room.aiCredentials.set("openai", "sk-image-safety", member.id, false);
@@ -651,7 +690,7 @@ describe("server-only room credential access", () => {
     const response = await fetch(`${url}/chat-images`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${createChatImageUploadToken("server-secret", room.channelId, member.id)}`,
+        authorization: `Bearer ${createChatImageUploadToken("server-secret", room.channelId, member.id, ["openai"])}`,
         "content-type": "image/png",
       },
       body: Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0]),
@@ -670,7 +709,7 @@ describe("server-only room credential access", () => {
       return new Promise(resolve => { finish = () => resolve({blocked: false, categories: []}); });
     });
     const controller = new AbortController();
-    const upload = fetch(`${url}/chat-images`, {method: "POST", signal: controller.signal, headers: {authorization: `Bearer ${createChatImageUploadToken("server-secret", room.channelId, member.id)}`, "content-type": "image/png"}, body: Buffer.from([137,80,78,71,13,10,26,10,0])}).catch(() => null);
+    const upload = fetch(`${url}/chat-images`, {method: "POST", signal: controller.signal, headers: {authorization: `Bearer ${createChatImageUploadToken("server-secret", room.channelId, member.id, ["openai"])}`, "content-type": "image/png"}, body: Buffer.from([137,80,78,71,13,10,26,10,0])}).catch(() => null);
     await vi.waitFor(() => expect(moderateImage).toHaveBeenCalledTimes(1));
     controller.abort();
     await upload;

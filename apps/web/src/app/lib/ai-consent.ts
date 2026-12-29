@@ -7,6 +7,7 @@ import type { RoomAiState } from "@conclave/ai/room";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import {
   agreedCompaniesSchema,
+  aiConsentCompanySchema,
   VOICE_ASSISTANT_COMPANIES,
   type AiConsentCompany as ConsentCompany,
 } from "@conclave/meeting-core/ai-consent";
@@ -244,6 +245,30 @@ export const saveToldCompanies = (
 ): void => {
   try {
     window.sessionStorage.setItem(toldStorageKey(roomId), JSON.stringify({ startedAt, told, agreed }));
+  } catch {}
+};
+
+const GAME_ANSWERS_STORAGE_KEY = "conclave:game-answers";
+const gameAnswersChoiceSchema = z.object({
+  instanceId: z.string(),
+  answers: z.partialRecord(aiConsentCompanySchema, z.boolean()),
+});
+export type GameAnswersChoice = z.infer<typeof gameAnswersChoiceSchema>;
+
+export const readGameAnswersChoice = (): GameAnswersChoice | null => {
+  try {
+    const stored: unknown = JSON.parse(
+      window.sessionStorage.getItem(GAME_ANSWERS_STORAGE_KEY) ?? "null",
+    );
+    return gameAnswersChoiceSchema.safeParse(stored).data ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveGameAnswersChoice = (choice: GameAnswersChoice): void => {
+  try {
+    window.sessionStorage.setItem(GAME_ANSWERS_STORAGE_KEY, JSON.stringify(choice));
   } catch {}
 };
 

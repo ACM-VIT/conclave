@@ -289,10 +289,16 @@ describe("long shot with an answer judge", () => {
     const first = prompt.answers[0];
     expect(await submit(session, view(session).turnPlayerId, first.display, null)).toEqual({ ok: true });
     const holder = view(session).turnPlayerId;
-    const decide = fakeDecider({ repeat: "u0" });
-    expect(await submit(session, holder, "another name for it", decide)).toEqual({ ok: true });
+    const listedAgain = fakeDecider({ listed: "a0" });
+    expect(await submit(session, holder, "another name for it", listedAgain)).toEqual({ ok: true });
     expect(view(session).lastMiss).toMatchObject({ reason: "used", text: first.display });
     expect(view(session).turnPlayerId).toBe(holder);
+
+    await submit(session, holder, offList, fakeDecider());
+    const next = view(session).turnPlayerId;
+    await submit(session, next, "the berry from Zzyzx", fakeDecider({ repeat: "u0" }));
+    expect(view(session).lastMiss).toMatchObject({ reason: "used", text: offList });
+    expect(view(session).turnPlayerId).toBe(next);
   });
 
   it("keeps text the judge rejected as unsafe out of the room", async () => {
