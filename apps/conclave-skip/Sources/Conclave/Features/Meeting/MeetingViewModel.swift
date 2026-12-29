@@ -12915,6 +12915,7 @@ final class MeetingViewModel {
                 await self.requestConclaveAssistantAnswer(
                     question: question,
                     questionMessageId: questionMessage.id,
+                    questionTimestamp: questionMessage.timestamp,
                     context: actionContext,
                     recapRequestId: recapRequestId
                 )
@@ -12931,6 +12932,7 @@ final class MeetingViewModel {
     private func requestConclaveAssistantAnswer(
         question: String,
         questionMessageId: String,
+        questionTimestamp: Date? = nil,
         context: CallActionContext,
         answerId retryAnswerId: String? = nil,
         recapRequestId: String = ""
@@ -12947,7 +12949,8 @@ final class MeetingViewModel {
         )
         conclaveAssistant.begin(answerId: answerId, question: normalizedQuestion, questionMessageId: questionMessageId)
         if retryAnswerId == nil {
-            appendConclaveAssistantPlaceholder(id: answerId, timestamp: Date(), roomId: state.roomId)
+            let timestamp = questionTimestamp?.addingTimeInterval(0.001) ?? Date()
+            appendConclaveAssistantPlaceholder(id: answerId, timestamp: timestamp, roomId: state.roomId)
         }
 
         do {
