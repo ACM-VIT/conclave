@@ -599,6 +599,8 @@ export function useMeetMedia({
   const applyLatestCameraQualitySettingsRef = useRef<
     (signature: string) => Promise<void>
   >(async () => {});
+  const isCameraHeldBackRef = useRef(isCameraHeldBack);
+  const hasDeferredCameraUpdateRef = useRef(false);
   const applyLatestScreenShareQualitySettingsRef = useRef<
     (signature: string) => Promise<void>
   >(async () => {});
@@ -3181,14 +3183,18 @@ export function useMeetMedia({
       forceCaptureRefresh = false,
     ): Promise<void> => {
       const requestedIn = captureGeneration();
-      return runCameraTrackOperation(() =>
-        performVideoQualityUpdate(
+      return runCameraTrackOperation(async () => {
+        if (isCameraHeldBackRef.current) {
+          hasDeferredCameraUpdateRef.current = true;
+          return;
+        }
+        await performVideoQualityUpdate(
           quality,
           networkProfileOverride,
           forceCaptureRefresh,
           requestedIn,
-        ),
-      );
+        );
+      });
     },
     [performVideoQualityUpdate, runCameraTrackOperation],
   );
@@ -3201,6 +3207,13 @@ export function useMeetMedia({
     if (connectionState !== "joined" || isCameraOff) return;
     await updateVideoQuality(videoQualityRef.current, undefined, true);
   };
+
+  useEffect(() => {
+    isCameraHeldBackRef.current = isCameraHeldBack;
+    if (isCameraHeldBack || !hasDeferredCameraUpdateRef.current) return;
+    hasDeferredCameraUpdateRef.current = false;
+    void cameraQualitySettingsQueueRef.current?.request("deferred");
+  }, [isCameraHeldBack]);
 
   applyLatestScreenShareQualitySettingsRef.current = async () => {
     const producer = screenProducerRef.current;
@@ -3234,14 +3247,13 @@ export function useMeetMedia({
       settings: mediaQualitySettings.camera,
       effectsActive: activeVideoEffectsCount > 0,
     });
-    if (signature === previousCameraQualitySettingsRef.current || isCameraHeldBack) return;
+    if (signature === previousCameraQualitySettingsRef.current) return;
     previousCameraQualitySettingsRef.current = signature;
     if (connectionState !== "joined" || isCameraOff) return;
     void cameraQualitySettingsQueueRef.current?.request(signature);
   }, [
     activeVideoEffectsCount,
     connectionState,
-    isCameraHeldBack,
     isCameraOff,
     mediaQualitySettings.camera,
   ]);
@@ -3280,6 +3292,7 @@ export function useMeetMedia({
       const claim = claimDevice("video");
       if (
         isObserverMode ||
+        isCameraHeldBackRef.current ||
         isMediaRecoveryBlocked() ||
         !claimHolds(claim) ||
         cameraRecoveryInFlightRef.current ||

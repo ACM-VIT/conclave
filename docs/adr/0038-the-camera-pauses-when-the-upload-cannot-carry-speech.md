@@ -12,6 +12,7 @@ Measured with a real Chrome and a shaped link:
 - **A stopped layer keeps sending.** After every layer went to `active: false`, Chrome 156 still sent 100 to 300 kbps of resent video for about 10 seconds.
 - **An inactive transceiver stops at once.** `producer.pause()` with `zeroRtpOnPause` took video, including resends, to zero within a second.
 - **Old reports look like new ones.** Chrome keeps the last `remote-inbound-rtp` row of a stopped layer for as long as the sender exists. We saw rows 112 seconds old with 90% loss. Healthy streams report at least every 1.5 seconds.
+- **Old network paths look active.** After an ICE restart Chrome keeps the earlier candidate pairs as `nominated`, with their last round trip. Only `selectedCandidatePairId` on the `transport` row names the path in use.
 - **The bandwidth estimate alone cannot tell when the link is back.** With only speech on the link there is little to measure, so the estimate stays near 30 kbps on a link that is open again.
 - **Speech can fill the link alone.** A 16 kbps voice sends 50 packets a second, about 59 kbps with headers. Once the queue overflows, Chrome also resends 30 to 80 speech packets a second. A person who talks without a gap can keep an 80 kbps link full this way with no camera at all.
 
@@ -30,7 +31,8 @@ The person's own tile, also in the mini view, says "Others can't see you" from t
 
 - Code that writes encodings, such as network profiles, screen share, camera settings and top-layer parking ([ADR 0056](0056-a-camera-parks-its-top-layer-by-bitrate.md)), needs no knowledge of the pause. None of those writes can start an inactive transceiver.
 - Media recovery and the camera watchdog already ignore a paused producer. The pause also clears the camera from the streams recovery counts as failing ([ADR 0025](0025-media-recovery-state-records-what-happened.md)).
-- The app starts no camera swap or capture restore while the camera is held back, and new camera settings wait until it sends again. mediasoup-client runs one operation at a time and holds the queue until the server answers, so a swap on a dying link would delay the next pause.
+- The app starts no camera swap or capture restore while the camera is held back, and new camera settings or a video quality from the server wait until it sends again. `updateVideoQuality` and `applyWebcamProducerTopologyReplacement` in `useMeetMedia` enforce this, because a change can already be queued when the pause starts. mediasoup-client runs one operation at a time and holds the queue until the server answers, so a swap on a dying link would delay the next pause.
+- The pause outlives a reconnect and ends with the call, so the next room starts without it. A new transport starts without the estimate and counters of the last one.
 - A swap that was already waiting for the server when the link failed still delays the first pause.
 - A camera producer that anything else creates during a pause is paused at the next check, within a second.
 - Muting changes nothing by itself and starts no reconnect. A trial can then succeed, because the link has room without speech. The camera pauses again if the link cannot carry the first words after unmuting.
