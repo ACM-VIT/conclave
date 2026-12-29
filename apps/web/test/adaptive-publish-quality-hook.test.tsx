@@ -315,6 +315,31 @@ describe("a camera held back on a weak upload", () => {
     await target.advance(4_000);
     expect(target.of("update-video-quality")).toHaveLength(1);
   });
+
+  it("does not retry a capture restore that failed after the hold began", async () => {
+    const target = createPublishRig({
+      captureSettings: { width: 640, height: 360, frameRate: 15 },
+    });
+    rig = target;
+    let fail!: (error: Error) => void;
+    const update = target.refs.updateVideoQualityRef.current;
+    target.refs.updateVideoQualityRef.current = async () => {
+      target.refs.updateVideoQualityRef.current = update;
+      await new Promise<never>((_, reject) => {
+        fail = reject;
+      });
+    };
+    await target.mount();
+    await target.advance(6_000);
+    await target.set({ isCameraHeldBack: true });
+    fail(new Error("capture refresh failed"));
+    await target.advance(60_000);
+    expect(captureRefreshes(target)).toEqual([]);
+
+    await target.set({ isCameraHeldBack: false });
+    await target.advance(4_000);
+    expect(captureRefreshes(target)).toHaveLength(1);
+  });
 });
 
 describe("screen share", () => {

@@ -136,7 +136,6 @@ const CPU_LIVE_CAP_AFTER_MS = 6000;
 const CPU_SCREEN_SHARE_POOR_CAP_AFTER_MS = 20000;
 const CPU_LIVE_RESTORE_AFTER_MS = 15000;
 const MAX_AUTO_UPGRADE_PARTICIPANTS = 4;
-const STANDARD_CAPTURE_RESTORE_RETRY_MS = 1000;
 const STANDARD_CAPTURE_RESTORE_FAILURE_RETRY_MS = 15000;
 const STANDARD_CAPTURE_RESTORE_COOLDOWN_MS = 120000;
 const STANDARD_CAPTURE_MIN_WIDTH = 960;
@@ -585,7 +584,6 @@ export function useAdaptivePublishQuality({
     signature: string;
     at: number;
   } | null>(null);
-  const standardCaptureRestoreRetryTimeoutRef = useRef<number | null>(null);
   const cameraCaptureCadenceApplicationRef = useRef<{
     signature: string;
     retryAfter: number;
@@ -1136,21 +1134,6 @@ export function useAdaptivePublishQuality({
   );
 
   const restoreConfiguredCaptureIfNeeded = useCallback(async () => {
-    const scheduleRestoreRetry = (
-      delayMs = STANDARD_CAPTURE_RESTORE_RETRY_MS,
-    ) => {
-      if (
-        typeof window === "undefined" ||
-        standardCaptureRestoreRetryTimeoutRef.current !== null
-      ) {
-        return;
-      }
-      standardCaptureRestoreRetryTimeoutRef.current = window.setTimeout(() => {
-        standardCaptureRestoreRetryTimeoutRef.current = null;
-        void restoreConfiguredCaptureIfNeeded();
-      }, delayMs);
-    };
-
     if (isCameraOff || isCameraHeldBack) return;
     if (
       typeof document !== "undefined" &&
@@ -1158,10 +1141,7 @@ export function useAdaptivePublishQuality({
     ) {
       return;
     }
-    if (updateInFlightRef.current) {
-      scheduleRestoreRetry();
-      return;
-    }
+    if (updateInFlightRef.current) return;
     const webcamProducer = videoProducerRef.current;
     const producerTrack = webcamProducer?.track ?? null;
     const rawCaptureTrack =
@@ -1203,10 +1183,6 @@ export function useAdaptivePublishQuality({
       return;
     }
 
-    if (standardCaptureRestoreRetryTimeoutRef.current !== null) {
-      window.clearTimeout(standardCaptureRestoreRetryTimeoutRef.current);
-      standardCaptureRestoreRetryTimeoutRef.current = null;
-    }
     updateInFlightRef.current = true;
     try {
       lastStandardCaptureRestoreAttemptRef.current = {
@@ -1250,7 +1226,6 @@ export function useAdaptivePublishQuality({
         "[Meets] Adaptive configured camera capture restore failed:",
         error,
       );
-      scheduleRestoreRetry(STANDARD_CAPTURE_RESTORE_FAILURE_RETRY_MS);
     } finally {
       updateInFlightRef.current = false;
       writeDebugSnapshot();
@@ -1547,10 +1522,6 @@ export function useAdaptivePublishQuality({
       senderParametersMutatedProducerIdRef.current = null;
       liveProducerProfileQueueRef.current?.clearPending();
       lastStandardCaptureRestoreAttemptRef.current = null;
-      if (standardCaptureRestoreRetryTimeoutRef.current !== null) {
-        window.clearTimeout(standardCaptureRestoreRetryTimeoutRef.current);
-        standardCaptureRestoreRetryTimeoutRef.current = null;
-      }
       writeDebugSnapshot();
       return;
     }
@@ -1727,10 +1698,6 @@ export function useAdaptivePublishQuality({
     return () => {
       window.clearInterval(interval);
       liveProducerProfileQueueRef.current?.clearPending();
-      if (standardCaptureRestoreRetryTimeoutRef.current !== null) {
-        window.clearTimeout(standardCaptureRestoreRetryTimeoutRef.current);
-        standardCaptureRestoreRetryTimeoutRef.current = null;
-      }
     };
   }, [
     availableOutgoingBitrateBps,
