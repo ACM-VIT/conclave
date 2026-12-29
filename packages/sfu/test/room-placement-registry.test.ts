@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { normalizeSfuRegion } from "../server/regions.js";
 import {
   LocalRoomRegistry,
   hasUsableLeaseDeadline,
@@ -17,7 +18,7 @@ describe("room placement registry", () => {
     const registry = new LocalRoomRegistry({
       instanceId: "sfu-a",
       instanceUrl: "https://sfu-a.example",
-      region: "me-central",
+      region: normalizeSfuRegion("me-central")!,
       ttlMs: 45_000,
       placementTtlMs: 20_000,
       now: () => now++,
