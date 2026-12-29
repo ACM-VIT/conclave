@@ -1106,6 +1106,7 @@ interface UseMeetSocketOptions {
     setChatOverlayMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
     setUnreadCount: React.Dispatch<React.SetStateAction<number>>;
     isChatOpenRef: React.MutableRefObject<boolean>;
+    isSenderHidden: (userId: string) => boolean;
   };
   onTtsMessage?: (payload: {
     userId: string;
@@ -9335,6 +9336,7 @@ export function useMeetSocket({
               const { message: normalized, ttsText } =
                 normalizeChatMessage(message);
               chat.setChatMessages((prev) => [...prev, normalized]);
+              if (chat.isSenderHidden(normalized.userId)) return;
               if (normalized.userId !== userId) {
                 chat.setChatOverlayMessages((prev) => [...prev, normalized]);
                 setTimeout(() => {

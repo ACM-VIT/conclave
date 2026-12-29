@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type { Env, PersistedSnapshot, Viewer } from "../transcript-worker/src/types";
 import { captionLanguageLabel } from "../src/app/lib/caption-languages";
@@ -83,7 +84,14 @@ async function worker(env: Partial<Env>, saved?: Snapshot) {
   } as unknown as Viewer;
   room.viewers.set(viewer.socket, viewer);
   const request = (type: string, language?: string) =>
-    room.startSession(viewer, { type, transcriptModel: SARVAM, qaModel: "gpt-6.1-sol", transportMode: "sfu", language });
+    room.startSession(viewer, {
+      type,
+      transcriptModel: SARVAM,
+      qaModel: "gpt-6.1-sol",
+      transportMode: "sfu",
+      agreedCompanies: AI_CONSENT_COMPANIES,
+      language,
+    });
   return {
     start: (language?: string) => request("session.start", language),
     takeover: (language?: string) => request("session.takeover", language),

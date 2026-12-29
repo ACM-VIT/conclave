@@ -1,5 +1,6 @@
 import { TRANSCRIPTION_LINE_DEADLINE_MS } from "../transcript-worker/src/constants";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import { connectSarvamTranscription } from "../transcript-worker/src/transcription/sarvam";
 import type {
@@ -41,6 +42,7 @@ const roomSession = {
   transcriptModel: "gpt-live-transcribe",
   qaModel: "gpt-6.1-sol",
   transportMode: "sfu",
+  agreedCompanies: AI_CONSENT_COMPANIES,
 };
 
 async function fixture(env: Partial<Env> = {}) {

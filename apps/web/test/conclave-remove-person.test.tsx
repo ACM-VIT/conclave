@@ -35,29 +35,30 @@ const socketRef = {
       return {
         emit: (
           event: string,
-          data: { userId: string; stayId?: string },
+          data: { userId: string; stayId?: string; content?: string },
           done: (error: null, response: unknown) => void,
         ) => {
+          if (event === "conclaveAnswer") done(null, { success: true });
+          if (event === "sendChat") {
+            done(null, {
+              success: true,
+              message: {
+                id: "question",
+                content: data.content,
+                userId: "me",
+                displayName: "Me",
+                timestamp: Date.now(),
+              },
+            });
+          }
           if (event !== "kickUser") return;
           removals.push(data);
           answerRemoval((response) => done(null, response));
         },
       };
     },
-    emit(event: string, data: { content?: string }, done?: (result: unknown) => void) {
+    emit(event: string, _data: object, done?: (result: unknown) => void) {
       if (event === "conclave:authorize") done?.({ token: "fixture-token" });
-      if (event === "sendChat") {
-        done?.({
-          success: true,
-          message: {
-            id: "question",
-            content: data.content,
-            userId: "me",
-            displayName: "Me",
-            timestamp: Date.now(),
-          },
-        });
-      }
     },
   } as unknown as Socket,
 };
@@ -65,6 +66,11 @@ const socketRef = {
 function Call() {
   chat = useMeetChat({
     socketRef,
+    roomId: "room",
+    isInMeeting: true,
+    confirmAiUse: async () => true,
+    agreedCompanies: () => ["openai"],
+    agreeAfterRefusal: async () => false,
     currentUserId: "me",
     isAdmin: isHost,
     getPeopleInCall: () => people,
@@ -77,6 +83,7 @@ function Call() {
         message={message as AssistantChatMessage}
         isNew={false}
         onToolApproval={chat.resolveAssistantToolApproval}
+        onReport={() => {}}
       />
     ));
 }
@@ -231,6 +238,35 @@ describe("the card that removes someone", () => {
     expect(container.textContent).toContain(
       "Couldn’t remove Sam. Admin privileges required",
     );
+  });
+
+  it("offers a report of an answer the room has, not of the private one", async () => {
+    const canReport = () => container.querySelector('[aria-label="Report"]') !== null;
+    people = [person("sam#1", "Sam")];
+    await hostAsksToRemove("Sam");
+    expect(canReport()).toBe(false);
+    await press("Remove");
+    expect(container.textContent).toContain("Removed Sam.");
+    expect(canReport()).toBe(false);
+
+    await hostAsks("when do we ship?", [{ type: "delta", delta: "On Friday." }, { type: "done" }].map(sse).join(""));
+    expect(canReport()).toBe(true);
+  });
+
+  it("does not count as the recap a host asked for", async () => {
+    people = [person("sam#1", "Sam")];
+    vi.stubGlobal("fetch", async () =>
+      new Response(sse({ type: "remove_person", name: "Sam" }), {
+        headers: { "content-type": "text/event-stream" },
+      }),
+    );
+    await render();
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await chat.askAssistant("@Conclave wrap up the meeting");
+    });
+    expect(outcome).toBe("needs_approval");
+    expect(button("Remove")).toBeDefined();
   });
 
   it("shows a name full of markup as plain text", async () => {

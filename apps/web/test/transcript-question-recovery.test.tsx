@@ -5,6 +5,7 @@ import {afterEach, expect, it, vi} from "vitest";
 import {useMeetingTranscript} from "../src/app/hooks/useMeetingTranscript";
 import type {TranscriptSessionState} from "@conclave/meeting-core/transcript-types";
 
+const consent = { agreedCompanies: () => ["openai" as const], agreeAfterRefusal: async () => false };
 afterEach(() => {vi.unstubAllGlobals(); vi.useRealTimers();});
 it.each(["idle", "starting", "takeover_needed", "error", "disconnect", "controller reconnect"])("handles an active question during %s", async reason => {
   vi.useFakeTimers();
@@ -29,7 +30,7 @@ it.each(["idle", "starting", "takeover_needed", "error", "disconnect", "controll
   const display = () => "Ada";
   let controller!: ReturnType<typeof useMeetingTranscript>;
   function Harness() {
-    controller = useMeetingTranscript({roomId: "room", isJoined: true, currentUserId: "alice", currentDisplayName: "Alice", isMuted: true, localStream: null, participants, activeSpeakerId: null, resolveDisplayName: display, getTranscriptToken: token});
+    controller = useMeetingTranscript({roomId: "room", isJoined: true, currentUserId: "alice", currentDisplayName: "Alice", isMuted: true, localStream: null, participants, activeSpeakerId: null, resolveDisplayName: display, getTranscriptToken: token, ...consent});
     return null;
   }
   const root = createRoot(document.createElement("div"));
