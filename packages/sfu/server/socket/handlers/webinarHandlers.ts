@@ -26,7 +26,7 @@ import type { Room } from "../../../config/classes/Room.js";
 import { forgetLostSeat, type ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
-import { getRoomChannelId, noteRoomRunning, saveRoomRunning } from "../../rooms.js";
+import { getRoomChannelId, saveBeforePublishing } from "../../rooms.js";
 import { notifyRoomConfig, saveLiveWebinarCode } from "../../scheduledWebinarScheduler.js";
 import { STORE_UNAVAILABLE_MESSAGE } from "../../http/controlPlaneReplies.js";
 import { Logger } from "../../../utilities/loggers.js";
@@ -101,15 +101,12 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
       );
       return saved?.ok ? null : saved?.message ?? STORE_UNAVAILABLE_MESSAGE;
     }
-    if (!(await saveRoomRunning(state, room, { webinarInviteCodeHash: inviteCodeHash }))) {
-      return STORE_UNAVAILABLE_MESSAGE;
-    }
-    if (webinarConfig.scheduledWebinarId) return saveCode(room, inviteCodeHash);
-    if (setWebinarInviteCodeHash(webinarConfig, inviteCodeHash)) {
-      noteRoomRunning(state, room);
-      notify(room.channelId);
-    }
-    return null;
+    const isSaved = await saveBeforePublishing(state, room, { webinarInviteCodeHash: inviteCodeHash }, () => {
+      if (webinarConfig.scheduledWebinarId) return;
+      if (setWebinarInviteCodeHash(webinarConfig, inviteCodeHash)) notify(room.channelId);
+    });
+    if (!isSaved) return STORE_UNAVAILABLE_MESSAGE;
+    return webinarConfig.scheduledWebinarId ? saveCode(room, inviteCodeHash) : null;
   };
 
   socket.on(

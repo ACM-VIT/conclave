@@ -13,7 +13,7 @@ Nothing limited wrong codes either. Hosts pick short codes, and a guess cost one
 
 The code of a scheduled webinar lives in its schedule, wherever the host set it. Host controls commits it there first and changes the room only once that is saved, so the later of two changes wins by revision. Every attendee join reads the schedule and applies it to the room before the code is checked, also on a link the host replaced.
 
-An unscheduled webinar has no schedule, so its code goes in the room's recovery record (ADR 0027), as the same HMAC, and comes back with the call. The room keeps its old code until that record is saved, and then saves once more, since another change to the call may have written the old code in between. Webinar mode and the link do not come back: the old link lets nobody in until the host turns the webinar on again.
+An unscheduled webinar has no schedule, so its code goes in the room's recovery record (ADR 0027), as the same HMAC, and comes back with the call. The room keeps its old code until that record is saved. Another change to the call may write the old code over it in between, so the room saves again until its own record is the newest, and only then uses the new code and tells the host. Codes are saved one after another. A room that closed meanwhile writes nothing more, and an SFU that cannot confirm it has the room refuses the change. Webinar mode and the link do not come back: the old link lets nobody in until the host turns the webinar on again.
 
 A schedule that says it has a code but holds none that can be read gets a code nothing matches, so nobody comes in until the host sets a new one.
 
@@ -41,6 +41,7 @@ Wrong codes are counted per webinar on the SFU that has the room. A person, by a
 - `packages/sfu/server/scheduledWebinarScheduler.ts`: `saveLiveWebinarCode`, `applyScheduledRoomControls`
 - `packages/sfu/server/controlPlane/webinarCommands.ts`: `setWebinarInviteCode`
 - `packages/sfu/server/socket/handlers/webinarHandlers.ts`: `saveCode`
+- `packages/sfu/server/rooms.ts`: `saveBeforePublishing`
 - `packages/sfu/server/webinar.ts`: `UNREADABLE_INVITE_CODE_HASH`, `unscheduledCodeOf`, `holdWebinarLinkSlug`
 - `packages/sfu/server/webinarCodeGuesses.ts`: `createWebinarCodeGuesses`, `networkOf`
 - `packages/sfu/server/apps/authority/rate.ts`: `RateBuckets`

@@ -62,6 +62,8 @@ export type RoomRecoveryRecord = {
 
 export type RoomRecoverySnapshot = Readonly<Omit<RoomRecoveryRecord, "generation">>;
 
+export type StagedRecovery = Partial<Pick<RoomRecoverySnapshot, "webinarInviteCodeHash">>;
+
 /**
  * Where records are kept. A room writes only on top of a record it wrote
  * itself, or of the one it took over when it was created, so a room an SFU
@@ -138,7 +140,8 @@ export type RoomRecoveryLedger = {
   forgetOwner: RoomRecoveryStore["forgetOwner"];
   noteRunning: (room: LedgerRoom) => void;
   noteOver: (room: OverRoom) => void;
-  runningRecord: (room: LedgerRoom) => RoomRecoverySnapshot;
+  runningRecord: (room: LedgerRoom, staged?: StagedRecovery) => RoomRecoverySnapshot;
+  isNewestRecord: (room: LedgerRoom, record: RoomRecoverySnapshot) => boolean;
   overRecord: (room: OverRoom) => RoomRecoverySnapshot;
   saveRecord: (
     room: Pick<Room, "channelId" | "takesOverRecordOf">,
@@ -415,8 +418,9 @@ export const createRoomRecoveryLedger = (
     return landing;
   };
 
-  const runningRecord = (room: LedgerRoom): RoomRecoverySnapshot =>
-    Object.freeze({
+  const newestRecords = new WeakMap<LedgerRoom, RoomRecoverySnapshot>();
+  const runningRecord = (room: LedgerRoom, staged: StagedRecovery = {}): RoomRecoverySnapshot => {
+    const record = Object.freeze({
         liveAt: Date.now(),
         hostUserKey: room.hostUserKey,
         adminUserKeys: [...room.adminUserKeys],
@@ -443,7 +447,11 @@ export const createRoomRecoveryLedger = (
               earlierPassGenerations: passesStillOut(room.earlierPassGenerations),
             }
           : {}),
+        ...staged,
       });
+    newestRecords.set(room, record);
+    return record;
+  };
   const overRecord = (room: OverRoom): RoomRecoverySnapshot =>
     Object.freeze({
       liveAt: null,
@@ -473,6 +481,7 @@ export const createRoomRecoveryLedger = (
   return {
     forgetOwner: store.forgetOwner,
     runningRecord,
+    isNewestRecord: (room, record) => newestRecords.get(room) === record,
     overRecord,
     saveRecord,
     fence: async (room, generation, createdBy) => {

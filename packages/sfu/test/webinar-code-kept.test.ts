@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { updateWebinar, webinarById } from "../server/controlPlane/webinarCommands.js";
 import { done } from "../server/controlPlane/model.js";
 import type { ControlPlaneStore } from "../server/controlPlane/store.js";
+import { cleanupRoom } from "../server/rooms.js";
+import { RoomLeaseExpiredError } from "../server/roomRegistry.js";
 import { closeRecordedCalls, durable, sit, startSfu, type Durable, type Sfu } from "./support/recordedCall.js";
 import {
   account,
@@ -58,6 +60,18 @@ const holdable = () => {
       return { waiting, open, fail };
     },
   };
+};
+
+const slowToSave = async () => {
+  const stores = durable();
+  const { through, hold } = holdable();
+  const sfu = await startSfu({
+    ...stores,
+    recovery: { ...stores.recovery, write: (...record) => through(() => stores.recovery.write(...record)) },
+  });
+  const host = await hostOf(sfu, ROOM);
+  await host.ask("webinar:updateConfig", { enabled: true });
+  return { stores, sfu, host, hold };
 };
 
 const twoSfus = async (stores: Durable = durable()) => ({
@@ -199,21 +213,9 @@ describe("a webinar whose code cannot be read", () => {
 });
 
 describe("while the code of an unscheduled webinar is being saved", () => {
-  const slowToSave = async () => {
-    const stores = durable();
-    const { through, hold } = holdable();
-    const recovery: Durable["recovery"] = {
-      ...stores.recovery,
-      write: (...record) => through(() => stores.recovery.write(...record)),
-    };
-    const sfu = await startSfu({ ...stores, recovery });
-    const host = await hostOf(sfu, ROOM);
-    return { stores, sfu, host, hold };
-  };
-
   it("asks for the old one until the save is through", async () => {
     const { sfu, host, hold } = await slowToSave();
-    await host.ask("webinar:updateConfig", { enabled: true, inviteCode: CODE });
+    await host.ask("webinar:updateConfig", { inviteCode: CODE });
     const { slug } = await host.ask("webinar:generateLink");
     const save = hold();
     const answer = host.tell("webinar:updateConfig", { inviteCode: null });
@@ -227,7 +229,6 @@ describe("while the code of an unscheduled webinar is being saved", () => {
 
   it("is not lost to another change to the call made in between", async () => {
     const { stores, sfu, host, hold } = await slowToSave();
-    await host.ask("webinar:updateConfig", { enabled: true });
     const save = hold();
     const answer = host.ask("webinar:updateConfig", { inviteCode: LIVE });
     await save.waiting;
@@ -238,6 +239,84 @@ describe("while the code of an unscheduled webinar is being saved", () => {
     const second = await startSfu(stores);
     const next = await hostOf(second, ROOM);
     expect(await next.ask("webinar:getConfig")).toMatchObject({ requiresInviteCode: true });
+  });
+});
+
+describe("a code of an unscheduled webinar that is still being saved when the call changes under it", () => {
+  const UNSAVED = { error: "Couldn't save, try again." };
+
+  it("moves to the next SFU together with the hosts", async () => {
+    const { stores, sfu, host, hold } = await slowToSave();
+    const save = hold();
+    host.socket.emit("webinar:updateConfig", { inviteCode: LIVE }, () => {});
+    await save.waiting;
+    const drained = drain(sfu);
+    await vi.waitFor(() => expect(sfu.state.rooms.size).toBe(0));
+    save.open();
+    await drained;
+    await vi.waitFor(() => expect(sfu.state.roomCommitsInFlight.size).toBe(0));
+
+    const second = await startSfu(stores);
+    const { lost } = await second.state.roomRecovery.recall(`conclave:${ROOM}`);
+    expect([lost?.hostUserKey, lost?.webinarInviteCodeHash].map((kept) => typeof kept)).toEqual(["string", "string"]);
+  });
+
+  it("does not bring back a call everybody left meanwhile", async () => {
+    const { stores, sfu, host, hold } = await slowToSave();
+    const save = hold();
+    host.socket.emit("webinar:updateConfig", { inviteCode: LIVE }, () => {});
+    await save.waiting;
+    const room = sfu.state.rooms.get(`conclave:${ROOM}`)!;
+    host.leave();
+    await vi.waitFor(() => expect(room.isEmpty()).toBe(true));
+    cleanupRoom(sfu.state, room);
+    save.open();
+    await vi.waitFor(() => expect(sfu.state.roomCommitsInFlight.size).toBe(0));
+
+    expect(await stores.recovery.read(`conclave:${ROOM}`)).toMatchObject({ liveAt: null, webinarInviteCodeHash: null });
+  });
+
+  it("is not called saved when another change wrote the old one over it", async () => {
+    const { stores, sfu, host, hold } = await slowToSave();
+    const save = hold();
+    const answer = host.tell("webinar:updateConfig", { inviteCode: LIVE });
+    await save.waiting;
+    sfu.state.rooms.get(`conclave:${ROOM}`)!.grantHost("max@example.test", "promoted");
+    save.open();
+    const again = hold();
+    await again.waiting;
+    again.fail(new Error("the disk is full"));
+
+    expect(await answer).toEqual(UNSAVED);
+    expect(await host.ask("webinar:getConfig")).toMatchObject({ requiresInviteCode: false });
+    await vi.waitFor(async () =>
+      expect(await stores.recovery.read(`conclave:${ROOM}`)).toMatchObject({ webinarInviteCodeHash: null }));
+  });
+
+  it("gives way to the change asked for after it", async () => {
+    const { stores, host, hold } = await slowToSave();
+    const save = hold();
+    const both = [LIVE, null].map((inviteCode) => host.ask("webinar:updateConfig", { inviteCode }));
+    await save.waiting;
+    save.open();
+
+    expect(await Promise.all(both)).toMatchObject([{ success: true }, { config: { requiresInviteCode: false } }]);
+    expect(await stores.recovery.read(`conclave:${ROOM}`)).toMatchObject({ webinarInviteCodeHash: null });
+  });
+
+  it("is refused while the SFU cannot confirm it has the room, and lets go of the new link", async () => {
+    const { sfu, host } = await slowToSave();
+    const { who, sessionId } = account("Max");
+    const other = await sit(sfu, who, { roomId: "def-mnop-xyz", sessionId, opens: true });
+    await other.join();
+    const holds = vi.spyOn(sfu.state.roomRegistry, "holdsLease").mockReturnValue(false);
+    const renews = vi.spyOn(sfu.state.roomRegistry, "renewRoom").mockRejectedValue(new RoomLeaseExpiredError(ROOM));
+
+    expect(await host.tell("webinar:updateConfig", { inviteCode: LIVE, linkSlug: "keynote" })).toEqual(UNSAVED);
+
+    holds.mockRestore();
+    renews.mockRestore();
+    expect(await other.ask("webinar:updateConfig", { linkSlug: "keynote" })).toMatchObject({ config: { linkSlug: "keynote" } });
   });
 });
 

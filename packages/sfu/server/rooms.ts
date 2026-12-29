@@ -16,7 +16,7 @@ import { roomBooking, roomInviteeDecision, updateRoomInvitation, type RoomBookin
 import { meetingByRoomCode } from "./controlPlane/meetingCommands.js";
 import { cleanupRoomBrowser } from "./socket/handlers/sharedBrowserHandlers.js";
 import type { DeferredRoomWrites, SfuState } from "./state.js";
-import type { RecalledRoom, RoomRecoverySnapshot } from "./roomRecoveryLedger.js";
+import type { RecalledRoom, StagedRecovery } from "./roomRecoveryLedger.js";
 import { holdsRoomLease, type LeasedRoom } from "./roomLease.js";
 import { clearWebinarLinkSlug, setWebinarInviteCodeHash } from "./webinar.js";
 import {
@@ -442,20 +442,55 @@ export const noteMeetingOver = (
   );
 };
 
-export const saveRoomRunning = (
-  state: SfuState,
-  room: Room,
-  staged: Partial<Pick<RoomRecoverySnapshot, "webinarInviteCodeHash">> = {},
-): Promise<boolean> => {
-  if (!room.recordsItsCall) return Promise.resolve(true);
-  const record = { ...state.roomRecovery.runningRecord(room), ...staged };
-  return writeSharedRoomState(state, room, "its recovery record", (generation) =>
+export const noteRoomRunning = (state: SfuState, room: Room): void => {
+  if (!room.recordsItsCall) return;
+  const record = state.roomRecovery.runningRecord(room);
+  void writeSharedRoomState(state, room, "its recovery record", (generation) =>
     state.roomRecovery.saveRecord(room, record, generation),
   );
 };
 
-export const noteRoomRunning = (state: SfuState, room: Room): void => {
-  void saveRoomRunning(state, room);
+const stagedSaves = new WeakMap<Room, Promise<boolean>>();
+
+const saveStaged = async (
+  state: SfuState,
+  room: Room,
+  staged: StagedRecovery,
+  publish: () => void,
+): Promise<boolean> => {
+  for (;;) {
+    if (!(await confirmRoomLease(state, room)) || !isCurrentRoom(state, room)) return false;
+    if (!room.recordsItsCall) break;
+    const record = state.roomRecovery.runningRecord(room, staged);
+    const landed = await withDeadline(
+      writeSharedRoomState(state, room, "its recovery record", (generation) =>
+        state.roomRecovery.saveRecord(room, record, generation),
+      ),
+      false,
+      ROOM_WRITE_COMMIT_MS,
+    );
+    if (!isCurrentRoom(state, room)) return false;
+    if (!landed) {
+      noteRoomRunning(state, room);
+      return false;
+    }
+    if (state.roomRecovery.isNewestRecord(room, record)) break;
+  }
+  publish();
+  return true;
+};
+
+export const saveBeforePublishing = (
+  state: SfuState,
+  room: Room,
+  staged: StagedRecovery,
+  publish: () => void,
+): Promise<boolean> => {
+  const save = (stagedSaves.get(room) ?? Promise.resolve(true)).then(() =>
+    saveStaged(state, room, staged, publish),
+  );
+  stagedSaves.set(room, save.catch(() => false));
+  return save;
 };
 
 // A change to who hosts, or to who has to be let in again, goes to the
