@@ -140,6 +140,16 @@ struct StoppedNotesTests {
         #expect(row.state == .error && row.answerText == "On Fri" && !row.blocks.isEmpty)
     }
 
+    @Test(arguments: ["qa.delta", "qa.final"]) func anAnswerThatComesAfterTheStopChangesNothing(type: String) async throws {
+        let rig = try await notesWithWords()
+        let transcript = rig.viewModel.shell.transcript
+        #expect(transcript.askQuestion("When do we ship?"))
+        let id = try #require(transcript.ask.rowIds.first)
+        stop(rig)
+        rig.say(["type": type, "id": id, "question": "When do we ship?", "answer": "There is no transcript.", "status": "done"])
+        #expect(transcript.ask.row(id).state == .error && transcript.ask.row(id).answerText.isEmpty)
+    }
+
     @Test func aStopWhileThisPhoneWasOfflineKeepsItsCopy() async throws {
         let rig = try await notesWithWords()
         try await dropsTheConnection(rig)

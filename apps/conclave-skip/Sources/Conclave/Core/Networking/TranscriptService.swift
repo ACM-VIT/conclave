@@ -381,7 +381,8 @@ final class TranscriptService {
 
     private static func newRequestId() -> String { UUID().uuidString.lowercased() }
 
-    private static let notesTextTypes: Set<String> = ["segment.delta", "segment.final", "partials.reset", "minutes.updated", "minutes.status"]
+    private static let notesTextTypes: Set<String> = ["segment.delta", "segment.final", "partials.reset", "minutes.updated", "minutes.status",
+                                                      "qa.delta", "qa.final"]
 
     private func handleMessage(_ text: String, generation: Int) {
         guard generation == openGeneration, !didRequestClose else { return }
