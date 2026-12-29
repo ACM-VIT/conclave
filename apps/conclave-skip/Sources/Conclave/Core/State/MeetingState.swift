@@ -669,15 +669,12 @@ final class MeetingState {
     }
 
     static func isSyntheticRosterUserId(_ userId: String) -> Bool {
-        isSystemUserId(userId) || VoiceAssistantSeat.isSeat(userId) || isConclaveAssistantUserId(userId)
+        isSystemUserId(userId) || isConclaveAssistantUserId(userId)
     }
 
     static func systemDisplayName(for userId: String) -> String? {
         if isConclaveAssistantUserId(userId) {
             return ConclaveAssistantChatIdentity.displayName
-        }
-        if VoiceAssistantSeat.isSeat(userId) {
-            return "Voice Agent"
         }
         if isBrowserVideoUserId(userId) {
             return "Shared Browser"

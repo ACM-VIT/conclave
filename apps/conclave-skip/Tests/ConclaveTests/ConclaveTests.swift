@@ -2453,7 +2453,7 @@ final class ConclaveTests: XCTestCase {
     }
 
     @MainActor
-    func testVoiceAgentIdentityIsHiddenFromNativeRosterAndLayout() throws {
+    func testVoiceAssistantIsListedAndLaidOutLikeEveryoneElse() throws {
         let state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
         state.sfuUserId = "local@example.com"
         state.displayName = "Local"
@@ -2470,17 +2470,15 @@ final class ConclaveTests: XCTestCase {
             displayName: "Voice Agent"
         )
 
-        XCTAssertTrue(MeetingState.isSyntheticRosterUserId(agentUserId))
-        XCTAssertFalse(MeetingState.isSystemUserId(agentUserId))
         XCTAssertEqual(state.displayName(for: agentUserId), "Voice Agent")
-        XCTAssertNil(state.participant(for: agentUserId))
-        XCTAssertEqual(state.participantCount, 2)
-        XCTAssertEqual(state.sortedParticipants.map(\.id), ["remote@example.com#remote-session"])
-        XCTAssertEqual(state.visibleGridUserIds, ["remote@example.com#remote-session"])
+        XCTAssertNotNil(state.participant(for: agentUserId))
+        XCTAssertEqual(state.participantCount, 3)
+        XCTAssertEqual(state.sortedParticipants.map(\.id), [agentUserId, "remote@example.com#remote-session"])
+        XCTAssertEqual(state.visibleGridUserIds, [state.userId, agentUserId, "remote@example.com#remote-session"])
     }
 
     @MainActor
-    func testVoiceAgentProducerStateDoesNotCreateNativeRosterParticipant() throws {
+    func testVoiceAssistantAudioCreatesAParticipant() throws {
         let viewModel = isolatedViewModel()
         let agentUserId = "person_7f3c#agent-session-456"
 
@@ -2493,9 +2491,8 @@ final class ConclaveTests: XCTestCase {
             roomId: "room-a"
         ))
 
-        XCTAssertNil(viewModel.state.participants[agentUserId])
-        XCTAssertEqual(viewModel.state.participantCount, 1)
-        XCTAssertEqual(viewModel.state.visibleGridUserIds, [viewModel.state.userId])
+        XCTAssertEqual(viewModel.state.participants[agentUserId]?.isMuted, false)
+        XCTAssertEqual(viewModel.state.participantCount, 2)
     }
 
     @MainActor

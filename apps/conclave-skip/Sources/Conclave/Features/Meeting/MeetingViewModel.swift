@@ -6533,9 +6533,6 @@ final class MeetingViewModel {
             refreshBrowserStage()
             return
         }
-        if VoiceAssistantSeat.isSeat(producerUserId) {
-            return
-        }
         guard !MeetingState.isSystemUserId(producerUserId) else { return }
         if state.isLocalIdentityUserId(producerUserId) {
 

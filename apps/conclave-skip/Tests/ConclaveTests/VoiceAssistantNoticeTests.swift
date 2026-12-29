@@ -19,7 +19,7 @@ struct VoiceAssistantNoticeTests {
     }
 
     private func roster(_ userIds: [String], in viewModel: MeetingViewModel) throws {
-        let users = userIds.map { ["userId": $0, "displayName": "Ann"] }
+        let users = userIds.map { ["userId": $0, "displayName": $0.hasPrefix("person_me") ? "Me" : "Ann"] }
         let json: [String: Any] = ["roomId": "room-a", "users": users]
         viewModel.applyDisplayNameSnapshot(try JSONDecoder().decode(DisplayNameSnapshotNotification.self,
                                                                    from: JSONSerialization.data(withJSONObject: json)))
@@ -81,6 +81,16 @@ struct VoiceAssistantNoticeTests {
         #expect(center.aiNotice?.kind == NoticeKind.liveNotesStarted)
         center.dismiss(id: assistant.id, nowMillis: 1)
         #expect(center.assistantNotice == nil && center.aiNotice != nil)
+    }
+
+    @Test func aSeatThatSaysItIsAnAssistantHidesNobody() throws {
+        let viewModel = call()
+        try roster(["person_me", Self.first], in: viewModel)
+        #expect(viewModel.state.sortedParticipants.map(\.id) == [Self.first])
+        #expect(viewModel.state.displayName(for: Self.first) == "Ann")
+        let person = PeopleParticipantInput.make(userId: Self.first, displayName: "Ann")
+        let actions = PeopleActionPolicy.actions(person, role: .participant, context: .make(viewerRole: .host), pendingAction: "")
+        #expect(actions.contains { $0.action == .remove && $0.isEnabled } && actions.contains { $0.action == .muteForMe })
     }
 
     @Test func aSeatIsFoundByItsSessionAndNotByItsNameOrAddress() {
