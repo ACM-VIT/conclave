@@ -273,10 +273,12 @@ export function createPublishRig(config: RigConfig = {}) {
   };
 
   const transport = config.transport ?? "absent";
+  let transportAnswersLost = false;
   const setProducerTransportNetworkProfile = async (
     profile: WebcamProducerNetworkProfile,
   ): Promise<ProducerTransportNetworkProfileApplication> => {
     effects.push({ at: now(), type: "transport-profile", profile });
+    if (transportAnswersLost) throw new Error("Producer transport profile acknowledgement timed out");
     return {
       transportId: TRANSPORT_ID,
       profile,
@@ -336,6 +338,9 @@ export function createPublishRig(config: RigConfig = {}) {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(ms);
       });
+    },
+    loseTransportAnswers(lost: boolean) {
+      transportAnswersLost = lost;
     },
     async recoverWebcamWithEmergencyCaps() {
       const producer = makeWebcam("standard");

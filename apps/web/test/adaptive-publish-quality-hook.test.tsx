@@ -414,4 +414,20 @@ describe("producer transport authority", () => {
       { at: 10_000, type: "key-frame", producerId },
     ]);
   });
+
+  it("lifts a budget whose answer was lost before the sender of a replacement camera takes over", async () => {
+    const target = await mount({ transport: "supported" });
+    await target.advance(6_000);
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("good");
+    target.loseTransportAnswers(true);
+    await target.set({ dataSaverMode: true });
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("poor");
+    target.loseTransportAnswers(false);
+    await target.recoverWebcamWithEmergencyCaps();
+    await target.set({ dataSaverMode: false });
+    await target.advance(5_000);
+
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("good");
+    expect(fullLayerBitrate(target)).toBe(VP8_FULL_LAYER_BITRATE.good);
+  });
 });

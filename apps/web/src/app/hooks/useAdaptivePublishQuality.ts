@@ -863,6 +863,10 @@ export function useAdaptivePublishQuality({
             error,
           );
           if (wasSupported) {
+            const lastKnown = appliedProducerTransportProfileRef.current;
+            if (lastKnown && isLessConstrainedNetworkProfile(lastKnown.profile, profile)) {
+              appliedProducerTransportProfileRef.current = { ...lastKnown, profile };
+            }
             lastAppliedProfilesRef.current.webcam = null;
             writeDebugSnapshot();
             return;
