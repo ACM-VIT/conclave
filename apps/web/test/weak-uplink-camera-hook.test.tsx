@@ -180,6 +180,16 @@ describe("the camera on an upload too weak for speech", () => {
     expect(call.onPause).toHaveBeenCalledTimes(1);
   });
 
+  it("pauses when speech broke up only at the start of the weak spell", async () => {
+    call = await mountCall();
+    await call.pass(10);
+    call.become(STARVED);
+    await call.pass(1);
+    call.become({ ...OPEN, estimateKbps: 40 });
+
+    expect(await call.secondsUntil(() => call.camera().paused, 10)).toBeLessThanOrEqual(2);
+  });
+
   it("is left alone on an open link", async () => {
     call = await mountCall();
     const pause = vi.spyOn(call.camera(), "pause");
@@ -232,6 +242,21 @@ describe("the camera on an upload too weak for speech", () => {
     await call.pass(60);
 
     expect(call.onPause).not.toHaveBeenCalled();
+  });
+
+  it("waits with the next try until speech is clear, but never longer than 10 s", async () => {
+    await pausedCall();
+    call.become({ ...STARVED_WITHOUT_CAMERA, speechResends: 45 });
+    await call.pass(7);
+    expect(call.camera().paused).toBe(true);
+    call.become({ ...OPEN, estimateKbps: 45 });
+    expect(await call.secondsUntil(() => !call.camera().paused, 10)).toBe(1);
+
+    call.become({ ...STARVED, speechResends: 45 });
+    await call.secondsUntil(() => call.camera().paused, 5);
+    const wait = await call.secondsUntil(() => !call.camera().paused, 30);
+    expect(wait).toBeGreaterThan(6);
+    expect(wait).toBeLessThanOrEqual(10);
   });
 
   it("gets used to a link that became slower during the call", async () => {

@@ -13,25 +13,29 @@ export type UplinkReportMarks = {
 };
 
 export type WeakUplinkCamera =
-  | { camera: "sending"; usualRttMs: number | null; weakSinceMs: number | null }
-  | { camera: "paused"; usualRttMs: number | null; trialAtMs: number }
+  | { camera: "sending"; usualRttMs: number | null; weakSinceMs: number | null; suffered: boolean }
+  | { camera: "paused"; usualRttMs: number | null; sinceMs: number }
   | { camera: "trial"; usualRttMs: number | null; sinceMs: number };
 
 const WEAK_ESTIMATE_BPS = 65_000;
 const ROOMY_ESTIMATE_BPS = 90_000;
 const WEAK_FOR_MS = 2_000;
 const TRIAL_AFTER_MS = 5_000;
+const TRIAL_AT_LATEST_MS = 10_000;
 const TRIAL_MS = 10_000;
 const HARMFUL_RESENDS_PER_SECOND = 20;
 const RTT_RISE_TO_PAUSE_MS = 400;
 const RTT_RISE_TO_END_TRIAL_MS = 250;
 const USUAL_RTT_DRIFT = 1.02;
 
-export const INITIAL_WEAK_UPLINK_CAMERA: WeakUplinkCamera = {
+const sending = (usualRttMs: number | null): WeakUplinkCamera => ({
   camera: "sending",
-  usualRttMs: null,
+  usualRttMs,
   weakSinceMs: null,
-};
+  suffered: false,
+});
+
+export const INITIAL_WEAK_UPLINK_CAMERA = sending(null);
 
 export const NO_UPLINK_REPORTS: UplinkReportMarks = {
   estimateBps: null,
@@ -63,34 +67,33 @@ export const stepWeakUplinkCamera = (
   const pause = (): WeakUplinkCamera => ({
     camera: "paused",
     usualRttMs: null,
-    trialAtMs: nowMs + TRIAL_AFTER_MS,
+    sinceMs: nowMs,
   });
 
   switch (state.camera) {
     case "sending": {
       if (estimateBps > WEAK_ESTIMATE_BPS) {
-        return {
-          camera: "sending",
-          usualRttMs: learnRtt(state.usualRttMs, sample.rttMs),
-          weakSinceMs: null,
-        };
+        return sending(learnRtt(state.usualRttMs, sample.rttMs));
       }
       const weakSinceMs = state.weakSinceMs ?? nowMs;
-      return nowMs - weakSinceMs >= WEAK_FOR_MS &&
-        suffers(sample, state.usualRttMs, RTT_RISE_TO_PAUSE_MS)
+      const suffered =
+        state.suffered || suffers(sample, state.usualRttMs, RTT_RISE_TO_PAUSE_MS);
+      return suffered && nowMs - weakSinceMs >= WEAK_FOR_MS
         ? pause()
-        : { ...state, weakSinceMs };
+        : { ...state, weakSinceMs, suffered };
     }
     case "paused": {
       const usualRttMs = learnRtt(state.usualRttMs, sample.rttMs);
-      return nowMs >= state.trialAtMs
+      const pausedForMs = nowMs - state.sinceMs;
+      const isCalm = !suffers(sample, usualRttMs, RTT_RISE_TO_END_TRIAL_MS);
+      return pausedForMs >= (isCalm ? TRIAL_AFTER_MS : TRIAL_AT_LATEST_MS)
         ? { camera: "trial", usualRttMs, sinceMs: nowMs }
         : { ...state, usualRttMs };
     }
     case "trial": {
       if (suffers(sample, state.usualRttMs, RTT_RISE_TO_END_TRIAL_MS)) return pause();
       return estimateBps >= ROOMY_ESTIMATE_BPS || nowMs - state.sinceMs >= TRIAL_MS
-        ? { camera: "sending", usualRttMs: state.usualRttMs, weakSinceMs: null }
+        ? sending(state.usualRttMs)
         : state;
     }
   }
