@@ -1,14 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  applyWebcamReceiverCapacityProof,
   createWebcamReceiverCapacityProofCache,
-  isWebcamReceiverCapacityProofActive,
   parseWebcamReceiverCapacityProof,
   reduceWebcamReceiverCapacityProofCache,
   selectActiveWebcamReceiverCapacityProof,
   selectStagedWebcamReceiverCapacitySuccessor,
   selectWebcamReceiverCapacityRevocation,
-  shouldAcceptWebcamReceiverCapacityProofRevision,
 } from "../src/app/lib/webcam-receiver-capacity-proof";
 
 const qualified = {
@@ -26,35 +23,25 @@ const qualified = {
   score: 10,
 };
 
+const received = (payloads: unknown[]) =>
+  payloads.reduce<ReturnType<typeof createWebcamReceiverCapacityProofCache>>(
+    (cache, payload) => reduceWebcamReceiverCapacityProofCache(cache, payload, "room-a", 1_000),
+    createWebcamReceiverCapacityProofCache("room-a"),
+  );
+const activeAt = (payloads: unknown[], nowMonotonicMs: number, producerId = "producer-a") =>
+  selectActiveWebcamReceiverCapacityProof(received(payloads), { roomId: "room-a", producerId }, nowMonotonicMs);
+const revoked = { ...qualified, revision: 8, eligible: false, validForMs: 0, reason: "receiver_count" };
+
 describe("webcam receiver-capacity proof", () => {
   it("accepts only producer-bound, room-bound, short-lived proof", () => {
-    const proof = applyWebcamReceiverCapacityProof(
-      null,
-      qualified,
-      { roomId: "room-a", producerId: "producer-a" },
-      1_000,
-    );
-    expect(proof).toEqual({
+    expect(activeAt([qualified], 5_999)).toEqual({
       roomId: "room-a",
       producerId: "producer-a",
       revision: 7,
       basis: "simulcast-full-layer",
       expiresAtMonotonicMs: 6_000,
     });
-    expect(
-      isWebcamReceiverCapacityProofActive(
-        proof,
-        { roomId: "room-a", producerId: "producer-a" },
-        5_999,
-      ),
-    ).toBe(true);
-    expect(
-      isWebcamReceiverCapacityProofActive(
-        proof,
-        { roomId: "room-a", producerId: "producer-a" },
-        6_000,
-      ),
-    ).toBe(false);
+    expect(activeAt([qualified], 6_000)).toBeNull();
   });
 
   it.each([
@@ -65,45 +52,19 @@ describe("webcam receiver-capacity proof", () => {
     [{ ...qualified, currentSpatialLayer: 1 }],
     [{ ...qualified, revision: 1.5 }],
   ])("rejects malformed or unbound grants", (payload) => {
-    expect(
-      applyWebcamReceiverCapacityProof(
-        null,
-        payload,
-        { roomId: "room-a", producerId: "producer-a" },
-        1_000,
-      ),
-    ).toBeNull();
+    expect(activeAt([payload], 1_000)).toBeNull();
   });
 
   it("ignores stale revisions and applies a newer revoke", () => {
-    const current = applyWebcamReceiverCapacityProof(
-      null,
-      qualified,
-      { roomId: "room-a", producerId: "producer-a" },
-      1_000,
-    );
-    expect(
-      applyWebcamReceiverCapacityProof(
-        current,
-        { ...qualified, revision: 6 },
-        { roomId: "room-a", producerId: "producer-a" },
-        2_000,
-      ),
-    ).toBe(current);
-    expect(
-      applyWebcamReceiverCapacityProof(
-        current,
-        {
-          ...qualified,
-          revision: 8,
-          eligible: false,
-          validForMs: 0,
-          reason: "receiver_count",
-        },
-        { roomId: "room-a", producerId: "producer-a" },
-        2_000,
-      ),
-    ).toBeNull();
+    expect(activeAt([qualified, { ...qualified, revision: 6, basis: "single-layer-transition" }], 2_000)?.revision).toBe(7);
+    expect(activeAt([qualified, revoked], 2_000)).toBeNull();
+    expect(activeAt([qualified, revoked, qualified], 2_000)).toBeNull();
+    expect(activeAt([qualified, revoked, { ...qualified, revision: 9 }], 2_000)?.revision).toBe(9);
+    expect(activeAt([qualified, revoked, { ...qualified, producerId: "producer-b", revision: 1 }], 2_000, "producer-b")?.revision).toBe(1);
+  });
+
+  it("lets a proof from another room hide nothing of this one", () => {
+    expect(activeAt([{ ...qualified, roomId: "room-b", revision: 9 }, qualified], 2_000)?.revision).toBe(7);
   });
 
   it("rejects oversized identifiers and inconsistent eligibility", () => {
@@ -119,28 +80,6 @@ describe("webcam receiver-capacity proof", () => {
         eligible: false,
       }),
     ).toBeNull();
-  });
-
-  it("retains revision monotonicity after a revoke or expiry", () => {
-    const latest = { producerId: "producer-a", revision: 8 };
-    expect(
-      shouldAcceptWebcamReceiverCapacityProofRevision(latest, {
-        producerId: "producer-a",
-        revision: 7,
-      }),
-    ).toBe(false);
-    expect(
-      shouldAcceptWebcamReceiverCapacityProofRevision(latest, {
-        producerId: "producer-a",
-        revision: 9,
-      }),
-    ).toBe(true);
-    expect(
-      shouldAcceptWebcamReceiverCapacityProofRevision(latest, {
-        producerId: "producer-b",
-        revision: 1,
-      }),
-    ).toBe(true);
   });
 
   it("accepts a server offer and stages its successor before the producer ref changes", () => {

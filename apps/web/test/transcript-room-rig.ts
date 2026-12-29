@@ -186,8 +186,13 @@ export async function transcriptRoomRig(
   };
   const providerSockets = () => sockets.filter(({ url }) => /\/v1\/realtime|speech-to-text/.test(url));
   const savedTexts = () => room.segments.map(({ text }) => text);
-  const sentMessages = () =>
-    (viewer.socket.send as ReturnType<typeof vi.fn>).mock.calls.map(([raw]) => JSON.parse(raw));
+  const parsedMessages: ReturnType<typeof JSON.parse>[] = [];
+  const sentMessages = () => {
+    const { calls } = (viewer.socket.send as ReturnType<typeof vi.fn>).mock;
+    if (calls.length < parsedMessages.length) parsedMessages.length = 0;
+    for (const [raw] of calls.slice(parsedMessages.length)) parsedMessages.push(JSON.parse(raw));
+    return [...parsedMessages];
+  };
   const broadcastFinals = () =>
     sentMessages()
       .filter((message) => message.type === "segment.final")

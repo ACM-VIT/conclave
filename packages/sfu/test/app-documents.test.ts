@@ -53,7 +53,7 @@ const createFixture = () => {
   cleanups.push(() => channel.close());
   return {
     workerData: { gate, channel: name },
-    count: (event: string) => log.filter((entry) => entry.event === event).length,
+    documents: (event: string) => log.filter((entry) => entry.event === event).map((entry) => entry.document),
     forget: () => {
       unseen = [];
     },
@@ -698,7 +698,11 @@ describe("app documents", { timeout: 30_000 }, () => {
 
     expect(await joinedText(second)).toBe("b".repeat(600));
     expect(await joinedText(first)).toBe(`${"a".repeat(600)}!`);
-    expect(fixture.count("loaded")).toBe(5);
+    expect(await pool.open().apply(writer()("last"))).toEqual({ ok: true });
+    await eventually(() => new Set(fixture.documents("loaded")).size === 3);
+    const loaded = fixture.documents("loaded");
+    const [firstId, secondId] = loaded;
+    expect(loaded.slice(0, -1)).toEqual([firstId, secondId, firstId, secondId, firstId]);
   });
 
   it("puts a document aside as soon as another one grows past the worker's budget", async () => {

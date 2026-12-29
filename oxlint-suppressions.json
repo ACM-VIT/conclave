@@ -171,7 +171,7 @@
   },
   "packages/meeting-core/test/video-encodings.test.ts": {
     "conclave/no-comments": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/sfu/config/classes/AdmissionLedger.ts": {

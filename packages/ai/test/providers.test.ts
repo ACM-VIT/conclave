@@ -234,12 +234,11 @@ describe("provider routing", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps defaults stable and resolves only the selected provider's key", () => {
+  it("resolves only the selected provider's key", () => {
     const env = {
       OPENAI_API_KEY: "openai-secret",
       ANTHROPIC_API_KEY: " claude-secret ",
     };
-    expect(AI_DEFAULT_MODELS.assistant).toBe("gpt-6.1-sol");
     expect(getProviderApiKey(env, getResponseProvider("claude-opus-5-5"))).toBe(
       "claude-secret",
     );

@@ -62,7 +62,7 @@ import { PollsPanel } from "./polls/PollsPanel";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
-import MeetingInvite, { inviteFormFor, useMeetingInvite } from "./MeetingInvite";
+import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
@@ -347,7 +347,7 @@ interface MeetsMainContentProps {
   onToggleParticipantUnmuteAllowed: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed: () => void;
-  meetingRequiresInviteCode: boolean;
+  meetingConfig: MeetingConfigSnapshot;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
   webinarSpeakerUserId?: string | null;
@@ -624,7 +624,7 @@ export default function MeetsMainContent({
   onToggleParticipantUnmuteAllowed,
   isParticipantVideoAllowed,
   onToggleParticipantVideoAllowed,
-  meetingRequiresInviteCode,
+  meetingConfig,
   webinarConfig,
   webinarRole,
   webinarSpeakerUserId,
@@ -863,6 +863,7 @@ export default function MeetsMainContent({
   const [participantAudioPlaybackAttempt, setParticipantAudioPlaybackAttempt] =
     useState(0);
   const [isHostControlsOpen, setIsHostControlsOpen] = useState(false);
+  if (isHostControlsOpen && !isAdmin) setIsHostControlsOpen(false);
   const [isVideoEffectsOpen, setIsVideoEffectsOpen] = useState(false);
   const [isViewPanelOpen, setIsViewPanelOpen] = useState(false);
   const [isDeviceSettingsOpen, setIsDeviceSettingsOpen] = useState(false);
@@ -1266,7 +1267,6 @@ export default function MeetsMainContent({
     setParticipantAudioBlocked(false);
     setParticipantAudioPlaybackAttempt(0);
   }, [isJoined]);
-  const visibleParticipantCount = nonSystemParticipants.length;
   const mentionableParticipants = useMemo(
     () =>
       nonSystemParticipants
@@ -2209,7 +2209,6 @@ export default function MeetsMainContent({
     isPopoutSupported,
     onOpenPopout,
     onClosePopout,
-    meetingRequiresInviteCode,
     webinarConfig,
     webinarRole,
     webinarLink,
@@ -2605,6 +2604,10 @@ export default function MeetsMainContent({
             videoEffects={videoEffects}
             onVideoEffectsChange={onVideoEffectsChange}
             onPrejoinMediaCommit={onPrejoinMediaCommit}
+            selectedAudioInputDeviceId={selectedAudioInputDeviceId}
+            selectedVideoInputDeviceId={selectedVideoInputDeviceId}
+            onAudioInputDeviceChange={onAudioInputDeviceChange}
+            onVideoInputDeviceChange={onVideoInputDeviceChange}
             onEnterStart={onEnterMeetingStart}
           />
         )
@@ -2845,19 +2848,15 @@ export default function MeetsMainContent({
           sidePanelReserve={dockedPanelReserve}
           isMobile={isMobile}
           soloInvite={
-            invitePhase ? {
-              form: inviteFormFor(invitePhase),
-              render: ({ form }) => (
-                <MeetingInvite
-                  phase={invitePhase}
-                  form={form}
-                  roomId={roomId}
-                  clientId={clientId}
-                  isMobile={isMobile}
-                  onDismiss={meetingInvite.dismiss}
-                />
-              ),
-            } : null
+            invitePhase ? (
+              <MeetingInvite
+                phase={invitePhase}
+                roomId={roomId}
+                clientId={clientId}
+                isMobile={isMobile}
+                onDismiss={meetingInvite.dismiss}
+              />
+            ) : null
           }
         />
       )}
@@ -3063,6 +3062,7 @@ export default function MeetsMainContent({
         isAdmin &&
         isHostControlsOpen && (
           <MeetSettingsPanel
+            key={meetingPanelKey("host-controls", currentUserId, roomId)}
             onOpenAiSettings={roomAi ? handleOpenAiPanel : undefined}
             isRoomLocked={isRoomLocked}
             onToggleLock={onToggleLock}
@@ -3084,11 +3084,10 @@ export default function MeetsMainContent({
             }
             isParticipantVideoAllowed={isParticipantVideoAllowed}
             onToggleParticipantVideoAllowed={onToggleParticipantVideoAllowed}
-            meetingRequiresInviteCode={meetingRequiresInviteCode}
+            meetingConfig={meetingConfig}
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}
             webinarConfig={webinarConfig}
-            webinarRole={webinarRole}
             webinarLink={webinarLink}
             onSetWebinarLink={onSetWebinarLink}
             onGetWebinarConfig={onGetWebinarConfig}
@@ -3171,7 +3170,6 @@ export default function MeetsMainContent({
         <MeetViewPanel
           settings={viewSettings}
           onSettingsChange={onViewSettingsChange}
-          participantCount={visibleParticipantCount + 1}
           onClose={handleCloseViewPanel}
         />
       )}

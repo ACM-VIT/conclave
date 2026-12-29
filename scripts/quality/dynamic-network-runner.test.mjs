@@ -578,7 +578,6 @@ test("adaptation visibility measures consecutive rVFC gaps instead of checkpoint
   assert.equal(visibility.visibleGapMs, 80);
   assert.equal(visibility.lastVisibleFrameAtOffsetMs, 950);
   assert.equal(visibility.firstVisibleFrameAtOffsetMs, 1_030);
-  assert.equal(1_510 - 950, 560);
 });
 
 test("absolute transition scheduling retries timer wakeups that occur early", async () => {

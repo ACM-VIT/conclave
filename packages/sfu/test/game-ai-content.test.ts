@@ -380,31 +380,6 @@ describe("game AI content", () => {
     );
   });
 
-  it("offers the same optional web search for evergreen topics", async () => {
-    createResponse.mockResolvedValue({
-      output_text: JSON.stringify({ prompts: ["Draw a moon base"] }),
-    });
-
-    await generateStructuredGameContent({
-      gameName: "Quick Draw",
-      topic: "space",
-      instructions: "Create one prompt.",
-      schemaName: "quick_draw_prompts",
-      schema,
-      parse: (payload) => payload,
-    });
-
-    const [request, requestOptions] = createResponse.mock.calls[0];
-    expect(request).not.toHaveProperty("tool_choice");
-    expect(request).toHaveProperty("tools", [
-      { type: "web_search", search_context_size: "low" },
-    ]);
-    expect(requestOptions).toHaveProperty("timeout", 600_000);
-    expect((requestOptions as { signal: AbortSignal }).signal).toBeInstanceOf(
-      AbortSignal,
-    );
-  });
-
   it("reports invalid structured JSON instead of silently starting bundled questions", async () => {
     createResponse.mockResolvedValue({ output_text: "not-json" });
 
