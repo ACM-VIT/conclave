@@ -5,7 +5,7 @@ import { isVoiceAssistantSeat } from "@conclave/meeting-core/voice-assistant";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RoomAiController } from "../src/app/hooks/useRoomAi";
 import { useVoiceAgentParticipant } from "../src/app/hooks/useVoiceAgentParticipant";
-import { joinAnswer, published, sentTo, stubVoiceAssistantCall } from "./support/voice-assistant-call";
+import { handshake, joinAnswer, published, sentTo, stubVoiceAssistantCall } from "./support/voice-assistant-call";
 
 vi.mock("socket.io-client", async () => ({ io: (await import("./support/voice-assistant-call")).io }));
 vi.mock("mediasoup-client", async () => ({
@@ -80,9 +80,25 @@ describe.each([
     await act(async () => assistant.stop());
     await act(async () => letIn());
     await settle();
+    expect(sentTo.map(({ what }) => what)).toEqual(["/api/sfu/join", "joinRoom"]);
     expect(toOpenAi()).toEqual([]);
     expect(assistant.isRunning).toBe(false);
   });
+});
+
+it("disconnects a stopped assistant when its socket finishes connecting without asking to join", async () => {
+  let connected!: () => void;
+  handshake.wait = new Promise((resolve) => void (connected = resolve));
+  await act(async () => root.render(<Call roomAi={roomKey} />));
+  await act(async () => void assistant.start(""));
+  await settle();
+  expect(handshake.sockets).toHaveLength(1);
+  await act(async () => assistant.stop());
+  await act(async () => connected());
+  await settle();
+  expect(sentTo.map(({ what }) => what)).toEqual(["/api/sfu/join"]);
+  expect(handshake.sockets[0]?.connected).toBe(false);
+  expect(assistant.isRunning).toBe(false);
 });
 
 it("tells the server which companies the person agreed to, and keeps the key when it refuses", async () => {

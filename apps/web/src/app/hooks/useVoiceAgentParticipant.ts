@@ -1191,6 +1191,10 @@ export function useVoiceAgentParticipant({
 
       const connectAgentSocket = async (url: string) => {
         const socket = await createSocketConnection(url, token);
+        if (runtimeRef.current !== runtime) {
+          socket.disconnect();
+          return null;
+        }
         runtime.sfuSocket = socket;
         socket.on("disconnect", (reason) => {
           if (reason === "io client disconnect" || runtimeRef.current.sfuSocket !== socket) return;
@@ -1203,6 +1207,7 @@ export function useVoiceAgentParticipant({
       let joinRoomResponse: JoinRoomResponse;
       let redirectCount = 0;
       while (true) {
+        if (!agentSocket) return;
         try {
           joinRoomResponse = await joinRoomAsAgent(
             agentSocket,
@@ -1212,6 +1217,7 @@ export function useVoiceAgentParticipant({
           );
           break;
         } catch (error) {
+          if (runtimeRef.current !== runtime) return;
           if (
             error instanceof JoinRoomRedirectError &&
             redirectCount < MAX_JOIN_ROOM_REDIRECTS
@@ -1224,12 +1230,15 @@ export function useVoiceAgentParticipant({
           throw error;
         }
       }
+      if (runtimeRef.current !== runtime) return;
 
       const { Device } = await import("mediasoup-client");
+      if (runtimeRef.current !== runtime) return;
       const device = new Device();
       await device.load({
         routerRtpCapabilities: joinRoomResponse.rtpCapabilities,
       });
+      if (runtimeRef.current !== runtime) return;
 
       const { stunIceServers, turnIceServers } = splitIceServersByType(
         Array.isArray(joinInfo?.iceServers) ? joinInfo.iceServers : undefined,

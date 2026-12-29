@@ -4,6 +4,7 @@ type Handler = (...args: unknown[]) => void;
 
 export const sentTo: { company: "meeting" | "openai"; what: string; body: string }[] = [];
 export const joinAnswer = { wait: null as Promise<void> | null, movedTo: null as string | null };
+export const handshake = { wait: null as Promise<void> | null, sockets: [] as { connected: boolean }[] };
 export const channel = {
   readyState: "open",
   sent: [] as string[],
@@ -19,10 +20,15 @@ export const published: MediaStreamTrack[] = [];
 export const io = () => {
   const handlers = new Map<string, Handler>();
   const socket = {
-    connected: true,
+    connected: false,
     on: (event: string, handler: Handler) => {
       handlers.set(event, handler);
-      if (event === "connect") queueMicrotask(() => handler());
+      if (event === "connect") {
+        void Promise.resolve(handshake.wait).then(() => {
+          socket.connected = true;
+          handler();
+        });
+      }
     },
     off: () => {},
     disconnect() {
@@ -42,7 +48,8 @@ export const io = () => {
       (args.at(-1) as Handler)(event === "joinRoom" ? { status: "joined", rtpCapabilities: {} } : {});
     },
   };
-  return { ...socket, once: socket.on };
+  handshake.sockets.push(socket);
+  return Object.assign(socket, { once: socket.on });
 };
 
 export class Device {
@@ -65,6 +72,8 @@ export const stubVoiceAssistantCall = () => {
   published.length = 0;
   joinAnswer.wait = null;
   joinAnswer.movedTo = null;
+  handshake.wait = null;
+  handshake.sockets.length = 0;
   const node = { connect() {}, disconnect() {}, gain: { value: 1 } };
   const track = { kind: "audio", stop() {}, addEventListener() {}, removeEventListener() {} };
   vi.stubGlobal(
