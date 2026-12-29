@@ -62,6 +62,7 @@ interface UseAdaptivePublishQualityOptions {
   receiverCapacityProofCache?: WebcamReceiverCapacityProofCache;
   roomId?: string | null;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   participantCount: number;
   audioProducerRef: React.MutableRefObject<Producer | null>;
   videoProducerRef: React.MutableRefObject<Producer | null>;
@@ -519,6 +520,7 @@ export function useAdaptivePublishQuality({
   receiverCapacityProofCache,
   roomId = null,
   isCameraOff,
+  isCameraHeldBack = false,
   participantCount,
   audioProducerRef,
   videoProducerRef,
@@ -1149,7 +1151,7 @@ export function useAdaptivePublishQuality({
       }, delayMs);
     };
 
-    if (isCameraOff) return;
+    if (isCameraOff || isCameraHeldBack) return;
     if (
       typeof document !== "undefined" &&
       document.visibilityState !== "visible"
@@ -1255,6 +1257,7 @@ export function useAdaptivePublishQuality({
     }
   }, [
     activeVideoEffectsCount,
+    isCameraHeldBack,
     isCameraOff,
     localStreamRef,
     mediaQualitySettingsRef,
@@ -1559,7 +1562,7 @@ export function useAdaptivePublishQuality({
         availableOutgoingBitrateBps,
         now,
       );
-      evaluateWebcamTopologyTransition();
+      if (!isCameraHeldBack) evaluateWebcamTopologyTransition();
       const recoveryWindowSince = recoveryWindowSinceRef.current ?? now;
       recoveryWindowSinceRef.current = recoveryWindowSince;
       const previousCpuLimited = cpuLimitedWindowRef.current;
@@ -1671,7 +1674,7 @@ export function useAdaptivePublishQuality({
           requestLiveProducerProfile(authoritativeLiveProfile);
         }
       };
-      if (isCameraOff) {
+      if (isCameraOff || isCameraHeldBack) {
         applyAuthoritativeLiveProfile();
         writeDebugSnapshot(now);
         return;
@@ -1735,6 +1738,7 @@ export function useAdaptivePublishQuality({
     dataSaverMode,
     enabled,
     evaluateWebcamTopologyTransition,
+    isCameraHeldBack,
     isCameraOff,
     networkManagedVideoQualityRef,
     participantCount,

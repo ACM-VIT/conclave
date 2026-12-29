@@ -69,6 +69,7 @@ import { useMeetState } from "./hooks/useMeetState";
 import { useRoomAi, type RoomAiController } from "./hooks/useRoomAi";
 import { useMeetTts } from "./hooks/useMeetTts";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
+import { useWeakUplinkCamera } from "./hooks/useWeakUplinkCamera";
 import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
@@ -3026,6 +3027,13 @@ export default function MeetsClient({
     socket: refs.socketRef.current,
     videoProducerRef: refs.videoProducerRef,
   });
+  const isCameraHeldBack = useWeakUplinkCamera({
+    enabled: connectionState === "joined",
+    isCameraOff,
+    producerTransportRef: refs.producerTransportRef,
+    videoProducerRef: refs.videoProducerRef,
+    onPause: socket.forgetCameraDelivery,
+  });
   const soleReceiverCapacityProof = selectActiveWebcamReceiverCapacityProof(
     webcamReceiverCapacityProofCache,
     {
@@ -3123,6 +3131,7 @@ export default function MeetsClient({
     receiverCapacityProofCache: webcamReceiverCapacityProofCache,
     roomId,
     isCameraOff,
+    isCameraHeldBack,
     participantCount,
     audioProducerRef: refs.audioProducerRef,
     videoProducerRef: refs.videoProducerRef,

@@ -1623,11 +1623,13 @@ export function useMeetSocket({
     [producerSlotOrder, userId],
   );
 
+  const forgetCameraDelivery = useCallback(() => {
+    updateMediaPathRecovery({ type: "send-stream-disabled", stream: "camera" });
+  }, [updateMediaPathRecovery]);
+
   useEffect(() => deviceIntents.subscribe(() => {
-    if (!deviceIntents.get().video.chosen) {
-      updateMediaPathRecovery({ type: "send-stream-disabled", stream: "camera" });
-    }
-  }), [deviceIntents, updateMediaPathRecovery]);
+    if (!deviceIntents.get().video.chosen) forgetCameraDelivery();
+  }), [deviceIntents, forgetCameraDelivery]);
 
   const shouldPlayJoinLeaveSound = useCallback(
     (type: "join" | "leave", targetUserId: string) => {
@@ -11926,6 +11928,7 @@ export function useMeetSocket({
     joinRoom,
     joinRoomById,
     retryReconnect,
+    forgetCameraDelivery,
     mediaPathHealth,
     reconnectRecoveryStatus,
     admittedAt,
