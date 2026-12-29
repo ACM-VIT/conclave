@@ -10,6 +10,42 @@ struct CHT7AssistantRowTests {
 
     static let base = 1_800_014_400_000.0
 
+    #if os(macOS)
+    @Test func aPhoneWithASlowClockShowsTheQuestionBeforeItsAnswer() async throws {
+        let viewModel = isolatedViewModel(defaults: AIConsentFixtures.acceptedDefaults())
+        viewModel.shell.aiConsent.applyRoom(AIConsentFixtures.room)
+        viewModel.testDetachHostNetworkMonitor()
+        viewModel.state.roomId = "room"
+        viewModel.state.connectionState = .joined
+        let question = ChatMessage(
+            id: "question",
+            userId: "local",
+            displayName: "You",
+            content: "@Conclave status?",
+            timestamp: Date().addingTimeInterval(60),
+            roomId: "room"
+        )
+        viewModel.socketManager.testSendChatResponse = question
+
+        viewModel.sendChatMessage(question.content)
+        #expect(await settle {
+            viewModel.state.chatMessages.contains {
+                $0.userId == ConclaveAssistantChatIdentity.userId && !$0.content.isEmpty
+            }
+        })
+
+        let sent = try #require(viewModel.state.chatMessages.first { $0.id == question.id })
+        let answer = try #require(viewModel.state.chatMessages.first {
+            $0.userId == ConclaveAssistantChatIdentity.userId && !$0.content.isEmpty
+        })
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
+        chat.apply(viewModel.makeChatInputs(), change: .messages)
+        let questionIndex = try #require(chat.timeline.rowIds.firstIndex(of: sent.clientId ?? sent.id))
+        let answerIndex = try #require(chat.timeline.rowIds.firstIndex(of: answer.id))
+        #expect(questionIndex < answerIndex)
+    }
+    #endif
+
     @Test func theParserReadsFramesInAnySlicing() {
         let parser = NativeConclaveAssistantStreamParser()
         var kinds: [String] = []

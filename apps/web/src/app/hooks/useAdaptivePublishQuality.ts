@@ -8,6 +8,7 @@ import {
   applyWebcamProducerNetworkProfile,
   getWebcamCaptureFrameRateForNetworkProfile,
   getWebcamProducerTopology,
+  hasWebcamSimulcastStartupFrameRateCap,
   type WebcamProducerNetworkProfile,
 } from "../lib/webcam-codec";
 import {
@@ -113,21 +114,21 @@ export const shouldUseProducerTransportNetworkProfile = ({
   publishCpuLimited,
   transportControlAvailable,
   transportControlUnsupported,
-  senderParametersPreviouslyMutated,
+  senderNeedsProfileCaps,
 }: {
   producerTopology: string;
   screenShareVideoActive: boolean;
   publishCpuLimited: boolean;
   transportControlAvailable: boolean;
   transportControlUnsupported: boolean;
-  senderParametersPreviouslyMutated: boolean;
+  senderNeedsProfileCaps: boolean;
 }): boolean =>
   producerTopology === "vp8-simulcast" &&
   !screenShareVideoActive &&
   !publishCpuLimited &&
   transportControlAvailable &&
   !transportControlUnsupported &&
-  !senderParametersPreviouslyMutated;
+  !senderNeedsProfileCaps;
 
 const CHECK_INTERVAL_MS = 1000;
 const AUTOMATIC_RECOVERY_AFTER_MS = 2000;
@@ -703,7 +704,8 @@ export function useAdaptivePublishQuality({
         transportControlUnsupported:
           support?.transportId === producerTransportId &&
           support.status === "unsupported",
-        senderParametersPreviouslyMutated:
+        senderNeedsProfileCaps:
+          hasWebcamSimulcastStartupFrameRateCap(webcamProducer, videoQualityRef.current) ||
           senderParametersMutatedProducerIdRef.current === webcamProducer.id,
       });
     },
@@ -711,6 +713,7 @@ export function useAdaptivePublishQuality({
       producerTransportId,
       publishCpuLimited,
       setProducerTransportNetworkProfile,
+      videoQualityRef,
     ],
   );
 
@@ -860,6 +863,10 @@ export function useAdaptivePublishQuality({
             error,
           );
           if (wasSupported) {
+            const lastKnown = appliedProducerTransportProfileRef.current;
+            if (lastKnown && isLessConstrainedNetworkProfile(lastKnown.profile, profile)) {
+              appliedProducerTransportProfileRef.current = { ...lastKnown, profile };
+            }
             lastAppliedProfilesRef.current.webcam = null;
             writeDebugSnapshot();
             return;

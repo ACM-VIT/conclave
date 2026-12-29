@@ -158,6 +158,7 @@ const DevMeetToolsPanel = lazy(() => import("./DevMeetToolsPanel"));
 
 interface MeetsMainContentProps {
   roomAi: RoomAiController;
+  awaitingTopicConsent: boolean;
   mediaBlockedNotice?: ReactNode;
   errorNotice?: ReactNode;
   mediaErrorNotice?: ReactNode;
@@ -459,6 +460,7 @@ const getGameDockMaxWidth = (
 
 export default function MeetsMainContent({
   isJoined,
+  awaitingTopicConsent,
   isMobile = false,
   viewSettings,
   onViewSettingsChange,
@@ -2917,6 +2919,7 @@ export default function MeetsMainContent({
 
       {isJoined && !isWebinarAttendee && isGamesOpen && !isGameActive && (
         <GamesPanel
+          awaitingTopicConsent={awaitingTopicConsent}
           rightOffset={gameDockOffset}
           dockWidth={gameDockPanelWidth}
           maxDockWidth={gameDockMaxWidth}

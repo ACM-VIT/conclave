@@ -193,7 +193,7 @@ struct AISendGateTests {
         try await rig.serverSends(AISendRig.room())
         rig.session(notes)
         rig.viewModel.shell.transcript.panelDidOpen(destination: .none)
-        rig.viewModel.socketManager.onReconnecting?(1)
+        rig.viewModel.socketManager.onDisconnected?("transport close")
         try #require(await settle { rig.viewModel.state.connectionState == .reconnecting })
         perform(rig.viewModel)
         #expect(rig.worker.sent.isEmpty, "nobody knows the company yet")
@@ -346,13 +346,24 @@ struct AISendGateTests {
         }
     }
 
+    @Test func aRejoinWithoutADisconnectAsksForTheRoomSettingsAgain() async throws {
+        let call = RejoinHarness()
+        call.viewModel.socketManager.testRoomAI = { throw CancellationError() }
+        #expect(await call.join())
+        call.viewModel.shell.aiConsent.applyRoom(try AISendRig.room())
+        #expect(call.viewModel.shell.aiConsent.knowsRoom)
+        await call.viewModel.forceRejoinWithFreshToken()
+        #expect(!call.viewModel.shell.aiConsent.knowsRoom)
+        await call.finish()
+    }
+
     @Test func anAutomaticTakeoverWaitsForTheSettingsOfTheNewConnection() async throws {
         let rig = AISendRig(notes: ["OpenAI"])
         try await rig.connect()
         try await rig.serverSends(AISendRig.room())
         try rig.runNotes()
         rig.worker.onClosed?("gone")
-        rig.viewModel.socketManager.onReconnecting?(1)
+        rig.viewModel.socketManager.onDisconnected?("transport close")
         #expect(await settle { rig.viewModel.state.connectionState == .reconnecting })
         try await rig.connect()
         rig.consent.sleep = { _ in }

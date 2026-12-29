@@ -3551,6 +3551,7 @@ export default function MeetsClient({
     <div className="flex flex-col h-full w-full bg-[#18181b] text-white">
       <MeetsHeader isJoined={isJoined} />
       <MeetsMainContent
+        awaitingTopicConsent={aiConsentRequest?.use === "gameQuestions"}
         mediaBlockedNotice={
           connectionState === "joined" && inCallAlerts.mediaBlocked ? (
             <MeetsErrorBanner

@@ -11,6 +11,7 @@ import {
 } from "@conclave/meeting-core/ai-consent";
 import { isVoiceAssistantSeat, VOICE_ASSISTANT_SESSION } from "@conclave/meeting-core/voice-assistant";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { z } from "zod";
 import type { Socket } from "socket.io-client";
 import type { Device as MediasoupDevice, Producer, Transport } from "mediasoup-client/types";
 import type {
@@ -180,15 +181,16 @@ const splitIceServersByType = (
   return { stunIceServers, turnIceServers };
 };
 
-type RealtimeClientSecretResponse = {
-  value?: string;
-  client_secret?: {
-    value?: string;
-  };
-  error?: {
-    message?: string;
-  };
-};
+const realtimeClientSecretSchema = z.object({
+  value: z.string().trim().optional(),
+  client_secret: z.object({ value: z.string().trim().optional() }).optional(),
+});
+const realtimeClientSecretErrorSchema = z.object({
+  error: z.union([
+    z.string(),
+    z.object({ message: z.string() }).transform(({ message }) => message),
+  ]),
+});
 
 type RealtimeToolDefinition = {
   type: "function";
@@ -1189,6 +1191,10 @@ export function useVoiceAgentParticipant({
 
       const connectAgentSocket = async (url: string) => {
         const socket = await createSocketConnection(url, token);
+        if (runtimeRef.current !== runtime) {
+          socket.disconnect();
+          return null;
+        }
         runtime.sfuSocket = socket;
         socket.on("disconnect", (reason) => {
           if (reason === "io client disconnect" || runtimeRef.current.sfuSocket !== socket) return;
@@ -1201,6 +1207,7 @@ export function useVoiceAgentParticipant({
       let joinRoomResponse: JoinRoomResponse;
       let redirectCount = 0;
       while (true) {
+        if (!agentSocket) return;
         try {
           joinRoomResponse = await joinRoomAsAgent(
             agentSocket,
@@ -1210,6 +1217,7 @@ export function useVoiceAgentParticipant({
           );
           break;
         } catch (error) {
+          if (runtimeRef.current !== runtime) return;
           if (
             error instanceof JoinRoomRedirectError &&
             redirectCount < MAX_JOIN_ROOM_REDIRECTS
@@ -1222,12 +1230,15 @@ export function useVoiceAgentParticipant({
           throw error;
         }
       }
+      if (runtimeRef.current !== runtime) return;
 
       const { Device } = await import("mediasoup-client");
+      if (runtimeRef.current !== runtime) return;
       const device = new Device();
       await device.load({
         routerRtpCapabilities: joinRoomResponse.rtpCapabilities,
       });
+      if (runtimeRef.current !== runtime) return;
 
       const { stunIceServers, turnIceServers } = splitIceServersByType(
         Array.isArray(joinInfo?.iceServers) ? joinInfo.iceServers : undefined,
@@ -1303,18 +1314,14 @@ export function useVoiceAgentParticipant({
         },
       );
 
-      const clientSecretBody = (await clientSecretResponse.json().catch(() => null)) as
-        | RealtimeClientSecretResponse
-        | null;
+      const clientSecretBody: unknown = await clientSecretResponse.json().catch(() => null);
 
       if (runtimeRef.current !== runtime) return;
-      const clientSecret =
-        clientSecretBody?.client_secret?.value?.trim() ||
-        clientSecretBody?.value?.trim() ||
-        "";
+      const secret = realtimeClientSecretSchema.safeParse(clientSecretBody).data;
+      const clientSecret = secret?.client_secret?.value || secret?.value;
       if (!clientSecretResponse.ok || !clientSecret) {
         const reason =
-          clientSecretBody?.error?.message ??
+          realtimeClientSecretErrorSchema.safeParse(clientSecretBody).data?.error ??
           "Failed to create voice agent session secret.";
         if (aiConsentRefusalSchema.safeParse(clientSecretBody).success) {
           throw new Error("Conclave could not check what you agreed to. Try again.");

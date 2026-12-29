@@ -432,6 +432,19 @@ const getEncodingRanks = (
   });
 };
 
+export const hasWebcamSimulcastStartupFrameRateCap = (
+  producer: Producer,
+  quality: VideoQuality,
+): boolean => {
+  const encodings = producer.rtpParameters.encodings ?? [];
+  const baseIndex = getEncodingRanks(encodings).indexOf(0);
+  const baseFrameRate = encodings[baseIndex]?.maxFramerate;
+  return (
+    baseFrameRate !== undefined &&
+    baseFrameRate < buildWebcamSimulcastEncodings(quality)[0].maxFramerate
+  );
+};
+
 const getUpperLayerMaxFramerate = (
   layerLimit: number,
   cameraFramerate: number,

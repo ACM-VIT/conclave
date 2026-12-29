@@ -61,6 +61,14 @@ describe("telling people about a voice assistant", () => {
     expect(notice.isShown).toBe(true);
   });
 
+  it("does not tell the starter about their previous assistant while that seat is still leaving", async () => {
+    await inCallWith(people(seatOf(FIRST)), FIRST);
+    await inCallWith(people(seatOf(FIRST), seatOf(SECOND)), SECOND);
+    expect(notice.isShown).toBe(false);
+    await inCallWith(people(seatOf(SECOND), seatOf("agent-session-other")), SECOND);
+    expect(notice.isShown).toBe(true);
+  });
+
   it("does not tell the person who started it, also after a reload, but tells them about another one", async () => {
     await inCallWith(people(), FIRST);
     await inCallWith(people(seatOf(FIRST)), FIRST);
