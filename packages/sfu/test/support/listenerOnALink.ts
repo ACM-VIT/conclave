@@ -252,8 +252,9 @@ const receiveCapabilities = (router: Router): RtpCapabilities => ({
   ),
 });
 
-export const startListenerOnALink = async () => {
+const connectListener = async (closers: (() => void)[]) => {
   const worker = await createWorker({ logLevel: "error" });
+  closers.push(() => worker.close());
   const router = await worker.createRouter({
     mediaCodecs: [
       {
@@ -283,7 +284,9 @@ export const startListenerOnALink = async () => {
     initialAvailableOutgoingBitrate: 4_000_000,
   });
   const speaker = createSocket("udp4");
+  closers.push(() => speaker.close());
   const listener = createSocket("udp4");
+  closers.push(() => listener.close());
   listener.bind(0, LOOPBACK);
   await once(listener, "listening");
   await download.connect({ ip: LOOPBACK, port: listener.address().port });
@@ -334,19 +337,20 @@ export const startListenerOnALink = async () => {
 
   const every = (intervalMs: number, run: () => void) => {
     let nextAtMs = performance.now() + intervalMs;
-    return setInterval(() => {
+    const timer = setInterval(() => {
       for (; nextAtMs <= performance.now(); nextAtMs += intervalMs) run();
     }, 4);
+    closers.push(() => clearInterval(timer));
   };
-  const timers = [
-    every(20, () => microphone.sendFrame([Buffer.alloc(80, 1)])),
-    ...layers.map((layer) => every(1_000 / layer.fps, () => layer.sendFrame())),
-    every(1_000, () => {
-      for (const rtp of [microphone, ...layers.map((layer) => layer.rtp)]) {
-        rtp.sendReport();
-      }
-    }),
-  ];
+  every(20, () => microphone.sendFrame([Buffer.alloc(80, 1)]));
+  for (const layer of layers) {
+    every(1_000 / layer.fps, () => layer.sendFrame());
+  }
+  every(1_000, () => {
+    for (const rtp of [microphone, ...layers.map((layer) => layer.rtp)]) {
+      rtp.sendReport();
+    }
+  });
   speaker.on("message", (message) => {
     for (const packet of RtcpPacketConverter.deSerialize(message)) {
       if (!(packet instanceof RtcpPayloadSpecificFeedback)) continue;
@@ -387,6 +391,7 @@ export const startListenerOnALink = async () => {
   let linkBitrate = Number.POSITIVE_INFINITY;
   let linkFreeAtMs = 0;
   let queued = 0;
+  const arrived = { audio: 0, video: 0 };
   let sentBytes = 0;
   listener.on("message", (message) => {
     const isRtcp = message[1] >= 192 && message[1] <= 223;
@@ -400,27 +405,35 @@ export const startListenerOnALink = async () => {
     setTimeout(() => {
       queued -= 1;
       if (isRtcp) return;
-      const { extensions } = RtpHeader.deSerialize(message);
+      const { extensions, payloadType } = RtpHeader.deSerialize(message);
+      if (payloadType === AUDIO_PAYLOAD_TYPE) arrived.audio += 1;
+      if (payloadType === VIDEO_PAYLOAD_TYPE) arrived.video += 1;
       const wideSequence = extensions.find(({ id }) => id === extensionId);
       if (wideSequence) feedback.arrived(wideSequence.payload.readUInt16BE());
     }, linkFreeAtMs - nowMs);
   });
-  timers.push(every(FEEDBACK_INTERVAL_MS, () => feedback.report()));
+  every(FEEDBACK_INTERVAL_MS, () => feedback.report());
   await camera.resume();
 
   return {
-    isCameraArriving: () =>
-      camera.currentLayers !== undefined && camera.currentLayers !== null,
+    arrivedPackets: () => ({ ...arrived }),
     setLink: (bitrate: number) => {
       linkBitrate = bitrate;
       linkFreeAtMs = Math.min(linkFreeAtMs, performance.now());
     },
     sentBytes: () => sentBytes,
-    close: () => {
-      timers.forEach(clearInterval);
-      worker.close();
-      speaker.close();
-      listener.close();
-    },
   };
+};
+
+export const startListenerOnALink = async () => {
+  const closers: (() => void)[] = [];
+  const close = () => {
+    for (const closeOne of closers.splice(0).reverse()) closeOne();
+  };
+  try {
+    return { ...(await connectListener(closers)), close };
+  } catch (error) {
+    close();
+    throw error;
+  }
 };
