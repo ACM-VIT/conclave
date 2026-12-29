@@ -41,6 +41,7 @@ import { getVisibleRemoteParticipantLimit } from "../lib/participant-order-polic
 import type { Participant } from "../lib/types";
 import { isSystemUserId, truncateDisplayName } from "../lib/utils";
 import { observeRemoteVideoPresentation } from "../lib/remote-video-presentation";
+import { useFrozenVideo } from "../hooks/useFrozenVideo";
 import { placeSoloInvite } from "../lib/solo-invite-placement";
 import ParticipantAudio from "./ParticipantAudio";
 import ParticipantConnectionOverlay from "./ParticipantConnectionOverlay";
@@ -3421,7 +3422,13 @@ const OverflowGalleryTile = memo(function OverflowGalleryTile({
     };
   }, [videoStream, videoTrack]);
 
-  const showPlaceholder = !videoStream;
+  const isVideoFrozen = useFrozenVideo(
+    videoRef,
+    !participant.isCameraOff &&
+      !participant.isVideoAdaptivelyPaused &&
+      !isRenderingScreenShare,
+  );
+  const showPlaceholder = !videoStream || isVideoFrozen;
   const tileLabel = truncateDisplayName(displayName, 18);
   const isClickable = isAdmin && Boolean(onParticipantClick);
   const handleClick = () => {

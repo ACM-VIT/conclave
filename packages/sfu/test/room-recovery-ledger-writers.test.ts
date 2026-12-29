@@ -106,6 +106,7 @@ const record = (hostUserKey: string, writer: string, liveAt = Date.now()): RoomR
   coHostUserKeys: [],
   guestPasses: {},
   webinarDemotedPrincipals: [],
+  webinarInviteCodeHash: null,
 });
 const filesIn = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
