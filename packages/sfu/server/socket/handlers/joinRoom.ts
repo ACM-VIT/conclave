@@ -978,10 +978,15 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             inviteCode = normalizedInviteCode;
           }
           const { inviteCodeHash } = webinarConfig;
+          const provesWhoTheyAre =
+            !isGuestUserKey(userKey) ||
+            roomGuestProof !== undefined ||
+            (guestProof !== undefined && room.guestProofOf(userKey) === guestProof);
           const isAlreadyLetIn =
-            reclaimingWebinarSeat ||
-            (room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink) &&
-              !room.needsReadmission(userKey, guestProof, guestLink));
+            provesWhoTheyAre &&
+            (reclaimingWebinarSeat ||
+              (room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink) &&
+                !room.needsReadmission(userKey, guestProof, guestLink)));
 
           if (inviteCodeHash && !isAlreadyLetIn) {
             if (!inviteCode) {
