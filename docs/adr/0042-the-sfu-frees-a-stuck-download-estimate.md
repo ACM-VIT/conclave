@@ -23,9 +23,9 @@ mediasoup reports this as [issue 2045](https://github.com/versatica/mediasoup/is
 The SFU watches each receive transport twice a second. It acts only when a camera that is being sent does not arrive in the layer the listener wants, and the estimate has not moved by more than 1 %:
 
 - **No camera arrives:** still for 1 second.
-- **A camera arrives smaller than wanted:** still for 5 seconds. On a link that is really full the estimate keeps moving.
+- **A camera arrives smaller or less smooth than wanted:** still for 5 seconds. On a link that is really full the estimate keeps moving.
 
-A camera that is paused, hidden or not sent does not count as missing. A listener who gets every camera, or who has no camera to get, is never touched.
+A camera that is paused, hidden or not sent does not count as missing. A layer counts as wanted only when the server measures traffic on it, because senders declare layers they do not always send. A camera declared with three frame rates and sent with two is complete with two. A listener who gets every camera, or who has no camera to get, is never touched.
 
 Asking for room uses `setMaxOutgoingBitrate`. The SFU first sets the maximum to the current estimate for 500 ms. That meets the second exit in step 2, so the estimator returns to its normal state without raising what is sent. Then the SFU allows twice the estimate, and mediasoup sends one short probe at that rate. If the estimate grows, the SFU doubles again at once. If it does not, the SFU waits 2.5 seconds, then 5, then 8, and stays at 8. Ten quiet seconds reset the wait.
 
@@ -55,7 +55,7 @@ At 300 kbps there is no clear harm or gain. The other runs there:
 
 With the final waits the picture came back in 8 to 9 seconds in 8 of 8 runs, an 80 kbps link lost no audio in 4 of 4 runs, and a 200 kbps link lost 0, 0, 0, 6 and 0 packets.
 
-On a busy machine the committed test on a real worker got the camera back after 7 to 13 seconds in 6 of 6 runs. Without this decision it stayed away for 30 seconds in 6 of 6.
+The committed test on a real worker got the full size camera back within 13 seconds in 6 of 6 runs. Without this decision it did not come back in 40 seconds in 6 of 6. The test waits for the full size, because a stuck estimate can drift just high enough for the smallest picture at half its frame rate.
 
 ## Consequences
 
@@ -72,7 +72,7 @@ On a busy machine the committed test on a real worker got the camera back after 
 
 ## Code
 
-- `packages/sfu/server/downlinkEstimateRecovery.ts`: `recoverStuckDownlinkEstimate`, `readCameraDelivery`
+- `packages/sfu/server/downlinkEstimateRecovery.ts`: `recoverStuckDownlinkEstimate`, `readCameraDelivery`, `isMoreSentThanArrives`
 - `packages/sfu/config/classes/Room.ts`: `createWebRtcTransport`
 - `packages/sfu/test/downlink-estimate-recovery.test.ts`
 - `packages/sfu/test/downlink-estimate-real-worker.test.ts`

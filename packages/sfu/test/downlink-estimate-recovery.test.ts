@@ -9,7 +9,12 @@ import type {
 import { Room } from "../config/classes/Room.js";
 import { MAX_ASK_INTERVAL_MS } from "../server/downlinkEstimateRecovery.js";
 
-const LAYER_BITRATES = [90_000, 250_000, 900_000];
+const LAYERS = [
+  { spatialLayer: 0, temporalLayer: 1, bitrate: 90_000 },
+  { spatialLayer: 1, temporalLayer: 1, bitrate: 250_000 },
+  { spatialLayer: 2, temporalLayer: 0, bitrate: 600_000 },
+  { spatialLayer: 2, temporalLayer: 1, bitrate: 900_000 },
+];
 const AUDIO_BITRATE = 50_000;
 
 type VideoConsumer = {
@@ -21,9 +26,14 @@ type VideoConsumer = {
   score: { score: number; producerScore: number; producerScores: number[] };
   preferredLayers?: ConsumerLayers;
   currentLayers?: ConsumerLayers;
-  rtpParameters: { encodings: { scalabilityMode?: string }[] };
+  getStats: () => Promise<object[]>;
   observer: EventEmitter;
 };
+
+const measuring = (bitrateByLayer: Record<string, number>) => async () => [
+  { type: "outbound-rtp" },
+  { type: "inbound-rtp", bitrateByLayer },
+];
 
 const makeCamera = (overrides: Partial<VideoConsumer> = {}): VideoConsumer => ({
   closed: false,
@@ -33,7 +43,7 @@ const makeCamera = (overrides: Partial<VideoConsumer> = {}): VideoConsumer => ({
   type: "simulcast",
   score: { score: 10, producerScore: 10, producerScores: [10, 10, 10] },
   preferredLayers: { spatialLayer: 2, temporalLayer: 1 },
-  rtpParameters: { encodings: [{ scalabilityMode: "L3T2" }] },
+  getStats: measuring({ "0.0": 600_000, "0.1": 900_000 }),
   observer: new EventEmitter(),
   ...overrides,
 });
@@ -51,10 +61,13 @@ const openReceiveTransport = async (options: {
   const consumers: VideoConsumer[] = [];
   const observer = new EventEmitter();
   const layerWithin = (budget: number): ConsumerLayers | undefined => {
-    const affordable = LAYER_BITRATES.filter((bitrate) => bitrate <= budget);
-    return affordable.length === 0
-      ? undefined
-      : { spatialLayer: affordable.length - 1, temporalLayer: 1 };
+    const best = LAYERS.filter(({ bitrate }) => bitrate <= budget).at(-1);
+    return (
+      best && {
+        spatialLayer: best.spatialLayer,
+        temporalLayer: best.temporalLayer,
+      }
+    );
   };
   const allocate = () => {
     for (const consumer of consumers) {
@@ -183,13 +196,27 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
       type: "svc",
       score: { score: 10, producerScore: 10, producerScores: [10] },
       preferredLayers: { spatialLayer: 1, temporalLayer: 0 },
-      rtpParameters: { encodings: [{ scalabilityMode: "L2T1" }] },
+      getStats: measuring({ "0.0": 90_000, "1.0": 250_000 }),
     });
     receiver.receive(camera);
 
     await vi.advanceTimersByTimeAsync(12_000);
 
     expect(camera.currentLayers?.spatialLayer).toBeGreaterThanOrEqual(1);
+  });
+
+  it("smooths a full size camera that stays at half its frame rate", async () => {
+    const receiver = await openReceiveTransport({
+      estimate: 700_000,
+      link: 5_000_000,
+    });
+    const camera = makeCamera();
+    receiver.receive(camera);
+    expect(camera.currentLayers).toEqual({ spatialLayer: 2, temporalLayer: 0 });
+
+    await vi.advanceTimersByTimeAsync(12_000);
+
+    expect(camera.currentLayers).toEqual({ spatialLayer: 2, temporalLayer: 1 });
   });
 
   it("asks a slow link for no more than twice what it last carried", async () => {
@@ -325,6 +352,43 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
       [
         makeCamera({
           score: { score: 10, producerScore: 10, producerScores: [10, 0, 0] },
+        }),
+      ],
+    ],
+    [
+      "the sender never sends the frame rate it declared",
+      3_000_000,
+      [
+        makeCamera({
+          preferredLayers: { spatialLayer: 2, temporalLayer: 2 },
+          getStats: measuring({ "0.0": 600_000, "0.1": 900_000, "0.2": 0 }),
+        }),
+      ],
+    ],
+    [
+      "one stream leaves out the large picture it declared",
+      200_000,
+      [
+        makeCamera({
+          type: "svc",
+          score: { score: 10, producerScore: 10, producerScores: [10] },
+          getStats: measuring({
+            "0.0": 60_000,
+            "0.1": 90_000,
+            "1.0": 0,
+            "1.1": 0,
+          }),
+        }),
+      ],
+    ],
+    [
+      "one stream leaves out the frame rate it declared",
+      700_000,
+      [
+        makeCamera({
+          type: "svc",
+          score: { score: 10, producerScore: 10, producerScores: [10] },
+          getStats: measuring({ "2.0": 600_000, "2.1": 600_000 }),
         }),
       ],
     ],

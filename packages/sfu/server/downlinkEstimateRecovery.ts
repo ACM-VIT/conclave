@@ -1,5 +1,8 @@
-import { parseScalabilityMode } from "mediasoup";
-import type { Consumer, WebRtcTransport } from "mediasoup/types";
+import type {
+  Consumer,
+  ConsumerLayers,
+  WebRtcTransport,
+} from "mediasoup/types";
 import { Logger } from "../utilities/loggers.js";
 
 export const DOWNLINK_CHECK_INTERVAL_MS = 500;
@@ -34,32 +37,58 @@ const pause = (ms: number): Promise<void> =>
     setTimeout(resolve, ms).unref();
   });
 
-const highestSentLayer = (consumer: Consumer): number => {
-  const highestStream = consumer.score.producerScores.reduce(
+const highestSentStream = (camera: Consumer): number =>
+  camera.score.producerScores.reduce(
     (highest, score, stream) => (score > 0 ? stream : highest),
     -1,
   );
-  if (consumer.type !== "svc" || highestStream < 0) return highestStream;
-  const [encoding] = consumer.rtpParameters.encodings ?? [];
-  return parseScalabilityMode(encoding?.scalabilityMode).spatialLayers - 1;
+
+const isMoreSentThanArrives = async (
+  camera: Consumer,
+  arriving: ConsumerLayers,
+): Promise<boolean> => {
+  const { spatialLayer, temporalLayer = 0 } = arriving;
+  const wantedSpatial = camera.preferredLayers?.spatialLayer ?? Infinity;
+  const wantedTemporal = camera.preferredLayers?.temporalLayer ?? Infinity;
+  if (
+    camera.type === "simulcast" &&
+    spatialLayer < Math.min(wantedSpatial, highestSentStream(camera))
+  ) {
+    return true;
+  }
+  if (spatialLayer >= wantedSpatial && temporalLayer >= wantedTemporal) {
+    return false;
+  }
+  const arrivingSpatial = camera.type === "svc" ? spatialLayer : 0;
+  const stats = await camera.getStats();
+  const sent =
+    stats.find((stat) => "bitrateByLayer" in stat)?.bitrateByLayer ?? {};
+  return Object.entries(sent).some(([layer, bitrate]) => {
+    const [spatial = 0, temporal = 0] = layer.split(".").map(Number);
+    const isWanted = spatial <= wantedSpatial && temporal <= wantedTemporal;
+    const isBetter =
+      spatial > arrivingSpatial ||
+      (spatial === arrivingSpatial && temporal > temporalLayer);
+    const bitrateBelow = sent[`${spatial}.${temporal - 1}`] ?? 0;
+    return isWanted && isBetter && bitrate > bitrateBelow;
+  });
 };
 
-const readCameraDelivery = (cameras: Iterable<Consumer>): CameraDelivery => {
+const readCameraDelivery = async (
+  cameras: Iterable<Consumer>,
+): Promise<CameraDelivery> => {
   let wantsAny = false;
   let anyArrives = false;
   let allComplete = true;
   for (const camera of cameras) {
     if (camera.paused || camera.producerPaused) continue;
-    const highest = highestSentLayer(camera);
-    if (highest < 0) continue;
-    const wanted = Math.min(
-      highest,
-      camera.preferredLayers?.spatialLayer ?? highest,
-    );
-    const arriving = camera.currentLayers?.spatialLayer ?? -1;
+    if (highestSentStream(camera) < 0) continue;
     wantsAny = true;
-    if (arriving >= 0) anyArrives = true;
-    if (arriving < wanted) allComplete = false;
+    const arriving = camera.currentLayers;
+    if (arriving) anyArrives = true;
+    if (!arriving || (await isMoreSentThanArrives(camera, arriving))) {
+      allComplete = false;
+    }
   }
   if (!wantsAny) return "none-wanted";
   if (allComplete) return "complete";
@@ -149,7 +178,7 @@ export const recoverStuckDownlinkEstimate = (
 
   const check = async (): Promise<void> => {
     if (!isConnected()) return;
-    const delivery = readCameraDelivery(cameras);
+    const delivery = await readCameraDelivery(cameras);
     if (delivery === "none-wanted" || delivery === "complete") {
       still = null;
       if (delivery === "complete" && limit > 0) await setLimit(0);
