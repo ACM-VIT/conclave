@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 import type {
   Router,
@@ -15,6 +16,7 @@ const makeRoomHarness = () => {
   const setMaxIncomingBitrate = vi.fn(async (_bitrate: number) => {});
   const transport = {
     id: "transport-id",
+    observer: new EventEmitter(),
     setMaxIncomingBitrate,
   } as unknown as WebRtcTransport;
   const createWebRtcTransport = vi.fn(
