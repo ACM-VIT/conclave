@@ -146,6 +146,21 @@ describe("data saver", () => {
 });
 
 describe("start-up window", () => {
+  it("restores the full layer of a replacement camera published during an upload emergency", async () => {
+    const target = await mount({ transport: "supported" });
+    await target.advance(6_000);
+    await target.set({ availableOutgoingBitrateBps: 35_000 });
+    await target.recoverWebcamWithEmergencyCaps();
+    await target.set({ availableOutgoingBitrateBps: 2_000_000 });
+    await target.advance(5_000);
+
+    expect(fullLayerBitrate(target)).toBe(VP8_FULL_LAYER_BITRATE.good);
+    expect(target.lastSend("webcam")?.encodings.at(-1)).toMatchObject({
+      active: true,
+      maxFramerate: 120,
+    });
+  });
+
   it("waits five seconds after joining before the first good profile when no camera publishes", async () => {
     const target = await mount({ withWebcam: false });
 

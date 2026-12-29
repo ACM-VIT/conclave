@@ -337,6 +337,24 @@ export function createPublishRig(config: RigConfig = {}) {
         await vi.advanceTimersByTimeAsync(ms);
       });
     },
+    async recoverWebcamWithEmergencyCaps() {
+      const producer = makeWebcam("standard");
+      const caps = [
+        { maxBitrate: 65_000, maxFramerate: 8 },
+        { maxBitrate: 12_000, maxFramerate: 4 },
+        { maxBitrate: 8_000, maxFramerate: 2 },
+      ];
+      producer.rtpParameters.encodings!.forEach((encoding, index) => {
+        Object.assign(encoding, caps[index]);
+      });
+      const sender = producer.rtpSender!;
+      const parameters = sender.getParameters();
+      parameters.encodings.forEach((encoding, index) => {
+        Object.assign(encoding, caps[index]);
+      });
+      await sender.setParameters(parameters);
+      refs.videoProducerRef.current = producer;
+    },
     async startScreenShare() {
       refs.screenProducerRef.current = makeProducer(
         "screen",
