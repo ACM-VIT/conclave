@@ -7,6 +7,7 @@ import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
 import { RoomAiCredentials } from "../../server/roomAiCredentials.js";
 import { RoomApps } from "../../server/roomApps.js";
+import { recoverStuckDownlinkEstimate } from "../../server/downlinkEstimateRecovery.js";
 import { newInviteCodeVersion } from "../../server/inviteCodeVersion.js";
 import type {
   AudioLevelObserver,
@@ -2259,6 +2260,8 @@ export class Room {
       await transport.setMaxIncomingBitrate(
         config.webRtcTransport.producerMaxIncomingBitrate,
       );
+    } else {
+      recoverStuckDownlinkEstimate(transport);
     }
 
     return transport;

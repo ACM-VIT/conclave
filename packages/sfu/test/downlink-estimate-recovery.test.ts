@@ -8,6 +8,7 @@ import type {
   WebRtcTransport,
 } from "mediasoup/types";
 import { Room } from "../config/classes/Room.js";
+import { MAX_ASK_INTERVAL_MS } from "../server/downlinkEstimateRecovery.js";
 
 const LAYER_BITRATES = [90_000, 250_000, 900_000];
 const AUDIO_BITRATE = 50_000;
@@ -47,6 +48,7 @@ const openReceiveTransport = async (options: {
   let held = options.held ?? true;
   let pinnedAt: number | null = null;
   const caps: number[] = [];
+  const heldAtMs: number[] = [];
   const consumers: VideoConsumer[] = [];
   const observer = new EventEmitter();
   const layerWithin = (budget: number): ConsumerLayers | undefined => {
@@ -77,6 +79,7 @@ const openReceiveTransport = async (options: {
       caps.push(cap);
       if (cap !== 0 && cap <= estimate) {
         pinnedAt = Date.now();
+        heldAtMs.push(pinnedAt);
         return;
       }
       if (pinnedAt !== null && Date.now() - pinnedAt >= 500) held = false;
@@ -110,6 +113,14 @@ const openReceiveTransport = async (options: {
   return {
     transport,
     caps,
+    heldAtMs,
+    replace: (previous: VideoConsumer, next: VideoConsumer) => {
+      consumers.splice(consumers.indexOf(previous), 1, next);
+      allocate();
+      observer.emit("newconsumer", next as unknown as Consumer);
+      previous.closed = true;
+      previous.observer.emit("close");
+    },
     receive: (...added: VideoConsumer[]) => {
       consumers.push(...added);
       allocate();
@@ -196,17 +207,78 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
     expect(Math.max(...receiver.caps)).toBeLessThanOrEqual(180_000);
   });
 
-  it("takes the limit off again once the link has shown its room", async () => {
+  it("asks less and less often while a link stays too slow", async () => {
+    const receiver = await openReceiveTransport({
+      estimate: 71_000,
+      link: 71_000,
+    });
+    receiver.receive(makeCamera());
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+
+    const waits = receiver.heldAtMs
+      .slice(1)
+      .map((atMs, index) => atMs - receiver.heldAtMs[index]!);
+    expect(waits.length).toBeGreaterThan(10);
+    expect(waits[0]).toBeLessThan(waits[1]!);
+    expect(Math.min(...waits.slice(2))).toBeGreaterThanOrEqual(
+      MAX_ASK_INTERVAL_MS,
+    );
+  });
+
+  it.each([
+    ["a fast link", 5_000_000],
+    ["a link with just enough room", 400_000],
+  ])(
+    "takes the limit off once the camera is back on %s",
+    async (_case, link) => {
+      const receiver = await openReceiveTransport({ estimate: 71_000, link });
+      const camera = makeCamera({
+        preferredLayers: { spatialLayer: 0, temporalLayer: 1 },
+      });
+      receiver.receive(camera);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      expect(camera.currentLayers?.spatialLayer).toBeGreaterThanOrEqual(0);
+      expect(receiver.caps.at(-1)).toBe(0);
+    },
+  );
+
+  it("takes the limit off when the listener drops out while it is held", async () => {
     const receiver = await openReceiveTransport({
       estimate: 71_000,
       link: 5_000_000,
     });
-    receiver.receive(
-      makeCamera({ preferredLayers: { spatialLayer: 0, temporalLayer: 1 } }),
-    );
+    const camera = makeCamera();
+    receiver.receive(camera);
+    await vi.advanceTimersByTimeAsync(1_600);
+    expect(receiver.heldAtMs).toHaveLength(1);
+    receiver.transport.iceState = "disconnected";
+    receiver.transport.getStats.mockRejectedValueOnce(new Error("offline"));
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(receiver.caps).toHaveLength(1);
+
+    receiver.transport.iceState = "completed";
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(camera.currentLayers?.spatialLayer).toBe(2);
+    expect(receiver.caps.at(-1)).toBe(0);
+  });
+
+  it("follows a camera that is handed over to a new consumer", async () => {
+    const receiver = await openReceiveTransport({
+      estimate: 71_000,
+      link: 5_000_000,
+    });
+    const previous = makeCamera();
+    const next = makeCamera();
+    receiver.receive(previous);
+    receiver.replace(previous, next);
 
     await vi.advanceTimersByTimeAsync(15_000);
 
+    expect(next.currentLayers?.spatialLayer).toBe(2);
     expect(receiver.caps.at(-1)).toBe(0);
   });
 
@@ -227,23 +299,48 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
   });
 
   it.each([
-    ["arrives as wanted", {}],
-    ["is paused by the listener", { paused: true }],
-    ["is switched off", { producerPaused: true }],
+    ["every camera arrives as wanted", 3_000_000, [makeCamera()]],
     [
-      "sends nothing",
-      { score: { score: 0, producerScore: 0, producerScores: [0, 0, 0] } },
+      "the listener only wants a small picture",
+      200_000,
+      [makeCamera({ preferredLayers: { spatialLayer: 0, temporalLayer: 1 } })],
     ],
-    ["has no layers to choose from", { type: "simple" as const }],
-  ])("does nothing when the camera %s", async (_case, overrides) => {
-    const healthy = Object.keys(overrides).length === 0;
-    const receiver = await openReceiveTransport({
-      estimate: healthy ? 3_000_000 : 71_000,
-      link: 5_000_000,
-    });
-    receiver.receive(makeCamera(overrides));
+    ["the listener hides every camera", 71_000, [makeCamera({ paused: true })]],
+    [
+      "the sender switches the camera off",
+      71_000,
+      [makeCamera({ producerPaused: true })],
+    ],
+    [
+      "the sender stops sending without saying so",
+      71_000,
+      [
+        makeCamera({
+          score: { score: 0, producerScore: 0, producerScores: [0, 0, 0] },
+        }),
+      ],
+    ],
+    [
+      "the sender only sends the small picture",
+      200_000,
+      [
+        makeCamera({
+          score: { score: 10, producerScore: 10, producerScores: [10, 0, 0] },
+        }),
+      ],
+    ],
+    ["the video has no layers", 71_000, [makeCamera({ type: "simple" })]],
+    [
+      "the room has only audio",
+      71_000,
+      [makeCamera({ kind: "audio", type: "simple" })],
+    ],
+    ["nobody else is there", 71_000, []],
+  ])("never touches the limit when %s", async (_case, estimate, consumers) => {
+    const receiver = await openReceiveTransport({ estimate, link: 5_000_000 });
+    receiver.receive(...consumers);
 
-    await vi.advanceTimersByTimeAsync(30_000);
+    await vi.advanceTimersByTimeAsync(60_000);
 
     expect(receiver.transport.setMaxOutgoingBitrate).not.toHaveBeenCalled();
     expect(receiver.transport.getStats).not.toHaveBeenCalled();
