@@ -276,6 +276,72 @@ describe("single-receiver VP8 topology", () => {
   });
 });
 
+describe("a camera held back on a weak upload", () => {
+  it("is not republished as one layer until it sends again", async () => {
+    const target = createPublishRig();
+    rig = target;
+    const producerId = target.refs.videoProducerRef.current!.id;
+    await target.set({
+      isCameraHeldBack: true,
+      soleReceiverCapacityProof: {
+        ...fullLayerProof(producerId),
+        replacementOffer: {
+          nonce: "offer",
+          target: "vp8-single-layer",
+          expiresAtMonotonicMs: 1e12,
+        },
+      },
+    });
+    await target.mount();
+    await target.advance(60_000);
+    expect(target.of("replace-topology")).toEqual([]);
+
+    await target.set({ isCameraHeldBack: false });
+    await target.advance(4_000);
+    expect(target.of("replace-topology")).toHaveLength(1);
+  });
+
+  it("keeps its quality until it sends again, while the mic still adapts", async () => {
+    const target = await mount({
+      videoQuality: "low",
+      networkManagedVideoQuality: true,
+      inputs: { isCameraHeldBack: true, availableOutgoingBitrateBps: 30_000 },
+    });
+    await target.advance(60_000);
+    expect(target.of("update-video-quality")).toEqual([]);
+    expect(micBitrate(target)).toBe(MIC_BITRATE.emergency);
+
+    await target.set({ isCameraHeldBack: false });
+    await target.advance(4_000);
+    expect(target.of("update-video-quality")).toHaveLength(1);
+  });
+
+  it("does not retry a capture restore that failed after the hold began", async () => {
+    const target = createPublishRig({
+      captureSettings: { width: 640, height: 360, frameRate: 15 },
+    });
+    rig = target;
+    let fail!: (error: Error) => void;
+    const update = target.refs.updateVideoQualityRef.current;
+    target.refs.updateVideoQualityRef.current = async () => {
+      target.refs.updateVideoQualityRef.current = update;
+      await new Promise<never>((_, reject) => {
+        fail = reject;
+      });
+    };
+    await target.mount();
+    await target.advance(6_000);
+    await target.set({ isCameraHeldBack: true });
+    fail(new Error("capture refresh failed"));
+    await target.advance(60_000);
+    expect(captureRefreshes(target)).toEqual([]);
+
+    await target.set({ isCameraHeldBack: false });
+    await target.advance(4_000);
+    expect(captureRefreshes(target)).toHaveLength(1);
+  });
+});
+
 describe("screen share", () => {
   it("follows the available outgoing bitrate while sharing", async () => {
     const target = createPublishRig({
