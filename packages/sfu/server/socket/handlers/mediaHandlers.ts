@@ -1769,16 +1769,32 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        const results: SetConsumerPreferencesBatchResponse["results"] = await Promise.all(
-          updates.map((update) =>
-            applyConsumerPreferencesData(room, currentClient, update).catch((error: Error) => ({
-              error: error.message,
-              consumerId:
-                typeof update?.consumerId === "string"
-                  ? update.consumerId
-                  : undefined,
-            })),
-          ),
+        const updatesByConsumer = new Map<string | number, {
+          update: SetConsumerPreferencesData;
+          indexes: number[];
+        }>();
+        for (const [index, update] of updates.entries()) {
+          const consumerIdOrIndex = normalizeMediaId(update?.consumerId) ?? index;
+          const indexes = updatesByConsumer.get(consumerIdOrIndex)?.indexes ?? [];
+          indexes.push(index);
+          updatesByConsumer.set(consumerIdOrIndex, { update, indexes });
+        }
+
+        const results: SetConsumerPreferencesBatchResponse["results"] = [];
+        await Promise.all(
+          Array.from(updatesByConsumer.values(), async ({ update, indexes }) => {
+            const result = await applyConsumerPreferencesData(room, currentClient, update)
+              .catch((error: Error) => ({
+                error: error.message,
+                consumerId:
+                  typeof update?.consumerId === "string"
+                    ? update.consumerId
+                    : undefined,
+              }));
+            for (const index of indexes) {
+              results[index] = result;
+            }
+          }),
         );
 
         respond(callback, {

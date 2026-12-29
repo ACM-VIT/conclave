@@ -15,7 +15,8 @@ Two pieces of server code can pause a consumer: `consume`, which never does it f
 ## Decision
 
 - `resumeConsumer` always sends the resume. The worker handles requests in order, so it undoes any pause sent before it.
-- A pause is sent as soon as its request is handled, before layers and priority. A batch starts all its items at once. A resume still goes last, so video starts on the right layer.
+- A pause is sent as soon as its request is handled, before layers and priority. A resume still goes last, so video starts on the right layer.
+- A batch keeps the last update for each normalized consumer ID before starting updates for different consumers together. This keeps an earlier resume in the batch from undoing the final pause. The acknowledgement has one result per input position, with repeated IDs sharing the last update's result.
 - There is no sweep. The other paths make new consumers through `consume`, so their audio starts unpaused: a reconnect, a replaced seat, a move to another server and a rebuilt transport. An ICE restart leaves the consumers as they were.
 
 ## Consequences
