@@ -1,16 +1,25 @@
-const LINKS = [
+const TERMS_LINKS = [
   { href: "/terms", label: "Terms" },
   { href: "/privacy", label: "Privacy" },
+];
+const HELP_LINKS = [
   { href: "/support", label: "Support" },
   { href: "/delete-account", label: "Delete account" },
-] as const;
+];
 
-export default function SiteFooter({ className = "" }: { className?: string }) {
+export default function SiteFooter({
+  className = "",
+  underTermsLine = false,
+}: {
+  className?: string;
+  underTermsLine?: boolean;
+}) {
+  const links = underTermsLine ? HELP_LINKS : [...TERMS_LINKS, ...HELP_LINKS];
   return (
     <footer className={`print:hidden ${className}`}>
-      <nav aria-label="Terms, privacy and support">
+      <nav aria-label="Legal and support">
         <ul className="flex flex-wrap items-center justify-center gap-x-1 text-[13px] text-[#fafafa]/60">
-          {LINKS.map(({ href, label }) => (
+          {links.map(({ href, label }) => (
             <li key={href}>
               <a
                 href={href}

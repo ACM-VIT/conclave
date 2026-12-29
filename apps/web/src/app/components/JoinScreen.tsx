@@ -1520,7 +1520,7 @@ function JoinScreen({
               ) : null}
           </div>
         </div>
-        <SiteFooter className="bg-[#0e0e10] pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:mt-4 sm:bg-transparent sm:pb-0 short-screen:mt-2" />
+        <SiteFooter underTermsLine className="bg-[#0e0e10] pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:mt-4 sm:bg-transparent sm:pb-0 short-screen:mt-2" />
       </main>
       {shouldRunPreviewVideoEffects ? (
         <VideoEffectsBridge
