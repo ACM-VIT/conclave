@@ -28,10 +28,6 @@ import { Admin } from "../../../config/classes/Admin.js";
 import type { Room } from "../../../config/classes/Room.js";
 import { Logger } from "../../../utilities/loggers.js";
 import {
-  initConsumerHealState,
-  markConsumerClientPausedIntent,
-} from "../../audioConsumerHeal.js";
-import {
   getVideoKeyFrameRequestDelayMs,
   parseConsumerPriority,
   shouldExplicitlyRequestConsumerKeyFrame,
@@ -285,6 +281,22 @@ const assertCurrentConsumerGeneration = (
   }
 };
 
+const lastConsumerControl = new WeakMap<Consumer, Promise<unknown>>();
+
+const afterEarlierControls = <T>(
+  consumer: Consumer,
+  control: () => Promise<T>,
+): Promise<T> => {
+  const result = (lastConsumerControl.get(consumer) ?? Promise.resolve()).then(
+    control,
+  );
+  lastConsumerControl.set(
+    consumer,
+    result.catch(() => undefined),
+  );
+  return result;
+};
+
 const lastConsumerScore = new WeakMap<
   Consumer,
   { socket: Client["socket"]; signature: string }
@@ -390,9 +402,6 @@ const applyConsumerPreferences = async (
 
   if (options.paused !== undefined) {
     assertCurrentConsumerGeneration(target);
-    // Explicit pause/resume from the owning client. Recorded so the audio
-    // heal sweep never resumes a consumer the client intentionally paused.
-    markConsumerClientPausedIntent(consumer, options.paused);
     if (options.paused) {
       await consumer.pause();
     } else {
@@ -475,13 +484,16 @@ const applyConsumerPreferencesData = async (
   }
 
   try {
-    await applyConsumerPreferences({ room, client: currentClient, consumer }, {
-      preferredLayers: requestedLayers.value,
-      priority: requestedPriority.value,
-      paused:
-        typeof data?.paused === "boolean" ? data.paused : undefined,
-      requestKeyFrame: data?.requestKeyFrame === true,
-      explicitLayers: requestedLayers.value !== undefined,
+    return await afterEarlierControls(consumer, async () => {
+      await applyConsumerPreferences({ room, client: currentClient, consumer }, {
+        preferredLayers: requestedLayers.value,
+        priority: requestedPriority.value,
+        paused:
+          typeof data?.paused === "boolean" ? data.paused : undefined,
+        requestKeyFrame: data?.requestKeyFrame === true,
+        explicitLayers: requestedLayers.value !== undefined,
+      });
+      return buildSetConsumerPreferencesResponse(consumer);
     });
   } catch (error) {
     if (error instanceof ConsumerGenerationDisplacedError) {
@@ -489,12 +501,6 @@ const applyConsumerPreferencesData = async (
     }
     throw error;
   }
-
-  if (!isCurrentConsumerGeneration(currentClient, consumer)) {
-    return { error: "Consumer generation displaced", consumerId };
-  }
-
-  return buildSetConsumerPreferencesResponse(consumer);
 };
 
 export const registerMediaHandlers = (context: ConnectionContext): void => {
@@ -1249,7 +1255,6 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           });
           return;
         }
-        initConsumerHealState(consumer);
 
         currentClient.addConsumer(consumer, {
           producerUserId: producerInfo.producerUserId,
@@ -1277,18 +1282,20 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
         });
 
         try {
-          await applyConsumerPreferences(telemetryTarget, {
-            preferredLayers:
-              requestedLayers.value ??
-              getDefaultConsumerLayers(room, currentClient, consumer, producerInfo),
-            priority:
-              requestedPriority.value ??
-              getDefaultConsumerPriority(consumer, producerInfo),
-            // Initial consume-time layer preferences are startup hints. If a
-            // browser/producer cannot expose layers, keep the consumer alive and let
-            // the later explicit setConsumerPreferences path report/fallback.
-            explicitLayers: false,
-          });
+          await afterEarlierControls(consumer, () =>
+            applyConsumerPreferences(telemetryTarget, {
+              preferredLayers:
+                requestedLayers.value ??
+                getDefaultConsumerLayers(room, currentClient, consumer, producerInfo),
+              priority:
+                requestedPriority.value ??
+                getDefaultConsumerPriority(consumer, producerInfo),
+              // Initial consume-time layer preferences are startup hints. If a
+              // browser/producer cannot expose layers, keep the consumer alive and let
+              // the later explicit setConsumerPreferences path report/fallback.
+              explicitLayers: false,
+            }),
+          );
         } catch (error) {
           try {
             consumer.close();
@@ -1553,53 +1560,44 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        markConsumerClientPausedIntent(consumer, false);
-        const wasPaused = consumer.paused;
-        if (wasPaused) {
-          await consumer.resume();
-        }
-
-        if (!isCurrentConsumerGeneration(currentClient, consumer)) {
-          respond(callback, {
-            error: "Consumer generation displaced",
-            code: "displaced",
-          });
-          return;
-        }
-
-        if (
-          shouldExplicitlyRequestConsumerKeyFrame({
-            kind: consumer.kind,
-            wasPaused,
-            requested: data.requestKeyFrame === true,
-          })
-        ) {
-          try {
-            await consumer.requestKeyFrame();
-          } catch (error) {
-            const errorMessage =
-              error instanceof Error ? error.message : String(error);
-            Logger.debug(
-              `Skipped keyframe request for stale consumer ${consumer.id}: ${errorMessage}`,
-            );
+        const target = { room, client: currentClient, consumer };
+        await afterEarlierControls(consumer, async () => {
+          assertCurrentConsumerGeneration(target);
+          const wasPaused = consumer.paused;
+          if (wasPaused) {
+            await consumer.resume();
           }
-        }
+          assertCurrentConsumerGeneration(target);
 
-        if (!isCurrentConsumerGeneration(currentClient, consumer)) {
-          respond(callback, {
-            error: "Consumer generation displaced",
-            code: "displaced",
-          });
-          return;
-        }
+          if (
+            shouldExplicitlyRequestConsumerKeyFrame({
+              kind: consumer.kind,
+              wasPaused,
+              requested: data.requestKeyFrame === true,
+            })
+          ) {
+            try {
+              await consumer.requestKeyFrame();
+            } catch (error) {
+              const errorMessage =
+                error instanceof Error ? error.message : String(error);
+              Logger.debug(
+                `Skipped keyframe request for stale consumer ${consumer.id}: ${errorMessage}`,
+              );
+            }
+          }
+          assertCurrentConsumerGeneration(target);
 
-        emitConsumerTelemetry(
-          { room, client: currentClient, consumer },
-          wasPaused ? "resume" : "preferences",
-        );
+          emitConsumerTelemetry(target, wasPaused ? "resume" : "preferences");
+        });
         respond(callback, { success: true });
       } catch (error) {
-        respond(callback, { error: (error as Error).message });
+        respond(callback, {
+          error: (error as Error).message,
+          ...(error instanceof ConsumerGenerationDisplacedError
+            ? { code: "displaced" }
+            : {}),
+        });
       }
     },
   );
@@ -1780,22 +1778,19 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        const results: SetConsumerPreferencesBatchResponse["results"] = [];
-        for (const update of updates) {
-          try {
-            results.push(
-              await applyConsumerPreferencesData(room, currentClient, update),
-            );
-          } catch (error) {
-            results.push({
-              error: (error as Error).message,
-              consumerId:
-                typeof update?.consumerId === "string"
-                  ? update.consumerId
-                  : undefined,
-            });
-          }
-        }
+        const results = await Promise.all(
+          updates.map((update) =>
+            applyConsumerPreferencesData(room, currentClient, update).catch(
+              (error: Error) => ({
+                error: error.message,
+                consumerId:
+                  typeof update?.consumerId === "string"
+                    ? update.consumerId
+                    : undefined,
+              }),
+            ),
+          ),
+        );
 
         respond(callback, {
           success: true,
