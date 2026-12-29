@@ -31,8 +31,12 @@ import {
 } from "../tx.js";
 import type { Backend } from "./backend.js";
 
-const MAX_ATTEMPTS = 12;
+export const CONTENTION_LIMIT_MS = 5_000;
+const LONGEST_RETRY_WAIT_MS = 32;
 const MAX_MISSES = 100_000;
+
+const retryWaitMs = (conflicts: number): number =>
+  Math.random() * Math.min(LONGEST_RETRY_WAIT_MS, 2 ** conflicts);
 
 type Need =
   | { type: "record"; kind: Kind; id: string }
@@ -48,6 +52,27 @@ class Miss extends Error {
     super("control-plane cache miss");
     this.name = "Miss";
     this.need = need;
+  }
+}
+
+class Turns {
+  private readonly lines = new Map<string, Array<() => void>>();
+
+  async run<T>(key: string, work: () => Promise<T>): Promise<T> {
+    const joined = this.lines.get(key);
+    const line = joined ?? [];
+    if (joined) await new Promise<void>((begin) => line.push(begin));
+    else this.lines.set(key, line);
+    let served = false;
+    try {
+      const result = await work();
+      served = true;
+      return result;
+    } finally {
+      const next = served ? line.splice(0, 1) : line.splice(0);
+      if ((next.length === 0 || !served) && this.lines.get(key) === line) this.lines.delete(key);
+      next.forEach((begin) => begin());
+    }
   }
 }
 
@@ -215,6 +240,16 @@ redis.call("SET", KEYS[1], "cancelled", "PX", ARGV[1])
 return "cancelled"
 `;
 
+const firstNeed = (run: (source: Source, entropy: ReplayEntropy) => unknown): Need | null => {
+  try {
+    run(new Snapshot().source(), new ReplayEntropy());
+    return null;
+  } catch (error) {
+    if (error instanceof Miss) return error.need;
+    throw error;
+  }
+};
+
 type ScriptReply = { ok: boolean; rev: number; detail: string };
 
 const PERMIT_OPEN = "open";
@@ -318,10 +353,13 @@ export const createRedisBackend = async (options: {
   keyPrefix: string;
   name?: string;
   requestDeadlineMs?: number;
+  contentionLimitMs?: number;
 }): Promise<RedisBackend> => {
   const name = options.name ?? "ControlPlane";
   const deadlineMs = options.requestDeadlineMs ?? REDIS_REQUEST_DEADLINE_MS;
   const permitMs = commitPermitMs(deadlineMs);
+  const contentionLimitMs = options.contentionLimitMs ?? CONTENTION_LIMIT_MS;
+  const turns = new Turns();
   let client = createRedisPersistenceClient(name, options.redisUrl);
   await client.connect();
   let reconnecting: Promise<RedisPersistenceClient> | null = null;
@@ -544,10 +582,11 @@ export const createRedisBackend = async (options: {
   const transact = async <T>(
     run: (source: Source, entropy: ReplayEntropy) => { result: T; writes: WriteSet },
     mayWrite: boolean,
+    giveUpAt = performance.now() + contentionLimitMs,
   ): Promise<{ result: T; rev: number } | null> => {
     if (closed) throw new Error("The control-plane store is closed.");
     const entropy = new ReplayEntropy();
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+    for (let conflicts = 1; performance.now() < giveUpAt; conflicts += 1) {
       const snapshot = new Snapshot();
       const commitKey = keys.commit(randomUUID());
       const permit = mayWrite ? grantPermit(commitKey) : null;
@@ -584,7 +623,7 @@ export const createRedisBackend = async (options: {
         Logger.debug(`[ControlPlane] retrying after a concurrent change (${reply.detail})`);
         break;
       }
-      await new Promise((resolve) => setTimeout(resolve, Math.floor(Math.random() * 4 * attempt)));
+      if (mayWrite) await new Promise((resolve) => setTimeout(resolve, retryWaitMs(conflicts)));
     }
     return null;
   };
@@ -614,10 +653,14 @@ export const createRedisBackend = async (options: {
       await bounded((redis) => redis.sendCommand(["EVAL", CHECK_WRITE_PERMISSIONS, String(probeKeys.length), ...probeKeys]));
     },
     commit: async <T>(command: Command<T>, now: number): Promise<CommitResult<T>> => {
-      const done = await transact((source, entropy) => {
+      const run = (source: Source, entropy: ReplayEntropy) => {
         const { outcome, writes } = execute(source, command, { now, entropy });
         return { result: outcome, writes };
-      }, true);
+      };
+      const giveUpAt = performance.now() + contentionLimitMs;
+      const need = firstNeed(run);
+      const attempts = () => transact(run, true, giveUpAt);
+      const done = await (need ? turns.run(JSON.stringify(need), attempts) : attempts());
       if (!done) return fail("conflict", "This changed elsewhere at the same moment. Try again.");
       if (!done.result.ok) return done.result;
       return { ok: true, value: done.result.value, rev: done.rev };

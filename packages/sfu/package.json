@@ -8,7 +8,9 @@
   },
   "imports": {
     "#app-documents/engine": "./server/apps/documents/engine.ts",
-    "#app-documents/updateFacts": "./server/apps/documents/updateFacts.ts"
+    "#app-documents/updateFacts": "./server/apps/documents/updateFacts.ts",
+    "#games/chessBot": "./server/games/chessBot.ts",
+    "#games/rng": "./server/games/rng.ts"
   },
   "scripts": {
     "predev": "node scripts/ensure-mediasoup-worker.mjs",

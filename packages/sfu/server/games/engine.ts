@@ -1,6 +1,8 @@
+import { Logger } from "../../utilities/loggers.js";
 import { createRng, createSeed } from "./rng.js";
 import {
   GameMoveError,
+  type GameBackgroundResult,
   type GameConfig,
   type GameContext,
   type GameDecider,
@@ -15,6 +17,12 @@ import {
 export const MAX_MOVE_HOLD_MS = 8_000;
 
 export type GameMoveResult = { ok: true } | { ok: false; error: string; changed: boolean };
+
+type RunningTask = {
+  key: string;
+  controller: AbortController;
+  result: GameBackgroundResult | null;
+};
 
 export class GameSession {
   readonly module: GameModule;
@@ -32,6 +40,7 @@ export class GameSession {
   private readonly prepareCache = new Map<string, unknown>();
   private readonly pendingMoves = new Map<string, number>();
   private pendingJoiners: GamePlayer[] = [];
+  private task: RunningTask | null = null;
 
   constructor(options: {
     module: GameModule;
@@ -51,8 +60,32 @@ export class GameSession {
     this.config = options.config ?? {};
     this.content = options.content ?? null;
     this.rng = createRng(options.seed ?? createSeed());
-    this.state = this.module.setup(this.context());
-    this.finished = this.module.isFinished?.(this.state) ?? false;
+    this.commit(this.module.setup(this.context()));
+  }
+
+  close(): void {
+    this.task?.controller.abort();
+    this.task = null;
+  }
+
+  private commit(next: unknown): void {
+    this.state = next;
+    this.finished = this.module.isFinished?.(next) ?? false;
+    const wanted = this.finished ? null : (this.module.background?.(next) ?? null);
+    if (wanted && wanted.key === this.task?.key) return;
+    this.close();
+    if (!wanted) return;
+    const task: RunningTask = { key: wanted.key, controller: new AbortController(), result: null };
+    this.task = task;
+    wanted.run(task.controller.signal).then(
+      (value) => {
+        task.result = { value };
+      },
+      (error: unknown) => {
+        Logger.warn(`[Games] background work for ${this.module.id} failed`, error);
+        task.result = { value: null };
+      },
+    );
   }
 
   get gameId(): string {
@@ -261,8 +294,7 @@ export class GameSession {
         },
         this.context(now, playerId),
       );
-      this.state = next;
-      this.finished = this.module.isFinished?.(next) ?? false;
+      this.commit(next);
       this.seatPendingIfBoundary(previousPhase);
       return { ok: true };
     } catch (error) {
@@ -285,10 +317,9 @@ export class GameSession {
       return false;
     }
     const previousPhase = this.module.getPhase(this.state);
-    const next = this.module.onTick(this.state, ctx);
+    const next = this.module.onTick(this.state, ctx, this.task?.result ?? null);
     if (next === this.state) return false;
-    this.state = next;
-    this.finished = this.module.isFinished?.(next) ?? false;
+    this.commit(next);
     this.seatPendingIfBoundary(previousPhase);
     return true;
   }

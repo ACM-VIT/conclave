@@ -3,6 +3,7 @@ import {
   MAX_BROWSER_GUEST_PASSES,
 } from "@conclave/meeting-core/guest-join-claims";
 import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identity.server";
+import type { WebcamTopLayerDemand } from "@conclave/meeting-core/webcam-top-layer-demand";
 import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
 import { RoomAiCredentials } from "../../server/roomAiCredentials.js";
@@ -56,6 +57,11 @@ import {
   type WebcamReceiverCapacityEvaluation,
   type WebcamReceiverCapacityTransitionReservation,
 } from "../../server/webcamReceiverCapacityProof.js";
+import {
+  consumerWantsLayer,
+  getParkableTopLayer,
+  WebcamTopLayerDemandTracker,
+} from "../../server/webcamTopLayerDemand.js";
 
 export interface RoomOptions {
   incarnationId?: string;
@@ -459,6 +465,7 @@ export class Room {
   private webcamCodecPolicyUpgradeTimer: NodeJS.Timeout | null = null;
   private readonly webcamReceiverCapacityProofCoordinator:
     WebcamReceiverCapacityProofCoordinator;
+  private readonly webcamTopLayerDemand: WebcamTopLayerDemandTracker;
 
   private readonly webcamVp9Enabled: boolean;
   private guestIdentityMerger: GuestIdentityMerger | null = null;
@@ -495,6 +502,20 @@ export class Room {
           );
         },
       });
+    this.webcamTopLayerDemand = new WebcamTopLayerDemandTracker({
+      isTopLayerWanted: (producerId) => this.isWebcamTopLayerWanted(producerId),
+      tellOwner: (producerId, demand) => {
+        const owner = this.producerIndex.get(producerId)?.userId;
+        if (!owner) return;
+        this.clients
+          .get(owner)
+          ?.socket.emit("webcamTopLayerDemand", {
+            roomId: this.id,
+            producerId,
+            ...demand,
+          } satisfies WebcamTopLayerDemand);
+      },
+    });
   }
 
   get rtpCapabilities(): RtpCapabilities {
@@ -685,6 +706,22 @@ export class Room {
     this.webcamCodecPolicyUpgradeTimer.unref?.();
   }
 
+  private isWebcamTopLayerWanted(producerId: string): boolean | null {
+    const entry = this.producerIndex.get(producerId);
+    if (!entry || !this.isProducerIndexEntryActive(producerId, entry)) {
+      return null;
+    }
+    const topLayer = getParkableTopLayer(entry.producer);
+    if (topLayer === null) return null;
+    for (const client of this.clients.values()) {
+      const generations = client.getLiveConsumerGenerations(producerId);
+      if (generations.some((consumer) => consumerWantsLayer(consumer, topLayer))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private evaluateWebcamReceiverCapacityProof(
     producerId: string,
   ): WebcamReceiverCapacityEvaluation {
@@ -871,9 +908,11 @@ export class Room {
       entry.producer.kind !== "video"
     ) {
       this.webcamReceiverCapacityProofCoordinator.remove(producerId);
+      this.webcamTopLayerDemand.remove(producerId);
       return;
     }
     this.webcamReceiverCapacityProofCoordinator.refresh(producerId);
+    this.webcamTopLayerDemand.refresh(producerId);
   }
 
   refreshWebcamReceiverCapacityProofs(): void {
@@ -889,6 +928,7 @@ export class Room {
       }
     }
     this.webcamReceiverCapacityProofCoordinator.refreshAll(producerIds);
+    this.webcamTopLayerDemand.refreshAll(producerIds);
   }
 
   // Whether `userKey` still has a seat, a waiting-room entry, or anything a
@@ -2651,6 +2691,7 @@ export class Room {
       activeEntry.producer.kind === "video"
     ) {
       this.webcamReceiverCapacityProofCoordinator.remove(producerId);
+      this.webcamTopLayerDemand.remove(producerId);
     }
     this.producerIndex.delete(producerId);
   }
@@ -3540,6 +3581,7 @@ export class Room {
       clearInterval(this.gameTickTimer);
       this.gameTickTimer = null;
     }
+    this.gameSession?.close();
     this.gameSession = null;
     this.gameVote = null;
   }
@@ -3554,6 +3596,7 @@ export class Room {
     this.aiCredentials.clear();
     this.cancelWebcamCodecPolicyUpgrade();
     this.webcamReceiverCapacityProofCoordinator.close();
+    this.webcamTopLayerDemand.close();
     for (const pending of this.pendingDisconnects.values()) {
       clearTimeout(pending.timeout);
       if (pending.notificationTimeout) {

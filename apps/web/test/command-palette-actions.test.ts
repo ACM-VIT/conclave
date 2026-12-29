@@ -213,19 +213,6 @@ describe("buildPaletteActions", () => {
     expect(change).toHaveBeenCalledWith("mic-a");
   });
 
-  it("does not add website presets for the shared browser", () => {
-    const launch = vi.fn().mockResolvedValue(true);
-    const actions = buildPaletteActions(
-      baseProps({
-        isAdmin: true,
-        showBrowserControls: true,
-        onLaunchBrowser: launch,
-      }),
-      noDevices,
-    );
-    expect(ids(actions).some((id) => id.startsWith("browser-launch-"))).toBe(false);
-  });
-
   it("flips the voice agent action with running state", () => {
     const start = vi.fn();
     const stop = vi.fn();

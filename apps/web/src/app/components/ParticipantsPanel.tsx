@@ -15,7 +15,6 @@ import {
   VideoOff,
   Volume2,
   VolumeX,
-  X,
 } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
 import type { Socket } from "socket.io-client";
@@ -37,6 +36,7 @@ import {
 } from "../lib/admissions";
 import PanelNoticeSlot from "./PanelNoticeSlot";
 import { QaModerationActions } from "./qa/QaPanel";
+import PanelHeader from "./PanelHeader";
 
 interface ParticipantsPanelProps {
   participants: Map<string, Participant>;
@@ -371,25 +371,12 @@ function ParticipantsPanel({
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[360px] flex-col overflow-hidden border-l border-white/10 bg-[#18181b] animate-panel-in"
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
-      <header className="flex items-center justify-between border-b border-white/10 px-4 py-3">
-        <div className="flex items-center gap-2">
-          <Users size={ICON} strokeWidth={STROKE} className="text-[#a1a1aa]" />
-          <h2 className="text-[15px] font-semibold text-[#fafafa]">
-            Participants
-          </h2>
-          <span className="text-[15px] font-semibold text-[#a1a1aa]">
-            ({displayParticipants.length})
-          </span>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-          aria-label="Close participants panel"
-        >
-          <X size={ICON} strokeWidth={STROKE} />
-        </button>
-      </header>
+      <PanelHeader
+        title="Participants"
+        note={displayParticipants.length}
+        onClose={onClose}
+        closeLabel="Close participants panel"
+      />
       <PanelNoticeSlot />
 
       {isAdmin && (
