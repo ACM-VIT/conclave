@@ -22,9 +22,9 @@ A remote camera tile looks every 500 ms whether a new frame arrived.
 - **8 looks in a row without a frame, 4 seconds:** the tile shows the person's avatar.
 - **3 looks with frames, never 2 seconds apart:** the picture comes back. A short burst on a dead link does not bring it back for a moment, and a camera at one frame per second still returns.
 
-The video element stays mounted and hidden, so the tile keeps its size and the frames that bring the picture back can be seen. The watch lasts as long as the person's camera is on and does not start over with a new stream, so a retried stream does not show a black tile. Time in a background tab does not count. A shared screen may stand still and is never hidden.
+The video element stays mounted and hidden, so the tile keeps its size and the frames that bring the picture back can be seen. The watch lasts as long as the person's camera is on and does not start over with a new stream, so a retried stream does not show a black tile. Time in a background tab does not count, and neither does a camera that the client pauses because its tile is out of view. A shared screen may stand still and is never hidden.
 
-One-time tips wait while any camera is stuck, while the connection is poor and while the call reconnects. A tip that leaves this way is not used up.
+One-time tips, in the controls and in the chat, wait while any camera is stuck, while the connection is poor and while the call reconnects. A call set to audio only has no cameras to wait for. A tip that leaves this way is not used up.
 
 This only changes what the tile shows. The download asks for the same layers as before.
 
@@ -44,8 +44,8 @@ This only changes what the tile shows. The download asks for the same layers as 
 ## Code
 
 - `apps/web/src/app/lib/frozen-video.ts`: `watchForFrozenVideo`, `hasFrozenVideo`
-- `apps/web/src/app/hooks/useFrozenVideo.ts`: `useFrozenVideo`, `useHasFrozenVideo`
+- `apps/web/src/app/hooks/useFrozenVideo.ts`: `useFrozenVideo`, `useIsCallStruggling`
 - `apps/web/src/app/components/ParticipantVideo.tsx`
 - `apps/web/src/app/components/GridLayout.tsx`: `OverflowGalleryTile`
-- `apps/web/src/app/components/ControlsBar.tsx`: `isCallStruggling`
+- `apps/web/src/app/components/ControlsBar.tsx`, `ChatPanel.tsx`: `isCallStruggling`
 - `apps/web/test/calm-weak-video.test.tsx`

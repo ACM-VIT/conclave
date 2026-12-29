@@ -116,7 +116,9 @@ function ParticipantVideo({
   });
   const isVideoFrozen = useFrozenVideo(
     videoRef,
-    !participant.isCameraOff && !isRenderingScreenShare,
+    !participant.isCameraOff &&
+      !participant.isVideoAdaptivelyPaused &&
+      !isRenderingScreenShare,
   );
   const showPlaceholder = !videoStream || isVideoFrozen;
   const showsPortraitBackdrop =

@@ -2,9 +2,10 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import ChatPanel from "../src/app/components/ChatPanel";
 import ControlsBar from "../src/app/components/ControlsBar";
 import ParticipantVideo from "../src/app/components/ParticipantVideo";
-import { useHasFrozenVideo } from "../src/app/hooks/useFrozenVideo";
+import { useIsCallStruggling } from "../src/app/hooks/useFrozenVideo";
 import type { Participant } from "../src/app/lib/types";
 
 vi.mock("../src/app/components/games/GameTileOverlay", () => ({
@@ -84,40 +85,67 @@ const participantWith = (streams: Partial<Participant>): Participant => ({
   ...streams,
 });
 
-const Call = ({ participant }: { participant: Participant }) => (
-  <>
-    <ParticipantVideo
-      participant={participant}
-      displayName="Maya"
-      disableAudio
-      tileWidth={960}
-      tileHeight={540}
-      onToggleFullVideo={noop}
-    />
-    <ControlsBar
-      isMuted
-      isCameraOff
-      isScreenSharing={false}
-      activeScreenShareId={null}
-      isChatOpen={false}
-      unreadCount={0}
-      isHandRaised={false}
-      reactionOptions={[]}
-      onToggleMute={noop}
-      onToggleCamera={noop}
-      onToggleScreenShare={noop}
-      onToggleChat={noop}
-      onToggleHandRaised={noop}
-      onSendReaction={noop}
-      onLeave={noop}
-      onToggleVideoEffects={noop}
-      isCallStruggling={useHasFrozenVideo()}
-    />
-  </>
-);
+type CallOptions = { isAudioOnly?: boolean; isChatOpen?: boolean };
 
-const joinCall = (streams: Partial<Participant>) =>
-  act(() => root.render(<Call participant={participantWith(streams)} />));
+const Call = ({
+  participant,
+  isAudioOnly = false,
+  isChatOpen = false,
+}: CallOptions & { participant: Participant }) => {
+  const isCallStruggling = useIsCallStruggling({
+    isRecovering: false,
+    isAudioOnly,
+  });
+  return (
+    <>
+      <ParticipantVideo
+        participant={participant}
+        displayName="Maya"
+        disableAudio
+        tileWidth={960}
+        tileHeight={540}
+        onToggleFullVideo={noop}
+      />
+      <ControlsBar
+        isMuted
+        isCameraOff
+        isScreenSharing={false}
+        activeScreenShareId={null}
+        isChatOpen={false}
+        unreadCount={0}
+        isHandRaised={false}
+        reactionOptions={[]}
+        onToggleMute={noop}
+        onToggleCamera={noop}
+        onToggleScreenShare={noop}
+        onToggleChat={noop}
+        onToggleHandRaised={noop}
+        onSendReaction={noop}
+        onLeave={noop}
+        onToggleVideoEffects={noop}
+        isCallStruggling={isCallStruggling}
+      />
+      {isChatOpen && (
+        <ChatPanel
+          messages={[]}
+          chatInput=""
+          currentUserId="me"
+          onInputChange={noop}
+          onSend={noop}
+          onSendGif={noop}
+          onSendImage={async () => false}
+          onClose={noop}
+          isCallStruggling={isCallStruggling}
+        />
+      )}
+    </>
+  );
+};
+
+const joinCall = (streams: Partial<Participant>, options: CallOptions = {}) =>
+  act(() =>
+    root.render(<Call participant={participantWith(streams)} {...options} />),
+  );
 
 const showFrame = () =>
   act(() => {
@@ -140,6 +168,8 @@ const isAvatarShown = () =>
   container.querySelector('.acm-video-tile [aria-label="Maya avatar"]') !==
   null;
 const tip = () => container.textContent?.includes("New filters") ?? false;
+const chatTip = () =>
+  container.textContent?.includes("Stickers & clips, too") ?? false;
 
 describe("a camera whose frames stopped arriving", () => {
   it("turns into the avatar and comes back by itself with the frames", () => {
@@ -228,6 +258,14 @@ describe("a camera whose frames stopped arriving", () => {
     expect(backdrop()?.srcObject).toBe(videoStream);
   });
 
+  it("shows a camera at once when it scrolls back into view", () => {
+    const videoStream = new MediaStream();
+    joinCall({ videoStream, isVideoAdaptivelyPaused: true });
+    passTime(10, 0);
+    joinCall({ videoStream });
+    expect(isPictureShown()).toBe(true);
+  });
+
   it("does not count the time the tab was in the background", () => {
     joinCall({ videoStream: new MediaStream() });
     passTime(2, 10);
@@ -269,6 +307,32 @@ describe("one-time tips", () => {
     expect(tip()).toBe(false);
 
     passTime(4, 10);
+    expect(tip()).toBe(true);
+  });
+
+  it("wait in the chat as well while a camera is stuck", () => {
+    joinCall({ videoStream: new MediaStream() });
+    passTime(5, 0);
+    joinCall({ videoStream: new MediaStream() }, { isChatOpen: true });
+    passTime(3, 0);
+    expect(chatTip()).toBe(false);
+
+    passTime(4, 10);
+    expect(chatTip()).toBe(true);
+  });
+
+  it("show in a call that is set to audio only", () => {
+    joinCall({ videoStream: null }, { isAudioOnly: true });
+    passTime(10, 0);
+    expect(tip()).toBe(true);
+  });
+
+  it("show while a camera outside the view is paused to save data", () => {
+    const videoStream = new MediaStream();
+    joinCall({ videoStream });
+    passTime(1, 10);
+    joinCall({ videoStream, isVideoAdaptivelyPaused: true });
+    passTime(10, 0);
     expect(tip()).toBe(true);
   });
 });
