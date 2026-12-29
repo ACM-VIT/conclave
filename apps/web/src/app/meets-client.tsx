@@ -2361,14 +2361,14 @@ export default function MeetsClient({
       stopTts();
       const joinedAt = callJoinedAtRef.current;
       const endedRoomId = latestRoomIdRef.current.trim();
-      if (!showsCallOutcome || joinedAt === null || !endedRoomId) return false;
+      if (!showsCallOutcome || !endedRoomId || (joinedAt === null && kind !== "endedByHost")) return false;
       callJoinedAtRef.current = null;
       setCallOutcome({
         kind,
         roomId: endedRoomId,
         detail,
         rejoinMedia,
-        durationMs: Date.now() - joinedAt,
+        durationMs: joinedAt === null ? null : Date.now() - joinedAt,
       });
       return true;
     },
@@ -3395,13 +3395,14 @@ export default function MeetsClient({
           window.location.assign(rejoinPath);
         } : undefined}
         onReturnHome={() => window.location.assign("/")}
-        onRate={(rating) =>
+        onRate={(rating) => {
+          if (outcome.durationMs === null) return;
           telemetry.capture("meet_call_rated", {
             rating,
             outcome: outcome.kind,
             durationSeconds: Math.round(outcome.durationMs / 1000),
-          })
-        }
+          });
+        }}
       />,
     );
   }

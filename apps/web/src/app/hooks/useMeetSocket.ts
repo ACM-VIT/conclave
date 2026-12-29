@@ -79,6 +79,7 @@ import type {
   ProducerInfo,
   ProducerType,
   ReconnectRecoveryStatus,
+  RoomEndedNotification,
   ReactionNotification,
   ReactionPayload,
   DtlsParameters,
@@ -802,6 +803,16 @@ class JoinRoomRedirectError extends Error {
     this.name = "JoinRoomRedirectError";
     this.redirectUrl = redirectUrl;
     this.response = response;
+  }
+}
+
+class MeetingEndedError extends ServerError {
+  constructor(
+    message: string,
+    readonly notice: RoomEndedNotification,
+  ) {
+    super(message);
+    this.name = "MeetingEndedError";
   }
 }
 
@@ -2588,6 +2599,37 @@ export function useMeetSocket({
     setSetupNotice,
     setWaitingMessage,
   ]);
+
+  const finishRoomEnded = useCallback(
+    ({ message, endedBy }: Partial<RoomEndedNotification>) => {
+      console.info("[Meets] Room ended", { endedBy });
+      if (isRoomEndedByLocalUser(endedBy, userId)) {
+        finishLocalRoomEnded();
+        return;
+      }
+
+      forgetJoinedRoom();
+      setMeetError(null);
+      setWaitingMessage(null);
+      cleanup();
+      const shownAsEndScreen = onCallEnded?.({
+        kind: "endedByHost",
+        detail: customServerText(message, DEFAULT_ROOM_ENDED_MESSAGE),
+      });
+      if (!shownAsEndScreen) {
+        setSetupNotice?.(endedNotice(resolveRoomEndedNoticeMessage(message)));
+      }
+    },
+    [
+      cleanup,
+      finishLocalRoomEnded,
+      onCallEnded,
+      setMeetError,
+      setSetupNotice,
+      setWaitingMessage,
+      userId,
+    ],
+  );
 
   const resolveMediaPublishIntent = useCallback(
     () => publishIntent(deviceIntents.get()),
@@ -7807,6 +7849,11 @@ export function useMeetSocket({
               return;
             }
             if ("error" in response) {
+              if (response.roomEnded) {
+                forgetJoinedRoom();
+                reject(new MeetingEndedError(response.error, response.roomEnded));
+                return;
+              }
               reject(getJoinRoomRedirectError(response) ?? new ServerError(response.error));
               return;
             }
@@ -8431,34 +8478,7 @@ export function useMeetSocket({
               cleanup();
             });
 
-            onLive(
-              "roomEnded",
-              ({
-                message,
-                endedBy,
-              }: {
-                message?: string;
-                endedBy?: string;
-              }) => {
-                console.info("[Meets] Room ended", { endedBy });
-                if (isRoomEndedByLocalUser(endedBy, userId)) {
-                  finishLocalRoomEnded();
-                  return;
-                }
-
-                forgetJoinedRoom();
-                setMeetError(null);
-                setWaitingMessage(null);
-                cleanup();
-                const shownAsEndScreen = onCallEnded?.({
-                  kind: "endedByHost",
-                  detail: customServerText(message, DEFAULT_ROOM_ENDED_MESSAGE),
-                });
-                if (!shownAsEndScreen) {
-                  setSetupNotice?.(endedNotice(resolveRoomEndedNoticeMessage(message)));
-                }
-              },
-            );
+            onLive("roomEnded", finishRoomEnded);
 
             socket.on("connect_error", (err) => {
               clearTimeout(connectionTimeout);
@@ -9698,6 +9718,10 @@ export function useMeetSocket({
                   }
                 } catch (joinError) {
                   if (stale() || (!rerouted && socketRef.current !== socket)) return;
+                  if (joinError instanceof MeetingEndedError) {
+                    finishRoomEnded(joinError.notice);
+                    return;
+                  }
                   logCallError("[Meets] Join after approval failed", joinError);
                   refuseEntry(createMeetError(joinError));
                 }
@@ -10074,7 +10098,7 @@ export function useMeetSocket({
       isCameraOff,
       isMuted,
       isAdmin,
-      finishLocalRoomEnded,
+      finishRoomEnded,
       setIsAdmin,
       isRoomEvent,
       joinOptionsRef,
@@ -10617,6 +10641,10 @@ export function useMeetSocket({
           return;
         } catch (err) {
           if (reconnectGeneration !== reconnectGenerationRef.current) return;
+          if (err instanceof MeetingEndedError) {
+            finishRoomEnded(err.notice);
+            return;
+          }
           if (err instanceof JoinIdentityChangedError) {
             cleanupRoomResources({
               resetRoomId: false,
@@ -10792,6 +10820,7 @@ export function useMeetSocket({
     cleanupRoomResources,
     refuseEntry,
     connectSocket,
+    finishRoomEnded,
     currentRoomIdRef,
     ensureLiveLocalMediaForJoin,
     refreshIceServersOnOpenSocket,

@@ -1,6 +1,5 @@
 import type { MediaKind } from "mediasoup/types";
 import { Admin } from "../../../config/classes/Admin.js";
-import type { Room } from "../../../config/classes/Room.js";
 import type { ProducerType } from "../../../config/classes/Client.js";
 import type { RedirectData } from "../../../types.js";
 import { Logger } from "../../../utilities/loggers.js";
@@ -35,13 +34,12 @@ import {
 } from "../../admin/moderation.js";
 import {
   confirmRoomLease,
-  forceCloseRoom,
   holdsRoomLease,
   isCurrentRoom,
-  markRoomEnded,
   ROOM_LEASE_UNCONFIRMED_ERROR,
   withSharedWriteScope,
 } from "../../rooms.js";
+import { endRoomForEveryone } from "../../endRoom.js";
 import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import {
@@ -57,6 +55,7 @@ export const INVALID_HOST_COMMAND_ERROR = "That request was not valid.";
 const DEFAULT_END_ROOM_MESSAGE =
   "This meeting has been ended by the host.";
 const MAX_END_ROOM_DELAY_MS = 30000;
+const LEAVE_ON_THEIR_OWN_MS = 400;
 const MAX_USER_ID_LENGTH = 512;
 const MAX_ADMIN_REASON_LENGTH = 256;
 const MAX_ADMIN_NOTICE_LENGTH = 2000;
@@ -1548,28 +1547,6 @@ export const registerAdminHandlers = (
     respond(cb, { success: true });
   });
 
-  const scheduleRoomClosure = (
-    endedRoom: Room,
-    pendingSockets: Array<{ disconnect: (close?: boolean) => void }> = [],
-  ) => {
-    const roomChannelId = endedRoom.channelId;
-    if (!isCurrentRoom(state, endedRoom)) {
-      // Everyone left early and the channel was reopened (or this room was
-      // already closed): the sockets in the channel now belong to a newer
-      // room, so leave them and that room alone.
-      Logger.info(`Skipping delayed close of ${roomChannelId}: room already replaced or closed`);
-      return;
-    }
-    io.in(roomChannelId).disconnectSockets(true);
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.disconnect(true);
-    }
-    const closed = forceCloseRoom(state, endedRoom);
-    if (!closed) {
-      Logger.warn(`Failed to force close room ${roomChannelId}: room not found`);
-    }
-  };
-
   const endRoom = (
     data: {
       message?: string;
@@ -1583,51 +1560,16 @@ export const registerAdminHandlers = (
       return;
     }
 
-    const message = parseEndRoomMessage(data?.message);
     const delayMs = parseEndRoomDelay(data?.delayMs);
-    const endedRoom = guard.room;
-    const roomChannelId = endedRoom.channelId;
-    const roomId = endedRoom.id;
-
-    markRoomEnded(state, endedRoom, {
-      message,
+    endRoomForEveryone(io, state, guard.room, {
+      message: parseEndRoomMessage(data?.message),
       endedBy: guard.adminId,
+      closeAfterMs: Math.max(delayMs, LEAVE_ON_THEIR_OWN_MS),
     });
-
-    io.to(roomChannelId).emit("roomEnded", {
-      roomId,
-      message,
-      endedBy: guard.adminId,
-    });
-
-    const pendingSockets = Array.from(
-      guard.room.pendingClients.values(),
-      (pending) => pending.socket,
-    );
-
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.emit("roomEnded", {
-        roomId,
-        message,
-        endedBy: guard.adminId,
-      });
-    }
-
-    // Give the roomEnded broadcast and the admin ack a moment to flush before
-    // the hard disconnect. Closing on the very next tick races the network
-    // write, and a client that loses that race sees a raw socket drop (the
-    // "connection interrupted" reconnect banner) instead of the ended screen.
-    const ROOM_END_FLUSH_GRACE_MS = 400;
-    setTimeout(
-      () => {
-        scheduleRoomClosure(endedRoom, pendingSockets);
-      },
-      Math.max(delayMs, ROOM_END_FLUSH_GRACE_MS),
-    );
 
     respond(cb, {
       success: true,
-      roomId,
+      roomId: guard.room.id,
       delayMs,
     });
   };
