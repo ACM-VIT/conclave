@@ -42,7 +42,7 @@
 ## Prerequisites
 
 - Node.js and `pnpm` at the versions in `engines` and `packageManager` in [`package.json`](./package.json) (if an older Corepack shim fails on that pnpm, run `npx get-pnpm <version>` or `npm exec --yes --package=pnpm@<version> -- pnpm`)
-- Swift and Xcode (macOS) for `apps/conclave-skip`; JDK 21 and Android SDK Platform 37 for Android builds
+- Swift and Xcode (macOS) for `apps/conclave-skip`; JDK 21 and Android SDK Platform 37.1 for Android builds
 - Docker (optional, required for `pnpm check:docker-images` and local container deploys)
 
 ## Quick Start

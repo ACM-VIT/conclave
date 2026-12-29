@@ -14,6 +14,7 @@ import type {
   AdminNoticeNotification,
   ConnectionState,
   MeetError,
+  MeetingConfigSnapshot,
   Participant,
   WebinarConfigSnapshot,
   WebinarHandQueueEntry,
@@ -86,8 +87,9 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   const [hostUserId, setHostUserId] = useState<string | null>(null);
   const [hostUserIds, setHostUserIds] = useState<string[]>([]);
   const [isNetworkOffline, setIsNetworkOffline] = useState(false);
-  const [meetingRequiresInviteCode, setMeetingRequiresInviteCode] =
-    useState(false);
+  const [meetingConfig, setMeetingConfig] = useState<MeetingConfigSnapshot>({
+    requiresInviteCode: false,
+  });
   const [webinarConfig, setWebinarConfig] =
     useState<WebinarConfigSnapshot | null>(null);
   const [webinarRole, setWebinarRole] = useState<
@@ -176,8 +178,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     setHostUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
-    meetingRequiresInviteCode,
-    setMeetingRequiresInviteCode,
+    meetingConfig,
+    setMeetingConfig,
     webinarConfig,
     setWebinarConfig,
     webinarRole,

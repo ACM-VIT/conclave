@@ -109,6 +109,14 @@ describe("MeetingOutcomeScreen", () => {
     expect(container.textContent).not.toContain("How was the audio and video?");
   });
 
+  it("shows the goodbye without a media rating if the guest never got in", async () => {
+    await render({ ...outcome("endedByHost", "Thanks, everyone"), durationMs: null });
+
+    expect(container.querySelector("h1")?.textContent).toBe("The host ended the meeting");
+    expect(container.textContent).toContain("Thanks, everyone");
+    expect(buttons()).toEqual(["Return to home screen"]);
+  });
+
   it("records one rating and thanks you", async () => {
     const { onRate } = await render(outcome("left"));
 

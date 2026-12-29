@@ -54,6 +54,45 @@ export const nearestRankPercentile = (values, percentileValue) => {
   return usable[Math.min(usable.length - 1, rank - 1)];
 };
 
+const jitterBufferBindingFields = [
+  "connectionId",
+  "statId",
+  "ssrc",
+  "consumerId",
+  "producerId",
+];
+const hasSameJitterBufferBinding = (left, right) =>
+  jitterBufferBindingFields.every(
+    (field) =>
+      left?.[field] != null &&
+      right?.[field] != null &&
+      String(left[field]) === String(right[field]),
+  );
+
+const trackEvidenceCadence = (observations) => {
+  let maximumIntervalMs = 0;
+  let lastEvidenceObservation = null;
+  for (const observation of observations) {
+    const sampledAtMs = finite(observation?.sampledAtMs);
+    const hasLatencyEvidence =
+      observation?.matched !== false &&
+      sampledAtMs !== null &&
+      finite(observation?.jitterBufferDelay) !== null &&
+      finite(observation?.jitterBufferEmittedCount) !== null &&
+      jitterBufferBindingFields.every((field) => observation?.[field] != null);
+    if (!hasLatencyEvidence) continue;
+    if (
+      lastEvidenceObservation &&
+      hasSameJitterBufferBinding(lastEvidenceObservation, observation)
+    ) {
+      const intervalMs = sampledAtMs - lastEvidenceObservation.sampledAtMs;
+      maximumIntervalMs = Math.max(maximumIntervalMs, intervalMs);
+    }
+    lastEvidenceObservation = observation;
+  }
+  return maximumIntervalMs || null;
+};
+
 export const summarizeJitterBufferDelayObservations = (observations) => {
   if (!Array.isArray(observations) || observations.length < 2) {
     return {
@@ -68,56 +107,14 @@ export const summarizeJitterBufferDelayObservations = (observations) => {
   }
 
   const samples = [];
-  const evidenceObservationIntervals = [];
   let coveredDurationMs = 0;
-  let lastEvidenceObservation = null;
   let counterResetCount = 0;
-  const bindingFields = [
-    "connectionId",
-    "statId",
-    "ssrc",
-    "consumerId",
-    "producerId",
-  ];
-  const hasSameBinding = (left, right) =>
-    bindingFields.every(
-      (field) =>
-        left?.[field] != null &&
-        right?.[field] != null &&
-        String(left[field]) === String(right[field]),
-    );
-
-  for (const observation of observations) {
-    const sampledAtMs = finite(observation?.sampledAtMs);
-    const hasLatencyEvidence =
-      observation?.matched !== false &&
-      sampledAtMs !== null &&
-      finite(observation?.jitterBufferDelay) !== null &&
-      finite(observation?.jitterBufferEmittedCount) !== null &&
-      bindingFields.every((field) => observation?.[field] != null);
-    if (!hasLatencyEvidence) continue;
-    if (
-      lastEvidenceObservation &&
-      hasSameBinding(lastEvidenceObservation, observation)
-    ) {
-      const previousSampledAtMs = finite(
-        lastEvidenceObservation.sampledAtMs,
-      );
-      if (
-        previousSampledAtMs !== null &&
-        sampledAtMs > previousSampledAtMs
-      ) {
-        evidenceObservationIntervals.push(sampledAtMs - previousSampledAtMs);
-      }
-    }
-    lastEvidenceObservation = observation;
-  }
 
   for (let index = 1; index < observations.length; index += 1) {
     const previous = observations[index - 1];
     const current = observations[index];
     if (previous?.matched === false || current?.matched === false) continue;
-    if (!hasSameBinding(previous, current)) continue;
+    if (!hasSameJitterBufferBinding(previous, current)) continue;
     const previousDelay = finite(previous.jitterBufferDelay);
     const currentDelay = finite(current.jitterBufferDelay);
     const previousCount = finite(previous.jitterBufferEmittedCount);
@@ -178,12 +175,7 @@ export const summarizeJitterBufferDelayObservations = (observations) => {
       samples.length > 0 ? coveredDurationMs : null,
       3,
     ),
-    maximumObservationIntervalMs: round(
-      evidenceObservationIntervals.length > 0
-        ? Math.max(...evidenceObservationIntervals)
-        : null,
-      3,
-    ),
+    maximumObservationIntervalMs: round(trackEvidenceCadence(observations), 3),
     counterResetCount,
   };
 };

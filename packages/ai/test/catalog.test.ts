@@ -38,7 +38,7 @@ describe("provider model discovery", () => {
     expect(getResponseProvider("gpt-6.2-sol")).toBe("openai");
     expect(catalog.models[0]).toMatchObject({
       label: "GPT-6.2 Sol",
-      supportsReasoning: false,
+      reasoningSupport: "supported",
       supportsStructuredOutputs: true,
     });
     expect(catalog.models[0]).not.toHaveProperty("qaReasoningEffort");
@@ -50,6 +50,46 @@ describe("provider model discovery", () => {
         headers: { authorization: "Bearer sk-fixture" },
       }),
     );
+  });
+
+  it("keeps tuning unknown until the documentation or the provider's own metadata confirms it", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: URL) =>
+        Response.json({
+          data: url.host === "api.openai.com"
+            ? [
+                { id: "gpt-9-sol" },
+                { id: "gpt-6.2-astra-2026-11-02" },
+                { id: "gpt-6-luna-2026-08-01" },
+              ]
+            : [
+                { id: "claude-opus-9", capabilities: { ...capabilities, effort: { supported: true } } },
+                { id: "claude-haiku-9", capabilities: { ...capabilities, effort: { supported: false } } },
+                { id: "claude-sonnet-9", capabilities },
+              ],
+        }),
+      ),
+    );
+    const [openai, anthropic] = await Promise.all(
+      (["openai", "anthropic"] as const).map((provider) =>
+        fetchAiModelCatalog({ provider, apiKey: "sk-fixture", env: {} }),
+      ),
+    );
+    const support = (models: typeof openai.models) =>
+      Object.fromEntries(
+        models.map((model) => [model.id, [model.reasoningSupport, model.textVerbositySupport]]),
+      );
+    expect(support(openai.models)).toEqual({
+      "gpt-9-sol": ["unknown", "unknown"],
+      "gpt-6.2-astra-2026-11-02": ["supported", "unknown"],
+      "gpt-6-luna-2026-08-01": ["supported", "supported"],
+    });
+    expect(support(anthropic.models)).toEqual({
+      "claude-opus-9": ["supported", "unsupported"],
+      "claude-haiku-9": ["unsupported", "unsupported"],
+      "claude-sonnet-9": ["unknown", "unsupported"],
+    });
   });
 
   it("follows Claude pagination and uses capability and output-limit metadata for new models", async () => {

@@ -222,7 +222,6 @@ export {
   DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
   LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
   normalizeRealtimeTranscriptModel,
-  TRANSCRIPT_QA_MODELS,
   TRANSCRIPT_TRANSCRIPTION_MODELS,
 } from "./transcript-models";
 export type {
@@ -257,6 +256,7 @@ export interface ReactionOption {
 
 export interface Participant {
   userId: string;
+  stayId?: string;
   videoStream: MediaStream | null;
   audioStream: MediaStream | null;
   screenShareStream: MediaStream | null;
@@ -296,6 +296,7 @@ export interface ProducerInfo {
 
 export interface DisplayNameSnapshotEntry {
   userId: string;
+  stayId: string;
   displayName: string;
 }
 
@@ -393,11 +394,18 @@ export interface JoinRoomResponse extends JoinRoomAnswerFields {
   roomRecoveryPass?: string;
 }
 
+export interface RoomEndedNotification {
+  roomId: string;
+  message: string;
+  endedBy: string;
+}
+
 export interface JoinRoomErrorResponse {
   error: string;
   roomId?: string;
   redirectInstanceId?: string;
   redirectUrl?: string;
+  roomEnded?: RoomEndedNotification;
 }
 
 export interface WebinarConfigSnapshot {
@@ -482,6 +490,7 @@ export interface WebinarDemotedNotification {
 
 export interface MeetingConfigSnapshot {
   requiresInviteCode: boolean;
+  inviteCodeVersion?: string;
 }
 
 export interface MeetingUpdateRequest {

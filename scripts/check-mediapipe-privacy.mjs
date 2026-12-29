@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
 import { evaluate } from "./quality/cdp.mjs";
@@ -18,6 +20,39 @@ const model = resolve(
   root,
   "apps/web/public/mediapipe/models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite",
 );
+const readUpstreamBundles = () => {
+  const { version } = JSON.parse(
+    readFileSync(resolve(sdkRoot, "package.json"), "utf8"),
+  );
+  const workspace = mkdtempSync(resolve(tmpdir(), "mediapipe-control-"));
+  try {
+    const store = resolve(workspace, "node_modules/.pnpm");
+    mkdirSync(store, { recursive: true });
+    copyFileSync(resolve(root, "pnpm-lock.yaml"), resolve(store, "lock.yaml"));
+    const upstream = resolve(workspace, "upstream");
+    execFileSync(
+      "pnpm",
+      [
+        "--dir",
+        workspace,
+        "patch",
+        `@mediapipe/tasks-vision@${version}`,
+        "--offline",
+        "--ignore-existing",
+        "--edit-dir",
+        upstream,
+      ],
+      { cwd: root },
+    );
+    return new Map(
+      bundles.map((bundle) => [bundle, readFileSync(resolve(upstream, bundle))]),
+    );
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+};
+
+const controls = isMainThread ? null : readUpstreamBundles();
 const server = createServer((request, response) => {
   const url = new URL(request.url, "http://localhost");
   if (url.pathname === "/") {
@@ -27,18 +62,12 @@ const server = createServer((request, response) => {
   }
   const bundle = url.pathname.replace("/sdk/", "");
   if (bundles.includes(bundle)) {
-    let source = readFileSync(resolve(sdkRoot, bundle), "utf8");
-    if (url.searchParams.has("control")) {
-      const [factory, logger] = bundle.endsWith(".js") ? ["Ch", "Rh"] : ["Rh", "Ih"];
-      const restored = source.replace(
-        `function ${factory}(){return void 0}`,
-        `function ${factory}(t,e,r){return new ${logger}(t,e,r)}`,
-      );
-      assert.notEqual(restored, source, `${bundle}: patched logger line not found`);
-      source = restored;
-    }
     response.setHeader("Content-Type", "application/javascript");
-    response.end(source);
+    response.end(
+      url.searchParams.has("control")
+        ? controls.get(bundle)
+        : readFileSync(resolve(sdkRoot, bundle)),
+    );
     return;
   }
   if (/^\/wasm\/vision_wasm_[a-z_]+\.(js|wasm)$/.test(url.pathname)) {

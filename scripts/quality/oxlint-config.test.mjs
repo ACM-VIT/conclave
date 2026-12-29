@@ -87,12 +87,13 @@ test("game modules take randomness from ctx.rng, not Math.random", () => {
   for (const { help, message } of found) assert.match(help ?? message, /ctx\.rng/);
 });
 
-test("type-aware rules report unawaited promises and awaited non-promises", () => {
-  const file = "packages/sfu/server/typed.ts";
-  const code = "const work = async () => 1;\nwork();\nvoid work();\nexport const value = await 1;\n";
-  const found = lintFixtures(config, { [file]: code }, { typeAware: true })
-    .filter(({ filename }) => filename === file)
-    .map(({ code: rule, labels: [{ span }] }) => `${span.line} ${rule}`)
-    .sort();
-  assert.deepEqual(found, ["2 typescript(no-floating-promises)", "4 typescript(await-thenable)"]);
-});
+for (const file of ["packages/sfu/server/typed.ts", "packages/ui-tokens/src/web/typed.tsx"]) {
+  test(`type-aware rules report unawaited promises and awaited non-promises in ${file}`, () => {
+    const code = "const work = async () => 1;\nwork();\nvoid work();\nexport const value = await 1;\n";
+    const found = lintFixtures(config, { [file]: code }, { typeAware: true })
+      .filter(({ filename }) => filename === file)
+      .map(({ code: rule, labels: [{ span }] }) => `${span.line} ${rule}`)
+      .sort();
+    assert.deepEqual(found, ["2 typescript(no-floating-promises)", "4 typescript(await-thenable)"]);
+  });
+}

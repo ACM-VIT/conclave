@@ -69,6 +69,7 @@ import { useMeetState } from "./hooks/useMeetState";
 import { useRoomAi, type RoomAiController } from "./hooks/useRoomAi";
 import { useMeetTts } from "./hooks/useMeetTts";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
+import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
@@ -645,8 +646,8 @@ export default function MeetsClient({
     setHostUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
-    meetingRequiresInviteCode,
-    setMeetingRequiresInviteCode,
+    meetingConfig,
+    setMeetingConfig,
     webinarConfig,
     setWebinarConfig,
     webinarRole,
@@ -1000,6 +1001,8 @@ export default function MeetsClient({
     networkManagedVideoQualityRef,
     allowNetworkAutoDowngrade:
       connectionState === "disconnected" || connectionState === "waiting",
+    initialAudioInputDeviceId: rejoinMedia?.microphoneId,
+    initialVideoInputDeviceId: rejoinMedia?.cameraId,
   });
 
   const cameraPublishSettings = useMemo(
@@ -1151,6 +1154,25 @@ export default function MeetsClient({
     transcriptActive: false,
   });
   const getAssistantContextRef = useRef(() => assistantContextRef.current);
+  const getPeopleInCall = useCallback(
+    () =>
+      Array.from(participants.values()).flatMap((participant) =>
+        participant.stayId &&
+        participant.userId !== userId &&
+        !participant.isLeaving &&
+        !isSystemUserId(participant.userId)
+          ? {
+              userId: participant.userId,
+              stayId: participant.stayId,
+              name: resolveDisplayName(participant.userId),
+              isHost:
+                participant.userId === hostUserId ||
+                hostUserIds.includes(participant.userId),
+            }
+          : [],
+      ),
+    [hostUserId, hostUserIds, participants, resolveDisplayName, userId],
+  );
 
   const {
     chatMessages,
@@ -1197,6 +1219,7 @@ export default function MeetsClient({
     outgoingTtsVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
+    getPeopleInCall,
   });
 
   const handlePreferredVideoPublishTrackRejected = useCallback(
@@ -2358,14 +2381,14 @@ export default function MeetsClient({
       stopTts();
       const joinedAt = callJoinedAtRef.current;
       const endedRoomId = latestRoomIdRef.current.trim();
-      if (!showsCallOutcome || joinedAt === null || !endedRoomId) return false;
+      if (!showsCallOutcome || !endedRoomId || (joinedAt === null && kind !== "endedByHost")) return false;
       callJoinedAtRef.current = null;
       setCallOutcome({
         kind,
         roomId: endedRoomId,
         detail,
         rejoinMedia,
-        durationMs: Date.now() - joinedAt,
+        durationMs: joinedAt === null ? null : Date.now() - joinedAt,
       });
       return true;
     },
@@ -2456,7 +2479,7 @@ export default function MeetsClient({
     setIsRoomLocked,
     setIsNoGuests,
     setIsChatLocked,
-    setMeetingRequiresInviteCode,
+    setMeetingConfig,
     isTtsDisabled,
     setIsTtsDisabled,
     setIsDmEnabled,
@@ -2797,6 +2820,8 @@ export default function MeetsClient({
       isMicOn: !isMuted,
       isCameraOn: !isCameraOff,
       isAudioOnly: viewSettings.audioOnlyMode,
+      microphoneId: selectedAudioInputDeviceId,
+      cameraId: selectedVideoInputDeviceId,
     };
     const kind = connectionState === "joined" ? "left" : "connectionLost";
     handleStopVoiceAgent();
@@ -2815,6 +2840,8 @@ export default function MeetsClient({
     isCameraOff,
     isMuted,
     playNotificationSoundForEvents,
+    selectedAudioInputDeviceId,
+    selectedVideoInputDeviceId,
     setIsCameraOff,
     setIsMuted,
     socket.cleanup,
@@ -3012,6 +3039,12 @@ export default function MeetsClient({
     enabled: connectionState === "joined",
     roomId,
     socket: refs.socketRef.current,
+  });
+  useWebcamTopLayerDemand({
+    enabled: connectionState === "joined",
+    roomId,
+    socket: refs.socketRef.current,
+    videoProducerRef: refs.videoProducerRef,
   });
   const soleReceiverCapacityProof = selectActiveWebcamReceiverCapacityProof(
     webcamReceiverCapacityProofCache,
@@ -3382,13 +3415,14 @@ export default function MeetsClient({
           window.location.assign(rejoinPath);
         } : undefined}
         onReturnHome={() => window.location.assign("/")}
-        onRate={(rating) =>
+        onRate={(rating) => {
+          if (outcome.durationMs === null) return;
           telemetry.capture("meet_call_rated", {
             rating,
             outcome: outcome.kind,
             durationSeconds: Math.round(outcome.durationMs / 1000),
-          })
-        }
+          });
+        }}
       />,
     );
   }
@@ -3637,7 +3671,7 @@ export default function MeetsClient({
         isNetworkOffline={isNetworkOffline}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}
-        meetingRequiresInviteCode={meetingRequiresInviteCode}
+        meetingConfig={meetingConfig}
         webinarConfig={webinarConfig}
         webinarRole={webinarRole}
         webinarSpeakerUserId={webinarSpeakerUserId}
