@@ -17,7 +17,7 @@ export type WeakUplinkCamera =
   | { camera: "trial"; usual: SpeechPath; sinceMs: number };
 
 const WEAK_ESTIMATE_BPS = 65_000;
-const ROOMY_ESTIMATE_BPS = 200_000;
+const ROOMY_ESTIMATE_BPS = 90_000;
 const WEAK_FOR_MS = 2_000;
 const TRIAL_AFTER_MS = 7_000;
 const TRIAL_MS = 10_000;

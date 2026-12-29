@@ -223,6 +223,28 @@ describe("the camera on an upload too weak for speech", () => {
     expect(call.othersCannotSee()).toBe(false);
   });
 
+  it("keeps the notice when a returning camera breaks speech only after some seconds", async () => {
+    await pausedCall();
+    call.become({ ...STARVED_WITHOUT_CAMERA, estimateKbps: 45 });
+    await call.secondsUntil(() => !call.camera().paused, 10);
+    await call.pass(8);
+    expect(call.othersCannotSee()).toBe(true);
+    call.become(STARVED);
+
+    expect(await call.secondsUntil(() => call.camera().paused, 5)).toBe(1);
+    expect(call.othersCannotSee()).toBe(true);
+  });
+
+  it("clears the notice as soon as the camera has more room than a weak link gives", async () => {
+    await pausedCall();
+    call.become({ ...OPEN, estimateKbps: 45 });
+    expect(await call.secondsUntil(() => !call.camera().paused, 10)).toBeLessThanOrEqual(8);
+    expect(call.othersCannotSee()).toBe(true);
+    call.become({ ...OPEN, estimateKbps: 100 });
+
+    expect(await call.secondsUntil(() => !call.othersCannotSee(), 10)).toBe(1);
+  });
+
   it.each([280, 450, 700])("returns on a link whose normal round trip is %d ms", async (rttMs) => {
     call = await mountCall({ ...OPEN, rttMs });
     await call.pass(10);

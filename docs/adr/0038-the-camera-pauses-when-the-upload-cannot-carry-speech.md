@@ -21,7 +21,7 @@ Measured with a real Chrome and a shaped link:
 - **Pause** when the estimate stays at or below 65 kbps for 2 seconds and speech suffers: 10% more of it is lost, or the round trip is 400 ms longer, than is normal for this link.
 - **Try again** 7 seconds after every pause, whatever the readings say. The camera sends normally during the trial.
 - **End a trial** as soon as speech suffers more than it did without the camera: 10% more loss, or a round trip 250 ms longer.
-- **Keep the camera on** after 10 seconds without harm, or at once when the estimate reaches 200 kbps. What the link did without the camera is then its new normal, so a link that stays slower or lossier does not pause the camera again.
+- **Keep the camera on** after 10 seconds without harm, or at once when the estimate reaches 90 kbps, more than a 100 kbps link ever gives beside speech. What the link did without the camera is then its new normal, so a link that stays slower or lossier does not pause the camera again.
 
 The person's own tile says "Others can't see you" from the pause until a trial succeeds. Their own picture keeps running behind it.
 
