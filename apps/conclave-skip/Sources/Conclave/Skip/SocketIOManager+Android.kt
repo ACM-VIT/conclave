@@ -960,6 +960,8 @@ internal class SocketIOManager {
         return JSONDecoder().decode(ChatImageUploadAuthorizationAck::class, from = data).authorization()
     }
 
+    private fun companyNames(companies: skip.lib.Array<AICompany>): JSONArray = jsonArray(companies.map { company -> company.rawValue })
+
     internal suspend fun requestConclaveAuthorization(
         answerId: String,
         questionMessageId: String
@@ -1235,25 +1237,28 @@ internal class SocketIOManager {
 
     internal suspend fun startGame(
         gameId: String,
-        options: Dictionary<String, GameConfigValue>? = null
+        options: Dictionary<String, GameConfigValue>?,
+        agreed: skip.lib.Array<AICompany>
     ): GameActionResponse {
         val trimmedGameId = gameId.trim()
         if (trimmedGameId.isEmpty()) {
             throw ErrorException("Invalid game ID")
         }
-        val payload = JSONObject().put("gameId", trimmedGameId)
+        val payload = JSONObject().put("gameId", trimmedGameId).put("agreedCompanies", companyNames(agreed))
         val optionsObject = gameConfigOptionsObject(options)
         if (optionsObject != null) {
             payload.put("options", optionsObject)
         }
         val data = emit(SocketEvent.gameStart, payload, timeoutMs = START_GAME_ACK_TIMEOUT_MS)
+        AIConsentRefusal.check(data)
         return decodeGameActionResponse(data)
     }
 
     internal suspend fun sendGameMove(
         gameId: String,
         type: String,
-        payload: GameJSONValue? = null
+        payload: GameJSONValue?,
+        agreed: skip.lib.Array<AICompany>
     ): GameMoveResponse {
         val trimmedGameId = gameId.trim()
         val trimmedType = type.trim()
@@ -1263,6 +1268,7 @@ internal class SocketIOManager {
         val request = JSONObject()
             .put("gameId", trimmedGameId)
             .put("type", trimmedType)
+            .put("agreedCompanies", companyNames(agreed))
         val rawPayload = payload?.rawJSON?.trim()
         if (!rawPayload.isNullOrEmpty() && rawPayload != "null") {
             request.put("payload", jsonValueFromRaw(rawPayload))
@@ -2273,7 +2279,9 @@ internal class SocketIOManager {
             roomId = stringField(obj, "roomId"),
             config = gameConfigMapField(obj, "config"),
             pendingJoiners = pendingJoiners,
-            canJoinLate = boolField(obj, "canJoinLate")
+            canJoinLate = boolField(obj, "canJoinLate"),
+            instanceId = stringField(obj, "instanceId"),
+            answersGoTo = stringField(obj, "answersGoTo")
         )
     }
 

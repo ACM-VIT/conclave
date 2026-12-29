@@ -647,6 +647,8 @@ struct GamePublicState: Codable {
     let config: [String: GameConfigValue]?
     let pendingJoiners: [GamePlayer]?
     let canJoinLate: Bool?
+    let instanceId: String?
+    let answersGoTo: String?
 }
 
 struct GamePlayerViewNotification: Codable {
@@ -683,6 +685,7 @@ struct GameStateResponse: Codable {
 struct GameStartRequest: Codable {
     let gameId: String
     let options: [String: GameConfigValue]?
+    let agreedCompanies: [AICompany]
 }
 
 struct GameVoteOpenRequest: Codable {
@@ -697,6 +700,7 @@ struct GameMoveRequest: Codable {
     let gameId: String
     let type: String
     let payload: GameJSONValue?
+    let agreedCompanies: [AICompany]
 }
 
 struct GameActionResponse: Codable {

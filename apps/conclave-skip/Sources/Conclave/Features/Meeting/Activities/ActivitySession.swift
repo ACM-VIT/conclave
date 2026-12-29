@@ -13,6 +13,8 @@ final class ActivitySession {
 
     @ObservationIgnored let browser: BrowserStagePresenter
 
+    @ObservationIgnored let answersConsent: GameAnswersConsent
+
     private(set) var appCardPhase: ActivityCardPhase = ActivityCardPhase.opening
     private(set) var browserCardPhase: ActivityCardPhase = ActivityCardPhase.opening
 
@@ -25,6 +27,11 @@ final class ActivitySession {
         self.games = GameStagePresenter()
         self.appHost = AppHostPresenter()
         self.browser = BrowserStagePresenter()
+        self.answersConsent = GameAnswersConsent(consent: shell.aiConsent)
+        answersConsent.isPanelMoving = { [weak shell] in shell?.panels.snapshot.isDismissing ?? false }
+        answersConsent.onListedOnlyChanged = { [weak self] listedOnly in
+            self?.games.setCountsListedOnly(listedOnly)
+        }
     }
 
     func bindStage() {
@@ -41,8 +48,12 @@ final class ActivitySession {
     }
 
     func applyGame(_ inputs: GameStageInputs) {
+        let shownBefore = activities.dismissSignal
         games.apply(inputs)
         activities.applyGameSummary(games.summary())
+        if inputs.isActive && !inputs.isFinished { shell.aiConsent.withdraw(AIConsentKind.gameQuestions) }
+        let closesPanel = activities.dismissSignal != shownBefore && shell.panels.snapshot.current?.panel == MeetingPanel.activities
+        answersConsent.apply(inputs, closesPanel: closesPanel)
     }
 
     func applyActivities(_ inputs: ActivitiesInputs) {
@@ -66,6 +77,7 @@ final class ActivitySession {
     func reset() {
         activities.reset()
         games.reset()
+        answersConsent.reset()
         appHost.reset()
         browser.reset()
         if appCardPhase != ActivityCardPhase.opening { appCardPhase = ActivityCardPhase.opening }

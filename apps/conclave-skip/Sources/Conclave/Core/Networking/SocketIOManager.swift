@@ -1309,13 +1309,14 @@ final class SocketIOManager {
         return try JSONDecoder().decode(GameStateResponse.self, from: data)
     }
 
-    func startGame(gameId: String, options: [String: GameConfigValue]? = nil) async throws -> GameActionResponse {
-        let request = GameStartRequest(gameId: gameId, options: options)
+    func startGame(gameId: String, options: [String: GameConfigValue]?, agreed: [AICompany]) async throws -> GameActionResponse {
+        let request = GameStartRequest(gameId: gameId, options: options, agreedCompanies: agreed)
         let data = try await emit(
             event: SocketEvent.gameStart,
             payload: request,
             timeoutSeconds: Self.startGameAckTimeout
         )
+        try AIConsentRefusal.check(data)
         return try JSONDecoder().decode(GameActionResponse.self, from: data)
     }
 
@@ -1329,8 +1330,8 @@ final class SocketIOManager {
         return try JSONDecoder().decode(GameActionResponse.self, from: data)
     }
 
-    func sendGameMove(gameId: String, type: String, payload: GameJSONValue? = nil) async throws -> GameMoveResponse {
-        let request = GameMoveRequest(gameId: gameId, type: type, payload: payload)
+    func sendGameMove(gameId: String, type: String, payload: GameJSONValue?, agreed: [AICompany]) async throws -> GameMoveResponse {
+        let request = GameMoveRequest(gameId: gameId, type: type, payload: payload, agreedCompanies: agreed)
         let timeoutMillis = GameMoveTiming.judgedAckTimeoutMillis(gameId: gameId, type: type)
         let timeoutSeconds = timeoutMillis.map { Double($0) / 1_000.0 } ?? 30.0
         let data = try await emit(event: SocketEvent.gameMove, payload: request, timeoutSeconds: timeoutSeconds)

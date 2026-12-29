@@ -525,7 +525,8 @@ final class ConclaveTests: XCTestCase {
         let request = GameMoveRequest(
             gameId: "trivia",
             type: "answer",
-            payload: GameJSONValue.object(["choice": 2])
+            payload: GameJSONValue.object(["choice": 2]),
+            agreedCompanies: [AICompany.cloudflare]
         )
         let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? NSDictionary)
         let payload = try XCTUnwrap(encoded["payload"] as? NSDictionary)
@@ -533,6 +534,7 @@ final class ConclaveTests: XCTestCase {
         XCTAssertEqual(encoded["gameId"] as? String, "trivia")
         XCTAssertEqual(encoded["type"] as? String, "answer")
         XCTAssertEqual((payload["choice"] as? NSNumber)?.intValue, 2)
+        XCTAssertEqual(encoded["agreedCompanies"] as? [String], ["cloudflare"])
     }
 
     func testMeetingEntryOverlayPolicyStopsAtSafetyCap() throws {

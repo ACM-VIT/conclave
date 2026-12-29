@@ -1237,6 +1237,7 @@ final class MeetingViewModel {
         }
         shell.aiConsent.onPromptChanged = { [weak self] isOpen in
             self?.recapCoordinator.holdTime(isOpen)
+            self?.activitySession.activities.holdSlowStart(isOpen)
         }
         controls.onRecap = { [weak self] kind in
             self?.performRecapCommand(kind) ?? false
@@ -1308,6 +1309,7 @@ final class MeetingViewModel {
             self.stage.panelSnapshotChanged()
 
             self.people.panelSnapshotChanged()
+            self.activitySession.answersConsent.panelsChanged()
             self.requestStageRefresh()
             self.requestControlsRefresh()
 
@@ -9652,6 +9654,8 @@ final class MeetingViewModel {
             localPlayerId: localPlayer,
             isHost: state.isAdmin,
             isRecovering: recovering,
+            instanceId: publicState.instanceId ?? "",
+            answersGoTo: publicState.answersGoTo ?? "",
             receivedAtMillis: Date().timeIntervalSince1970 * 1000
         )
     }
@@ -9722,7 +9726,8 @@ final class MeetingViewModel {
         let payload: GameJSONValue? = payloadJSON.isEmpty ? nil : GameJSONValue(rawJSON: payloadJSON)
         Task {
             do {
-                let response = try await socketManager.sendGameMove(gameId: gameId, type: type, payload: payload)
+                let response = try await socketManager.sendGameMove(gameId: gameId, type: type, payload: payload,
+                                                                    agreed: gameAnswersCompanies())
                 guard isCurrentJoinedCall(actionContext) else { return }
                 games.moveAcknowledged(requestId: requestId, success: response.success, serverText: response.error ?? "")
             } catch {
@@ -15000,11 +15005,19 @@ final class MeetingViewModel {
     }
 
     func startGame(_ game: GameCatalogEntry, options: [String: GameConfigValue] = [:]) {
-        performGameAction(requiresAdmin: true, failureKind: .startGame) {
-            try await self.socketManager.startGame(
-                gameId: game.id,
-                options: options.isEmpty ? nil : options
-            )
+        startWhenAgreed(gameId: game.id, options: options.isEmpty ? nil : options)
+    }
+
+    private func startWhenAgreed(gameId: String, options: [String: GameConfigValue]?, isRematch: Bool = false) {
+        performGameAction(requiresAdmin: true, failureKind: .startGame, isRematch: isRematch) {
+            let response = try await self.shell.aiConsent.whenAgreed(AIConsentKind.gameQuestions) { agreed in
+                try await self.socketManager.startGame(gameId: gameId, options: options, agreed: agreed)
+            }
+            if response == nil {
+                self.activitySession.activities.startWithdrawn()
+                self.activitySession.games.rematchFailed()
+            }
+            return response
         }
     }
 
@@ -15046,9 +15059,7 @@ final class MeetingViewModel {
         guard let publicState = state.gamePublicState, publicState.finished else { return }
         let gameId = publicState.gameId
         let options = publicState.config
-        performGameAction(requiresAdmin: true, failureKind: .startGame, isRematch: true) {
-            try await self.socketManager.startGame(gameId: gameId, options: options)
-        }
+        startWhenAgreed(gameId: gameId, options: options, isRematch: true)
     }
 
     func openGameVote(candidateIds: [String]? = nil) {
@@ -15078,7 +15089,7 @@ final class MeetingViewModel {
         requiresAdmin: Bool,
         failureKind: ActivitiesCommandKind? = nil,
         isRematch: Bool = false,
-        operation: @escaping () async throws -> GameActionResponse
+        operation: @escaping () async throws -> GameActionResponse?
     ) {
         guard state.connectionState == .joined,
               !state.isWebinarAttendee,
@@ -15102,7 +15113,7 @@ final class MeetingViewModel {
                 return
             }
             do {
-                let response = try await operation()
+                guard let response = try await operation() else { return }
                 guard isCurrentJoinedCall(actionContext) else { return }
                 try validateGameActionResponse(response)
                 debugLog("[Game] action ok")
@@ -15120,6 +15131,10 @@ final class MeetingViewModel {
                 if isRematch { activitySession.games.rematchFailed() }
             }
         }
+    }
+
+    private func gameAnswersCompanies() -> [AICompany] {
+        shell.aiConsent.answersCompanies(instanceId: state.gamePublicState?.instanceId ?? "")
     }
 
     private func performGameMove(gameId: String, type: String, payload: GameJSONValue?) {
@@ -15146,7 +15161,8 @@ final class MeetingViewModel {
                 let response = try await socketManager.sendGameMove(
                     gameId: trimmedGameId,
                     type: trimmedType,
-                    payload: payload
+                    payload: payload,
+                    agreed: gameAnswersCompanies()
                 )
                 guard isCurrentJoinedCall(actionContext) else { return }
                 try validateGameMoveResponse(response)

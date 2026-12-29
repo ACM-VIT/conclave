@@ -1811,6 +1811,7 @@
     <string name="gm_ls_depth">Depth</string>
     <string name="gm_ls_answer">Answer</string>
     <string name="gm_ls_get_ready">Get ready</string>
+    <string name="gm_ls_listed_only">Only answers on the game’s list count for you.</string>
     <string name="gm_ls_type_answer">Type an answer</string>
     <string name="gm_ls_pass">Pass</string>
     <string name="gm_ls_dive">Dive</string>
