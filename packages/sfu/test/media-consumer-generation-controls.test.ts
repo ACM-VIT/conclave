@@ -144,7 +144,7 @@ const makeHarness = (
     pendingUserKey: null,
     currentUserKey: null,
     activeConclaveAnswers: new Map(),
-    adminHandlersRegistered: false,
+    adminListenersBound: false,
     joinAttempts: 0,
   } satisfies ConnectionContext;
   registerMediaHandlers(context);

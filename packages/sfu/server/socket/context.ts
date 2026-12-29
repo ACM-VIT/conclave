@@ -19,7 +19,7 @@ export type ConnectionContext = {
   // nothing.
   joinAttempts: number;
   activeConclaveAnswers: ActiveConclaveAnswers;
-  adminHandlersRegistered: boolean;
+  adminListenersBound: boolean;
 };
 
 type SocketContextData = { context?: ConnectionContext };
@@ -69,6 +69,6 @@ export const createConnectionContext = (
     currentUserKey: null,
     joinAttempts: 0,
     activeConclaveAnswers: new Map(),
-    adminHandlersRegistered: false,
+    adminListenersBound: false,
   };
 };

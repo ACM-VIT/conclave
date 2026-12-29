@@ -43,7 +43,7 @@ describe("webinar interaction handlers", () => {
       pendingUserKey: null,
       currentUserKey: null,
       activeConclaveAnswers: new Map(),
-      adminHandlersRegistered: false,
+      adminListenersBound: false,
     } as unknown as ConnectionContext;
 
     registerWebinarInteractionHandlers(context);

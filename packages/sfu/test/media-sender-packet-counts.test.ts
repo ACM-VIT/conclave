@@ -74,7 +74,7 @@ const register = ({
     pendingUserKey: null,
     currentUserKey: null,
     activeConclaveAnswers: new Map(),
-    adminHandlersRegistered: false,
+    adminListenersBound: false,
     joinAttempts: 0,
   });
   const ask = async (data: unknown, event = "getSenderPacketCounts") => {

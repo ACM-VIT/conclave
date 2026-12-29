@@ -69,7 +69,7 @@ const makeHarness = (
     pendingUserKey: null,
     currentUserKey: null,
     activeConclaveAnswers: new Map(),
-    adminHandlersRegistered: false,
+    adminListenersBound: false,
   } as unknown as ConnectionContext;
 
   registerChatReactionHandlers(context);

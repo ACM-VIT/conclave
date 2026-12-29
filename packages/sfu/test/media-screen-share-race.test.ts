@@ -62,7 +62,7 @@ describe("screen share ownership across the produce await", () => {
       pendingUserKey: null,
       currentUserKey: null,
       activeConclaveAnswers: new Map(),
-      adminHandlersRegistered: false,
+      adminListenersBound: false,
       joinAttempts: 0,
     });
 

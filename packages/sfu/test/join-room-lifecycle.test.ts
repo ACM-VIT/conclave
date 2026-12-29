@@ -11,7 +11,7 @@ import { LocalRoomRegistry, RoomOpeningError } from "../server/roomRegistry.js";
 import { createWebinar } from "../server/controlPlane/webinarCommands.js";
 import type { SfuAuthPayload } from "../server/socket/auth.js";
 import { createConnectionContext } from "../server/socket/context.js";
-import { registerAdminHandlers } from "../server/socket/handlers/adminHandlers.js";
+import { bindAdminListenersOncePerSocket } from "../server/socket/handlers/adminHandlers.js";
 import { registerDisconnectHandlers } from "../server/socket/handlers/disconnectHandlers.js";
 import { registerJoinRoomHandler } from "../server/socket/handlers/joinRoom.js";
 import { registerTransportHandlers } from "../server/socket/handlers/transportHandlers.js";
@@ -228,7 +228,7 @@ describe("host roster on join", () => {
       ...returningUser, isForcedHost: true,
     });
 
-    registerAdminHandlers(fallback.context, { roomId: room.id });
+    bindAdminListenersOncePerSocket(fallback.context, { roomId: room.id });
     const kickAck = vi.fn();
     await fallback.peer.handlers.get("kickUser")!(
       ...[{ userId: first.id }, kickAck] as never[]
@@ -618,7 +618,7 @@ describe("delayed room end", () => {
     const context = createConnectionContext(adminIo, hostSocket.socket, state);
     context.currentRoom = endedRoom;
     context.currentClient = host;
-    registerAdminHandlers(context, { roomId: endedRoom.id });
+    bindAdminListenersOncePerSocket(context, { roomId: endedRoom.id });
 
     const ack = vi.fn();
     await hostSocket.handlers.get("admin:endRoom")!(...[{ delayMs: 10_000 }, ack] as never[]);

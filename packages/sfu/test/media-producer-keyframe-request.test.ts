@@ -62,7 +62,7 @@ const registerFixture = ({ producerId = "publisher-video" } = {}) => {
     pendingUserKey: null,
     currentUserKey: null,
     activeConclaveAnswers: new Map(),
-    adminHandlersRegistered: false,
+    adminListenersBound: false,
     joinAttempts: 0,
   });
 
