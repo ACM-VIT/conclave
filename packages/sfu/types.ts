@@ -242,6 +242,7 @@ export interface ProducerInfo {
 
 export interface DisplayNameSnapshotEntry {
   userId: string;
+  stayId: string;
   displayName: string;
 }
 
@@ -780,6 +781,7 @@ export interface ProducerClosedNotification {
 
 export interface UserJoinedNotification {
   userId: string;
+  stayId: string;
   displayName?: string;
   roomId?: string;
 }

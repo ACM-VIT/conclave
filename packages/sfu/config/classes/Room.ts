@@ -1791,14 +1791,14 @@ export class Room {
 
   getDisplayNameSnapshot(options?: {
     includeWebinarAttendees?: boolean;
-  }): { userId: string; displayName: string }[] {
-    const snapshot: { userId: string; displayName: string }[] = [];
+  }): { userId: string; stayId: string; displayName: string }[] {
+    const snapshot: { userId: string; stayId: string; displayName: string }[] = [];
     for (const [userId, client] of this.clients.entries()) {
       if (client.isWebinarAttendee && !options?.includeWebinarAttendees) {
         continue;
       }
       const displayName = this.getDisplayNameForUser(userId) || userId;
-      snapshot.push({ userId, displayName });
+      snapshot.push({ userId, stayId: client.stayId, displayName });
     }
     return snapshot;
   }

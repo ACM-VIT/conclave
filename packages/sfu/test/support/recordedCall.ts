@@ -47,9 +47,11 @@ export type Sent = {
   slug: string;
   state: Record<string, unknown>;
   status: string;
+  stayId: string;
   success?: boolean;
   token: string;
   userId: string;
+  users: Array<{ userId: string; stayId: string }>;
   displayName: string;
 };
 
