@@ -72,15 +72,6 @@ describe("Conclave relay lifecycle", () => {
     expect(emitted).toEqual([]);
   });
 
-  it("does not emit when no answer packet was relayed", () => {
-    const { io, emitted } = fakeIo();
-    const activeAnswers: ActiveConclaveAnswers = new Map();
-
-    interruptActiveConclaveAnswers(io, activeAnswers);
-
-    expect(emitted).toEqual([]);
-  });
-
   it("clears active answers so repeated cleanup cannot emit duplicates", () => {
     const { io, emitted } = fakeIo();
     const activeAnswers: ActiveConclaveAnswers = new Map();

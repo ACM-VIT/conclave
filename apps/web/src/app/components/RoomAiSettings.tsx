@@ -19,6 +19,7 @@ import {
 import { ROOM_AI_PROVIDERS, type RoomAiProvider } from "@conclave/ai/room";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import RoomAiFeatureSettings from "./RoomAiFeatureSettings";
+import PanelTabs from "./PanelTabs";
 
 const uses = {
   openai: [
@@ -34,6 +35,11 @@ const uses = {
   cloudflare: [{ Icon: Gavel, label: "Answer judging" }],
   typesafe: [{ Icon: Gavel, label: "Answer judging" }],
 };
+
+const SECTIONS = [
+  { id: "features", label: "Features" },
+  { id: "keys", label: "Keys" },
+] as const;
 
 export default function RoomAiSettings({
   controller,
@@ -119,7 +125,7 @@ export default function RoomAiSettings({
       aria-label="Room AI settings"
       className={
         embedded
-          ? "px-4 py-4"
+          ? "px-4 pb-4"
           : "max-h-[65vh] shrink-0 overflow-y-auto border-b border-white/10 bg-[#1e1e21] px-4 py-4"
       }
     >
@@ -136,11 +142,16 @@ export default function RoomAiSettings({
           <X size={16} />
         </button>
       </div>
-      <div className={`${embedded ? "" : "mt-3 "}flex items-center gap-1 rounded-lg bg-black/20 p-1`} role="tablist" aria-label="AI settings sections">
-        {(["features", "keys"] as const).map(value => <button key={value} type="button" role="tab" aria-selected={tab === value} onClick={() => setTab(value)} className={`h-8 flex-1 rounded-md text-[13px] font-medium transition-colors ${tab === value ? "bg-white/10 text-white" : "text-[#a1a1aa] hover:text-white"}`}>{value === "features" ? "Features" : "Keys"}</button>)}
-      </div>
-      {tab === "features" ? <div className="mt-2"><RoomAiFeatureSettings controller={controller} /></div> : (
-      <div className="mt-2 divide-y divide-white/10">
+      <PanelTabs
+        tabs={SECTIONS}
+        active={tab}
+        onChange={setTab}
+        idPrefix="room-ai"
+        label="AI settings sections"
+        className="-mx-4 px-4"
+      />
+      {tab === "features" ? <div id="room-ai-tabpanel-features" role="tabpanel" aria-labelledby="room-ai-tab-features" className="mt-2"><RoomAiFeatureSettings controller={controller} /></div> : (
+      <div id="room-ai-tabpanel-keys" role="tabpanel" aria-labelledby="room-ai-tab-keys" className="mt-2 divide-y divide-white/10">
         {ROOM_AI_PROVIDERS.map((provider) => {
           const status = controller.state[provider];
           const canEdit =

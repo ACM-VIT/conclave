@@ -164,13 +164,16 @@ export const saveCustomVideoBackground = async ({
 };
 
 export const touchCustomVideoBackground = async (id: string) => {
-  const background = await getCustomVideoBackground(id);
-  if (!background) return null;
-  const updated = { ...background, updatedAt: Date.now() };
-  await withStore("readwrite", (store) => {
+  if (!canUseIndexedDb()) return null;
+  return withStore("readwrite", async (store) => {
+    const background = await requestToPromise(
+      store.get(id) as IDBRequest<CustomVideoBackground | undefined>,
+    );
+    if (!background) return null;
+    const updated = { ...background, updatedAt: Date.now() };
     store.put(updated);
+    return updated;
   });
-  return updated;
 };
 
 export const deleteCustomVideoBackground = async (id: string) => {

@@ -48,7 +48,7 @@ const show = (props: Partial<PanelProps> = {}) =>
         isReactionsDisabled={false}
         isParticipantUnmuteAllowed
         isParticipantVideoAllowed
-        meetingRequiresInviteCode={false}
+        meetingConfig={{ requiresInviteCode: false }}
         webinarConfig={WEBINAR}
         onClose={() => {}}
         {...props}
@@ -100,7 +100,7 @@ describe("the list", () => {
   });
 
   it("opens a page and comes back to the row it was opened from", async () => {
-    await show({ meetingRequiresInviteCode: true });
+    await show({ meetingConfig: { requiresInviteCode: true } });
     expect(button(/^Back/)).toBeUndefined();
     for (const row of [/^Invite code/, /^Webinar/]) {
       await press(row);
@@ -137,7 +137,7 @@ describe("the invite code", () => {
 
   it("is turned off only after a second press", async () => {
     const onUpdateMeetingConfig = vi.fn().mockResolvedValue({ requiresInviteCode: false });
-    await show({ meetingRequiresInviteCode: true, onUpdateMeetingConfig });
+    await show({ meetingConfig: { requiresInviteCode: true }, onUpdateMeetingConfig });
     await press(/^Invite code/);
     await press("Turn off");
     expect(onUpdateMeetingConfig).not.toHaveBeenCalled();
@@ -261,22 +261,32 @@ describe("an armed second press", () => {
   const LINKED = { ...WEBINAR, linkSlug: "tea-talk" };
 
   it("is dropped when another host turns the invite code off and on again", async () => {
-    await show({ meetingRequiresInviteCode: true });
+    await show({ meetingConfig: { requiresInviteCode: true } });
     await press(/^Invite code/);
     await press("Turn off");
-    await show({ meetingRequiresInviteCode: false });
-    await show({ meetingRequiresInviteCode: true });
+    await show({ meetingConfig: { requiresInviteCode: false } });
+    await show({ meetingConfig: { requiresInviteCode: true } });
     expect(button("Yes, turn off")).toBeUndefined();
     expect(button("Turn off")).toBeDefined();
   });
 
   it("is dropped when the host changes the code instead", async () => {
-    await show({ meetingRequiresInviteCode: true, onUpdateMeetingConfig: vi.fn().mockResolvedValue({ requiresInviteCode: true }) });
+    await show({ meetingConfig: { requiresInviteCode: true }, onUpdateMeetingConfig: vi.fn().mockResolvedValue({ requiresInviteCode: true }) });
     await press(/^Invite code/);
     await press("Turn off");
     await type("Invite code", "tea-time");
     await press("Change code");
     expect(button("Yes, turn off")).toBeUndefined();
+  });
+
+  it("is dropped when another host changes the invite code", async () => {
+    await show({ meetingConfig: { requiresInviteCode: true, inviteCodeVersion: "first" } });
+    await press(/^Invite code/);
+    await press("Turn off");
+    expect(button("Yes, turn off")).toBeDefined();
+    await show({ meetingConfig: { requiresInviteCode: true, inviteCodeVersion: "second" } });
+    expect(button("Yes, turn off")).toBeUndefined();
+    expect(button("Turn off")).toBeDefined();
   });
 
   it("is dropped when another host changes the attendee code", async () => {
@@ -309,7 +319,7 @@ describe("a form with nothing to save", () => {
   ])("sends nothing for $label", async ({ label, page, text }) => {
     const send = vi.fn().mockResolvedValue(WEBINAR);
     await show({
-      meetingRequiresInviteCode: true,
+      meetingConfig: { requiresInviteCode: true },
       webinarConfig: { ...WEBINAR, requiresInviteCode: true, linkSlug: "tea-talk" },
       webinarLink: "https://conclave.test/w/tea-talk",
       onUpdateMeetingConfig: send,

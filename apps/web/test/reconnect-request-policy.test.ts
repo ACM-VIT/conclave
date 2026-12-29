@@ -174,7 +174,6 @@ describe("the room wait of one reconnect run", () => {
   });
 
   it("starts a whole new window when the user retries near the deadline", () => {
-    waitedFor(56_000);
     const retriedAt = T0 + 57_000;
     const afterRetry = noteRoomUnavailable(FRESH_ROOM_WAIT, retriedAt);
 
