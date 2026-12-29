@@ -914,7 +914,7 @@ describe("a yes that the worker acted on", () => {
     });
     await accept(socket, ["openai"], 9);
     expect(controller.agreedNotes).toEqual({ notesStartedAt: 9, companies: ["openai"] });
-    await accept(socket, ["typesafe"], 9);
+    await accept(socket, ["acme"], 9);
     await accept(socket, ["sarvam"], null);
     expect(controller.agreedNotes).toEqual({ notesStartedAt: 9, companies: ["openai"] });
 
