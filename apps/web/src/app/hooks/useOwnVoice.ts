@@ -1,9 +1,11 @@
 "use client";
 
 import { OWN_VOICE_COMPANIES } from "@conclave/meeting-core/ai-consent";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { mayUseOwnVoice, ownVoiceSchema, type OwnVoice } from "../lib/own-voice";
 import type { AiConsentController } from "./useAiConsent";
+
+const AGREE_TIMEOUT_MS = 5_000;
 
 export function useOwnVoice({
   voice,
@@ -14,6 +16,11 @@ export function useOwnVoice({
   voice: OwnVoice | null;
   saveVoice: (voice: OwnVoice) => void;
 } & Pick<AiConsentController, "askAiUse" | "agreedCompanies">) {
+  const currentVoiceRef = useRef(voice);
+  useEffect(() => {
+    currentVoiceRef.current = voice;
+  }, [voice]);
+
   const allowOwnVoice = useCallback(async (): Promise<OwnVoice | null> => {
     if (!voice || mayUseOwnVoice(voice)) return voice;
     const answer = await askAiUse("ownVoice", OWN_VOICE_COMPANIES);
@@ -25,9 +32,16 @@ export function useOwnVoice({
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ token: voice.token, agreedCompanies: agreedCompanies("ownVoice") }),
-    });
-    const allowed = ownVoiceSchema.safeParse(await response.json().catch(() => null)).data;
-    if (!response.ok || !allowed) throw new Error("Could not turn your voice on. Try again.");
+      signal: AbortSignal.timeout(AGREE_TIMEOUT_MS),
+    }).catch(() => null);
+    const allowed = response?.ok
+      ? ownVoiceSchema.safeParse(await response.json().catch(() => null)).data
+      : undefined;
+    const current = currentVoiceRef.current;
+    if (current?.token !== voice.token) {
+      return current && mayUseOwnVoice(current) ? current : null;
+    }
+    if (!allowed) throw new Error("Could not turn your voice on. Try again.");
     saveVoice(allowed);
     return allowed;
   }, [agreedCompanies, askAiUse, saveVoice, voice]);

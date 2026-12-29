@@ -19,11 +19,12 @@ let container: HTMLDivElement;
 let root: Root;
 let chat!: ReturnType<typeof useMeetChat>;
 let voice!: ReturnType<typeof useOwnVoice>;
-const agree = vi.fn<(body: object) => Response>();
+let tts!: ReturnType<typeof useMeetTts>;
+const agree = vi.fn<(body: object) => Response | Promise<Response>>();
 
 function Call({ inMeeting = true }: { inMeeting?: boolean }) {
   const consent = useAiConsent(inMeeting, async () => null);
-  const tts = useMeetTts();
+  tts = useMeetTts();
   voice = useOwnVoice({ voice: tts.clonedVoice, saveVoice: tts.saveClonedVoice, ...consent });
   chat = useMeetChat({
     socketRef,
@@ -54,7 +55,10 @@ beforeEach(() => {
   agree.mockReset().mockImplementation(() => Response.json(agreed));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     expect(url).toBe("/api/tts/voices/agree");
-    return agree(JSON.parse(String(init.body)));
+    const stopped = new Promise<never>((_, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+    });
+    return Promise.race([agree(JSON.parse(String(init.body))), stopped]);
   });
   container = document.createElement("div");
   document.body.append(container);
@@ -64,6 +68,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("a message read with the person's own voice", () => {
@@ -129,6 +134,32 @@ describe("a message read with the person's own voice", () => {
     await say("/tts again");
     expect(sheet()).toBeNull();
     expect(sent()[1]).toEqual({ content: "/tts again", ttsVoiceToken: "new-token" });
+  });
+
+  it("goes out with the standard voice when the server does not answer in time", async () => {
+    const deadline = new AbortController();
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(deadline.signal);
+    agree.mockReturnValue(new Promise(() => {}));
+    await open({ token: "old-token", name: "Hana" });
+    await say("/tts hello");
+    await press("Continue");
+    expect(sent()).toEqual([]);
+
+    await act(async () => deadline.abort());
+    expect(sent()).toEqual([{ content: "/tts hello" }]);
+  });
+
+  it("does not bring back a voice that was deleted while its yes was being saved", async () => {
+    let answer!: (response: Response) => void;
+    agree.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    await open({ token: "old-token", name: "Hana" });
+    await act(async () => void voice.allowOwnVoice());
+    await press("Continue");
+    await act(async () => tts.clearClonedVoice());
+    await act(async () => answer(Response.json(agreed)));
+
+    expect(tts.clonedVoice).toBeNull();
+    expect(window.localStorage.getItem(CLONED_VOICE_STORAGE_KEY)).toBeNull();
   });
 
   it("goes out on the new connection when the meeting reconnected during the question", async () => {
