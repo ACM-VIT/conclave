@@ -79,6 +79,10 @@ test("a local name covers a label only inside its own scope", () => {
     "func i(id value: Int) { let id = id; use(id) }",
     "func j(id value: Int) { switch kind { case .one(let id): use(id); case .two: use(id) } }",
     "func k(id value: Int) { run { for row in rows { use(id) } } }",
+    "func l(id value: Int) { run { [identity] in use(identity, id) } }",
+    "func m(id value: Int) { run { [identity = other] in use(identity, id) } }",
+    "func n(id value: Int) { rows.forEach { identity in use(identity, id) } }",
+    "func o(id value: Int) { let identity = 1; use(identity, id) }",
   ];
   for (const source of reads) assert.deepEqual(rules(source), ["1:label-hides-property"], source);
 });

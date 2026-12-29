@@ -145,7 +145,7 @@ const localScopes = (code, name) => {
   for (const match of code.matchAll(closure)) {
     const [text, captures = "", typed, plain] = match;
     const inside = match.index + text.length;
-    const captured = new RegExp(`(?:^|,)\\s*(?:(?:weak|unowned)\\s+)?${name}\\s*(=)?`).exec(captures);
+    const captured = new RegExp(`(?:^|,)\\s*(?:(?:weak|unowned)\\s+)?${name}\\b\\s*(=)?`).exec(captures);
     if (captured?.[1]) scopes.push([match.index, inside]);
     if (captured || parameter.test(typed ?? plain ?? "")) {
       const from = captures ? code.indexOf("]", match.index) : match.index;
