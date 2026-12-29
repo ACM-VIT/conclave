@@ -88,8 +88,8 @@ const meeting = () => {
     registerRoomAiHandlers(context);
     const handlers = Object.fromEntries(on.mock.calls) as Record<string, Handler>;
     const answer = vi.fn<(response: Answer) => void>();
-    await handlers[event]!(data, answer);
-    return answer.mock.calls[0]![0];
+    await handlers[event](data, answer);
+    return answer.mock.calls[0][0];
   };
   const start = (data: object) => call<GameStartResponse>("host", "game:start", data);
   const answer = (id: keyof typeof people, text: string, agreedCompanies?: string[]) =>
