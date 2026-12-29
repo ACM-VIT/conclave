@@ -1148,7 +1148,7 @@ export default function MeetsClient({
     agreedCompanies,
     agreeAfterRefusal,
   } = useAiConsent(isInMeeting, loadRoomAi);
-  const gameAiConsent = useGameAiConsent({ agreedCompanies, agreeAfterRefusal });
+  const { gameAiConsent, gameAnswers } = useGameAiConsent({ agreedCompanies, agreeAfterRefusal });
   const {
     ttsSpeakerId,
     activeTtsMessageId,
@@ -3389,7 +3389,11 @@ export default function MeetsClient({
                 senders={hiddenSenders}
                 submitReport={submitMeetingReport}
               >
-                <GameAnswersConsent request={aiConsentRequest} askAiUse={askAiUse}>
+                <GameAnswersConsent
+                  request={aiConsentRequest}
+                  askAiUse={askAiUse}
+                  {...gameAnswers}
+                >
                   {content}
                 </GameAnswersConsent>
               </PersonSafetyProvider>

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import { Logger } from "../../utilities/loggers.js";
 import { createRng, createSeed } from "./rng.js";
@@ -26,6 +27,7 @@ type RunningTask = {
 };
 
 export class GameSession {
+  readonly instanceId = randomUUID();
   readonly module: GameModule;
   readonly hostId: string;
   private readonly topicCompanies: readonly AiConsentCompany[] | null;
@@ -334,7 +336,7 @@ export class GameSession {
     return true;
   }
 
-  getPublicState(now: number = Date.now()): GamePublicState {
+  getPublicState(now: number = Date.now()): Omit<GamePublicState, "instanceId"> {
     const ctx = this.context(now);
     const lateJoinPhases = this.getLateJoinPhases(now);
     return {

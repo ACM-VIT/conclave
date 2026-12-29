@@ -192,6 +192,7 @@ export type GameJoinResponse = {
 
 export type GamePublicState = {
   gameId: string;
+  instanceId: string;
   name: string;
   phase: string;
   players: GamePlayer[];

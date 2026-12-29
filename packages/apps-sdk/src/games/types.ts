@@ -54,6 +54,7 @@ export type GameCatalogEntry = {
 
 export type GamePublicState = {
   gameId: string;
+  instanceId: string;
   name: string;
   phase: string;
   players: GamePlayer[];
@@ -74,7 +75,8 @@ export type GameMoveResult = {
 };
 
 export type GameAiConsent = {
-  agreedCompanies: (use: "gameQuestions" | "gameAnswers") => readonly AiProvider[];
+  questionCompanies: () => readonly AiProvider[];
+  answerCompanies: (instanceId: string) => readonly AiProvider[];
   agreeToStart: (
     response: GameMoveResult,
     sentCompanies: readonly AiProvider[],

@@ -42,7 +42,6 @@ import type { Server as SocketIOServer, Socket } from "socket.io";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
-import { randomUUID } from "crypto";
 import {
   captureGameEvent,
   registerGameCatalog,
@@ -68,7 +67,6 @@ const normalizeGameId = (value: unknown): string | null => {
 const TEXT_TOPIC_OPTION_ID = "topic";
 
 type PlayAnalytics = {
-  instanceId: string;
   gameId: string;
   startedAtMs: number;
   playerCount: number;
@@ -121,6 +119,7 @@ const publicGameState = (room: Room, session: GameSession, now: number): GamePub
   const judge = answerJudge(room, session);
   return {
     ...session.getPublicState(now),
+    instanceId: session.instanceId,
     ...(judge ? { answersGoTo: judge.company } : {}),
   };
 };
@@ -358,7 +357,7 @@ const maybeCaptureGameFinished = (room: Room): void => {
     distinctId: stableDistinctId(room, session.hostId),
     roomKey: room.channelId,
     properties: {
-      instance_id: play.instanceId,
+      instance_id: session.instanceId,
       game_id: play.gameId,
       player_count: play.playerCount,
       duration_ms: now - play.startedAtMs,
@@ -507,7 +506,6 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
         const session = room.gameSession;
         const startedAtMs = Date.now();
         const play: PlayAnalytics = {
-          instanceId: randomUUID(),
           gameId,
           startedAtMs,
           playerCount: players.length,
@@ -520,7 +518,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
           distinctId: stableDistinctId(room, hostId),
           roomKey: room.channelId,
           properties: {
-            instance_id: play.instanceId,
+            instance_id: session.instanceId,
             game_id: gameId,
             player_count: play.playerCount,
             has_leaderboard: play.hasLeaderboard,
@@ -535,7 +533,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
             distinctId: stableDistinctId(room, hostId),
             roomKey: room.channelId,
             properties: {
-              instance_id: play.instanceId,
+              instance_id: session.instanceId,
               game_id: gameId,
               candidate_count: resolvedVote.candidates.length,
               vote_count: Object.keys(resolvedVote.votes).length,
@@ -790,7 +788,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
           distinctId: stableDistinctId(room, context.currentClient.id),
           roomKey: room.channelId,
           properties: {
-            instance_id: play.instanceId,
+            instance_id: session.instanceId,
             game_id: play.gameId,
             player_count: play.playerCount,
             duration_ms: now - play.startedAtMs,

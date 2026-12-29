@@ -206,7 +206,7 @@ export function GameProvider({
       pendingStart.current = attempt;
       try {
         for (;;) {
-          const agreedCompanies = aiConsent?.agreedCompanies("gameQuestions");
+          const agreedCompanies = aiConsent?.questionCompanies();
           const response = await emitWithAck<GameMoveResult>(
             socket,
             "game:start",
@@ -276,7 +276,7 @@ export function GameProvider({
           gameId: game.gameId,
           type,
           payload,
-          agreedCompanies: game.answersGoTo && aiConsent?.agreedCompanies("gameAnswers"),
+          agreedCompanies: game.answersGoTo && aiConsent?.answerCompanies(game.instanceId),
         },
         { success: false, error: "Timed out" },
       );

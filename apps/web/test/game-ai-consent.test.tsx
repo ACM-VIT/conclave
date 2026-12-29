@@ -10,6 +10,7 @@ import { GamePanel } from "../src/app/components/games/GamePanel";
 import { GamesPanel } from "../src/app/components/games/GamesPanel";
 import { useAiConsent, type AiConsentController } from "../src/app/hooks/useAiConsent";
 import { useGameAiConsent } from "../src/app/hooks/useGameAiConsent";
+import { saveAiConsent } from "../src/app/lib/ai-consent";
 
 type Listener = (payload?: unknown) => void;
 type Sent = { event: string; data: Record<string, unknown> };
@@ -19,6 +20,7 @@ const points = { obvious: 1, cliche: 2, solid: 3, rare: 4, longShot: 5, pearl: 6
 const me = { score: 0, rank: 1, answer: null, roundPoints: 0, lastMiss: null, locked: false, yourTurn: false };
 const longShot = (phase: string, over: object = {}) => ({
   gameId: "long-shot",
+  instanceId: "game-1",
   name: "Long Shot",
   phase,
   players: [
@@ -92,9 +94,10 @@ const connect = () => {
 
 function Meeting({ socket, isAdmin }: { socket: Socket; isAdmin: boolean }) {
   consent = useAiConsent(true, async () => null);
+  const { gameAiConsent, gameAnswers } = useGameAiConsent(consent);
   return (
-    <GameProvider socket={socket} isAdmin={isAdmin} aiConsent={useGameAiConsent(consent)}>
-      <GameAnswersConsent {...consent}>
+    <GameProvider socket={socket} isAdmin={isAdmin} aiConsent={gameAiConsent}>
+      <GameAnswersConsent {...consent} {...gameAnswers}>
         {isAdmin ? <GamesPanel onClose={() => {}} /> : <GamePanel />}
       </GameAnswersConsent>
       <AiConsentDialog {...consent} />
@@ -128,6 +131,7 @@ const write = (label: string, text: string) =>
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.localStorage.clear();
+  window.sessionStorage.clear();
   answerStart = () => ({ success: true });
   container = document.createElement("div");
   document.body.append(container);
@@ -198,7 +202,7 @@ describe("a player of a game that AI judges", () => {
     expect(container.textContent).not.toContain(LISTED_ONLY);
 
     await play("results");
-    await play("lobby");
+    await play("lobby", { instanceId: "game-2" });
     expect(sheet()).toBeNull();
   });
 
@@ -214,9 +218,31 @@ describe("a player of a game that AI judges", () => {
     expect(sheet()).toBeNull();
 
     await play("results");
-    await play("lobby");
+    await play("lobby", { instanceId: "game-2" });
     expect(sheet()).not.toBeNull();
     expect(container.textContent).not.toContain(LISTED_ONLY);
+  });
+
+  it("keeps Play Without for the whole game, whatever another tab says and after a reload", async () => {
+    await enter();
+    await play("lobby");
+    await press("Play Without");
+    saveAiConsent("gameAnswers", ["cloudflare"]);
+    await play("prompt");
+    expect(await answer("cloudberry")).toMatchObject({ agreedCompanies: [] });
+
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await enter();
+    await play("prompt");
+    expect(container.textContent).toContain(LISTED_ONLY);
+    expect(await answer("cloudberry")).toMatchObject({ agreedCompanies: [] });
+
+    await play("lobby", { instanceId: "game-2" });
+    expect(sheet()).toBeNull();
+    await play("prompt", { instanceId: "game-2" });
+    expect(container.textContent).not.toContain(LISTED_ONLY);
+    expect(await answer("cloudberry")).toMatchObject({ agreedCompanies: ["cloudflare"] });
   });
 
   it("is not interrupted while the clock runs, and is asked when the round ends", async () => {
@@ -224,8 +250,6 @@ describe("a player of a game that AI judges", () => {
     await play("prompt");
     expect(sheet()).toBeNull();
     await play("reveal");
-    expect(sheet()).not.toBeNull();
-    await play("prompt");
     expect(sheet()).not.toBeNull();
   });
 

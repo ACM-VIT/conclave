@@ -216,6 +216,18 @@ describe("a topic for AI made questions", () => {
   });
 });
 
+describe("the state of a game", () => {
+  it("names each game apart, also two of the same kind", async () => {
+    const { room, start, lastState } = meeting();
+    await start({ gameId: "long-shot" });
+    const { instanceId } = lastState();
+    room.gameSession = null;
+    await start({ gameId: "long-shot" });
+    expect(instanceId).toEqual(expect.any(String));
+    expect(lastState().instanceId).not.toBe(instanceId);
+  });
+});
+
 describe("a Long Shot answer that is not on the list", () => {
   it("tells players which company would judge it, and says when that changes", async () => {
     const { start, lastState, configure } = meeting();
