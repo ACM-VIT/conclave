@@ -1015,7 +1015,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             }
           }
 
-          if (webinarConfig.locked) {
+          if (webinarConfig.locked && !isAlreadyLetIn) {
             respond(callback, { error: "Webinar is locked." });
             return;
           }
