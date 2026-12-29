@@ -1157,12 +1157,13 @@ export function useMeetChat({
 
   const uploadOnceAgreed = useCallback(
     async (
-      socket: Socket,
       file: File,
       onProgress?: (progress: number) => void,
     ): Promise<ChatImageAttachment | null> => {
       const { signal } = currentMeetingRef.current;
       for (;;) {
+        const socket = socketRef.current;
+        if (!socket) throw new Error("Image upload is unavailable while disconnected.");
         const companies = agreedCompanies("chatImages");
         try {
           return await uploadChatImage(socket, file, companies, onProgress);
@@ -1174,7 +1175,7 @@ export function useMeetChat({
         }
       }
     },
-    [agreeAfterRefusal, agreedCompanies],
+    [agreeAfterRefusal, agreedCompanies, socketRef],
   );
 
   const sendChatImage = useCallback<SendChatImage>(
@@ -1197,14 +1198,8 @@ export function useMeetChat({
         return "failed";
       }
 
-      const socket = socketRef.current;
-      if (!socket) {
-        appendLocalMessage("Image upload is unavailable while disconnected.");
-        return "failed";
-      }
-
       try {
-        const image = await uploadOnceAgreed(socket, file, onProgress);
+        const image = await uploadOnceAgreed(file, onProgress);
         if (!image) return "cancelled";
 
         const activeReply = replyTarget ?? undefined;
@@ -1231,7 +1226,6 @@ export function useMeetChat({
       isObserverMode,
       replyTarget,
       sendChatInternal,
-      socketRef,
       uploadOnceAgreed,
     ],
   );

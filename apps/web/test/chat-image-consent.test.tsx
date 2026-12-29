@@ -19,20 +19,27 @@ const attachment = {
 const authorize = vi.fn<(data: { agreedCompanies: string[] }) => object>();
 const upload = vi.fn<() => { status: number; response: object }>();
 const post = vi.fn();
-const socket = {
-  connected: true,
-  on: () => {},
-  off: () => {},
-  emit: (event: string, data: never, reply: (answer: object) => void) => {
-    if (event === "chat:imageUploadAuthorize") reply(authorize(data));
-  },
-  timeout: () => ({
-    emit: (_event: string, data: object, reply: (error: null, answer: object) => void) => {
-      post(data);
-      reply(null, { success: true, message: { id: "sent", userId: "alice", ...data } });
+const connect = () => {
+  let isOpen = true;
+  return {
+    connected: true,
+    on: () => {},
+    off: () => {},
+    disconnect: () => {
+      isOpen = false;
     },
-  }),
-} as unknown as Socket;
+    emit: (event: string, data: never, reply: (answer: object) => void) => {
+      if (isOpen && event === "chat:imageUploadAuthorize") reply(authorize(data));
+    },
+    timeout: () => ({
+      emit: (_event: string, data: object, reply: (error: null, answer: object) => void) => {
+        post(data);
+        reply(null, { success: true, message: { id: "sent", userId: "alice", ...data } });
+      },
+    }),
+  } as unknown as Socket;
+};
+const socketRef = { current: connect() };
 
 class Upload extends EventTarget {
   upload = new EventTarget();
@@ -52,7 +59,7 @@ let root: Root;
 function Meeting() {
   const consent = useAiConsent(true, async () => null);
   const chat = useMeetChat({
-    socketRef: { current: socket },
+    socketRef,
     roomId: "room",
     isInMeeting: true,
     getOutgoingVoiceToken: async () => undefined,
@@ -104,6 +111,7 @@ beforeEach(() => {
     .mockImplementation(({ agreedCompanies }) => (agreedCompanies.includes("openai") ? grant : refusal));
   upload.mockReset().mockReturnValue({ status: 201, response: { image: attachment } });
   post.mockReset();
+  socketRef.current = connect();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -141,6 +149,15 @@ describe("an image that OpenAI checks", () => {
     expect(container.textContent).toContain("Ready to send");
     expect(upload).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
+  });
+
+  it("is sent on the new connection when the meeting reconnected during the question", async () => {
+    await pickImage();
+    await send();
+    socketRef.current.disconnect();
+    socketRef.current = connect();
+    await press("Send");
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it("is asked about when the check was switched on while it was sent", async () => {
