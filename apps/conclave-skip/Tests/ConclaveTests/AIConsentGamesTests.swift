@@ -218,6 +218,41 @@ struct AIConsentGamesTests {
         #expect(rig.consent.prompt?.host == .stage)
     }
 
+    @Test(arguments: [false, true]) func aQuestionThatWaitedForAnotherOneOpensAfterThePanelIsGone(movesOn: Bool) throws {
+        let rig = try Rig()
+        let panels = rig.viewModel.shell.panels
+        panels.present(.chat, from: .call)
+        let shown = try #require(panels.snapshot.current)
+        var picture: [AIConsentAnswer] = []
+        rig.consent.ask(.chatImages, companies: [.openai], host: .chat, answered: { answer in picture.append(answer) })
+        try rig.serverSends("classic-lobby")
+        #expect(rig.consent.prompt?.kind == .chatImages)
+        if movesOn { panels.present(.participants, from: .call) } else { panels.dismiss(cancelPending: true) }
+        #expect(picture == [.neverAsked] && rig.consent.prompt == nil, "nothing opens while a panel is closing")
+        panels.didDismiss(session: panels.snapshot.session, presentationID: shown.presentationID)
+        #expect(rig.consent.prompt?.kind == .gameAnswers && rig.consent.prompt?.host == (movesOn ? .panel : .stage))
+        #expect(!rig.games.countsListedOnly)
+    }
+
+    @Test func anAssistantQuestionThatArrivesWhileAPanelClosesWaitsForIt() async throws {
+        let rig = try Rig()
+        let room = RoomAIState(assistantModel: "claude-opus-5-5", features: nil)
+        rig.viewModel.socketManager.testRoomAI = { room }
+        rig.consent.applyRoom(room)
+        let panels = rig.viewModel.shell.panels
+        panels.present(.chat, from: .call)
+        let shown = try #require(panels.snapshot.current)
+        panels.present(.participants, from: .call)
+        var answer: AIConsentAnswer? = nil
+        Task { answer = await rig.consent.confirmsAssistant(named: ["Anthropic"]) }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(rig.consent.prompt == nil)
+        panels.didDismiss(session: panels.snapshot.session, presentationID: shown.presentationID)
+        #expect(await settle { rig.consent.prompt?.host == .panel })
+        try rig.answer(true)
+        #expect(await settle { answer == .yes })
+    }
+
     @Test func aQuestionInAPanelMovesToTheStageWhenThePanelCloses() throws {
         let rig = try Rig()
         let panels = rig.viewModel.shell.panels

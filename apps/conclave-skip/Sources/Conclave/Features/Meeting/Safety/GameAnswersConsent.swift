@@ -14,7 +14,6 @@ final class GameAnswersConsent {
     private var asking: GameAnswersQuestion? = nil
     private var waitsForPanel = false
 
-    var isPanelMoving: () -> Bool = { false }
     var onListedOnlyChanged: ((Bool) -> Void)? = nil
 
     init(consent: AIConsentPresenter) {
@@ -57,7 +56,7 @@ final class GameAnswersConsent {
             self.asking = nil
             consent.withdraw(AIConsentKind.gameAnswers)
         }
-        if let open, asking == nil, !waitsForPanel, !isPanelMoving() { ask(open) }
+        if let open, asking == nil, !waitsForPanel { ask(open) }
         onListedOnlyChanged?(judged.map { question in isDeclined(question) } ?? false)
     }
 

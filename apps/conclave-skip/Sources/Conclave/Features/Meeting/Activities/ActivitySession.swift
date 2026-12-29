@@ -28,7 +28,6 @@ final class ActivitySession {
         self.appHost = AppHostPresenter()
         self.browser = BrowserStagePresenter()
         self.answersConsent = GameAnswersConsent(consent: shell.aiConsent)
-        answersConsent.isPanelMoving = { [weak shell] in shell?.panels.snapshot.isDismissing ?? false }
         answersConsent.onListedOnlyChanged = { [weak self] listedOnly in
             self?.games.setCountsListedOnly(listedOnly)
         }

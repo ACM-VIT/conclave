@@ -63,6 +63,7 @@ final class AIConsentPresenter {
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
         try? await Task.sleep(nanoseconds: UInt64(max(0.0, millis) * 1_000_000.0))
     }
+    @ObservationIgnored var isPanelMoving: () -> Bool = { false }
     @ObservationIgnored private let store: AIConsentStore
     @ObservationIgnored private var asked: AIConsentRequest? = nil
     @ObservationIgnored private var held: [AIConsentRequest] = []
@@ -241,6 +242,10 @@ final class AIConsentPresenter {
         settle()
     }
 
+    func panelsChanged() {
+        settle()
+    }
+
     func hostDidClose(_ host: AIConsentHost) {
         let left = held.filter { request in request.host == host }
         if prompt?.host == host { close() }
@@ -301,19 +306,28 @@ final class AIConsentPresenter {
     }
 
     private func settle() {
-        while let request = held.first(where: { item in prompt == nil ? askedCompanies(item) != nil : isAccepted(item) }) {
+        while let request = held.first(where: { item in canOpen(item) || isAccepted(item) }) {
             held.removeAll { item in item === request }
             if isAccepted(request) {
                 request.finish(AIConsentAnswer.yes)
             } else {
                 nextId += 1
                 asked = request
-                prompt = AIConsentPrompt(id: nextId, kind: request.kind, host: request.host ?? openHost(),
+                prompt = AIConsentPrompt(id: nextId, kind: request.kind, host: hostNow(request),
                                          providers: askedCompanies(request) ?? [])
             }
         }
         guard !knowsRoom else { return }
         for request in held where request.host != nil && request.asksAbout.isEmpty && !request.isTimed { limitWait(request) }
+    }
+
+    private func canOpen(_ request: AIConsentRequest) -> Bool {
+        prompt == nil && !isPanelMoving() && askedCompanies(request) != nil
+    }
+
+    private func hostNow(_ request: AIConsentRequest) -> AIConsentHost {
+        guard let host = request.host, host != AIConsentHost.stage else { return openHost() }
+        return host
     }
 
     private func limitWait(_ request: AIConsentRequest) {
