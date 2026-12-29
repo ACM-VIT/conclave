@@ -518,6 +518,21 @@ struct TRN2TranscriptPanelTests {
         #expect(recap.phase == .idle && !recap.hasCapTimer)
     }
 
+    @Test func whoeverStartedTheNotesCanStopThemWithoutBeingHost() async throws {
+        let rig = AISendRig()
+        rig.viewModel.socketManager.testTranscriptToken = TranscriptTokenResponse(
+            roomId: "room-a", workerUrl: "http://127.0.0.1:9", token: "t", expiresAt: 0,
+            capabilities: TranscriptTokenCapabilities(start: true, takeover: true, stop: false, ask: true, relayAudio: false))
+        rig.viewModel.applyLocalJoinIdentity(SfuJoinIdentity(userKey: "guest-ivy", userId: "guest-ivy#s"), isHostHint: false)
+        try await rig.connect()
+        let transcript = rig.viewModel.shell.transcript
+        transcript.apply(rig.viewModel.makeTranscriptInputs())
+        rig.session("live", controller: "guest-ivy#s")
+        #expect(transcript.snapshot.host == .you && transcript.snapshot.canStop && transcript.snapshot.canPause)
+        rig.session("live", controller: "guest-ivy#another-tab")
+        #expect(transcript.snapshot.host == .named && !transcript.snapshot.canStop)
+    }
+
     @Test func viewPolicyTables() {
         #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable) == .relayUnavailable)
         #expect(TranscriptViewPolicy.body(phase: .takeoverNeeded, relay: .available) == .startCard)
