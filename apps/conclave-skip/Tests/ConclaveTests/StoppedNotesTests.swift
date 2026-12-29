@@ -41,7 +41,7 @@ struct StoppedNotesTests {
          "startedAt": startedAt ?? NSNull(), "error": NSNull()]
     }
 
-    private func state(_ rig: AISendRig, _ status: String, startedAt: Double, controller: String = "bob") {
+    private func state(_ rig: AISendRig, _ status: String, startedAt: Double?, controller: String = "bob") {
         rig.say(["type": "session.state", "session": session(status, startedAt: startedAt, controller: controller)])
     }
 
@@ -158,6 +158,16 @@ struct StoppedNotesTests {
         state(rig, "live", startedAt: Self.laterNotes)
         hears(rig, "a", 1, "A new topic.")
         #expect(shown(rig) == ["A new topic."] && captions == ["A new topic."])
+    }
+
+    @Test func aMissingStartTimeMeansTheSameNotesOnlyWhileTheyRun() async throws {
+        let rig = try await notesWithWords()
+        state(rig, "live", startedAt: nil)
+        #expect(shown(rig) == ["Ship on Friday."])
+        stop(rig)
+        #expect(shown(rig) == ["Ship on Friday."])
+        state(rig, "starting", startedAt: nil)
+        #expect(shown(rig).isEmpty && !rig.viewModel.shell.transcript.minutes.hasContent)
     }
 
     @Test func aRefusedStartLeavesTheCopy() async throws {

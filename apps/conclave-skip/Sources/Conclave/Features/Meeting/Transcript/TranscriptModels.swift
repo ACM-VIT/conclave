@@ -50,7 +50,8 @@ enum NotesOnPhone: Equatable {
 
     func following(roomId: String, status: String, startedAtMillis: Double?) -> NotesOnPhone {
         if status != "idle" {
-            return NotesOnPhone.running(NotesIdentity(roomId: roomId, startedAtMillis: startedAtMillis ?? identity?.startedAtMillis ?? 0.0))
+            let runningSince = isRunning ? identity?.startedAtMillis : nil
+            return NotesOnPhone.running(NotesIdentity(roomId: roomId, startedAtMillis: startedAtMillis ?? runningSince ?? 0.0))
         }
         guard let known = identity, known.roomId == roomId else { return NotesOnPhone.none }
         return NotesOnPhone.ended(known)
