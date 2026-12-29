@@ -27,6 +27,7 @@ afterEach(async () => {
 });
 
 const TOO_MANY = { error: "Too many wrong codes. Try again in a minute." };
+const TEN_THEN_STOPPED = [...Array.from({ length: 10 }, () => WRONG_CODE), TOO_MANY];
 const MINUTE_MS = 60_000;
 
 const guesses = async (sfu: Sfu, slug: string, count: number, viewer: (index: number) => Viewer) => {
@@ -65,7 +66,7 @@ describe("guessing a webinar's code", () => {
     const { sfu, slug } = await webinar({ publicAccess: true, inviteCode: CODE });
     const mal = (index: number) => account("Mal", `tab-${index}`);
 
-    expect(await guesses(sfu, slug, 11, mal)).toEqual([...Array(10).fill(WRONG_CODE), TOO_MANY]);
+    expect(await guesses(sfu, slug, 11, mal)).toEqual(TEN_THEN_STOPPED);
     expect(await answerTo(sfu, slug, mal(11))).toEqual(NEEDS_CODE);
     expect(await answerTo(sfu, slug, mal(12), CODE)).toEqual(TOO_MANY);
     expect(await answerTo(sfu, slug, account("Eve"), CODE)).toMatchObject(WATCHING);
@@ -103,7 +104,7 @@ describe("guessing a webinar's code", () => {
     const { sfu, slug } = await webinar({ publicAccess: true, inviteCode: CODE });
     const mal = (index: number) => ({ ...guestWithPass("mal", slug), sessionId: `tab-${index}` });
 
-    expect(await guesses(sfu, slug, 11, mal)).toEqual([...Array(10).fill(WRONG_CODE), TOO_MANY]);
+    expect(await guesses(sfu, slug, 11, mal)).toEqual(TEN_THEN_STOPPED);
     expect(await answerTo(sfu, slug, guestWithPass("lee", slug), CODE)).toMatchObject(WATCHING);
   });
 
@@ -113,7 +114,7 @@ describe("guessing a webinar's code", () => {
     const { linkSlug, roomId } = await scheduled(stores, { inviteCode: CODE });
     const mal = (index: number) => account("Mal", `tab-${index}`);
 
-    expect(await guesses(sfu, linkSlug, 11, mal)).toEqual([...Array(10).fill(WRONG_CODE), TOO_MANY]);
+    expect(await guesses(sfu, linkSlug, 11, mal)).toEqual(TEN_THEN_STOPPED);
     const other = await scheduled(stores, { inviteCode: CODE, linkSlug: "other-launch" });
     await hostOf(sfu, roomId);
     expect(await answerTo(sfu, linkSlug, mal(12), CODE)).toEqual(TOO_MANY);
