@@ -174,7 +174,7 @@ describe("how far a guest's proof reaches", () => {
     expect(room.guestProofOf(ROOM_TAB)).toBeUndefined();
   });
 
-  it("lets go of the passes of a lost call's hosts and removed guests once its window ends", async () => {
+  it("lets go of a lost call's hosts, removed guests and speakers moved to the audience once its window ends", async () => {
     const room = makeRoom();
     room.awaitingOpener = { lost: null };
     room.restoreLostCall({
@@ -182,13 +182,18 @@ describe("how far a guest's proof reaches", () => {
       adminUserKeys: [ROOM_TAB],
       coHostUserKeys: [],
       readmissionRequiredUserKeys: [OTHER_ROOM_TAB],
-      guestPasses: { [ROOM_TAB]: [PASS], [OTHER_ROOM_TAB]: ["proof-other"] },
+      guestPasses: { [ROOM_TAB]: [PASS], [OTHER_ROOM_TAB]: ["proof-other"], [OLD_APP]: ["proof-speaker"] },
+      webinarDemotedPrincipals: [["pass:proof-speaker", `key:${OLD_APP}`]],
       claimableUntil: Date.now() + 60_000,
       passGenerations: null,
     });
-    expect(room.boundGuestIdentityCount).toBe(2);
+    await endOfTurn();
+    expect(room.boundGuestIdentityCount).toBe(3);
+    expect(room.webinarDemotedPrincipals()).toEqual([["pass:proof-speaker", `key:${OLD_APP}`]]);
     room.endLostCall();
     await endOfTurn();
     expect(room.boundGuestIdentityCount).toBe(0);
+    expect(room.webinarDemotedPrincipals()).toEqual([]);
+    expect(room.guestRecordCount).toBe(0);
   });
 });
