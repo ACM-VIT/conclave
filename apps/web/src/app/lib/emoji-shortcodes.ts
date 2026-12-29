@@ -259,6 +259,10 @@ export function getEmojiForShortcode(name: string): string | undefined {
     : undefined;
 }
 
+function rescanFromClosingColon(match: RegExpExecArray): void {
+  SHORTCODE_PATTERN.lastIndex = match.index + match[0].length - 1;
+}
+
 export function replaceEmojiShortcodesInText(text: string): string {
   if (!text.includes(":")) return text;
   let result = "";
@@ -268,7 +272,7 @@ export function replaceEmojiShortcodesInText(text: string): string {
   while ((match = SHORTCODE_PATTERN.exec(text)) !== null) {
     const emoji = getEmojiForShortcode(match[1]);
     if (!emoji) {
-      SHORTCODE_PATTERN.lastIndex = match.index + match[0].length - 1;
+      rescanFromClosingColon(match);
       continue;
     }
     result += text.slice(cursor, match.index) + emoji;
