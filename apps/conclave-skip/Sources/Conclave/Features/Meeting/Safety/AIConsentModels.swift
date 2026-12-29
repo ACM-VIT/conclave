@@ -159,10 +159,9 @@ struct AIConsentPrompt: Equatable, Identifiable {
 }
 
 struct AIConsentStore {
-    static let playWithoutGameKey = "conclave.aiConsent.playWithout.game"
-    static let playWithoutCompaniesKey = "conclave.aiConsent.playWithout.companies"
+    static let playWithoutKey = "conclave.aiConsent.playWithout"
     static let toldAssistantsKey = "conclave.aiConsent.toldAssistants"
-    static let toldAssistantsLimit = 20
+    static let keptLimit = 20
 
     let defaults: UserDefaults
 
@@ -186,34 +185,33 @@ struct AIConsentStore {
     }
 
     func playsWithout(_ company: AICompany, instanceId: String) -> Bool {
-        playsWithout(instanceId: instanceId).contains(company.rawValue)
+        !instanceId.isEmpty && kept(AIConsentStore.playWithoutKey).contains(instanceId + "/" + company.rawValue)
     }
 
     func playWithout(_ company: AICompany, instanceId: String) {
-        let companies = playsWithout(instanceId: instanceId).filter { name in name != company.rawValue } + [company.rawValue]
-        defaults.set(instanceId, forKey: AIConsentStore.playWithoutGameKey)
-        defaults.set(AIProviderPolicy.encoded(companies), forKey: AIConsentStore.playWithoutCompaniesKey)
-    }
-
-    private func playsWithout(instanceId: String) -> [String] {
-        guard !instanceId.isEmpty, defaults.string(forKey: AIConsentStore.playWithoutGameKey) == instanceId else { return [] }
-        return AIProviderPolicy.decoded(defaults.string(forKey: AIConsentStore.playWithoutCompaniesKey) ?? "")
+        keep([instanceId + "/" + company.rawValue], key: AIConsentStore.playWithoutKey)
     }
 
     func toldAssistants() -> [String] {
-        AIProviderPolicy.decoded(defaults.string(forKey: AIConsentStore.toldAssistantsKey) ?? "")
+        kept(AIConsentStore.toldAssistantsKey)
     }
 
     func tellAssistants(_ sessions: [String]) {
-        let told = toldAssistants().filter { session in !sessions.contains(session) } + sessions
-        defaults.set(AIProviderPolicy.encoded(Array(told.suffix(AIConsentStore.toldAssistantsLimit))),
-                     forKey: AIConsentStore.toldAssistantsKey)
+        keep(sessions, key: AIConsentStore.toldAssistantsKey)
+    }
+
+    private func kept(_ key: String) -> [String] {
+        AIProviderPolicy.decoded(defaults.string(forKey: key) ?? "")
+    }
+
+    private func keep(_ items: [String], key: String) {
+        let all = kept(key).filter { item in !items.contains(item) } + items
+        defaults.set(AIProviderPolicy.encoded(Array(all.suffix(AIConsentStore.keptLimit))), forKey: key)
     }
 
     func forgetAll() {
         defaults.removeObject(forKey: AIConsentStore.toldAssistantsKey)
-        defaults.removeObject(forKey: AIConsentStore.playWithoutGameKey)
-        defaults.removeObject(forKey: AIConsentStore.playWithoutCompaniesKey)
+        defaults.removeObject(forKey: AIConsentStore.playWithoutKey)
         for kind in AIConsentKind.allCases {
             for company in AICompany.allCases {
                 defaults.removeObject(forKey: AIConsentStore.key(kind, provider: company.label))

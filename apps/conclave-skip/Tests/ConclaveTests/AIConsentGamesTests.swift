@@ -201,6 +201,14 @@ struct AIConsentGamesTests {
         restarted.viewModel.sendGameMove(type: "answer", payloadJSON: #"{"text":"Modula-2"}"#, requestId: "r2")
         #expect(await settle { restarted.moves.count == 2 })
         #expect(restarted.moves[1] == ["cloudflare"])
+
+        try restarted.serverSends("classic-lobby", instanceId: "game-next", company: .typesafe)
+        try restarted.answer(false)
+        try restarted.serverSends("classic-reveal")
+        #expect(restarted.games.countsListedOnly && restarted.consent.prompt == nil, "a no in the next game keeps the no in this one")
+        restarted.viewModel.sendGameMove(type: "answer", payloadJSON: #"{"text":"Modula-2"}"#, requestId: "r3")
+        #expect(await settle { restarted.moves.count == 3 })
+        #expect(restarted.moves[2] == [])
     }
 
     @Test func theAnswersQuestionWaitsUntilThePanelThatStartedTheGameIsGone() async throws {
