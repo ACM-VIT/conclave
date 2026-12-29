@@ -20,7 +20,7 @@ import { RoomApps } from "../../../packages/sfu/server/roomApps";
 const APP_ID = "whiteboard";
 const PAGE_ID = "page-1";
 const stroke = (id: string) =>
-  ({ id, type: "pen", points: [{ x: 1, y: 1 }, { x: 2, y: 2 }] }) as never;
+  ({ id, type: "stroke", tool: "pen", points: [{ x: 1, y: 1 }, { x: 2, y: 2 }], color: "#fff", width: 2 }) as never;
 
 type SyncPolicy = {
   // How many sync requests the room refuses first, or all until allowSyncs().

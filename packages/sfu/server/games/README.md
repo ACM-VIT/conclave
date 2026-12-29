@@ -19,6 +19,7 @@ pnpm run konsistent
 - Read time from `ctx.now`, never `Date.now()`.
 - Advance rounds with `allActivePlayersActed` (or `createRoundLoop`), checked in `onMove` and in `onTick`. It skips seats in `ctx.reconnectingPlayers`, which stay in `ctx.activePlayers` because they keep their seat, so a round never waits on a disconnected seat. Never hand-roll it over `ctx.activePlayers`.
 - The engine runs the tick that was due when a move arrived before it calls `onMove`, so a move after a deadline reaches the next phase, never the one that ran out.
+- Never compute for more than a few milliseconds in a hook: every room waits. Return the work from `background`, run it in a worker, and read its result in `onTick` ([ADR 0060](../../../../docs/adr/0060-the-chess-bot-thinks-in-a-worker.md)).
 - `publicView` reaches everyone, spectators included. Keep each secret in `playerView` until the phase reveals it. A per-player fact in `publicView` must be knowable by everyone now: "answered", not the answer.
 - `spectatable` defaults to true, and then every non-player receives `playerView(state, anyId)`. A hidden-information game sets `spectatable: false` or makes `playerView` safe for any id.
 - Treat `generateContent` output as untrusted: parse and sanitize it before `setup`. Provider keys never leave the SFU.

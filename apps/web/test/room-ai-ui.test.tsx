@@ -89,7 +89,7 @@ describe("AI setup UX", () => {
   it("shows interruption feedback alongside a preserved partial answer", async () => {
     const notes = {...transcript(), session: {...transcript().session, status: "live"}, qaMessages: [{id: "partial", role: "assistant", content: "The incomplete answer", status: "error", error: "Response interrupted. Ask again.", createdAt: 1, updatedAt: 2}]} as MeetingTranscriptController;
     await act(async () => root.render(<TranscriptPanel transcript={notes} onClose={() => {}} />));
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === "ask")!.click());
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === "Ask")!.click());
     expect(container.textContent).toContain("The incomplete answer");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Response interrupted. Ask again.");
   });
@@ -503,6 +503,29 @@ describe("AI setup UX", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(requestModels).toHaveBeenLastCalledWith({ refresh: true });
+  });
+
+  it.each([
+    ["gpt-9-sol", "unknown", "Reasoning is not confirmed for this model."],
+    ["claude-haiku-9", "unsupported", "This model has no reasoning setting."],
+    ["claude-opus-9", "supported", null],
+  ] as const)("offers reasoning for %s according to its %s support", async (model, reasoningSupport, note) => {
+    const state = emptyRoomAiState();
+    state.features = { assistant: { model, reasoningEffort: "high" } };
+    const config = { ...getTranscriptResponseModelConfig(model), reasoningSupport };
+    const requestModels = vi.fn().mockResolvedValue([{ provider: config.provider, source: "live", models: [config] }]);
+    await act(async () => root.render(<RoomAiSettings controller={roomAi({ state, isAdmin: true, requestModels })} onClose={() => {}} />));
+    await openFeature();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const reasoning = container.querySelector<HTMLSelectElement>('[aria-label="Reasoning"]')!;
+    expect(reasoning.disabled).toBe(note !== null);
+    expect(reasoning.value).toBe(note === null ? "high" : "default");
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="Answer length"]')!.disabled).toBe(false);
+    for (const text of ["Reasoning is not confirmed for this model.", "This model has no reasoning setting."]) {
+      expect(container.textContent!.includes(text)).toBe(text === note);
+    }
   });
 
   it("discards an old model response after room credentials change", async () => {
