@@ -379,26 +379,40 @@ describe("a person who changes the company in the room's AI settings", () => {
     });
   });
 
-  it("is not told about their own pick made while a notice about another company was open", async () => {
-    const captions = { features: { transcription: { model: "saaras:v3" } } };
-    await newPage();
-    window.sessionStorage.clear();
-    await during({ hearingModel: "gpt-live-transcribe", transcriptModel: "gpt-live-transcribe" });
-    await act(async () => notice.accept());
-    await somebodyPicks(ANTHROPIC);
-    expect(notice.isShown).toBe(true);
-    await act(async () => {
-      void saveMinutes!("transcription", { model: "saaras:v3" });
-      answerSaved({
-        ...emptyRoomAiState(),
-        features: { ...captions.features, minutes: { model: ANTHROPIC } },
+  describe("and does it while a notice about another company is open", () => {
+    const openCaptions = { hearingModel: "gpt-live-transcribe", transcriptModel: "gpt-live-transcribe" };
+    const sarvamCaptions = { transcription: { model: "saaras:v3" } };
+    const withBoth = {
+      ...emptyRoomAiState(),
+      features: { ...sarvamCaptions, minutes: { model: ANTHROPIC } },
+    };
+
+    beforeEach(async () => {
+      await newPage();
+      window.sessionStorage.clear();
+      await during(openCaptions);
+      await act(async () => notice.accept());
+      await somebodyPicks(ANTHROPIC);
+      expect(notice.isShown).toBe(true);
+      await act(async () => {
+        void saveMinutes!("transcription", sarvamCaptions.transcription);
+        answerSaved(withBoth);
       });
     });
-    expect(notice.isShown).toBe(true);
-    await act(async () => roomHears({ ...emptyRoomAiState(), ...captions }));
-    await during({});
-    expect(notice.companies).toEqual(["sarvam", "openai"]);
-    expect(notice.isShown).toBe(false);
+
+    it("is not told about their own pick once the other company is gone", async () => {
+      await act(async () => roomHears({ ...emptyRoomAiState(), features: sarvamCaptions }));
+      await during({});
+      expect(notice.companies).toEqual(["sarvam", "openai"]);
+      expect(notice.isShown).toBe(false);
+    });
+
+    it("is still told about the other company while it stays in use", async () => {
+      expect(notice.isShown).toBe(true);
+      await during({});
+      expect(notice.companies).toEqual(["sarvam", "anthropic", "openai"]);
+      expect(notice.isShown).toBe(true);
+    });
   });
 
   it("is still told that notes are on when they picked every company before they pressed OK", async () => {
