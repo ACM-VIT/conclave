@@ -5,12 +5,13 @@
 
 ## Context
 
-[ADR 0034](0034-reports-go-out-by-mail-and-ai-companies-are-named-first.md) names a company before live notes and Conclave AI send it anything. Other features sent personal data without a question. The voice assistant sends OpenAI everyone's speech, their names, the public chat and the live notes. A voice sample and every text read with that voice go to ElevenLabs.
+[ADR 0034](0034-reports-go-out-by-mail-and-ai-companies-are-named-first.md) names a company before live notes and Conclave AI send it anything. Other features sent personal data without a question. The voice assistant sends OpenAI everyone's speech, their names, the public chat and the live notes. A voice sample and every text read with that voice go to ElevenLabs. The topic a host types for a game goes to OpenAI or Anthropic. In Long Shot an answer that is not on the list goes to Cloudflare, TypeSafe or OpenAI. A chat picture goes to OpenAI for a safety check.
 
-Two of them do not fit a question in front of a request:
+Three of them do not fit a question in front of a request:
 
 - The voice assistant hears people who did not start it. With a personal key the browser talks to OpenAI by itself, and so does the released iPhone app, so our server cannot refuse it.
 - A text is read with a cloned voice by the browsers that receive it. The owner of the voice is not there when `/api/tts/speech` runs.
+- A Long Shot answer has seconds to arrive. A question at that moment would cost the player the round.
 
 ## Decision
 
@@ -29,6 +30,20 @@ All uses share the list, the sheet and the refusal of 0034. A yes is kept per us
 6. The yes is inside the encrypted voice token. `/api/tts/speech` reads it there and refuses a token without one, whoever sends it.
 7. The owner of an older voice is asked at their next voice message. `/api/tts/voices/agree` then gives them a new token for the same voice. It checks that the token belongs to them. Until then, and after a no, the standard voice reads.
 
+**Game topics and chat pictures**
+
+8. The browser asks only after the server refused. `game:start` and `chat:imageUploadAuthorize` answer with the companies they need, the sheet names them, and the request goes out again after a yes. Whether a company is needed at all depends on the topic, the game, the keys and the room's settings, and only the server knows all of them. No company means no question.
+9. The topic question names the company that writes and, for Long Shot, the one that checks the generated answers.
+10. The yes for a picture travels in the signed upload token, and `/chat-images` compares it again right before the check. The host can switch the check on between the two requests.
+
+**Long Shot answers**
+
+11. The public state of a game says in `answersGoTo` which company would judge now. The SFU sends the state again when the room's AI settings change.
+12. Each player is asked once per company, in the lobby, between rounds or while waiting for a seat, and never while the clock runs. `game:move` carries the list.
+13. Without the yes the SFU does not send the answer. It is then a miss, like any answer nobody knows. The game says nothing to the others, so "Play Without" stays private. The player reads that only listed answers count for them, until this game ends.
+14. A judge also gets earlier answers of the round, to spot repeats. Those another company judged are left out, because their authors agreed to that one only. `judgedBy` remembers it.
+15. The yes of a host for the topic does not cover their answers, even when both go to the same company.
+
 **A question that closes by itself is not a no.** The meeting can end, or another question can take its place. `askAiUse` then answers `null`, and the person is asked again next time.
 
 ## Consequences
@@ -37,6 +52,10 @@ All uses share the list, the sheet and the refusal of 0034. A yes is kept per us
 - A person who loads the page again in the same tab is not told twice about the same assistant session.
 - A voice made before this change is not lost and needs no new recording.
 - The released iPhone app starts the assistant without a question. Everybody else is told all the same.
+- The first topic and the first picture cost one more round trip.
+- After a change of company in the middle of a Long Shot round, answers that are not listed count as misses until the round ends and the player can be asked.
+- A new judge may accept an answer that repeats one the old judge accepted under another name.
+- An app that sends no list can still play Long Shot from the list. It cannot start a game with a topic or send a picture that would be checked.
 
 ## Alternatives considered
 
@@ -44,6 +63,10 @@ All uses share the list, the sheet and the refusal of 0034. A yes is kept per us
 - **Recognise the assistant by its display name:** rejected. A person can use the same name.
 - **Contact OpenAI first and take the seat after that:** rejected. The microphone mix would be open before anybody was told.
 - **Send the yes with each request to `/api/tts/speech`:** rejected. The listener's browser makes that request and cannot answer for the owner of the voice.
+- **Work out in the browser which company a game or a picture needs:** rejected. It would repeat the server's rules for keys, models and settings, and go wrong when they change.
+- **Ask one person for all players of Long Shot:** rejected. A host cannot agree for the others.
+- **Keep a player who says no out of the game:** rejected. The built-in list is enough to play.
+- **Tell a player that their answer was not sent:** rejected. In fuse mode everybody sees a miss, so it would tell the others who said no.
 - **Have people record their voice again:** rejected. The recording exists, and only the yes is missing.
 
 ## Code
@@ -55,4 +78,10 @@ All uses share the list, the sheet and the refusal of 0034. A yes is kept per us
 - `apps/web/src/app/hooks/useSharedVoiceStart.ts`, `apps/web/src/app/hooks/useVoiceAssistantNotice.ts`, `apps/web/src/app/hooks/useVoiceAgentParticipant.ts`
 - `apps/web/src/app/api/conclave/voice/route.ts`, `apps/web/src/app/api/tts/voices/route.ts`, `apps/web/src/app/api/tts/voices/agree/route.ts`, `apps/web/src/app/api/tts/speech/route.ts`
 - `apps/web/src/lib/tts-voice.ts`, `apps/web/src/app/lib/own-voice.ts`, `apps/web/src/app/hooks/useOwnVoice.ts`
+- `packages/sfu/server/socket/handlers/gameHandlers.ts`: `questionCompanies`, `publicGameState`, `refreshGameCompany`; `packages/sfu/server/socket/handlers/roomAiHandlers.ts`: `announceRoomAi`
+- `packages/sfu/server/games/longShotJudge.ts`, `packages/sfu/server/games/modules/longShot.ts`: `judgedBy`
+- `packages/sfu/server/chatImages.ts`: `resolveChatImageCheck`, `createChatImageUploadToken`
+- `packages/apps-sdk/src/games/GameProvider.tsx`: `startGame`, `move`
+- `apps/web/src/app/components/games/GameAnswersConsent.tsx`, `apps/web/src/app/hooks/useGameAiConsent.ts`, `apps/web/src/app/lib/chat-image-upload.ts`
+- `packages/sfu/test/game-ai-consent.test.ts`, `packages/sfu/test/room-ai.test.ts`, `apps/web/test/game-ai-consent.test.tsx`, `apps/web/test/chat-image-consent.test.tsx`
 - `apps/web/test/voice-assistant-start.test.tsx`, `apps/web/test/voice-assistant-notice.test.tsx`, `apps/web/test/shared-voice-start.test.tsx`, `apps/web/test/own-voice.test.tsx`, `apps/web/test/own-voice-routes.test.ts`
