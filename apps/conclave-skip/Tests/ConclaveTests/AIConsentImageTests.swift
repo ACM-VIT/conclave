@@ -114,6 +114,27 @@ struct AIConsentImageTests {
         #expect(rig.chat.send(text: "Our whiteboard") == .asked && rig.consent.prompt?.kind == .chatImages)
     }
 
+    @Test(arguments: [false, true]) func whatChangesDuringTheUploadStaysInTheBox(changed: Bool) async throws {
+        let rig = try Rig()
+        rig.viewModel.state.chatMessages.append(ChatMessage(id: "m1", userId: "bob", displayName: "Bob", content: "Hello"))
+        rig.chat.openPanel()
+        try await rig.pick()
+        let key = rig.chat.composer.draftKey
+        rig.chat.drafts.setText("Our whiteboard", for: key)
+        #expect(rig.chat.send(text: "Our whiteboard") == .asked)
+        try rig.answer(true)
+        #expect(rig.attachment.isUploading)
+        if changed {
+            rig.chat.drafts.setText("Something else", for: key)
+            rig.chat.beginReply(rowId: "m1")
+            #expect(rig.chat.composer.reply != nil)
+        }
+        #expect(await settle { rig.sent.count == 1 })
+        #expect(rig.sent[0].content == "Our whiteboard" && rig.sent[0].replyTo == nil)
+        #expect(rig.chat.sentAgreedPhoto == ChatSentPhoto(number: 1, caption: "Our whiteboard"))
+        #expect(rig.chat.drafts.text(for: key) == (changed ? "Something else" : "") && (rig.chat.composer.reply != nil) == changed)
+    }
+
     @Test func aCheckThatIsSwitchedOnDuringTheUploadAsksToo() async throws {
         let rig = try Rig()
         rig.refusesWithoutConsent = false

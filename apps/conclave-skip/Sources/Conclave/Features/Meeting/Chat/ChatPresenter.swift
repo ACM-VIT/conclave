@@ -103,8 +103,9 @@ final class ChatPresenter {
 
     @ObservationIgnored private var localAttachment: ChatAttachmentState? = nil
 
-    private(set) var agreedPhotoCount = 0
+    private(set) var sentAgreedPhoto = ChatSentPhoto(number: 0, caption: "")
     @ObservationIgnored private var agreedPhotoCaption: String? = nil
+    @ObservationIgnored private var agreedPhotoReplyRowId = ""
 
     @ObservationIgnored private var sentGifs: [String: ChatGifAttachment] = [:]
 
@@ -378,10 +379,12 @@ final class ChatPresenter {
 
     private func askAboutPhoto(_ attachment: ChatAttachmentState, caption: String) {
         let session = inputs.callSession
+        let reply = replyRowId
         aiConsent.ask(AIConsentKind.chatImages, companies: attachment.asksAbout, host: AIConsentHost.chat, answered: { [weak self] answer in
             guard answer == AIConsentAnswer.yes, let self, self.inputs.callSession == session,
                   self.composer.attachment == attachment else { return }
             self.agreedPhotoCaption = caption
+            self.agreedPhotoReplyRowId = reply
             self.uploadAgain(attachment)
         })
     }
@@ -390,11 +393,17 @@ final class ChatPresenter {
         guard let caption = agreedPhotoCaption, !composer.attachment.isUploading else { return }
         agreedPhotoCaption = nil
         guard composer.attachment.isReady else { return }
-        if isOpen {
-            agreedPhotoCount += 1
-        } else if send(text: caption) == ChatSendResult.dispatched, drafts.text(for: composer.draftKey) == caption {
-            drafts.setText("", for: composer.draftKey)
+        let draftKey = composer.draftKey
+        let laterReply = replyRowId
+        replyRowId = agreedPhotoReplyRowId
+        let result = send(text: caption)
+        if laterReply != agreedPhotoReplyRowId {
+            replyRowId = laterReply
+            publishComposer()
         }
+        guard result == ChatSendResult.dispatched else { return }
+        if drafts.text(for: draftKey) == caption { drafts.setText("", for: draftKey) }
+        sentAgreedPhoto = ChatSentPhoto(number: sentAgreedPhoto.number + 1, caption: caption)
     }
 
     private func allowsQuestion(_ request: ChatCommandRequest, text: String) -> Bool {
@@ -486,6 +495,7 @@ final class ChatPresenter {
     func removeAttachment() {
         let current = composer.attachment
         if current.phase == ChatAttachmentPhase.none { return }
+        agreedPhotoCaption = nil
         localAttachment = ChatAttachmentState.none
         onCommand?(ChatCommandRequest.make(ChatCommandKind.removeAttachment, fileURL: current.thumbnailKey))
         publishComposer()

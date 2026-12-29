@@ -207,23 +207,27 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
     val sendReason = chatSendBlockReason(block, count - limit, composer.attachment)
 
     val haptics = rememberConclaveHaptics()
+    fun clearText() {
+        draftState.clearText()
+        dismissedPreviewUrl = ""
+        presenter.drafts.setText("", loadedKey)
+    }
     fun dispatch(): ChatSendResult {
         val text = draftState.text.toString()
         val result = presenter.send(text = text, suppressEmbedsFor = dismissedPreviewUrl)
         if (result == ChatSendResult.dispatched) haptics.gesture(FeedbackKind.messageSent)
-        if (result == ChatSendResult.dispatched || result == ChatSendResult.held) {
-            draftState.clearText()
-            dismissedPreviewUrl = ""
-            presenter.drafts.setText("", loadedKey)
-        }
+        if (result == ChatSendResult.dispatched || result == ChatSendResult.held) clearText()
         return result
     }
     val send: () -> Unit = { dispatch() }
 
-    var sentAgreedPhotos by remember { mutableIntStateOf(presenter.agreedPhotoCount) }
-    LaunchedEffect(presenter.agreedPhotoCount) {
-        if (sentAgreedPhotos != presenter.agreedPhotoCount) dispatch()
-        sentAgreedPhotos = presenter.agreedPhotoCount
+    var seenAgreedPhoto by remember { mutableIntStateOf(presenter.sentAgreedPhoto.number) }
+    LaunchedEffect(presenter.sentAgreedPhoto.number) {
+        val photo = presenter.sentAgreedPhoto
+        if (seenAgreedPhoto == photo.number) return@LaunchedEffect
+        seenAgreedPhoto = photo.number
+        haptics.gesture(FeedbackKind.messageSent)
+        if (draftState.text.toString() == photo.caption) clearText()
     }
 
     val sendFromKeyboard: () -> Unit = {

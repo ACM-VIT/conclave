@@ -405,6 +405,11 @@ struct ChatReturnedMessage: Equatable {
     let replyRowId: String
 }
 
+struct ChatSentPhoto: Equatable {
+    let number: Int
+    let caption: String
+}
+
 struct ChatAnnouncement: Equatable {
     let id: Int
     let kind: String
