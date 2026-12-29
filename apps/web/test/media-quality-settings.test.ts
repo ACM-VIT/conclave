@@ -254,7 +254,7 @@ describe("media quality settings", () => {
     });
   });
 
-  it("uses manual camera bitrate and cadence in the actual producer encodings", async () => {
+  it("publishes a manual camera bitrate and leaves the frame rate to the capture", async () => {
     const publishSettings = resolveCameraPublishSettings({
       preset: "studio",
       ...CAMERA_QUALITY_PRESETS.studio,
@@ -275,7 +275,7 @@ describe("media quality settings", () => {
     expect(options?.encodings).toHaveLength(3);
     expect(options?.encodings?.[2]).toMatchObject({
       maxBitrate: 4_000_000,
-      maxFramerate: 60,
+      maxFramerate: 120,
     });
     expect(options?.encodings?.[0]?.maxBitrate).toBeLessThan(250_000);
   });
@@ -384,7 +384,7 @@ describe("media quality settings", () => {
     expect(setParameters).toHaveBeenCalledTimes(1);
     expect(currentParameters.encodings[2]).toMatchObject({
       maxBitrate: 3_000_000,
-      maxFramerate: 30,
+      maxFramerate: 120,
     });
     expect(currentParameters.encodings[0]).toMatchObject({
       maxBitrate: 35_000,
