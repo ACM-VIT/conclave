@@ -239,4 +239,17 @@ describe("Stop new attendees", () => {
     await vi.waitFor(() => expect(sfu.state.rooms.get(`conclave:${ROOM}`)!.getWebinarAttendeeCount()).toBe(1));
     expect((await watch(sfu, slug, "Ben")).answer).toEqual(LOCKED);
   });
+
+  it("keeps everybody out once the webinar has ended, also on a link the host replaced", async () => {
+    const { stores, first } = await twoSfus();
+    const { id, roomId } = await scheduled(stores);
+    const host = await hostOf(first, roomId);
+    const { slug } = await host.ask("webinar:rotateLink");
+    const ben = await watch(first, slug, "Ben");
+    expect(ben.answer).toMatchObject(WATCHING);
+    await loseConnection(first, ben.seat, roomId);
+    await editSchedule(stores, id, { status: "ended" });
+
+    expect((await watch(first, slug, "Ben")).answer).toEqual(LOCKED);
+  });
 });

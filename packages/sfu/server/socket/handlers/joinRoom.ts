@@ -75,6 +75,7 @@ import {
 import {
   attendeeRoomIdOf,
   deferWebinarRoomNotice,
+  hasConcludedSchedule,
   notifyRoomConfig,
   readWebinarScheduleForJoin,
   refreshWebinarRoomConfig,
@@ -1038,7 +1039,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             }
           }
 
-          if (webinarConfig.locked && !isAlreadyLetIn) {
+          if (webinarConfig.locked && (!isAlreadyLetIn || hasConcludedSchedule(webinarConfig))) {
             respond(callback, { error: "Webinar is locked." });
             return;
           }

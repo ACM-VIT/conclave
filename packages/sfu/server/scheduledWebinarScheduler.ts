@@ -55,6 +55,11 @@ const appliedSchedule = new WeakMap<WebinarRoomConfig, {
 const isTerminalWebinarStatus = (status: ScheduledWebinar["status"]): boolean =>
   status === "ended" || status === "cancelled";
 
+export const hasConcludedSchedule = (webinarConfig: WebinarRoomConfig): boolean => {
+  const status = appliedSchedule.get(webinarConfig)?.controls?.status;
+  return status !== undefined && isTerminalWebinarStatus(status);
+};
+
 const applyScheduledRoomControls = (
   webinarConfig: WebinarRoomConfig,
   webinar: ScheduledWebinar,
