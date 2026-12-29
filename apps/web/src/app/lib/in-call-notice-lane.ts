@@ -163,6 +163,7 @@ export interface InCallNoticeLane {
   announce: (text: string, tone: "error" | "warning" | "neutral") => () => void;
   probe: HTMLElement | null;
   probeExpanded: boolean;
+  showInFull: () => void;
 }
 
 export const InCallNoticeLaneContext = createContext<InCallNoticeLane | null>(null);

@@ -55,6 +55,7 @@ const ask = async (options: {
         question: options.question ?? "remove Sam",
         history: options.history ?? [],
         model: "claude-haiku-5-5",
+        agreedCompanies: ["anthropic"],
         ...(options.isPhone ? {} : { supportsToolApproval: true }),
       }),
     }),

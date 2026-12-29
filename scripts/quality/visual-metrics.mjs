@@ -37,7 +37,7 @@ export function createVisualMetricToolkit({ maskFactory = null } = {}) {
     return output;
   };
 
-  const chromaPlanes = (imageData) => {
+  const toBt709Chroma = (imageData) => {
     const cb = new Float32Array(imageData.width * imageData.height);
     const cr = new Float32Array(imageData.width * imageData.height);
     for (let index = 0; index < cb.length; index += 1) {
@@ -344,8 +344,8 @@ export function createVisualMetricToolkit({ maskFactory = null } = {}) {
     const mask = resolveMask(width, height, providedMask);
     const actual = lumaPlane(actualImage);
     const expected = lumaPlane(expectedImage);
-    const actualChroma = chromaPlanes(actualImage);
-    const expectedChroma = chromaPlanes(expectedImage);
+    const actualChroma = toBt709Chroma(actualImage);
+    const expectedChroma = toBt709Chroma(expectedImage);
     let squaredError = 0;
     let absoluteError = 0;
     let comparedPixels = 0;
@@ -513,7 +513,7 @@ export function createVisualMetricToolkit({ maskFactory = null } = {}) {
 
   return {
     lumaPlane,
-    chromaPlanes,
+    chromaPlanes: toBt709Chroma,
     downsamplePlane2x,
     downsampleMask2x,
     computeSsimComponents,
