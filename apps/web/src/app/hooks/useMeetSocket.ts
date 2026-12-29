@@ -581,13 +581,15 @@ const getConnectionStatsNetworkProfile = (
     direction === "publish"
       ? stats?.publishEmergencyMode
       : stats?.receiveEmergencyMode;
+  const rtcQuality =
+    direction === "publish" ? stats?.rtcPublishQuality : stats?.rtcReceiveQuality;
   const quality: ConnectionQuality =
     statsQuality && statsQuality !== "unknown"
       ? statsQuality
       : getBrowserMediaAdaptationQuality(snapshot);
 
   if (
-    hasBrowserMediaEmergencyEvidence(snapshot) ||
+    hasBrowserMediaEmergencyEvidence(snapshot, rtcQuality) ||
     (statsEmergency === true && quality !== "good")
   ) {
     return "emergency";
@@ -1560,7 +1562,10 @@ export function useMeetSocket({
         baseProfile,
         availableOutgoingBitrateBps: stats?.availableOutgoingBitrate,
         emergencyMode:
-          hasBrowserMediaEmergencyEvidence(browserNetwork) ||
+          hasBrowserMediaEmergencyEvidence(
+            browserNetwork,
+            stats?.rtcPublishQuality,
+          ) ||
           (stats?.publishEmergencyMode === true &&
             stats.publishAdaptationQuality !== "good"),
         browserNetwork,
