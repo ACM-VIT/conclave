@@ -100,3 +100,28 @@ it("tells the server which companies the person agreed to, and keeps the key whe
   expect(JSON.parse(secret!.body).agreedCompanies).toEqual(["openai"]);
   expect(assistant.errorCode).toBe("generic");
 });
+
+it("says that the key is bad when OpenAI refuses it", async () => {
+  await act(async () => root.render(<Call />));
+  const answers = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const answer = await answers(url, init);
+    return url.startsWith("https://api.openai.com/")
+      ? Response.json({ error: { message: "Incorrect API key provided." } }, { status: 401 })
+      : answer;
+  });
+  await act(async () => void assistant.start("sk-fixture"));
+  await settle();
+  expect(assistant.errorCode).toBe("invalid-key");
+  expect(assistant.error).toBe("Incorrect API key provided.");
+});
+
+it("follows a room that moved to another server", async () => {
+  joinAnswer.movedTo = "http://other-sfu.example";
+  await act(async () => root.render(<Call roomAi={roomKey} />));
+  await act(async () => void assistant.start(""));
+  await settle();
+  expect(sentTo.filter(({ what }) => what === "joinRoom")).toHaveLength(2);
+  expect(assistant.error).toBeNull();
+  expect(assistant.isRunning).toBe(true);
+});
