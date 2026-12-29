@@ -98,7 +98,12 @@ function Meeting({ socket, isAdmin }: { socket: Socket; isAdmin: boolean }) {
   return (
     <GameProvider socket={socket} isAdmin={isAdmin} aiConsent={gameAiConsent}>
       <GameAnswersConsent {...consent} {...gameAnswers}>
-        {isAdmin ? <GamesPanel onClose={() => {}} /> : <GamePanel />}
+        {isAdmin ? (
+          <GamesPanel
+            onClose={() => {}}
+            awaitingTopicConsent={consent.request?.use === "gameQuestions"}
+          />
+        ) : <GamePanel />}
       </GameAnswersConsent>
       <AiConsentDialog {...consent} />
     </GameProvider>
@@ -166,6 +171,9 @@ describe("a host who types a topic", () => {
     expect(sheet()?.textContent).toContain(
       "Your topic goes to OpenAI and Cloudflare to write the questions.",
     );
+    const panel = container.querySelector('aside[aria-label="Games"]');
+    expect(panel?.textContent).toContain("Start Trivia");
+    expect(panel?.textContent).not.toContain("Generating questions");
     await press("Continue");
     expect(sent.map(({ data }) => data.agreedCompanies)).toEqual([[], companies]);
     expect(sent[1]!.data.options).toEqual({ topic: "space" });
