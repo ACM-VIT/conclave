@@ -269,16 +269,19 @@ struct CHT7AssistantRowTests {
 
     @Test func laterQuestionsCarryOnlyFinishedAnswersTheRoomHas() {
         let store = Self.store(CHT7Clock())
-        for id in ["shared", "private", "writing", "failed"] { store.begin(answerId: id, question: "Q", questionMessageId: "q") }
-        _ = store.handle(NativeConclaveAssistantStreamEvent(kind: .done, delta: "", isReasoningDone: false, task: nil, error: "",
-                                                            relay: Self.packet(content: "Budget first.", done: true)), answerId: "shared")
+        for id in ["shared", "unconfirmed", "private", "writing", "failed"] { store.begin(answerId: id, question: "Q", questionMessageId: "q") }
+        for id in ["shared", "unconfirmed"] {
+            _ = store.handle(NativeConclaveAssistantStreamEvent(kind: .done, delta: "", isReasoningDone: false, task: nil, error: "",
+                                                                relay: Self.packet(content: "Budget first.", done: true)), answerId: id)
+        }
+        store.confirmInTheRoom(answerId: "shared")
         for event in [Self.event(.delta, delta: "Remove people from the participants list."), Self.event(.done)] {
             _ = store.handle(event, answerId: "private")
         }
         _ = store.handle(Self.event(.delta, delta: "Looking at"), answerId: "writing")
         store.fail(answerId: "failed", kind: .generic)
         store.applyRelay(answerId: "theirs", reasoning: "", reasoningDone: false, tasks: [], done: true, errored: false)
-        #expect(Set(store.answerIdsKeptFromAI()) == ["private", "writing", "failed"])
+        #expect(Set(store.answerIdsKeptFromAI()) == ["unconfirmed", "private", "writing", "failed"])
     }
 
     @Test func anAnswerTheRoomNeverGotCannotBeReported() {

@@ -176,6 +176,19 @@ class CHT7AssistantBridgeTests {
     }
 
     @Test
+    fun anAnswerCanBeReportedOnlyOnceTheServerHasIt() {
+        val store = store(Clock())
+        store.begin(answerId = "ans", question = "Roadmap?", questionMessageId = "q-1")
+        assertNotNull(store.handle(event(NativeConclaveAssistantStreamEventKind.done, relay = packet("Budget first.", true)), "ans"))
+        fun canReport() = presenter(listOf(answer(store.content("ans", ""), store.input("ans")))).rows.entry("ans").row.canReport
+        assertFalse(canReport())
+        assertEquals(listOf("ans"), store.answerIdsKeptFromAI().toList())
+        store.confirmInTheRoom(answerId = "ans")
+        assertTrue(canReport())
+        assertEquals(emptyList<String>(), store.answerIdsKeptFromAI().toList())
+    }
+
+    @Test
     fun aQuestionAfterAFailedAnswerLeavesThatAnswerOut() {
         val store = store(Clock())
         store.begin(answerId = "a", question = "Roadmap?", questionMessageId = "q-1")

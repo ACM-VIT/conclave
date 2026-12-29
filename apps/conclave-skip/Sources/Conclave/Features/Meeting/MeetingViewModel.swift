@@ -12257,6 +12257,7 @@ final class MeetingViewModel {
 
         beginChatRefreshBatch()
         defer { endChatRefreshBatch() }
+        for message in snapshot.messages { conclaveAssistant.confirmInTheRoom(answerId: message.id) }
         var existingIds = Set(state.chatMessages.map { $0.id })
         for message in snapshot.messages.map({ $0.chatMessage(taggedRoomId: snapshot.roomId) }) where !existingIds.contains(message.id) {
             let normalized = normalizedChatMessage(message)
@@ -12978,10 +12979,12 @@ final class MeetingViewModel {
         }
     }
 
-    private func postRecap(_ result: NativeConclaveAssistantResult) async -> Bool {
+    private func postConclaveAnswer(_ result: NativeConclaveAssistantResult) async -> Bool {
         guard let relay = result.relay, relay.done else { return false }
         let isInTheRoom = (try? await socketManager.postConclaveAnswer(relay)) ?? false
-        return isInTheRoom && !result.content.isEmpty
+        guard isInTheRoom, !result.content.isEmpty else { return false }
+        conclaveAssistant.confirmInTheRoom(answerId: relay.id)
+        return true
     }
 
     private func requestConclaveAssistantAnswer(
@@ -13018,9 +13021,7 @@ final class MeetingViewModel {
                 onEvent: { [weak self] event in
                     guard let self, self.isCurrentJoinedCall(context) else { return }
                     let relay = self.conclaveAssistant.handle(event, answerId: answerId)
-                    if let relay, event.kind != .done || recapRequestId.isEmpty {
-                        self.socketManager.relayConclaveAnswer(relay)
-                    }
+                    if let relay, event.kind != .done { self.socketManager.relayConclaveAnswer(relay) }
                 }
             )
 
@@ -13039,8 +13040,8 @@ final class MeetingViewModel {
             } else {
                 appendConclaveAssistantAnswer(id: answerId, content: result.content, timestamp: Date(), roomId: state.roomId)
             }
+            let isPosted = await postConclaveAnswer(result)
             if !recapRequestId.isEmpty {
-                let isPosted = await postRecap(result)
                 recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
                                                              failed: !isPosted)
             }

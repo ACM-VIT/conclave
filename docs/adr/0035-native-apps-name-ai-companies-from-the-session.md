@@ -21,7 +21,7 @@ The answer is checked where a message leaves the phone, not only where a person 
 
 The server has the last word (ADR 0034), because a host can change a model after the check on the phone. Every request carries `agreedCompanies`, the companies this person agreed to for that use. If the server or the notes worker needs another one, it sends nothing and names the companies. `NativeConclaveAssistantService` and `TranscriptService` then ask for those names and repeat the same captured request, a question with a new permit from the SFU. If the refusal names only companies that were already on the list, another yes solves nothing, so the app shows an error.
 
-The chat that goes along with a question holds only what the whole room can read. A message the SFU has not confirmed yet may be a private one, and some answers of the assistant are meant for one person. `ConclaveAssistantHistoryPolicy` leaves out the first, `answerIdsKeptFromAI` the second. An answer the room never got has no Report button either, because the SFU has nothing to quote.
+The chat that goes along with a question holds only what the whole room can read. A message the SFU has not confirmed yet may be a private one, and some answers of the assistant are meant for one person. `ConclaveAssistantHistoryPolicy` leaves out the first, `answerIdsKeptFromAI` the second. An answer counts as shared only when the SFU has confirmed the finished text, or sends it back in the chat history after a reconnect. The app sends every finished answer with `postConclaveAnswer` and marks it with `confirmInTheRoom`. Sending the pieces of an answer proves nothing, because the SFU keeps only the finished one and can refuse it. Until the confirmation the answer is readable, but it has no Report button, because the SFU has nothing to quote.
 
 A yes is about the notes it was asked for. The worker says with each refusal when those notes started, and the repeated request sends the same `notesStartedAt` back, so the worker can refuse it when other notes, or none, run by then. On the phone, `applyNotes` closes a sheet and drops a held request as soon as the notes they ask about end or others start. A start, a takeover and a resume also depend on the state of the notes, so they go when that state changes. A chat question is not about the notes and stays. Leaving the meeting drops everything.
 
@@ -33,7 +33,7 @@ The live notes notice names every company in use and shows while this person was
 
 Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It is set once for each session message: `hearingModel`, or the session's caption model while the status is live and a lost connection opens again. `sessionStatus` also changes on the phone, for a tap that has no answer yet or for a failed request, and the phase of the notes turns to unavailable when this phone cannot reconnect. The server can still send speech in all of these cases, so none of them may hide the notice. It goes away when the server says that nobody hears people, or when the person leaves the meeting.
 
-"Post recap and end" ends the call only when the finished recap is in the chat. The app sends the finished answer with `postConclaveAnswer`, and the SFU confirms that the room has it. If the recap cannot be sent, is refused, fails, is not confirmed or takes longer than 30 seconds, the call stays open. A banner says so until the host closes it, and its Retry opens the question about ending again, with and without a recap. A recap that arrives after that ends nothing. `RecapCoordinator` holds the 30 seconds while a consent sheet is open and gives the recap all of them after the answer. A no drops the recap and the call goes on.
+"Post recap and end" ends the call only when the finished recap is in the chat. If the recap cannot be sent, is refused, fails, is not confirmed or takes longer than 30 seconds, the call stays open. A banner says so until the host closes it, and its Retry opens the question about ending again, with and without a recap. A recap that arrives after that ends nothing. `RecapCoordinator` holds the 30 seconds while a consent sheet is open and gives the recap all of them after the answer. A no drops the recap and the call goes on.
 
 ## Consequences
 
@@ -58,15 +58,15 @@ Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It
 ## Code
 
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentModels.swift`: `AIProviderPolicy`, `AIConsentStore`, `AIConsentRefusal`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `knowsRoom`, `allows`, `settle`, `accept`, `agreed`, `confirmsAssistant`, `applyNotes`, `notesAccepted`
-- `apps/conclave-skip/Sources/Conclave/Core/Networking/NotesRequest.swift`: `NotesRequest`, `NotesMark`, `NotesConsentRefusal`, `NotesConsentAccepted`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `applyRoom`, `knowsRoom`, `allows`, `settle`, `accept`, `agreed`, `confirmsAssistant`, `limitWait`, `hostDidClose`, `applyNotes`, `notesAccepted`
+- `apps/conclave-skip/Sources/Conclave/Core/Networking/NotesRequest.swift`: `NotesRequest`, `isAutomatic`, `NotesMark`, `NotesConsentRefusal`, `NotesConsentAccepted`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/TranscriptService.swift`: `send`, `handleRefusal`, `handleAcceptance`, `startRelay`, `applySession`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/NativeConclaveAssistantService.swift`: `ask`, `ConclaveAssistantHistoryPolicy`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ConclaveAssistantStore.swift`: `answerIdsKeptFromAI`, `isPrivate`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ConclaveAssistantStore.swift`: `answerIdsKeptFromAI`, `isPrivate`, `confirmInTheRoom`
 - `apps/conclave-skip/Sources/Conclave/Core/State/TranscriptState.swift`: `applyServerSession`, `captionModelInUse`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ChatPresenter.swift`: `allowsQuestion`, `takeReturnedMessage`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Transcript/TranscriptRecap.swift`: `noteAssistantAnswerSettled`, `endFailure`, `holdTime`
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `postRecap`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `postConclaveAnswer`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/SocketIOManager.swift`, `apps/conclave-skip/Sources/Conclave/Skip/SocketIOManager+Android.kt`: `postConclaveAnswer`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `aiNotice`, `toldProviders`
 - `packages/meeting-core/scripts/gen-safety-fixture.mjs`

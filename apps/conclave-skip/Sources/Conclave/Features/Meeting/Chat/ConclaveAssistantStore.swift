@@ -19,6 +19,7 @@ final class ConclaveAssistantAnswer {
     var errorKind = AssistantErrorKind.none
     var reasoningStartedAt = 0.0
     var reasoningEndedAt = 0.0
+    var isInTheRoom = false
     var hasRelayed = false
     var lastRelayAt = 0.0
     var lastRelayLength = 0
@@ -31,7 +32,7 @@ final class ConclaveAssistantAnswer {
         self.questionMessageId = questionMessageId
     }
 
-    var isPrivate: Bool { isAsker && isDone && !hasRelayed }
+    var isPrivate: Bool { isAsker && isDone && !isInTheRoom }
 
     var thoughtSeconds: Int {
         guard reasoningStartedAt > 0, reasoningEndedAt >= reasoningStartedAt else { return 0 }
@@ -145,6 +146,12 @@ final class ConclaveAssistantStore {
         complete(answer, at: now())
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { answer.content = trimmed }
+        markChanged(immediate: true)
+    }
+
+    func confirmInTheRoom(answerId: String) {
+        guard let answer = answers[answerId], answer.isAsker, !answer.isInTheRoom else { return }
+        answer.isInTheRoom = true
         markChanged(immediate: true)
     }
 

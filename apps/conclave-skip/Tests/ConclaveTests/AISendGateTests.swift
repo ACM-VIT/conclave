@@ -109,13 +109,54 @@ struct AISendGateTests {
         #expect(socket.testPostedAnswers.count == 3 && !socket.testRelayedAnswers.contains { $0.done }, "each one is sent once")
     }
 
-    @Test func anOrdinaryAnswerDoesNotWaitForTheServer() async throws {
+    @Test func anAnswerIsReadAtOnceAndReportedOnlyOnceTheServerHasIt() async throws {
+        try await AssistantWire.install()
+        for isRecap in [true, false] {
+            for posted in [true, false, nil] {
+                let rig = AISendRig(assistant: ["OpenAI"])
+                try await rig.serverSends(AISendRig.room())
+                rig.viewModel.chat.openPanel()
+                let socket = rig.viewModel.socketManager
+                var isHeld = true
+                var hasAnswered = false
+                socket.testAnswerIsPosted = {
+                    _ = await settle { !isHeld }
+                    defer { hasAnswered = true }
+                    guard let posted else { throw CancellationError() }
+                    return posted
+                }
+                if isRecap {
+                    #expect(rig.viewModel.controls.onRecap?(.postOnly) == true)
+                } else {
+                    #expect(rig.viewModel.chat.send(text: "@Conclave when do we ship?") == .dispatched)
+                }
+                #expect(await settle { socket.testPostedAnswers.count == 1 })
+                let answer = rig.viewModel.chat.rows.entry(for: try #require(socket.testPostedAnswers.first).id)
+                #expect(answer.assistant?.state == .done && answer.row.plainText == "Done.")
+                #expect(!answer.row.canReport, "the server has nothing to report yet")
+                isHeld = false
+                #expect(await settle { hasAnswered })
+                #expect(await settle(floor: .milliseconds(100), turns: 200) { answer.row.canReport } == (posted == true),
+                        "recap \(isRecap), posted \(String(describing: posted))")
+                #expect(!socket.testRelayedAnswers.contains { $0.done }, "each one is sent once")
+            }
+        }
+    }
+
+    @Test func anAnswerTheServerSendsBackCanBeReportedAfterALostConfirmation() async throws {
         try await AssistantWire.install()
         let rig = AISendRig(assistant: ["OpenAI"])
         try await rig.serverSends(AISendRig.room())
+        rig.viewModel.chat.openPanel()
+        let socket = rig.viewModel.socketManager
+        socket.testAnswerIsPosted = { throw CancellationError() }
         #expect(rig.viewModel.chat.send(text: "@Conclave when do we ship?") == .dispatched)
-        #expect(await settle { rig.viewModel.socketManager.testRelayedAnswers.contains { $0.done } })
-        #expect(rig.viewModel.socketManager.testPostedAnswers.isEmpty)
+        #expect(await settle { socket.testPostedAnswers.count == 1 })
+        let id = try #require(socket.testPostedAnswers.first).id
+        #expect(!rig.viewModel.chat.rows.entry(for: id).row.canReport)
+        let saved = #"{"roomId":"room-a","messages":[{"id":"\#(id)","userId":"conclave-assistant","content":"Done.","timestamp":1}]}"#
+        rig.viewModel.applyChatHistorySnapshot(try JSONDecoder().decode(ChatHistorySnapshotNotification.self, from: Data(saved.utf8)))
+        #expect(rig.viewModel.chat.rows.entry(for: id).row.canReport)
     }
 
     @Test func nothingForAnAICompanyLeavesBeforeTheSettingsAreKnown() async throws {
