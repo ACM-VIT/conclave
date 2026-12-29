@@ -313,7 +313,7 @@ final class ActiveAppSession {
     }
 
     func acceptPrimedSnapshot(_ response: AppsSyncResponse, appSessionId expectedSession: String) {
-        if appSessionId != expectedSession || expectedSession.isEmpty { return }
+        if self.appSessionId != expectedSession || expectedSession.isEmpty { return }
         primeTask = nil
         if !response.syncMessage.isEmpty || !(response.awarenessUpdate ?? Data()).isEmpty {
             markRoomData()
@@ -341,7 +341,7 @@ final class ActiveAppSession {
 
     @discardableResult
     func attachBridge(appSessionId id: String, deliver: @escaping (String) -> Void) -> Bool {
-        if id.isEmpty || id != appSessionId { return false }
+        if id.isEmpty || id != self.appSessionId { return false }
         invalidateBridge()
         self.deliver = deliver
         bridgeSessionId = id
@@ -376,7 +376,7 @@ final class ActiveAppSession {
     }
 
     func embedFailed(appSessionId id: String, issue: AppHostIssue, mount: Int = 0) {
-        if id.isEmpty || id != appSessionId { return }
+        if id.isEmpty || id != self.appSessionId { return }
         if mount != 0 && mount != bridgeGeneration { return }
         invalidateBridge()
         lifecycle = ActiveAppLifecycle.failed
