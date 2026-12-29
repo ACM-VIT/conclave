@@ -28,10 +28,10 @@ import {
   type AudioProducerNetworkProfile,
 } from "../lib/constants";
 import { createAdmission, revokeAdmission } from "../lib/admissions";
+import { messagesForAi } from "../lib/conclave-assistant";
 import { getBrowserNetworkSnapshot } from "../lib/network-information";
-import { publicChatOnly } from "../lib/public-chat";
 import { ServerError } from "../lib/server-error";
-import { resolveBrowserSfuClientId } from "@/lib/sfu-client-id";
+import { resolveBrowserSfuClientId } from "../../lib/sfu-client-id";
 import { captureGeneration, createHeldDestination } from "../lib/media-captures";
 
 type VoiceAgentStatus = "idle" | "starting" | "running" | "error";
@@ -737,7 +737,7 @@ export function useVoiceAgentParticipant({
   }, [participants]);
 
   useEffect(() => {
-    recentMessagesRef.current = publicChatOnly(recentMessages);
+    recentMessagesRef.current = messagesForAi(recentMessages);
   }, [recentMessages]);
 
   useEffect(() => {

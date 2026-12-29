@@ -1,3 +1,5 @@
+import { isConfirmedPublicMessage } from "./public-chat";
+import type { PersonInCall } from "./remove-person";
 import type { ChatMessage, TranscriptSegment } from "./types";
 import { DEFAULT_TRANSCRIPT_QA_MODEL } from "@conclave/meeting-core/transcript-models";
 
@@ -84,6 +86,15 @@ export interface AssistantToolApproval {
 
 export type AssistantToolApprovalDecision = "approve" | "deny";
 
+export type AssistantCardAnswer =
+  | AssistantToolApprovalDecision
+  | { removeUserId: string };
+
+export interface AssistantRemoval {
+  state: "asking" | "removing" | "settled";
+  people: PersonInCall[];
+}
+
 export interface AssistantChatMessage extends ChatMessage {
   isAssistant?: boolean;
   assistantStatus?: ConclaveAssistantStatus;
@@ -91,6 +102,7 @@ export interface AssistantChatMessage extends ChatMessage {
   reasoning?: string;
   tasks?: AssistantTask[];
   toolApproval?: AssistantToolApproval;
+  removal?: AssistantRemoval;
 }
 
 export const mergeAssistantTask = (
@@ -119,6 +131,16 @@ export const completeAssistantTasks = (
   tasks?.map((task) =>
     task.status === "done" ? task : { ...task, status: "done" },
   );
+
+export const messagesForAi = (messages: ChatMessage[]): ChatMessage[] =>
+  messages.filter((message) => {
+    const { removal, assistantStatus } = message as AssistantChatMessage;
+    return (
+      isConfirmedPublicMessage(message) &&
+      !removal &&
+      assistantStatus !== "streaming"
+    );
+  });
 
 export interface ConclaveAssistantHistoryItem {
   name?: string;
@@ -175,7 +197,8 @@ interface StreamConclaveAssistantOptions {
 
 export type StreamConclaveAssistantResult =
   | { status: "done" | "cut_off"; text: string }
-  | { status: "approval_required"; approval: AssistantToolApproval };
+  | { status: "approval_required"; approval: AssistantToolApproval }
+  | { status: "remove_person"; name: string };
 
 const ASSISTANT_ACCEPT_TIMEOUT_MS = 20_000;
 const CONCLAVE_RELAY_MIN_INTERVAL_MS = 350;
@@ -208,6 +231,10 @@ type AssistantStreamEvent =
       relay?: ConclaveAssistantRelayPacket;
     }
   | {
+      type: "remove_person";
+      name: string;
+    }
+  | {
       type: "error";
       error?: string;
       code?: string;
@@ -224,6 +251,7 @@ const parseAssistantStreamEvent = (line: string): AssistantStreamEvent | null =>
       parsed.type !== "reasoning" &&
       parsed.type !== "task" &&
       parsed.type !== "approval" &&
+      parsed.type !== "remove_person" &&
       parsed.type !== "done" &&
       parsed.type !== "error"
     ) {
@@ -351,6 +379,7 @@ export const streamConclaveAssistant = async ({
   const streamFailure: { error: Error | null } = { error: null };
   let completed = false;
   let pendingApproval: AssistantToolApproval | null = null;
+  let personToRemove: string | null = null;
   let lastRelayedAt = 0;
   let lastRelayedStreamedLength = 0;
   let lastRelayedProcessFingerprint = "";
@@ -418,6 +447,10 @@ export const streamConclaveAssistant = async ({
       onApproval?.(event.approval);
       return;
     }
+    if (event.type === "remove_person") {
+      personToRemove = event.name;
+      return;
+    }
     if (event.type === "error") {
       const message = event.error || "Conclave could not answer right now.";
       streamFailure.error = event.code === "personal_api_key_rejected"
@@ -456,6 +489,9 @@ export const streamConclaveAssistant = async ({
   }
   if (streamFailure.error) {
     throw streamFailure.error;
+  }
+  if (personToRemove !== null) {
+    return { status: "remove_person", name: personToRemove };
   }
   if (!completed && !pendingApproval) {
     onReasoningDone?.();

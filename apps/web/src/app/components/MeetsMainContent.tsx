@@ -73,7 +73,7 @@ import type {
   ConclaveAssistantApiKeyPromptState,
 } from "../hooks/useMeetChat";
 import type {
-  AssistantToolApprovalDecision,
+  AssistantCardAnswer,
   ConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import type {
@@ -291,7 +291,7 @@ interface MeetsMainContentProps {
   onCancelAssistantApiKey: () => void;
   onAssistantToolApproval: (
     answerId: string,
-    decision: AssistantToolApprovalDecision,
+    decision: AssistantCardAnswer,
   ) => void;
   socket: Socket | null;
   setPendingUsers: Dispatch<SetStateAction<Map<string, string>>>;

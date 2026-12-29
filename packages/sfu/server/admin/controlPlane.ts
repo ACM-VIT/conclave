@@ -14,7 +14,8 @@ import type { AppsAwarenessData } from "../../types.js";
 import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import { z } from "zod";
 import { isGuestUserKey } from "../identity.js";
-import { cleanupRoom, forceCloseRoom, getRoomChannelId, markRoomEnded, withDeadline } from "../rooms.js";
+import { cleanupRoom, getRoomChannelId, withDeadline } from "../rooms.js";
+import { endRoomForEveryone } from "../endRoom.js";
 import { holdsRoomLease } from "../roomLease.js";
 import { hasWebinarEnded, isWithinEarlyEntryWindow } from "../scheduledWebinars.js";
 import { webinarForRoom } from "../controlPlane/webinarCommands.js";
@@ -250,22 +251,6 @@ export const NO_HOST_LEFT_MESSAGE = "The meeting ended because no one who can ho
 
 type Peers = { emit: (event: string, payload: unknown) => unknown };
 
-const endForNoHost = (io: SocketIOServer, state: SfuState, room: Room): void => {
-  const pendingSockets = Array.from(room.pendingClients.values(), (pending) => pending.socket);
-  markRoomEnded(state, room, { message: NO_HOST_LEFT_MESSAGE, endedBy: "server" });
-  io.to(room.channelId).emit("roomEnded", {
-    roomId: room.id,
-    message: NO_HOST_LEFT_MESSAGE,
-    endedBy: "server",
-  });
-  for (const socket of pendingSockets) {
-    socket.emit("roomEnded", { roomId: room.id, message: NO_HOST_LEFT_MESSAGE, endedBy: "server" });
-  }
-  io.in(room.channelId).disconnectSockets(true);
-  for (const socket of pendingSockets) socket.disconnect(true);
-  forceCloseRoom(state, room);
-};
-
 const tellWaitingNoHost = (room: Room): void => {
   for (const pending of room.pendingClients.values()) {
     pending.socket.emit("waitingRoomStatus", { message: "No one to let you in.", roomId: room.id });
@@ -309,7 +294,7 @@ export const ensureHost = (
           return;
         }
         if (room.getWebinarAttendeeCount() === 0) {
-          endForNoHost(io, state, room);
+          endRoomForEveryone(io, state, room, { message: NO_HOST_LEFT_MESSAGE, endedBy: "server" });
           return;
         }
         runDetached("Checking the webinar audience", async () => {
@@ -338,7 +323,7 @@ export const ensureHost = (
             room.startCleanupTimer(checkForHost);
             return;
           }
-          endForNoHost(io, state, room);
+          endRoomForEveryone(io, state, room, { message: NO_HOST_LEFT_MESSAGE, endedBy: "server" });
         });
       };
       room.startCleanupTimer(checkForHost);

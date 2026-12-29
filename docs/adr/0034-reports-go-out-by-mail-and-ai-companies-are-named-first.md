@@ -48,7 +48,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 11. The company that gets speech is that of `hearingModel` in the notes session: the model of the connection that takes audio now, or null when there is none or notes are paused. `transcriptModel` is not enough, because a takeover names the next model while speech still goes to the old one. The transcript worker derives it from the open connection, sends it on every change and never saves it. While live captions reconnect it is null, and the notice stays on `transcriptModel`, because the held speech goes there. The models that write notes and answers follow the room's settings at once, so those are named from the settings.
 12. When the browser cannot reach the meeting or the notes worker, the notice keeps the last companies the server named. Speech may still be going there.
 13. A question to Conclave AI ends with a named outcome: `posted`, `needs_key`, `needs_approval`, `declined`, `failed` or `cancelled`. It is `posted` only when the answer is finished and the SFU has confirmed that the room has it. "Post recap and end" ends the call on `posted` and on nothing else, however long it takes. Every other outcome leads back to the question, and a recap that is posted later, for example after the host adds a key in chat, does not end the call.
-14. Only public chat goes with a question. A direct message never does, not even one the person asking has sent.
+14. Only public chat goes with a question. A direct message never does, not even one the person asking has sent. An answer about a removal stays out as well, see [0065](0065-the-assistant-asks-for-a-removal-the-host-does-it.md). It has no report button, because the SFU never had it.
 15. Logs name rooms, seats and message IDs. They hold no message text, no display name and no email address.
 
 ## Consequences
@@ -104,5 +104,6 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `apps/web/src/app/hooks/useRoomAi.ts`: `whenReady`, `onOwnChange`
 - `packages/sfu/server/socket/handlers/roomAiHandlers.ts`: `ai:configure`
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
-- `apps/web/src/app/lib/public-chat.ts`: `publicChatOnly`
+- `apps/web/src/app/lib/public-chat.ts`: `isConfirmedPublicMessage`
+- `apps/web/src/app/lib/conclave-assistant.ts`: `messagesForAi`
 - `packages/meeting-core/test/ai-consent.test.ts`, `apps/web/test/ai-consent-server.test.ts`, `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/transcript-hearing-model.test.ts`, `apps/web/test/transcript-takeover-outcome.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`

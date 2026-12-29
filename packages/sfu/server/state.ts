@@ -3,6 +3,7 @@ import { config as defaultConfig } from "../config/config.js";
 import { Room } from "../config/classes/Room.js";
 import type { NextMeetingLobby } from "./nextMeetingLobby.js";
 import type { WebinarLinkTarget, WebinarRoomConfig } from "./webinar.js";
+import { RoomEndings, WebinarLinks } from "./roomEndings.js";
 import { createMemoryBackend } from "./controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "./controlPlane/store.js";
 import type { LeasedRoom } from "./roomLease.js";
@@ -33,14 +34,6 @@ import { planWorkers, type WorkerPlan } from "../utilities/workerPlan.js";
 
 const REPORT_BUCKETS_BEFORE_CLEANING = 1000;
 
-export type EndedRoom = {
-  roomId: string;
-  clientId: string;
-  message: string;
-  endedAt: number;
-  endedBy: string;
-};
-
 export type DeferredRoomWrites = {
   room: LeasedRoom;
   writes: Array<{ label: string; commit: () => Promise<boolean>; settle: (landed: boolean) => void }>;
@@ -55,7 +48,7 @@ export type SfuState = {
   // next meeting at the code shows them to its hosts.
   nextMeetingLobbies: Map<string, NextMeetingLobby>;
   workerRoomReservations: Map<number, number>;
-  endedRooms: Map<string, EndedRoom>;
+  roomEndings: RoomEndings;
   webinarConfigs: Map<string, WebinarRoomConfig>;
   webinarPublicationEpoch: number;
   webinarLinks: Map<string, WebinarLinkTarget>;
@@ -92,16 +85,17 @@ export const createSfuState = (options?: {
   const config = options?.config ?? defaultConfig;
   const workerPlan = planWorkers(config.workerSettings);
   const persistenceFence = createPersistenceFence();
+  const roomEndings = new RoomEndings();
   return {
     workers: [],
     rooms: new Map(),
     roomCreations: new Map(),
     nextMeetingLobbies: new Map(),
     workerRoomReservations: new Map(),
-    endedRooms: new Map(),
+    roomEndings,
     webinarConfigs: new Map(),
     webinarPublicationEpoch: 0,
-    webinarLinks: new Map(),
+    webinarLinks: new WebinarLinks(roomEndings),
     controlPlane: fenceControlPlane(options?.controlPlane ?? controlPlaneStore(createMemoryBackend()), persistenceFence),
     persistenceFence,
     googleAccessTokens: new Map(),

@@ -16,7 +16,7 @@ import { canReactToChatMessage, toRenderableReactions } from "../lib/chat-reacti
 import {
   CONCLAVE_ASSISTANT_USER_ID,
   type AssistantChatMessage,
-  type AssistantToolApprovalDecision,
+  type AssistantCardAnswer,
 } from "../lib/conclave-assistant";
 import { replaceEmojiShortcodesInMessage } from "../lib/emoji-shortcodes";
 import { extractEmbedUrls } from "../lib/link-embeds";
@@ -146,7 +146,7 @@ type ChatMessageRowProps = {
   onStopTts?: () => void;
   onAssistantToolApproval?: (
     answerId: string,
-    decision: AssistantToolApprovalDecision,
+    decision: AssistantCardAnswer,
   ) => void;
 };
 

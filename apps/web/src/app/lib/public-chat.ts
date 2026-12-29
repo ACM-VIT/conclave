@@ -9,6 +9,3 @@ export const isConfirmedPublicMessage = (message: ChatMessage): boolean =>
   !message.isDirect &&
   message.userId !== "system" &&
   !message.id.startsWith(UNCONFIRMED_ID_PREFIX);
-
-export const publicChatOnly = (messages: ChatMessage[]): ChatMessage[] =>
-  messages.filter(isConfirmedPublicMessage);
