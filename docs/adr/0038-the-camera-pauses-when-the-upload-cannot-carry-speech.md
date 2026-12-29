@@ -22,7 +22,7 @@ Measured with a real Chrome and a shaped link:
 - **Pause** when the estimate stays at or below 65 kbps for 2 seconds and speech suffers: Chrome resends 20 or more speech packets a second, or the round trip is 400 ms longer than is normal for this link.
 - **Try again** 5 seconds after every pause, whatever the readings say. The camera sends normally during the trial.
 - **End a trial** as soon as speech suffers: 20 or more resends a second, or a round trip 250 ms longer than without the camera.
-- **Keep the camera on** after 10 seconds without harm, or sooner when the estimate reaches 90 kbps, more than a 100 kbps link ever gives beside speech. The estimate never outweighs harm: it jumps when a new stream starts, such as a screen share. The round trip without the camera is then the link's new normal, so a link that stays slower does not pause the camera again.
+- **Keep the camera on** after 10 seconds without harm, or sooner when the estimate reaches 90 kbps, more than a 100 kbps link ever gives beside speech. The estimate never outweighs harm. For some seconds after a screen share starts Chrome gives none, and the last one counts. The round trip without the camera is then the link's new normal, so a link that stays slower does not pause the camera again.
 
 The person's own tile says "Others can't see you" from the pause until a trial succeeds. Their own picture keeps running behind it.
 

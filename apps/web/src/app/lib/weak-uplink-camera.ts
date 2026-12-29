@@ -5,6 +5,7 @@ export type UplinkSample = {
 };
 
 export type UplinkReportMarks = {
+  estimateBps: number | null;
   pairResponses: number;
   audioReportAt: number;
   speechResends: number;
@@ -33,6 +34,7 @@ export const INITIAL_WEAK_UPLINK_CAMERA: WeakUplinkCamera = {
 };
 
 export const NO_UPLINK_REPORTS: UplinkReportMarks = {
+  estimateBps: null,
   pairResponses: 0,
   audioReportAt: 0,
   speechResends: 0,
@@ -102,7 +104,7 @@ export const readUplinkSample = (
   marks: UplinkReportMarks,
 ): { sample: UplinkSample; marks: UplinkReportMarks } => {
   const sample: UplinkSample = {
-    estimateBps: null,
+    estimateBps: marks.estimateBps,
     rttMs: null,
     speechResendsPerSecond: 0,
   };
@@ -132,6 +134,7 @@ export const readUplinkSample = (
       next.speechCountedAt = Math.max(next.speechCountedAt, finite(row.timestamp) ?? 0);
     }
   });
+  next.estimateBps = sample.estimateBps;
   const countedForMs = next.speechCountedAt - marks.speechCountedAt;
   if (marks.speechCountedAt > 0 && countedForMs > 0) {
     sample.speechResendsPerSecond =

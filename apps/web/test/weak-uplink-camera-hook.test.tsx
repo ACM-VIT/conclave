@@ -194,7 +194,6 @@ describe("the camera on an upload too weak for speech", () => {
   it.each<[string, Link]>([
     ["speech still arrives", { ...STARVED, rttMs: 60, speechResends: 1 }],
     ["there is room and speech is still lost", { ...STARVED, estimateKbps: 600 }],
-    ["the browser gives no estimate", { ...STARVED, estimateKbps: null }],
     ["the only bad report is an old one", { ...OPEN, estimateKbps: 40, reporting: false }],
     ["a few lost speech packets are sent again", { ...STARVED, rttMs: 60, speechResends: 10 }],
   ])("keeps sending when %s", async (_name, link) => {
@@ -204,6 +203,25 @@ describe("the camera on an upload too weak for speech", () => {
     await call.pass(60);
 
     expect(call.onPause).not.toHaveBeenCalled();
+  });
+
+  it("keeps sending in a browser that never gives an estimate", async () => {
+    call = await mountCall({ ...OPEN, estimateKbps: null });
+    await call.pass(10);
+    call.become({ ...STARVED, estimateKbps: null });
+    await call.pass(60);
+
+    expect(call.onPause).not.toHaveBeenCalled();
+  });
+
+  it("does not take a missing estimate for room", async () => {
+    await pausedCall();
+    call.become({ ...OPEN, estimateKbps: null });
+    await call.secondsUntil(() => !call.camera().paused, 10);
+    await call.pass(5);
+
+    expect(call.camera().paused).toBe(false);
+    expect(call.othersCannotSee()).toBe(true);
   });
 
   it("keeps sending on a slow but steady link with little room", async () => {
