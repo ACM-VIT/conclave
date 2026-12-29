@@ -1185,6 +1185,9 @@ export const getVideoEffectPreviewPath = <T extends string>(
   option: VideoEffectOption<T>,
 ) => {
   if (option.thumbnailPath) return option.thumbnailPath;
+  const filterThumbnail =
+    FACE_FILTER_EFFECT_GRAPHS[option.id as FaceFilterId]?.thumbnailAsset;
+  if (filterThumbnail) return `/_/rtcvidproc/release/assets/${filterThumbnail}`;
   if (!option.assetPath) return null;
   if (option.assetPath.startsWith("/effects/backgrounds/")) {
     return option.assetPath.replace(
@@ -1972,6 +1975,17 @@ export const FACE_FILTERS: VideoEffectOption<FaceFilterId>[] =
       !HIDDEN_FACE_FILTER_IDS.has(option.id) ||
       isMeetVideoPipeSelectableFaceFilterId(option.id),
   );
+
+export const APPEARANCE_STYLE_FILTERS: Record<AppearanceStyleId, string> = {
+  none: "",
+  cloudy: "brightness(1.08) saturate(0.92)",
+  ocean: "brightness(1.02) saturate(1.16) hue-rotate(188deg)",
+  mono: "grayscale(1) contrast(1.06)",
+  glow: "brightness(1.08) contrast(1.18) saturate(1.12)",
+  bloom: "brightness(1.1) contrast(1.04) saturate(1.18)",
+  moonlight: "brightness(0.94) contrast(1.1) saturate(0.82) hue-rotate(196deg)",
+  sunlight: "brightness(1.09) contrast(1.05) saturate(1.12) sepia(0.08)",
+};
 
 export const APPEARANCE_STYLES: VideoEffectOption<AppearanceStyleId>[] = [
   {

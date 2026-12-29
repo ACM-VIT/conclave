@@ -62,7 +62,7 @@ import { PollsPanel } from "./polls/PollsPanel";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
-import MeetingInvite, { inviteFormFor, useMeetingInvite } from "./MeetingInvite";
+import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
@@ -1267,7 +1267,6 @@ export default function MeetsMainContent({
     setParticipantAudioBlocked(false);
     setParticipantAudioPlaybackAttempt(0);
   }, [isJoined]);
-  const visibleParticipantCount = nonSystemParticipants.length;
   const mentionableParticipants = useMemo(
     () =>
       nonSystemParticipants
@@ -2605,6 +2604,10 @@ export default function MeetsMainContent({
             videoEffects={videoEffects}
             onVideoEffectsChange={onVideoEffectsChange}
             onPrejoinMediaCommit={onPrejoinMediaCommit}
+            selectedAudioInputDeviceId={selectedAudioInputDeviceId}
+            selectedVideoInputDeviceId={selectedVideoInputDeviceId}
+            onAudioInputDeviceChange={onAudioInputDeviceChange}
+            onVideoInputDeviceChange={onVideoInputDeviceChange}
             onEnterStart={onEnterMeetingStart}
           />
         )
@@ -2845,19 +2848,15 @@ export default function MeetsMainContent({
           sidePanelReserve={dockedPanelReserve}
           isMobile={isMobile}
           soloInvite={
-            invitePhase ? {
-              form: inviteFormFor(invitePhase),
-              render: ({ form }) => (
-                <MeetingInvite
-                  phase={invitePhase}
-                  form={form}
-                  roomId={roomId}
-                  clientId={clientId}
-                  isMobile={isMobile}
-                  onDismiss={meetingInvite.dismiss}
-                />
-              ),
-            } : null
+            invitePhase ? (
+              <MeetingInvite
+                phase={invitePhase}
+                roomId={roomId}
+                clientId={clientId}
+                isMobile={isMobile}
+                onDismiss={meetingInvite.dismiss}
+              />
+            ) : null
           }
         />
       )}
@@ -3171,7 +3170,6 @@ export default function MeetsMainContent({
         <MeetViewPanel
           settings={viewSettings}
           onSettingsChange={onViewSettingsChange}
-          participantCount={visibleParticipantCount + 1}
           onClose={handleCloseViewPanel}
         />
       )}

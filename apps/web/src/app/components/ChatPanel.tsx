@@ -68,6 +68,7 @@ import { useAiModels } from "../hooks/useAiModels";
 import RoomAiSettings from "./RoomAiSettings";
 import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRoomAi";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import PanelHeader, { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
 
 
 interface MentionableParticipant {
@@ -691,31 +692,20 @@ function ChatPanel({
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[360px] flex-col border-l border-white/10 bg-[#18181b] animate-panel-in"
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
-      <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
-        <h2 className="text-[15px] font-semibold text-[#fafafa]">Chat</h2>
-        <div className="flex items-center gap-1">
-          {roomAi ? (
-            <button
-              type="button"
-              aria-label="Room AI settings"
-              aria-expanded={settingsOpen}
-              title="Room AI settings"
-              onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] hover:bg-white/[0.06] hover:text-white"
-            >
-              <Settings2 size={16} />
-            </button>
-          ) : null}
+      <PanelHeader title="Chat" onClose={onClose} closeLabel="Close chat" closeTitle="Close chat (Esc)">
+        {roomAi ? (
           <button
-            onClick={onClose}
-            aria-label="Close chat"
-            title="Close chat (Esc)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
+            type="button"
+            aria-label="Room AI settings"
+            aria-expanded={settingsOpen}
+            title="Room AI settings"
+            onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
+            className={PANEL_ICON_BUTTON_CLASS}
           >
-            <X size={18} strokeWidth={1.75} />
+            <Settings2 size={16} />
           </button>
-        </div>
-      </div>
+        ) : null}
+      </PanelHeader>
       <PanelNoticeSlot />
 
       {settingsOpen && roomAi ? (

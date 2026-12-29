@@ -14,6 +14,7 @@ import {
   type BrowserFamily,
 } from "../lib/blocked-media";
 import { isLikelyMobileOrTabletNavigator } from "../lib/network-information";
+import { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
 
 interface BlockedMediaDialogProps {
   devices: readonly BlockedDevice[];
@@ -47,6 +48,7 @@ export default function BlockedMediaDialog({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopImmediatePropagation();
         onClose();
         return;
       }
@@ -65,8 +67,8 @@ export default function BlockedMediaDialog({
         first.focus();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [onClose]);
 
   return (
@@ -100,9 +102,9 @@ export default function BlockedMediaDialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="-mr-1 -mt-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#fafafa]/50 transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
+            className={`-mr-2 -mt-2 ${PANEL_ICON_BUTTON_CLASS}`}
           >
-            <X size={16} aria-hidden="true" />
+            <X size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
         </div>
 
