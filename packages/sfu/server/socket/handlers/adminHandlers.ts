@@ -44,6 +44,7 @@ import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import {
   isValidHostCommand,
+  STAY_OVER_ERROR,
   WAITING_REQUEST_GONE_ERROR,
   type HostCommand,
 } from "@conclave/meeting-core/host-commands";
@@ -383,7 +384,7 @@ export const registerAdminHandlers = (
     return socket.on(command, leased);
   }) as (command: HostCommand, handler: (...args: never[]) => unknown) => unknown;
 
-  onHostAction("kickUser", ({ userId: targetId }: { userId: string }, cb?: AdminAck) => {
+  onHostAction("kickUser", ({ userId: targetId, stayId }: { userId: string; stayId?: string }, cb?: AdminAck) => {
     const guard = ensureAdminRoom(context);
     if ("error" in guard) {
       respond(cb, guard);
@@ -392,6 +393,10 @@ export const registerAdminHandlers = (
     const normalizedTargetId = normalizeUserId(targetId);
     if (!normalizedTargetId) {
       respond(cb, { error: "Invalid user ID" });
+      return;
+    }
+    if (stayId !== undefined && guard.room.getClient(normalizedTargetId)?.stayId !== stayId) {
+      respond(cb, { error: STAY_OVER_ERROR });
       return;
     }
     const ownKey = guard.room.userKeysById.get(guard.adminId);

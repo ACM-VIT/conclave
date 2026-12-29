@@ -256,6 +256,7 @@ export interface ReactionOption {
 
 export interface Participant {
   userId: string;
+  stayId?: string;
   videoStream: MediaStream | null;
   audioStream: MediaStream | null;
   screenShareStream: MediaStream | null;
@@ -295,6 +296,7 @@ export interface ProducerInfo {
 
 export interface DisplayNameSnapshotEntry {
   userId: string;
+  stayId: string;
   displayName: string;
 }
 

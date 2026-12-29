@@ -3,6 +3,7 @@ import { z } from "zod";
 export const ROOM_LEASE_UNCONFIRMED_ERROR =
   "This meeting is moving between servers. Try again in a moment.";
 export const WAITING_REQUEST_GONE_ERROR = "User not found in waiting room";
+export const STAY_OVER_ERROR = "They left since you asked.";
 
 const userKeys = z.union([z.string(), z.array(z.string())]);
 const target = z.looseObject({ userId: z.string() });
@@ -18,7 +19,7 @@ const closing = z.looseObject({
 
 /** What a host command carries before its ack, one schema per command. */
 export const HOST_COMMAND_PAYLOADS = {
-  kickUser: target,
+  kickUser: target.extend({ stayId: z.string().optional() }),
   closeRemoteProducer: z.looseObject({ producerId: z.string() }),
   "admin:closeUserMedia": z.looseObject({
     userId: z.string(),

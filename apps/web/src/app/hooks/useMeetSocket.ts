@@ -7446,7 +7446,7 @@ export function useMeetSocket({
       const previousParticipantIds = participantIdsRef.current;
       let clearedDepartedParticipant = false;
 
-      for (const { userId: snapshotUserId, displayName } of users) {
+      for (const { userId: snapshotUserId, stayId, displayName } of users) {
         if (displayName) {
           snapshot.set(snapshotUserId, displayName);
         }
@@ -7469,6 +7469,7 @@ export function useMeetSocket({
         dispatchParticipants({
           type: "ADD_PARTICIPANT",
           userId: snapshotUserId,
+          stayId,
         });
       }
 
@@ -8921,9 +8922,11 @@ export function useMeetSocket({
               "userJoined",
               ({
                 userId: joinedUserId,
+                stayId,
                 displayName,
               }: {
                 userId: string;
+                stayId: string;
                 displayName?: string;
               }) => {
                 console.info("[Meets] User joined:", joinedUserId);
@@ -8951,6 +8954,7 @@ export function useMeetSocket({
                 dispatchParticipants({
                   type: "ADD_PARTICIPANT",
                   userId: joinedUserId,
+                  stayId,
                 });
                 if (clearedDepartedParticipant) {
                   void syncProducers();

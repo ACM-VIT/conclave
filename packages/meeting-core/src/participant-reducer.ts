@@ -8,6 +8,7 @@ export type ParticipantAction =
   | {
       type: "ADD_PARTICIPANT";
       userId: string;
+      stayId?: string;
       addIfMissing?: boolean;
       reviveIfPresent?: boolean;
     }
@@ -90,17 +91,24 @@ export function participantReducer(
         ) {
           return state;
         }
+        const stayId = action.stayId ?? existing.stayId;
         if (!existing.isLeaving) {
-          return state;
+          return stayId === existing.stayId
+            ? state
+            : withParticipant(state, action.userId, { ...existing, stayId });
         }
         return withParticipant(state, action.userId, {
           ...existing,
+          stayId,
           isLeaving: false,
           connectionStatus: undefined,
         });
       }
       if (action.addIfMissing === false) return state;
-      return withParticipant(state, action.userId, createParticipantWithoutMedia(action.userId));
+      return withParticipant(state, action.userId, {
+        ...createParticipantWithoutMedia(action.userId),
+        stayId: action.stayId,
+      });
     }
     case "REMOVE_PARTICIPANT": {
       if (!state.has(action.userId)) return state;

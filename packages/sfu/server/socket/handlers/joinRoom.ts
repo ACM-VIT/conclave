@@ -1402,6 +1402,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         if (isWebinarAttendeeJoin) {
           context.currentClient = new Client({
             id: userId,
+            stayId: existingClient?.stayId,
             socket,
             mode: "webinar_attendee",
             mediaCapabilities: data?.mediaCapabilities,
@@ -1409,6 +1410,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         } else {
           context.currentClient = new Client({
             id: userId,
+            stayId: existingClient?.stayId,
             socket,
             mediaCapabilities: data?.mediaCapabilities,
           });
@@ -1502,6 +1504,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               }
               client.socket.emit("userJoined", {
                 userId,
+                stayId: context.currentClient.stayId,
                 displayName: resolvedDisplayName,
                 roomId: context.currentRoom.id,
               });
