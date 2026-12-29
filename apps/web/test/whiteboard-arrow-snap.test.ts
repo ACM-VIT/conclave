@@ -54,12 +54,19 @@ describe("whiteboard arrow snapping", () => {
     expect(snapArrowEndpoint({ x: 150, y: 120 }, { x: 110, y: 110 }, [box])).toBeNull();
   });
 
-  it("ignores lines, rotated shapes and excluded elements, and prefers the topmost", () => {
+  it("snaps to the outline of a turned rectangle", () => {
+    const upright = shape("upright", "rect", 100, 100, 100, 50, Math.PI / 2);
+    const snap = snapArrowEndpoint({ x: 150, y: 80 }, { x: 150, y: 0 }, [upright]);
+    expect(snap?.point.x).toBeCloseTo(150);
+    expect(snap?.point.y).toBeCloseTo(75 - ARROW_SNAP_GAP);
+    expect(snapArrowEndpoint({ x: 105, y: 125 }, { x: 0, y: 125 }, [upright], { distance: 4 })).toBeNull();
+  });
+
+  it("ignores lines and excluded elements, and prefers the topmost", () => {
     const line = shape("line", "line", 100, 100, 100, 50);
-    const rotated = shape("rotated", "rect", 100, 100, 100, 50, 0.5);
     const point = { x: 150, y: 125 };
     const from = { x: 0, y: 0 };
-    expect(snapArrowEndpoint(point, from, [line, rotated])).toBeNull();
+    expect(snapArrowEndpoint(point, from, [line])).toBeNull();
     expect(snapArrowEndpoint(point, from, [box], { excludeIds: ["box"] })).toBeNull();
 
     const top = shape("top", "rect", 120, 110, 60, 30);

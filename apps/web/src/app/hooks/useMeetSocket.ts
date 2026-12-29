@@ -79,6 +79,7 @@ import type {
   ProducerInfo,
   ProducerType,
   ReconnectRecoveryStatus,
+  RoomEndedNotification,
   ReactionNotification,
   ReactionPayload,
   DtlsParameters,
@@ -805,6 +806,16 @@ class JoinRoomRedirectError extends Error {
   }
 }
 
+class MeetingEndedError extends ServerError {
+  constructor(
+    message: string,
+    readonly notice: RoomEndedNotification,
+  ) {
+    super(message);
+    this.name = "MeetingEndedError";
+  }
+}
+
 /**
  * The join token names another identity than the one this join was started
  * as. The caller has been told (`adoptJoinIdentity`) and joins again from the
@@ -1044,7 +1055,7 @@ interface UseMeetSocketOptions {
   setIsRoomLocked: (value: boolean) => void;
   setIsNoGuests: (value: boolean) => void;
   setIsChatLocked: (value: boolean) => void;
-  setMeetingRequiresInviteCode: (value: boolean) => void;
+  setMeetingConfig: (config: MeetingConfigSnapshot) => void;
   isTtsDisabled: boolean;
   setIsTtsDisabled: (value: boolean) => void;
   setIsDmEnabled: (value: boolean) => void;
@@ -1165,7 +1176,7 @@ export function useMeetSocket({
   setIsRoomLocked,
   setIsNoGuests,
   setIsChatLocked,
-  setMeetingRequiresInviteCode,
+  setMeetingConfig,
   isTtsDisabled,
   setIsTtsDisabled,
   setIsDmEnabled,
@@ -2399,7 +2410,7 @@ export function useMeetSocket({
         setIsTtsDisabled(false);
         setIsDmEnabled(true);
         setAreImageAttachmentsEnabled(true);
-        setMeetingRequiresInviteCode(false);
+        setMeetingConfig({ requiresInviteCode: false });
         setWebinarConfig(null);
       }
       if (resetRoomId) {
@@ -2448,7 +2459,7 @@ export function useMeetSocket({
       setIsTtsDisabled,
       setIsDmEnabled,
       setAreImageAttachmentsEnabled,
-      setMeetingRequiresInviteCode,
+      setMeetingConfig,
       setServerActiveSpeakerAvailable,
       setWebinarConfig,
       clearReactions,
@@ -2588,6 +2599,37 @@ export function useMeetSocket({
     setSetupNotice,
     setWaitingMessage,
   ]);
+
+  const finishRoomEnded = useCallback(
+    ({ message, endedBy }: Partial<RoomEndedNotification>) => {
+      console.info("[Meets] Room ended", { endedBy });
+      if (isRoomEndedByLocalUser(endedBy, userId)) {
+        finishLocalRoomEnded();
+        return;
+      }
+
+      forgetJoinedRoom();
+      setMeetError(null);
+      setWaitingMessage(null);
+      cleanup();
+      const shownAsEndScreen = onCallEnded?.({
+        kind: "endedByHost",
+        detail: customServerText(message, DEFAULT_ROOM_ENDED_MESSAGE),
+      });
+      if (!shownAsEndScreen) {
+        setSetupNotice?.(endedNotice(resolveRoomEndedNoticeMessage(message)));
+      }
+    },
+    [
+      cleanup,
+      finishLocalRoomEnded,
+      onCallEnded,
+      setMeetError,
+      setSetupNotice,
+      setWaitingMessage,
+      userId,
+    ],
+  );
 
   const resolveMediaPublishIntent = useCallback(
     () => publishIntent(deviceIntents.get()),
@@ -7404,7 +7446,7 @@ export function useMeetSocket({
       const previousParticipantIds = participantIdsRef.current;
       let clearedDepartedParticipant = false;
 
-      for (const { userId: snapshotUserId, displayName } of users) {
+      for (const { userId: snapshotUserId, stayId, displayName } of users) {
         if (displayName) {
           snapshot.set(snapshotUserId, displayName);
         }
@@ -7427,6 +7469,7 @@ export function useMeetSocket({
         dispatchParticipants({
           type: "ADD_PARTICIPANT",
           userId: snapshotUserId,
+          stayId,
         });
       }
 
@@ -7807,6 +7850,11 @@ export function useMeetSocket({
               return;
             }
             if ("error" in response) {
+              if (response.roomEnded) {
+                forgetJoinedRoom();
+                reject(new MeetingEndedError(response.error, response.roomEnded));
+                return;
+              }
               reject(getJoinRoomRedirectError(response) ?? new ServerError(response.error));
               return;
             }
@@ -7831,9 +7879,9 @@ export function useMeetSocket({
                 response.hostUserIds ??
                   (response.hostUserId ? [response.hostUserId] : []),
               );
-              setMeetingRequiresInviteCode(
-                response.meetingRequiresInviteCode ?? false,
-              );
+              setMeetingConfig({
+                requiresInviteCode: response.meetingRequiresInviteCode ?? false,
+              });
               setWebinarRole(response.webinarRole ?? null);
               setWebinarSpeakerUserId(
                 response.webinarSpeakerUserId ??
@@ -7901,9 +7949,9 @@ export function useMeetSocket({
               currentRoomIdRef.current = targetRoomId;
               serverRoomIdRef.current = response.roomId ?? targetRoomId;
               setIsRoomLocked(response.isLocked ?? false);
-              setMeetingRequiresInviteCode(
-                response.meetingRequiresInviteCode ?? false,
-              );
+              setMeetingConfig({
+                requiresInviteCode: response.meetingRequiresInviteCode ?? false,
+              });
               setIsTtsDisabled(response.isTtsDisabled ?? false);
               setIsChatLocked(response.isChatLocked ?? false);
               setIsDmEnabled(response.isDmEnabled ?? true);
@@ -8112,7 +8160,7 @@ export function useMeetSocket({
       setConnectionState,
       setHostUserId,
       setHostUserIds,
-      setMeetingRequiresInviteCode,
+      setMeetingConfig,
       setWebinarConfig,
       setWebinarRole,
       setWebinarSpeakerUserId,
@@ -8431,34 +8479,7 @@ export function useMeetSocket({
               cleanup();
             });
 
-            onLive(
-              "roomEnded",
-              ({
-                message,
-                endedBy,
-              }: {
-                message?: string;
-                endedBy?: string;
-              }) => {
-                console.info("[Meets] Room ended", { endedBy });
-                if (isRoomEndedByLocalUser(endedBy, userId)) {
-                  finishLocalRoomEnded();
-                  return;
-                }
-
-                forgetJoinedRoom();
-                setMeetError(null);
-                setWaitingMessage(null);
-                cleanup();
-                const shownAsEndScreen = onCallEnded?.({
-                  kind: "endedByHost",
-                  detail: customServerText(message, DEFAULT_ROOM_ENDED_MESSAGE),
-                });
-                if (!shownAsEndScreen) {
-                  setSetupNotice?.(endedNotice(resolveRoomEndedNoticeMessage(message)));
-                }
-              },
-            );
+            onLive("roomEnded", finishRoomEnded);
 
             socket.on("connect_error", (err) => {
               clearTimeout(connectionTimeout);
@@ -8619,31 +8640,6 @@ export function useMeetSocket({
                   notification.producerId,
                   snapshot,
                 );
-              },
-            );
-
-            onLive(
-              "consumerAutoResumed",
-              (notification: {
-                roomId?: string;
-                consumerId?: string;
-                producerId?: string;
-                pausedForMs?: number;
-              }) => {
-                if (!isRoomEvent(notification?.roomId)) return;
-                const producerId = notification?.producerId;
-                if (typeof producerId !== "string" || !producerId) return;
-                console.warn(
-                  "[Meets] Server auto-resumed a stuck audio consumer:",
-                  notification,
-                );
-                mutedConsumerSinceRef.current.delete(producerId);
-                telemetry.capture("meet_audio_consumer_auto_resumed", {
-                  pausedForMs:
-                    typeof notification.pausedForMs === "number"
-                      ? Math.round(notification.pausedForMs)
-                      : null,
-                });
               },
             );
 
@@ -8901,9 +8897,11 @@ export function useMeetSocket({
               "userJoined",
               ({
                 userId: joinedUserId,
+                stayId,
                 displayName,
               }: {
                 userId: string;
+                stayId: string;
                 displayName?: string;
               }) => {
                 console.info("[Meets] User joined:", joinedUserId);
@@ -8931,6 +8929,7 @@ export function useMeetSocket({
                 dispatchParticipants({
                   type: "ADD_PARTICIPANT",
                   userId: joinedUserId,
+                  stayId,
                 });
                 if (clearedDepartedParticipant) {
                   void syncProducers();
@@ -9723,6 +9722,10 @@ export function useMeetSocket({
                   }
                 } catch (joinError) {
                   if (stale() || (!rerouted && socketRef.current !== socket)) return;
+                  if (joinError instanceof MeetingEndedError) {
+                    finishRoomEnded(joinError.notice);
+                    return;
+                  }
                   logCallError("[Meets] Join after approval failed", joinError);
                   refuseEntry(createMeetError(joinError));
                 }
@@ -9887,9 +9890,7 @@ export function useMeetSocket({
             onLive(
               "meeting:configChanged",
               (nextConfig: MeetingConfigSnapshot) => {
-                setMeetingRequiresInviteCode(
-                  Boolean(nextConfig.requiresInviteCode),
-                );
+                setMeetingConfig(nextConfig);
               },
             );
 
@@ -9923,6 +9924,7 @@ export function useMeetSocket({
                   attendeeCount:
                     attendeeCount ?? previous?.attendeeCount ?? 0,
                   requiresInviteCode: previous?.requiresInviteCode ?? false,
+                  inviteCodeVersion: previous?.inviteCodeVersion,
                   linkSlug: previous?.linkSlug ?? null,
                   feedMode: previous?.feedMode ?? "active-speaker",
                   qaEnabled: previous?.qaEnabled ?? true,
@@ -10100,7 +10102,7 @@ export function useMeetSocket({
       isCameraOff,
       isMuted,
       isAdmin,
-      finishLocalRoomEnded,
+      finishRoomEnded,
       setIsAdmin,
       isRoomEvent,
       joinOptionsRef,
@@ -10131,7 +10133,7 @@ export function useMeetSocket({
       setIsScreenSharing,
       setIsHandRaised,
       setIsRoomLocked,
-      setMeetingRequiresInviteCode,
+      setMeetingConfig,
       setIsTtsDisabled,
       setIsDmEnabled,
       setIsReactionsDisabled,
@@ -10643,6 +10645,10 @@ export function useMeetSocket({
           return;
         } catch (err) {
           if (reconnectGeneration !== reconnectGenerationRef.current) return;
+          if (err instanceof MeetingEndedError) {
+            finishRoomEnded(err.notice);
+            return;
+          }
           if (err instanceof JoinIdentityChangedError) {
             cleanupRoomResources({
               resetRoomId: false,
@@ -10818,6 +10824,7 @@ export function useMeetSocket({
     cleanupRoomResources,
     refuseEntry,
     connectSocket,
+    finishRoomEnded,
     currentRoomIdRef,
     ensureLiveLocalMediaForJoin,
     refreshIceServersOnOpenSocket,
@@ -11579,13 +11586,13 @@ export function useMeetSocket({
               resolve(null);
               return;
             }
-            setMeetingRequiresInviteCode(Boolean(response.requiresInviteCode));
+            setMeetingConfig(response);
             resolve(response);
           },
         );
       });
     },
-    [setMeetingRequiresInviteCode, socketRef],
+    [setMeetingConfig, socketRef],
   );
 
   const updateMeetingConfig = useCallback(
@@ -11613,15 +11620,13 @@ export function useMeetSocket({
               resolve(null);
               return;
             }
-            setMeetingRequiresInviteCode(
-              Boolean(response.config.requiresInviteCode),
-            );
+            setMeetingConfig(response.config);
             resolve(response.config);
           },
         );
       });
     },
-    [setMeetingRequiresInviteCode, socketRef],
+    [setMeetingConfig, socketRef],
   );
 
   const getWebinarConfig = useCallback((): Promise<WebinarConfigSnapshot | null> => {

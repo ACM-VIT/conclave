@@ -130,6 +130,60 @@ describe("what a host decides about a person by their ID", () => {
     expect((await (await ben(sfu)).join()).status).toBe("waiting");
   });
 
+  it("lets nobody but a current host remove someone", async () => {
+    const sfu = await startSfu();
+    const { host, member, hostId, memberId } = await callOfTwo(sfu);
+    member.socket.emit("kickUser", { userId: hostId });
+    expect(await idOf(member)).toBe(memberId);
+    expect(await idOf(host)).toBe(hostId);
+
+    await host.ask("promoteHost", { userId: memberId });
+    await member.heard("hostAssigned");
+    await host.ask("admin:blockUsers", { userKeys: [personOf(memberId)], kickPresent: false });
+    await member.heard("hostRemoved");
+    expect(await member.tell("kickUser", { userId: hostId })).toEqual({
+      error: "Admin privileges required",
+    });
+    expect(await idOf(host)).toBe(hostId);
+  });
+
+  it("removes only the stay the host was shown, when the same tab leaves and comes back", async () => {
+    const sfu = await startSfu();
+    const { host, member, memberId } = await callOfTwo(sfu);
+    const { stayId: shown } = await host.heard("userJoined", (sent) => sent.userId === memberId);
+    member.leave();
+    await host.heard("userLeft", (sent) => sent.userId === memberId);
+    const back = await ben(sfu);
+    expect((await back.join()).status).toBe("joined");
+    expect(await idOf(back)).toBe(memberId);
+
+    const late = await host.tell("kickUser", { userId: memberId, stayId: shown });
+    expect(late).toEqual({ error: "They left since you asked." });
+    expect(await idOf(back)).toBe(memberId);
+
+    const { stayId: now } = await host.heard("userJoined", (sent) => sent.userId === memberId);
+    await host.ask("kickUser", { userId: memberId, stayId: now });
+    await back.heard("kicked");
+  });
+
+  it("still removes someone whose connection only dropped, and a host who reconnects is told the same stay", async () => {
+    const sfu = await startSfu();
+    const { host, member, memberId } = await callOfTwo(sfu);
+    const { stayId: shown } = await host.heard("userJoined", (sent) => sent.userId === memberId);
+    expect(shown).toEqual(expect.any(String));
+    member.socket.io.engine.close();
+    host.socket.io.engine.close();
+    const hostBack = await ada(sfu);
+    await hostBack.join();
+    const back = await ben(sfu);
+    await back.join();
+
+    const { users } = await hostBack.heard("displayNameSnapshot");
+    expect(users.find(({ userId }) => userId === memberId)?.stayId).toBe(shown);
+    await hostBack.ask("kickUser", { userId: memberId, stayId: shown });
+    await back.heard("kicked");
+  });
+
   it("refuses an ID nobody in this meeting has", async () => {
     const sfu = await startSfu();
     const { host } = await callOfTwo(sfu);

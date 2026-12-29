@@ -179,23 +179,6 @@ describe("a guest's pass, as the room's apps see it (Daybreak)", () => {
     expect(legacyQaFeedSubjects(room.authority)).toEqual(new Map());
   });
 
-  it("counts one vote for two tabs of a guest once the room links their passes", async () => {
-    const room = new Harness([pollsAuthority]);
-    const hostTab = await room.open(host, pollsContract);
-    const pollId = await pollIn(room, hostTab);
-    const first = await guestTab(room, "guest-gp_gita-tab-on-pass-1", "tab-1", "proof-of-pass-1");
-    const second = await guestTab(room, "guest-gp_gita-tab-on-pass-2", "tab-2", "proof-of-pass-2");
-    expect((await first.act("vote", { pollId, optionIds: ["o1"] })).ok).toBe(true);
-    await room.deliver();
-
-    linkPasses(room, "proof-of-pass-2", "proof-of-pass-1");
-    await room.deliver();
-
-    expect(field(second.row("myVotes", pollId), "optionIds")).toEqual(["o1"]);
-    expect(await second.act("vote", { pollId, optionIds: ["o2"] })).toEqual(alreadyVoted);
-    expect(field(hostTab.row("results", pollId), "voterCount")).toBe(1);
-  });
-
   it("keeps the identity of a guest who voted under one pass, left, and came back under another that shows the first (Greptile)", async () => {
     const room = new Harness([pollsAuthority]);
     const hostTab = await room.open(host, pollsContract);

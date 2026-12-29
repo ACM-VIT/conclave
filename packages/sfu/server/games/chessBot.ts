@@ -9,19 +9,20 @@ export type BotMove = {
   promotion?: "q" | "r" | "b" | "n";
 };
 
-type LevelProfile = {
+export type SearchProfile = {
   depth: number;
   maxNodes: number;
   maxMs: number;
   noise: number;
   randomMoveChance: number;
   quiescence: boolean;
+  deeperEndgames: boolean;
 };
 
-const LEVELS: Record<BotLevel, LevelProfile> = {
-  easy: { depth: 1, maxNodes: 1_500, maxMs: 60, noise: 90, randomMoveChance: 0.18, quiescence: false },
-  medium: { depth: 2, maxNodes: 8_000, maxMs: 160, noise: 25, randomMoveChance: 0, quiescence: false },
-  hard: { depth: 4, maxNodes: 30_000, maxMs: 400, noise: 0, randomMoveChance: 0, quiescence: true },
+const LEVELS: Record<BotLevel, SearchProfile> = {
+  easy: { depth: 1, maxNodes: 1_500, maxMs: 60, noise: 90, randomMoveChance: 0.18, quiescence: false, deeperEndgames: false },
+  medium: { depth: 2, maxNodes: 8_000, maxMs: 160, noise: 25, randomMoveChance: 0, quiescence: false, deeperEndgames: true },
+  hard: { depth: 4, maxNodes: 30_000, maxMs: 400, noise: 0, randomMoveChance: 0, quiescence: true, deeperEndgames: true },
 };
 
 const MATE = 1_000_000;
@@ -105,6 +106,15 @@ const checkBudget = (budget: SearchBudget): void => {
   if ((budget.nodes & 63) === 0 && Date.now() > budget.deadline) throw new SearchAbort();
 };
 
+const withMove = <T>(game: Chess, move: ChessJsMove, look: () => T): T => {
+  game.move(move);
+  try {
+    return look();
+  } finally {
+    game.undo();
+  }
+};
+
 const centreDistance = (rank: number, file: number): number => {
   const dr = rank <= 3 ? 3 - rank : rank - 4;
   const df = file <= 3 ? 3 - file : file - 4;
@@ -179,9 +189,7 @@ const quiescence = (
   if (best > alpha) alpha = best;
   const captures = orderMoves(game.moves({ verbose: true }).filter((move) => move.captured));
   for (const move of captures) {
-    game.move(move);
-    const score = -quiescence(game, -beta, -alpha, depth - 1, budget);
-    game.undo();
+    const score = withMove(game, move, () => -quiescence(game, -beta, -alpha, depth - 1, budget));
     if (score > best) best = score;
     if (best > alpha) alpha = best;
     if (alpha >= beta) break;
@@ -211,9 +219,8 @@ const negamax = (
   }
   let best = -Infinity;
   for (const move of orderMoves(moves)) {
-    game.move(move);
-    const score = -negamax(game, depth - 1, -beta, -alpha, ply + 1, budget, useQuiescence);
-    game.undo();
+    const score = withMove(game, move, () =>
+      -negamax(game, depth - 1, -beta, -alpha, ply + 1, budget, useQuiescence));
     if (score > best) best = score;
     if (best > alpha) alpha = best;
     if (alpha >= beta) break;
@@ -232,9 +239,8 @@ const searchRoot = (
   const scored: ScoredMove[] = [];
   let alpha = -Infinity;
   for (const move of orderMoves(game.moves({ verbose: true }))) {
-    game.move(move);
-    const score = -negamax(game, depth - 1, -Infinity, -alpha, 1, budget, useQuiescence);
-    game.undo();
+    const score = withMove(game, move, () =>
+      -negamax(game, depth - 1, -Infinity, -alpha, 1, budget, useQuiescence));
     scored.push({ move, score });
     if (score > alpha) alpha = score;
   }
@@ -249,14 +255,12 @@ const toBotMove = (move: ChessJsMove): BotMove => ({
 
 const positionKey = (fen: string): string => fen.split(" ").slice(0, 4).join(" ");
 
-export const pickBotMove = (
-  fen: string,
-  level: BotLevel,
+export const searchMove = (
+  game: Chess,
+  profile: SearchProfile,
   rng: GameRng,
   recentFens: readonly string[] = [],
 ): BotMove | null => {
-  const profile = LEVELS[level];
-  const game = new Chess(fen);
   const legal = game.moves({ verbose: true });
   if (legal.length === 0) return null;
   if (legal.length === 1) return toBotMove(legal[0]);
@@ -273,9 +277,9 @@ export const pickBotMove = (
     deadline: Date.now() + profile.maxMs,
   };
 
-  const pieceCount = (fen.split(" ")[0].match(/[a-zA-Z]/g) ?? []).length;
-  const extraDepth =
-    level === "easy" ? 0 : pieceCount <= 6 ? 5 : pieceCount <= 10 ? 2 : 0;
+  const pieceCount = (game.fen().split(" ")[0].match(/[a-zA-Z]/g) ?? []).length;
+  const endgameDepth = pieceCount <= 6 ? 5 : pieceCount <= 10 ? 2 : 0;
+  const extraDepth = profile.deeperEndgames ? endgameDepth : 0;
   const depthCap = profile.depth + extraDepth;
 
   let completed: ScoredMove[] | null = null;
@@ -298,13 +302,9 @@ export const pickBotMove = (
       seen.set(key, (seen.get(key) ?? 0) + 1);
     }
   }
-  const probe = seen.size > 0 ? new Chess(fen) : null;
   const repetitionPenalty = (move: ChessJsMove): number => {
-    if (!probe) return 0;
-    probe.move({ from: move.from, to: move.to, promotion: move.promotion });
-    const count = seen.get(positionKey(probe.fen())) ?? 0;
-    probe.undo();
-    return count * 120;
+    if (seen.size === 0) return 0;
+    return withMove(game, move, () => (seen.get(positionKey(game.fen())) ?? 0) * 120);
   };
 
   const noisy = completed.map((entry) => ({
@@ -323,4 +323,21 @@ export const pickBotMove = (
     if (entry.score === best.score) ties.push(entry);
   }
   return toBotMove(ties.length > 1 ? rng.pick(ties).move : best.move);
+};
+
+export const pickBotMove = (
+  fen: string,
+  level: BotLevel,
+  rng: GameRng,
+  recentFens: readonly string[] = [],
+): BotMove | null => searchMove(new Chess(fen), LEVELS[level], rng, recentFens);
+
+export const pickQuickMove = (fen: string): BotMove | null => {
+  const game = new Chess(fen);
+  let best: ScoredMove | null = null;
+  for (const move of orderMoves(game.moves({ verbose: true }))) {
+    const score = withMove(game, move, () => (game.isCheckmate() ? MATE : -evaluateForTurn(game)));
+    if (!best || score > best.score) best = { move, score };
+  }
+  return best && toBotMove(best.move);
 };

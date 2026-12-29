@@ -10,7 +10,7 @@ The built-in chess bot runs a small search inside a fixed node and time budget. 
 ## Decision
 
 - Evaluation adds a mop-up term when one side has a bare king against a winning material edge: it rewards pushing the losing king to the edge and bringing the winning king closer.
-- `pickBotMove` takes the game's recent positions. When the bot is clearly winning, root moves that revisit an earlier position are penalized.
+- The search takes the game's recent positions. When the bot is clearly winning, root moves that revisit an earlier position are penalized.
 - In low-material endgames on medium and hard, the depth cap is extended so the bot can see a mating plan (K+R vs K needs about six plies). The node and time budget still bounds the work.
 
 ## Consequences
@@ -19,5 +19,5 @@ The built-in chess bot runs a small search inside a fixed node and time budget. 
 
 ## Code
 
-- `packages/sfu/server/games/chessBot.ts`: `evaluate`, `pickBotMove`
+- `packages/sfu/server/games/chessBot.ts`: `evaluate`, `searchMove`, `pickBotMove`
 - `packages/sfu/scripts/bot-strength.ts`

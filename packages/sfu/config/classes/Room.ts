@@ -3,6 +3,7 @@ import {
   MAX_BROWSER_GUEST_PASSES,
 } from "@conclave/meeting-core/guest-join-claims";
 import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identity.server";
+import type { WebcamTopLayerDemand } from "@conclave/meeting-core/webcam-top-layer-demand";
 import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
 import { RoomAiCredentials } from "../../server/roomAiCredentials.js";
@@ -20,12 +21,14 @@ import type {
 import type { Socket } from "socket.io";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { LostRoom } from "../../server/roomRecoveryLedger.js";
+import type { RoomEnding } from "../../server/roomEndings.js";
 import type { PassGeneration } from "../../server/roomRecoveryPass.js";
 import type {
   ActiveSpeakerChangedNotification,
   ChatMessage,
   ChatMessageReaction,
   ProducerInfo,
+  RoomEndedNotification,
   VideoQuality,
   WebinarHandQueueEntry,
   WebinarQaEntry,
@@ -55,6 +58,11 @@ import {
   type WebcamReceiverCapacityEvaluation,
   type WebcamReceiverCapacityTransitionReservation,
 } from "../../server/webcamReceiverCapacityProof.js";
+import {
+  consumerWantsLayer,
+  getParkableTopLayer,
+  WebcamTopLayerDemandTracker,
+} from "../../server/webcamTopLayerDemand.js";
 
 export interface RoomOptions {
   incarnationId?: string;
@@ -249,6 +257,7 @@ const LIFECYCLE_TIMERS = [
   "restorerLapseTimer",
   "lostCallTimer",
   "openingDeadlineTimer",
+  "endingTimer",
 ] as const;
 type LifecycleTimer = (typeof LIFECYCLE_TIMERS)[number];
 
@@ -440,9 +449,8 @@ export class Room {
   public awaitingOpener: { lost: LostRoom | null } | null = null;
   private lostCallEnded = false;
   private handingOff = false;
-  // A host ended the meeting for everyone. It may stay open a little longer
-  // to say so, but it is over: it hands out no more recovery passes.
-  private endedForEveryone = false;
+  private end: RoomEnding | null = null;
+  private endingTimer: NodeJS.Timeout | null = null;
   // Set while this room stands in for a call the SFU lost and nobody from
   // that call has come back yet. Until one does, or until no pass from the
   // lost call can still be good, the room has no host and whoever recreated
@@ -458,6 +466,7 @@ export class Room {
   private webcamCodecPolicyUpgradeTimer: NodeJS.Timeout | null = null;
   private readonly webcamReceiverCapacityProofCoordinator:
     WebcamReceiverCapacityProofCoordinator;
+  private readonly webcamTopLayerDemand: WebcamTopLayerDemandTracker;
 
   private readonly webcamVp9Enabled: boolean;
   private guestIdentityMerger: GuestIdentityMerger | null = null;
@@ -494,6 +503,20 @@ export class Room {
           );
         },
       });
+    this.webcamTopLayerDemand = new WebcamTopLayerDemandTracker({
+      isTopLayerWanted: (producerId) => this.isWebcamTopLayerWanted(producerId),
+      tellOwner: (producerId, demand) => {
+        const owner = this.producerIndex.get(producerId)?.userId;
+        if (!owner) return;
+        this.clients
+          .get(owner)
+          ?.socket.emit("webcamTopLayerDemand", {
+            roomId: this.id,
+            producerId,
+            ...demand,
+          } satisfies WebcamTopLayerDemand);
+      },
+    });
   }
 
   get rtpCapabilities(): RtpCapabilities {
@@ -684,6 +707,22 @@ export class Room {
     this.webcamCodecPolicyUpgradeTimer.unref?.();
   }
 
+  private isWebcamTopLayerWanted(producerId: string): boolean | null {
+    const entry = this.producerIndex.get(producerId);
+    if (!entry || !this.isProducerIndexEntryActive(producerId, entry)) {
+      return null;
+    }
+    const topLayer = getParkableTopLayer(entry.producer);
+    if (topLayer === null) return null;
+    for (const client of this.clients.values()) {
+      const generations = client.getLiveConsumerGenerations(producerId);
+      if (generations.some((consumer) => consumerWantsLayer(consumer, topLayer))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private evaluateWebcamReceiverCapacityProof(
     producerId: string,
   ): WebcamReceiverCapacityEvaluation {
@@ -870,9 +909,11 @@ export class Room {
       entry.producer.kind !== "video"
     ) {
       this.webcamReceiverCapacityProofCoordinator.remove(producerId);
+      this.webcamTopLayerDemand.remove(producerId);
       return;
     }
     this.webcamReceiverCapacityProofCoordinator.refresh(producerId);
+    this.webcamTopLayerDemand.refresh(producerId);
   }
 
   refreshWebcamReceiverCapacityProofs(): void {
@@ -888,6 +929,7 @@ export class Room {
       }
     }
     this.webcamReceiverCapacityProofCoordinator.refreshAll(producerIds);
+    this.webcamTopLayerDemand.refreshAll(producerIds);
   }
 
   // Whether `userKey` still has a seat, a waiting-room entry, or anything a
@@ -1751,14 +1793,14 @@ export class Room {
 
   getDisplayNameSnapshot(options?: {
     includeWebinarAttendees?: boolean;
-  }): { userId: string; displayName: string }[] {
-    const snapshot: { userId: string; displayName: string }[] = [];
+  }): { userId: string; stayId: string; displayName: string }[] {
+    const snapshot: { userId: string; stayId: string; displayName: string }[] = [];
     for (const [userId, client] of this.clients.entries()) {
       if (client.isWebinarAttendee && !options?.includeWebinarAttendees) {
         continue;
       }
       const displayName = this.getDisplayNameForUser(userId) || userId;
-      snapshot.push({ userId, displayName });
+      snapshot.push({ userId, stayId: client.stayId, displayName });
     }
     return snapshot;
   }
@@ -2648,6 +2690,7 @@ export class Room {
       activeEntry.producer.kind === "video"
     ) {
       this.webcamReceiverCapacityProofCoordinator.remove(producerId);
+      this.webcamTopLayerDemand.remove(producerId);
     }
     this.producerIndex.delete(producerId);
   }
@@ -3537,6 +3580,7 @@ export class Room {
       clearInterval(this.gameTickTimer);
       this.gameTickTimer = null;
     }
+    this.gameSession?.close();
     this.gameSession = null;
     this.gameVote = null;
   }
@@ -3551,6 +3595,7 @@ export class Room {
     this.aiCredentials.clear();
     this.cancelWebcamCodecPolicyUpgrade();
     this.webcamReceiverCapacityProofCoordinator.close();
+    this.webcamTopLayerDemand.close();
     for (const pending of this.pendingDisconnects.values()) {
       clearTimeout(pending.timeout);
       if (pending.notificationTimeout) {
@@ -3792,18 +3837,25 @@ export class Room {
     return this.primaryHostUserKey;
   }
 
-  markEnded() {
-    this.endedForEveryone = true;
+  beginEnding(notice: RoomEndedNotification, closeAfterMs: number, close: () => void): RoomEnding | null {
+    if (this.end || this.handingOff) return null;
+    this.end = { notice, generation: this.ownershipGeneration };
+    if (closeAfterMs > 0) this.armLifecycleTimer("endingTimer", closeAfterMs, close);
+    return this.end;
+  }
+
+  get ending(): RoomEnding | null {
+    return this.end;
   }
 
   get hasEnded(): boolean {
-    return this.endedForEveryone;
+    return this.end !== null;
   }
 
   // Whether this room is a call of its own that the ledger should describe:
   // not one standing in for a lost call, and not one a host has ended.
   get recordsItsCall(): boolean {
-    return this.awaitingOpener === null && this.restorer === null && !this.endedForEveryone;
+    return this.awaitingOpener === null && this.restorer === null && !this.hasEnded;
   }
 
   beginHandOff(): void {

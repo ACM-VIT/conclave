@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./caption-languages": "./src/caption-languages.ts",
     "./chat-commands": "./src/chat-commands.ts",
+    "./chat-limits": "./src/chat-limits.ts",
     "./grid-layout": "./src/grid-layout.ts",
     "./guest-join-claims": "./src/guest-join-claims.ts",
     "./guest-pass-identifiers": "./src/guest-pass-identifiers.ts",
@@ -26,7 +27,8 @@
     "./transcript-models": "./src/transcript-models.ts",
     "./transcript-types": "./src/transcript-types.ts",
     "./types": "./src/types.ts",
-    "./video-encodings": "./src/video-encodings.ts"
+    "./video-encodings": "./src/video-encodings.ts",
+    "./webcam-top-layer-demand": "./src/webcam-top-layer-demand.ts"
   },
   "scripts": {
     "gen:swift-events": "node scripts/gen-swift-events.mjs",

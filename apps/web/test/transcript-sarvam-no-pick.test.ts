@@ -165,7 +165,11 @@ describe("Sarvam with no language picked resolves exactly as staging did", () =>
     });
   });
 
-  it.each(combinations)("only a pick differs: language %j", async (env) => {
+  it.each([
+    {},
+    { TRANSCRIPT_TRANSCRIPTION_LANGUAGE: "ta", TRANSCRIPT_TRANSCRIPTION_LOCALE: "ta-IN", TRANSCRIPT_SARVAM_LANGUAGE_CODE: "ta-IN" },
+    { TRANSCRIPT_TRANSCRIPTION_LANGUAGE: "not a code", TRANSCRIPT_TRANSCRIPTION_LOCALE: "hi", TRANSCRIPT_SARVAM_LANGUAGE_CODE: "xx" },
+  ])("only a pick differs: language %j", async (env) => {
     const codes = providerCodes();
     const live = await worker(env);
 

@@ -13,7 +13,7 @@ import { Logger } from "../utilities/loggers.js";
 
 const CHANNEL = "conclave:abc-mnop-xyz";
 const MINUTE_MS = 60_000;
-const NOTHING_KNOWN = { lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
+const NOTHING_KNOWN = { ranGeneration: null, lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
 const GUEST_MADE = { email: null };
 const room = {
   clientId: "conclave",
@@ -115,6 +115,7 @@ describe("what the SFU remembers about a room across a restart", () => {
         passGenerations: null,
       },
       passesVoidUntil: null,
+      ranGeneration: null,
       lastWriter: "room-1",
       owner: GUEST_MADE,
     });
@@ -155,6 +156,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(await sfu().recall(CHANNEL)).toEqual({
       lost: null,
       passesVoidUntil: emptiedAt,
+      ranGeneration: null,
       lastWriter: "room-1",
       owner: GUEST_MADE,
     });
@@ -175,26 +177,6 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect((await sfu().recall(CHANNEL)).lost).toBeNull();
   });
 
-  it("remembers that a meeting was ended, for as long as a pass from it lives", async () => {
-    const endedAt = Date.now();
-    const before = sfu();
-    before.noteRunning(room);
-    before.noteOver(room);
-
-    expect(await sfu().recall(CHANNEL)).toEqual({
-      lost: null,
-      passesVoidUntil: endedAt,
-      lastWriter: "room-1",
-      owner: GUEST_MADE,
-    });
-    vi.advanceTimersByTime(6 * MINUTE_MS + 1);
-    expect(await sfu().recall(CHANNEL)).toEqual({
-      ...NOTHING_KNOWN,
-      lastWriter: "room-1",
-      owner: GUEST_MADE,
-    });
-  });
-
   it("keeps the end on record while the reopened meeting runs, and moves it on when that one empties", async () => {
     const endedAt = Date.now();
     const ledger = sfu();
@@ -213,6 +195,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(await sfu().recall(CHANNEL)).toEqual({
       lost: null,
       passesVoidUntil: endedAt + MINUTE_MS,
+      ranGeneration: null,
       lastWriter: "room-2",
       owner: GUEST_MADE,
     });

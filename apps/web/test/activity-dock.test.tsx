@@ -55,10 +55,6 @@ const dockAnnouncement = () =>
   [...container.querySelectorAll('.sr-only[aria-live="polite"]')]
     .map((region) => region.textContent)
     .join("");
-const dots = () =>
-  [...container.querySelectorAll("span")].filter((span) =>
-    /\bh-2\b/.test(span.className) && /\bw-2\b/.test(span.className) && /rounded-full/.test(span.className),
-  );
 const openFlyout = async () => {
   const face = container.querySelector<HTMLButtonElement>("button[aria-expanded]");
   await act(async () => face?.click());
@@ -66,11 +62,9 @@ const openFlyout = async () => {
 };
 
 describe("activities dock", () => {
-  it("names a live game, app and transcript in text instead of a dot", async () => {
+  it("names a live game, app and transcript in text", async () => {
     await render({ hasActiveGame: true, hasActiveApp: true, transcriptStatus: "live" });
-    expect(dots()).toEqual([]);
     expect(await openFlyout()).toEqual(["Game in progress", "App in use", "Transcript on"]);
-    expect(dots()).toEqual([]);
     expect(dockAnnouncement()).toBe("Game in progress. App in use. Transcript on");
   });
 
@@ -80,7 +74,6 @@ describe("activities dock", () => {
       "Transcript needs attention",
     );
     expect(dockAnnouncement()).toBe("App in use. Transcript needs attention");
-    expect(dots()).toEqual([]);
   });
 
   it("announces nothing while no activity is running", async () => {
