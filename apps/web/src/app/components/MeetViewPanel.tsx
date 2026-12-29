@@ -9,7 +9,6 @@ import {
   Scan,
   Square,
   UserRound,
-  X,
 } from "lucide-react";
 import type { Dispatch, SetStateAction } from "react";
 import { Switch } from "@conclave/ui-tokens/web";
@@ -22,11 +21,11 @@ import {
   type MeetViewSettings,
 } from "../lib/meet-view";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import PanelHeader from "./PanelHeader";
 
 interface MeetViewPanelProps {
   settings: MeetViewSettings;
   onSettingsChange: Dispatch<SetStateAction<MeetViewSettings>>;
-  participantCount: number;
   onClose: () => void;
 }
 
@@ -100,7 +99,6 @@ function ViewOptionButton<T extends string>({
 export default function MeetViewPanel({
   settings,
   onSettingsChange,
-  participantCount,
   onClose,
 }: MeetViewPanelProps) {
   const setMode = (mode: MeetViewMode) => {
@@ -139,24 +137,7 @@ export default function MeetViewPanel({
       className="fixed right-0 top-0 bottom-0 z-40 flex w-[360px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden border-l border-white/10 bg-[#18181b] text-[#fafafa] animate-panel-in"
       aria-label="Adjust view"
     >
-      <header className="flex items-center justify-between border-b border-white/10 px-4 py-4">
-        <div>
-          <h2 className="text-[16px] font-semibold leading-tight">
-            Adjust view
-          </h2>
-          <p className="mt-0.5 text-[12px] text-[#a1a1aa]">
-            {participantCount} participant{participantCount === 1 ? "" : "s"}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close adjust view"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-        >
-          <X size={18} strokeWidth={1.75} />
-        </button>
-      </header>
+      <PanelHeader title="Adjust view" onClose={onClose} closeLabel="Close adjust view" />
       <PanelNoticeSlot />
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-4 [scrollbar-width:thin] [scrollbar-color:rgba(250,250,250,0.24)_transparent]">
