@@ -11,17 +11,25 @@ import {
   getWebinarLinkResponse,
 } from "../../webinarNotifications.js";
 import {
+  assertWebinarUpdateFits,
   clearWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
+  hashWebinarInviteCode,
+  holdWebinarLinkSlug,
   rotateWebinarLinkSlug,
   setCustomWebinarLinkSlug,
+  setWebinarInviteCodeHash,
   updateWebinarRoomConfig,
+  WEBINAR_LINK_IN_USE,
 } from "../../webinar.js";
 import type { Room } from "../../../config/classes/Room.js";
 import { forgetLostSeat, type ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
-import { getRoomChannelId } from "../../rooms.js";
+import { getRoomChannelId, saveBeforePublishing } from "../../rooms.js";
+import { notifyRoomConfig, saveLiveWebinarCode } from "../../scheduledWebinarScheduler.js";
+import { STORE_UNAVAILABLE_MESSAGE } from "../../http/controlPlaneReplies.js";
+import { Logger } from "../../../utilities/loggers.js";
 import { webinarBySlug } from "../../controlPlane/webinarCommands.js";
 
 const MAX_INVITE_CODE_LENGTH = 256;
@@ -80,6 +88,27 @@ const stillAdminOf = (
 export const registerWebinarHandlers = (context: ConnectionContext): void => {
   const { socket, io, state } = context;
 
+  const saveCode = async (room: Room, inviteCodeHash: string | null): Promise<string | null> => {
+    const notify = notifyRoomConfig(state, () => io);
+    const webinarConfig = getOrCreateWebinarRoomConfig(state.webinarConfigs, room.channelId);
+    const { scheduledWebinarId } = webinarConfig;
+    if (scheduledWebinarId) {
+      const saved = await saveLiveWebinarCode(state, scheduledWebinarId, inviteCodeHash, notify).catch(
+        (error: unknown) => {
+          Logger.error(`[Webinar] Could not save the code of ${scheduledWebinarId}`, error);
+          return null;
+        },
+      );
+      return saved?.ok ? null : saved?.message ?? STORE_UNAVAILABLE_MESSAGE;
+    }
+    const isSaved = await saveBeforePublishing(state, room, { webinarInviteCodeHash: inviteCodeHash }, () => {
+      if (webinarConfig.scheduledWebinarId) return;
+      if (setWebinarInviteCodeHash(webinarConfig, inviteCodeHash)) notify(room.channelId);
+    });
+    if (!isSaved) return STORE_UNAVAILABLE_MESSAGE;
+    return webinarConfig.scheduledWebinarId ? saveCode(room, inviteCodeHash) : null;
+  };
+
   socket.on(
     "webinar:getConfig",
     (
@@ -113,6 +142,7 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
         return;
       }
 
+      let releaseLinkSlug: (() => void) | undefined;
       try {
         const update = { ...(data ?? {}) };
         if (Object.prototype.hasOwnProperty.call(update, "inviteCode")) {
@@ -144,6 +174,39 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
           return;
         }
         const room = seat.room;
+        if (reservedBy && getRoomChannelId(reservedBy.clientId, reservedBy.roomId) !== room.channelId) {
+          throw new Error(WEBINAR_LINK_IN_USE);
+        }
+        assertWebinarUpdateFits({
+          update,
+          linkSlug: requestedLinkSlug,
+          webinarLinks: state.webinarLinks,
+          channelId: room.channelId,
+        });
+        if (update.inviteCode !== undefined) {
+          if (requestedLinkSlug) {
+            releaseLinkSlug = holdWebinarLinkSlug({
+              webinarConfig: getOrCreateWebinarRoomConfig(state.webinarConfigs, room.channelId),
+              webinarLinks: state.webinarLinks,
+              room,
+              slug: requestedLinkSlug,
+            });
+          }
+          const error = await saveCode(
+            room,
+            update.inviteCode ? hashWebinarInviteCode(update.inviteCode) : null,
+          );
+          if (error) {
+            respond(callback, { error });
+            return;
+          }
+          delete update.inviteCode;
+          const after = stillAdminOf(context, room);
+          if ("error" in after) {
+            respond(callback, after);
+            return;
+          }
+        }
         const webinarConfig = getOrCreateWebinarRoomConfig(
           state.webinarConfigs,
           room.channelId,
@@ -172,13 +235,6 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
               webinarConfig.linkVersion += 1;
             }
           } else {
-            if (
-              reservedBy &&
-              getRoomChannelId(reservedBy.clientId, reservedBy.roomId) !==
-                room.channelId
-            ) {
-              throw new Error("This webinar link code is already in use.");
-            }
             const { changed: slugChanged } = setCustomWebinarLinkSlug({
               webinarConfig,
               webinarLinks: state.webinarLinks,
@@ -215,6 +271,8 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
         });
       } catch (error) {
         respond(callback, { error: (error as Error).message });
+      } finally {
+        releaseLinkSlug?.();
       }
     },
   );

@@ -133,6 +133,7 @@ import {
   GAME_DOCK_MIN_WIDTH,
 } from "./games/gameUi";
 import { useCameraAccessBlocked } from "../hooks/useCameraAccessBlocked";
+import { useIsCallStruggling } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
 import {
   type VideoEffectsState,
@@ -1940,6 +1941,11 @@ export default function MeetsMainContent({
   const useSlimControls =
     !useCompactControls && isJoined && !isMobile && stageWidth < 1080;
   const isRecoveringMeeting = isJoined && connectionState !== "joined";
+  const isCallStruggling = useIsCallStruggling({
+    isRecovering: isRecoveringMeeting,
+    isAudioOnly: viewSettings.audioOnlyMode,
+    connectionStats,
+  });
   const isTerminalMeetingError =
     Boolean(meetError) && meetError?.recoverable === false;
   const canRetryRecovery = !isTerminalMeetingError && !isNetworkOffline;
@@ -2169,6 +2175,7 @@ export default function MeetsMainContent({
     hasActiveApp: Boolean(appsState.activeAppId),
     hasAppWaiting: hasPollAwaitingVote || hasUnseenQuestion,
     isToastShowing: isJoined && toasts.some(Boolean),
+    isCallStruggling,
     onToggleApps: handleToggleApps,
     isDevPlaygroundEnabled,
     isDevPlaygroundActive,
@@ -2961,6 +2968,7 @@ export default function MeetsMainContent({
             onSubmitAssistantApiKey={onSubmitAssistantApiKey}
             onCancelAssistantApiKey={onCancelAssistantApiKey}
             onAssistantToolApproval={onAssistantToolApproval}
+            isCallStruggling={isCallStruggling}
           />
         </MeetingPanelBoundary>
       )}

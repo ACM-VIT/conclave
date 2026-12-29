@@ -56,11 +56,14 @@ import {
 } from "../../webinarNotifications.js";
 import {
   createDefaultWebinarRoomConfig,
+  getOrCreateWebinarRoomConfig,
   normalizeHostEmail,
   resolveWebinarLinkTarget,
+  setWebinarInviteCodeHash,
   toWebinarConfigSnapshot,
   verifyInviteCode,
 } from "../../webinar.js";
+import { networkOf, TOO_MANY_WRONG_CODES } from "../../webinarCodeGuesses.js";
 import {
   resolveScheduledWebinarAttendeeEntry,
 } from "../../scheduledWebinars.js";
@@ -72,8 +75,10 @@ import {
 import {
   attendeeRoomIdOf,
   deferWebinarRoomNotice,
+  hasConcludedSchedule,
   notifyRoomConfig,
   readWebinarScheduleForJoin,
+  refreshWebinarRoomConfig,
   takeDeferredWebinarRoomNotice,
 } from "../../scheduledWebinarScheduler.js";
 import { bookingInvites } from "../../controlPlane/inviteeCommands.js";
@@ -386,8 +391,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               const result = resolveScheduledWebinarAttendeeEntry(schedule?.value ?? null, clientId);
               return {
                 result,
-                publish: isLatestJoin() && socket.connected && result.kind === "open" &&
-                  resolveWebinarLinkTarget(state.webinarLinks, requestedRoomId, clientId)?.roomId !== result.webinar?.roomId,
+                publish: isLatestJoin() && socket.connected && result.kind === "open",
               };
             },
           );
@@ -397,6 +401,14 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             return;
           }
           scheduledWebinarForAttendee = scheduledEntry.webinar;
+          const linked = scheduledWebinarForAttendee
+            ? null
+            : resolveWebinarLinkTarget(state.webinarLinks, requestedRoomId, clientId);
+          const linkedWebinarId = linked && state.webinarConfigs.get(linked.roomChannelId)?.scheduledWebinarId;
+          if (linkedWebinarId) {
+            await refreshWebinarRoomConfig(state, { ...linked, id: linkedWebinarId }, deferWebinarNotice);
+            if (overtaken() || !socket.connected) return;
+          }
           const attendeeRoomId = attendeeRoomIdOf(
             state,
             scheduledWebinarForAttendee,
@@ -743,6 +755,12 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             // hosts again when they return, and the people a host had put out
             // still have to be let in.
             if (lost) {
+              if (lost.webinarInviteCodeHash && !state.webinarConfigs.has(roomChannelId)) {
+                setWebinarInviteCodeHash(
+                  getOrCreateWebinarRoomConfig(state.webinarConfigs, roomChannelId),
+                  lost.webinarInviteCodeHash,
+                );
+              }
               openedRoom.restoreLostCall(lost);
             }
             if (created) {
@@ -997,10 +1015,17 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             !isGuestUserKey(userKey) ||
             roomGuestProof !== undefined ||
             (guestProof !== undefined && room.guestProofOf(userKey) === guestProof);
+          const recordableLink = guestLink?.recordable ? guestLink : undefined;
+          const canFollowFormerSeats = !guestLink || guestLink.recordable;
+          const reclaimsOwnSeat =
+            existingClient?.isWebinarAttendee ||
+            staleSameIdentitySeats.some(
+              (seat) => seat.isWebinarAttendee && (!seat.isFormerSeat || canFollowFormerSeats),
+            );
           const isAlreadyLetIn =
             provesWhoTheyAre &&
-            (reclaimingWebinarSeat ||
-              (room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink?.recordable ? guestLink : undefined) &&
+            (reclaimsOwnSeat ||
+              (room.isWebinarDemotedUserKey(userKey, roomGuestProof, recordableLink) &&
                 !room.needsReadmission(userKey, guestProof, guestLink)));
 
           if (inviteCodeHash && !isAlreadyLetIn) {
@@ -1008,13 +1033,20 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               respond(callback, { error: "Webinar invite code required." });
               return;
             }
-            if (!verifyInviteCode(inviteCode, inviteCodeHash)) {
-              respond(callback, { error: "Invalid webinar invite code." });
+            const answer = state.webinarCodeGuesses.answer(
+              roomChannelId,
+              isGuestUserKey(userKey) ? { guestProof, network: networkOf(socket) } : { account: userKey },
+              () => verifyInviteCode(inviteCode, inviteCodeHash),
+            );
+            if (answer !== "right") {
+              respond(callback, {
+                error: answer === "wait" ? TOO_MANY_WRONG_CODES : "Invalid webinar invite code.",
+              });
               return;
             }
           }
 
-          if (webinarConfig.locked) {
+          if (webinarConfig.locked && (!isAlreadyLetIn || hasConcludedSchedule(webinarConfig))) {
             respond(callback, { error: "Webinar is locked." });
             return;
           }

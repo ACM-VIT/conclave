@@ -118,6 +118,7 @@ interface ChatPanelProps {
   onStopTts?: () => void;
   hasClonedTtsVoice?: boolean;
   isTtsDisabled?: boolean;
+  isCallStruggling?: boolean;
 }
 
 type LocalRenderChatMessage = ChatMessage & {
@@ -163,6 +164,7 @@ function ChatPanel({
   onStopTts,
   hasClonedTtsVoice = false,
   isTtsDisabled = false,
+  isCallStruggling = false,
 }: ChatPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -1189,7 +1191,7 @@ function ChatPanel({
             >
               <Paperclip size={17} strokeWidth={1.8} />
             </button>
-            <GifPicker disabled={isChatDisabled} showHint={!assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
+            <GifPicker disabled={isChatDisabled} showHint={!isCallStruggling && !assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
             <textarea
               ref={textareaRef}
               value={chatInput}
