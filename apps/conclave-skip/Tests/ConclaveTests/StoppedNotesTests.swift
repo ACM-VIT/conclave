@@ -128,6 +128,18 @@ struct StoppedNotesTests {
         #expect(!transcript.retryAsk(rowId: id) && rig.worker.sent == ["qa.ask"])
     }
 
+    @Test func anAnswerThatTheStopCutsOffStaysReadable() async throws {
+        let rig = try await notesWithWords()
+        let transcript = rig.viewModel.shell.transcript
+        #expect(transcript.askQuestion("When do we ship?"))
+        let id = try #require(transcript.ask.rowIds.first)
+        rig.say(["type": "qa.delta", "id": id, "question": "When do we ship?", "delta": "On Fri", "answer": "On Fri"])
+        #expect(transcript.ask.row(id).state == .streaming)
+        stop(rig)
+        let row = transcript.ask.row(id)
+        #expect(row.state == .error && row.answerText == "On Fri" && !row.blocks.isEmpty)
+    }
+
     @Test func aStopWhileThisPhoneWasOfflineKeepsItsCopy() async throws {
         let rig = try await notesWithWords()
         try await dropsTheConnection(rig)
@@ -168,6 +180,12 @@ struct StoppedNotesTests {
         #expect(shown(rig) == ["Ship on Friday."])
         state(rig, "starting", startedAt: nil)
         #expect(shown(rig).isEmpty && !rig.viewModel.shell.transcript.minutes.hasContent)
+        hears(rig, "s-undated", 1, "Hire a designer.")
+        #expect(shown(rig) == ["Hire a designer."])
+        stop(rig)
+        #expect(shown(rig) == ["Hire a designer."])
+        state(rig, "starting", startedAt: nil)
+        #expect(shown(rig).isEmpty)
     }
 
     @Test func aRefusedStartLeavesTheCopy() async throws {

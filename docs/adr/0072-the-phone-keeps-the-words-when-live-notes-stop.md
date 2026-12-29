@@ -11,16 +11,16 @@ An empty `idle` snapshot means different things. Notes can have stopped just now
 
 ## Decision
 
-`NotesOnPhone` says which notes the text on this phone belongs to, and whether they still run: `none`, `running` or `ended`, with the room and `startedAt`. `NotesOnPhone.following` is the only place that decides what a session message means for the text:
+`NotesOnPhone` says which notes the text on this phone belongs to, and whether they still run: `none`, `running` or `ended`, with the room and `startedAt`. `NotesOnPhone` is the only place that decides what a session message means for the text (`following`, `areSameNotes`):
 
 - Same room and same `startedAt`: the same notes. The text stays, and a snapshot from the server replaces it. A reconnect and a takeover are this case.
 - `idle` after notes this phone knows: they ended. The text stays. It makes no difference whether the phone was online when they stopped.
-- Another `startedAt` or another room: other notes. Lines, minutes, questions and answers go before anything new is shown.
+- Another `startedAt` or another room: other notes. Lines, minutes, questions and answers go before anything new is shown. Notes that start without a `startedAt` after others ended are other notes too.
 - `idle` and the phone knows no notes of this room: nothing to keep. This is the person who joins after the stop.
 
 The text of a message counts only while notes run. Whatever arrives after the end is dropped, also an answer to a question that is no longer on the phone.
 
-A line that was still open at the stop is kept as a finished one. The worker sends no final text for it, and the person has already read it.
+A line that was still open at the stop is kept as a finished one. The worker sends no final text for it, and the person has already read it. For the same reason an answer that the stop cuts off stays readable above its error.
 
 The copy lives in `TranscriptState`, in memory. `resetAll` removes it when the person leaves the call. It goes nowhere by itself: only the export and copy buttons read it. The assistant in the chat gets lines only from notes that are live or paused (`ConclaveAssistantTranscriptPolicy`), so no company receives the kept words.
 

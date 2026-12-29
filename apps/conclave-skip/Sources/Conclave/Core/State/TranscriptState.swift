@@ -478,7 +478,7 @@ final class TranscriptState {
     func followNotes(roomId: String, status: String, startedAtMillis: Double?) {
         let next = notes.following(roomId: roomId, status: status, startedAtMillis: startedAtMillis)
         guard next != notes else { return }
-        let areOthers = next.identity != notes.identity
+        let areOthers = !next.areSameNotes(as: notes)
         notes = next
         if areOthers {
             forgetText()

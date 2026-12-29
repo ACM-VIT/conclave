@@ -958,6 +958,9 @@ private struct TranscriptPanelAskRow: View {
                 }
         case .error, .notSent, .timedOut:
             VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space4)) {
+                if !row.answerText.isEmpty {
+                    AssistantMarkdownView(blocks: row.blocks, identifier: "transcript.ask." + row.id + ".markdown")
+                }
                 Label {
                     Text(TranscriptCopy.askState(row.state, errorText: row.errorText))
                         .lineLimit(4)

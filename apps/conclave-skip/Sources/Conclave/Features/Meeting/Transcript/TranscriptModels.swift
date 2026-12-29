@@ -48,6 +48,11 @@ enum NotesOnPhone: Equatable {
         return false
     }
 
+    func areSameNotes(as earlier: NotesOnPhone) -> Bool {
+        if identity != earlier.identity { return false }
+        return !(isRunning && earlier.hasEnded && identity?.startedAtMillis == 0.0)
+    }
+
     func following(roomId: String, status: String, startedAtMillis: Double?) -> NotesOnPhone {
         if status != "idle" {
             let runningSince = isRunning ? identity?.startedAtMillis : nil

@@ -296,7 +296,10 @@ private fun TranscriptAskRow(row: AskRow, phase: LiveNotesPhase, maxBubbleDp: Fl
                         AssistantMarkdown(blocks = row.blocks.toList(), onLink = onLink, identifier = "transcript.ask.${row.id}.markdown")
                     }
                 }
-                AskRowState.error, AskRowState.notSent, AskRowState.timedOut -> Column {
+                AskRowState.error, AskRowState.notSent, AskRowState.timedOut -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (row.answerText.isNotEmpty()) {
+                        AssistantMarkdown(blocks = row.blocks.toList(), onLink = onLink, identifier = "transcript.ask.${row.id}.markdown")
+                    }
                     val name = TranscriptCopy.askState(row.state)
                     val text = if (row.state == AskRowState.error && row.errorText.isNotEmpty()) row.errorText
                         else if (name != null) conclaveString(name) else ""
