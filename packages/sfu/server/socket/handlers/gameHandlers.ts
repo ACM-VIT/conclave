@@ -6,7 +6,11 @@ import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import type { Room } from "../../../config/classes/Room.js";
 import { GameSession, type GameMoveResult } from "../../games/engine.js";
 import { createGameDecider, gameDecisionCompany } from "../../games/decisions.js";
-import { aiConsentRefusal, type AiConsentCompany } from "@conclave/meeting-core/ai-consent";
+import {
+  agreedCompaniesSchema,
+  aiConsentRefusal,
+  type AiConsentCompany,
+} from "@conclave/meeting-core/ai-consent";
 import type { AiEnvironment } from "@conclave/ai/models";
 import {
   GameContentGenerationError,
@@ -106,13 +110,18 @@ const questionCompanies = (
   return checker ? [writer, checker] : [writer];
 };
 
+const answerJudge = (room: Room, session: GameSession) => {
+  if (!session.module.prepareMove) return null;
+  const aiEnvironment = roomGameAiEnvironment(room);
+  const company = gameDecisionCompany(aiEnvironment);
+  return company && session.topicMayGoTo(company) ? { company, aiEnvironment } : null;
+};
+
 const publicGameState = (room: Room, session: GameSession, now: number): GamePublicState => {
-  const company = session.module.prepareMove
-    ? gameDecisionCompany(roomGameAiEnvironment(room))
-    : null;
+  const judge = answerJudge(room, session);
   return {
     ...session.getPublicState(now),
-    ...(company ? { answersGoTo: company } : {}),
+    ...(judge ? { answersGoTo: judge.company } : {}),
   };
 };
 
@@ -412,9 +421,10 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
         return;
       }
       const aiEnvironment = roomGameAiEnvironment(room);
+      const agreed = agreedCompaniesSchema.safeParse(data?.agreedCompanies).data ?? [];
       const refusal = aiConsentRefusal(
         questionCompanies(module, gameConfig, aiEnvironment),
-        data?.agreedCompanies,
+        agreed,
       );
       if (refusal) {
         respond(callback, { success: false, ...refusal });
@@ -485,6 +495,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
             hostId,
             config: gameConfig,
             content,
+            topicCompanies: gameContentTopic(gameConfig) ? agreed : null,
           });
         } catch (error) {
           Logger.error("[Games] failed to start", error);
@@ -681,12 +692,11 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
       const receivedAt = Date.now();
       let verified: unknown = null;
       if (session.module.prepareMove) {
-        const aiEnvironment = roomGameAiEnvironment(room);
-        const company = gameDecisionCompany(aiEnvironment);
-        const isAgreed = company !== null && !aiConsentRefusal([company], data.agreedCompanies);
+        const judge = answerJudge(room, session);
+        const isAgreed = judge && !aiConsentRefusal([judge.company], data.agreedCompanies);
         const prepared = await session.prepareMove(playerId, data.type, data.payload, {
-          decide: isAgreed ? createGameDecider(aiEnvironment) : null,
-          company,
+          decide: isAgreed ? createGameDecider(judge.aiEnvironment) : null,
+          company: judge?.company ?? null,
           signal: new AbortController().signal,
           receivedAt,
           onError: (error) => Logger.warn("[Games] move check failed", describeDecisionError(error)),

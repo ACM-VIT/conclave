@@ -28,6 +28,7 @@ type RunningTask = {
 export class GameSession {
   readonly module: GameModule;
   readonly hostId: string;
+  private readonly topicCompanies: readonly AiConsentCompany[] | null;
   private players: GamePlayer[];
   private activePlayers: GamePlayer[];
   private reconnectingIds = new Set<string>();
@@ -50,6 +51,7 @@ export class GameSession {
     hostId: string;
     config?: GameConfig;
     content?: unknown | null;
+    topicCompanies?: readonly AiConsentCompany[] | null;
     seed?: number;
   }) {
     this.module = options.module;
@@ -60,6 +62,7 @@ export class GameSession {
     this.hostId = options.hostId;
     this.config = options.config ?? {};
     this.content = options.content ?? null;
+    this.topicCompanies = options.topicCompanies ?? null;
     this.rng = createRng(options.seed ?? createSeed());
     this.commit(this.module.setup(this.context()));
   }
@@ -87,6 +90,10 @@ export class GameSession {
         task.result = { value: null };
       },
     );
+  }
+
+  topicMayGoTo(company: AiConsentCompany): boolean {
+    return this.topicCompanies?.includes(company) ?? true;
   }
 
   get gameId(): string {

@@ -10,6 +10,7 @@ import { createSfuApp } from "../server/http/createApp.js";
 import { createSfuState } from "../server/state.js";
 import { RoomAiCredentials } from "../server/roomAiCredentials.js";
 import type { GameSession } from "../server/games/engine.js";
+import { LONG_SHOT_BANK } from "../server/games/longShotBank.js";
 import type { GameMoveResponse, GamePublicState, GameStartResponse } from "../server/games/types.js";
 import type { ConnectionContext } from "../server/socket/context.js";
 import { registerGameHandlers } from "../server/socket/handlers/gameHandlers.js";
@@ -45,6 +46,14 @@ const judged = {
   rarity: { type: "score", score: 3, probabilities: { "3": 0.9, "0": 0.1 }, confidence: 0.8 },
   repeat: { type: "choice", choice: "new", probabilities: { new: 0.95 }, confidence: 0.9 },
 };
+
+const madeFromTopic = JSON.stringify({
+  prompts: LONG_SHOT_BANK.slice(0, 3).map((question, index) => ({
+    ...question,
+    category: "Atlantis team",
+    prompt: `Atlantis question ${index}`,
+  })),
+});
 
 const meeting = () => {
   const socket = (id: string) => ({ id: `${id}-socket`, connected: true, on: vi.fn(), emit: vi.fn() });
@@ -99,8 +108,10 @@ const meeting = () => {
       payload: { text },
       agreedCompanies,
     });
-  const longShot = async (options: object = {}) => {
-    expect(await start({ gameId: "long-shot", options })).toMatchObject({ success: true });
+  const longShot = async (options: object = {}, agreedCompanies?: string[]) => {
+    expect(await start({ gameId: "long-shot", options, agreedCompanies })).toMatchObject({
+      success: true,
+    });
     await call("host", "game:move", { gameId: "long-shot", type: "start" });
     vi.advanceTimersByTime(3_500);
   };
@@ -164,6 +175,37 @@ describe("a topic for AI made questions", () => {
 
     await start({ gameId, options, agreedCompanies: companies });
     expect(writeQuestions).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the judge changes", { model: "clef-flash" }, { model: "jev" }, ["openai", "cloudflare"]],
+    ["the judge is switched on", { enabled: false }, { enabled: true }, ["openai"]],
+  ])("stays with the companies the host agreed to when %s during the game", async (_, before, after, agreed) => {
+    vi.stubEnv("TYPESAFE_API_KEY", "ts-fixture");
+    writeQuestions.mockResolvedValue(madeFromTopic);
+    const { answer, longShot, configure, lastState, seenBy } = meeting();
+    await configure({ enabled: true, ...before });
+    await longShot({ topic: "Atlantis", prompts: 3 }, agreed);
+    decide.mockClear();
+
+    await configure(after);
+    expect(lastState()).not.toHaveProperty("answersGoTo");
+    expect(await answer("ana", offList, ["openai", "cloudflare", "typesafe"])).toEqual({ success: true });
+    expect(decide).not.toHaveBeenCalled();
+    expect(seenBy("ana")).toMatchObject({ answer: null, lastMiss: { reason: "unknown" } });
+  });
+
+  it("goes with an answer to a judge the host agreed to, also after a change", async () => {
+    vi.stubEnv("TYPESAFE_API_KEY", "ts-fixture");
+    writeQuestions.mockResolvedValue(madeFromTopic);
+    const { answer, longShot, configure, lastState, seenBy } = meeting();
+    await longShot({ topic: "Atlantis", prompts: 3 }, ["openai", "cloudflare", "typesafe"]);
+    await configure({ model: "jev" });
+    expect(lastState().answersGoTo).toBe("typesafe");
+    decide.mockClear();
+    await answer("ana", offList, ["typesafe"]);
+    expect(JSON.stringify(decide.mock.calls)).toContain("Atlantis");
+    expect(seenBy("ana").answer?.text).toBe(offList);
   });
 
   it("is not asked about when the host wrote none", async () => {
