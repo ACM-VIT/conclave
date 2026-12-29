@@ -307,9 +307,25 @@ export const parseWeeklyAvailability = (
   updatedAt: now,
 });
 
+export type EventTypePatch = Partial<
+  Pick<
+    SchedulingEventType,
+    | "title"
+    | "slug"
+    | "description"
+    | "durationMinutes"
+    | "minimumNoticeMinutes"
+    | "bookingWindowDays"
+    | "bufferBeforeMinutes"
+    | "bufferAfterMinutes"
+    | "isActive"
+    | "requiresCalendar"
+  >
+>;
+
 export const newEventType = (
   profile: SchedulingProfile,
-  input: Partial<SchedulingEventType>,
+  input: EventTypePatch,
   options: { id: string; now: number; isSlugTaken: (candidate: string) => boolean },
 ): SchedulingEventType => {
   const title = sanitizeText(input.title, TITLE_MAX_LENGTH) || "30 min intro";
@@ -349,9 +365,9 @@ export const newEventType = (
   };
 };
 
-export const applyEventTypeInput = (
+export const applyEventTypePatch = (
   eventType: SchedulingEventType,
-  input: Partial<SchedulingEventType>,
+  input: EventTypePatch,
   options: { now: number; isSlugTaken: (candidate: string) => boolean },
 ): SchedulingEventType => {
   const next = { ...eventType };

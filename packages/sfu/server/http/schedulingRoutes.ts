@@ -17,6 +17,7 @@ import {
   generateAvailableSlots,
   isCalendarUsable,
   type BusyInterval,
+  type EventTypePatch,
 } from "../scheduling.js";
 import {
   BOOKING_GONE,
@@ -111,7 +112,7 @@ const normalizeText = (value: unknown, maxLength = MAX_TEXT_LENGTH): string =>
     ? value.trim().replace(/\s+/g, " ").slice(0, maxLength)
     : "";
 
-const eventTypeInput = (body: UntrustedRecord): Partial<SchedulingEventType> => ({
+const decodeEventTypePatch = (body: UntrustedRecord): EventTypePatch => ({
   title: readString(body, "title"),
   slug: readString(body, "slug"),
   description: readString(body, "description"),
@@ -344,7 +345,7 @@ export const registerSchedulingRoutes = (
       const profile = await requireHostProfile(req, res, { syncIdentity: true });
       if (!profile) return;
       const result = await state.controlPlane.commit(
-        createHostEventType(profile.id, eventTypeInput(requestBody(req))),
+        createHostEventType(profile.id, decodeEventTypePatch(requestBody(req))),
       );
       if (!result.ok) {
         sendFailure(res, result);
@@ -361,7 +362,7 @@ export const registerSchedulingRoutes = (
       const profile = await requireHostProfile(req, res, { syncIdentity: true });
       if (!profile) return;
       const result = await state.controlPlane.commit(
-        updateHostEventType(profile.id, String(req.params.id), eventTypeInput(requestBody(req))),
+        updateHostEventType(profile.id, String(req.params.id), decodeEventTypePatch(requestBody(req))),
       );
       if (!result.ok) {
         sendFailure(res, result);
