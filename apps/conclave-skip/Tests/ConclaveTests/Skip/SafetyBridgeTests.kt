@@ -154,10 +154,10 @@ class SafetyBridgeTests {
         override fun send(text: String) { messages.add(JSONObject(text)) }
         override fun close() {}
 
-        fun session(status: String, startedAt: Long? = null) {
+        fun session(status: String, startedAt: Long? = null, requestId: String? = null) {
             val session = JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe").put("qaModel", "gpt-5.6-terra")
                 .put("controller", JSONObject().put("userId", "me").put("displayName", "Me"))
-                .put("startedAt", startedAt ?: JSONObject.NULL)
+                .put("startedAt", startedAt ?: JSONObject.NULL).put("requestId", requestId)
             onMessage?.invoke(JSONObject().put("type", "snapshot").put("session", session).toString())
         }
 
@@ -339,7 +339,9 @@ class SafetyBridgeTests {
         wire.push("ai:changed", room(captions = "saaras:v3"))
         waitFor("the notes service is connected again") { sockets.size == 2 }
         assertEquals("the server did not say that the notes ended", "gpt-live-transcribe", state.captionModelInUse)
-        sockets[1].session("takeover_needed")
+        sockets[1].session("takeover_needed", requestId = "somebody-else")
+        assertNull("only the notes this phone started are taken over by itself", consent.prompt)
+        sockets[1].session("takeover_needed", requestId = sockets[0].messages.single().getString("requestId"))
         assertTrue(sockets[1].sent.isEmpty())
         assertEquals(listOf("Sarvam", "OpenAI"), consent.prompt!!.providers.toList())
         consent.accept(id = consent.prompt!!.id)

@@ -554,6 +554,7 @@ final class TranscriptService {
             } else if status == "takeover_needed",
                       recoverSessionAfterReconnect,
                       startedByThisClient,
+                      (session["requestId"] as? String) == latestStart.id,
                       state.canStart {
                 recoverSessionAfterReconnect = false
                 begin(NotesRequest(kind: .takeover, id: Self.newRequestId(), options: latestStart.options))

@@ -191,6 +191,23 @@ struct AISendGateTests {
         #expect(rig.worker.sent == ["session.takeover"] && rig.consent.prompt == nil)
     }
 
+    @Test func onlyTheNotesThisPhoneStartedAreTakenOverByItself() async throws {
+        for whose in ["mine", "bob"] {
+            let rig = AISendRig(notes: ["OpenAI"])
+            try await rig.connect()
+            try await rig.serverSends(AISendRig.room())
+            rig.viewModel.startTranscription()
+            let mine = try #require(rig.worker.messages.first?["requestId"] as? String)
+            if whose == "bob" { rig.say(["type": "error", "message": "Transcript is already controlled.", "requestId": mine]) }
+            let running = whose == "mine" ? mine : "bobs-start"
+            rig.session("live", controller: whose, startedAt: 1_000, requestId: running)
+            rig.worker.onClosed?("gone")
+            try await rig.connect()
+            rig.session("takeover_needed", controller: whose, startedAt: 1_000, requestId: running)
+            #expect(rig.worker.sent == (whose == "mine" ? ["session.takeover"] : []), "\(whose)")
+        }
+    }
+
     @Test func anAutomaticTakeoverWaitsForTheSettingsOfTheNewConnection() async throws {
         let rig = AISendRig(notes: ["OpenAI"])
         try await rig.connect()

@@ -97,6 +97,7 @@ final class AISendRig {
 
     let viewModel: MeetingViewModel
     private(set) var sockets: [WorkerSocket] = []
+    private var acceptedStart = ""
 
     var consent: AIConsentPresenter { viewModel.shell.aiConsent }
     var worker: WorkerSocket { sockets[sockets.count - 1] }
@@ -141,11 +142,12 @@ final class AISendRig {
     }
 
     func session(_ status: String, captions: String = openAITranscribe, text: String = gpt, controller: String = "bob",
-                 hearing: Any? = nil, startedAt: Any? = nil) {
+                 hearing: Any? = nil, startedAt: Any? = nil, requestId: String? = nil) {
         var session: [String: Any] = ["status": status, "transcriptModel": captions, "qaModel": text, "transportMode": "sfu",
                                       "controller": ["userId": controller, "displayName": controller]]
         if let hearing { session["hearingModel"] = hearing }
         if let startedAt { session["startedAt"] = startedAt }
+        session["requestId"] = requestId ?? acceptedStart
         say(["type": "snapshot", "session": session])
     }
 
@@ -169,6 +171,7 @@ final class AISendRig {
     func runNotes(captions: String = openAITranscribe, text: String = gpt) throws {
         viewModel.startTranscription(options: TranscriptStartOptions(transcriptModel: captions, qaModel: text))
         try #require(worker.sent == ["session.start"])
+        acceptedStart = try #require(worker.messages[0]["requestId"] as? String)
         accepts(consent.agreed(.liveNotes).map(\.rawValue), startedAt: 1_000)
         session("live", captions: captions, text: text, controller: "me", startedAt: 1_000)
     }
