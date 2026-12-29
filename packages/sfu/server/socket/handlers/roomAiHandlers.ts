@@ -12,6 +12,7 @@ import { config } from "../../../config/config.js";
 import { Admin } from "../../../config/classes/Admin.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { refreshGameCompany } from "./gameHandlers.js";
 
 export const registerRoomAiHandlers = (context: ConnectionContext): void => {
   const { socket, io } = context;
@@ -139,6 +140,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           const state = member.room.aiCredentials.status(readAiEnvironment(process.env));
           callback({ state });
           io.to(member.room.channelId).emit("ai:changed", state);
+          refreshGameCompany(io, member.room);
         } catch (error) { callback({ error: error instanceof Error ? error.message : "Could not save AI settings." }); }
         return;
       }
@@ -198,6 +200,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         );
         callback({ state });
         io.to(member.room.channelId).emit("ai:changed", state);
+        refreshGameCompany(io, member.room);
       } catch (error) {
         callback({
           error:

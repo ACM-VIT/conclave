@@ -1,3 +1,4 @@
+import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import { Logger } from "../../utilities/loggers.js";
 import { createRng, createSeed } from "./rng.js";
 import {
@@ -212,6 +213,7 @@ export class GameSession {
     payload: unknown,
     options: {
       decide: GameDecider | null;
+      company?: AiConsentCompany | null;
       signal: AbortSignal;
       receivedAt?: number;
       onError?: (error: unknown) => void;
@@ -237,6 +239,7 @@ export class GameSession {
           config: this.config,
           now,
           decide: options.decide,
+          company: options.company ?? null,
           signal: options.signal,
           cache: this.prepareCache,
           isAdmin: (id: string) => this.adminIds.has(id),

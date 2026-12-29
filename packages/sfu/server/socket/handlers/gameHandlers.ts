@@ -5,18 +5,26 @@ import { config as sfuConfig } from "../../../config/config.js";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import type { Room } from "../../../config/classes/Room.js";
 import { GameSession, type GameMoveResult } from "../../games/engine.js";
-import { createGameDecider } from "../../games/decisions.js";
+import { createGameDecider, gameDecisionCompany } from "../../games/decisions.js";
+import { aiConsentRefusal, type AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import type { AiEnvironment } from "@conclave/ai/models";
-import { GameContentGenerationError, gameContentTopic } from "../../games/aiContent.js";
+import {
+  GameContentGenerationError,
+  gameContentCompany,
+  gameContentTopic,
+} from "../../games/aiContent.js";
 import { normalizeConfig } from "../../games/config.js";
 import { getGameCatalog, getGameModule } from "../../games/registry.js";
 import type {
   GameCatalogEntry,
+  GameConfig,
   GameEndResponse,
   GameJoinResponse,
+  GameModule,
   GameMoveData,
   GameMoveResponse,
   GamePlayer,
+  GamePublicState,
   GameStartData,
   GameStartResponse,
   GameStateResponse,
@@ -86,6 +94,27 @@ const roomGameAiEnvironment = (room: Room): AiEnvironment => ({
     ? { CONCLAVE_ASSISTANT_MODEL: room.aiCredentials.assistantModel }
     : {}),
 });
+
+const questionCompanies = (
+  module: GameModule,
+  gameConfig: GameConfig,
+  aiEnvironment: AiEnvironment,
+): AiConsentCompany[] => {
+  const writer = module.generateContent ? gameContentCompany(gameConfig, aiEnvironment) : null;
+  if (!writer) return [];
+  const checker = module.checksGeneratedContent ? gameDecisionCompany(aiEnvironment) : null;
+  return checker ? [writer, checker] : [writer];
+};
+
+const publicGameState = (room: Room, session: GameSession, now: number): GamePublicState => {
+  const company = session.module.prepareMove
+    ? gameDecisionCompany(roomGameAiEnvironment(room))
+    : null;
+  return {
+    ...session.getPublicState(now),
+    ...(company ? { answersGoTo: company } : {}),
+  };
+};
 
 const stableDistinctId = (room: Room, clientId: string): string =>
   analyticsDistinctId(room.userKeysById.get(clientId) ?? clientId);
@@ -179,7 +208,7 @@ const broadcastGame = (io: SocketIOServer, room: Room): void => {
   const session = syncGameSessionRoomMembership(room);
   if (!session) return;
   const now = Date.now();
-  io.to(room.channelId).emit("game:state", session.getPublicState(now));
+  io.to(room.channelId).emit("game:state", publicGameState(room, session, now));
   for (const player of session.getPlayers()) {
     const client = room.clients.get(player.id);
     if (!client) continue;
@@ -197,6 +226,10 @@ const broadcastGame = (io: SocketIOServer, room: Room): void => {
       });
     }
   }
+};
+
+export const refreshGameCompany = (io: SocketIOServer, room: Room): void => {
+  if (room.gameSession?.module.prepareMove) broadcastGame(io, room);
 };
 
 const buildVoteState = (room: Room): GameVoteState | null => {
@@ -252,7 +285,7 @@ const buildGameStateResponse = (
   const now = Date.now();
   const response: GameStateResponse = {
     active: true,
-    public: session.getPublicState(now),
+    public: publicGameState(room, session, now),
     vote,
     selfId,
   };
@@ -378,6 +411,15 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
         respond(callback, {success: false, error: "A game is already starting."});
         return;
       }
+      const aiEnvironment = roomGameAiEnvironment(room);
+      const refusal = aiConsentRefusal(
+        questionCompanies(module, gameConfig, aiEnvironment),
+        data?.agreedCompanies,
+      );
+      if (refusal) {
+        respond(callback, { success: false, ...refusal });
+        return;
+      }
       const generation = new AbortController();
       room.gameGeneration = {controller: generation, requestedBy: hostId};
       try {
@@ -388,7 +430,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
             content = await module.generateContent({
               signal: generation.signal,
               players,
-              aiEnvironment: roomGameAiEnvironment(room),
+              aiEnvironment,
               config: gameConfig,
               now: Date.now(),
             });
@@ -639,8 +681,12 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
       const receivedAt = Date.now();
       let verified: unknown = null;
       if (session.module.prepareMove) {
+        const aiEnvironment = roomGameAiEnvironment(room);
+        const company = gameDecisionCompany(aiEnvironment);
+        const isAgreed = company !== null && !aiConsentRefusal([company], data.agreedCompanies);
         const prepared = await session.prepareMove(playerId, data.type, data.payload, {
-          decide: createGameDecider(roomGameAiEnvironment(room)),
+          decide: isAgreed ? createGameDecider(aiEnvironment) : null,
+          company,
           signal: new AbortController().signal,
           receivedAt,
           onError: (error) => Logger.warn("[Games] move check failed", describeDecisionError(error)),
