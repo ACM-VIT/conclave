@@ -2,7 +2,7 @@ import { holdsEmailAddress, publicName } from "@conclave/meeting-core/public-nam
 import type { Express, Request, Response } from "express";
 import { Logger } from "../../utilities/loggers.js";
 import {
-  asArray,
+  asUnknownArray,
   readCoercedBoolean,
   readCoercedNumber,
   readNumber,
@@ -411,7 +411,7 @@ export const registerSchedulingRoutes = (
           accessToken: normalizeIdentifier(body.accessToken, 4096),
           refreshToken: normalizeIdentifier(body.refreshToken, 4096),
           accessTokenExpiresAt: readNumber(body, "accessTokenExpiresAt") ?? null,
-          scopes: (asArray(body.scopes) ?? [])
+          scopes: (asUnknownArray(body.scopes) ?? [])
             .map((scope) => normalizeText(scope, 200))
             .filter(Boolean),
         }),
