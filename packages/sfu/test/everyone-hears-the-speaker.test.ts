@@ -205,7 +205,7 @@ describe("a speaker in a call", () => {
     await vi.waitFor(() => expect(listener.heard).toEqual(words));
   });
 
-  it("is silent when the last preference in a batch pauses the same listener", async () => {
+  it("is silent when a batch ends by pausing the same listener, and keeps the priority set before", async () => {
     const call = await startCall();
     const listener = await call.listen(call.join("ana"));
     const { consumerId } = listener;
@@ -225,8 +225,8 @@ describe("a speaker in a call", () => {
     expect(batch).toMatchObject({
       success: true,
       results: [
-        { success: true, consumerId, paused: true },
-        { success: true, consumerId, paused: true },
+        { success: true, consumerId, paused: true, priority: 100 },
+        { success: true, consumerId, paused: true, priority: 100 },
       ],
     });
   });

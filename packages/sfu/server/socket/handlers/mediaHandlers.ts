@@ -1775,9 +1775,11 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
         }>();
         for (const [index, update] of updates.entries()) {
           const consumerIdOrIndex = normalizeMediaId(update?.consumerId) ?? index;
-          const indexes = updatesByConsumer.get(consumerIdOrIndex)?.indexes ?? [];
-          indexes.push(index);
-          updatesByConsumer.set(consumerIdOrIndex, { update, indexes });
+          const earlier = updatesByConsumer.get(consumerIdOrIndex);
+          updatesByConsumer.set(consumerIdOrIndex, {
+            update: { ...earlier?.update, ...update },
+            indexes: [...(earlier?.indexes ?? []), index],
+          });
         }
 
         const results: SetConsumerPreferencesBatchResponse["results"] = [];
