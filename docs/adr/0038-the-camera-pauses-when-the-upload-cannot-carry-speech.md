@@ -20,7 +20,7 @@ Measured with a real Chrome and a shaped link:
 `useWeakUplinkCamera` alone decides whether the camera sends, and `producer.paused` is that decision.
 
 - **Pause** when the estimate stays at or below 65 kbps for 2 seconds and speech suffers: Chrome resends 20 or more speech packets a second, or the round trip is 400 ms longer than is normal for this link.
-- **Try again** 7 seconds after every pause, whatever the readings say. The camera sends normally during the trial.
+- **Try again** 5 seconds after every pause, whatever the readings say. The camera sends normally during the trial.
 - **End a trial** as soon as speech suffers: 20 or more resends a second, or a round trip 250 ms longer than without the camera.
 - **Keep the camera on** after 10 seconds without harm, or at once when the estimate reaches 90 kbps, more than a 100 kbps link ever gives beside speech. The round trip without the camera is then the link's new normal, so a link that stays slower does not pause the camera again.
 

@@ -237,12 +237,12 @@ describe("the camera on an upload too weak for speech", () => {
     expect(await call.secondsUntil(() => call.camera().paused, 5)).toBe(1);
   });
 
-  it("comes back for good within 10 s of the link recovering", async () => {
+  it("sends for good within 6 s of the link recovering", async () => {
     await pausedCall();
     await call.pass(30);
     call.become(OPEN);
 
-    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(10);
+    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(6);
     expect(call.othersCannotSee()).toBe(false);
   });
 
@@ -251,7 +251,7 @@ describe("the camera on an upload too weak for speech", () => {
     await call.pass(30);
     call.become({ ...OPEN, estimateKbps: 45 });
 
-    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(10);
+    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(6);
     expect(call.othersCannotSee()).toBe(false);
   });
 
@@ -270,7 +270,7 @@ describe("the camera on an upload too weak for speech", () => {
   it("clears the notice as soon as the camera has more room than a weak link gives", async () => {
     await pausedCall();
     call.become({ ...OPEN, estimateKbps: 45 });
-    expect(await call.secondsUntil(() => !call.camera().paused, 10)).toBeLessThanOrEqual(8);
+    expect(await call.secondsUntil(() => !call.camera().paused, 10)).toBeLessThanOrEqual(6);
     expect(call.othersCannotSee()).toBe(true);
     call.become({ ...OPEN, estimateKbps: 100 });
 
@@ -285,7 +285,7 @@ describe("the camera on an upload too weak for speech", () => {
     await call.pass(20);
     call.become({ ...OPEN, estimateKbps: 50, rttMs });
 
-    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(10);
+    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(6);
     expect(call.othersCannotSee()).toBe(false);
   });
 
@@ -297,7 +297,7 @@ describe("the camera on an upload too weak for speech", () => {
     await call.pass(20);
     call.become({ ...OPEN, estimateKbps: 50, ...change });
 
-    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(10);
+    expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(6);
     expect(call.othersCannotSee()).toBe(false);
   });
 
@@ -310,7 +310,7 @@ describe("the camera on an upload too weak for speech", () => {
     }
     call.become({ ...OPEN, estimateKbps: 45 });
 
-    expect(await call.lastPausedSecond(60)).toBeLessThanOrEqual(10);
+    expect(await call.lastPausedSecond(60)).toBeLessThanOrEqual(6);
     expect(call.othersCannotSee()).toBe(false);
   });
 
@@ -323,8 +323,8 @@ describe("the camera on an upload too weak for speech", () => {
       expect(call.othersCannotSee()).toBe(true);
     }
     const waits = sending.slice(1).map((second, index) => second - sending[index]!);
-    expect(sending[0]).toBeLessThanOrEqual(8);
-    expect(Math.max(...waits)).toBeLessThanOrEqual(9);
+    expect(sending[0]).toBeLessThanOrEqual(6);
+    expect(Math.max(...waits)).toBeLessThanOrEqual(7);
     expect(sending.length).toBeLessThan(40);
   });
 
