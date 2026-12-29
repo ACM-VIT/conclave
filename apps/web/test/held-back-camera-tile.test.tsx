@@ -2,9 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import GridLayout from "../src/app/components/GridLayout";
 import LocalVideoTile from "../src/app/components/LocalVideoTile";
-import { DEFAULT_MEET_VIEW_SETTINGS } from "../src/app/lib/meet-view";
 
 vi.mock("../src/app/components/games/GameTileOverlay", () => ({
   default: () => null,

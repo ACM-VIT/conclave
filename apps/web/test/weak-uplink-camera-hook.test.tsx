@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWeakUplinkCamera } from "../src/app/hooks/useWeakUplinkCamera";
+import type { ConnectionState } from "../src/app/lib/types";
 
 type Link = {
   estimateKbps: number | null;
@@ -34,61 +35,69 @@ const fakeCamera = (id: string) => {
 const mountCall = async (start: Link = OPEN) => {
   let withCamera = start;
   let withoutCamera = start;
-  let responses = 0;
-  let reportAt = 0;
-  let resends = 0;
-  const transport = {
-    closed: false,
-    getStats: async () => {
-      const link = videoProducerRef.current?.paused ? withoutCamera : withCamera;
-      responses += 1;
-      resends += link.speechResends;
-      if (link.reporting) reportAt = Date.now();
-      return new Map<string, object>([
-        [
-          "pair",
-          {
-            type: "candidate-pair",
-            nominated: true,
-            responsesReceived: responses,
-            currentRoundTripTime: link.rttMs / 1000,
-            ...(link.estimateKbps === null
-              ? {}
-              : { availableOutgoingBitrate: link.estimateKbps * 1000 }),
-          },
-        ],
-        [
-          "speech",
-          {
-            type: "remote-inbound-rtp",
-            kind: "audio",
-            timestamp: reportAt,
-            roundTripTime: link.reporting ? link.rttMs / 1000 : 9,
-          },
-        ],
-        [
-          "sent-speech",
-          {
-            type: "outbound-rtp",
-            kind: "audio",
-            timestamp: Date.now(),
-            retransmittedPacketsSent: resends,
-          },
-        ],
-        [
-          "stopped-layer",
-          {
-            type: "remote-inbound-rtp",
-            kind: "video",
-            timestamp: 1,
-            fractionLost: 1,
-            roundTripTime: 9,
-          },
-        ],
-      ]);
-    },
+  let pairId = "pair-1";
+  const retiredPairs = new Map<string, object>();
+  const makeTransport = () => {
+    let checks = 0;
+    let responses = 0;
+    let reportAt = 0;
+    let resends = 0;
+    return {
+      closed: false,
+      getStats: async () => {
+        const link = videoProducerRef.current?.paused ? withoutCamera : withCamera;
+        if (checks % 3 === 0) responses += 1;
+        checks += 1;
+        resends += link.speechResends;
+        if (link.reporting) reportAt = Date.now();
+        return new Map<string, object>([
+          ["transport", { type: "transport", selectedCandidatePairId: pairId }],
+          ...retiredPairs,
+          [
+            pairId,
+            {
+              type: "candidate-pair",
+              nominated: true,
+              responsesReceived: responses,
+              currentRoundTripTime: link.rttMs / 1000,
+              ...(link.estimateKbps === null
+                ? {}
+                : { availableOutgoingBitrate: link.estimateKbps * 1000 }),
+            },
+          ],
+          [
+            "speech",
+            {
+              type: "remote-inbound-rtp",
+              kind: "audio",
+              timestamp: reportAt,
+              roundTripTime: link.reporting ? link.rttMs / 1000 : 9,
+            },
+          ],
+          [
+            "sent-speech",
+            {
+              type: "outbound-rtp",
+              kind: "audio",
+              timestamp: Date.now(),
+              retransmittedPacketsSent: resends,
+            },
+          ],
+          [
+            "stopped-layer",
+            {
+              type: "remote-inbound-rtp",
+              kind: "video",
+              timestamp: 1,
+              fractionLost: 1,
+              roundTripTime: 9,
+            },
+          ],
+        ]);
+      },
+    };
   };
-  const producerTransportRef = { current: transport as unknown as Transport };
+  const producerTransportRef = { current: makeTransport() as unknown as Transport };
   const videoProducerRef = {
     current: fakeCamera("camera-1") as ReturnType<typeof fakeCamera> | null,
   };
@@ -97,7 +106,7 @@ const mountCall = async (start: Link = OPEN) => {
   const onHeldBackChange = (next: boolean) => {
     heldBack = next;
   };
-  let props = { enabled: true, isCameraOff: false };
+  let props = { connectionState: "joined" as ConnectionState, isCameraOff: false };
   function Call() {
     useWeakUplinkCamera({
       ...props,
@@ -122,6 +131,14 @@ const mountCall = async (start: Link = OPEN) => {
     become: (next: Link, cameraPaused = next) => {
       withCamera = next;
       withoutCamera = cameraPaused;
+    },
+    restartIce: async () => {
+      const report = await producerTransportRef.current.getStats();
+      retiredPairs.set(pairId, { ...report.get(pairId), currentRoundTripTime: 1.8 });
+      pairId = "pair-2";
+    },
+    rebuildTransport: () => {
+      producerTransportRef.current = makeTransport() as unknown as Transport;
     },
     camera: () => videoProducerRef.current!,
     replaceCamera: (id: string) => {
@@ -205,6 +222,61 @@ describe("the camera on an upload too weak for speech", () => {
     }
 
     expect(call.camera().paused).toBe(true);
+  });
+
+  it("keeps sending on a slower link after one that was as fast as a local network", async () => {
+    call = await mountCall({ ...OPEN, rttMs: 0 });
+    await call.pass(10);
+    const slower = { ...OPEN, rttMs: 450 };
+    call.become(slower);
+    await call.pass(600);
+    call.become({ ...slower, estimateKbps: 50 });
+
+    expect(await call.lastPausedSecond(10)).toBe(0);
+  });
+
+  it("returns after the connection moved to a better path", async () => {
+    await pausedCall();
+    await call.restartIce();
+    call.become(OPEN);
+
+    expect(await call.secondsUntil(() => !call.othersCannotSee(), 30)).toBeLessThanOrEqual(12);
+    expect(call.camera().paused).toBe(false);
+  });
+
+  it("tells the person nothing about the last room in the next one", async () => {
+    await pausedCall();
+    await call.set({ connectionState: "disconnected" });
+    expect(call.othersCannotSee()).toBe(false);
+
+    call.replaceCamera("camera-2");
+    call.rebuildTransport();
+    call.become(OPEN);
+    await call.set({ connectionState: "joined" });
+    expect(await call.lastPausedSecond(20)).toBe(0);
+    expect(call.othersCannotSee()).toBe(false);
+  });
+
+  it("does not judge a new connection by the estimate of the last one", async () => {
+    call = await mountCall();
+    await call.pass(10);
+    call.become({ ...OPEN, estimateKbps: 50 });
+    await call.pass(3);
+    call.rebuildTransport();
+    call.become({ ...OPEN, estimateKbps: null, rttMs: 600 });
+
+    expect(await call.lastPausedSecond(10)).toBe(0);
+  });
+
+  it("does not take a new connection without an estimate for one with room", async () => {
+    await pausedCall();
+    call.rebuildTransport();
+    call.become({ ...OPEN, estimateKbps: null });
+    await call.secondsUntil(() => !call.camera().paused, 15);
+    await call.pass(5);
+
+    expect(call.camera().paused).toBe(false);
+    expect(call.othersCannotSee()).toBe(true);
   });
 
   it("is left alone on an open link", async () => {
@@ -411,7 +483,7 @@ describe("the camera on an upload too weak for speech", () => {
 
   it("stays paused while the call reconnects", async () => {
     await pausedCall();
-    await call.set({ enabled: false });
+    await call.set({ connectionState: "reconnecting" });
     await call.pass(5);
 
     expect(call.camera().paused).toBe(true);

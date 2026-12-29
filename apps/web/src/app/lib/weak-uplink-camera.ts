@@ -6,6 +6,7 @@ export type UplinkSample = {
 
 export type UplinkReportMarks = {
   estimateBps: number | null;
+  pairId: string | null;
   pairResponses: number;
   audioReportAt: number;
   speechResends: number;
@@ -39,20 +40,23 @@ export const INITIAL_WEAK_UPLINK_CAMERA = sending(null);
 
 export const NO_UPLINK_REPORTS: UplinkReportMarks = {
   estimateBps: null,
+  pairId: null,
   pairResponses: 0,
   audioReportAt: 0,
   speechResends: 0,
   speechCountedAt: 0,
 };
 
-const learnRtt = (
-  usualRttMs: number | null,
-  rttMs: number | null,
-  drift = USUAL_RTT_DRIFT,
-): number | null =>
+const lowestRtt = (usualRttMs: number | null, rttMs: number | null): number | null =>
   rttMs === null || usualRttMs === null
     ? (rttMs ?? usualRttMs)
-    : Math.min(rttMs, usualRttMs * drift);
+    : Math.min(rttMs, usualRttMs);
+
+const learnRtt = (usualRttMs: number | null, rttMs: number | null): number | null =>
+  lowestRtt(
+    usualRttMs === null ? null : Math.max(usualRttMs * USUAL_RTT_DRIFT, usualRttMs + 1),
+    rttMs,
+  );
 
 const suffers = (
   { rttMs, speechResendsPerSecond }: UplinkSample,
@@ -80,7 +84,7 @@ export const stepWeakUplinkCamera = (
         return sending(learnRtt(state.usualRttMs, sample.rttMs));
       }
       const weakSinceMs = state.weakSinceMs ?? nowMs;
-      const usualRttMs = learnRtt(state.usualRttMs, sample.rttMs, 1);
+      const usualRttMs = lowestRtt(state.usualRttMs, sample.rttMs);
       const suffered = state.suffered || suffers(sample, usualRttMs, RTT_RISE_TO_PAUSE_MS);
       return suffered && nowMs - weakSinceMs >= WEAK_FOR_MS
         ? pause()
@@ -96,7 +100,7 @@ export const stepWeakUplinkCamera = (
     }
     case "trial": {
       if (suffers(sample, state.usualRttMs, RTT_RISE_TO_END_TRIAL_MS)) return pause();
-      return estimateBps >= ROOMY_ESTIMATE_BPS || nowMs - state.sinceMs >= TRIAL_MS
+      return (sample.estimateBps ?? 0) >= ROOMY_ESTIMATE_BPS || nowMs - state.sinceMs >= TRIAL_MS
         ? sending(state.usualRttMs)
         : state;
     }
@@ -120,11 +124,16 @@ export const readUplinkSample = (
     if (seconds === null) return;
     sample.rttMs = Math.max(sample.rttMs ?? 0, seconds * 1000);
   };
+  let selectedPairId: unknown;
   report.forEach((row: Record<string, unknown>) => {
-    if (row.type === "candidate-pair" && row.nominated === true) {
+    if (row.type === "transport") selectedPairId = row.selectedCandidatePairId ?? selectedPairId;
+  });
+  report.forEach((row: Record<string, unknown>, id) => {
+    if (row.type === "candidate-pair" && id === selectedPairId) {
       sample.estimateBps = finite(row.availableOutgoingBitrate) ?? sample.estimateBps;
       const responses = finite(row.responsesReceived) ?? 0;
-      if (responses !== marks.pairResponses) {
+      if (id !== marks.pairId || responses !== marks.pairResponses) {
+        next.pairId = id;
         next.pairResponses = responses;
         noteRtt(finite(row.currentRoundTripTime));
       }

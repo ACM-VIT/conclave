@@ -3112,7 +3112,7 @@ export default function MeetsClient({
     videoProducerRef: refs.videoProducerRef,
   });
   useWeakUplinkCamera({
-    enabled: connectionState === "joined",
+    connectionState,
     isCameraOff,
     producerTransportRef: refs.producerTransportRef,
     videoProducerRef: refs.videoProducerRef,
