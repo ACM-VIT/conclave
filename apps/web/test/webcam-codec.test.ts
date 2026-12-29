@@ -695,14 +695,14 @@ describe("webcam encoding topology", () => {
         active: true,
         scaleResolutionDownBy: 2,
         maxBitrate: 91_000,
-        maxFramerate: 12,
+        maxFramerate: 15,
       }),
       expect.objectContaining({
         rid: "h",
         active: true,
         scaleResolutionDownBy: 1,
         maxBitrate: 260_000,
-        maxFramerate: 20,
+        maxFramerate: 120,
       }),
       expect.objectContaining({ rid: "f", active: false }),
     ]);
@@ -740,7 +740,7 @@ describe("webcam encoding topology", () => {
         active: true,
         scaleResolutionDownBy: 4,
         maxBitrate: 80_000,
-        maxFramerate: 12,
+        maxFramerate: 13,
       }),
       expect.objectContaining({
         rid: "h",
@@ -840,14 +840,14 @@ describe("webcam encoding topology", () => {
         active: true,
         scaleResolutionDownBy: 2,
         maxBitrate: 250_000,
-        maxFramerate: 30,
+        maxFramerate: 120,
       }),
       expect.objectContaining({
         rid: "f",
         active: true,
         scaleResolutionDownBy: 1,
         maxBitrate: 1_650_000,
-        maxFramerate: 30,
+        maxFramerate: 120,
       }),
     ]);
 
@@ -859,14 +859,14 @@ describe("webcam encoding topology", () => {
         active: true,
         scaleResolutionDownBy: 2,
         maxBitrate: 91_000,
-        maxFramerate: 12,
+        maxFramerate: 15,
       }),
       expect.objectContaining({
         rid: "h",
         active: true,
         scaleResolutionDownBy: 1,
         maxBitrate: 260_000,
-        maxFramerate: 20,
+        maxFramerate: 120,
       }),
       expect.objectContaining({ rid: "f", active: false }),
     ]);
@@ -1036,7 +1036,7 @@ describe("webcam encoding topology", () => {
         rid: "q",
         active: true,
         maxBitrate: 35_000,
-        maxFramerate: 12,
+        maxFramerate: 14,
         priority: "low",
         networkPriority: "low",
       }),
@@ -1050,7 +1050,7 @@ describe("webcam encoding topology", () => {
         rid: "f",
         active: true,
         maxBitrate: 1_750_000,
-        maxFramerate: 30,
+        maxFramerate: 120,
         scaleResolutionDownBy: 1,
       }),
     ]);
@@ -1239,13 +1239,13 @@ describe("webcam encoding topology", () => {
         rid: "h",
         active: true,
         maxBitrate: 250_000,
-        maxFramerate: 30,
+        maxFramerate: 120,
       }),
       expect.objectContaining({
         rid: "f",
         active: true,
         maxBitrate: 1_650_000,
-        maxFramerate: 30,
+        maxFramerate: 120,
       }),
     ]);
     expect(producer.setMaxSpatialLayer).not.toHaveBeenCalled();
@@ -1303,7 +1303,7 @@ describe("webcam encoding topology", () => {
     expect(setParameters).toHaveBeenCalledTimes(2);
     expect(currentParameters.encodings[2]).toMatchObject({
       maxBitrate: 1_650_000,
-      maxFramerate: 30,
+      maxFramerate: 120,
     });
   });
 
