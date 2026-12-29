@@ -22,7 +22,7 @@ Wrong codes are counted per webinar on the SFU that has the room. A person, by a
 ## Consequences
 
 - A code set live holds for the rest of the webinar, on every server, and shows in the schedule.
-- The host is told when a code cannot be saved, and the old one stays.
+- The host is told when a code cannot be saved, in the schedule or in the recovery record, and the old one stays. A change that also holds something not valid, such as a taken link, changes nothing.
 - A guest on the same network as someone guessing hard can be told to wait. Signing in gets past that, because an account only has its own budget. Other networks notice nothing.
 - The network is the peer's address, or the last address in `X-Forwarded-For` when the peer is this machine. The proxy in front of the SFU has to add the address it saw, which Caddy does. Without it all guests share one budget.
 - An IPv6 network is its first 64 bits, since one household can use any address in them.

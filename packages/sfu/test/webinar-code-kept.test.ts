@@ -132,6 +132,26 @@ describe("a webinar whose code cannot be read", () => {
     expect(await answers(sfu, linkSlug, "Eve", [LIVE])).toMatchObject([WATCHING]);
   });
 
+  it("keeps an unscheduled webinar's old code and says so when a new one cannot be saved", async () => {
+    const stores = durable();
+    let isDown = false;
+    const recovery: Durable["recovery"] = {
+      ...stores.recovery,
+      write: (...record) => (isDown ? Promise.reject(new Error("the disk is full")) : stores.recovery.write(...record)),
+    };
+    const sfu = await startSfu({ ...stores, recovery });
+    const host = await hostOf(sfu, ROOM);
+    await host.ask("webinar:updateConfig", { enabled: true, inviteCode: CODE });
+    const { slug } = await host.ask("webinar:generateLink");
+    isDown = true;
+
+    for (const inviteCode of [LIVE, null]) {
+      expect(await host.tell("webinar:updateConfig", { inviteCode })).toEqual({ error: "Couldn't save, try again." });
+    }
+
+    expect(await answers(sfu, slug, "Eve", [undefined, LIVE, CODE])).toMatchObject([NEEDS_CODE, WRONG_CODE, WATCHING]);
+  });
+
   it("keeps the old code and says so when a new one cannot be saved", async () => {
     const stores = durable();
     let isDown = false;
@@ -151,6 +171,24 @@ describe("a webinar whose code cannot be read", () => {
 
     expect(await answers(sfu, linkSlug, "Eve", [LIVE, CODE])).toMatchObject([WRONG_CODE, WATCHING]);
     expect(await stores.schedule.read(webinarById(id))).toMatchObject({ requiresInviteCode: true });
+  });
+});
+
+describe("a settings change that is refused", () => {
+  it.each([
+    { reason: "the attendee cap is not valid", refused: { maxAttendees: 0 } },
+    { reason: "the link is too short", refused: { linkSlug: "a" } },
+    { reason: "the link belongs to another webinar", refused: { linkSlug: "keynote" } },
+  ])("leaves the code as it was when $reason", async ({ refused }) => {
+    const { stores, first } = await twoSfus();
+    await scheduled(stores, { linkSlug: "keynote" });
+    const { roomId, linkSlug } = await scheduled(stores, { inviteCode: CODE });
+    const host = await hostOf(first, roomId);
+
+    expect((await host.tell("webinar:updateConfig", { inviteCode: null, qaEnabled: false, ...refused })).error).toBeTruthy();
+
+    expect(await host.ask("webinar:getConfig")).toMatchObject({ requiresInviteCode: true, qaEnabled: true });
+    expect(await answers(first, linkSlug, "Eve", [undefined])).toEqual([NEEDS_CODE]);
   });
 });
 

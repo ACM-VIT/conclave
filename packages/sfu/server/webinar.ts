@@ -113,6 +113,8 @@ const normalizeInviteCode = (value: unknown): string => {
   return normalized;
 };
 
+export const WEBINAR_LINK_IN_USE = "This webinar link code is already in use.";
+
 export const UNREADABLE_INVITE_CODE_HASH = "unreadable";
 
 export const hashWebinarInviteCode = (inviteCode: string): string =>
@@ -197,6 +199,30 @@ export const clearWebinarLinkSlug = (options: {
   return true;
 };
 
+const freeWebinarLinkSlug = (
+  webinarLinks: ReadonlyMap<string, WebinarLinkTarget>,
+  channelId: string,
+  slug: string,
+): string => {
+  const normalizedSlug = normalizeWebinarLinkSlug(slug);
+  const existingTarget = webinarLinks.get(normalizedSlug);
+  if (existingTarget && existingTarget.roomChannelId !== channelId) {
+    throw new Error(WEBINAR_LINK_IN_USE);
+  }
+  return normalizedSlug;
+};
+
+export const assertWebinarUpdateFits = (options: {
+  update: Pick<WebinarUpdateRequest, "maxAttendees">;
+  linkSlug: string;
+  webinarLinks: ReadonlyMap<string, WebinarLinkTarget>;
+  channelId: string;
+}): void => {
+  const { update, linkSlug, webinarLinks, channelId } = options;
+  if (typeof update.maxAttendees === "number") normalizeWebinarMaxAttendees(update.maxAttendees);
+  if (linkSlug) freeWebinarLinkSlug(webinarLinks, channelId, linkSlug);
+};
+
 export const setCustomWebinarLinkSlug = (options: {
   webinarConfig: WebinarRoomConfig;
   webinarLinks: Map<string, WebinarLinkTarget>;
@@ -204,13 +230,8 @@ export const setCustomWebinarLinkSlug = (options: {
   slug: string;
 }): { slug: string; changed: boolean } => {
   const { webinarConfig, webinarLinks, room } = options;
-  const normalizedSlug = normalizeWebinarLinkSlug(options.slug);
+  const normalizedSlug = freeWebinarLinkSlug(webinarLinks, room.channelId, options.slug);
   const currentSlug = webinarConfig.linkSlug;
-
-  const existingTarget = webinarLinks.get(normalizedSlug);
-  if (existingTarget && existingTarget.roomChannelId !== room.channelId) {
-    throw new Error("This webinar link code is already in use.");
-  }
 
   if (currentSlug && currentSlug !== normalizedSlug) {
     const currentTarget = webinarLinks.get(currentSlug);

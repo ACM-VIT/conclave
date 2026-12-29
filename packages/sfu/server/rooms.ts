@@ -442,12 +442,16 @@ export const noteMeetingOver = (
   );
 };
 
-export const noteRoomRunning = (state: SfuState, room: Room): void => {
-  if (!room.recordsItsCall) return;
+export const saveRoomRunning = (state: SfuState, room: Room): Promise<boolean> => {
+  if (!room.recordsItsCall) return Promise.resolve(true);
   const record = state.roomRecovery.runningRecord(room);
-  void writeSharedRoomState(state, room, "its recovery record", (generation) =>
+  return writeSharedRoomState(state, room, "its recovery record", (generation) =>
     state.roomRecovery.saveRecord(room, record, generation),
   );
+};
+
+export const noteRoomRunning = (state: SfuState, room: Room): void => {
+  void saveRoomRunning(state, room);
 };
 
 // A change to who hosts, or to who has to be let in again, goes to the
