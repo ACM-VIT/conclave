@@ -94,6 +94,7 @@ final class SocketIOManager {
     var testProducers: [ProducerInfo] = []
 
     var testSendChatError: Error?
+    var testSendChatResponse: ChatMessage?
 
     var testLastSendSuppressedEmbeds = false
     var testChatReactionError: Error?
@@ -180,6 +181,7 @@ final class SocketIOManager {
     func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false) async throws -> ChatMessage {
         if let error = testSendChatError { throw error }
         testLastSendSuppressedEmbeds = suppressEmbeds
+        if let response = testSendChatResponse { return response }
         return ChatMessage(userId: "local", displayName: "You", content: content, gif: gif, image: image, replyTo: replyTo,
                            suppressEmbeds: suppressEmbeds)
     }
