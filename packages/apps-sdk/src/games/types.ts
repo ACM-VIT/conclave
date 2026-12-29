@@ -1,3 +1,5 @@
+import type { AiProvider } from "@conclave/ai/models";
+
 export type GamePlayer = {
   id: string;
   name: string;
@@ -62,11 +64,22 @@ export type GamePublicState = {
   config: GameConfig;
   pendingJoiners: GamePlayer[];
   canJoinLate: boolean;
+  answersGoTo?: AiProvider;
 };
 
 export type GameMoveResult = {
   success: boolean;
   error?: string;
+  cancelled?: boolean;
+};
+
+export type GameAiConsent = {
+  agreedCompanies: (use: "gameQuestions" | "gameAnswers") => readonly AiProvider[];
+  agreeToStart: (
+    response: GameMoveResult,
+    sentCompanies: readonly AiProvider[],
+    signal: AbortSignal,
+  ) => Promise<"agreed" | "declined" | "not_asked">;
 };
 
 export type GameUser = {

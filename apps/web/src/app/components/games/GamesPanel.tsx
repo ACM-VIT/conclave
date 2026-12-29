@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useGame } from "@conclave/apps-sdk";
-import type { GameConfig, GameOptionSpec } from "@conclave/apps-sdk";
+import type { GameConfig, GameMoveResult, GameOptionSpec } from "@conclave/apps-sdk";
 import { color, radius } from "@conclave/ui-tokens";
 import {
   GAME_DOCK_PANEL_CLASS,
@@ -122,12 +122,12 @@ export function GamesPanel({
   const [error, setError] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<CatalogEntry | null>(null);
 
-  const run = async (fn: () => Promise<{ success: boolean; error?: string }>) => {
+  const run = async (fn: () => Promise<GameMoveResult>) => {
     setBusy(true);
     setError(null);
     const result = await fn();
     setBusy(false);
-    if (!result.success) setError(result.error ?? "Something went wrong");
+    if (!result.success && !result.cancelled) setError(result.error ?? "Something went wrong");
     return result.success;
   };
 

@@ -37,6 +37,7 @@ import MeetsWaitingScreen from "./components/MeetsWaitingScreen";
 import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
+import GameAnswersConsent from "./components/games/GameAnswersConsent";
 import InCallNoticeCard from "./components/InCallNoticeCard";
 import PersonSafetyProvider from "./components/PersonSafety";
 import {
@@ -82,6 +83,7 @@ import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-c
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
 import { useAiConsent } from "./hooks/useAiConsent";
+import { useGameAiConsent } from "./hooks/useGameAiConsent";
 import { useHiddenSenders } from "./hooks/useHiddenSenders";
 import { useLiveNotesNotice } from "./hooks/useLiveNotesNotice";
 import {
@@ -1146,6 +1148,7 @@ export default function MeetsClient({
     agreedCompanies,
     agreeAfterRefusal,
   } = useAiConsent(isInMeeting, loadRoomAi);
+  const gameAiConsent = useGameAiConsent({ agreedCompanies, agreeAfterRefusal });
   const {
     ttsSpeakerId,
     activeTtsMessageId,
@@ -3372,6 +3375,7 @@ export default function MeetsClient({
           user={appsUser}
           isAdmin={canModerateMeeting}
           isReadOnly={isReadOnlyObserver}
+          aiConsent={gameAiConsent}
         >
           <AuthorityProvider
             socket={appsSocket}
@@ -3385,7 +3389,9 @@ export default function MeetsClient({
                 senders={hiddenSenders}
                 submitReport={submitMeetingReport}
               >
-                {content}
+                <GameAnswersConsent request={aiConsentRequest} askAiUse={askAiUse}>
+                  {content}
+                </GameAnswersConsent>
               </PersonSafetyProvider>
               <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />
             </MeetVolumeProvider>
