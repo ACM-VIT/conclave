@@ -203,9 +203,9 @@ enum TranscriptViewPolicy {
         return TranscriptHostKind.following
     }
 
-    static func canStop(capability: Bool, isController: Bool, phase: LiveNotesPhase) -> Bool {
+    static func canStop(isAllowed: Bool, phase: LiveNotesPhase) -> Bool {
         let running = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live || phase == LiveNotesPhase.paused
-        return running && (capability || isController)
+        return running && isAllowed
     }
 
     static func canPause(canStop: Bool, phase: LiveNotesPhase) -> Bool {

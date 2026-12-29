@@ -519,16 +519,23 @@ struct TRN2TranscriptPanelTests {
     }
 
     @Test func whoeverStartedTheNotesCanStopThemWithoutBeingHost() async throws {
-        let rig = AISendRig()
+        let rig = AISendRig(notes: ["OpenAI"])
         rig.viewModel.socketManager.testTranscriptToken = TranscriptTokenResponse(
             roomId: "room-a", workerUrl: "http://127.0.0.1:9", token: "t", expiresAt: 0,
             capabilities: TranscriptTokenCapabilities(start: true, takeover: true, stop: false, ask: true, relayAudio: false))
         rig.viewModel.applyLocalJoinIdentity(SfuJoinIdentity(userKey: "guest-ivy", userId: "guest-ivy#s"), isHostHint: false)
         try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
         let transcript = rig.viewModel.shell.transcript
         transcript.apply(rig.viewModel.makeTranscriptInputs())
         rig.session("live", controller: "guest-ivy#s")
         #expect(transcript.snapshot.host == .you && transcript.snapshot.canStop && transcript.snapshot.canPause)
+        #expect(transcript.pause() && rig.worker.sent == ["session.pause"])
+        rig.session("paused", controller: "guest-ivy#s")
+        #expect(transcript.resume() && rig.worker.sent == ["session.pause", "session.resume"])
+        rig.session("paused", controller: "guest-ivy#s")
+        transcript.requestStop()
+        #expect(transcript.confirmStop() && rig.worker.sent == ["session.pause", "session.resume", "session.stop"])
         rig.session("live", controller: "guest-ivy#another-tab")
         #expect(transcript.snapshot.host == .named && !transcript.snapshot.canStop)
     }
@@ -540,8 +547,8 @@ struct TRN2TranscriptPanelTests {
         #expect(TranscriptViewPolicy.status(phase: .live, link: .reconnecting) == .reconnecting)
         #expect(TranscriptViewPolicy.status(phase: .ended, link: .reconnecting) == .ended)
         #expect(TranscriptViewPolicy.host(phase: .live, controllerName: "", controllerUserId: "", localUserId: "me") == .following)
-        #expect(TranscriptViewPolicy.canStop(capability: false, isController: true, phase: .live))
-        #expect(!TranscriptViewPolicy.canStop(capability: true, isController: false, phase: .ended))
+        #expect(TranscriptViewPolicy.canStop(isAllowed: true, phase: .live))
+        #expect(!TranscriptViewPolicy.canStop(isAllowed: true, phase: .ended))
         #expect(TranscriptAnnouncementPolicy.transition(from: .starting, to: .live) == .started)
         #expect(TranscriptAnnouncementPolicy.transition(from: .live, to: .paused) == .paused)
         #expect(TranscriptAnnouncementPolicy.transition(from: .stopping, to: .ended) == .stopped)

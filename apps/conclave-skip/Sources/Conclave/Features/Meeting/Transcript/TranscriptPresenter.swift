@@ -408,6 +408,7 @@ final class TranscriptPresenter {
         }
         feed.reset()
         _ = next.feedEngine.drainChanges()
+        next.localUserId = inputs.localUserId
         feed.setLocalUserId(inputs.localUserId, engine: next.feedEngine)
         feed.apply(TranscriptFeedChange.full(), engine: next.feedEngine)
         minutes.apply(next.minutes)
@@ -424,6 +425,7 @@ final class TranscriptPresenter {
         }
         inputs = next
         if previous.localUserId != next.localUserId, let state = state {
+            state.localUserId = next.localUserId
             feed.setLocalUserId(next.localUserId, engine: state.feedEngine)
         }
         if next.recap != lastRecap {
@@ -739,8 +741,7 @@ final class TranscriptPresenter {
         let link = state.link
         let issue = state.issue
         let provider = TranscriptConfiguration.provider(for: state.sessionTranscriptModel)
-        let isController = !state.controllerUserId.isEmpty && state.controllerUserId == inputs.localUserId
-        let canStop = TranscriptViewPolicy.canStop(capability: state.canStop, isController: isController, phase: phase)
+        let canStop = TranscriptViewPolicy.canStop(isAllowed: state.canStop, phase: phase)
         let canPause = TranscriptViewPolicy.canPause(canStop: canStop, phase: phase)
         let keys = TranscriptKeys.make(isKnown: state.providerKeyAvailabilityKnown && aiConsent.knowsRoom,
                                        workerHasOpenAI: state.globalOpenAIKeyAvailable, workerHasSarvam: state.globalSarvamKeyAvailable,
