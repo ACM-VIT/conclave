@@ -1,0 +1,187 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { updateWebinar, webinarById } from "../server/controlPlane/webinarCommands.js";
+import { done } from "../server/controlPlane/model.js";
+import type { ControlPlaneStore } from "../server/controlPlane/store.js";
+import { closeRecordedCalls, durable, startSfu, type Durable, type Sfu } from "./support/recordedCall.js";
+import {
+  account,
+  CODE,
+  drain,
+  hostOf,
+  loseConnection,
+  moveToAudience,
+  NEEDS_CODE,
+  ROOM,
+  scheduled,
+  speak,
+  watch,
+  WATCHING,
+  webinar,
+  WRONG_CODE,
+} from "./support/webinarCall.js";
+
+vi.mock("../utilities/createWorkers.js", async (original) => ({
+  ...(await original<object>()),
+  getWorkerWebRtcServer: () => ({}),
+}));
+
+afterEach(closeRecordedCalls);
+
+const LIVE = "live-code";
+const LOCKED = { error: "Webinar is locked." };
+const operator = { email: null, isAdmin: true };
+
+const editSchedule = async (stores: Durable, id: string, patch: Parameters<typeof updateWebinar>[1]) => {
+  const saved = await stores.schedule.commit(updateWebinar(id, patch, operator));
+  if (!saved.ok) throw new Error(saved.message);
+};
+
+const twoSfus = async (stores: Durable = durable()) => ({
+  stores,
+  first: await startSfu(stores),
+  second: await startSfu(stores),
+});
+
+const answers = async (sfu: Sfu, slug: string, name: string, codes: Array<string | undefined>) => {
+  const given = [];
+  for (const code of codes) given.push((await watch(sfu, slug, name, code)).answer);
+  return given;
+};
+
+describe("a code the host saved during the webinar, once another SFU recovers the room", () => {
+  it("is still asked of everybody who opens the link", async () => {
+    const { stores, first, second } = await twoSfus();
+    const { roomId, linkSlug } = await scheduled(stores);
+    const before = await hostOf(first, roomId);
+    await before.ask("webinar:updateConfig", { inviteCode: LIVE });
+    await drain(first);
+
+    const host = await hostOf(second, roomId);
+
+    expect(await host.ask("webinar:getConfig")).toMatchObject({ requiresInviteCode: true });
+    expect(await answers(second, linkSlug, "Eve", [undefined, "nope", LIVE])).toMatchObject([NEEDS_CODE, WRONG_CODE, WATCHING]);
+  });
+
+  it("replaces the one from the schedule, and stays off when the host turned it off", async () => {
+    const { stores, first, second } = await twoSfus();
+    const { roomId, linkSlug } = await scheduled(stores, { inviteCode: CODE });
+    await (await hostOf(first, roomId)).ask("webinar:updateConfig", { inviteCode: LIVE });
+    await drain(first);
+    const host = await hostOf(second, roomId);
+    expect(await answers(second, linkSlug, "Eve", [CODE, LIVE])).toMatchObject([WRONG_CODE, WATCHING]);
+    await host.ask("webinar:updateConfig", { inviteCode: null });
+    await drain(second);
+
+    const third = await startSfu(stores);
+    await hostOf(third, roomId);
+    expect(await answers(third, linkSlug, "Max", [undefined])).toMatchObject([WATCHING]);
+  });
+
+  it("comes back with an unscheduled webinar, whose old link lets nobody in", async () => {
+    const { stores, first, second } = await twoSfus();
+    const before = await hostOf(first, ROOM);
+    await before.ask("webinar:updateConfig", { enabled: true, inviteCode: LIVE });
+    const { slug: old } = await before.ask("webinar:generateLink");
+    await drain(first);
+
+    const host = await hostOf(second, ROOM);
+    expect(await answers(second, old, "Eve", [undefined, LIVE])).toEqual(Array(2).fill({ error: "Webinar is not live." }));
+    await host.ask("webinar:updateConfig", { enabled: true });
+    const { slug } = await host.ask("webinar:generateLink");
+    expect(await answers(second, slug, "Eve", [undefined, LIVE])).toMatchObject([NEEDS_CODE, WATCHING]);
+    expect(JSON.stringify(await stores.recovery.read(`conclave:${ROOM}`))).not.toContain(LIVE);
+
+    await host.ask("admin:endRoom", { message: "Done", delayMs: 0 });
+    await vi.waitFor(() => expect(second.state.rooms.size).toBe(0));
+    const next = await hostOf(first, ROOM);
+    expect(await next.ask("webinar:updateConfig", { enabled: true })).toMatchObject({ config: { requiresInviteCode: false } });
+  });
+});
+
+describe("a webinar whose code cannot be read", () => {
+  it("lets nobody in until the host sets a new one", async () => {
+    const stores = durable();
+    const sfu = await startSfu(stores);
+    const { id, roomId, linkSlug } = await scheduled(stores, { inviteCode: CODE });
+    await stores.schedule.commit((tx) => {
+      const { value } = tx.get("webinar", id)!;
+      tx.put("webinar", { ...value, inviteCodeHash: null });
+      return done(undefined);
+    });
+    const host = await hostOf(sfu, roomId);
+
+    expect(await answers(sfu, linkSlug, "Eve", [undefined, CODE])).toEqual([NEEDS_CODE, WRONG_CODE]);
+    await host.ask("webinar:updateConfig", { inviteCode: LIVE });
+    expect(await answers(sfu, linkSlug, "Eve", [LIVE])).toMatchObject([WATCHING]);
+  });
+
+  it("keeps the old code and says so when a new one cannot be saved", async () => {
+    const stores = durable();
+    let isDown = false;
+    const unlessDown = <T>(run: () => Promise<T>) => (isDown ? Promise.reject(new Error("redis://secret-host is down")) : run());
+    const schedule: ControlPlaneStore = {
+      ...stores.schedule,
+      commit: (command) => unlessDown(() => stores.schedule.commit(command)),
+      read: (query) => unlessDown(() => stores.schedule.read(query)),
+    };
+    const sfu = await startSfu({ ...stores, schedule });
+    const { id, roomId, linkSlug } = await scheduled(stores, { inviteCode: CODE });
+    const host = await hostOf(sfu, roomId);
+    isDown = true;
+    expect(await host.tell("webinar:updateConfig", { inviteCode: LIVE })).toEqual({ error: "Couldn't save, try again." });
+    expect((await watch(sfu, linkSlug, "Eve", LIVE)).answer.status).toBeUndefined();
+    isDown = false;
+
+    expect(await answers(sfu, linkSlug, "Eve", [LIVE, CODE])).toMatchObject([WRONG_CODE, WATCHING]);
+    expect(await stores.schedule.read(webinarById(id))).toMatchObject({ requiresInviteCode: true });
+  });
+});
+
+describe("a code changed in the schedule on another SFU", () => {
+  it("is the one the next viewer needs, also on a link the host replaced", async () => {
+    const { stores, first } = await twoSfus();
+    const { id, roomId, linkSlug } = await scheduled(stores);
+    const host = await hostOf(first, roomId);
+    expect(await answers(first, linkSlug, "Ben", [undefined])).toMatchObject([WATCHING]);
+
+    await editSchedule(stores, id, { inviteCode: CODE });
+    expect(await answers(first, linkSlug, "Eve", [undefined, CODE])).toMatchObject([NEEDS_CODE, WATCHING]);
+    await host.heard("webinar:configChanged", ({ requiresInviteCode }) => requiresInviteCode === true);
+
+    const { slug } = await host.ask("webinar:rotateLink");
+    await editSchedule(stores, id, { inviteCode: "newer-code" });
+    expect(await answers(first, slug, "Max", [CODE, "newer-code"])).toMatchObject([WRONG_CODE, WATCHING]);
+  });
+
+  it("does not come back over a newer one the host saved during the webinar", async () => {
+    const { stores, first } = await twoSfus();
+    const { id, roomId, linkSlug } = await scheduled(stores);
+    const host = await hostOf(first, roomId);
+    await editSchedule(stores, id, { inviteCode: CODE });
+    await host.ask("webinar:updateConfig", { inviteCode: LIVE });
+    expect(await answers(first, linkSlug, "Eve", [CODE, LIVE])).toMatchObject([WRONG_CODE, WATCHING]);
+
+    await editSchedule(stores, id, { title: "Another title" });
+    expect(await answers(first, linkSlug, "Max", [CODE, LIVE])).toMatchObject([WRONG_CODE, WATCHING]);
+    await editSchedule(stores, id, { inviteCode: CODE });
+    expect(await answers(first, linkSlug, "Kim", [LIVE, CODE])).toMatchObject([WRONG_CODE, WATCHING]);
+  });
+});
+
+describe("Stop new attendees", () => {
+  it("lets back in a viewer whose connection dropped and a speaker moved to the audience, and nobody new", async () => {
+    const { sfu, host, slug } = await webinar({ publicAccess: true });
+    const ben = await watch(sfu, slug, "Ben");
+    const speaker = await speak(sfu, host, account("Lee"));
+    await host.ask("webinar:updateConfig", { locked: true });
+    await loseConnection(sfu, ben.seat);
+    await moveToAudience(host, speaker);
+
+    const back = [await watch(sfu, slug, "Ben"), await watch(sfu, slug, "Lee"), await watch(sfu, slug, "Eve")];
+
+    expect(back.map(({ answer }) => answer)).toMatchObject([WATCHING, WATCHING, LOCKED]);
+    back[0].seat.leave();
+    await vi.waitFor(() => expect(sfu.state.rooms.get(`conclave:${ROOM}`)!.getWebinarAttendeeCount()).toBe(1));
+    expect((await watch(sfu, slug, "Ben")).answer).toEqual(LOCKED);
+  });
+});
