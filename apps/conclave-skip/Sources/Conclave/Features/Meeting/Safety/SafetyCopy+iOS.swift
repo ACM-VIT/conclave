@@ -46,6 +46,9 @@ enum AIConsentCopy {
         case .liveNotes: return ConclaveStrings.text("Live Notes")
         case .assistant: return ConclaveStrings.text("Conclave AI")
         case .minutes: return ConclaveStrings.text("Minutes")
+        case .gameQuestions: return ConclaveStrings.text("Write questions with AI?")
+        case .gameAnswers: return ConclaveStrings.text("Let AI check your answers?")
+        case .chatImages: return ConclaveStrings.text("Send this image?")
         }
     }
 
@@ -58,11 +61,25 @@ enum AIConsentCopy {
             return ConclaveStrings.format("Your question, the chat and the live notes go to %@ to write the answer.", names)
         case .minutes:
             return ConclaveStrings.format("The live notes go to %@ to write the minutes.", names)
+        case .gameQuestions:
+            return ConclaveStrings.format("Your topic goes to %@ to write the questions.", names)
+        case .gameAnswers:
+            return ConclaveStrings.format("Answers that are not on the game’s list go to %@ to be judged.", names)
+        case .chatImages:
+            return ConclaveStrings.format("%@ checks it for safety first.", names)
         }
     }
 
     static func confirm(_ kind: AIConsentKind) -> String {
-        kind == AIConsentKind.liveNotes ? ConclaveStrings.text("Start Live Notes") : ConclaveStrings.text("Continue")
+        switch kind {
+        case .liveNotes: return ConclaveStrings.text("Start Live Notes")
+        case .chatImages: return ConclaveStrings.text("Send")
+        default: return ConclaveStrings.text("Continue")
+        }
+    }
+
+    static func decline(_ kind: AIConsentKind) -> String {
+        kind == AIConsentKind.gameAnswers ? ConclaveStrings.text("Play Without") : ConclaveStrings.text("Cancel")
     }
 
     static func notice(_ encodedProviders: String) -> String {

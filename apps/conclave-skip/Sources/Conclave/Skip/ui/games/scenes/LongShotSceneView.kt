@@ -109,6 +109,7 @@ private fun LongShotDiveView(board: LongShotDiveBoard, scene: LongShotScene, gam
                 } else if (scene.entry.isShown) {
                     LongShotEntry(scene.entry, games, miss?.atMillis ?: 0.0)
                     if (miss != null) LongShotNoteLine(longShotMiss(miss), Icons.Rounded.HighlightOff)
+                    else if (games.countsListedOnly) LongShotListedOnlyLine()
                 }
             }
         },
@@ -204,6 +205,12 @@ private fun LongShotNoteLine(text: String, icon: ImageVector) {
         Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
         Text(text, style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun LongShotListedOnlyLine() {
+    Text(conclaveString("gm_ls_listed_only"), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 12.dp).testTag("game.longShot.listedOnly"))
 }
 
 @Composable
@@ -363,6 +370,8 @@ private fun LongShotFuseView(board: LongShotFuseBoard, scene: LongShotScene, gam
     } else if (heartLine != null) {
         LongShotNoteLine(if (heartLine.isYou) conclaveString("gm_ls_you_heart") else conclaveString("gm_ls_heart", heartLine.name),
             Icons.Rounded.Favorite)
+    } else if (games.countsListedOnly) {
+        LongShotListedOnlyLine()
     }
     if (board.chain.count > 0) {
         LongShotRows {

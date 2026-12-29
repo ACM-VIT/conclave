@@ -23,10 +23,6 @@ struct NativeConclaveAssistantError: LocalizedError, Equatable {
 
 struct AssistantQuestionDropped: Error {}
 
-struct AssistantConsentRequired: Error {
-    let companies: [AICompany]
-}
-
 struct ConclaveAssistantRelayTask: Codable, Equatable {
     let id: String
     let kind: String
@@ -291,7 +287,7 @@ enum NativeConclaveAssistantService {
                                                           agreedCompanies: agreed.map { company in company.rawValue })
             do {
                 return try await stream(try makeRequest(body, relayToken: relayToken, baseURL: baseURL), onEvent: onEvent)
-            } catch let refusal as AssistantConsentRequired {
+            } catch let refusal as AIConsentRequired {
                 named = refusal.companies
                 guard AIConsentRefusal.canAskAgain(named: named, agreed: agreed) else {
                     throw NativeConclaveAssistantError(message: AIConsentRefusal.unsolvedMessage, requiresApiKey: false)
@@ -453,7 +449,7 @@ enum NativeConclaveAssistantService {
 
     private static func assistantError(from data: Data, statusCode: Int) -> Error {
         let response = try? JSONDecoder().decode(NativeConclaveAssistantErrorResponse.self, from: data)
-        if response?.code == AIConsentRefusal.code { return AssistantConsentRequired(companies: AIConsentRefusal.companies(in: data)) }
+        if response?.code == AIConsentRefusal.code { return AIConsentRequired(companies: AIConsentRefusal.companies(in: data)) }
         let responseMessage = response?.error?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         let message = responseMessage?.isEmpty == false ? responseMessage : nil
         return NativeConclaveAssistantError(

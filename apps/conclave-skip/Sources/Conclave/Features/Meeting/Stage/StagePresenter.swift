@@ -17,6 +17,7 @@ final class StagePresenter {
 
     private(set) var banner: MeetingNotice? = nil
     private(set) var aiNotice: MeetingNotice? = nil
+    private(set) var assistantNotice: MeetingNotice? = nil
     private(set) var toast: MeetingNotice? = nil
     private(set) var queuedToasts: Int = 0
 
@@ -915,6 +916,7 @@ final class StagePresenter {
         var target: MeetingNotice? = nil
         if let shown = banner, shown.id == noticeId { target = shown }
         if let shown = aiNotice, shown.id == noticeId { target = shown }
+        if let shown = assistantNotice, shown.id == noticeId { target = shown }
         if let shown = toast, shown.id == noticeId { target = shown }
         guard let notice = target, notice.hasAction(actionId) else { return }
         switch actionId {
@@ -951,6 +953,9 @@ final class StagePresenter {
             shell.toggleScreenShare()
         case NoticeAction.acknowledge:
             notices.dismiss(id: notice.id, nowMillis: now())
+            if notice.kind == NoticeKind.voiceAssistant {
+                shell.aiConsent.tellAssistants(AIProviderPolicy.decoded(notice.detail))
+            }
         case NoticeAction.leave:
             _ = shell.leave()
         case NoticeAction.notNow:
@@ -1054,6 +1059,8 @@ final class StagePresenter {
         if nextBanner != banner { banner = nextBanner }
         let nextAINotice = notices.aiNotice
         if nextAINotice != aiNotice { aiNotice = nextAINotice }
+        let nextAssistantNotice = notices.assistantNotice
+        if nextAssistantNotice != assistantNotice { assistantNotice = nextAssistantNotice }
         let nextToast = notices.toast
         if nextToast != toast { toast = nextToast }
         let waiting = notices.queue.count

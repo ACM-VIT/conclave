@@ -7,6 +7,8 @@ struct SafetyWire {
     let companies: [String]
     let agreedLists: [[String]]
     let assistantRefusal: [String: Any]
+    let gameQuestionsRefusal: [String: Any]
+    let chatImagesRefusal: [String: Any]
     let notesRefusals: [[String: Any]]
     let unreadableRefusals: [[String: Any]]
     let notesAccepted: [String: Any]
@@ -24,6 +26,8 @@ struct SafetyWire {
         return SafetyWire(companies: try #require(json["companies"] as? [String]),
                           agreedLists: try #require(json["agreedLists"] as? [[String]]),
                           assistantRefusal: try #require(json["assistantRefusal"] as? [String: Any]),
+                          gameQuestionsRefusal: try #require(json["gameQuestionsRefusal"] as? [String: Any]),
+                          chatImagesRefusal: try #require(json["chatImagesRefusal"] as? [String: Any]),
                           notesRefusals: try #require(json["notesRefusals"] as? [[String: Any]]),
                           unreadableRefusals: try #require(json["unreadableRefusals"] as? [[String: Any]]),
                           notesAccepted: try #require(json["notesAccepted"] as? [String: Any]),

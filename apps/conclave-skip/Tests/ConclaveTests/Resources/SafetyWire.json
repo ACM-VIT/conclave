@@ -43,6 +43,19 @@
       "sarvam"
     ]
   },
+  "gameQuestionsRefusal": {
+    "code": "ai_consent_required",
+    "companies": [
+      "openai",
+      "cloudflare"
+    ]
+  },
+  "chatImagesRefusal": {
+    "code": "ai_consent_required",
+    "companies": [
+      "openai"
+    ]
+  },
   "notesRefusals": [
     {
       "code": "ai_consent_required",

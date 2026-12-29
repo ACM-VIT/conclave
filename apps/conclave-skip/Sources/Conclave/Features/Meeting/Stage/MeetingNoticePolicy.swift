@@ -67,6 +67,7 @@ enum NoticeKind {
     static let shareNotSending = "shareNotSending"
     static let hostNotice = "hostNotice"
     static let liveNotesStarted = "liveNotesStarted"
+    static let voiceAssistant = "voiceAssistant"
     static let catchUp = "catchUp"
     static let audioOnly = "audioOnly"
     static let veryPoorConnection = "veryPoorConnection"
@@ -258,6 +259,7 @@ struct StageNoticeInputs: Equatable {
     let shareIssueSerial: Int
     let liveNotesProviders: String
     let agreedLiveNotesProviders: String
+    let untoldAssistants: String
 
     let catchUpMinutes: Int
     let isAudioOnly: Bool
@@ -279,7 +281,7 @@ struct StageNoticeInputs: Equatable {
                      recapFailure: Int = 0, isOnHold: Bool = false, isAudioPaused: Bool = false, pendingUserIds: [String] = [],
                      pendingFirstName: String = "", isScreenSharing: Bool = false, shareIssue: String = "",
                      shareIssueSerial: Int = 0, liveNotesProviders: String = "", agreedLiveNotesProviders: String = "",
-                     catchUpMinutes: Int = 0, isAudioOnly: Bool = false,
+                     untoldAssistants: String = "", catchUpMinutes: Int = 0, isAudioOnly: Bool = false,
                      connectionQuality: ConnectionQuality = ConnectionQuality.unknown,
                      cameraPermissionRevoked: Bool = false, microphonePermissionRevoked: Bool = false,
                      showsNotificationsPrime: Bool = false, knockSoundOn: Bool = false,
@@ -295,7 +297,7 @@ struct StageNoticeInputs: Equatable {
                           pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName, isScreenSharing: isScreenSharing,
                           shareIssue: shareIssue, shareIssueSerial: shareIssueSerial,
                           liveNotesProviders: liveNotesProviders, agreedLiveNotesProviders: agreedLiveNotesProviders,
-                          catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly,
+                          untoldAssistants: untoldAssistants, catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly,
                           connectionQuality: connectionQuality,
                           cameraPermissionRevoked: cameraPermissionRevoked,
                           microphonePermissionRevoked: microphonePermissionRevoked,
@@ -487,6 +489,14 @@ enum MeetingNoticePolicy {
                                   isDismissible: true, detail: inputs.liveNotesProviders)
     }
 
+    static func assistantNotice(_ inputs: StageNoticeInputs) -> MeetingNotice? {
+        if inputs.isAttendee || inputs.untoldAssistants.isEmpty { return nil }
+        return MeetingNotice.make(id: NoticeKind.voiceAssistant + ":" + inputs.untoldAssistants, kind: NoticeKind.voiceAssistant,
+                                  lane: NoticeLane.banner, severity: NoticeSeverity.info,
+                                  actions: [NoticeAction.make(NoticeAction.acknowledge), NoticeAction.make(NoticeAction.leave)],
+                                  isDismissible: true, detail: inputs.untoldAssistants)
+    }
+
     private static func banner(_ kind: String, _ priority: Int, _ severity: NoticeSeverity, arm: String,
                                actions: [NoticeAction] = [], dismissible: Bool,
                                announcement: String = NoticeAnnouncement.polite) -> MeetingNotice {
@@ -598,6 +608,7 @@ final class MeetingNoticeCenter {
     private(set) var platform: String
     private(set) var banner: MeetingNotice? = nil
     private(set) var aiNotice: MeetingNotice? = nil
+    private(set) var assistantNotice: MeetingNotice? = nil
     private(set) var toast: MeetingNotice? = nil
     private(set) var queue: [MeetingNotice] = []
     private(set) var isToastLaneSuspended = false
@@ -663,6 +674,7 @@ final class MeetingNoticeCenter {
             dropToasts { notice in !MeetingNoticePolicy.attendeeSeesToast(notice) }
         }
         aiNotice = MeetingNoticePolicy.aiNotice(next, toldProviders: toldProviders)
+        assistantNotice = MeetingNoticePolicy.assistantNotice(next)
         recomputeBanner(nowMillis: nowMillis)
         return chimes
     }
@@ -784,6 +796,10 @@ final class MeetingNoticeCenter {
             aiNotice = nil
             return
         }
+        if assistantNotice?.id == id {
+            assistantNotice = nil
+            return
+        }
         if let shown = banner, shown.id == id, shown.isDismissible {
             dismissed[shown.kind] = shown.id
             if shown.kind == NoticeKind.hostNotice { clearHostNotice() }
@@ -846,6 +862,7 @@ final class MeetingNoticeCenter {
     func reset() {
         banner = nil
         aiNotice = nil
+        assistantNotice = nil
         toast = nil
         queue = []
         isToastLaneSuspended = false
