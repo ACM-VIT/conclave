@@ -9,8 +9,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnecting: ((Int) -> Void)?
-    var onReconnected: (() -> Void)?
     var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
