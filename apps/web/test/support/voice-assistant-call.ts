@@ -3,7 +3,7 @@ import { vi } from "vitest";
 type Handler = (...args: unknown[]) => void;
 
 export const sentTo: { company: "meeting" | "openai"; what: string; body: string }[] = [];
-export const joinAnswer = { wait: null as Promise<void> | null };
+export const joinAnswer = { wait: null as Promise<void> | null, movedTo: null as string | null };
 export const channel = {
   readyState: "open",
   sent: [] as string[],
@@ -26,11 +26,19 @@ export const io = () => {
     },
     off: () => {},
     disconnect() {
+      if (!this.connected) return;
       this.connected = false;
+      handlers.get("disconnect")?.("io client disconnect");
     },
     emit: async (event: string, ...args: unknown[]) => {
       sentTo.push({ company: "meeting", what: event, body: JSON.stringify(args[0] ?? null) });
       if (event === "joinRoom") await joinAnswer.wait;
+      const { movedTo } = joinAnswer;
+      if (event === "joinRoom" && movedTo) {
+        joinAnswer.movedTo = null;
+        (args.at(-1) as Handler)({ error: "This room moved.", redirectUrl: movedTo });
+        return;
+      }
       (args.at(-1) as Handler)(event === "joinRoom" ? { status: "joined", rtpCapabilities: {} } : {});
     },
   };
@@ -56,6 +64,7 @@ export const stubVoiceAssistantCall = () => {
   channel.sent.length = 0;
   published.length = 0;
   joinAnswer.wait = null;
+  joinAnswer.movedTo = null;
   const node = { connect() {}, disconnect() {}, gain: { value: 1 } };
   const track = { kind: "audio", stop() {}, addEventListener() {}, removeEventListener() {} };
   vi.stubGlobal(

@@ -1190,8 +1190,8 @@ export function useVoiceAgentParticipant({
       const connectAgentSocket = async (url: string) => {
         const socket = await createSocketConnection(url, token);
         runtime.sfuSocket = socket;
-        socket.on("disconnect", () => {
-          if (runtimeRef.current.sfuSocket !== socket) return;
+        socket.on("disconnect", (reason) => {
+          if (reason === "io client disconnect" || runtimeRef.current.sfuSocket !== socket) return;
           failRuntime(runtime, "Voice agent disconnected from SFU.");
         });
         return socket;
