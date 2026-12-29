@@ -428,6 +428,7 @@ export class CallRig {
   joinRequests: Array<{ at: number; outcome: string }> = [];
   joinPayloads: Array<{ roomRecoveryPass?: string }> = [];
   joinRefusal: JoinRoomErrorResponse | null = null;
+  joinWaiting = false;
   endings: Array<RemoteCallEnding | "endedByMe"> = [];
   heldRoutes: Pending[] = [];
   log: string[] = [];
@@ -691,6 +692,7 @@ export class CallRig {
       case "joinRoom":
         this.joinPayloads.push(payload ?? {});
         if (this.joinRefusal) return this.ack(ack, this.joinRefusal);
+        if (this.joinWaiting) return this.ack(ack, { status: "waiting", roomId: ROOM });
         return this.ack(ack, {
           status: "joined",
           roomId: ROOM,

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NO_HOST_LEFT_MESSAGE } from "../server/admin/controlPlane.js";
 import { endRoomForEveryone } from "../server/endRoom.js";
 import { forceDrainRooms } from "../server/serverShutdown.js";
+import { ROOM_RECOVERY_PASS_TTL_MS } from "../server/roomRecoveryPass.js";
 import { config } from "../config/config.js";
 import { closeRecordedCalls, durable, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
 
@@ -98,10 +99,13 @@ describe("ending a call for everyone", () => {
     expect((await knocking.join()).status).toBe("waiting");
     for (const seat of [host, member]) seat.socket.on("roomEnded", seat.leave);
 
-    await host.tell("admin:endRoom", {}).catch(() => undefined);
+    const cut = lastWords(knocking);
+    await host.tell("admin:endRoom", { delayMs: 30_000 }).catch(() => undefined);
 
     expect(await knocking.heard("roomEnded")).toMatchObject({ message: ENDED });
     expect(await knocking.heard("roomClosed")).toEqual({ roomId: ROOM, reason: ENDED });
+    await expect.poll(() => knocking.socket.connected).toBe(false);
+    expect(await cut).toEqual(["roomEnded", "roomClosed", "io server disconnect"]);
   });
 
   it("keeps a delayed end's promise to those who stay, and lets no one in meanwhile", async () => {
@@ -110,6 +114,7 @@ describe("ending a call for everyone", () => {
     const asked = Date.now();
     await host.ask("admin:endRoom", { message: "Back at three", delayMs: 900 });
     await member.heard("roomEnded");
+    expect((await operatorEnds(sfu, { message: "End now" })).status).toBe(200);
     host.leave();
 
     const late = await rejoin(sfu, "kim", { opens: true });
@@ -128,6 +133,27 @@ describe("ending a call for everyone", () => {
     expect((await cut)[0]).toBe("roomEnded");
     expect(member.socket.connected).toBe(false);
     expect(sfu.state.rooms.size).toBe(0);
+  });
+
+  it("cancels the scheduled close when the ended call empties early", async () => {
+    const { sfu, host, member } = await startCall();
+    const delayMs = 28_765;
+    const schedule = vi.spyOn(globalThis, "setTimeout");
+    const cancel = vi.spyOn(globalThis, "clearTimeout");
+    try {
+      await host.ask("admin:endRoom", { delayMs });
+      const slot = schedule.mock.calls.findIndex(([, delay]) => delay === delayMs);
+      expect(slot).toBeGreaterThanOrEqual(0);
+      const timer = schedule.mock.results[slot]?.value as NodeJS.Timeout;
+      host.leave();
+      member.leave();
+      await expect.poll(() => sfu.state.rooms.size).toBe(0);
+      expect(cancel).toHaveBeenCalledWith(timer);
+      expect(timer.hasRef()).toBe(false);
+    } finally {
+      schedule.mockRestore();
+      cancel.mockRestore();
+    }
   });
 });
 
@@ -200,6 +226,40 @@ describe("someone whose connection dropped as the call ended", () => {
     expect((await rejoin(sfu, "ada", { pass: signedByASlowClock, opens: true })).status).toBe("joined");
   });
 
+  it("does not report an older end after a newer call on another SFU closes normally", async () => {
+    const stores = durable();
+    const { sfu } = await startCall(stores);
+    expect((await operatorEnds(sfu, { message: "The first call ended" })).status).toBe(200);
+    const next = await startCall(stores);
+    next.host.leave();
+    next.member.leave();
+    await expect.poll(() => next.sfu.state.rooms.size).toBe(0);
+
+    const visitor = await sit(sfu, person("Kim", "kim@example.test"), { roomId: ROOM, sessionId: "kim" });
+    expect(await visitor.tell("joinRoom", { roomId: ROOM, sessionId: "kim" })).toEqual({ error: "No room found." });
+  });
+
+  it("lets a fresh host open the code when another call opens and ends during assignment lookup", async () => {
+    const sfu = await startSfu();
+    const registry = sfu.state.roomRegistry;
+    const assignment = registry.getAssignment.bind(registry);
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const lookup = vi.spyOn(registry, "getAssignment").mockImplementationOnce(async (channelId) => {
+      await held;
+      return assignment(channelId);
+    });
+    const fresh = rejoin(sfu, "bob", { opens: true });
+    try {
+      await expect.poll(() => lookup.mock.calls.length).toBe(1);
+      expect((await rejoin(sfu, "ada", { opens: true })).status).toBe("joined");
+      expect((await operatorEnds(sfu, { message: "The first call ended" })).status).toBe(200);
+    } finally {
+      release();
+    }
+    expect(await fresh).toMatchObject({ status: "joined" });
+  });
+
   it("is told so in a webinar audience, while a link that never ran says only that it is not live", async () => {
     const { sfu, host } = await startCall();
     const slug = await openWebinar(host);
@@ -232,5 +292,32 @@ describe("someone whose connection dropped as the call ended", () => {
     expect(await rejoin(sfu, "eve", { roomId: "town-hall", watches: true })).toMatchObject({
       roomEnded: { roomId: "def-qrst-uvw", message: "That was part two" },
     });
+  });
+
+  it("forgets a webinar's goodbye when another room uses the link and disables it", async () => {
+    const { sfu, host } = await startCall();
+    const useLink = { enabled: true, publicAccess: true, linkSlug: "town-hall" };
+    await host.ask("webinar:updateConfig", useLink);
+    expect((await operatorEnds(sfu, { message: "The first webinar ended" })).status).toBe(200);
+
+    const later = await sit(sfu, person("Kim", "kim@example.test"), {
+      roomId: "def-qrst-uvw", sessionId: "kim", opens: true,
+    });
+    await later.join();
+    await later.ask("webinar:updateConfig", useLink);
+    await later.ask("webinar:updateConfig", { enabled: false });
+    expect(await rejoin(sfu, "eve", { roomId: "town-hall", watches: true })).toEqual({ error: "Webinar is not live." });
+  });
+
+  it("forgets a webinar's goodbye once recovery passes expire", async () => {
+    const { sfu, host } = await startCall();
+    const slug = await openWebinar(host);
+    expect((await operatorEnds(sfu)).status).toBe(200);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + ROOM_RECOVERY_PASS_TTL_MS + 1);
+    try {
+      expect(await rejoin(sfu, "eve", { roomId: slug, watches: true })).toEqual({ error: "Webinar is not live." });
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

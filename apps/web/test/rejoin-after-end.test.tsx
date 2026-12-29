@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { act } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { forgetJoinedRoom, getJoinedRoom, rememberJoinedRoom } from "../src/app/lib/joined-room";
 import { ROOM, startRig, stopRig, type CallRig } from "./call-rig";
@@ -42,6 +43,21 @@ describe("a connection that dropped as the host ended the meeting", () => {
   it("finishes as ended by this person when they ended it themselves", async () => {
     const call = await dropAsItEnds(ended(THE_USUAL, "viewer#session"));
     expect(call.endings).toEqual(["endedByMe"]);
+  });
+
+  it("shows the ended screen if the meeting ends just after a guest is admitted", async () => {
+    const call = rig = await startRig();
+    call.joinWaiting = true;
+    await call.join();
+    const socket = call.socket!;
+    call.joinRefusal = ended("Thanks, everyone");
+    await act(async () => socket.dispatch("joinApproved"));
+    await call.advance(1_000);
+
+    expect(call.joinPayloads).toHaveLength(2);
+    expect(call.endings).toEqual([{ kind: "endedByHost", detail: "Thanks, everyone" }]);
+    expect(call.meetErrors.at(-1)).toBeNull();
+    expect(socket.connected).toBe(false);
   });
 
   it("sends no pass from the ended meeting the next time the code is joined after a reload", async () => {
