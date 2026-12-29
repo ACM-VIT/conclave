@@ -188,6 +188,7 @@
   "server/webcamReceiverCapacityProof.ts",
   "server/webcamTopLayerDemand.ts",
   "server/webinar.ts",
+  "server/webinarCodeGuesses.ts",
   "server/webinarNotifications.ts",
   "types.ts",
   "utilities/createWorkers.ts",

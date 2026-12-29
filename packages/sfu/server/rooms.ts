@@ -16,9 +16,9 @@ import { roomBooking, roomInviteeDecision, updateRoomInvitation, type RoomBookin
 import { meetingByRoomCode } from "./controlPlane/meetingCommands.js";
 import { cleanupRoomBrowser } from "./socket/handlers/sharedBrowserHandlers.js";
 import type { DeferredRoomWrites, SfuState } from "./state.js";
-import type { RecalledRoom } from "./roomRecoveryLedger.js";
+import type { RecalledRoom, StagedRecovery } from "./roomRecoveryLedger.js";
 import { holdsRoomLease, type LeasedRoom } from "./roomLease.js";
-import { clearWebinarLinkSlug } from "./webinar.js";
+import { clearWebinarLinkSlug, setWebinarInviteCodeHash } from "./webinar.js";
 import {
   followMeetingsOpenedElsewhere,
   takeNextMeetingLobby,
@@ -450,13 +450,60 @@ export const noteRoomRunning = (state: SfuState, room: Room): void => {
   );
 };
 
+const stagedSaves = new WeakMap<Room, Promise<boolean>>();
+
+const saveStaged = async (
+  state: SfuState,
+  room: Room,
+  staged: StagedRecovery,
+  publish: () => void,
+): Promise<boolean> => {
+  for (;;) {
+    if (!(await confirmRoomLease(state, room)) || !isCurrentRoom(state, room)) return false;
+    if (!room.recordsItsCall) break;
+    const record = state.roomRecovery.runningRecord(room, staged);
+    const landed = await withDeadline(
+      writeSharedRoomState(state, room, "its recovery record", (generation) =>
+        state.roomRecovery.saveRecord(room, record, generation),
+      ),
+      false,
+      ROOM_WRITE_COMMIT_MS,
+    );
+    if (!isCurrentRoom(state, room)) return false;
+    if (!landed) {
+      noteRoomRunning(state, room);
+      return false;
+    }
+    if (state.roomRecovery.isNewestRecord(room, record)) break;
+  }
+  publish();
+  return true;
+};
+
+export const saveBeforePublishing = (
+  state: SfuState,
+  room: Room,
+  staged: StagedRecovery,
+  publish: () => void,
+): Promise<boolean> => {
+  const save = (stagedSaves.get(room) ?? Promise.resolve(true)).then(() =>
+    saveStaged(state, room, staged, publish),
+  );
+  stagedSaves.set(room, save.catch(() => false));
+  return save;
+};
+
 // A change to who hosts, or to who has to be let in again, goes to the
 // ledger at once. The SFU may not live to the next renewal sweep.
 const recordRecoverableChanges = (state: SfuState, room: Room): void => {
   room.onRecoverableChange = () => noteRoomRunning(state, room);
   // A lost call whose time ran out is a meeting that is over, as one that
   // emptied or was ended is.
-  room.onLostCallEnded = () => noteMeetingOver(state, room);
+  room.onLostCallEnded = () => {
+    const webinarConfig = state.webinarConfigs.get(room.channelId);
+    if (webinarConfig && !webinarConfig.scheduledWebinarId) setWebinarInviteCodeHash(webinarConfig, null);
+    noteMeetingOver(state, room);
+  };
 };
 
 const bindScheduledInvitations = (state: SfuState, room: Room, booking: RoomBooking | null): void => {

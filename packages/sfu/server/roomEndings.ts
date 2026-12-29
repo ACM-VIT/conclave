@@ -74,7 +74,7 @@ export class WebinarLinks extends Map<string, WebinarLinkTarget> {
   }
 
   override set(slug: string, target: WebinarLinkTarget): this {
-    this.endings.webinarClaimed(slug, target.roomChannelId);
+    if (!target.isOnlyHeld) this.endings.webinarClaimed(slug, target.roomChannelId);
     return super.set(slug, target);
   }
 }

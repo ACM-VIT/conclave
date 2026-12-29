@@ -2,7 +2,8 @@ import type { Worker } from "mediasoup/types";
 import { config as defaultConfig } from "../config/config.js";
 import { Room } from "../config/classes/Room.js";
 import type { NextMeetingLobby } from "./nextMeetingLobby.js";
-import type { WebinarLinkTarget, WebinarRoomConfig } from "./webinar.js";
+import { unscheduledCodeOf, type WebinarLinkTarget, type WebinarRoomConfig } from "./webinar.js";
+import { createWebinarCodeGuesses, type WebinarCodeGuesses } from "./webinarCodeGuesses.js";
 import { RoomEndings, WebinarLinks } from "./roomEndings.js";
 import { createMemoryBackend } from "./controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "./controlPlane/store.js";
@@ -52,6 +53,7 @@ export type SfuState = {
   webinarConfigs: Map<string, WebinarRoomConfig>;
   webinarPublicationEpoch: number;
   webinarLinks: Map<string, WebinarLinkTarget>;
+  webinarCodeGuesses: WebinarCodeGuesses;
   controlPlane: ControlPlaneStore;
   persistenceFence: PersistenceFence;
   googleAccessTokens: Map<string, { token: string; expiresAt: number }>;
@@ -85,6 +87,7 @@ export const createSfuState = (options?: {
   const config = options?.config ?? defaultConfig;
   const workerPlan = planWorkers(config.workerSettings);
   const persistenceFence = createPersistenceFence();
+  const webinarConfigs: SfuState["webinarConfigs"] = new Map();
   const roomEndings = new RoomEndings();
   return {
     workers: [],
@@ -93,9 +96,10 @@ export const createSfuState = (options?: {
     nextMeetingLobbies: new Map(),
     workerRoomReservations: new Map(),
     roomEndings,
-    webinarConfigs: new Map(),
+    webinarConfigs,
     webinarPublicationEpoch: 0,
     webinarLinks: new WebinarLinks(roomEndings),
+    webinarCodeGuesses: createWebinarCodeGuesses(),
     controlPlane: fenceControlPlane(options?.controlPlane ?? controlPlaneStore(createMemoryBackend()), persistenceFence),
     persistenceFence,
     googleAccessTokens: new Map(),
@@ -107,6 +111,7 @@ export const createSfuState = (options?: {
     roomCommitsInFlight: new Map(),
     roomRecovery: createRoomRecoveryLedger(
       options?.roomRecoveryStore ?? createMemoryRoomRecoveryStore(),
+      (channelId) => unscheduledCodeOf(webinarConfigs.get(channelId)),
     ),
     transcriptRelays: createTranscriptRelayRegistry(config.transcriptRelay),
     workerPlan,
