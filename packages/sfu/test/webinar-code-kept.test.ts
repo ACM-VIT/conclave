@@ -255,18 +255,20 @@ describe("a link asked for together with a new code", () => {
     const { who, sessionId } = account("Max");
     const other = await sit(sfu, who, { roomId: "def-mnop-xyz", sessionId, opens: true });
     await other.join();
-    return { host, other, save: hold() };
+    return { sfu, host, other, save: hold() };
   };
   const TAKEN = { error: "This webinar link code is already in use." };
 
-  it("cannot be taken by another webinar while the code is being saved", async () => {
-    const { host, other, save } = await slowSchedule();
+  it("belongs to the webinar while the code is being saved, but lets nobody in before", async () => {
+    const { sfu, host, other, save } = await slowSchedule();
     const answer = host.tell("webinar:updateConfig", { inviteCode: LIVE, linkSlug: "keynote" });
     await save.waiting;
 
     expect(await other.tell("webinar:updateConfig", { linkSlug: "keynote" })).toEqual(TAKEN);
+    expect((await watch(sfu, "keynote", "Eve")).answer.status).toBeUndefined();
     save.open();
     expect(await answer).toMatchObject({ config: { requiresInviteCode: true, linkSlug: "keynote" } });
+    expect(await answers(sfu, "keynote", "Eve", [undefined, LIVE])).toMatchObject([NEEDS_CODE, WATCHING]);
   });
 
   it("is free again when the code could not be saved", async () => {

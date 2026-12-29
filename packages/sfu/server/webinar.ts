@@ -44,6 +44,7 @@ export type WebinarLinkTarget = {
   roomChannelId: string;
   roomId: string;
   clientId: string;
+  isOnlyHeld?: boolean;
 };
 
 export const createDefaultWebinarRoomConfig = (): WebinarRoomConfig => ({
@@ -167,16 +168,18 @@ const randomWebinarLinkSlug = (length = RANDOM_WEBINAR_LINK_LENGTH): string => {
   return value;
 };
 
+const webinarLinkTargetOf = (room: Pick<Room, "channelId" | "id" | "clientId">): WebinarLinkTarget => ({
+  roomChannelId: room.channelId,
+  roomId: room.id,
+  clientId: canonicalizeClientId(room.clientId),
+});
+
 const upsertWebinarLinkTarget = (
   webinarLinks: Map<string, WebinarLinkTarget>,
   slug: string,
   room: Pick<Room, "channelId" | "id" | "clientId">,
 ): void => {
-  webinarLinks.set(slug, {
-    roomChannelId: room.channelId,
-    roomId: room.id,
-    clientId: canonicalizeClientId(room.clientId),
-  });
+  webinarLinks.set(slug, webinarLinkTargetOf(room));
 };
 
 export const clearWebinarLinkSlug = (options: {
@@ -231,10 +234,11 @@ export const holdWebinarLinkSlug = (options: {
 }): (() => void) => {
   const { webinarConfig, webinarLinks, room } = options;
   const slug = freeWebinarLinkSlug(webinarLinks, room.channelId, options.slug);
-  upsertWebinarLinkTarget(webinarLinks, slug, room);
-  const held = webinarLinks.get(slug);
+  if (webinarConfig.linkSlug === slug) return () => {};
+  const held = { ...webinarLinkTargetOf(room), isOnlyHeld: true };
+  webinarLinks.set(slug, held);
   return () => {
-    if (webinarConfig.linkSlug !== slug && webinarLinks.get(slug) === held) webinarLinks.delete(slug);
+    if (webinarLinks.get(slug) === held) webinarLinks.delete(slug);
   };
 };
 
@@ -329,6 +333,7 @@ export const resolveWebinarLinkTarget = (
   const target = webinarLinks.get(normalizedSlug);
   if (
     !target ||
+    target.isOnlyHeld ||
     canonicalizeClientId(target.clientId) !== canonicalizeClientId(clientId)
   ) {
     return null;
