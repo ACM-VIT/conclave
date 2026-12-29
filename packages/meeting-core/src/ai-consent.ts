@@ -5,6 +5,9 @@ export const AI_CONSENT_COMPANIES = [
   "sarvam",
   "openai",
   "anthropic",
+  "cloudflare",
+  "typesafe",
+  "elevenlabs",
 ] as const satisfies readonly AiProvider[];
 
 export const aiConsentCompanySchema = z.enum(AI_CONSENT_COMPANIES);
