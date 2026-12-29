@@ -153,7 +153,7 @@ export const aiConsentCopy = (
       title: "Read this with your voice?",
       text: `${names} gets your text and reads it aloud with your voice.`,
       accept: "Continue",
-      decline: "Use Standard Voice",
+      decline: "Standard Voice",
     },
     gameQuestions: {
       title: "Write questions with AI?",

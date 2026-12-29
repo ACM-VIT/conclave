@@ -99,7 +99,7 @@ describe("a message read with the person's own voice", () => {
   it("goes out without the voice after a no, and does not ask again until the owner wants it", async () => {
     await open({ token: "old-token", name: "Hana" });
     await say("/tts hello");
-    await press("Use Standard Voice");
+    await press("Standard Voice");
     await say("/tts again");
     expect(sheet()).toBeNull();
     expect(sent()).toEqual([{ content: "/tts hello" }, { content: "/tts again" }]);

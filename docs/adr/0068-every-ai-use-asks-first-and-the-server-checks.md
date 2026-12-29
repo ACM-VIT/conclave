@@ -22,7 +22,7 @@ All uses share the list, the sheet and the refusal of 0034. A yes is kept per us
 1. Whoever starts it is asked first, with a room key and with a personal key. `/api/conclave/voice` refuses a request without the yes.
 2. Everybody else gets a notice, late joiners included. It follows from the assistant's seat in the meeting and not from a message of the person who started it, so it also appears when a phone starts one. A seat is an assistant when the part of its user ID after `#` starts with `agent-session-`. The display name does not count, because anyone can type it.
 3. A person is told once per assistant session, and the one who started it is not told.
-4. The assistant takes its seat before it contacts OpenAI. People see the notice before their speech goes anywhere.
+4. The assistant takes its seat before it contacts OpenAI, so the notice is on its way to everybody before anything goes out. Nobody has to press OK first.
 
 **Own voice**
 
