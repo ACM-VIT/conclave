@@ -15,6 +15,7 @@ export default function AiConsentDialog({
   const copy = aiConsentCopy(request.use, request.companies);
   return (
     <MeetingDialog
+      refocusOn={request}
       title={copy.title}
       description={copy.text}
       onClose={() => answer(false)}

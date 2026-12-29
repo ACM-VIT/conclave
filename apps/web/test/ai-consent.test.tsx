@@ -87,6 +87,23 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+it("focuses the replacement consent question and returns focus to the opener when it closes", async () => {
+  const opener = document.createElement("button");
+  container.prepend(opener);
+  opener.focus();
+  const first = vi.fn();
+  await act(async () => void consent.askAiUse("liveNotes", ["openai"]).then(first));
+  sheet()!.querySelector("button")!.focus();
+  expect(document.activeElement).not.toBe(sheet());
+
+  await act(async () => void consent.askAiUse("gameQuestions", ["cloudflare"]));
+  expect(first).toHaveBeenCalledWith(null);
+  expect(sheet()?.textContent).toContain("Write questions with AI?");
+  expect(document.activeElement).toBe(sheet());
+  await press("Cancel");
+  expect(document.activeElement).toBe(opener);
+});
+
 describe("which companies get a meeting's speech and text", () => {
   it.each([
     ["one company does it all", OPENAI_SPEECH, OPENAI, {}, ["openai"]],

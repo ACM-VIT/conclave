@@ -70,6 +70,7 @@ interface MeetingDialogProps {
   children?: ReactNode;
   footer: ReactNode;
   focusRef?: RefObject<HTMLElement | null>;
+  refocusOn?: object;
 }
 
 export default function MeetingDialog({
@@ -79,6 +80,7 @@ export default function MeetingDialog({
   children,
   footer,
   focusRef,
+  refocusOn,
 }: MeetingDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
@@ -131,8 +133,11 @@ export default function MeetingDialog({
   }, []);
 
   useEffect(() => {
-    if (focusRef && openDialogs.at(-1)?.element === dialogRef.current) focusRef.current?.focus();
-  }, [focusRef]);
+    const dialog = dialogRef.current;
+    if (openDialogs.at(-1)?.element === dialog) {
+      focusFirst(focusRef?.current, refocusOn && dialog);
+    }
+  }, [focusRef, refocusOn]);
 
   return (
     <div

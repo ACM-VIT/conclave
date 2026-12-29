@@ -1,6 +1,5 @@
 import type { Socket } from "socket.io-client";
 import { readAckError } from "./admissions";
-import { formatDisplayName } from "./utils";
 
 export interface PersonInCall {
   userId: string;
@@ -14,27 +13,38 @@ const REMOVE_ACK_TIMEOUT_MS = 10000;
 const wordsOf = (name: string): string[] => {
   const folded = name.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase();
   const words = folded.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [folded.trim()];
-  return [...words, words.join("")].filter(Boolean);
+  return words.filter(Boolean);
+};
+
+const hasOwnWordForEach = (
+  asked: readonly string[],
+  words: readonly string[],
+  fits: (word: string, wanted: string) => boolean,
+): boolean => {
+  const left = [...words];
+  return asked.every((wanted) => {
+    const index = left.findIndex((word) => fits(word, wanted));
+    if (index >= 0) left.splice(index, 1);
+    return index >= 0;
+  });
 };
 
 export const peopleCalled = (
   name: string,
   people: readonly PersonInCall[],
 ): PersonInCall[] => {
-  const asked = wordsOf(name);
+  const asked = wordsOf(name).sort((a, b) => b.length - a.length);
   if (asked.length === 0) return [];
-  const matching = (fits: (word: string, wanted: string) => boolean) =>
-    people.filter((person) => {
-      const words = [
-        ...wordsOf(person.name),
-        ...wordsOf(formatDisplayName(person.name)),
-      ];
-      return asked.every((wanted) => words.some((word) => fits(word, wanted)));
-    });
-  const exact = matching((word, wanted) => word === wanted);
+  const candidates = people.map((person) => ({ person, words: wordsOf(person.name) }));
+  const exact = candidates.filter(({ words }) => hasOwnWordForEach(asked, words, (word, wanted) => word === wanted));
   return exact.length > 0
-    ? exact
-    : matching((word, wanted) => word.startsWith(wanted));
+    ? exact.map(({ person }) => person)
+    : candidates
+        .filter(({ words }) =>
+          (asked.length === 1 && words.join("") === asked[0]) ||
+          hasOwnWordForEach(asked, words, (word, wanted) => word.startsWith(wanted)),
+        )
+        .map(({ person }) => person);
 };
 
 export const whyNotRemovable = (

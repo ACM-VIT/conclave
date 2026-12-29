@@ -154,6 +154,22 @@ describe("the card that removes someone", () => {
     expect(removals).toMatchObject([{ userId: "sam#2" }]);
   });
 
+  it.each([
+    ["Sam Smith", ["Sam A. Smith", "Smith, Sam"]],
+    ["Jos", ["José García", "Josh"]],
+  ])("asks the host to choose when %s matches both names", async (asked, names) => {
+    people = names.map((name, index) => person(`seat-${index}`, name));
+    await hostAsksToRemove(asked);
+    const choices = container.querySelectorAll<HTMLInputElement>('input[type="radio"]');
+    expect(choices).toHaveLength(2);
+    for (const name of names) expect(container.textContent).toContain(name);
+    expect(button("Remove")!.disabled).toBe(true);
+    expect(removals).toEqual([]);
+    await act(async () => choices[1].click());
+    await press("Remove");
+    expect(removals).toMatchObject([{ userId: "seat-1" }]);
+  });
+
   it("says so when nobody else has that name", async () => {
     people = [person("alice#1", "Alice")];
     await hostAsksToRemove("Sam");
@@ -353,7 +369,11 @@ describe("finding who the host means", () => {
     ["@samsmith", ["Sam Smith"]],
     ["Saman", ["Samantha"]],
     ["jose", ["José García"]],
-    ["josgarc", ["José García"]],
+    ["josegarcia", ["José García"]],
+    ["josgarc", []],
+    ["Sam Sam", []],
+    ["S Sam", ["Sam Smith"]],
+    ["García Jose", ["José García"]],
     ["राम", ["राम"]],
     ["🦊", ["🦊"]],
     ["Max", []],
