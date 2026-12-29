@@ -28,8 +28,8 @@ export default function GameAnswersConsent({
   const company = (!isReadOnly && isPlaying && !game?.finished && game?.answersGoTo) || null;
   const answer = company ? answersFor(instanceId)[company] : undefined;
   const isClockRunning = !isJoiningNext && CLOCK_PHASES.includes(game?.phase ?? "");
-  const canAsk = answer === undefined && !request && !isClockRunning;
-  const next = canAsk || asking === company ? company : null;
+  const isSheetFree = !request || asking === company;
+  const next = answer === undefined && !isClockRunning && isSheetFree ? company : null;
   if (asking !== next) setAsking(next);
 
   useEffect(() => {

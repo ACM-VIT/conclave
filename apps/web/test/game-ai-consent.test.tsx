@@ -180,6 +180,15 @@ describe("a host who types a topic", () => {
     expect(button("Start Trivia")?.disabled).toBe(false);
     expect(container.textContent).not.toMatch(/wrong|error|try again/i);
   });
+
+  it("sees the question go away when somebody else starts a game", async () => {
+    await startTrivia();
+    expect(sheet()).not.toBeNull();
+    await play("lobby", { answersGoTo: undefined });
+    expect(sheet()).toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(container.textContent).not.toMatch(/wrong|error|try again/i);
+  });
 });
 
 describe("a player of a game that AI judges", () => {
@@ -245,13 +254,21 @@ describe("a player of a game that AI judges", () => {
     expect(await answer("cloudberry")).toMatchObject({ agreedCompanies: ["cloudflare"] });
   });
 
-  it("is not interrupted while the clock runs, and is asked when the round ends", async () => {
-    await enter();
-    await play("prompt");
-    expect(sheet()).toBeNull();
-    await play("reveal");
-    expect(sheet()).not.toBeNull();
-  });
+  it.each(["ready", "prompt", "fuse"])(
+    "has no question on the screen in %s, not even an open one, and is asked at the next break",
+    async (phase) => {
+      await enter();
+      await play(phase);
+      expect(sheet()).toBeNull();
+      await play("reveal");
+      expect(sheet()).not.toBeNull();
+      await play(phase);
+      expect(sheet()).toBeNull();
+      expect(container.textContent).not.toContain(LISTED_ONLY);
+      await play("popped");
+      expect(sheet()).not.toBeNull();
+    },
+  );
 
   it("is asked again when another company takes over", async () => {
     await enter();

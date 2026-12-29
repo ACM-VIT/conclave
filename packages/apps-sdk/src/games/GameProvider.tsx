@@ -96,13 +96,19 @@ export function GameProvider({
   const [vote, setVote] = useState<GameVote | null>(null);
   const [selfId, setSelfId] = useState<string | null>(null);
   const activeGameRef = useRef<GamePublicState | null>(null);
-  const pendingStart = useRef<AbortController | null>(null);
+  const pendingStart = useRef<{ attempt: AbortController; isAsking: boolean } | null>(null);
   useEffect(() => () => {
-    pendingStart.current?.abort();
+    pendingStart.current?.attempt.abort();
     pendingStart.current = null;
   }, [socket]);
 
   const userId = selfId ?? user?.id ?? null;
+
+  const showGame = useCallback((game: GamePublicState) => {
+    activeGameRef.current = game;
+    setPublicState(game);
+    if (!game.finished && pendingStart.current?.isAsking) pendingStart.current.attempt.abort();
+  }, []);
 
   const applySnapshot = useCallback((state: unknown) => {
     if (!state || typeof state !== "object") return;
@@ -117,8 +123,7 @@ export function GameProvider({
       setSelfId(record.selfId);
     }
     if (record.active && isPublicState(record.public)) {
-      activeGameRef.current = record.public;
-      setPublicState(record.public);
+      showGame(record.public);
       setView(record.view ?? null);
     } else {
       activeGameRef.current = null;
@@ -126,7 +131,7 @@ export function GameProvider({
       setView(null);
     }
     setVote((record.vote as GameVote | null) ?? null);
-  }, []);
+  }, [showGame]);
 
   const refresh = useCallback(() => {
     if (!socket) return;
@@ -153,9 +158,7 @@ export function GameProvider({
     const onSnapshot = (state: unknown) => applySnapshot(state);
 
     const onState = (state: unknown) => {
-      if (!isPublicState(state)) return;
-      activeGameRef.current = state;
-      setPublicState(state);
+      if (isPublicState(state)) showGame(state);
     };
     const onView = (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
@@ -193,7 +196,7 @@ export function GameProvider({
       socket.off("game:vote", onVote);
       socket.off("connect", refresh);
     };
-  }, [socket, refresh, applySnapshot]);
+  }, [socket, refresh, applySnapshot, showGame]);
 
   const startGame = useCallback(
     async (gameId: string, options?: GameConfig): Promise<GameMoveResult> => {
@@ -203,7 +206,8 @@ export function GameProvider({
       if (!socket?.connected) return { success: false, error: "Not connected" };
       if (pendingStart.current) return { success: false, error: "A game is already starting" };
       const attempt = new AbortController();
-      pendingStart.current = attempt;
+      const start = { attempt, isAsking: false };
+      pendingStart.current = start;
       try {
         for (;;) {
           const agreedCompanies = aiConsent?.questionCompanies();
@@ -216,7 +220,9 @@ export function GameProvider({
             {signal: attempt.signal, interrupted: {success: false, error: "Game start interrupted. Try again."}},
           );
           if (response.success || !aiConsent || !agreedCompanies) return response;
+          start.isAsking = true;
           const answer = await aiConsent.agreeToStart(response, agreedCompanies, attempt.signal);
+          start.isAsking = false;
           if (answer === "not_asked") return response;
           if (answer === "declined") return { success: false, cancelled: true };
         }
@@ -226,7 +232,7 @@ export function GameProvider({
           error: error instanceof Error ? error.message : "Something went wrong",
         };
       } finally {
-        if (pendingStart.current === attempt) pendingStart.current = null;
+        if (pendingStart.current === start) pendingStart.current = null;
       }
     },
     [aiConsent, socket, isReadOnly],
@@ -237,7 +243,7 @@ export function GameProvider({
       return { success: false, error: "Observer mode is read-only" };
     }
     if (!socket) return { success: false, error: "Not connected" };
-    const attempt = pendingStart.current;
+    const attempt = pendingStart.current?.attempt;
     const result = await emitWithAck<GameMoveResult>(
       socket,
       "game:end",
