@@ -1,6 +1,5 @@
 import type { Socket } from "socket.io-client";
 import { readAckError } from "./admissions";
-import { formatDisplayName } from "./utils";
 
 export interface PersonInCall {
   userId: string;
@@ -14,7 +13,7 @@ const REMOVE_ACK_TIMEOUT_MS = 10000;
 const wordsOf = (name: string): string[] => {
   const folded = name.normalize("NFKD").replace(/\p{Diacritic}/gu, "").toLowerCase();
   const words = folded.match(/[\p{L}\p{M}\p{N}]+/gu) ?? [folded.trim()];
-  return [...words, words.join("")].filter(Boolean);
+  return words.filter(Boolean);
 };
 
 export const peopleCalled = (
@@ -23,18 +22,16 @@ export const peopleCalled = (
 ): PersonInCall[] => {
   const asked = wordsOf(name);
   if (asked.length === 0) return [];
-  const matching = (fits: (word: string, wanted: string) => boolean) =>
-    people.filter((person) => {
-      const words = [
-        ...wordsOf(person.name),
-        ...wordsOf(formatDisplayName(person.name)),
-      ];
-      return asked.every((wanted) => words.some((word) => fits(word, wanted)));
-    });
-  const exact = matching((word, wanted) => word === wanted);
+  const candidates = people.map((person) => ({ person, words: wordsOf(person.name) }));
+  const exact = candidates.filter(({ words }) => asked.every((wanted) => words.includes(wanted)));
   return exact.length > 0
-    ? exact
-    : matching((word, wanted) => word.startsWith(wanted));
+    ? exact.map(({ person }) => person)
+    : candidates
+        .filter(({ words }) =>
+          (asked.length === 1 && words.join("") === asked[0]) ||
+          asked.every((wanted) => words.some((word) => word.startsWith(wanted))),
+        )
+        .map(({ person }) => person);
 };
 
 export const whyNotRemovable = (
