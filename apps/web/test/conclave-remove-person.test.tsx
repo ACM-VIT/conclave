@@ -371,6 +371,8 @@ describe("finding who the host means", () => {
     ["jose", ["José García"]],
     ["josegarcia", ["José García"]],
     ["josgarc", []],
+    ["Sam Sam", []],
+    ["S Sam", ["Sam Smith"]],
     ["García Jose", ["José García"]],
     ["राम", ["राम"]],
     ["🦊", ["🦊"]],
