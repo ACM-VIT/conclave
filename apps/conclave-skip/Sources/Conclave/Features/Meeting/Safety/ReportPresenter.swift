@@ -57,7 +57,7 @@ final class ReportPresenter {
         let deliver = submit
         Task { @MainActor [weak self] in
             let answer = await deliver?(request) ?? ReportSubmitResponse.failed
-            self?.finish(generation: current, answer: answer)
+            self?.finish(attempt: current, answer: answer)
         }
     }
 
@@ -82,8 +82,8 @@ final class ReportPresenter {
 
     private var canEdit: Bool { phase == ReportPhase.editing || phase == ReportPhase.failed }
 
-    private func finish(generation finished: Int, answer: ReportSubmitResponse) {
-        guard finished == generation, phase == ReportPhase.sending, let target else { return }
+    private func finish(attempt: Int, answer: ReportSubmitResponse) {
+        guard attempt == generation, phase == ReportPhase.sending, let target else { return }
         offersHide = answer.isSent && !target.userId.isEmpty && !(isSenderHidden?(target.userId) ?? false)
         waitMinutes = answer.waitMinutes
         phase = answer.isSent ? ReportPhase.sent : ReportPhase.failed

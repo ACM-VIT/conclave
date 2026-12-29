@@ -1365,6 +1365,7 @@ final class SocketIOManager {
     }
 
     func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
+        guard isConnected else { throw SocketError.notConnected }
         let data = try await emitAllowingServerError(event: ReportSubmitRequest.event, payload: request)
         return try JSONDecoder().decode(ReportSubmitResponse.self, from: data)
     }

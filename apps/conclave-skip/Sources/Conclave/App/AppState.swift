@@ -16,6 +16,9 @@ final class AppState {
     }
     var currentUser: User? {
         didSet {
+            if let left = oldValue, left.id != currentUser?.id {
+                AIConsentStore(defaults: defaults).forgetAll()
+            }
             persistAuthState()
             onIdentityChanged?()
         }

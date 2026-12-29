@@ -226,6 +226,27 @@ struct AIConsentWireTests {
         #expect(!store.hasAccepted(.assistant, providers: ["OpenAI"]))
     }
 
+    @Test func theNextPersonOnThisPhoneIsAskedAgain() {
+        let priya = AppState.User(id: "priya", name: "Priya", provider: .google)
+        let changes: [(AppState) -> Void] = [
+            { $0.clearAuthentication(signOutRemote: false) },
+            { $0.setAuthenticatedUser(AppState.User(id: "avery", name: "Avery", provider: .apple)) },
+            { $0.setGuestUser(AppState.User(id: "guest-1", name: "Sam")) },
+        ]
+        for change in changes {
+            let defaults = AIConsentFixtures.acceptedDefaults()
+            let store = AIConsentStore(defaults: defaults)
+            let everyone = AICompany.allCases.map(\.label)
+            let app = AppState(defaults: defaults)
+            app.setAuthenticatedUser(priya)
+            app.setAuthenticatedUser(AppState.User(id: "priya", name: "Priya N.", provider: .google))
+            #expect(AppState(defaults: defaults).currentUser?.id == "priya")
+            #expect(AIConsentKind.allCases.allSatisfy { store.hasAccepted($0, providers: everyone) })
+            change(app)
+            #expect(AIConsentKind.allCases.allSatisfy { kind in !everyone.contains { store.hasAccepted(kind, providers: [$0]) } })
+        }
+    }
+
     private func assistantRefusal() throws -> String {
         var answer = try SafetyWire.load().assistantRefusal
         answer["error"] = "Agree to the AI company first."

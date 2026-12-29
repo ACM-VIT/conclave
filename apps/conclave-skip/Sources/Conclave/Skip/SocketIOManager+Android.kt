@@ -1316,6 +1316,7 @@ internal class SocketIOManager {
     }
 
     internal suspend fun submitReport(request: ReportSubmitRequest): ReportSubmitResponse {
+        if (!isConnected) throw ErrorException("Socket not connected")
         val data = emitAllowingServerError(ReportSubmitRequest.event, request)
         return JSONDecoder().decode(ReportSubmitResponse::class, from = data)
     }

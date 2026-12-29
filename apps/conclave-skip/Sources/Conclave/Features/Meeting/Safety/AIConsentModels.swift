@@ -143,4 +143,12 @@ struct AIConsentStore {
             defaults.set(true, forKey: AIConsentStore.key(kind, provider: provider))
         }
     }
+
+    func forgetAll() {
+        for kind in AIConsentKind.allCases {
+            for company in AICompany.allCases {
+                defaults.removeObject(forKey: AIConsentStore.key(kind, provider: company.label))
+            }
+        }
+    }
 }

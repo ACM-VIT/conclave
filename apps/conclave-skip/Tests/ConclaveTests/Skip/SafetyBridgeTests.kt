@@ -10,6 +10,7 @@ import java.net.ServerSocket
 import java.time.Duration
 import java.util.Collections
 import kotlin.concurrent.thread
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -47,10 +48,14 @@ class SafetyBridgeTests {
         }
     }
 
+    private fun setConnected(manager: SocketIOManager, isConnected: Boolean) =
+        SocketIOManager::class.java.getDeclaredField("isConnected").apply { isAccessible = true }.set(manager, isConnected)
+
     private fun connect(answers: Map<String, JSONObject>): Pair<SocketIOManager, Wire> {
         val manager = SocketIOManager()
         val wire = Wire(answers)
         SocketIOManager::class.java.getDeclaredField("socket").apply { isAccessible = true }.set(manager, wire)
+        setConnected(manager, true)
         SocketIOManager::class.java.getDeclaredMethod("registerEventHandlers", Socket::class.java).apply { isAccessible = true }
             .invoke(manager, wire)
         return manager to wire
@@ -74,6 +79,35 @@ class SafetyBridgeTests {
         assertEquals(setOf("target", "reason"), bare.keys().asSequence().toSet())
         assertEquals("u-priya", bare.getJSONObject("target").getString("userId"))
         assertFalse(bare.getJSONObject("target").has("messageId"))
+    }
+
+    @Test fun aReportWithoutAConnectionFailsAtOnceAndIsNotSentLater() = runBlocking {
+        val (manager, wire) = connect(mapOf("report:submit" to JSONObject().put("ok", true)))
+        setConnected(manager, false)
+        val request = ReportPolicy.request(target = priya, reason = ReportReason.hate, details = "")
+        assertTrue(runCatching { manager.submitReport(request) }.isFailure)
+        assertTrue(wire.requests.isEmpty())
+    }
+
+    @Test fun aLateAnswerCannotTouchTheNextReport() {
+        val answers = mutableListOf<CompletableDeferred<ReportSubmitResponse>>()
+        val report = ReportPresenter()
+        report.submit = { CompletableDeferred<ReportSubmitResponse>().also { answers.add(it) }.await() }
+        fun send(target: ReportTarget) {
+            report.present(target, host = ReportHost.people)
+            report.choose(ReportReason.hate)
+            report.send()
+        }
+        send(priya)
+        waitFor("the first report is on its way") { answers.size == 1 }
+        report.reset()
+        send(message)
+        waitFor("the second report is on its way") { answers.size == 2 }
+        answers[0].complete(ReportSubmitResponse.sent)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
+        assertEquals(ReportPhase.sending, report.phase)
+        answers[1].complete(ReportSubmitResponse.failed)
+        waitFor("the second report has its own answer") { report.phase == ReportPhase.failed }
     }
 
     @Test fun anErrorAnswerIsNeverASentReport() = runBlocking {
@@ -144,6 +178,8 @@ class SafetyBridgeTests {
         store.accept(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI")))
         assertTrue(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI"))))
         assertFalse(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("Anthropic"))))
+        store.forgetAll()
+        assertFalse(store.hasAccepted(AIConsentKind.assistant, providers = skip.lib.Array(listOf("OpenAI"))))
     }
 
     private class WorkerSocket : TranscriptWebSocket() {
