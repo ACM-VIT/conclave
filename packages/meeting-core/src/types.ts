@@ -256,6 +256,7 @@ export interface ReactionOption {
 
 export interface Participant {
   userId: string;
+  stayId?: string;
   videoStream: MediaStream | null;
   audioStream: MediaStream | null;
   screenShareStream: MediaStream | null;
@@ -295,6 +296,7 @@ export interface ProducerInfo {
 
 export interface DisplayNameSnapshotEntry {
   userId: string;
+  stayId: string;
   displayName: string;
 }
 
@@ -392,11 +394,18 @@ export interface JoinRoomResponse extends JoinRoomAnswerFields {
   roomRecoveryPass?: string;
 }
 
+export interface RoomEndedNotification {
+  roomId: string;
+  message: string;
+  endedBy: string;
+}
+
 export interface JoinRoomErrorResponse {
   error: string;
   roomId?: string;
   redirectInstanceId?: string;
   redirectUrl?: string;
+  roomEnded?: RoomEndedNotification;
 }
 
 export interface WebinarConfigSnapshot {

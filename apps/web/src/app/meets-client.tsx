@@ -1154,6 +1154,25 @@ export default function MeetsClient({
     transcriptActive: false,
   });
   const getAssistantContextRef = useRef(() => assistantContextRef.current);
+  const getPeopleInCall = useCallback(
+    () =>
+      Array.from(participants.values()).flatMap((participant) =>
+        participant.stayId &&
+        participant.userId !== userId &&
+        !participant.isLeaving &&
+        !isSystemUserId(participant.userId)
+          ? {
+              userId: participant.userId,
+              stayId: participant.stayId,
+              name: resolveDisplayName(participant.userId),
+              isHost:
+                participant.userId === hostUserId ||
+                hostUserIds.includes(participant.userId),
+            }
+          : [],
+      ),
+    [hostUserId, hostUserIds, participants, resolveDisplayName, userId],
+  );
 
   const {
     chatMessages,
@@ -1200,6 +1219,7 @@ export default function MeetsClient({
     outgoingTtsVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
+    getPeopleInCall,
   });
 
   const handlePreferredVideoPublishTrackRejected = useCallback(
@@ -2361,14 +2381,14 @@ export default function MeetsClient({
       stopTts();
       const joinedAt = callJoinedAtRef.current;
       const endedRoomId = latestRoomIdRef.current.trim();
-      if (!showsCallOutcome || joinedAt === null || !endedRoomId) return false;
+      if (!showsCallOutcome || !endedRoomId || (joinedAt === null && kind !== "endedByHost")) return false;
       callJoinedAtRef.current = null;
       setCallOutcome({
         kind,
         roomId: endedRoomId,
         detail,
         rejoinMedia,
-        durationMs: Date.now() - joinedAt,
+        durationMs: joinedAt === null ? null : Date.now() - joinedAt,
       });
       return true;
     },
@@ -3395,13 +3415,14 @@ export default function MeetsClient({
           window.location.assign(rejoinPath);
         } : undefined}
         onReturnHome={() => window.location.assign("/")}
-        onRate={(rating) =>
+        onRate={(rating) => {
+          if (outcome.durationMs === null) return;
           telemetry.capture("meet_call_rated", {
             rating,
             outcome: outcome.kind,
             durationSeconds: Math.round(outcome.durationMs / 1000),
-          })
-        }
+          });
+        }}
       />,
     );
   }

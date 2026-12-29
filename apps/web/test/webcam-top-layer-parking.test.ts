@@ -68,9 +68,9 @@ describe("parking the webcam top layer", () => {
 
     await setWebcamTopLayerParked(camera.producer, true);
     await applyWebcamProducerNetworkProfile(camera.producer, "standard", "good");
-    expect(camera.top()).toMatchObject({ maxBitrate: 200_000, maxFramerate: 30 });
+    expect(camera.top()).toMatchObject({ maxBitrate: 200_000, maxFramerate: 120 });
     await setWebcamTopLayerParked(camera.producer, false);
-    expect(camera.top()).toMatchObject({ maxBitrate: 1_650_000, maxFramerate: 30 });
+    expect(camera.top()).toMatchObject({ maxBitrate: 1_650_000, maxFramerate: 120 });
   });
 
   it("never turns on a layer that something else turned off", async () => {

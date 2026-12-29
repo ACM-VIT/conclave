@@ -142,6 +142,21 @@ export const isRecoveryPassFor = (
   secret: string,
 ): boolean => verifiedClaims(pass, secret)?.channelId === channelId;
 
+export const isRecoveryPassUpTo = (
+  pass: unknown,
+  channelId: string,
+  lastGeneration: number | null,
+  secret: string,
+): boolean => {
+  const claims = verifiedClaims(pass, secret);
+  return (
+    claims?.channelId === channelId &&
+    claims.generation !== undefined &&
+    lastGeneration !== null &&
+    claims.generation <= lastGeneration
+  );
+};
+
 /**
  * Whether `pass` proves `userKey` was in an earlier incarnation of `room`.
  * A pass this incarnation issued proves nothing new: the live room already

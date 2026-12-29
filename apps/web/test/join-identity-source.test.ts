@@ -3,6 +3,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
+import { participantReducer } from "../src/app/lib/participant-reducer";
 
 type Options = Parameters<typeof useMeetSocket>[0];
 type JoinInfo = Awaited<ReturnType<Options["getJoinInfo"]>>;
@@ -248,6 +249,29 @@ describe("a host tab whose guest lost its host rights", () => {
 
     h.handlers.get("adminUsersChanged")?.(...([{ roomId: "room-a", hostUserIds: ["host#h"] }] as never[]));
     expect(setIsAdmin).toHaveBeenCalledWith(false);
+  });
+});
+
+describe("the stay a person is listed under", () => {
+  it("is the one the SFU names, also when their departure was never heard", async () => {
+    let people: ReturnType<typeof participantReducer> = new Map();
+    const h = createHarness({
+      adoptJoinIdentity: () => false,
+      playNotificationSound: () => {},
+      dispatchParticipants: (action) => {
+        people = participantReducer(people, action);
+      },
+    });
+    await h.connect("room-a", 1);
+    const hears = (event: string, payload: object) => h.handlers.get(event)?.(...([payload] as never[]));
+    const stay = () => people.get("sam#tab")?.stayId;
+
+    hears("userJoined", { userId: "sam#tab", stayId: "first", displayName: "Sam" });
+    expect(stay()).toBe("first");
+    hears("displayNameSnapshot", { users: [{ userId: "sam#tab", stayId: "second", displayName: "Sam" }] });
+    expect(stay()).toBe("second");
+    hears("userJoined", { userId: "sam#tab", stayId: "third", displayName: "Sam" });
+    expect(stay()).toBe("third");
   });
 });
 
