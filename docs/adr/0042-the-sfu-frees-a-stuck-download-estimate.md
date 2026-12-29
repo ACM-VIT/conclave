@@ -25,13 +25,13 @@ The SFU watches each receive transport twice a second. It acts only when a camer
 - **No camera arrives:** still for 1 second.
 - **A camera arrives smaller or less smooth than wanted:** still for 5 seconds. On a link that is really full the estimate keeps moving.
 
-A camera that is paused, hidden or not sent does not count as missing. A layer counts as wanted only when the server measures traffic on it, because senders declare layers they do not always send. A camera declared with three frame rates and sent with two is complete with two. A listener who gets every camera, or who has no camera to get, is never touched.
+A camera that is paused, hidden or not sent does not count as missing. A layer counts as wanted only when the server measures traffic on it, because senders declare layers they do not always send. A camera declared with three frame rates and sent with two is complete with two. That measurement costs the media worker a question, and in a webinar hundreds of people watch one camera, so all viewers of a camera share one answer a second. A size the sender has switched off needs no question at all. A listener who gets every camera, or who has no camera to get, is never touched.
 
 Asking for room uses `setMaxOutgoingBitrate`. The SFU first sets the maximum to the current estimate for 500 ms. That meets the second exit in step 2, so the estimator returns to its normal state without raising what is sent. Then the SFU allows twice the estimate, and mediasoup sends one short probe at that rate. If the estimate grows, the SFU doubles again at once. If it does not, the SFU waits 2.5 seconds, then 5, then 8, and stays at 8. Ten quiet seconds reset the wait.
 
 The ceiling on a weak link is therefore one probe at twice what the link already carries, at most every 8 seconds.
 
-The maximum is removed only from 1 Mbps up, or once every camera arrives complete. Without a maximum mediasoup probes at up to 10 Mbps, and that burst would hold up audio on a thin link for more than half a second.
+The maximum is removed only from 1 Mbps up, or once every camera arrives complete. Without a maximum mediasoup probes at up to 10 Mbps, and that burst would hold up audio on a thin link for more than half a second. It also stays when the last camera is switched off or hidden, because nothing then shows that the link has room. The next camera starts small and takes the maximum away within seconds.
 
 This module is the only place that sets this maximum. It ends with its transport, and a reconnect or a server drain makes a new transport without one.
 

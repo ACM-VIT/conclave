@@ -16,6 +16,7 @@ const MIN_OUTGOING_BITRATE = 30_000;
 const PROVEN_ROOM_BITRATE = 1_000_000;
 const STILL_TOLERANCE = 0.01;
 const LIMIT_IN_USE = 0.75;
+const SENT_LAYERS_FRESH_MS = 1_000;
 
 type CameraDelivery = "none-wanted" | "complete" | "too-small" | "missing";
 
@@ -43,26 +44,52 @@ const highestSentStream = (camera: Consumer): number =>
     -1,
   );
 
+type SentLayers = Readonly<Record<string, number>>;
+
+const sentLayersReadings = new Map<string, Promise<SentLayers>>();
+
+const readSentLayers = (
+  camera: Consumer,
+  measuredStream: number,
+): Promise<SentLayers> => {
+  const key = `${camera.producerId} ${measuredStream}`;
+  const shared = sentLayersReadings.get(key);
+  if (shared) return shared;
+  const reading = camera
+    .getStats()
+    .then(
+      (stats) =>
+        stats.find((stat) => "bitrateByLayer" in stat)?.bitrateByLayer ?? {},
+    );
+  const forget = () => {
+    if (sentLayersReadings.get(key) === reading) sentLayersReadings.delete(key);
+  };
+  sentLayersReadings.set(key, reading);
+  reading.catch(forget);
+  setTimeout(forget, SENT_LAYERS_FRESH_MS).unref();
+  return reading;
+};
+
 const isMoreSentThanArrives = async (
   camera: Consumer,
   arriving: ConsumerLayers,
 ): Promise<boolean> => {
   const { spatialLayer, temporalLayer = 0 } = arriving;
-  const wantedSpatial = camera.preferredLayers?.spatialLayer ?? Infinity;
+  const preferredSpatial = camera.preferredLayers?.spatialLayer ?? Infinity;
+  const wantedSpatial =
+    camera.type === "simulcast"
+      ? Math.min(preferredSpatial, highestSentStream(camera))
+      : preferredSpatial;
   const wantedTemporal = camera.preferredLayers?.temporalLayer ?? Infinity;
-  if (
-    camera.type === "simulcast" &&
-    spatialLayer < Math.min(wantedSpatial, highestSentStream(camera))
-  ) {
-    return true;
-  }
+  if (camera.type === "simulcast" && spatialLayer < wantedSpatial) return true;
   if (spatialLayer >= wantedSpatial && temporalLayer >= wantedTemporal) {
     return false;
   }
   const arrivingSpatial = camera.type === "svc" ? spatialLayer : 0;
-  const stats = await camera.getStats();
-  const sent =
-    stats.find((stat) => "bitrateByLayer" in stat)?.bitrateByLayer ?? {};
+  const sent = await readSentLayers(
+    camera,
+    camera.type === "simulcast" ? spatialLayer : 0,
+  );
   return Object.entries(sent).some(([layer, bitrate]) => {
     const [spatial = 0, temporal = 0] = layer.split(".").map(Number);
     const isWanted = spatial <= wantedSpatial && temporal <= wantedTemporal;

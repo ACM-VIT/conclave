@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -18,6 +19,7 @@ const LAYERS = [
 const AUDIO_BITRATE = 50_000;
 
 type VideoConsumer = {
+  producerId: string;
   closed: boolean;
   paused: boolean;
   producerPaused: boolean;
@@ -36,6 +38,7 @@ const measuring = (bitrateByLayer: Record<string, number>) => async () => [
 ];
 
 const makeCamera = (overrides: Partial<VideoConsumer> = {}): VideoConsumer => ({
+  producerId: randomUUID(),
   closed: false,
   paused: false,
   producerPaused: false,
@@ -407,6 +410,49 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
 
     expect(receiver.transport.setMaxOutgoingBitrate).not.toHaveBeenCalled();
     expect(receiver.transport.getStats).not.toHaveBeenCalled();
+  });
+
+  it("measures a camera once a second however many people watch it", async () => {
+    const getStats = vi.fn(
+      measuring({ "0.0": 600_000, "0.1": 900_000, "0.2": 0 }),
+    );
+    const camera = {
+      producerId: "one-camera",
+      preferredLayers: { spatialLayer: 2, temporalLayer: 2 },
+      getStats,
+    };
+    for (let viewer = 0; viewer < 40; viewer += 1) {
+      const receiver = await openReceiveTransport({
+        estimate: 3_000_000,
+        link: 5_000_000,
+      });
+      receiver.receive(makeCamera(camera));
+    }
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getStats.mock.calls.length).toBeGreaterThan(0);
+    expect(getStats.mock.calls.length).toBeLessThanOrEqual(11);
+  });
+
+  it("needs no measuring while a sender has its largest picture switched off", async () => {
+    const getStats = vi.fn(measuring({ "0.0": 250_000 }));
+    const receiver = await openReceiveTransport({
+      estimate: 400_000,
+      link: 5_000_000,
+    });
+    receiver.receive(
+      makeCamera({
+        score: { score: 10, producerScore: 10, producerScores: [10, 10, 0] },
+        preferredLayers: { spatialLayer: 2, temporalLayer: 0 },
+        getStats,
+      }),
+    );
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getStats).not.toHaveBeenCalled();
+    expect(receiver.caps).toEqual([]);
   });
 
   it("waits while the listener is offline", async () => {
