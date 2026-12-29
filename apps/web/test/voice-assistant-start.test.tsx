@@ -101,6 +101,18 @@ it("tells the server which companies the person agreed to, and keeps the key whe
   expect(assistant.errorCode).toBe("generic");
 });
 
+it("shows the voice route's room-key error", async () => {
+  await act(async () => root.render(<Call roomAi={roomKey} />));
+  const answer = globalThis.fetch;
+  const error = "Add an OpenAI key in Room AI settings.";
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) =>
+    url === "/api/conclave/voice" ? Response.json({ error }, { status: 400 }) : answer(url, init),
+  );
+  await act(async () => void assistant.start(""));
+  await settle();
+  expect(assistant.error).toBe(error);
+});
+
 it("says that the key is bad when OpenAI refuses it", async () => {
   await act(async () => root.render(<Call />));
   const answers = globalThis.fetch;
