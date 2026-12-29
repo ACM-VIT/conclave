@@ -107,7 +107,7 @@ export type GameBackgroundTask = {
 
 export type GameBackgroundResult = { value: unknown };
 
-type LateJoinPhasesResolver<S> = {
+type SeatingPhasesResolver<S> = {
   bivarianceHack(state: S, ctx: GameContext): string[];
 }["bivarianceHack"];
 
@@ -120,7 +120,7 @@ export type GameModule<S = unknown> = {
   tickMs?: number;
   options?: GameOptionSpec[];
   hasLeaderboard?: boolean;
-  lateJoinPhases?: string[] | LateJoinPhasesResolver<S>;
+  seatPendingJoinersOnPhaseEntry?: string[] | SeatingPhasesResolver<S>;
   spectatable?: boolean;
 
   generateContent?(ctx: GameContentContext): Promise<unknown | null>;

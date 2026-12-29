@@ -18,7 +18,7 @@ Two timing rules have to hold for every module, so they live in the runtime rath
 - Every game snapshot carries the caller's canonical server id as `selfId`. Clients use it to find themselves in players, scoreboards and tiles, because the server can normalize identity (lowercased email, token session id) in ways a locally rebuilt id misses.
 - The seed comes from `crypto`, so deals and shuffles are unpredictable to clients, and the seeded PRNG keeps a session replayable for debugging.
 - Reaction times are measured from the server's go moment and the server's receive time, with a small server-owned latency allowance, so clients cannot forge the clock.
-- Late joiners are seated only when a phase enters one of the module's `lateJoinPhases`. Round state is keyed by player id, missing means not acted, and a new player's score starts at zero.
+- Late joiners are seated only when a phase enters one of the phases in the module's `seatPendingJoinersOnPhaseEntry`. Round state is keyed by player id, missing means not acted, and a new player's score starts at zero.
 - Before `GameSession.applyMove` hands a move to `onMove`, it runs the tick that was due when the move arrived (`receivedAt`, capped at now). A move after a deadline therefore lands in the next phase, or that phase rejects it with `GameMoveError`. It never counts in a phase whose time ran out just because the tick timer had not fired yet. The due time is the arrival time, not the apply time, so a move that arrived in time and then waited on an async `prepareMove` check still counts. A rejected move reports `changed` when that tick advanced the state, and the handler broadcasts it, so clients never miss the transition.
 - While `holdTick` holds ticks for an in-time move that is still being checked, the pre-move tick is held too. The player making a move counts as connected, never in `ctx.reconnectingPlayers`, during that move's pre-move tick and `onMove`, because they were connected when it arrived. `prepareMove` has already let go of a judged answer by then, so otherwise the gate below could close the round on an answer that arrived in time while its player dropped into reconnect grace. The move is not handed to `holdTick`: holding the whole tick would also skip bookkeeping such as Long Shot pausing the fuse when the last opponent leaves. A module with `holdTick` must still compare `receivedAt` with its own deadline, as Long Shot does.
 - A seat in reconnect grace stays in `ctx.activePlayers` and is also listed in `ctx.reconnectingPlayers`. It keeps its seat: it is dealt into the next round, keeps a role such as Wordle's setter, and Long Shot's absence rule does not forfeit it. Only waiting skips it. The socket layer passes `reconnectingIds` to `GameSession.updateRoomMembership` for every client whose socket is down or whose disconnect is pending.
@@ -30,7 +30,7 @@ Two timing rules have to hold for every module, so they live in the runtime rath
 ## Consequences
 
 - A client bug can never reveal another player's secret, because the data never reaches it.
-- Every new module has to decide `spectatable` and `lateJoinPhases` deliberately.
+- Every new module has to decide `spectatable` and `seatPendingJoinersOnPhaseEntry` deliberately.
 - `onMove` never sees a phase whose deadline passed before the move arrived, unless `holdTick` is holding the tick. A module does not need its own late-move check for that.
 - `GameContext` requires `reconnectingPlayers`, so a hand-built context (tests, fixture scripts) has to say who is reconnecting.
 - Turn logic that should pass over a disconnected seat still treats a seat in grace as present: Wordle relay turns and Long Shot's fuse holder wait out their turn timer on it. Wordle solo ends its round from its own roster, not the gate, so it waits out the round timer on a player who left. Revisit those if the waits show up in play.
@@ -45,7 +45,7 @@ Two timing rules have to hold for every module, so they live in the runtime rath
 
 ## Code
 
-- `packages/sfu/server/games/types.ts`: `GameModule`, `GameContext`, `reconnectingPlayers`, `GameMoveError`, `spectatable`, `lateJoinPhases`, `selfId`, `showWhen`
+- `packages/sfu/server/games/types.ts`: `GameModule`, `GameContext`, `reconnectingPlayers`, `GameMoveError`, `spectatable`, `seatPendingJoinersOnPhaseEntry`, `selfId`, `showWhen`
 - `packages/sfu/server/games/engine.ts`: `GameSession`, `applyMove`, `GameMoveResult`, `updateRoomMembership`, `seatPendingIfBoundary`
 - `packages/sfu/server/games/roundLoop.ts`: `allActivePlayersActed`, `createRoundLoop`
 - `packages/sfu/server/games/rng.ts`: `createSeed`, `createRng`
