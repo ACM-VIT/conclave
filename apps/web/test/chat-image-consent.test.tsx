@@ -120,6 +120,7 @@ describe("an image that OpenAI checks", () => {
     await send();
     expect(sheet()?.textContent).toContain("Send this image?");
     expect(sheet()?.textContent).toContain("OpenAI checks it for safety first.");
+    expect(container.textContent).not.toContain("Uploading");
     expect(upload).not.toHaveBeenCalled();
     await press("Send");
     expect(post).toHaveBeenCalledWith(expect.objectContaining({ image: { id: "image" } }));

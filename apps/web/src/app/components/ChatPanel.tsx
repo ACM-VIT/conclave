@@ -550,7 +550,7 @@ function ChatPanel({
       if (pendingImage) {
         isImageUploadingRef.current = true;
         setIsImageUploading(true);
-        setImageUploadProgress(1);
+        setImageUploadProgress(0);
         setImageUploadError(null);
         const outcome = await onSendImage(
           pendingImage.file,
@@ -1100,7 +1100,7 @@ function ChatPanel({
                   </p>
                   <p role="status" className="mt-0.5 text-[11px] text-[#a1a1aa]">
                     {formatChatImageSize(pendingImage.file.size)}
-                    {isImageUploading
+                    {isImageUploading && imageUploadProgress > 0
                       ? ` · Uploading ${imageUploadProgress}%`
                       : " · Ready to send"}
                   </p>
