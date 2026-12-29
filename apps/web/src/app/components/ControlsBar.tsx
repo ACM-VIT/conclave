@@ -661,8 +661,9 @@ function ControlsBar(props: ControlsBarProps) {
   const hasEffects = config.overflow.some(
     (row) => row.id === "effects" && !row.disabled,
   );
+  const mayShowTips = !props.isCallStruggling;
   const filtersTip = useOneTimeHint("more-filters", {
-    enabled: hasEffects,
+    enabled: mayShowTips && hasEffects,
     delay: 1800,
   });
   const hasChatControl = config.left.some(
@@ -673,6 +674,7 @@ function ControlsBar(props: ControlsBarProps) {
   );
   const gamesTip = useOneTimeHint("games-launcher", {
     enabled:
+      mayShowTips &&
       !compact &&
       hasGamesControl &&
       !props.isGamesOpen &&
@@ -680,14 +682,15 @@ function ControlsBar(props: ControlsBarProps) {
     delay: 3000,
   });
   const gifsTip = useOneTimeHint("chat-gifs", {
-    enabled: !compact && hasChatControl && !props.isChatOpen,
+    enabled:
+      mayShowTips && !compact && hasChatControl && !props.isChatOpen,
     delay: 2400,
   });
   const hasWatchControl = config.overflow.some(
     (row) => row.id === "watch" && !row.disabled,
   );
   const watchTip = useOneTimeHint("watch-together", {
-    enabled: hasWatchControl,
+    enabled: mayShowTips && hasWatchControl,
     delay: 2200,
   });
 
@@ -819,7 +822,7 @@ function ControlsBar(props: ControlsBarProps) {
   return (
     <div className="relative flex w-full items-center gap-2 px-4 py-3 sm:grid sm:grid-cols-[1fr_auto_1fr]">
       <div className="flex min-w-0 shrink-0 items-center justify-self-start">
-        {!compact && <MeetingInfoTag roomId={roomId} clientId={clientId} quietHint={inviteOnStage} />}
+        {!compact && <MeetingInfoTag roomId={roomId} clientId={clientId} quietHint={inviteOnStage || !mayShowTips} />}
       </div>
 
       <div className="flex flex-1 items-center justify-center justify-self-center gap-2.5">

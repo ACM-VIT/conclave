@@ -130,6 +130,7 @@ import {
   GAME_DOCK_MIN_WIDTH,
 } from "./games/gameUi";
 import { useCameraAccessBlocked } from "../hooks/useCameraAccessBlocked";
+import { useHasFrozenVideo } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
 import {
   type VideoEffectsState,
@@ -1965,6 +1966,12 @@ export default function MeetsMainContent({
   const useSlimControls =
     !useCompactControls && isJoined && !isMobile && stageWidth < 1080;
   const isRecoveringMeeting = isJoined && connectionState !== "joined";
+  const hasFrozenVideo = useHasFrozenVideo();
+  const isCallStruggling =
+    isRecoveringMeeting ||
+    hasFrozenVideo ||
+    connectionStats?.quality === "poor" ||
+    connectionStats?.emergencyMode === true;
   const isTerminalMeetingError =
     Boolean(meetError) && meetError?.recoverable === false;
   const canRetryRecovery = !isTerminalMeetingError && !isNetworkOffline;
@@ -2194,6 +2201,7 @@ export default function MeetsMainContent({
     hasActiveApp: Boolean(appsState.activeAppId),
     hasAppWaiting: hasPollAwaitingVote || hasUnseenQuestion,
     isToastShowing: isJoined && toasts.some(Boolean),
+    isCallStruggling,
     onToggleApps: handleToggleApps,
     isDevPlaygroundEnabled,
     isDevPlaygroundActive,
