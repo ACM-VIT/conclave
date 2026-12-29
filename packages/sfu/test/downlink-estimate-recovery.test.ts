@@ -1,7 +1,6 @@
 import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
-  Consumer,
   ConsumerLayers,
   Router,
   WebRtcServer,
@@ -117,7 +116,7 @@ const openReceiveTransport = async (options: {
     replace: (previous: VideoConsumer, next: VideoConsumer) => {
       consumers.splice(consumers.indexOf(previous), 1, next);
       allocate();
-      observer.emit("newconsumer", next as unknown as Consumer);
+      observer.emit("newconsumer", next);
       previous.closed = true;
       previous.observer.emit("close");
     },
@@ -125,7 +124,7 @@ const openReceiveTransport = async (options: {
       consumers.push(...added);
       allocate();
       for (const consumer of added) {
-        observer.emit("newconsumer", consumer as unknown as Consumer);
+        observer.emit("newconsumer", consumer);
       }
     },
     setEstimate: (next: number) => {
@@ -218,9 +217,9 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
 
     const waits = receiver.heldAtMs
       .slice(1)
-      .map((atMs, index) => atMs - receiver.heldAtMs[index]!);
+      .map((atMs, index) => atMs - receiver.heldAtMs[index]);
     expect(waits.length).toBeGreaterThan(10);
-    expect(waits[0]).toBeLessThan(waits[1]!);
+    expect(waits[0]).toBeLessThan(waits[1]);
     expect(Math.min(...waits.slice(2))).toBeGreaterThanOrEqual(
       MAX_ASK_INTERVAL_MS,
     );

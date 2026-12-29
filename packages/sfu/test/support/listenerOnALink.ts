@@ -389,7 +389,7 @@ export const startListenerOnALink = async () => {
   let queued = 0;
   let sentBytes = 0;
   listener.on("message", (message) => {
-    const isRtcp = message[1]! >= 192 && message[1]! <= 223;
+    const isRtcp = message[1] >= 192 && message[1] <= 223;
     const bytes = message.length + PACKET_OVERHEAD_BYTES;
     sentBytes += bytes;
     if (queued >= LINK_QUEUE_PACKETS) return;
