@@ -5,7 +5,7 @@ import {
   type GameMove,
 } from "../types.js";
 import { numberOption } from "../config.js";
-import { createRoundLoop } from "../roundLoop.js";
+import { createRoundLoop, type RoundDeadline } from "../roundLoop.js";
 import {
   GAME_CONTENT_TOPIC_OPTION,
   cleanGeneratedText,
@@ -24,7 +24,7 @@ type MltState = {
   phase: Phase;
   index: number;
   prompts: string[];
-  deadline: number;
+  deadline: RoundDeadline;
   votes: Record<string, string>;
 };
 
@@ -116,7 +116,8 @@ const loop = createRoundLoop<MltState>({
   ],
   reveal: {
     name: "reveal",
-    onEnter: (state) => ({ ...state, phase: "reveal", deadline: 0 }),
+    advance: "manual",
+    onEnter: (state) => ({ ...state, phase: "reveal" }),
   },
   isLastRound: (state) => state.index + 1 >= state.prompts.length,
   startNextRound: (state, ctx) => enterVote(state, ctx, state.index + 1),
@@ -200,7 +201,7 @@ export const mostLikelyToModule: GameModule<MltState> = {
       index: 0,
       prompts: ctx.rng
         .shuffle(promptBank.slice(0, numberOption(ctx.config, "rounds", ROUNDS_PER_GAME))),
-      deadline: 0,
+      deadline: null,
       votes: {},
     };
   },

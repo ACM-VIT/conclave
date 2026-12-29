@@ -85,6 +85,27 @@ describe("would you rather game", () => {
     expect(view.namesB).toEqual(["Pat"]);
   });
 
+  it("holds the reveal until the host moves on", () => {
+    let state = wouldYouRatherModule.onMove(
+      started(),
+      { playerId: "host", type: "skip", payload: undefined },
+      context(2_000),
+    );
+    state = wouldYouRatherModule.onTick!(state, context(2_000));
+    expect(wouldYouRatherModule.getPhase(state)).toBe("reveal");
+
+    state = wouldYouRatherModule.onTick!(state, context(3_600_000));
+    expect(wouldYouRatherModule.getPhase(state)).toBe("reveal");
+
+    state = wouldYouRatherModule.onMove(
+      state,
+      { playerId: "host", type: "next", payload: undefined },
+      context(3_601_000),
+    );
+    state = wouldYouRatherModule.onTick!(state, context(3_601_000));
+    expect(wouldYouRatherModule.publicView(state, context(3_601_000))).toMatchObject({ phase: "choose", index: 1 });
+  });
+
   it("rejects choosing outside the choose phase", () => {
     const lobby = wouldYouRatherModule.setup(context(0));
     expect(() =>

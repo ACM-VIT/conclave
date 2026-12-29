@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GameSession } from "../server/games/engine.js";
 import { triviaModule } from "../server/games/modules/trivia.js";
-import { createRoundLoop } from "../server/games/roundLoop.js";
+import { createRoundLoop, type RoundDeadline } from "../server/games/roundLoop.js";
 import { GameMoveError, type GameModule, type GamePlayer } from "../server/games/types.js";
 
 type Phase = "lobby" | "ready" | "pick" | "reveal" | "results";
@@ -9,7 +9,7 @@ type Phase = "lobby" | "ready" | "pick" | "reveal" | "results";
 type State = {
   phase: Phase;
   round: number;
-  deadline: number;
+  deadline: RoundDeadline;
   picks: Record<string, number>;
 };
 
@@ -40,11 +40,13 @@ const loop = createRoundLoop<State>({
   ],
   reveal: {
     name: "reveal",
-    onEnter: (state, ctx) => ({ ...state, phase: "reveal", deadline: ctx.now + REVEAL_MS }),
+    advance: "timed",
+    durationMs: REVEAL_MS,
+    onEnter: (state) => ({ ...state, phase: "reveal" }),
   },
   isLastRound: (state) => state.round + 1 >= ROUNDS,
   startNextRound: (state, ctx) => enterPick(state, ctx.now, state.round + 1),
-  toResults: (state) => ({ ...state, phase: "results", deadline: 0 }),
+  toResults: (state) => ({ ...state, phase: "results", deadline: null }),
 });
 
 const roundModule: GameModule<State> = {
@@ -54,7 +56,7 @@ const roundModule: GameModule<State> = {
   minPlayers: 1,
   maxPlayers: 8,
   tickMs: 250,
-  setup: () => ({ phase: "lobby", round: 0, deadline: 0, picks: {} }),
+  setup: () => ({ phase: "lobby", round: 0, deadline: null, picks: {} }),
   onMove(state, move, ctx) {
     if (move.type === "start") {
       if (state.phase !== "lobby") throw new GameMoveError("Already running");
@@ -69,7 +71,7 @@ const roundModule: GameModule<State> = {
   },
   onTick(state, ctx) {
     if (state.phase === "ready") {
-      return ctx.now >= state.deadline ? enterPick(state, ctx.now, 0) : state;
+      return state.deadline !== null && ctx.now >= state.deadline ? enterPick(state, ctx.now, 0) : state;
     }
     return loop.tick(state, ctx);
   },
