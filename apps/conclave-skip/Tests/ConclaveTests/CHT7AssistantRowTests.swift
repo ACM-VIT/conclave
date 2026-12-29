@@ -79,6 +79,7 @@ struct CHT7AssistantRowTests {
                                     height: nil, kind: "gif", videoUrl: nil, source: "klipy")
         let failed = ChatSendStatus(delivery: .failed, failure: ChatFailure.timedOut.rawValue, serverText: "", isRetryable: true)
         let messages = [
+            ChatMessage(id: "optimistic-1", userId: Self.local, displayName: "Jordan Lee", content: "@avery between us", sendStatus: .sending),
             ChatMessage(id: "m1", userId: Self.avery, displayName: "Avery Lee", content: "Agenda?"),
             ChatMessage(id: "m2", userId: Self.avery, displayName: "Avery Lee", content: "secret", isDirect: true,
                         dmTargetUserId: Self.local),
@@ -256,14 +257,28 @@ struct CHT7AssistantRowTests {
         store.begin(answerId: "a", question: "Roadmap?", questionMessageId: "q-1")
         store.fail(answerId: "a", kind: .generic)
         #expect(store.retryRecord(answerId: "a") == ConclaveAssistantRetryRecord(answerId: "a", question: "Roadmap?", questionMessageId: "q-1"))
-        #expect(store.failedAnswerIds() == ["a"])
         store.begin(answerId: "b", question: "Q", questionMessageId: "q-2")
         store.fail(answerId: "b", kind: .unavailable)
         #expect(store.retryRecord(answerId: "b") == nil)
         store.begin(answerId: "a", question: "Roadmap?", questionMessageId: "q-1")
-        #expect(store.retryRecord(answerId: "a") == nil && store.failedAnswerIds() == ["b"], "Try Again starts the answer afresh")
+        #expect(store.retryRecord(answerId: "a") == nil && store.input(forMessageId: "a")?.errorKind == AssistantErrorKind.none,
+                "Try Again starts the answer afresh")
         store.reset()
         #expect(!store.hasAnswer("a") && store.input(forMessageId: "b") == nil)
+    }
+
+    @Test func laterQuestionsCarryOnlyFinishedAnswersTheRoomHas() {
+        let store = Self.store(CHT7Clock())
+        for id in ["shared", "private", "writing", "failed"] { store.begin(answerId: id, question: "Q", questionMessageId: "q") }
+        _ = store.handle(NativeConclaveAssistantStreamEvent(kind: .done, delta: "", isReasoningDone: false, task: nil, error: "",
+                                                            relay: Self.packet(content: "Budget first.", done: true)), answerId: "shared")
+        for event in [Self.event(.delta, delta: "Remove people from the participants list."), Self.event(.done)] {
+            _ = store.handle(event, answerId: "private")
+        }
+        _ = store.handle(Self.event(.delta, delta: "Looking at"), answerId: "writing")
+        store.fail(answerId: "failed", kind: .generic)
+        store.applyRelay(answerId: "theirs", reasoning: "", reasoningDone: false, tasks: [], done: true, errored: false)
+        #expect(Set(store.answerIdsKeptFromAI()) == ["private", "writing", "failed"])
     }
 
     @Test func deltasRewriteOneEntryAndNeverTheTimeline() {

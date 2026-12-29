@@ -31,6 +31,8 @@ final class ConclaveAssistantAnswer {
         self.questionMessageId = questionMessageId
     }
 
+    var isPrivate: Bool { isAsker && isDone && !hasRelayed }
+
     var thoughtSeconds: Int {
         guard reasoningStartedAt > 0, reasoningEndedAt >= reasoningStartedAt else { return 0 }
         return max(1, Int(((reasoningEndedAt - reasoningStartedAt) / 1000.0).rounded()))
@@ -233,11 +235,11 @@ final class ConclaveAssistantStore {
                                             questionMessageId: answer.questionMessageId)
     }
 
-    func failedAnswerIds() -> [String] {
+    func answerIdsKeptFromAI() -> [String] {
         var result: [String] = []
         for answer in answers.values {
-            let empty = answer.isAsker && answer.isDone && answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if answer.errorKind != AssistantErrorKind.none || empty { result.append(answer.id) }
+            let empty = answer.isAsker && answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if answer.errorKind != AssistantErrorKind.none || !answer.isDone || empty || answer.isPrivate { result.append(answer.id) }
         }
         return result
     }

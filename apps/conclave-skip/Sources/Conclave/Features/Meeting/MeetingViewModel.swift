@@ -13079,7 +13079,7 @@ final class MeetingViewModel {
     }
 
     private func nativeConclaveAssistantHistory(excluding answerId: String) -> [ConclaveAssistantHistoryItem] {
-        var excluded = conclaveAssistant.failedAnswerIds()
+        var excluded = conclaveAssistant.answerIdsKeptFromAI()
         excluded.append(answerId)
         return ConclaveAssistantHistoryPolicy.items(messages: state.chatMessages, excludedIds: excluded)
     }

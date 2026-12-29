@@ -174,7 +174,7 @@ enum ConclaveAssistantHistoryPolicy {
         for message in messages {
             if message.isDirect { continue }
             if message.gif != nil || message.image != nil { continue }
-            if message.sendStatus?.delivery == ChatMessageDelivery.failed { continue }
+            if message.sendStatus != nil { continue }
             if excludedIds.contains(message.id) { continue }
             let content = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
             if content.isEmpty { continue }

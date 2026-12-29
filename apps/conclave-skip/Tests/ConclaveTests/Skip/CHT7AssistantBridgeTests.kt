@@ -180,7 +180,7 @@ class CHT7AssistantBridgeTests {
         val store = store(Clock())
         store.begin(answerId = "a", question = "Roadmap?", questionMessageId = "q-1")
         store.fail(answerId = "a", kind = AssistantErrorKind.generic)
-        val excluded = store.failedAnswerIds()
+        val excluded = store.answerIdsKeptFromAI()
         excluded.append("b")
         val messages = listOf("q-1" to "Roadmap?", "a" to "No answer.", "b" to "Next answer.").map { (id, text) ->
             ChatMessage(id = id, userId = local, displayName = "Jordan Lee", content = text, timestamp = skip.foundation.Date())
