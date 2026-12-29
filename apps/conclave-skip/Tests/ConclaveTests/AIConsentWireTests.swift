@@ -234,17 +234,29 @@ struct AIConsentWireTests {
             { $0.setGuestUser(AppState.User(id: "guest-1", name: "Sam")) },
         ]
         for change in changes {
-            let defaults = AIConsentFixtures.acceptedDefaults()
+            let defaults = IsolatedDefaults.make()
             let store = AIConsentStore(defaults: defaults)
             let everyone = AICompany.allCases.map(\.label)
             let app = AppState(defaults: defaults)
             app.setAuthenticatedUser(priya)
+            for kind in AIConsentKind.allCases { store.accept(kind, providers: everyone) }
             app.setAuthenticatedUser(AppState.User(id: "priya", name: "Priya N.", provider: .google))
             #expect(AppState(defaults: defaults).currentUser?.id == "priya")
             #expect(AIConsentKind.allCases.allSatisfy { store.hasAccepted($0, providers: everyone) })
             change(app)
             #expect(AIConsentKind.allCases.allSatisfy { kind in !everyone.contains { store.hasAccepted(kind, providers: [$0]) } })
         }
+    }
+
+    @Test func aYesGivenWhileSignedOutIsNotTheNextAccounts() {
+        let defaults = IsolatedDefaults.make()
+        let store = AIConsentStore(defaults: defaults)
+        let app = AppState(defaults: defaults)
+        app.setAuthenticatedUser(AppState.User(id: "priya", name: "Priya", provider: .google))
+        app.clearAuthentication(signOutRemote: false)
+        store.accept(.assistant, providers: ["OpenAI"])
+        app.setAuthenticatedUser(AppState.User(id: "avery", name: "Avery", provider: .apple))
+        #expect(!store.hasAccepted(.assistant, providers: ["OpenAI"]))
     }
 
     private func assistantRefusal() throws -> String {

@@ -14,11 +14,8 @@ final class AppState {
             onIdentityChanged?()
         }
     }
-    var currentUser: User? {
+    private(set) var currentUser: User? {
         didSet {
-            if let left = oldValue, left.id != currentUser?.id {
-                AIConsentStore(defaults: defaults).forgetAll()
-            }
             persistAuthState()
             onIdentityChanged?()
         }
@@ -70,6 +67,7 @@ final class AppState {
     }
 
     func setAuthenticatedUser(_ user: User) {
+        forgetAIAnswers(unlessStill: user.id)
         currentUser = user
         authProvider = user.provider
         isAuthenticated = user.provider != .guest && user.provider != .none
@@ -77,6 +75,7 @@ final class AppState {
     }
 
     func setGuestUser(_ user: User) {
+        forgetAIAnswers(unlessStill: user.id)
         currentUser = User(
             id: user.id,
             name: user.name,
@@ -144,7 +143,12 @@ final class AppState {
         isAuthenticated = stored.provider != AppState.AuthProvider.guest
     }
 
+    private func forgetAIAnswers(unlessStill userId: String?) {
+        if currentUser?.id != userId { AIConsentStore(defaults: defaults).forgetAll() }
+    }
+
     private func clearLocalAuthenticationState() {
+        forgetAIAnswers(unlessStill: nil)
         currentUser = nil
         authProvider = .none
         isAuthenticated = false
