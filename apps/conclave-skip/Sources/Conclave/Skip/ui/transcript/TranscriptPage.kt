@@ -57,6 +57,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -131,7 +132,7 @@ internal fun TranscriptPage(
             } else if (showsStartBar) {
                 TranscriptStartBar(presenter, snapshot, page)
             } else if (showsRestart) {
-                TranscriptRestartBar(presenter, snapshot, page)
+                TranscriptRestartBar(presenter, page)
             }
         },
         composerOverlaysContent = showsStartBar,
@@ -201,8 +202,7 @@ internal class TranscriptPageState(val presenter: TranscriptPresenter) {
     var askDraft by mutableStateOf("")
     var provider by mutableStateOf(TranscriptProvider.openAI)
     var assistantModel by mutableStateOf(TranscriptConfiguration.defaultAssistantModel)
-    var providerKey by mutableStateOf("")
-    var assistantKey by mutableStateOf("")
+    var typedKeys by mutableStateOf(TranscriptTypedKeys.none)
     var optionsExpanded by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
     var modelDialogOpen by mutableStateOf(false)
@@ -212,8 +212,7 @@ internal class TranscriptPageState(val presenter: TranscriptPresenter) {
         askDraft = drafts.ask
         provider = drafts.provider
         assistantModel = drafts.assistantModel
-        providerKey = drafts.providerKey
-        assistantKey = drafts.assistantKey
+        typedKeys = drafts.typedKeys
         optionsExpanded = drafts.optionsExpanded
     }
 
@@ -232,14 +231,9 @@ internal class TranscriptPageState(val presenter: TranscriptPresenter) {
         presenter.drafts.assistantModel = value
     }
 
-    fun updateProviderKey(value: String) {
-        providerKey = value
-        presenter.drafts.providerKey = value
-    }
-
-    fun updateAssistantKey(value: String) {
-        assistantKey = value
-        presenter.drafts.assistantKey = value
+    fun updateKey(company: TranscriptProvider, value: String) {
+        typedKeys = typedKeys.typing(value, provider = company)
+        presenter.drafts.typedKeys = typedKeys
     }
 
     fun toggleOptions() {
@@ -248,8 +242,7 @@ internal class TranscriptPageState(val presenter: TranscriptPresenter) {
     }
 
     fun clearKeys() {
-        providerKey = ""
-        assistantKey = ""
+        typedKeys = TranscriptTypedKeys.none
     }
 }
 
@@ -370,11 +363,11 @@ private fun TranscriptSessionHeader(presenter: TranscriptPresenter, snapshot: Tr
 }
 
 @Composable
-private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot) {
+private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, insets: Dp = 16.dp) {
     val tryAgain = conclaveString("ds_try_again")
     if (snapshot.stop == StopPhase.failed) {
         ConclaveBanner(kind = ConclaveBannerKind.Error, text = conclaveString("trn_issue_stop_failed"), identifier = "transcript.stopFailed",
-            inCall = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            inCall = false, modifier = Modifier.padding(horizontal = insets, vertical = 8.dp),
             actions = listOf(ConclaveBannerAction(tryAgain, "transcript.stopFailed.retry") { presenter.confirmStop() }))
         return
     }
@@ -388,7 +381,7 @@ private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: Tran
     ConclaveBanner(
         kind = if (snapshot.issue == TranscriptIssue.controlsReconnecting) ConclaveBannerKind.Reconnecting else ConclaveBannerKind.Warning,
         text = text, identifier = "transcript.issue", inCall = false, maxLines = 4, actions = actions,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = insets, vertical = 8.dp),
     )
 }
 
@@ -431,14 +424,15 @@ private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: Transc
             }
             if (needsProviderKey) {
                 item(key = "providerKey", contentType = "field") {
-                    TranscriptKeyField(conclaveString("trn_provider_key", snapshot.keys.provider(picked = page.provider).label), page.providerKey,
-                        { page.updateProviderKey(it) }, "transcript.options.providerKey")
+                    val company = snapshot.keys.provider(picked = page.provider)
+                    TranscriptKeyField(conclaveString("trn_provider_key", company.label), page.typedKeys.key(company),
+                        { page.updateKey(company, it) }, "transcript.options.providerKey")
                 }
             }
             if (needsAssistantKey) {
                 item(key = "assistantKey", contentType = "field") {
-                    TranscriptKeyField(conclaveString("trn_assistant_key"), page.assistantKey, { page.updateAssistantKey(it) },
-                        "transcript.options.assistantKey")
+                    TranscriptKeyField(conclaveString("trn_assistant_key"), page.typedKeys.openAI,
+                        { page.updateKey(TranscriptProvider.openAI, it) }, "transcript.options.assistantKey")
                 }
             }
             item(key = "optionsToggle", contentType = "button") {
@@ -477,6 +471,9 @@ private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: Transc
                     modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("transcript.coverage"),
                 )
             }
+        }
+        if (snapshot.issue != TranscriptIssue.none) {
+            item(key = "issue", contentType = "banner") { TranscriptIssueBanner(presenter, snapshot, insets = 0.dp) }
         }
     }
     if (page.modelDialogOpen) {
@@ -547,11 +544,10 @@ private fun TranscriptTag(text: String, identifier: String) {
 
 @Composable
 private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
-    val ready = TranscriptKeyPolicy.hasRequiredKeys(picked = page.provider, keys = snapshot.keys, providerKey = page.providerKey,
-        assistantKey = page.assistantKey)
+    val ready = TranscriptKeyPolicy.hasRequiredKeys(picked = page.provider, keys = snapshot.keys, typed = page.typedKeys)
     fun start() {
         val options = TranscriptKeyPolicy.options(picked = page.provider, assistantModel = page.assistantModel, keys = snapshot.keys,
-            providerKey = page.providerKey, assistantKey = page.assistantKey)
+            typed = page.typedKeys)
         presenter.start(options = options, started = { page.clearKeys() })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -566,14 +562,9 @@ private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: Transcr
 }
 
 @Composable
-private fun TranscriptRestartBar(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
-    val drafts = presenter.drafts
-    val ready = TranscriptKeyPolicy.hasRequiredKeys(picked = drafts.provider, keys = snapshot.keys, providerKey = drafts.providerKey,
-        assistantKey = drafts.assistantKey)
+private fun TranscriptRestartBar(presenter: TranscriptPresenter, page: TranscriptPageState) {
     fun start() {
-        val current = presenter.drafts
-        val options = TranscriptKeyPolicy.options(picked = current.provider, assistantModel = current.assistantModel, keys = snapshot.keys,
-            providerKey = current.providerKey, assistantKey = current.assistantKey)
+        val options = presenter.restartOptions ?: return
         presenter.start(options = options, started = { page.clearKeys() })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -581,7 +572,7 @@ private fun TranscriptRestartBar(presenter: TranscriptPresenter, snapshot: Trans
             title = conclaveString("trn_start"),
             role = ConclaveButtonRole.Primary,
             identifier = "transcript.status.start",
-            enabled = ready,
+            enabled = presenter.restartOptions != null,
             onClick = { start() },
         )
     }

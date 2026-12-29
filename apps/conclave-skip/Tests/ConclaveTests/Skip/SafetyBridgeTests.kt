@@ -337,10 +337,10 @@ class SafetyBridgeTests {
             true
         }
         fun start() = transcript.start(options = TranscriptKeyPolicy.options(picked = TranscriptProvider.openAI, assistantModel = "gpt-5.6-terra",
-            keys = transcript.snapshot.keys, providerKey = "", assistantKey = ""))
+            keys = transcript.snapshot.keys, typed = TranscriptTypedKeys.none))
         fun key(source: Any) = JSONObject().put("source", source)
         fun ready() = TranscriptKeyPolicy.hasRequiredKeys(picked = TranscriptProvider.openAI, keys = transcript.snapshot.keys,
-            providerKey = "", assistantKey = "")
+            typed = TranscriptTypedKeys.none)
         fun session(status: String) = worker.onMessage?.invoke(JSONObject().put("type", "snapshot")
             .put("session", JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe").put("qaModel", "gpt-5.6-terra"))
             .put("globalOpenAiKeyAvailable", false)
@@ -372,6 +372,13 @@ class SafetyBridgeTests {
         notes.wire.push("ai:changed", room(captions = "saaras:v3").put("sarvam", key("room")).put("openai", key(JSONObject.NULL)))
         assertEquals("the room's caption model decides", KeyCoverage.sarvamNeedsOpenAI, transcript.snapshot.coverage)
         assertEquals("sarvam", transcript.snapshot.keys.provider(picked = TranscriptProvider.openAI).rawValue)
+
+        val typed = TranscriptTypedKeys.none.typing("sk-host", provider = TranscriptProvider.openAI)
+        notes.wire.push("ai:changed", room(captions = "saaras:v3").put("sarvam", key(JSONObject.NULL)).put("openai", key("room")))
+        assertFalse("an OpenAI key is no key for Sarvam", TranscriptKeyPolicy.hasRequiredKeys(picked = TranscriptProvider.openAI,
+            keys = transcript.snapshot.keys, typed = typed))
+        assertNull(TranscriptKeyPolicy.options(picked = TranscriptProvider.openAI, assistantModel = "gpt-5.6-terra",
+            keys = transcript.snapshot.keys, typed = typed).apiKey)
     }
 
     @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {

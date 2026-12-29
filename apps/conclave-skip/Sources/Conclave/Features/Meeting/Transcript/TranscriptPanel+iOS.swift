@@ -261,8 +261,7 @@ private struct TranscriptPanelStartCard: View {
     let snapshot: TranscriptSnapshot
     @State private var provider = TranscriptProvider.openAI
     @State private var assistantModel = TranscriptConfiguration.defaultAssistantModel
-    @State private var providerKey = ""
-    @State private var assistantKey = ""
+    @State private var typedKeys = TranscriptTypedKeys.none
     @State private var optionsExpanded = false
     @State private var didSeed = false
 
@@ -280,6 +279,10 @@ private struct TranscriptPanelStartCard: View {
 
     private var shownProvider: Binding<TranscriptProvider> {
         Binding(get: { snapshot.keys.provider(picked: provider) }, set: { provider = $0 })
+    }
+
+    private func typedKey(_ company: TranscriptProvider) -> Binding<String> {
+        Binding(get: { typedKeys.key(company) }, set: { typedKeys = typedKeys.typing($0, provider: company) })
     }
 
     private var form: some View {
@@ -308,7 +311,8 @@ private struct TranscriptPanelStartCard: View {
                         .disabled(snapshot.keys.roomPicksProvider)
                         .accessibilityIdentifier("transcript.options.provider")
                         if TranscriptKeyPolicy.needsProviderKey(picked: provider, keys: snapshot.keys) {
-                            SecureField(TranscriptCopy.providerKey(snapshot.keys.provider(picked: provider)), text: $providerKey)
+                            let company = snapshot.keys.provider(picked: provider)
+                            SecureField(TranscriptCopy.providerKey(company), text: typedKey(company))
                                 .textContentType(.password)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
@@ -318,7 +322,7 @@ private struct TranscriptPanelStartCard: View {
                                 .accessibilityIdentifier("transcript.options.providerKey")
                         }
                         if TranscriptKeyPolicy.needsAssistantKey(picked: provider, keys: snapshot.keys) {
-                            SecureField(TranscriptCopy.assistantKey, text: $assistantKey)
+                            SecureField(TranscriptCopy.assistantKey, text: typedKey(.openAI))
                                 .textContentType(.password)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
@@ -344,6 +348,7 @@ private struct TranscriptPanelStartCard: View {
                         .accessibilityIdentifier("transcript.options")
                     }
                 }
+                TranscriptPanelIssueBanner(transcript: transcript, snapshot: snapshot, insets: 0)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -352,15 +357,13 @@ private struct TranscriptPanelStartCard: View {
         .onAppear(perform: seed)
         .onChange(of: provider) { _, value in transcript.drafts.provider = value }
         .onChange(of: assistantModel) { _, value in transcript.drafts.assistantModel = value }
-        .onChange(of: providerKey) { _, value in transcript.drafts.providerKey = value }
-        .onChange(of: assistantKey) { _, value in transcript.drafts.assistantKey = value }
+        .onChange(of: typedKeys) { _, value in transcript.drafts.typedKeys = value }
         .onChange(of: optionsExpanded) { _, value in transcript.drafts.optionsExpanded = value }
         .accessibilityIdentifier("transcript.startCard")
     }
 
     private var startBar: some View {
-        let ready = TranscriptKeyPolicy.hasRequiredKeys(picked: provider, keys: snapshot.keys, providerKey: providerKey,
-                                                        assistantKey: assistantKey)
+        let ready = TranscriptKeyPolicy.hasRequiredKeys(picked: provider, keys: snapshot.keys, typed: typedKeys)
         return ConclaveFloatingActionButton(title: TranscriptCopy.startButton(snapshot.startKind), isEnabled: ready,
                                             identifier: "transcript.start", action: start)
         .frame(maxWidth: .infinity)
@@ -370,11 +373,8 @@ private struct TranscriptPanelStartCard: View {
 
     private func start() {
         let options = TranscriptKeyPolicy.options(picked: provider, assistantModel: assistantModel, keys: snapshot.keys,
-                                                  providerKey: providerKey, assistantKey: assistantKey)
-        transcript.start(options: options, started: {
-            providerKey = ""
-            assistantKey = ""
-        })
+                                                  typed: typedKeys)
+        transcript.start(options: options, started: { typedKeys = TranscriptTypedKeys.none })
     }
 
     private func seed() {
@@ -383,8 +383,7 @@ private struct TranscriptPanelStartCard: View {
         let drafts = transcript.drafts
         provider = drafts.provider
         assistantModel = drafts.assistantModel
-        providerKey = drafts.providerKey
-        assistantKey = drafts.assistantKey
+        typedKeys = drafts.typedKeys
         optionsExpanded = drafts.optionsExpanded
     }
 }
@@ -432,25 +431,18 @@ private struct TranscriptPanelSession: View {
                 TranscriptPanelTopBar(transcript: transcript, snapshot: snapshot, subtitle: subtitle)
             }
             .conclaveFloatingActionBar(isVisible: snapshot.status == TranscriptStatusKind.ended && snapshot.offersStart) {
-                TranscriptPanelRestartBar(transcript: transcript, snapshot: snapshot)
+                TranscriptPanelRestartBar(transcript: transcript)
             }
     }
 }
 
 private struct TranscriptPanelRestartBar: View {
     let transcript: TranscriptPresenter
-    let snapshot: TranscriptSnapshot
 
     var body: some View {
-        let drafts = transcript.drafts
-        let ready = TranscriptKeyPolicy.hasRequiredKeys(picked: drafts.provider, keys: snapshot.keys, providerKey: drafts.providerKey,
-                                                        assistantKey: drafts.assistantKey)
-        ConclaveFloatingActionButton(title: TranscriptCopy.startButton(TranscriptStartKind.start), isEnabled: ready,
-                                     identifier: "transcript.status.start") {
-            let current = transcript.drafts
-            transcript.start(options: TranscriptKeyPolicy.options(picked: current.provider, assistantModel: current.assistantModel,
-                                                                  keys: snapshot.keys, providerKey: current.providerKey,
-                                                                  assistantKey: current.assistantKey))
+        ConclaveFloatingActionButton(title: TranscriptCopy.startButton(TranscriptStartKind.start),
+                                     isEnabled: transcript.restartOptions != nil, identifier: "transcript.status.start") {
+            if let options = transcript.restartOptions { transcript.start(options: options) }
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CGFloat(DesignTokens.space16))
@@ -514,6 +506,7 @@ private struct TranscriptPanelTopBar: View {
 private struct TranscriptPanelIssueBanner: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
+    var insets = CGFloat(DesignTokens.space16)
 
     var body: some View {
         VStack(spacing: CGFloat(DesignTokens.space8)) {
@@ -530,7 +523,7 @@ private struct TranscriptPanelIssueBanner: View {
                 }
             }
         }
-        .padding(.horizontal, CGFloat(DesignTokens.space16))
+        .padding(.horizontal, insets)
         .padding(.bottom, snapshot.issue != TranscriptIssue.none || snapshot.stop == StopPhase.failed ? CGFloat(DesignTokens.space8) : 0)
     }
 

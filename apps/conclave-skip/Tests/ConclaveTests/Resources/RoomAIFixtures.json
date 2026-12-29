@@ -79,6 +79,55 @@
         }
       }
     },
+    "sarvamCaptionsWithoutKeys": {
+      "openai": {
+        "source": null
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": null
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null,
+      "features": {
+        "transcription": {
+          "model": "saaras:v3"
+        }
+      }
+    },
+    "onlySarvamKey": {
+      "openai": {
+        "source": null
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": "deployment"
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null,
+      "features": {
+        "minutes": {
+          "enabled": false
+        },
+        "questions": {
+          "enabled": false
+        }
+      }
+    },
     "captionsOnly": {
       "openai": {
         "source": null

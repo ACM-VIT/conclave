@@ -111,8 +111,7 @@ final class TranscriptDrafts {
     var ask = ""
     var provider = TranscriptProvider.openAI
     var assistantModel = TranscriptConfiguration.defaultAssistantModel
-    var providerKey = ""
-    var assistantKey = ""
+    var typedKeys = TranscriptTypedKeys.none
     var optionsExpanded = false
 
     var didSeedOptions = false
@@ -120,8 +119,7 @@ final class TranscriptDrafts {
     init() {}
 
     func clearKeys() {
-        providerKey = ""
-        assistantKey = ""
+        typedKeys = TranscriptTypedKeys.none
     }
 
     func reset() {
@@ -468,6 +466,14 @@ final class TranscriptPresenter {
     func select(_ next: TranscriptTab) {
         let visible = snapshot.tabs.isEmpty ? next : TranscriptViewPolicy.visibleTab(next, tabs: snapshot.tabs)
         if visible != tab { tab = visible }
+    }
+
+    var restartOptions: TranscriptStartOptions? {
+        let keys = snapshot.keys
+        let picked = TranscriptKeyPolicy.restartProvider(last: snapshot.providerKind, picked: drafts.provider, keys: keys,
+                                                         typed: drafts.typedKeys)
+        guard TranscriptKeyPolicy.hasRequiredKeys(picked: picked, keys: keys, typed: drafts.typedKeys) else { return nil }
+        return TranscriptKeyPolicy.options(picked: picked, assistantModel: drafts.assistantModel, keys: keys, typed: drafts.typedKeys)
     }
 
     @discardableResult

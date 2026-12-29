@@ -292,9 +292,9 @@ struct TRN2TranscriptPanelTests {
         presenter.select(.minutes)
         presenter.select(.ask)
         #expect(presenter.drafts.ask == "half a question")
-        presenter.drafts.providerKey = "sk-test"
+        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk-test", sarvam: "")
         presenter.panelDidClose()
-        #expect(presenter.drafts.ask == "half a question" && presenter.drafts.providerKey.isEmpty, "keys clear on close")
+        #expect(presenter.drafts.ask == "half a question" && presenter.drafts.typedKeys == .none, "keys clear on close")
     }
 
     @Test func minutesSectionsStatusAndRefresh() throws {
@@ -353,10 +353,10 @@ struct TRN2TranscriptPanelTests {
         #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(openAI: true, sarvam: false)) == .covered)
         #expect(TranscriptKeyPolicy.coverage(picked: .sarvam, keys: onlySarvam) == .sarvamNeedsOpenAI)
         #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: onlySarvam) == .needsKeys)
-        #expect(!TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, providerKey: "", assistantKey: " "))
-        #expect(TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, providerKey: "", assistantKey: "sk"))
+        #expect(!TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: " ", sarvam: "")))
+        #expect(TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: "sk", sarvam: "")))
         let options = TranscriptKeyPolicy.options(picked: .sarvam, assistantModel: "gpt-5.6-luna", keys: onlySarvam,
-                                                  providerKey: "unused", assistantKey: "sk")
+                                                  typed: TranscriptTypedKeys(openAI: "sk", sarvam: "unused"))
         #expect(options.apiKey == nil && options.assistantApiKey == "sk" && options.transcriptModel == "saaras:v3"
                 && options.qaModel == "gpt-5.6-luna")
         #expect(TranscriptKeyPolicy.optionsStartExpanded(.needsKeys) && !TranscriptKeyPolicy.optionsStartExpanded(.covered))
@@ -365,9 +365,9 @@ struct TRN2TranscriptPanelTests {
     @Test func startUsesTheOptionsAndClearsTheKeys() {
         let driver = fixture(.idle)
         let presenter = driver.presenter
-        presenter.drafts.providerKey = "sk"
+        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk", sarvam: "")
         #expect(presenter.start(options: TranscriptStartOptions()))
-        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live && presenter.drafts.providerKey.isEmpty)
+        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live && presenter.drafts.typedKeys == .none)
         #expect(presenter.announcement?.kind == .started)
         let takeover = fixture(.takeover)
         #expect(takeover.presenter.start(options: TranscriptStartOptions(apiKey: "sk")))

@@ -25,6 +25,11 @@ const states = {
   sarvamCaptions: settings({ SARVAM_API_KEY: "fixture" }, (room) =>
     room.configureFeature("transcription", { model: "saaras:v3" }, "host", true),
   ),
+  sarvamCaptionsWithoutKeys: settings({}, (room) => room.configureFeature("transcription", { model: "saaras:v3" }, "host", true)),
+  onlySarvamKey: settings({ SARVAM_API_KEY: "fixture" }, (room) => {
+    room.configureFeature("minutes", { enabled: false }, "host", true);
+    room.configureFeature("questions", { enabled: false }, "host", true);
+  }),
   captionsOnly: settings({ SARVAM_API_KEY: "fixture" }, (room) => {
     room.configureFeature("transcription", { model: "saaras:v3" }, "host", true);
     room.configureFeature("minutes", { enabled: false }, "host", true);
