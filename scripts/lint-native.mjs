@@ -103,6 +103,100 @@ const twoValueOnChanges = (code) => {
   return hits;
 };
 
+const endOfGroup = (code, start) => {
+  let depth = 0;
+  for (let index = start; index < code.length; index += 1) {
+    if ("([{".includes(code[index])) depth += 1;
+    else if (")]}".includes(code[index]) && --depth === 0) return index;
+  }
+  return code.length;
+};
+
+const SWIFT_KEYWORDS = new Set(["as", "for", "if", "in", "is", "repeat", "where", "while"]);
+
+const findOutsideParens = (code, start, pattern) => {
+  let depth = 0;
+  for (let index = start; index < code.length; index += 1) {
+    if (depth === 0 && pattern.test(code.slice(index, index + 6))) return index;
+    if ("([".includes(code[index])) depth += 1;
+    else if (")]".includes(code[index])) depth = Math.max(0, depth - 1);
+  }
+  return code.length;
+};
+
+const endOfBlock = (code, start) => {
+  let depth = 0;
+  for (let index = start; index < code.length; index += 1) {
+    if (code[index] === "{") depth += 1;
+    else if (code[index] === "}" && --depth < 0) return index;
+    else if (depth === 0 && /^\s(?:case|default)\b/.test(code.slice(index, index + 9))) {
+      if (/\bcase\b[^{}]*$/.test(code.slice(0, start))) return index;
+    }
+  }
+  return code.length;
+};
+
+const nextBlock = (code, start) => endOfGroup(code, findOutsideParens(code, start, /^\{/));
+
+const localScopes = (code, name) => {
+  const scopes = [];
+  const parameter = new RegExp(`(?:^|,)\\s*(?:\\w+\\s+)?${name}\\s*(?=[:,]|$)`);
+  const closure = /\{\s*(?:@\w+\s+)*(?:\[([^\]]*)\]\s*)?(?:\(((?:[^()]|\([^()]*\))*)\)|(\w+(?:\s*,\s*\w+)*))?\s*(?:(?:async|throws)\s*)*(?:->[^{}]*?)?\s*\bin\b/g;
+  for (const match of code.matchAll(closure)) {
+    const [text, captures = "", typed, plain] = match;
+    const inside = match.index + text.length;
+    const captured = new RegExp(`(?:^|,)\\s*(?:(?:weak|unowned)\\s+)?${name}\\b\\s*(=)?`).exec(captures);
+    if (captured?.[1]) scopes.push([match.index, inside]);
+    if (captured || parameter.test(typed ?? plain ?? "")) {
+      const from = captures ? code.indexOf("]", match.index) : match.index;
+      scopes.push([from, endOfGroup(code, match.index)]);
+    }
+  }
+  for (const match of code.matchAll(/\b(?:func\s+\w+|init[?!]?)\s*(?:<[^(){}]*>)?\s*(?=\()/g)) {
+    const open = match.index + match[0].length;
+    const close = endOfGroup(code, open);
+    if (parameter.test(code.slice(open + 1, close))) scopes.push([open, nextBlock(code, close)]);
+  }
+  for (const match of code.matchAll(new RegExp(`\\bfor\\s+[^{}]*?\\b${name}\\b[^{}]*?\\bin\\b`, "g"))) {
+    scopes.push([match.index, match.index + match[0].length]);
+    const from = findOutsideParens(code, match.index + match[0].length, /^(?:\{|where\b)/);
+    scopes.push([from, nextBlock(code, from)]);
+  }
+  const binding = new RegExp(`\\b(?:let|var)\\s+(?:[\\w.]*\\([^()]*)?\\b${name}\\b(?!\\s*:\\s*\\w+\\s*[,)])`, "g");
+  for (const match of code.matchAll(binding)) {
+    const after = match.index + match[0].length;
+    const condition = /(?<!#)\b(if|guard|while)\b[^{}]*$/.exec(code.slice(0, match.index))?.[1];
+    if (!condition || !/^\s*(?:,|\{|else\b)/.test(code.slice(after))) scopes.push([match.index, after]);
+    const from = findOutsideParens(code, after, /^(?:[,;\n{:]|where\b|else\b)/);
+    scopes.push([from, condition === "if" || condition === "while" ? nextBlock(code, from) : endOfBlock(code, from)]);
+  }
+  return scopes;
+};
+
+const hiddenProperties = (code) => {
+  const hits = [];
+  for (const match of code.matchAll(/\b(?:func\s+\w+|init[?!]?)\s*(?:<[^(){}]*>)?\s*(?=\()/g)) {
+    const open = match.index + match[0].length;
+    const close = endOfGroup(code, open);
+    const header = /^[^{}]*?\{/.exec(code.slice(close + 1));
+    if (!header || /\b(?:func|var|let|init)\b/.test(header[0])) continue;
+    const start = close + header[0].length + 1;
+    const body = code.slice(start, endOfGroup(code, start - 1));
+    for (const [, label, name] of code.slice(open, close).matchAll(/[(,]\s*([A-Za-z]\w*)\s+([A-Za-z_]\w*)\s*:/g)) {
+      if (label === name || SWIFT_KEYWORDS.has(label)) continue;
+      const scopes = localScopes(body, label);
+      for (const use of body.matchAll(new RegExp(`(?<![\\w.])${label}\\b(?!\\s*\\()`, "g"))) {
+        const before = body.slice(0, use.index);
+        const after = body.slice(use.index + label.length);
+        const isArgumentLabel = (/[(,]\s*$/.test(before) && /^\s*:/.test(after)) || (/\}\s*$/.test(before) && /^\s*:\s*\{/.test(after));
+        const isLocal = scopes.some(([from, to]) => use.index >= from && use.index <= to);
+        if (!isArgumentLabel && !isLocal) hits.push(start + use.index);
+      }
+    }
+  }
+  return hits;
+};
+
 export const TRANSPILE_RULES = [
   {
     id: "function-reference",
@@ -123,6 +217,11 @@ export const TRANSPILE_RULES = [
     id: "two-value-on-change",
     find: (code) => twoValueOnChanges(code),
     message: "SkipUI can restore a null old value into a two-value onChange and crash; use the zero-value overload in transpiled code",
+  },
+  {
+    id: "label-hides-property",
+    find: hiddenProperties,
+    message: "Skip names the Kotlin parameter after the outside label, so this reads the argument and not the property; write `self.` in front of it",
   },
 ];
 
