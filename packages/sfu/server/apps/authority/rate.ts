@@ -20,10 +20,20 @@ export class RateBuckets {
   private cleanAfter = 0;
 
   /** `cleanAt` is how many buckets there are before the refilled ones go. */
-  constructor(private readonly cleanAt: number) {}
+  constructor(
+    private readonly cleanAt: number,
+    private readonly most = Number.POSITIVE_INFINITY,
+  ) {}
 
   get size(): number {
     return this.buckets.size;
+  }
+
+  has(key: string, limit: RateLimit, now: number): boolean {
+    const bucket = this.buckets.get(key);
+    if (!bucket) return limit.burst >= 1;
+    const refill = (Math.max(0, now - bucket.refilledAt) / 1000) * limit.perSecond;
+    return Math.min(limit.burst, bucket.tokens + refill) >= 1;
   }
 
   take(key: string, limit: RateLimit, now: number): RateVerdict {
@@ -32,6 +42,7 @@ export class RateBuckets {
       if (this.buckets.size >= this.cleanAt && now >= this.cleanAfter) {
         this.clean(now);
       }
+      if (this.buckets.size >= this.most) this.dropSoonestFull();
       bucket = { tokens: limit.burst, refilledAt: now, fullAt: now };
       this.buckets.set(key, bucket);
     } else if (now > bucket.refilledAt) {
@@ -77,5 +88,16 @@ export class RateBuckets {
       else next = Math.min(next, bucket.fullAt);
     }
     this.cleanAfter = next;
+  }
+
+  private dropSoonestFull(): void {
+    let soonest: string | undefined;
+    let fullAt = Number.POSITIVE_INFINITY;
+    for (const [key, bucket] of this.buckets) {
+      if (soonest !== undefined && bucket.fullAt >= fullAt) continue;
+      soonest = key;
+      fullAt = bucket.fullAt;
+    }
+    if (soonest !== undefined) this.buckets.delete(soonest);
   }
 }

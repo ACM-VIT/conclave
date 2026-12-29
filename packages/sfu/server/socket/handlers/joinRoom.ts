@@ -64,6 +64,7 @@ import {
   toWebinarConfigSnapshot,
   verifyInviteCode,
 } from "../../webinar.js";
+import { networkOf, TOO_MANY_WRONG_CODES } from "../../webinarCodeGuesses.js";
 import {
   resolveScheduledWebinarAttendeeEntry,
 } from "../../scheduledWebinars.js";
@@ -1009,8 +1010,15 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               respond(callback, { error: "Webinar invite code required." });
               return;
             }
-            if (!verifyInviteCode(inviteCode, inviteCodeHash)) {
-              respond(callback, { error: "Invalid webinar invite code." });
+            const answer = state.webinarCodeGuesses.answer(
+              roomChannelId,
+              isGuestUserKey(userKey) ? { guestProof, network: networkOf(socket) } : { account: userKey },
+              () => verifyInviteCode(inviteCode, inviteCodeHash),
+            );
+            if (answer !== "right") {
+              respond(callback, {
+                error: answer === "wait" ? TOO_MANY_WRONG_CODES : "Invalid webinar invite code.",
+              });
               return;
             }
           }

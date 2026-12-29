@@ -3,6 +3,7 @@ import { config as defaultConfig } from "../config/config.js";
 import { Room } from "../config/classes/Room.js";
 import type { NextMeetingLobby } from "./nextMeetingLobby.js";
 import { unscheduledCodeOf, type WebinarLinkTarget, type WebinarRoomConfig } from "./webinar.js";
+import { createWebinarCodeGuesses, type WebinarCodeGuesses } from "./webinarCodeGuesses.js";
 import { createMemoryBackend } from "./controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "./controlPlane/store.js";
 import type { LeasedRoom } from "./roomLease.js";
@@ -56,6 +57,7 @@ export type SfuState = {
   webinarConfigs: Map<string, WebinarRoomConfig>;
   webinarPublicationEpoch: number;
   webinarLinks: Map<string, WebinarLinkTarget>;
+  webinarCodeGuesses: WebinarCodeGuesses;
   controlPlane: ControlPlaneStore;
   persistenceFence: PersistenceFence;
   googleAccessTokens: Map<string, { token: string; expiresAt: number }>;
@@ -99,6 +101,7 @@ export const createSfuState = (options?: {
     webinarConfigs,
     webinarPublicationEpoch: 0,
     webinarLinks: new Map(),
+    webinarCodeGuesses: createWebinarCodeGuesses(),
     controlPlane: fenceControlPlane(options?.controlPlane ?? controlPlaneStore(createMemoryBackend()), persistenceFence),
     persistenceFence,
     googleAccessTokens: new Map(),

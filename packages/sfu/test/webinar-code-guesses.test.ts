@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Socket } from "socket.io";
+import { networkOf } from "../server/webinarCodeGuesses.js";
 import { closeRecordedCalls, durable, startSfu, type Sfu } from "./support/recordedCall.js";
 import {
   account,
@@ -41,6 +43,21 @@ const answerTo = async (sfu: Sfu, slug: string, viewer: Viewer, code?: string) =
   const { answer } = await watchAs(sfu, slug, viewer, code);
   return answer;
 };
+
+describe("the network a guest connects from", () => {
+  const network = (address: string, forwarded?: string) =>
+    networkOf({ handshake: { address, headers: { "x-forwarded-for": forwarded } } } as unknown as Socket);
+
+  it.each([
+    { from: "a direct connection, whatever it claims", address: "203.0.113.9", forwarded: "198.51.100.1", is: "203.0.113.9" },
+    { from: "the last address our proxy adds", address: "::ffff:127.0.0.1", forwarded: "198.51.100.1, 203.0.113.9", is: "203.0.113.9" },
+    { from: "a proxy that adds nothing readable", address: "127.0.0.1", forwarded: "unknown", is: "127.0.0.1" },
+    { from: "one household on IPv6", address: "::1", forwarded: "2001:db8:0:7::abcd", is: "2001:db8:0:7" },
+    { from: "another address of that household", address: "2001:0db8:0:7:1:2:3:4", is: "2001:db8:0:7" },
+  ])("is $from", ({ address, forwarded, is }) => {
+    expect(network(address, forwarded)).toBe(is);
+  });
+});
 
 describe("guessing a webinar's code", () => {
   it("stops after ten wrong codes on any number of connections, until a minute has passed", async () => {
