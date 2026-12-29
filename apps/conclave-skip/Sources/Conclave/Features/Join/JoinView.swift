@@ -2134,6 +2134,7 @@ struct JoinView: View {
 
             let nonce = appleSignInRawNonce
             appleSignInRawNonce = nil
+            let authorizationCode = NativeAppleCode.text(credential.authorizationCode)
             let email = credential.email
             let fullName = credential.fullName
 
@@ -2149,6 +2150,7 @@ struct JoinView: View {
                     let user = try await NativeAuthService.signInWithSocialToken(
                         provider: .apple,
                         idToken: identityToken,
+                        authorizationCode: authorizationCode,
                         nonce: nonce,
                         userName: displayName,
                         userEmail: email
@@ -2277,7 +2279,7 @@ struct JoinView: View {
 
         Task { @MainActor in
             do {
-                try await NativeAuthService.deleteCurrentUser()
+                let message = try await NativeAuthService.deleteCurrentUser()
                 if deletingUserId == nil || appState.currentUser?.id == deletingUserId {
                     appState.clearAuthentication(signOutRemote: false)
                 }
@@ -2288,6 +2290,8 @@ struct JoinView: View {
                 displayNameInput = ""
                 guestName = ""
                 enterAuthPhase()
+                let notice = AccountDeletionPolicy.outcomeText(succeeded: true, serverMessage: message)
+                if !notice.isEmpty { showAuthError(notice) }
             } catch {
                 guard authTransitionGeneration == generation else {
                     isDeletingAccount = false

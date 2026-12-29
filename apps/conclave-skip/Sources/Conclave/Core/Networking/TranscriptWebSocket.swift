@@ -4,7 +4,7 @@ import FoundationNetworking
 #endif
 
 @MainActor
-final class TranscriptWebSocket {
+class TranscriptWebSocket {
     var onOpen: (() -> Void)?
     var onMessage: ((String) -> Void)?
     var onClosed: ((String?) -> Void)?

@@ -7,6 +7,12 @@ import {
   CONCLAVE_ASSISTANT_USER_ID,
   type AssistantChatMessage,
 } from "../src/app/lib/conclave-assistant";
+import { channel, sentTo, stubVoiceAssistantCall } from "./support/voice-assistant-call";
+
+vi.mock("socket.io-client", async () => ({ io: (await import("./support/voice-assistant-call")).io }));
+vi.mock("mediasoup-client", async () => ({
+  Device: (await import("./support/voice-assistant-call")).Device,
+}));
 
 const message = (
   id: string,
@@ -36,53 +42,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("tells the voice assistant nothing about a private removal", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const node = { connect() {}, disconnect() {}, gain: { value: 1 } };
-  const track = { kind: "audio", stop() {}, addEventListener() {}, removeEventListener() {} };
-  vi.stubGlobal(
-    "AudioContext",
-    class {
-      state = "running";
-      destination = node;
-      createMediaStreamDestination = () => ({
-        ...node,
-        stream: { getAudioTracks: () => [track], getTracks: () => [track] },
-      });
-      createMediaStreamSource = () => node;
-      createGain = () => node;
-      resume = async () => {};
-      close = async () => {};
-    },
-  );
-  const channel = {
-    readyState: "open",
-    sent: [] as string[],
-    onmessage: null as null | ((event: { data: string }) => void),
-    send(data: string) {
-      this.sent.push(data);
-    },
-    close() {},
-  };
-  vi.stubGlobal(
-    "RTCPeerConnection",
-    class {
-      createDataChannel = () => channel;
-      addTrack() {}
-      createOffer = async () => ({ type: "offer", sdp: "" });
-      setLocalDescription = async () => {};
-      close() {}
-    },
-  );
-  const bodies: string[] = [];
-  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
-    bodies.push(String(init.body));
-    return bodies.length === 1
-      ? Promise.resolve(Response.json({ value: "secret" }))
-      : new Promise(() => {});
-  });
+  stubVoiceAssistantCall();
 
   let agent!: ReturnType<typeof useVoiceAgentParticipant>;
   function Call() {
     agent = useVoiceAgentParticipant({
+      agreedCompanies: () => ["openai"],
       roomId: "room",
       isJoined: true,
       isAdmin: true,
@@ -113,7 +78,7 @@ it("tells the voice assistant nothing about a private removal", async () => {
     }),
   );
 
-  const instructions = bodies[0];
+  const instructions = sentTo.find(({ company }) => company === "openai")!.body;
   const toolResult = channel.sent.join("");
   for (const told of [instructions, toolResult]) {
     expect(told).toContain("We ship on Friday.");

@@ -16,7 +16,7 @@ enum PersonDetail: String, CaseIterable, Equatable {
 }
 
 enum PersonActionID: String, CaseIterable, Equatable {
-    case pin, unpin, sendPrivateMessage, hideMessages, showMessages, changeName, lowerOwnHand
+    case pin, unpin, sendPrivateMessage, hideMessages, showMessages, report, changeName, lowerOwnHand
     case mute, turnOffCamera, stopScreenShare, stopScreenAudio, makeCoHost, makeHost, moveToAudience
     case remove, admit, deny, bringOnStage, cancelStageInvite
     case muteForMe, unmuteForMe, localVolume

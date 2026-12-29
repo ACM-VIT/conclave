@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -33,6 +35,7 @@ private object NoticeLaneDefaults {
 
     const val TOAST_GAP_DP = 8
     const val MAX_TOAST_WIDTH_DP = 560
+    const val MAX_BANNER_LANE_DP = 584
 }
 
 private class RetainedNotice {
@@ -51,18 +54,27 @@ internal fun NoticeLanes(stage: StagePresenter, forceScreenReader: Boolean, inst
         }
     }
     Box(modifier.fillMaxSize()) {
-        NoticeBannerLane(stage)
+        NoticeBanners(stage, Modifier.align(Alignment.TopCenter))
         NoticeBottomLanes(stage)
     }
 }
 
 @Composable
-private fun NoticeBannerLane(stage: StagePresenter) {
+private fun NoticeBanners(stage: StagePresenter, modifier: Modifier = Modifier) {
     val geometry = stage.noticeGeometry
-    val notice = stage.banner
+    Column(modifier.widthIn(max = NoticeLaneDefaults.MAX_BANNER_LANE_DP.dp)
+        .padding(top = geometry.bannerTop.dp, bottom = (geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP).dp)
+        .verticalScroll(rememberScrollState())) {
+        NoticeBannerLane(stage, stage.aiNotice, "stage.aiNotice")
+        NoticeBannerLane(stage, stage.banner, "stage.banner")
+    }
+}
+
+@Composable
+private fun NoticeBannerLane(stage: StagePresenter, notice: MeetingNotice?, identifier: String) {
     val retained = remember { RetainedNotice() }
     if (notice != null) retained.notice = notice
-    ConclaveBannerLane(noticeId = notice?.id, identifier = "stage.banner", modifier = Modifier.padding(top = geometry.bannerTop.dp)) {
+    ConclaveBannerLane(noticeId = notice?.id, identifier = identifier) {
         val shown = retained.notice
         if (shown != null) key(shown.id) { NoticeBanner(stage, shown) }
     }
@@ -107,11 +119,12 @@ private fun NoticeBanner(stage: StagePresenter, notice: MeetingNotice) {
         announcement = announcement,
         identifier = "stage.banner.${notice.kind}",
         actions = actions,
-        onDismiss = if (notice.isDismissible) ({ stage.dismissNotice(id = notice.id) }) else null,
-        maxLines = if (expanded) Int.MAX_VALUE else ConclaveBannerLaneMetrics.LINE_LIMIT,
+        onDismiss = if (notice.hasCloseButton) ({ stage.dismissNotice(id = notice.id) }) else null,
+        maxLines = if (expanded || notice.needsAnswer) Int.MAX_VALUE else ConclaveBannerLaneMetrics.LINE_LIMIT,
         announces = notice.announcement != NoticeAnnouncement.none,
         isAssertive = notice.announcement == NoticeAnnouncement.assertiveOnce,
         modifier = modifier,
+        allowsSwipe = !notice.needsAnswer,
     )
 }
 
@@ -180,6 +193,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     }
     NoticeKind.serverRestart -> if (notice.serverText.isNotEmpty()) notice.serverText else conclaveString("stg_banner_server_restart")
     NoticeKind.recapPosting -> conclaveString("ctl_banner_recap")
+    NoticeKind.recapFailed -> conclaveString("ctl_banner_recap_failed")
     NoticeKind.onHold -> conclaveString("stg_banner_on_hold")
     NoticeKind.audioPaused -> conclaveString("stg_banner_audio_paused")
     NoticeKind.knock -> if (notice.count == 1 && notice.name.isNotEmpty()) conclaveString("stg_banner_knock_one", notice.name)
@@ -189,7 +203,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     NoticeKind.shareNotSending -> conclaveString("stg_banner_share_stalled")
     NoticeKind.hostNotice -> if (notice.name.isEmpty()) notice.serverText
         else conclaveString("stg_banner_notice_from", notice.name) + " " + notice.serverText
-    NoticeKind.liveNotesStarted -> conclaveString("stg_banner_live_notes")
+    NoticeKind.liveNotesStarted -> liveNotesNoticeOf(LocalContext.current, notice.detail)
     NoticeKind.catchUp -> conclavePlural("stg_banner_catch_up", notice.count, notice.count)
     NoticeKind.audioOnly -> conclaveString("stg_banner_audio_only")
     NoticeKind.veryPoorConnection -> conclaveString("stg_banner_poor_connection")
@@ -215,6 +229,8 @@ internal fun noticeActionTitle(actionId: String, notice: MeetingNotice, expanded
     NoticeAction.useAudioOnly -> conclaveString("stg_use_audio_only")
     NoticeAction.endNow -> conclaveString("ctl_end_now")
     NoticeAction.vote -> conclaveString("stg_vote")
+    NoticeAction.acknowledge -> conclaveString("saf_ok")
+    NoticeAction.leave -> conclaveString("stg_leave")
     NoticeAction.allow -> conclaveString("sys_allow")
     NoticeAction.notNow -> conclaveString("ds_not_now")
     NoticeAction.expand -> if (expanded) conclaveString("stg_less") else conclaveString("stg_more")

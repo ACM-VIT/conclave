@@ -24,6 +24,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -162,6 +163,7 @@ final class SocketIOManager {
     func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization { fatalError() }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse { fatalError() }
     func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { fatalError() }
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool { fatalError() }
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws { fatalError() }
     func setHandRaised(_ raised: Bool) async throws { fatalError() }
     func updateDisplayName(_ name: String) async throws { fatalError() }
@@ -235,6 +237,8 @@ final class SocketIOManager {
     func castGameVote(gameId: String) async throws -> GameActionResponse { fatalError() }
     func cancelGameVote() async throws -> GameActionResponse { fatalError() }
     func getTranscriptToken() async throws -> TranscriptTokenResponse { fatalError() }
+    func getRoomAIState() async throws -> RoomAIState { fatalError() }
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse { fatalError() }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse { fatalError() }
     func startTranscriptSfuRelay(relayStartToken: String) async throws -> TranscriptSfuRelayStartResponse { fatalError() }
     func stopTranscriptSfuRelay() async throws -> TranscriptSfuRelayStopResponse { fatalError() }

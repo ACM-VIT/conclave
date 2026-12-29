@@ -1,11 +1,12 @@
 "use client";
 
-import { useSharedVoiceStart } from "./hooks/useSharedVoiceStart";
+import { useSharedVoiceStart, type VoiceKey } from "./hooks/useSharedVoiceStart";
 
+import { VOICE_ASSISTANT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { NotebookText } from "lucide-react";
+import { AudioLines, NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
 import { fillEmptySlots } from "./lib/media-acquisition";
 import { deviceClaims } from "./lib/device-claim";
@@ -36,6 +37,7 @@ import MeetsWaitingScreen from "./components/MeetsWaitingScreen";
 import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
+import GameAnswersConsent from "./components/games/GameAnswersConsent";
 import InCallNoticeCard from "./components/InCallNoticeCard";
 import PersonSafetyProvider from "./components/PersonSafety";
 import {
@@ -73,6 +75,8 @@ import { useMeetSocket, type RemoteCallEnding } from "./hooks/useMeetSocket";
 import { useMeetState } from "./hooks/useMeetState";
 import { useRoomAi, type RoomAiController } from "./hooks/useRoomAi";
 import { useMeetTts } from "./hooks/useMeetTts";
+import { useOwnVoice } from "./hooks/useOwnVoice";
+import { mayUseOwnVoice } from "./lib/own-voice";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
 import { useWeakUplinkCamera } from "./hooks/useWeakUplinkCamera";
 import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
@@ -80,12 +84,14 @@ import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-c
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
 import { useAiConsent } from "./hooks/useAiConsent";
+import { useGameAiConsent } from "./hooks/useGameAiConsent";
 import { useHiddenSenders } from "./hooks/useHiddenSenders";
 import { useLiveNotesNotice } from "./hooks/useLiveNotesNotice";
 import {
   companiesInUse,
   liveNotesNoticeText,
   selectedNotesCompanies,
+  voiceAssistantNoticeText,
 } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
@@ -117,6 +123,7 @@ import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { isKnocking, settledConnectionState } from "./lib/knocking";
 import { useSharedBrowser } from "./hooks/useSharedBrowser";
 import { useVoiceAgentParticipant } from "./hooks/useVoiceAgentParticipant";
+import { useVoiceAssistantNotice } from "./hooks/useVoiceAssistantNotice";
 import VoiceAgentDialog from "./components/VoiceAgentDialog";
 import {
   clearStoredVoiceAgentKey,
@@ -1137,10 +1144,12 @@ export default function MeetsClient({
   const {
     request: aiConsentRequest,
     answer: answerAiConsent,
+    askAiUse,
     confirmAiUse,
     agreedCompanies,
     agreeAfterRefusal,
   } = useAiConsent(isInMeeting, loadRoomAi);
+  const { gameAiConsent, gameAnswers } = useGameAiConsent({ agreedCompanies, agreeAfterRefusal });
   const {
     ttsSpeakerId,
     activeTtsMessageId,
@@ -1153,11 +1162,16 @@ export default function MeetsClient({
     clonedVoice,
     saveClonedVoice,
     clearClonedVoice,
-    outgoingTtsVoiceToken,
   } = useMeetTts({
     getRoomAi,
     meetVolume,
     audioOutputDeviceId: selectedAudioOutputDeviceId,
+  });
+  const { allowOwnVoice, getOutgoingVoiceToken } = useOwnVoice({
+    voice: clonedVoice,
+    saveVoice: saveClonedVoice,
+    askAiUse,
+    agreedCompanies,
   });
   const effectiveActiveSpeakerId = ttsSpeakerId ?? activeSpeakerId;
 
@@ -1246,7 +1260,7 @@ export default function MeetsClient({
     onSetHandRaised: handleSetHandRaisedCommand,
     onLeaveRoom: handleLeaveCommand,
     onTtsMessage: handleTtsMessage,
-    outgoingTtsVoiceToken,
+    getOutgoingVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
     confirmAiUse,
@@ -2700,8 +2714,10 @@ export default function MeetsClient({
     onOwnChange: roomAi.onOwnChange,
     agreedNotes: transcript.agreedNotes,
   });
+  const agreedVoiceCompanies = useCallback(() => agreedCompanies("voiceAssistant"), [agreedCompanies]);
   const voiceAgent = useVoiceAgentParticipant({
     roomAi,
+    agreedCompanies: agreedVoiceCompanies,
     hostSocketRef: refs.socketRef,
     roomId,
     isJoined: connectionState === "joined",
@@ -2727,18 +2743,32 @@ export default function MeetsClient({
     errorCode: voiceAgentErrorCode,
   } = voiceAgent;
 
-  const onVoiceKeyReady = useCallback((apiKey: string, remember: boolean) => {
-    storeVoiceAgentKey(apiKey, remember);
-    void startVoiceAgent(apiKey);
+  const voiceAssistantNotice = useVoiceAssistantNotice(participants, voiceAgent.seatSession);
+
+  const confirmVoiceAssistant = useCallback(
+    (signal: AbortSignal) => confirmAiUse("voiceAssistant", VOICE_ASSISTANT_COMPANIES, signal),
+    [confirmAiUse],
+  );
+  const onVoiceReady = useCallback((key: VoiceKey | null) => {
+    if (key) storeVoiceAgentKey(key.apiKey, key.remember);
+    setIsVoiceAgentDialogOpen(true);
+    void startVoiceAgent(key?.apiKey);
   }, [startVoiceAgent]);
-  const voiceKeyStart = useSharedVoiceStart(roomAi, `${roomId}:${connectionState}`, onVoiceKeyReady);
-  const {start: handleVoiceAgentDialogStart, cancel: cancelVoiceKeyStart, pending: isVoiceKeySharing, error: voiceKeyShareError} = voiceKeyStart;
+  const {
+    start: startSharedVoice,
+    cancel: cancelVoiceKeyStart,
+    pending: isVoiceKeySharing,
+    error: voiceKeyShareError,
+  } = useSharedVoiceStart(roomAi, `${roomId}:${connectionState}`, confirmVoiceAssistant, onVoiceReady);
   const handleStartVoiceAgent = useCallback(() => {
     clearVoiceAgentError();
+    if (roomAi.state.openai.source) {
+      void startSharedVoice(null);
+      return;
+    }
     cancelVoiceKeyStart();
     setIsVoiceAgentDialogOpen(true);
-    if (roomAi.state.openai.source) void startVoiceAgent("");
-  }, [clearVoiceAgentError, cancelVoiceKeyStart, startVoiceAgent, roomAi.state.openai.source]);
+  }, [clearVoiceAgentError, cancelVoiceKeyStart, startSharedVoice, roomAi.state.openai.source]);
 
   const handleCloseVoiceAgentDialog = useCallback(() => {
     cancelVoiceKeyStart();
@@ -3351,6 +3381,7 @@ export default function MeetsClient({
           user={appsUser}
           isAdmin={canModerateMeeting}
           isReadOnly={isReadOnlyObserver}
+          aiConsent={gameAiConsent}
         >
           <AuthorityProvider
             socket={appsSocket}
@@ -3364,7 +3395,13 @@ export default function MeetsClient({
                 senders={hiddenSenders}
                 submitReport={submitMeetingReport}
               >
-                {content}
+                <GameAnswersConsent
+                  request={aiConsentRequest}
+                  askAiUse={askAiUse}
+                  {...gameAnswers}
+                >
+                  {content}
+                </GameAnswersConsent>
               </PersonSafetyProvider>
               <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />
             </MeetVolumeProvider>
@@ -3466,7 +3503,7 @@ export default function MeetsClient({
       open={isVoiceAgentDialogOpen}
       isStarting={isVoiceAgentStarting || isVoiceKeySharing}
       error={voiceKeyShareError ?? voiceAgent.error}
-      onStart={handleVoiceAgentDialogStart}
+      onStart={(apiKey, remember) => void startSharedVoice({ apiKey, remember })}
       onClose={handleCloseVoiceAgentDialog}
     />
   );
@@ -3610,6 +3647,7 @@ export default function MeetsClient({
         clonedTtsVoice={clonedVoice}
         onClonedTtsVoiceChange={saveClonedVoice}
         onClonedTtsVoiceClear={clearClonedVoice}
+        onAllowOwnVoice={allowOwnVoice}
         canCloneTtsVoice={Boolean(currentUser?.id && currentUser?.email)}
         ttsVoiceOwnerName={
           normalizedCurrentUserName || displayNameInput || "My voice"
@@ -3666,6 +3704,18 @@ export default function MeetsClient({
             />
           ) : null
         }
+        voiceAssistantNotice={
+          voiceAssistantNotice.isShown && !isWebinarAttendee ? (
+            <InCallNoticeCard
+              icon={AudioLines}
+              title={voiceAssistantNoticeText}
+              choices={[
+                { label: "OK", onSelect: voiceAssistantNotice.accept },
+                { label: "Leave", onSelect: leaveRoom },
+              ]}
+            />
+          ) : null
+        }
         sendChatGif={sendChatGif}
         sendChatImage={sendChatImage}
         chatOverlayMessages={shownChatOverlayMessages}
@@ -3679,7 +3729,7 @@ export default function MeetsClient({
         activeTtsMessageId={activeTtsMessageId}
         onReplayTtsMessage={handleReplayTtsMessage}
         onStopTts={stopTts}
-        hasClonedTtsVoice={Boolean(clonedVoice)}
+        hasClonedTtsVoice={clonedVoice !== null && mayUseOwnVoice(clonedVoice)}
         assistantApiKeyPrompt={assistantApiKeyPrompt}
         onSubmitAssistantApiKey={submitAssistantApiKey}
         onCancelAssistantApiKey={cancelAssistantApiKeyPrompt}

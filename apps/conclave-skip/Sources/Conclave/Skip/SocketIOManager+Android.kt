@@ -266,6 +266,7 @@ internal class SocketIOManager {
     internal var onRoomEnded: ((RoomEndedNotification) -> Unit)? = null
     internal var onServerRestarting: ((ServerRestartingNotification) -> Unit)? = null
     internal var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Unit)? = null
+    internal var onRoomAIChanged: ((RoomAIState) -> Unit)? = null
     internal var onAdminNotice: ((AdminNoticeNotification) -> Unit)? = null
     internal var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Unit)? = null
     internal var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Unit)? = null
@@ -955,6 +956,15 @@ internal class SocketIOManager {
 
     internal fun relayConclaveAnswer(packet: ConclaveAssistantRelayPacket) {
         if (!shouldEmitFireAndForget()) return
+        socket?.emit(SocketEvent.conclaveAnswer, conclaveAnswerPayload(packet))
+    }
+
+    internal suspend fun postConclaveAnswer(packet: ConclaveAssistantRelayPacket): Boolean {
+        val data = emitAllowingServerError(SocketEvent.conclaveAnswer, conclaveAnswerPayload(packet))
+        return JSONDecoder().decode(ConclaveAnswerResponse::class, from = data).success
+    }
+
+    private fun conclaveAnswerPayload(packet: ConclaveAssistantRelayPacket): JSONObject {
         val payload = JSONObject()
             .put("id", packet.id)
             .put("roomId", packet.roomId)
@@ -982,7 +992,7 @@ internal class SocketIOManager {
             payload.put("tasks", array)
         }
         if (packet.errored == true) payload.put("errored", true)
-        socket?.emit(SocketEvent.conclaveAnswer, payload)
+        return payload
     }
 
     internal suspend fun sendReaction(emoji: String?, kind: String?, value: String?, label: String?) {
@@ -1281,6 +1291,17 @@ internal class SocketIOManager {
     internal suspend fun getTranscriptToken(): TranscriptTokenResponse {
         val data = emitAckOnly(SocketEvent.transcriptGetToken)
         return decodeTranscriptTokenResponse(data)
+    }
+
+    internal suspend fun getRoomAIState(): RoomAIState {
+        val data = emitAckOnly(RoomAIState.settingsEvent)
+        return JSONDecoder().decode(RoomAISettingsResponse::class, from = data).state
+    }
+
+    internal suspend fun submitReport(request: ReportSubmitRequest): ReportSubmitResponse {
+        if (!isConnected) throw ErrorException("Socket not connected")
+        val data = emitAllowingServerError(ReportSubmitRequest.event, request)
+        return JSONDecoder().decode(ReportSubmitResponse::class, from = data)
     }
 
     internal suspend fun getTranscriptSfuRelayStatus(): TranscriptSfuRelayStatusResponse {
@@ -3757,6 +3778,12 @@ internal class SocketIOManager {
             val notification = decode<RoomRecoveryPassNotification>(args.firstOrNull()) ?: return@Listener
             if (!NativeRoomIdNormalizer.matches(notification.roomId, activeRoomId)) return@Listener
             onRoomRecoveryPass?.invoke(notification)
+        })
+
+        socket.on(RoomAIState.changedEvent, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val state = decode<RoomAIState>(args.firstOrNull()) ?: return@Listener
+            onRoomAIChanged?.invoke(state)
         })
 
         socket.on(SocketEvent.serverRestarting, Emitter.Listener { args ->

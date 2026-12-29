@@ -320,9 +320,15 @@ final class TranscriptState {
     var sessionStatus: String = "idle" {
         didSet {
             guard oldValue != sessionStatus else { return }
-            if TranscriptPhasePolicy.isRunning(sessionStatus) { sawSessionThisCall = true }
+            if sessionStatus != "starting" && TranscriptPhasePolicy.isRunning(sessionStatus) { sawSessionThisCall = true }
             onStageInputChanged?()
             onPanelChanged?(TranscriptPanelChange.session)
+        }
+    }
+    private(set) var serverSessionStatus: String = "idle"
+    private(set) var captionModelInUse: String? = nil {
+        didSet {
+            if oldValue != captionModelInUse { onStageInputChanged?() }
         }
     }
     var errorMessage: String?
@@ -334,17 +340,23 @@ final class TranscriptState {
 
     var controllerUserId: String = "" {
         didSet {
-            if oldValue != controllerUserId { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != controllerUserId else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel {
         didSet {
-            if oldValue != sessionTranscriptModel { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != sessionTranscriptModel else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionQaModel = TranscriptConfiguration.defaultAssistantModel {
         didSet {
-            if oldValue != sessionQaModel { onPanelChanged?(TranscriptPanelChange.session) }
+            guard oldValue != sessionQaModel else { return }
+            onStageInputChanged?()
+            onPanelChanged?(TranscriptPanelChange.session)
         }
     }
     var sessionTransportMode = "sfu"
@@ -440,6 +452,13 @@ final class TranscriptState {
         onPanelChanged?(TranscriptPanelChange.session)
     }
 
+    func applyServerSession(status: String, hearingModel: String? = nil) {
+        let captions = hearingModel ?? (status == "live" ? sessionTranscriptModel : nil)
+        if captionModelInUse != captions { captionModelInUse = captions }
+        serverSessionStatus = status
+        if sessionStatus != status { sessionStatus = status }
+    }
+
     func markSessionSnapshot() {
         guard !hasSessionSnapshot else { return }
         hasSessionSnapshot = true
@@ -463,7 +482,19 @@ final class TranscriptState {
     func markQuestionNotSent(id: String) {
         if unsentQuestionIds.contains(id) { return }
         unsentQuestionIds.insert(id)
-        onPanelChanged?(TranscriptPanelChange.ask)
+        updateAnswer(id: id, status: .error, error: "Question could not be sent.")
+    }
+
+    func markQuestionSent(id: String) {
+        if !unsentQuestionIds.contains(id) { return }
+        unsentQuestionIds.remove(id)
+        updateAnswer(id: id, status: .streaming, error: nil)
+    }
+
+    private func updateAnswer(id: String, status: TranscriptQAStatus, error: String?) {
+        let question = qaMessages.first(where: { $0.id == id })?.content ?? ""
+        applyQuestionUpdate(id: id, question: question, answer: "", status: status, error: error,
+                            timestamp: Date().timeIntervalSince1970 * 1000.0)
     }
 
     var isLive: Bool { sessionStatus == "live" }
@@ -654,7 +685,7 @@ final class TranscriptState {
     func resetAll() {
         clearSegments()
         connectionStatus = .idle
-        sessionStatus = "idle"
+        applyServerSession(status: "idle")
         errorMessage = nil
         controllerName = nil
         sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel

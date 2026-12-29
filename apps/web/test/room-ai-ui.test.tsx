@@ -103,7 +103,7 @@ describe("AI setup UX", () => {
     const configureFeature = vi.fn().mockResolvedValue(denied ? "Only a host can change this model." : null);
     const submit = vi.fn();
     const controller = roomAi({state, isAdmin: true, configureFeature});
-    await act(async () => root.render(<ChatPanel roomAi={controller} messages={[]} chatInput="" currentUserId="alice" onInputChange={() => {}} onSend={() => {}} onSendGif={() => {}} onSendImage={async () => false} onClose={() => {}} assistantApiKeyPrompt={{visible: true, error: null, model: "claude-haiku-5-5"}} onSubmitAssistantApiKey={submit} />));
+    await act(async () => root.render(<ChatPanel roomAi={controller} messages={[]} chatInput="" currentUserId="alice" onInputChange={() => {}} onSend={() => {}} onSendGif={() => {}} onSendImage={async () => "failed"} onClose={() => {}} assistantApiKeyPrompt={{visible: true, error: null, model: "claude-haiku-5-5"}} onSubmitAssistantApiKey={submit} />));
     const select = container.querySelector<HTMLSelectElement>('select')!;
     await act(async () => {select.value = "gpt-6.1-sol"; select.dispatchEvent(new Event("change", {bubbles: true}));});
     await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === "Continue")!.click());
@@ -189,7 +189,7 @@ describe("AI setup UX", () => {
           onInputChange={() => {}}
           onSend={() => {}}
           onSendGif={() => {}}
-          onSendImage={async () => false}
+          onSendImage={async () => "failed"}
           onClose={() => {}}
           assistantApiKeyPrompt={{
             visible: true,
@@ -763,7 +763,7 @@ describe("AI setup UX", () => {
           onInputChange={() => {}}
           onSend={() => {}}
           onSendGif={() => {}}
-          onSendImage={async () => false}
+          onSendImage={async () => "failed"}
           onClose={() => {}}
           assistantApiKeyPrompt={{
             visible: true,

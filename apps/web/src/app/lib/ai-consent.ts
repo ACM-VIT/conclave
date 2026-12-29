@@ -7,6 +7,8 @@ import type { RoomAiState } from "@conclave/ai/room";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import {
   agreedCompaniesSchema,
+  aiConsentCompanySchema,
+  VOICE_ASSISTANT_COMPANIES,
   type AiConsentCompany as ConsentCompany,
 } from "@conclave/meeting-core/ai-consent";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
@@ -14,7 +16,18 @@ import { z } from "zod";
 import { CONCLAVE_ASSISTANT_GLOBAL_MODEL } from "./conclave-assistant";
 
 export type { ConsentCompany };
-export type AiUse = "liveNotes" | "minutes" | "assistant";
+
+const AI_USES = [
+  "liveNotes",
+  "minutes",
+  "assistant",
+  "voiceAssistant",
+  "ownVoice",
+  "gameQuestions",
+  "gameAnswers",
+  "chatImages",
+] as const;
+export type AiUse = (typeof AI_USES)[number];
 
 type NotesRoomAi = Pick<RoomAiState, "assistantModel" | "features">;
 export type NotesModels = Pick<TranscriptSessionState, "transcriptModel" | "qaModel">;
@@ -109,9 +122,14 @@ export const companyNames = (companies: readonly ConsentCompany[]): string => {
   return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${last}` : last;
 };
 
-export const aiConsentCopy = (use: AiUse, companies: readonly ConsentCompany[]) => {
+type AiConsentCopy = { title: string; text: string; accept: string; decline?: string };
+
+export const aiConsentCopy = (
+  use: AiUse,
+  companies: readonly ConsentCompany[],
+): AiConsentCopy => {
   const names = companyNames(companies);
-  return {
+  const copies: Record<AiUse, AiConsentCopy> = {
     liveNotes: {
       title: "Start live notes?",
       text: `Live notes send everyone's speech to ${names} to write captions, notes and minutes. Everyone in the meeting is told.`,
@@ -127,22 +145,48 @@ export const aiConsentCopy = (use: AiUse, companies: readonly ConsentCompany[]) 
       text: `Your question, the chat and the live notes go to ${names} to write the answer.`,
       accept: "Continue",
     },
-  }[use];
+    voiceAssistant: {
+      title: "Start the voice assistant?",
+      text: `It sends everyone's speech, names, chat and live notes to ${names}. Everyone in the meeting is told.`,
+      accept: "Start Assistant",
+    },
+    ownVoice: {
+      title: "Read this with your voice?",
+      text: `${names} gets your text and reads it aloud with your voice.`,
+      accept: "Continue",
+      decline: "Standard Voice",
+    },
+    gameQuestions: {
+      title: "Write questions with AI?",
+      text: `Your topic goes to ${names} to write the questions.`,
+      accept: "Continue",
+    },
+    gameAnswers: {
+      title: "Let AI check your answers?",
+      text: `Answers that are not on the game's list go to ${names} to be judged.`,
+      accept: "Continue",
+      decline: "Play Without",
+    },
+    chatImages: {
+      title: "Send this image?",
+      text: `${names} checks it for safety first.`,
+      accept: "Send",
+    },
+  };
+  return copies[use];
 };
 
 export const liveNotesNoticeText = (companies: readonly ConsentCompany[]): string =>
   `Live notes are on. What you say is sent to ${companyNames(companies)} to write captions and notes.`;
 
+export const voiceAssistantNoticeText = `The voice assistant is on. What you say, your name, the chat and live notes are sent to ${companyNames(VOICE_ASSISTANT_COMPANIES)}.`;
+
 const CONSENT_STORAGE_KEY = "conclave:ai-consent";
 const companiesSchema = agreedCompaniesSchema.catch([]);
-const consentSchema = z.object({
-  liveNotes: companiesSchema,
-  minutes: companiesSchema,
-  assistant: companiesSchema,
-});
+const consentSchema = z.record(z.enum(AI_USES), companiesSchema);
 export type AiConsent = z.infer<typeof consentSchema>;
 
-export const noAiConsent = (): AiConsent => ({ liveNotes: [], minutes: [], assistant: [] });
+export const noAiConsent = (): AiConsent => consentSchema.parse({});
 
 export const readAiConsent = (): AiConsent => {
   try {
@@ -201,5 +245,48 @@ export const saveToldCompanies = (
 ): void => {
   try {
     window.sessionStorage.setItem(toldStorageKey(roomId), JSON.stringify({ startedAt, told, agreed }));
+  } catch {}
+};
+
+const GAME_ANSWERS_STORAGE_KEY = "conclave:game-answers";
+const gameAnswersChoiceSchema = z.object({
+  instanceId: z.string(),
+  answers: z.partialRecord(aiConsentCompanySchema, z.boolean()),
+});
+export type GameAnswersChoice = z.infer<typeof gameAnswersChoiceSchema>;
+
+export const readGameAnswersChoice = (): GameAnswersChoice | null => {
+  try {
+    const stored: unknown = JSON.parse(
+      window.sessionStorage.getItem(GAME_ANSWERS_STORAGE_KEY) ?? "null",
+    );
+    return gameAnswersChoiceSchema.safeParse(stored).data ?? null;
+  } catch {
+    return null;
+  }
+};
+
+export const saveGameAnswersChoice = (choice: GameAnswersChoice): void => {
+  try {
+    window.sessionStorage.setItem(GAME_ANSWERS_STORAGE_KEY, JSON.stringify(choice));
+  } catch {}
+};
+
+const TOLD_ASSISTANTS_STORAGE_KEY = "conclave:voice-assistant-told";
+const toldAssistantsSchema = z.array(z.string()).catch([]);
+
+export const readToldAssistants = (): string[] => {
+  try {
+    return toldAssistantsSchema.parse(
+      JSON.parse(window.sessionStorage.getItem(TOLD_ASSISTANTS_STORAGE_KEY) ?? "null"),
+    );
+  } catch {
+    return [];
+  }
+};
+
+export const saveToldAssistants = (sessions: readonly string[]): void => {
+  try {
+    window.sessionStorage.setItem(TOLD_ASSISTANTS_STORAGE_KEY, JSON.stringify(sessions));
   } catch {}
 };

@@ -51,7 +51,7 @@ afterEach(() => {
 describe("room audio settings authorization", () => {
   it("preserves the deployment speech model when the room has no explicit model override", async () => {
     vi.stubEnv("ELEVENLABS_TTS_MODEL", "eleven_turbo_v2_5");
-    const voiceToken = await createVoiceToken({voiceId: "deployment-voice", voiceName: "Fixture", ownerId: "user"});
+    const voiceToken = await createVoiceToken({voiceId: "deployment-voice", voiceName: "Fixture", ownerId: "user", agreedCompanies: ["elevenlabs"]});
     const fetcher = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => String(url).includes("/internal/ai/credentials") ? Response.json({CONCLAVE_AI_SETTINGS: JSON.stringify({speech: {enabled: true}})}) : new Response(new Uint8Array([1,2,3])));
     vi.stubGlobal("fetch", fetcher);
     const response = await speech(request({token: voiceToken, text: "Deployment model fixture", roomAiToken: access("speech")}));
@@ -80,7 +80,10 @@ describe("room audio settings authorization", () => {
     );
     const response = await voice(
       request(
-        { session: { model: "spoofed", instructions: "Meeting assistant" } },
+        {
+          session: { model: "spoofed", instructions: "Meeting assistant" },
+          agreedCompanies: ["openai"],
+        },
         access("voice"),
       ),
     );
@@ -101,6 +104,17 @@ describe("room audio settings authorization", () => {
       instructions: "Meeting assistant\n\nSpeak softly.",
     });
   });
+  it.each([undefined, [], ["anthropic"]])(
+    "gives no voice token to a person who agreed to %j",
+    async (agreedCompanies) => {
+      const fetcher = vi.fn(async () => Response.json({ OPENAI_API_KEY: "sk-room-fixture" }));
+      vi.stubGlobal("fetch", fetcher);
+      const response = await voice(request({ session: {}, agreedCompanies }, access("voice")));
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ code: "ai_consent_required", companies: ["openai"] });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
   it.each(["demoted", "disabled", "wrong-purpose"])(
     "blocks voice when %s and never contacts the provider",
     async (condition) => {
@@ -116,7 +130,7 @@ describe("room audio settings authorization", () => {
       vi.stubGlobal("fetch", fetcher);
       const response = await voice(
         request(
-          { session: {} },
+          { session: {}, agreedCompanies: ["openai"] },
           access(condition === "wrong-purpose" ? "speech" : "voice"),
         ),
       );
@@ -131,6 +145,7 @@ describe("room audio settings authorization", () => {
       voiceId: "voice-fixture",
       voiceName: "Fixture",
       ownerId: "user",
+      agreedCompanies: ["elevenlabs"],
     });
     const calls: { url: string; init?: RequestInit }[] = [];
     let member = true;

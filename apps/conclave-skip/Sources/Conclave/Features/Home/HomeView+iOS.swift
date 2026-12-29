@@ -364,23 +364,26 @@ private struct RejoinCardRow: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(card.title)
-                    .font(.headline)
-                    .lineLimit(2)
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(HostingTheme.secondaryText)
+        VStack(alignment: .leading, spacing: 8) {
+            layout {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(card.title)
+                        .font(.headline)
+                        .lineLimit(2)
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(HostingTheme.secondaryText)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityElement(children: .combine)
+                Button(ConclaveStrings.text("Rejoin"), action: onRejoin)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .buttonStyle(.bordered)
+                    .tint(Color.primary)
+                    .accessibilityLabel(ConclaveStrings.format("Rejoin %@", card.title))
+                    .accessibilityIdentifier("home.rejoin")
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-            Button(ConclaveStrings.text("Rejoin"), action: onRejoin)
-                .fixedSize(horizontal: true, vertical: false)
-                .buttonStyle(.bordered)
-                .tint(Color.primary)
-                .accessibilityLabel(ConclaveStrings.format("Rejoin %@", card.title))
-                .accessibilityIdentifier("home.rejoin")
+            LegalAgreementLine(agreement: .joining, isLeading: true)
         }
         .accessibilityIdentifier("home.rejoin.card")
     }

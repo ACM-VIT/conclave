@@ -21,8 +21,6 @@ import {
   TTS_MAX_TEXT_LENGTH,
 } from "../lib/chat-commands";
 import {
-  CHAT_IMAGE_MODERATION_BLOCKED_CODE,
-  CHAT_IMAGE_MODERATION_BLOCKED_MESSAGE,
   CHAT_IMAGE_SIZE_MESSAGE,
   CHAT_IMAGE_TYPE_MESSAGE,
   MAX_CHAT_IMAGE_BYTES,
@@ -36,6 +34,7 @@ import {
   whyNotRemovable,
   type PersonInCall,
 } from "../lib/remove-person";
+import { uploadChatImage, type SendChatImage } from "../lib/chat-image-upload";
 import { ServerError } from "../lib/server-error";
 import {
   AiConsentRequiredError,
@@ -77,8 +76,6 @@ const DIRECT_MESSAGE_INTENT_PATTERN =
   /^(?:@\S+\s+[\s\S]+|\/dm\s+\S+\s+[\s\S]+)$/i;
 const CONCLAVE_AUTHORIZATION_TIMEOUT_MS = 8000;
 const CHAT_ACK_TIMEOUT_MS = 10_000;
-const CHAT_IMAGE_AUTHORIZATION_TIMEOUT_MS = 8000;
-const CHAT_IMAGE_UPLOAD_TIMEOUT_MS = 30_000;
 
 type LocalRenderChatMessage = ChatMessage & {
   clientRenderKey?: string;
@@ -125,7 +122,7 @@ interface UseMeetChatOptions
     ttsVoiceToken?: string;
     messageId?: string;
   }) => void;
-  outgoingTtsVoiceToken?: string;
+  getOutgoingVoiceToken?: () => Promise<string | undefined>;
   isTtsDisabled?: boolean;
   assistantEnabled?: boolean;
   getAssistantContext?: () => ConclaveAssistantContext;
@@ -152,7 +149,7 @@ export function useMeetChat({
   onSetHandRaised,
   onLeaveRoom,
   onTtsMessage,
-  outgoingTtsVoiceToken,
+  getOutgoingVoiceToken,
   isTtsDisabled,
   assistantEnabled = true,
   getAssistantContext,
@@ -632,7 +629,7 @@ export function useMeetChat({
       const history: ConclaveAssistantHistoryItem[] = messagesForAi(
         chatMessagesRef.current,
       )
-        .filter((message) => !message.gif && !message.image)
+        .filter(({ id, gif, image }) => id !== questionMessageId && !gif && !image)
         .map((message) => ({
           name: message.displayName,
           isAssistant:
@@ -823,22 +820,23 @@ export function useMeetChat({
   }, [setChatMessages, setChatOverlayMessages, setUnreadCount]);
 
   const sendChatInternal = useCallback(
-    (
+    async (
       content: string,
       gif?: ChatGifAttachment,
       replyTo?: ChatReplyPreview,
       image?: ChatImageAttachment,
       suppressEmbeds?: boolean,
     ): Promise<ChatMessage | null> => {
-      const socket = socketRef.current;
       const trimmedContent = content.trim();
-      if (!socket || (!trimmedContent && !gif && !image)) {
-        return Promise.resolve(null);
-      }
+      if (!socketRef.current || (!trimmedContent && !gif && !image)) return null;
 
       const rawContent =
         trimmedContent || gif?.title || image?.fileName || "Image";
       const isTtsMessage = /^\/tts(?:\s|$)/i.test(rawContent);
+      const meeting = currentMeetingRef.current.signal;
+      const ttsVoiceToken = isTtsMessage ? await getOutgoingVoiceToken?.() : undefined;
+      const socket = socketRef.current;
+      if (!socket || meeting.aborted) return null;
       // Expand :name: shortcuts before sending so every client, native
       // included, receives the emoji. TTS text is spoken, so it stays as typed.
       const messageContent =
@@ -872,9 +870,7 @@ export function useMeetChat({
             ...(gif ? { gif } : {}),
             ...(image ? { image: { id: image.id } } : {}),
             ...(replyTo ? { replyTo } : {}),
-            ...(isTtsMessage && outgoingTtsVoiceToken
-              ? { ttsVoiceToken: outgoingTtsVoiceToken }
-              : {}),
+            ...(ttsVoiceToken ? { ttsVoiceToken } : {}),
             ...(suppressEmbeds ? { suppressEmbeds: true } : {}),
           },
           (
@@ -937,7 +933,7 @@ export function useMeetChat({
       isTtsDisabled,
       appendLocalMessage,
       buildOptimisticMessage,
-      outgoingTtsVoiceToken,
+      getOutgoingVoiceToken,
     ],
   );
 
@@ -1159,113 +1155,52 @@ export function useMeetChat({
     ],
   );
 
-  const sendChatImage = useCallback(
+  const uploadOnceAgreed = useCallback(
     async (
       file: File,
-      caption: string,
       onProgress?: (progress: number) => void,
-    ): Promise<boolean> => {
-      if (isObserverMode) return false;
+    ): Promise<ChatImageAttachment | null> => {
+      const { signal } = currentMeetingRef.current;
+      for (;;) {
+        const socket = socketRef.current;
+        if (!socket) throw new Error("Image upload is unavailable while disconnected.");
+        const companies = agreedCompanies("chatImages");
+        try {
+          return await uploadChatImage(socket, file, companies, onProgress);
+        } catch (error) {
+          if (!(error instanceof AiConsentRequiredError)) throw error;
+          if (!(await agreeAfterRefusal("chatImages", error.refusal, companies, signal))) {
+            return null;
+          }
+        }
+      }
+    },
+    [agreeAfterRefusal, agreedCompanies, socketRef],
+  );
+
+  const sendChatImage = useCallback<SendChatImage>(
+    async (file, caption, onProgress) => {
+      if (isObserverMode) return "failed";
       if (isChatLocked && !isAdmin) {
         appendLocalMessage("Chat is locked by the host.");
-        return false;
+        return "failed";
       }
       if (!areImageAttachmentsEnabled) {
         appendLocalMessage("Image attachments are disabled by the host.");
-        return false;
+        return "failed";
       }
       if (!isSupportedChatImageType(file.type)) {
         appendLocalMessage(CHAT_IMAGE_TYPE_MESSAGE);
-        return false;
+        return "failed";
       }
       if (file.size <= 0 || file.size > MAX_CHAT_IMAGE_BYTES) {
         appendLocalMessage(CHAT_IMAGE_SIZE_MESSAGE);
-        return false;
-      }
-
-      const socket = socketRef.current;
-      if (!socket) {
-        appendLocalMessage("Image upload is unavailable while disconnected.");
-        return false;
+        return "failed";
       }
 
       try {
-        const authorization = await new Promise<{
-          token: string;
-          uploadUrl: string;
-          maxBytes: number;
-          timeoutMs?: number;
-        }>((resolve, reject) => {
-          const timeoutId = window.setTimeout(() => {
-            reject(new Error("Image upload authorization timed out."));
-          }, CHAT_IMAGE_AUTHORIZATION_TIMEOUT_MS);
-          socket.emit(
-            "chat:imageUploadAuthorize",
-            {},
-            (
-              response:
-                | { token: string; uploadUrl: string; maxBytes: number; timeoutMs?: number }
-                | { error: string },
-            ) => {
-              window.clearTimeout(timeoutId);
-              if (!response || "error" in response) {
-                reject(new ServerError(response?.error || "Image upload unavailable."));
-                return;
-              }
-              resolve(response);
-            },
-          );
-        });
-
-        if (file.size > authorization.maxBytes) {
-          throw new Error(CHAT_IMAGE_SIZE_MESSAGE);
-        }
-        const uploadUrl = new URL(authorization.uploadUrl);
-        uploadUrl.searchParams.set("name", file.name);
-        const image = await new Promise<ChatImageAttachment>((resolve, reject) => {
-          const request = new XMLHttpRequest();
-          request.open("POST", uploadUrl.toString());
-          request.responseType = "json";
-          request.timeout = authorization.timeoutMs ?? CHAT_IMAGE_UPLOAD_TIMEOUT_MS;
-          request.setRequestHeader(
-            "Authorization",
-            `Bearer ${authorization.token}`,
-          );
-          request.setRequestHeader("Content-Type", file.type);
-          request.upload.addEventListener("progress", (event) => {
-            if (event.lengthComputable) {
-              onProgress?.(Math.round((event.loaded / event.total) * 100));
-            }
-          });
-          request.addEventListener("load", () => {
-            const response = request.response as
-              | {
-                  image?: ChatImageAttachment;
-                  code?: string;
-                  error?: string;
-                }
-              | null;
-            if (request.status >= 200 && request.status < 300 && response?.image) {
-              onProgress?.(100);
-              resolve(response.image);
-              return;
-            }
-            reject(
-              new Error(
-                response?.code === CHAT_IMAGE_MODERATION_BLOCKED_CODE
-                  ? CHAT_IMAGE_MODERATION_BLOCKED_MESSAGE
-                  : response?.error || "Image upload failed.",
-              ),
-            );
-          });
-          request.addEventListener("error", () => {
-            reject(new Error("Image upload failed. Check your connection."));
-          });
-          request.addEventListener("timeout", () => {
-            reject(new Error("Image upload timed out. Try again."));
-          });
-          request.send(file);
-        });
+        const image = await uploadOnceAgreed(file, onProgress);
+        if (!image) return "cancelled";
 
         const activeReply = replyTarget ?? undefined;
         const message = await sendChatInternal(
@@ -1275,12 +1210,12 @@ export function useMeetChat({
           image,
         );
         if (message && activeReply) setReplyTarget(null);
-        return Boolean(message);
+        return message ? "sent" : "failed";
       } catch (error) {
         appendLocalMessage(
           error instanceof Error ? error.message : "Image upload failed.",
         );
-        return false;
+        return "failed";
       }
     },
     [
@@ -1291,7 +1226,7 @@ export function useMeetChat({
       isObserverMode,
       replyTarget,
       sendChatInternal,
-      socketRef,
+      uploadOnceAgreed,
     ],
   );
 
