@@ -955,10 +955,10 @@ final class SocketIOManager {
         return response.reactions ?? []
     }
 
-    func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization {
-
-        let data = try await emit(event: SocketEvent.chatImageUploadAuthorize, payload: EmptySocketPayload())
-        return try JSONDecoder().decode(ChatImageUploadAuthorizationAck.self, from: data).authorization()
+    func authorizeChatImageUpload(agreed: [AICompany]) async throws -> ChatImageUploadAuthorization {
+        let request = ChatImageUploadAuthorizeRequest(agreedCompanies: agreed)
+        let data = try await emit(event: SocketEvent.chatImageUploadAuthorize, payload: request)
+        return try ChatImageUploadAuthorizationAck.authorization(from: data)
     }
 
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse {

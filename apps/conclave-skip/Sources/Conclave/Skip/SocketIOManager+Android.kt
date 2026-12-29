@@ -954,10 +954,9 @@ internal class SocketIOManager {
         return decodeChatReactionsArray(dataObject(data)?.optJSONArray("reactions"))
     }
 
-    internal suspend fun authorizeChatImageUpload(): ChatImageUploadAuthorization {
-
-        val data = emit(SocketEvent.chatImageUploadAuthorize, JSONObject())
-        return JSONDecoder().decode(ChatImageUploadAuthorizationAck::class, from = data).authorization()
+    internal suspend fun authorizeChatImageUpload(agreed: skip.lib.Array<AICompany>): ChatImageUploadAuthorization {
+        val data = emit(SocketEvent.chatImageUploadAuthorize, JSONObject().put("agreedCompanies", companyNames(agreed)))
+        return ChatImageUploadAuthorizationAck.authorization(from = data)
     }
 
     private fun companyNames(companies: skip.lib.Array<AICompany>): JSONArray = jsonArray(companies.map { company -> company.rawValue })

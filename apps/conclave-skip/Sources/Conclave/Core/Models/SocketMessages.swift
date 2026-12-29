@@ -185,6 +185,10 @@ struct SendChatRequest: Codable {
     }
 }
 
+struct ChatImageUploadAuthorizeRequest: Codable {
+    let agreedCompanies: [AICompany]
+}
+
 struct ChatImageUploadAuthorization: Codable {
     let token: String
     let uploadUrl: String
@@ -196,6 +200,11 @@ struct ChatImageUploadAuthorizationAck: Codable {
     let uploadUrl: String?
     let maxBytes: Int?
     let error: String?
+
+    static func authorization(from data: Data) throws -> ChatImageUploadAuthorization {
+        try AIConsentRefusal.check(data)
+        return try JSONDecoder().decode(ChatImageUploadAuthorizationAck.self, from: data).authorization()
+    }
 
     func authorization() throws -> ChatImageUploadAuthorization {
         if let error, !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

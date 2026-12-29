@@ -220,6 +220,12 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
     }
     val send: () -> Unit = { dispatch() }
 
+    var sentAgreedPhotos by remember { mutableIntStateOf(presenter.agreedPhotoCount) }
+    LaunchedEffect(presenter.agreedPhotoCount) {
+        if (sentAgreedPhotos != presenter.agreedPhotoCount) dispatch()
+        sentAgreedPhotos = presenter.agreedPhotoCount
+    }
+
     val sendFromKeyboard: () -> Unit = {
         val current = presenter.composer
         val pressed = ChatComposerPolicy.sendBlock(draftState.text.toString(), current.gate, current.isVoiceMode, current.attachment, current.privateTo != null)

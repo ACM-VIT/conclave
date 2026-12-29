@@ -201,7 +201,12 @@ final class SocketIOManager {
         if let error = testChatReactionError { throw error }
         return testChatReactionResult ?? []
     }
-    func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization {
+    func authorizeChatImageUpload(agreed: [AICompany]) async throws -> ChatImageUploadAuthorization {
+        if let testAck {
+            let request = ChatImageUploadAuthorizeRequest(agreedCompanies: agreed)
+            let data = try await testAck("chat:imageUploadAuthorize", JSONEncoder().encode(request))
+            return try ChatImageUploadAuthorizationAck.authorization(from: data)
+        }
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse {

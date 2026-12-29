@@ -316,12 +316,13 @@ struct ChatAttachmentState: Equatable {
 
     let thumbnailKey: String
     let failure: ChatFailure
+    var asksAbout: [AICompany] = []
 
     static let none = ChatAttachmentState(phase: ChatAttachmentPhase.none, progress: 0, thumbnailKey: "", failure: ChatFailure.none)
 
-    var blocksSend: Bool {
-        phase == ChatAttachmentPhase.preparing || phase == ChatAttachmentPhase.uploading || phase == ChatAttachmentPhase.failed
-    }
+    var isUploading: Bool { phase == ChatAttachmentPhase.preparing || phase == ChatAttachmentPhase.uploading }
+
+    var blocksSend: Bool { isUploading || phase == ChatAttachmentPhase.failed }
 
     var isReady: Bool { phase == ChatAttachmentPhase.ready && !thumbnailKey.isEmpty }
 }
@@ -417,7 +418,7 @@ enum ChatDestination: String, CaseIterable {
 }
 
 enum ChatSendResult: String, CaseIterable {
-    case dispatched, blocked, empty, held
+    case dispatched, blocked, empty, held, asked
 }
 
 enum ChatRouteKind: String, CaseIterable {

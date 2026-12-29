@@ -12821,22 +12821,16 @@ final class MeetingViewModel {
                 addSystemMessage(.info("Images can be up to 6 MB."))
                 return false
             }
-            let authorization = try await socketManager.authorizeChatImageUpload()
-            guard data.count <= authorization.maxBytes else {
-                addSystemMessage(.info("Images can be up to 6 MB."))
-                return false
-            }
             let fileName = ChatImageSendPolicy.uploadFileName(
                 originalName: fileURL.lastPathComponent,
                 mimeType: mimeType
             )
-            let image = try await uploadChatImage(
-                data: data,
-                fileName: fileName,
-                mimeType: mimeType,
-                authorization: authorization
-            )
-            guard isCurrentJoinedCall(actionContext) else { return false }
+            let uploaded = try await shell.aiConsent.whenAgreed(AIConsentKind.chatImages) { agreed in
+                let authorization = try await self.socketManager.authorizeChatImageUpload(agreed: agreed)
+                guard data.count <= authorization.maxBytes else { throw ChatImageUploadError(message: "Images can be up to 6 MB.") }
+                return try await self.uploadChatImage(data: data, fileName: fileName, mimeType: mimeType, authorization: authorization)
+            }
+            guard let image = uploaded, isCurrentJoinedCall(actionContext) else { return false }
             _ = try await sendChatContentOptimistically(
                 trimmedCaption,
                 image: image,
@@ -14051,8 +14045,9 @@ final class MeetingViewModel {
             }
             self.state.chatAttachment = ChatAttachmentState(phase: ChatAttachmentPhase.uploading, progress: -1,
                                                             thumbnailKey: fileURL, failure: ChatFailure.none)
+            let agreed = self.shell.aiConsent.agreed(AIConsentKind.chatImages)
             do {
-                let authorization = try await self.socketManager.authorizeChatImageUpload()
+                let authorization = try await self.socketManager.authorizeChatImageUpload(agreed: agreed)
                 guard self.chatPhotoGeneration == generation else { return }
                 guard prepared.byteCount <= authorization.maxBytes else {
                     self.failChatPhoto(ChatFailure.photoTooLarge, fileURL: fileURL)
@@ -14072,6 +14067,14 @@ final class MeetingViewModel {
                 self.chatUploadedImageFileURL = fileURL
                 self.state.chatAttachment = ChatAttachmentState(phase: ChatAttachmentPhase.ready, progress: 1,
                                                                 thumbnailKey: fileURL, failure: ChatFailure.none)
+            } catch let refusal as AIConsentRequired {
+                guard self.chatPhotoGeneration == generation else { return }
+                guard AIConsentRefusal.canAskAgain(named: refusal.companies, agreed: agreed) else {
+                    self.failChatPhoto(ChatFailure.photoUnavailable, fileURL: fileURL)
+                    return
+                }
+                self.state.chatAttachment = ChatAttachmentState(phase: ChatAttachmentPhase.ready, progress: 1, thumbnailKey: fileURL,
+                                                                failure: ChatFailure.none, asksAbout: refusal.companies)
             } catch let error as ChatImageUploadError {
                 guard self.chatPhotoGeneration == generation else { return }
                 self.failChatPhoto(ChatPhotoFailurePolicy.failure(serverMessage: error.message, code: ""), fileURL: fileURL)

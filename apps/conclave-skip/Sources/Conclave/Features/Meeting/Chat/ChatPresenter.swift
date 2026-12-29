@@ -103,6 +103,9 @@ final class ChatPresenter {
 
     @ObservationIgnored private var localAttachment: ChatAttachmentState? = nil
 
+    private(set) var agreedPhotoCount = 0
+    @ObservationIgnored private var agreedPhotoCaption: String? = nil
+
     @ObservationIgnored private var sentGifs: [String: ChatGifAttachment] = [:]
 
     @ObservationIgnored private var markdownStates: [String: StreamingMarkdownRenderState] = [:]
@@ -179,6 +182,7 @@ final class ChatPresenter {
         publishPanel()
         publishComposer()
         publishPlayback()
+        if previous.attachment != next.attachment { sendAgreedPhoto() }
     }
 
     static func destination(for panelDestination: PanelDestination) -> ChatDestination {
@@ -266,6 +270,7 @@ final class ChatPresenter {
         embedURLCache = [:]
         embedSourceCache = [:]
         localAttachment = nil
+        agreedPhotoCaption = nil
         sentGifs = [:]
         hiddenSenderIds = []
         hiddenSenderNames = [:]
@@ -336,6 +341,10 @@ final class ChatPresenter {
                 photoFileURL = attachment.thumbnailKey
             }
         }
+        if !photoFileURL.isEmpty && !attachment.asksAbout.isEmpty {
+            askAboutPhoto(attachment, caption: text)
+            return ChatSendResult.asked
+        }
         var implicitTarget = ""
         if route.kind == ChatRouteKind.privateText {
             implicitTarget = privateToUserId
@@ -365,6 +374,27 @@ final class ChatPresenter {
         inlineNotice = ChatFailure.none
         publishComposer()
         return goesOut ? ChatSendResult.dispatched : ChatSendResult.held
+    }
+
+    private func askAboutPhoto(_ attachment: ChatAttachmentState, caption: String) {
+        let session = inputs.callSession
+        aiConsent.ask(AIConsentKind.chatImages, companies: attachment.asksAbout, host: AIConsentHost.chat, answered: { [weak self] answer in
+            guard answer == AIConsentAnswer.yes, let self, self.inputs.callSession == session,
+                  self.composer.attachment == attachment else { return }
+            self.agreedPhotoCaption = caption
+            self.uploadAgain(attachment)
+        })
+    }
+
+    private func sendAgreedPhoto() {
+        guard let caption = agreedPhotoCaption, !composer.attachment.isUploading else { return }
+        agreedPhotoCaption = nil
+        guard composer.attachment.isReady else { return }
+        if isOpen {
+            agreedPhotoCount += 1
+        } else if send(text: caption) == ChatSendResult.dispatched, drafts.text(for: composer.draftKey) == caption {
+            drafts.setText("", for: composer.draftKey)
+        }
     }
 
     private func allowsQuestion(_ request: ChatCommandRequest, text: String) -> Bool {
@@ -464,6 +494,10 @@ final class ChatPresenter {
     func retryAttachment() {
         let current = composer.attachment
         if current.phase != ChatAttachmentPhase.failed { return }
+        uploadAgain(current)
+    }
+
+    private func uploadAgain(_ current: ChatAttachmentState) {
         localAttachment = ChatAttachmentState(phase: ChatAttachmentPhase.preparing, progress: -1, thumbnailKey: current.thumbnailKey,
                                               failure: ChatFailure.none)
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAttachment, fileURL: current.thumbnailKey))

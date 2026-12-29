@@ -144,6 +144,7 @@ struct ChatComposer: View {
         .onChange(of: chat.returnedMessage) { _, message in
             if message != nil { takeReturnedMessage() }
         }
+        .onChange(of: chat.agreedPhotoCount) { _, _ in send() }
         .task(id: text) {
 
             try? await Task.sleep(nanoseconds: UInt64(ChatDraftStore.writeDelayMillis * 1_000_000))
