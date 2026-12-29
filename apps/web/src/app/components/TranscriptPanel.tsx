@@ -872,19 +872,23 @@ function AnswerActions({ content }: { content: string }) {
 
 function AskView({
   messages,
+  isWaiting,
   onAsk,
 }: {
   messages: TranscriptQaMessage[];
+  isWaiting: boolean;
   onAsk: (question: string) => boolean | Promise<boolean>;
 }) {
   const [input, setInput] = useState("");
-  const isStreaming = messages.some(
-    (message) => message.role === "assistant" && message.status === "streaming",
-  );
+  const isBusy =
+    isWaiting ||
+    messages.some(
+      (message) => message.role === "assistant" && message.status === "streaming",
+    );
 
   const sendQuestion = async (question: string) => {
     const trimmed = question.trim();
-    if (!trimmed || isStreaming) return;
+    if (!trimmed || isBusy) return;
     const ok = await onAsk(trimmed);
     if (ok) setInput("");
   };
@@ -951,8 +955,8 @@ function AskView({
           <PromptInputToolbar>
             <PromptInputTools />
             <PromptInputSubmit
-              status={isStreaming ? "submitted" : "ready"}
-              disabled={!input.trim() || isStreaming}
+              status={isBusy ? "submitted" : "ready"}
+              disabled={!input.trim() || isBusy}
               aria-label="Ask transcript"
             />
           </PromptInputToolbar>
@@ -1166,13 +1170,25 @@ export default function TranscriptPanel({
     sessionRef.current = session;
   }, [session]);
   const currentNotesRef = useCurrentNotes(session.startedAt);
+  const isAskWaitingRef = useRef(false);
+  const [isAskWaiting, setIsAskWaiting] = useState(false);
   const askAboutNotes = useCallback(
-    async (question: string) =>
-      (await confirmAiUse(
-        "assistant",
-        (room) => notesQuestionCompanies(sessionRef.current, room),
-        currentNotesRef.current,
-      )) && ask(question),
+    async (question: string) => {
+      if (isAskWaitingRef.current) return false;
+      isAskWaitingRef.current = true;
+      setIsAskWaiting(true);
+      try {
+        const accepted = await confirmAiUse(
+          "assistant",
+          (room) => notesQuestionCompanies(sessionRef.current, room),
+          currentNotesRef.current,
+        );
+        return accepted && (await ask(question));
+      } finally {
+        isAskWaitingRef.current = false;
+        setIsAskWaiting(false);
+      }
+    },
     [ask, confirmAiUse, currentNotesRef],
   );
 
@@ -1377,7 +1393,11 @@ export default function TranscriptPanel({
             {activeTab === "transcript" ? (
               <TranscriptView segments={transcript.allSegments} />
             ) : activeTab === "ask" && !transcript.isViewOnly ? (
-              <AskView messages={transcript.qaMessages} onAsk={askAboutNotes} />
+              <AskView
+                messages={transcript.qaMessages}
+                isWaiting={isAskWaiting}
+                onAsk={askAboutNotes}
+              />
             ) : (
               <MinutesView transcript={transcript} onPostRecap={onPostRecap} />
             )}

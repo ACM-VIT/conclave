@@ -179,6 +179,33 @@ describe("starting live notes", () => {
     expect(ask).toHaveBeenCalledTimes(1);
   });
 
+  it("asks once when the person taps again while the room's settings are still loading", async () => {
+    let load!: () => void;
+    const loaded = new Promise<void>((resolve) => {
+      load = resolve;
+    });
+    roomAi = { ...roomAi, whenReady: () => loaded.then(() => roomAi.state) };
+    await act(async () => root.render(<Meeting status="live" />));
+    const tapQuestion = () =>
+      act(async () =>
+        [...container.querySelectorAll("button")]
+          .find((candidate) => candidate.textContent?.includes("?"))!
+          .click(),
+      );
+    await press("Ask");
+    await tapQuestion();
+    await tapQuestion();
+    await press("Transcript");
+    await press("Ask");
+    await tapQuestion();
+    await act(async () => load());
+    await press("Continue");
+    expect(ask).toHaveBeenCalledTimes(1);
+
+    await tapQuestion();
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
   it("drops a question about notes that other notes replaced while the sheet was open", async () => {
     await act(async () => root.render(<Meeting status="live" />));
     await press("Ask");
