@@ -301,6 +301,19 @@ describe("the camera on an upload too weak for speech", () => {
     expect(call.othersCannotSee()).toBe(false);
   });
 
+  it("does not let a high estimate outweigh speech that still breaks up", async () => {
+    await pausedCall();
+    call.become({ ...STARVED, estimateKbps: 600 });
+    let secondsSending = 0;
+    for (let second = 0; second < 60; second += 1) {
+      await call.pass(1);
+      if (!call.camera().paused) secondsSending += 1;
+      expect(call.othersCannotSee()).toBe(true);
+    }
+
+    expect(secondsSending).toBeLessThanOrEqual(12);
+  });
+
   it("does not take speech that keeps breaking up for normal", async () => {
     await pausedCall();
     call.become({ ...STARVED_WITHOUT_CAMERA, speechResends: 45 });

@@ -81,16 +81,15 @@ export const stepWeakUplinkCamera = (
     }
     case "paused": {
       const usualRttMs = learnRtt(state.usualRttMs, sample.rttMs);
-      return estimateBps >= ROOMY_ESTIMATE_BPS || nowMs >= state.trialAtMs
+      return nowMs >= state.trialAtMs
         ? { camera: "trial", usualRttMs, sinceMs: nowMs }
         : { ...state, usualRttMs };
     }
     case "trial": {
-      if (estimateBps < ROOMY_ESTIMATE_BPS) {
-        if (suffers(sample, state.usualRttMs, RTT_RISE_TO_END_TRIAL_MS)) return pause();
-        if (nowMs - state.sinceMs < TRIAL_MS) return state;
-      }
-      return { camera: "sending", usualRttMs: state.usualRttMs, weakSinceMs: null };
+      if (suffers(sample, state.usualRttMs, RTT_RISE_TO_END_TRIAL_MS)) return pause();
+      return estimateBps >= ROOMY_ESTIMATE_BPS || nowMs - state.sinceMs >= TRIAL_MS
+        ? { camera: "sending", usualRttMs: state.usualRttMs, weakSinceMs: null }
+        : state;
     }
   }
 };

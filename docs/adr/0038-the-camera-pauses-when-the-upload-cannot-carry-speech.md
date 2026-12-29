@@ -22,7 +22,7 @@ Measured with a real Chrome and a shaped link:
 - **Pause** when the estimate stays at or below 65 kbps for 2 seconds and speech suffers: Chrome resends 20 or more speech packets a second, or the round trip is 400 ms longer than is normal for this link.
 - **Try again** 5 seconds after every pause, whatever the readings say. The camera sends normally during the trial.
 - **End a trial** as soon as speech suffers: 20 or more resends a second, or a round trip 250 ms longer than without the camera.
-- **Keep the camera on** after 10 seconds without harm, or at once when the estimate reaches 90 kbps, more than a 100 kbps link ever gives beside speech. The round trip without the camera is then the link's new normal, so a link that stays slower does not pause the camera again.
+- **Keep the camera on** after 10 seconds without harm, or sooner when the estimate reaches 90 kbps, more than a 100 kbps link ever gives beside speech. The estimate never outweighs harm: it jumps when a new stream starts, such as a screen share. The round trip without the camera is then the link's new normal, so a link that stays slower does not pause the camera again.
 
 The person's own tile says "Others can't see you" from the pause until a trial succeeds. Their own picture keeps running behind it.
 
@@ -36,6 +36,7 @@ The person's own tile says "Others can't see you" from the pause until a trial s
 - Muting changes nothing by itself and starts no reconnect. A trial can then succeed, because the link has room without speech. The camera pauses again if the link cannot carry the first words after unmuting.
 - A browser that gives no `availableOutgoingBitrate` never pauses.
 - The pause ends the camera's share of the harm, not the resent speech. That stops at the first gap in the talk.
+- A screen share on such a link breaks up speech by itself, mostly with resent packets. The pause only takes the camera out of it.
 - A link that stays under 90 kbps and loses about a third of its packets keeps the camera off, with a trial after every wait.
 - During a failed trial the round trip rises for about 3 seconds.
 - If Chrome drops queued resends when a layer turns inactive, or measures a link that carries only speech, revisit the pause and the trial.
