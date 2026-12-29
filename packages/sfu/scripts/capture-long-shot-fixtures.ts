@@ -276,7 +276,7 @@ const fixture = `${JSON.stringify(
 if (process.argv.includes("--check")) {
   const current = readFileSync(OUTPUT, "utf8");
   if (current !== fixture) {
-    console.error(`${path.relative(process.cwd(), OUTPUT)} is stale; rerun without --check`);
+    console.error(`${path.relative(process.cwd(), OUTPUT)} is stale: run pnpm run generate:native-game-fixtures`);
     process.exit(1);
   }
   console.log(`fixtures match the engine (${Object.keys(snapshots).length} snapshots)`);
