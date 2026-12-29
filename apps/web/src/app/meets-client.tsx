@@ -1296,6 +1296,7 @@ export default function MeetsClient({
   const isParticipantCameraActivationBlocked =
     !isAdminFlag && !isParticipantVideoAllowed;
 
+  const [isCameraHeldBack, setIsCameraHeldBack] = useState(false);
   const {
     showPermissionHint,
     screenShareControlState,
@@ -1324,6 +1325,7 @@ export default function MeetsClient({
     isMuted,
     setIsMuted,
     isCameraOff,
+    isCameraHeldBack,
     setIsCameraOff,
     cameraDisabled: viewSettings.audioOnlyMode,
     microphoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
@@ -3026,6 +3028,7 @@ export default function MeetsClient({
       activeSpeakerId: effectiveActiveSpeakerId,
       currentUserId: userId,
       isCameraOff,
+      isCameraHeldBack,
       isMuted,
       isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
       isCameraEnableDisabled: isParticipantCameraActivationBlocked,
@@ -3108,12 +3111,13 @@ export default function MeetsClient({
     socket: refs.socketRef.current,
     videoProducerRef: refs.videoProducerRef,
   });
-  const isCameraHeldBack = useWeakUplinkCamera({
+  useWeakUplinkCamera({
     enabled: connectionState === "joined",
     isCameraOff,
     producerTransportRef: refs.producerTransportRef,
     videoProducerRef: refs.videoProducerRef,
     onPause: socket.forgetCameraDelivery,
+    onHeldBackChange: setIsCameraHeldBack,
   });
   const soleReceiverCapacityProof = selectActiveWebcamReceiverCapacityProof(
     webcamReceiverCapacityProofCache,

@@ -24,13 +24,13 @@ Measured with a real Chrome and a shaped link:
 - **End a trial** as soon as speech suffers: 20 or more resends a second, or a round trip 250 ms longer than without the camera.
 - **Keep the camera on** after 10 seconds without harm, or sooner when the estimate reaches 90 kbps, more than a 100 kbps link ever gives beside speech. The estimate never outweighs harm. For some seconds after a screen share starts Chrome gives none, and the last one counts. The round trip without the camera is then the link's new normal, so a link that stays slower does not pause the camera again.
 
-The person's own tile says "Others can't see you" from the pause until a trial succeeds. Their own picture keeps running behind it.
+The person's own tile, also in the mini view, says "Others can't see you" from the pause until a trial succeeds. Their own picture keeps running behind it.
 
 ## Consequences
 
 - Code that writes encodings, such as network profiles, screen share, camera settings and top-layer parking ([ADR 0056](0056-a-camera-parks-its-top-layer-by-bitrate.md)), needs no knowledge of the pause. None of those writes can start an inactive transceiver.
 - Media recovery and the camera watchdog already ignore a paused producer. The pause also clears the camera from the streams recovery counts as failing ([ADR 0025](0025-media-recovery-state-records-what-happened.md)).
-- The app starts no camera swap or capture restore while the camera is held back. mediasoup-client runs one operation at a time and holds the queue until the server answers, so a swap on a dying link would delay the next pause.
+- The app starts no camera swap or capture restore while the camera is held back, and new camera settings wait until it sends again. mediasoup-client runs one operation at a time and holds the queue until the server answers, so a swap on a dying link would delay the next pause.
 - A swap that was already waiting for the server when the link failed still delays the first pause.
 - A camera producer that anything else creates during a pause is paused at the next check, within a second.
 - Muting changes nothing by itself and starts no reconnect. A trial can then succeed, because the link has room without speech. The camera pauses again if the link cannot carry the first words after unmuting.
@@ -59,5 +59,6 @@ The person's own tile says "Others can't see you" from the pause until a trial s
 - `apps/web/src/app/hooks/useMeetSocket.ts`: `forgetCameraDelivery`
 - `apps/web/src/app/hooks/useAdaptivePublishQuality.ts`: `isCameraHeldBack`
 - `apps/web/src/app/hooks/useConnectionQuality.ts`: `RECEIVER_REPORT_MAX_AGE_MS`
+- `apps/web/src/app/hooks/useMeetMedia.ts`, `apps/web/src/app/hooks/useMeetPopout.ts`: `isCameraHeldBack`
 - `apps/web/src/app/components/HeldBackCameraNotice.tsx`
 - `apps/web/test/weak-uplink-camera-hook.test.tsx`, `apps/web/test/webcam-pause.test.ts`

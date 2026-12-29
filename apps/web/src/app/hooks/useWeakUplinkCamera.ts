@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import type { Producer, Transport } from "mediasoup-client/types";
 import {
   INITIAL_WEAK_UPLINK_CAMERA,
@@ -17,6 +17,7 @@ type UseWeakUplinkCameraOptions = {
   producerTransportRef: React.RefObject<Transport | null>;
   videoProducerRef: React.RefObject<Producer | null>;
   onPause: () => void;
+  onHeldBackChange: (isHeldBack: boolean) => void;
 };
 
 export function useWeakUplinkCamera({
@@ -25,15 +26,15 @@ export function useWeakUplinkCamera({
   producerTransportRef,
   videoProducerRef,
   onPause,
-}: UseWeakUplinkCameraOptions): boolean {
+  onHeldBackChange,
+}: UseWeakUplinkCameraOptions): void {
   const stateRef = useRef(INITIAL_WEAK_UPLINK_CAMERA);
   const marksRef = useRef(NO_UPLINK_REPORTS);
-  const [isHeldBack, setIsHeldBack] = useState(false);
 
   useEffect(() => {
     if (isCameraOff) {
       stateRef.current = INITIAL_WEAK_UPLINK_CAMERA;
-      setIsHeldBack(false);
+      onHeldBackChange(false);
       return;
     }
     if (!enabled) return;
@@ -64,7 +65,7 @@ export function useWeakUplinkCamera({
         }
         if (next.camera !== previous.camera) {
           console.info(`[Meets] Weak upload: camera ${next.camera}.`);
-          setIsHeldBack(next.camera !== "sending");
+          onHeldBackChange(next.camera !== "sending");
         }
       } catch {
       } finally {
@@ -76,7 +77,5 @@ export function useWeakUplinkCamera({
       stopped = true;
       window.clearInterval(interval);
     };
-  }, [enabled, isCameraOff, onPause, producerTransportRef, videoProducerRef]);
-
-  return isHeldBack;
+  }, [enabled, isCameraOff, onHeldBackChange, onPause, producerTransportRef, videoProducerRef]);
 }

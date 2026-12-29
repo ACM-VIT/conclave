@@ -137,6 +137,7 @@ interface UseMeetMediaOptions {
   isMuted: boolean;
   setIsMuted: (value: boolean) => void;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   setIsCameraOff: (value: boolean) => void;
   cameraDisabled?: boolean;
   microphoneUnmuteDisabled?: boolean;
@@ -519,6 +520,7 @@ export function useMeetMedia({
   isMuted,
   setIsMuted,
   isCameraOff,
+  isCameraHeldBack = false,
   setIsCameraOff,
   cameraDisabled = false,
   microphoneUnmuteDisabled = false,
@@ -3232,13 +3234,14 @@ export function useMeetMedia({
       settings: mediaQualitySettings.camera,
       effectsActive: activeVideoEffectsCount > 0,
     });
-    if (signature === previousCameraQualitySettingsRef.current) return;
+    if (signature === previousCameraQualitySettingsRef.current || isCameraHeldBack) return;
     previousCameraQualitySettingsRef.current = signature;
     if (connectionState !== "joined" || isCameraOff) return;
     void cameraQualitySettingsQueueRef.current?.request(signature);
   }, [
     activeVideoEffectsCount,
     connectionState,
+    isCameraHeldBack,
     isCameraOff,
     mediaQualitySettings.camera,
   ]);

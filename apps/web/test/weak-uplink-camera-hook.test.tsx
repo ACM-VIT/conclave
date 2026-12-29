@@ -94,13 +94,17 @@ const mountCall = async (start: Link = OPEN) => {
   };
   const onPause = vi.fn();
   let heldBack = false;
+  const onHeldBackChange = (next: boolean) => {
+    heldBack = next;
+  };
   let props = { enabled: true, isCameraOff: false };
   function Call() {
-    heldBack = useWeakUplinkCamera({
+    useWeakUplinkCamera({
       ...props,
       producerTransportRef,
       videoProducerRef: videoProducerRef as unknown as React.RefObject<Producer | null>,
       onPause,
+      onHeldBackChange,
     });
     return null;
   }

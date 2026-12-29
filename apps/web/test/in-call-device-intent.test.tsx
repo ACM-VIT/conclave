@@ -2,6 +2,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseAllCaptures } from "../src/app/lib/media-captures";
+import { CAMERA_QUALITY_PRESETS } from "../src/app/lib/media-quality-settings";
 import {
   createInCallRig,
   installMediaWorld,
@@ -428,6 +429,23 @@ describe("a chosen device ends up sending", () => {
     expect(notLive(world, rig.rig())).toEqual([]);
     expect(opened("video")).toBe(2);
     expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("new camera settings wait until the upload can carry the camera again", async () => {
+    const rig = await join({ mic: false });
+    const constrain = vi.spyOn(liveCameraTrack(rig), "applyConstraints");
+    const published = world.producers.length;
+    await act(async () => rig.rig().setCameraHeldBack(true));
+
+    await act(async () => rig.rig().setCameraSettings({ preset: "data-saver", ...CAMERA_QUALITY_PRESETS["data-saver"] }));
+    await rig.settle();
+    expect(constrain).not.toHaveBeenCalled();
+    expect(world.producers.length).toBe(published);
+
+    await act(async () => rig.rig().setCameraHeldBack(false));
+    await rig.settle();
+    expect(constrain).toHaveBeenCalledWith(expect.objectContaining({ height: expect.objectContaining({ ideal: 360 }) }));
+    expect(notLive(world, rig.rig())).toEqual([]);
   });
 
   it("camera recovery whose publish finishes after Turn off camera closes what it published", async () => {
