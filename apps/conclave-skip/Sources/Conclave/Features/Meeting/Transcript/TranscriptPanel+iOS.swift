@@ -275,8 +275,7 @@ private struct TranscriptPanelStartCard: View {
     }
 
     private var coverage: KeyCoverage {
-        TranscriptKeyPolicy.coverage(provider: provider, keysKnown: snapshot.keysKnown, openAICovered: snapshot.openAICovered,
-                                     sarvamCovered: snapshot.sarvamCovered)
+        TranscriptKeyPolicy.coverage(picked: provider, keys: snapshot.keys)
     }
 
     private var form: some View {
@@ -303,9 +302,8 @@ private struct TranscriptPanelStartCard: View {
                         }
                         .pickerStyle(.segmented)
                         .accessibilityIdentifier("transcript.options.provider")
-                        if TranscriptKeyPolicy.needsProviderKey(provider: provider, openAICovered: snapshot.openAICovered,
-                                                                sarvamCovered: snapshot.sarvamCovered) {
-                            SecureField(TranscriptCopy.providerKey(provider), text: $providerKey)
+                        if TranscriptKeyPolicy.needsProviderKey(picked: provider, keys: snapshot.keys) {
+                            SecureField(TranscriptCopy.providerKey(snapshot.keys.provider(picked: provider)), text: $providerKey)
                                 .textContentType(.password)
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.never)
@@ -314,7 +312,7 @@ private struct TranscriptPanelStartCard: View {
                                 .frame(minHeight: 44)
                                 .accessibilityIdentifier("transcript.options.providerKey")
                         }
-                        if TranscriptKeyPolicy.needsAssistantKey(provider: provider, openAICovered: snapshot.openAICovered) {
+                        if TranscriptKeyPolicy.needsAssistantKey(picked: provider, keys: snapshot.keys) {
                             SecureField(TranscriptCopy.assistantKey, text: $assistantKey)
                                 .textContentType(.password)
                                 .autocorrectionDisabled()
@@ -356,9 +354,8 @@ private struct TranscriptPanelStartCard: View {
     }
 
     private var startBar: some View {
-        let ready = TranscriptKeyPolicy.hasRequiredKeys(provider: provider, keysKnown: snapshot.keysKnown,
-                                                        openAICovered: snapshot.openAICovered, sarvamCovered: snapshot.sarvamCovered,
-                                                        providerKey: providerKey, assistantKey: assistantKey)
+        let ready = TranscriptKeyPolicy.hasRequiredKeys(picked: provider, keys: snapshot.keys, providerKey: providerKey,
+                                                        assistantKey: assistantKey)
         return ConclaveFloatingActionButton(title: TranscriptCopy.startButton(snapshot.startKind), isEnabled: ready,
                                             identifier: "transcript.start", action: start)
         .frame(maxWidth: .infinity)
@@ -367,8 +364,7 @@ private struct TranscriptPanelStartCard: View {
     }
 
     private func start() {
-        let options = TranscriptKeyPolicy.options(provider: provider, assistantModel: assistantModel,
-                                                  openAICovered: snapshot.openAICovered, sarvamCovered: snapshot.sarvamCovered,
+        let options = TranscriptKeyPolicy.options(picked: provider, assistantModel: assistantModel, keys: snapshot.keys,
                                                   providerKey: providerKey, assistantKey: assistantKey)
         transcript.start(options: options, started: {
             providerKey = ""
@@ -442,16 +438,14 @@ private struct TranscriptPanelRestartBar: View {
 
     var body: some View {
         let drafts = transcript.drafts
-        let ready = TranscriptKeyPolicy.hasRequiredKeys(provider: drafts.provider, keysKnown: snapshot.keysKnown,
-                                                        openAICovered: snapshot.openAICovered, sarvamCovered: snapshot.sarvamCovered,
-                                                        providerKey: drafts.providerKey, assistantKey: drafts.assistantKey)
+        let ready = TranscriptKeyPolicy.hasRequiredKeys(picked: drafts.provider, keys: snapshot.keys, providerKey: drafts.providerKey,
+                                                        assistantKey: drafts.assistantKey)
         ConclaveFloatingActionButton(title: TranscriptCopy.startButton(TranscriptStartKind.start), isEnabled: ready,
                                      identifier: "transcript.status.start") {
             let current = transcript.drafts
-            transcript.start(options: TranscriptKeyPolicy.options(provider: current.provider, assistantModel: current.assistantModel,
-                                                                  openAICovered: snapshot.openAICovered,
-                                                                  sarvamCovered: snapshot.sarvamCovered,
-                                                                  providerKey: current.providerKey, assistantKey: current.assistantKey))
+            transcript.start(options: TranscriptKeyPolicy.options(picked: current.provider, assistantModel: current.assistantModel,
+                                                                  keys: snapshot.keys, providerKey: current.providerKey,
+                                                                  assistantKey: current.assistantKey))
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CGFloat(DesignTokens.space16))

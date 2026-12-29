@@ -396,12 +396,10 @@ private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: Tran
 private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState, reservation: PaddingValues) {
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
-    val coverage = TranscriptKeyPolicy.coverage(provider = page.provider, keysKnown = snapshot.keysKnown,
-        openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered)
+    val coverage = TranscriptKeyPolicy.coverage(picked = page.provider, keys = snapshot.keys)
     val blurb = TranscriptViewPolicy.blurb(kind = snapshot.startKind, coverage = coverage, isViewOnly = snapshot.isViewOnly)
-    val needsProviderKey = TranscriptKeyPolicy.needsProviderKey(provider = page.provider, openAICovered = snapshot.openAICovered,
-        sarvamCovered = snapshot.sarvamCovered)
-    val needsAssistantKey = TranscriptKeyPolicy.needsAssistantKey(provider = page.provider, openAICovered = snapshot.openAICovered)
+    val needsProviderKey = TranscriptKeyPolicy.needsProviderKey(picked = page.provider, keys = snapshot.keys)
+    val needsAssistantKey = TranscriptKeyPolicy.needsAssistantKey(picked = page.provider, keys = snapshot.keys)
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("transcript.startCard"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp + reservation.calculateTopPadding(),
@@ -432,7 +430,7 @@ private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: Transc
             }
             if (needsProviderKey) {
                 item(key = "providerKey", contentType = "field") {
-                    TranscriptKeyField(conclaveString("trn_provider_key", page.provider.label), page.providerKey,
+                    TranscriptKeyField(conclaveString("trn_provider_key", snapshot.keys.provider(picked = page.provider).label), page.providerKey,
                         { page.updateProviderKey(it) }, "transcript.options.providerKey")
                 }
             }
@@ -548,13 +546,11 @@ private fun TranscriptTag(text: String, identifier: String) {
 
 @Composable
 private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
-    val ready = TranscriptKeyPolicy.hasRequiredKeys(provider = page.provider, keysKnown = snapshot.keysKnown,
-        openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = page.providerKey,
+    val ready = TranscriptKeyPolicy.hasRequiredKeys(picked = page.provider, keys = snapshot.keys, providerKey = page.providerKey,
         assistantKey = page.assistantKey)
     fun start() {
-        val options = TranscriptKeyPolicy.options(provider = page.provider, assistantModel = page.assistantModel,
-            openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = page.providerKey,
-            assistantKey = page.assistantKey)
+        val options = TranscriptKeyPolicy.options(picked = page.provider, assistantModel = page.assistantModel, keys = snapshot.keys,
+            providerKey = page.providerKey, assistantKey = page.assistantKey)
         presenter.start(options = options, started = { page.clearKeys() })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -571,14 +567,12 @@ private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: Transcr
 @Composable
 private fun TranscriptRestartBar(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
     val drafts = presenter.drafts
-    val ready = TranscriptKeyPolicy.hasRequiredKeys(provider = drafts.provider, keysKnown = snapshot.keysKnown,
-        openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered,
-        providerKey = drafts.providerKey, assistantKey = drafts.assistantKey)
+    val ready = TranscriptKeyPolicy.hasRequiredKeys(picked = drafts.provider, keys = snapshot.keys, providerKey = drafts.providerKey,
+        assistantKey = drafts.assistantKey)
     fun start() {
         val current = presenter.drafts
-        val options = TranscriptKeyPolicy.options(provider = current.provider, assistantModel = current.assistantModel,
-            openAICovered = snapshot.openAICovered, sarvamCovered = snapshot.sarvamCovered, providerKey = current.providerKey,
-            assistantKey = current.assistantKey)
+        val options = TranscriptKeyPolicy.options(picked = current.provider, assistantModel = current.assistantModel, keys = snapshot.keys,
+            providerKey = current.providerKey, assistantKey = current.assistantKey)
         presenter.start(options = options, started = { page.clearKeys() })
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

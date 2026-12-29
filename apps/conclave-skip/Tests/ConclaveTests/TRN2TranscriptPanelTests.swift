@@ -344,16 +344,19 @@ struct TRN2TranscriptPanelTests {
     }
 
     @Test func keyCoverageFollowsTheWebStartCard() {
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: false, openAICovered: true, sarvamCovered: true) == .unknown)
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: true, openAICovered: true, sarvamCovered: false) == .covered)
-        #expect(TranscriptKeyPolicy.coverage(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true) == .sarvamNeedsOpenAI)
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: true, openAICovered: false, sarvamCovered: true) == .needsKeys)
-        #expect(!TranscriptKeyPolicy.hasRequiredKeys(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true,
-                                                     providerKey: "", assistantKey: " "))
-        #expect(TranscriptKeyPolicy.hasRequiredKeys(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true,
-                                                    providerKey: "", assistantKey: "sk"))
-        let options = TranscriptKeyPolicy.options(provider: .sarvam, assistantModel: "gpt-5.6-luna", openAICovered: false,
-                                                  sarvamCovered: true, providerKey: "unused", assistantKey: "sk")
+        func keys(known: Bool = true, openAI: Bool, sarvam: Bool) -> TranscriptKeys {
+            TranscriptKeys.make(isKnown: known, workerHasOpenAI: openAI, workerHasSarvam: sarvam, room: AIConsentFixtures.room,
+                                qaModel: "gpt-5.6-luna")
+        }
+        let onlySarvam = keys(openAI: false, sarvam: true)
+        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(known: false, openAI: true, sarvam: true)) == .unknown)
+        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(openAI: true, sarvam: false)) == .covered)
+        #expect(TranscriptKeyPolicy.coverage(picked: .sarvam, keys: onlySarvam) == .sarvamNeedsOpenAI)
+        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: onlySarvam) == .needsKeys)
+        #expect(!TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, providerKey: "", assistantKey: " "))
+        #expect(TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, providerKey: "", assistantKey: "sk"))
+        let options = TranscriptKeyPolicy.options(picked: .sarvam, assistantModel: "gpt-5.6-luna", keys: onlySarvam,
+                                                  providerKey: "unused", assistantKey: "sk")
         #expect(options.apiKey == nil && options.assistantApiKey == "sk" && options.transcriptModel == "saaras:v3"
                 && options.qaModel == "gpt-5.6-luna")
         #expect(TranscriptKeyPolicy.optionsStartExpanded(.needsKeys) && !TranscriptKeyPolicy.optionsStartExpanded(.covered))

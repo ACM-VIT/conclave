@@ -70,30 +70,51 @@ struct TranscriptAnnouncement: Equatable {
     let kind: TranscriptAnnouncementKind
 }
 
+struct TranscriptKeys: Equatable {
+    let isKnown: Bool
+    let openAICovered: Bool
+    let sarvamCovered: Bool
+    let roomTranscriptModel: String
+    let textNeedsOpenAI: Bool
+
+    static let unknown = TranscriptKeys(isKnown: false, openAICovered: false, sarvamCovered: false, roomTranscriptModel: "",
+                                        textNeedsOpenAI: true)
+
+    static func make(isKnown: Bool, workerHasOpenAI: Bool, workerHasSarvam: Bool, room: RoomAIState?, qaModel: String) -> TranscriptKeys {
+        guard isKnown, let room else { return unknown }
+        return TranscriptKeys(isKnown: true, openAICovered: workerHasOpenAI || room.hasKey(TranscriptProvider.openAI),
+                              sarvamCovered: workerHasSarvam || room.hasKey(TranscriptProvider.sarvam),
+                              roomTranscriptModel: room.features?.transcription?.model ?? "",
+                              textNeedsOpenAI: AIProviderPolicy.notesText(room: room, qaModel: qaModel).contains(AIProviderPolicy.openAI))
+    }
+
+    func provider(picked: TranscriptProvider) -> TranscriptProvider {
+        roomTranscriptModel.isEmpty ? picked : TranscriptConfiguration.provider(for: roomTranscriptModel)
+    }
+}
+
 enum TranscriptKeyPolicy {
-    static func needsProviderKey(provider: TranscriptProvider, openAICovered: Bool, sarvamCovered: Bool) -> Bool {
-        provider == TranscriptProvider.sarvam ? !sarvamCovered : !openAICovered
+    static func needsProviderKey(picked: TranscriptProvider, keys: TranscriptKeys) -> Bool {
+        if !keys.isKnown { return false }
+        return keys.provider(picked: picked) == TranscriptProvider.sarvam ? !keys.sarvamCovered : !keys.openAICovered
     }
 
-    static func needsAssistantKey(provider: TranscriptProvider, openAICovered: Bool) -> Bool {
-        provider == TranscriptProvider.sarvam && !openAICovered
+    static func needsAssistantKey(picked: TranscriptProvider, keys: TranscriptKeys) -> Bool {
+        keys.isKnown && keys.provider(picked: picked) == TranscriptProvider.sarvam && keys.textNeedsOpenAI && !keys.openAICovered
     }
 
-    static func coverage(provider: TranscriptProvider, keysKnown: Bool, openAICovered: Bool, sarvamCovered: Bool) -> KeyCoverage {
-        if !keysKnown { return KeyCoverage.unknown }
-        let needsProvider = needsProviderKey(provider: provider, openAICovered: openAICovered, sarvamCovered: sarvamCovered)
-        let needsAssistant = needsAssistantKey(provider: provider, openAICovered: openAICovered)
-        if !needsProvider && !needsAssistant { return KeyCoverage.covered }
-        if provider == TranscriptProvider.sarvam && !needsProvider { return KeyCoverage.sarvamNeedsOpenAI }
-        return KeyCoverage.needsKeys
+    static func coverage(picked: TranscriptProvider, keys: TranscriptKeys) -> KeyCoverage {
+        if !keys.isKnown { return KeyCoverage.unknown }
+        let needsProvider = needsProviderKey(picked: picked, keys: keys)
+        if !needsProvider && !needsAssistantKey(picked: picked, keys: keys) { return KeyCoverage.covered }
+        return needsProvider ? KeyCoverage.needsKeys : KeyCoverage.sarvamNeedsOpenAI
     }
 
-    static func hasRequiredKeys(provider: TranscriptProvider, keysKnown: Bool, openAICovered: Bool, sarvamCovered: Bool,
-                                providerKey: String, assistantKey: String) -> Bool {
-        if !keysKnown { return false }
-        let providerOK = !needsProviderKey(provider: provider, openAICovered: openAICovered, sarvamCovered: sarvamCovered)
+    static func hasRequiredKeys(picked: TranscriptProvider, keys: TranscriptKeys, providerKey: String, assistantKey: String) -> Bool {
+        if !keys.isKnown { return false }
+        let providerOK = !needsProviderKey(picked: picked, keys: keys)
             || !providerKey.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty
-        let assistantOK = !needsAssistantKey(provider: provider, openAICovered: openAICovered)
+        let assistantOK = !needsAssistantKey(picked: picked, keys: keys)
             || !assistantKey.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty
         return providerOK && assistantOK
     }
@@ -102,12 +123,11 @@ enum TranscriptKeyPolicy {
         coverage == KeyCoverage.needsKeys || coverage == KeyCoverage.sarvamNeedsOpenAI
     }
 
-    static func options(provider: TranscriptProvider, assistantModel: String, openAICovered: Bool, sarvamCovered: Bool,
-                        providerKey: String, assistantKey: String) -> TranscriptStartOptions {
-        let needsProvider = needsProviderKey(provider: provider, openAICovered: openAICovered, sarvamCovered: sarvamCovered)
-        let needsAssistant = needsAssistantKey(provider: provider, openAICovered: openAICovered)
-        return TranscriptStartOptions(apiKey: needsProvider ? providerKey : nil, assistantApiKey: needsAssistant ? assistantKey : nil,
-                                      transcriptModel: provider.transcriptModel, qaModel: assistantModel)
+    static func options(picked: TranscriptProvider, assistantModel: String, keys: TranscriptKeys, providerKey: String,
+                        assistantKey: String) -> TranscriptStartOptions {
+        TranscriptStartOptions(apiKey: needsProviderKey(picked: picked, keys: keys) ? providerKey : nil,
+                               assistantApiKey: needsAssistantKey(picked: picked, keys: keys) ? assistantKey : nil,
+                               transcriptModel: keys.provider(picked: picked).transcriptModel, qaModel: assistantModel)
     }
 }
 
