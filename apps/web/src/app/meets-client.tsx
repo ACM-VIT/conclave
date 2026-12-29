@@ -74,6 +74,7 @@ import { useMeetState } from "./hooks/useMeetState";
 import { useRoomAi, type RoomAiController } from "./hooks/useRoomAi";
 import { useMeetTts } from "./hooks/useMeetTts";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
+import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
@@ -660,8 +661,8 @@ export default function MeetsClient({
     setHostUserIds,
     isNetworkOffline,
     setIsNetworkOffline,
-    meetingRequiresInviteCode,
-    setMeetingRequiresInviteCode,
+    meetingConfig,
+    setMeetingConfig,
     webinarConfig,
     setWebinarConfig,
     webinarRole,
@@ -1015,6 +1016,8 @@ export default function MeetsClient({
     networkManagedVideoQualityRef,
     allowNetworkAutoDowngrade:
       connectionState === "disconnected" || connectionState === "waiting",
+    initialAudioInputDeviceId: rejoinMedia?.microphoneId,
+    initialVideoInputDeviceId: rejoinMedia?.cameraId,
   });
 
   const cameraPublishSettings = useMemo(
@@ -2502,7 +2505,7 @@ export default function MeetsClient({
     setIsRoomLocked,
     setIsNoGuests,
     setIsChatLocked,
-    setMeetingRequiresInviteCode,
+    setMeetingConfig,
     isTtsDisabled,
     setIsTtsDisabled,
     setIsDmEnabled,
@@ -2858,6 +2861,8 @@ export default function MeetsClient({
       isMicOn: !isMuted,
       isCameraOn: !isCameraOff,
       isAudioOnly: viewSettings.audioOnlyMode,
+      microphoneId: selectedAudioInputDeviceId,
+      cameraId: selectedVideoInputDeviceId,
     };
     const kind = connectionState === "joined" ? "left" : "connectionLost";
     handleStopVoiceAgent();
@@ -2876,6 +2881,8 @@ export default function MeetsClient({
     isCameraOff,
     isMuted,
     playNotificationSoundForEvents,
+    selectedAudioInputDeviceId,
+    selectedVideoInputDeviceId,
     setIsCameraOff,
     setIsMuted,
     socket.cleanup,
@@ -3073,6 +3080,12 @@ export default function MeetsClient({
     enabled: connectionState === "joined",
     roomId,
     socket: refs.socketRef.current,
+  });
+  useWebcamTopLayerDemand({
+    enabled: connectionState === "joined",
+    roomId,
+    socket: refs.socketRef.current,
+    videoProducerRef: refs.videoProducerRef,
   });
   const soleReceiverCapacityProof = selectActiveWebcamReceiverCapacityProof(
     webcamReceiverCapacityProofCache,
@@ -3718,7 +3731,7 @@ export default function MeetsClient({
         isNetworkOffline={isNetworkOffline}
         serverRestartNotice={serverRestartNotice}
         adminNotice={adminNotice}
-        meetingRequiresInviteCode={meetingRequiresInviteCode}
+        meetingConfig={meetingConfig}
         webinarConfig={webinarConfig}
         webinarRole={webinarRole}
         webinarSpeakerUserId={webinarSpeakerUserId}

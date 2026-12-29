@@ -166,7 +166,7 @@ describe("starting live notes", () => {
 
   it("asks before the first question about the notes and keeps the question on Cancel", async () => {
     await act(async () => root.render(<Meeting status="live" />));
-    await press("ask");
+    await press("Ask");
     const suggestion = [...container.querySelectorAll("button")].find((candidate) =>
       candidate.textContent?.includes("?"),
     )!;
@@ -181,7 +181,7 @@ describe("starting live notes", () => {
 
   it("drops a question about notes that other notes replaced while the sheet was open", async () => {
     await act(async () => root.render(<Meeting status="live" />));
-    await press("ask");
+    await press("Ask");
     const suggestion = [...container.querySelectorAll("button")].find((candidate) =>
       candidate.textContent?.includes("?"),
     )!;
