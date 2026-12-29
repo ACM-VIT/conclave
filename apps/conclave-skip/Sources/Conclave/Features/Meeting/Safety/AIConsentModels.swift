@@ -27,13 +27,16 @@ struct RoomAISettingsResponse: Codable, Equatable {
 }
 
 enum AICompany: String, Codable, CaseIterable {
-    case sarvam, openai, anthropic
+    case sarvam, openai, anthropic, cloudflare, typesafe, elevenlabs
 
     var label: String {
         switch self {
         case .sarvam: return AIProviderPolicy.sarvam
         case .openai: return AIProviderPolicy.openAI
         case .anthropic: return AIProviderPolicy.anthropic
+        case .cloudflare: return AIProviderPolicy.cloudflare
+        case .typesafe: return AIProviderPolicy.typeSafe
+        case .elevenlabs: return AIProviderPolicy.elevenLabs
         }
     }
 }
@@ -42,6 +45,9 @@ enum AIProviderPolicy {
     static let openAI = "OpenAI"
     static let sarvam = "Sarvam"
     static let anthropic = "Anthropic"
+    static let cloudflare = "Cloudflare"
+    static let typeSafe = "TypeSafe"
+    static let elevenLabs = "ElevenLabs"
 
     static func transcriptionProvider(model: String) -> String {
         TranscriptConfiguration.provider(for: model).label

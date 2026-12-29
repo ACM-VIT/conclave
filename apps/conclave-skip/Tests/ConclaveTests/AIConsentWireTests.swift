@@ -57,6 +57,10 @@ struct AIConsentWireTests {
         return fields as NSDictionary
     }
 
+    @Test func thePhoneKnowsEveryCompanyTheServerCanName() throws {
+        #expect(AICompany.allCases.map(\.rawValue) == (try SafetyWire.load().companies))
+    }
+
     @Test func everyRequestToAnAICompanyCarriesWhatThePersonAgreedTo() async throws {
         try await AssistantWire.install()
         let wire = try SafetyWire.load()

@@ -2,7 +2,10 @@
   "companies": [
     "sarvam",
     "openai",
-    "anthropic"
+    "anthropic",
+    "cloudflare",
+    "typesafe",
+    "elevenlabs"
   ],
   "agreedLists": [
     [],
@@ -16,9 +19,21 @@
       "anthropic"
     ],
     [
+      "cloudflare"
+    ],
+    [
+      "typesafe"
+    ],
+    [
+      "elevenlabs"
+    ],
+    [
       "sarvam",
       "openai",
-      "anthropic"
+      "anthropic",
+      "cloudflare",
+      "typesafe",
+      "elevenlabs"
     ]
   ],
   "assistantRefusal": {
