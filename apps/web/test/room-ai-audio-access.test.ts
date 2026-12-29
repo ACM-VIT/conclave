@@ -80,7 +80,10 @@ describe("room audio settings authorization", () => {
     );
     const response = await voice(
       request(
-        { session: { model: "spoofed", instructions: "Meeting assistant" } },
+        {
+          session: { model: "spoofed", instructions: "Meeting assistant" },
+          agreedCompanies: ["openai"],
+        },
         access("voice"),
       ),
     );
@@ -101,6 +104,17 @@ describe("room audio settings authorization", () => {
       instructions: "Meeting assistant\n\nSpeak softly.",
     });
   });
+  it.each([undefined, [], ["anthropic"]])(
+    "gives no voice token to a person who agreed to %j",
+    async (agreedCompanies) => {
+      const fetcher = vi.fn(async () => Response.json({ OPENAI_API_KEY: "sk-room-fixture" }));
+      vi.stubGlobal("fetch", fetcher);
+      const response = await voice(request({ session: {}, agreedCompanies }, access("voice")));
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual({ code: "ai_consent_required", companies: ["openai"] });
+      expect(fetcher).toHaveBeenCalledTimes(1);
+    },
+  );
   it.each(["demoted", "disabled", "wrong-purpose"])(
     "blocks voice when %s and never contacts the provider",
     async (condition) => {
@@ -116,7 +130,7 @@ describe("room audio settings authorization", () => {
       vi.stubGlobal("fetch", fetcher);
       const response = await voice(
         request(
-          { session: {} },
+          { session: {}, agreedCompanies: ["openai"] },
           access(condition === "wrong-purpose" ? "speech" : "voice"),
         ),
       );

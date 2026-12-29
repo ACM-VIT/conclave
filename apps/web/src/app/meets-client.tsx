@@ -1,11 +1,11 @@
 "use client";
 
-import { useSharedVoiceStart } from "./hooks/useSharedVoiceStart";
+import { useSharedVoiceStart, type VoiceKey } from "./hooks/useSharedVoiceStart";
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
-import { NotebookText } from "lucide-react";
+import { AudioLines, NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
 import { fillEmptySlots } from "./lib/media-acquisition";
 import { deviceClaims } from "./lib/device-claim";
@@ -85,6 +85,8 @@ import {
   companiesInUse,
   liveNotesNoticeText,
   selectedNotesCompanies,
+  VOICE_ASSISTANT_COMPANIES,
+  voiceAssistantNoticeText,
 } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
 import { submitReport } from "./lib/report";
@@ -116,6 +118,7 @@ import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { isKnocking, settledConnectionState } from "./lib/knocking";
 import { useSharedBrowser } from "./hooks/useSharedBrowser";
 import { useVoiceAgentParticipant } from "./hooks/useVoiceAgentParticipant";
+import { useVoiceAssistantNotice } from "./hooks/useVoiceAssistantNotice";
 import VoiceAgentDialog from "./components/VoiceAgentDialog";
 import {
   clearStoredVoiceAgentKey,
@@ -2697,8 +2700,10 @@ export default function MeetsClient({
     onOwnChange: roomAi.onOwnChange,
     agreedNotes: transcript.agreedNotes,
   });
+  const agreedVoiceCompanies = useCallback(() => agreedCompanies("voiceAssistant"), [agreedCompanies]);
   const voiceAgent = useVoiceAgentParticipant({
     roomAi,
+    agreedCompanies: agreedVoiceCompanies,
     hostSocketRef: refs.socketRef,
     roomId,
     isJoined: connectionState === "joined",
@@ -2724,18 +2729,32 @@ export default function MeetsClient({
     errorCode: voiceAgentErrorCode,
   } = voiceAgent;
 
-  const onVoiceKeyReady = useCallback((apiKey: string, remember: boolean) => {
-    storeVoiceAgentKey(apiKey, remember);
-    void startVoiceAgent(apiKey);
+  const voiceAssistantNotice = useVoiceAssistantNotice(participants, voiceAgent.seatSession);
+
+  const confirmVoiceAssistant = useCallback(
+    (signal: AbortSignal) => confirmAiUse("voiceAssistant", () => VOICE_ASSISTANT_COMPANIES, signal),
+    [confirmAiUse],
+  );
+  const onVoiceReady = useCallback((key: VoiceKey | null) => {
+    if (key) storeVoiceAgentKey(key.apiKey, key.remember);
+    setIsVoiceAgentDialogOpen(true);
+    void startVoiceAgent(key?.apiKey);
   }, [startVoiceAgent]);
-  const voiceKeyStart = useSharedVoiceStart(roomAi, `${roomId}:${connectionState}`, onVoiceKeyReady);
-  const {start: handleVoiceAgentDialogStart, cancel: cancelVoiceKeyStart, pending: isVoiceKeySharing, error: voiceKeyShareError} = voiceKeyStart;
+  const {
+    start: startSharedVoice,
+    cancel: cancelVoiceKeyStart,
+    pending: isVoiceKeySharing,
+    error: voiceKeyShareError,
+  } = useSharedVoiceStart(roomAi, `${roomId}:${connectionState}`, confirmVoiceAssistant, onVoiceReady);
   const handleStartVoiceAgent = useCallback(() => {
     clearVoiceAgentError();
+    if (roomAi.state.openai.source) {
+      void startSharedVoice(null);
+      return;
+    }
     cancelVoiceKeyStart();
     setIsVoiceAgentDialogOpen(true);
-    if (roomAi.state.openai.source) void startVoiceAgent("");
-  }, [clearVoiceAgentError, cancelVoiceKeyStart, startVoiceAgent, roomAi.state.openai.source]);
+  }, [clearVoiceAgentError, cancelVoiceKeyStart, startSharedVoice, roomAi.state.openai.source]);
 
   const handleCloseVoiceAgentDialog = useCallback(() => {
     cancelVoiceKeyStart();
@@ -3460,7 +3479,7 @@ export default function MeetsClient({
       open={isVoiceAgentDialogOpen}
       isStarting={isVoiceAgentStarting || isVoiceKeySharing}
       error={voiceKeyShareError ?? voiceAgent.error}
-      onStart={handleVoiceAgentDialogStart}
+      onStart={(apiKey, remember) => void startSharedVoice({ apiKey, remember })}
       onClose={handleCloseVoiceAgentDialog}
     />
   );
@@ -3654,6 +3673,18 @@ export default function MeetsClient({
               title={liveNotesNoticeText(liveNotesNotice.companies)}
               choices={[
                 { label: "OK", onSelect: liveNotesNotice.accept },
+                { label: "Leave", onSelect: leaveRoom },
+              ]}
+            />
+          ) : null
+        }
+        voiceAssistantNotice={
+          voiceAssistantNotice.isShown && !isWebinarAttendee ? (
+            <InCallNoticeCard
+              icon={AudioLines}
+              title={voiceAssistantNoticeText}
+              choices={[
+                { label: "OK", onSelect: voiceAssistantNotice.accept },
                 { label: "Leave", onSelect: leaveRoom },
               ]}
             />

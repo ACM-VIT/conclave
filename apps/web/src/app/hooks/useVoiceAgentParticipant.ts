@@ -5,6 +5,11 @@ import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 
 import { AI_DEFAULT_MODELS, AI_ENDPOINTS } from "@conclave/ai/models";
 
+import {
+  aiConsentRefusalSchema,
+  type AiConsentCompany,
+} from "@conclave/meeting-core/ai-consent";
+import { isVoiceAssistantSeat, VOICE_ASSISTANT_SESSION } from "@conclave/meeting-core/voice-assistant";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import type { Device as MediasoupDevice, Producer, Transport } from "mediasoup-client/types";
@@ -19,10 +24,7 @@ import type {
   TranscriptSegment,
   TransportResponse,
 } from "../lib/types";
-import {
-  isVoiceAgentUserId,
-  VOICE_AGENT_DISPLAY_NAME,
-} from "../lib/voice-agent";
+import { VOICE_AGENT_DISPLAY_NAME } from "../lib/voice-agent";
 import {
   buildMicrophoneOpusCodecOptions,
   type AudioProducerNetworkProfile,
@@ -55,11 +57,13 @@ type RuntimeState = {
   sfuSocket: Socket | null;
   producerTransport: Transport | null;
   producer: Producer | null;
+  publishing: Promise<void> | null;
   revokeAdmission: (() => void) | null;
 };
 
 type UseVoiceAgentParticipantOptions = {
   roomAi?: RoomAiController;
+  agreedCompanies: () => AiConsentCompany[];
   // The host's own connection to the meeting, which admits the agent.
   hostSocketRef: React.MutableRefObject<Socket | null>;
   roomId: string;
@@ -345,6 +349,7 @@ const createRuntimeState = (): RuntimeState => ({
   sfuSocket: null,
   producerTransport: null,
   producer: null,
+  publishing: null,
   revokeAdmission: null,
 });
 
@@ -644,6 +649,7 @@ const waitForDataChannelOpen = (channel: RTCDataChannel) => {
 
 export function useVoiceAgentParticipant({
   roomAi,
+  agreedCompanies,
   hostSocketRef,
   roomId,
   isJoined,
@@ -701,6 +707,7 @@ export function useVoiceAgentParticipant({
   const [status, setStatus] = useState<VoiceAgentStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<VoiceAgentErrorCode | null>(null);
+  const [seatSession, setSeatSession] = useState<string | null>(null);
 
   const setSafeStatus = useCallback((next: VoiceAgentStatus) => {
     if (!mountedRef.current) return;
@@ -791,21 +798,23 @@ export function useVoiceAgentParticipant({
   const producePendingTrack = useCallback(async () => {
     const pendingTrack = pendingRemoteTrackRef.current;
     const runtime = runtimeRef.current;
-    if (!pendingTrack || !runtime.producerTransport || runtime.producer) {
-      return;
-    }
+    if (!pendingTrack || !runtime.producerTransport) return;
     if ("contentHint" in pendingTrack) {
       pendingTrack.contentHint = "speech";
     }
 
-    const producer = await runtime.producerTransport.produce({
-      track: pendingTrack,
-      codecOptions: buildMicrophoneOpusCodecOptions(
-        getBrowserAudioNetworkProfile(),
-      ),
-      appData: { type: "webcam", paused: false },
-    });
-    runtime.producer = producer;
+    runtime.publishing ??= runtime.producerTransport
+      .produce({
+        track: pendingTrack,
+        codecOptions: buildMicrophoneOpusCodecOptions(
+          getBrowserAudioNetworkProfile(),
+        ),
+        appData: { type: "webcam", paused: false },
+      })
+      .then((producer) => {
+        runtime.producer = producer;
+      });
+    await runtime.publishing;
   }, []);
 
   const rebuildOpenAiMix = useCallback(
@@ -874,7 +883,7 @@ export function useVoiceAgentParticipant({
         }
       } else {
         const speaker = participants.get(speakerId);
-        if (speaker && !speaker.isMuted && !isVoiceAgentUserId(speaker.userId)) {
+        if (speaker && !speaker.isMuted && !isVoiceAssistantSeat(speaker.userId)) {
           connectStream(speaker.audioStream);
           connectStream(speaker.screenShareAudioStream);
         }
@@ -897,7 +906,7 @@ export function useVoiceAgentParticipant({
       const includeMuted = normalizeBoolean(options?.includeMuted, true);
       const resolver = resolveDisplayNameRef.current;
       return Array.from(participantsRef.current.values())
-        .filter((participant) => !isVoiceAgentUserId(participant.userId))
+        .filter((participant) => !isVoiceAssistantSeat(participant.userId))
         .filter((participant) => (includeMuted ? true : !participant.isMuted))
         .map((participant) => ({
           userId: participant.userId,
@@ -1047,7 +1056,7 @@ export function useVoiceAgentParticipant({
   const buildSessionInstructions = useCallback(() => {
     const resolver = resolveDisplayNameRef.current;
     const participantList = Array.from(participantsRef.current.values())
-      .filter((participant) => !isVoiceAgentUserId(participant.userId))
+      .filter((participant) => !isVoiceAssistantSeat(participant.userId))
       .map((participant) => resolver?.(participant.userId) ?? participant.userId)
       .slice(0, 12);
     const recentChatPreview = recentMessagesRef.current
@@ -1108,7 +1117,6 @@ export function useVoiceAgentParticipant({
     pendingRemoteTrackRef.current = null;
 
     try {
-      const sessionInstructions = [buildSessionInstructions(), !useRoomKey ? voiceSettings.instructions : ""].filter(Boolean).join("\n\n");
       const AudioContextImpl = getAudioContextCtor();
       if (!AudioContextImpl) {
         throw new Error(
@@ -1123,162 +1131,9 @@ export function useVoiceAgentParticipant({
       runtime.openAiMicStream = runtime.openAiMixDestination.stream;
       await rebuildOpenAiMix(runtime);
 
-      const sessionPayload = {
-        session: {
-          type: "realtime" as const,
-          model,
-          instructions: sessionInstructions,
-          audio: {
-            input: {
-              turn_detection: {
-                type: "server_vad" as const,
-              },
-            },
-            output: {
-              voice,
-            },
-          },
-          tools: REALTIME_TOOLS,
-          tool_choice: "auto" as const,
-        },
-      };
-
-      const roomToken = useRoomKey ? await roomAi!.requestAccessToken!("voice") : null;
-      if (runtimeRef.current !== runtime) return;
-      const clientSecretResponse = await fetch(
-        roomToken ? "/api/conclave/voice" : AI_ENDPOINTS.openai.realtimeClientSecrets,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${roomToken ?? apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify(sessionPayload),
-          credentials: "omit",
-          referrerPolicy: "no-referrer",
-        },
-      );
-
-      const clientSecretBody = (await clientSecretResponse.json().catch(() => null)) as
-        | RealtimeClientSecretResponse
-        | null;
-
-      if (runtimeRef.current !== runtime) return;
-      const clientSecret =
-        clientSecretBody?.client_secret?.value?.trim() ||
-        clientSecretBody?.value?.trim() ||
-        "";
-      if (!clientSecretResponse.ok || !clientSecret) {
-        const reason =
-          clientSecretBody?.error?.message ??
-          "Failed to create voice agent session secret.";
-        if (
-          clientSecretResponse.status === 401 ||
-          clientSecretResponse.status === 403
-        ) {
-          throw new VoiceAgentAuthError(reason);
-        }
-        throw new Error(reason);
-      }
-
-      runtime.openAiPc = new RTCPeerConnection();
-      runtime.openAiDataChannel = runtime.openAiPc.createDataChannel("oai-events");
-      runtime.openAiDataChannel.onmessage = (event) => {
-        if (runtimeRef.current !== runtime) return;
-        if (typeof event.data !== "string") return;
-        try {
-          const parsed = JSON.parse(event.data) as unknown;
-          const toolCall = extractToolCall(parsed);
-          if (!toolCall) return;
-          void handleRealtimeToolCall(runtime, toolCall).catch((toolError) => {
-            const message =
-              toolError instanceof Error
-                ? toolError.message
-                : "Voice agent tool execution failed.";
-            setSafeError(message);
-          });
-        } catch {}
-      };
-      runtime.openAiPc.ontrack = (event) => {
-        if (runtimeRef.current !== runtime) return;
-        const audioTrack =
-          event.streams?.[0]?.getAudioTracks?.()[0] ??
-          (event.track.kind === "audio" ? event.track : null);
-        if (!audioTrack) return;
-        pendingRemoteTrackRef.current = audioTrack;
-        void producePendingTrack().catch((produceError) => {
-          failRuntime(
-            runtime,
-            produceError instanceof Error
-              ? produceError.message
-              : "Failed to publish voice agent audio to SFU.",
-          );
-        });
-      };
-
-      const micTrack = runtime.openAiMicStream.getAudioTracks()[0];
-      if (!micTrack) {
-        throw new Error("No available meeting audio track for the voice agent input.");
-      }
-      runtime.openAiPc.addTrack(micTrack, runtime.openAiMicStream);
-
-      const offer = await runtime.openAiPc.createOffer();
-      if (runtimeRef.current !== runtime) return;
-      await runtime.openAiPc.setLocalDescription(offer);
-      if (runtimeRef.current !== runtime) return;
-
-      const sdpResponse = await fetch(AI_ENDPOINTS.openai.realtimeCalls, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${clientSecret}`,
-          "Content-Type": "application/sdp",
-        },
-        body: offer.sdp ?? "",
-        credentials: "omit",
-        referrerPolicy: "no-referrer",
-      });
-      if (!sdpResponse.ok) {
-        const reason = await sdpResponse.text();
-        throw new Error(
-          `Realtime call failed (${sdpResponse.status}): ${reason || "Unknown error"}`,
-        );
-      }
-
-      const answerSdp = await sdpResponse.text();
-      if (runtimeRef.current !== runtime) return;
-      await runtime.openAiPc.setRemoteDescription({
-        type: "answer",
-        sdp: answerSdp,
-      });
-
-      if (runtime.openAiDataChannel) {
-        await waitForDataChannelOpen(runtime.openAiDataChannel);
-        if (runtimeRef.current !== runtime) return;
-        runtime.openAiDataChannel.send(
-          JSON.stringify({
-            type: "session.update",
-            session: {
-              type: "realtime",
-              ...(!useRoomKey ? {model, instructions: sessionInstructions} : {}),
-              audio: {
-                input: {
-                  turn_detection: {
-                    type: "server_vad",
-                  },
-                },
-                output: {
-                  voice,
-                },
-              },
-              tools: REALTIME_TOOLS,
-              tool_choice: "auto",
-            },
-          }),
-        );
-      }
-
-      const agentSessionId = buildRandomId("agent-session");
+      const agentSessionId = buildRandomId(VOICE_ASSISTANT_SESSION);
       const agentUserId = buildRandomId("voice-agent");
+      setSeatSession(agentSessionId);
 
       const joinInfoResponse = await fetch("/api/sfu/join", {
         method: "POST",
@@ -1405,6 +1260,170 @@ export function useVoiceAgentParticipant({
         );
       }
 
+      if (runtimeRef.current !== runtime || !runtime.sfuSocket?.connected) {
+        throw new Error("Voice agent disconnected while starting.");
+      }
+
+      const sessionInstructions = [buildSessionInstructions(), !useRoomKey ? voiceSettings.instructions : ""].filter(Boolean).join("\n\n");
+      const sessionPayload = {
+        session: {
+          type: "realtime" as const,
+          model,
+          instructions: sessionInstructions,
+          audio: {
+            input: {
+              turn_detection: {
+                type: "server_vad" as const,
+              },
+            },
+            output: {
+              voice,
+            },
+          },
+          tools: REALTIME_TOOLS,
+          tool_choice: "auto" as const,
+        },
+      };
+
+      const roomToken = useRoomKey ? await roomAi!.requestAccessToken!("voice") : null;
+      if (runtimeRef.current !== runtime) return;
+      const clientSecretResponse = await fetch(
+        roomToken ? "/api/conclave/voice" : AI_ENDPOINTS.openai.realtimeClientSecrets,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${roomToken ?? apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(
+            roomToken ? { ...sessionPayload, agreedCompanies: agreedCompanies() } : sessionPayload,
+          ),
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
+        },
+      );
+
+      const clientSecretBody = (await clientSecretResponse.json().catch(() => null)) as
+        | RealtimeClientSecretResponse
+        | null;
+
+      if (runtimeRef.current !== runtime) return;
+      const clientSecret =
+        clientSecretBody?.client_secret?.value?.trim() ||
+        clientSecretBody?.value?.trim() ||
+        "";
+      if (!clientSecretResponse.ok || !clientSecret) {
+        const reason =
+          clientSecretBody?.error?.message ??
+          "Failed to create voice agent session secret.";
+        if (aiConsentRefusalSchema.safeParse(clientSecretBody).success) {
+          throw new Error("Conclave could not check what you agreed to. Try again.");
+        }
+        if (
+          clientSecretResponse.status === 401 ||
+          clientSecretResponse.status === 403
+        ) {
+          throw new VoiceAgentAuthError(reason);
+        }
+        throw new Error(reason);
+      }
+
+      runtime.openAiPc = new RTCPeerConnection();
+      runtime.openAiDataChannel = runtime.openAiPc.createDataChannel("oai-events");
+      runtime.openAiDataChannel.onmessage = (event) => {
+        if (runtimeRef.current !== runtime) return;
+        if (typeof event.data !== "string") return;
+        try {
+          const parsed = JSON.parse(event.data) as unknown;
+          const toolCall = extractToolCall(parsed);
+          if (!toolCall) return;
+          void handleRealtimeToolCall(runtime, toolCall).catch((toolError) => {
+            const message =
+              toolError instanceof Error
+                ? toolError.message
+                : "Voice agent tool execution failed.";
+            setSafeError(message);
+          });
+        } catch {}
+      };
+      runtime.openAiPc.ontrack = (event) => {
+        if (runtimeRef.current !== runtime) return;
+        const audioTrack =
+          event.streams?.[0]?.getAudioTracks?.()[0] ??
+          (event.track.kind === "audio" ? event.track : null);
+        if (!audioTrack) return;
+        pendingRemoteTrackRef.current = audioTrack;
+        void producePendingTrack().catch((produceError) => {
+          failRuntime(
+            runtime,
+            produceError instanceof Error
+              ? produceError.message
+              : "Failed to publish voice agent audio to SFU.",
+          );
+        });
+      };
+
+      const micTrack = runtime.openAiMicStream.getAudioTracks()[0];
+      if (!micTrack) {
+        throw new Error("No available meeting audio track for the voice agent input.");
+      }
+      runtime.openAiPc.addTrack(micTrack, runtime.openAiMicStream);
+
+      const offer = await runtime.openAiPc.createOffer();
+      if (runtimeRef.current !== runtime) return;
+      await runtime.openAiPc.setLocalDescription(offer);
+      if (runtimeRef.current !== runtime) return;
+
+      const sdpResponse = await fetch(AI_ENDPOINTS.openai.realtimeCalls, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${clientSecret}`,
+          "Content-Type": "application/sdp",
+        },
+        body: offer.sdp ?? "",
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+      });
+      if (!sdpResponse.ok) {
+        const reason = await sdpResponse.text();
+        throw new Error(
+          `Realtime call failed (${sdpResponse.status}): ${reason || "Unknown error"}`,
+        );
+      }
+
+      const answerSdp = await sdpResponse.text();
+      if (runtimeRef.current !== runtime) return;
+      await runtime.openAiPc.setRemoteDescription({
+        type: "answer",
+        sdp: answerSdp,
+      });
+
+      if (runtime.openAiDataChannel) {
+        await waitForDataChannelOpen(runtime.openAiDataChannel);
+        if (runtimeRef.current !== runtime) return;
+        runtime.openAiDataChannel.send(
+          JSON.stringify({
+            type: "session.update",
+            session: {
+              type: "realtime",
+              ...(!useRoomKey ? {model, instructions: sessionInstructions} : {}),
+              audio: {
+                input: {
+                  turn_detection: {
+                    type: "server_vad",
+                  },
+                },
+                output: {
+                  voice,
+                },
+              },
+              tools: REALTIME_TOOLS,
+              tool_choice: "auto",
+            },
+          }),
+        );
+      }
+
       await producePendingTrack();
       if (runtimeRef.current !== runtime || !runtime.sfuSocket?.connected) {
         throw new Error("Voice agent disconnected while starting.");
@@ -1427,6 +1446,7 @@ export function useVoiceAgentParticipant({
       setSafeStatus("error");
     }
   }, [
+    agreedCompanies,
     buildSessionInstructions,
     failRuntime,
     flushRevocations,
@@ -1497,6 +1517,7 @@ export function useVoiceAgentParticipant({
     isRunning: status === "running",
     error,
     errorCode,
+    seatSession,
     start,
     stop,
     clearError,

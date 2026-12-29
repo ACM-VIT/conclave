@@ -1,0 +1,102 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { isVoiceAssistantSeat } from "@conclave/meeting-core/voice-assistant";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { RoomAiController } from "../src/app/hooks/useRoomAi";
+import { useVoiceAgentParticipant } from "../src/app/hooks/useVoiceAgentParticipant";
+import { joinAnswer, published, sentTo, stubVoiceAssistantCall } from "./support/voice-assistant-call";
+
+vi.mock("socket.io-client", async () => ({ io: (await import("./support/voice-assistant-call")).io }));
+vi.mock("mediasoup-client", async () => ({
+  Device: (await import("./support/voice-assistant-call")).Device,
+}));
+
+const roomKey = {
+  state: { openai: { source: "deployment" }, features: {} },
+  requestAccessToken: async () => "room-token",
+} as unknown as RoomAiController;
+
+let root: Root;
+let assistant!: ReturnType<typeof useVoiceAgentParticipant>;
+
+function Call({ roomAi }: { roomAi?: RoomAiController }) {
+  assistant = useVoiceAgentParticipant({
+    roomAi,
+    agreedCompanies: () => ["openai"],
+    hostSocketRef: { current: null },
+    roomId: "room",
+    isJoined: true,
+    isAdmin: true,
+    isMuted: true,
+    activeSpeakerId: null,
+    localUserId: "guest-hana#tab-1",
+    localStream: null,
+    participants: new Map(),
+  });
+  return null;
+}
+const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+const toOpenAi = () => sentTo.filter(({ company }) => company === "openai");
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  stubVoiceAssistantCall();
+  root = createRoot(document.createElement("div"));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.unstubAllGlobals();
+});
+
+describe.each([
+  ["the room's key", roomKey, ""],
+  ["a personal key", undefined, "sk-fixture"],
+])("starting the voice assistant with %s", (_, roomAi, apiKey) => {
+  it("shows it in the meeting before OpenAI gets anything", async () => {
+    let letIn!: () => void;
+    joinAnswer.wait = new Promise((resolve) => void (letIn = resolve));
+    await act(async () => root.render(<Call roomAi={roomAi} />));
+    await act(async () => void assistant.start(apiKey));
+    await settle();
+    expect(sentTo.map(({ what }) => what)).toEqual(["/api/sfu/join", "joinRoom"]);
+    const { sessionId } = JSON.parse(sentTo[1]!.body);
+    expect(isVoiceAssistantSeat(`guest-${sessionId}#${sessionId}`)).toBe(true);
+    expect(assistant.seatSession).toBe(sessionId);
+
+    await act(async () => letIn());
+    await settle();
+    expect(toOpenAi().length).toBeGreaterThan(0);
+    expect(assistant.isRunning).toBe(true);
+    expect(published).toHaveLength(1);
+  });
+
+  it("sends OpenAI nothing when it is stopped while it joins", async () => {
+    let letIn!: () => void;
+    joinAnswer.wait = new Promise((resolve) => void (letIn = resolve));
+    await act(async () => root.render(<Call roomAi={roomAi} />));
+    await act(async () => void assistant.start(apiKey));
+    await settle();
+    await act(async () => assistant.stop());
+    await act(async () => letIn());
+    await settle();
+    expect(toOpenAi()).toEqual([]);
+    expect(assistant.isRunning).toBe(false);
+  });
+});
+
+it("tells the server which companies the person agreed to, and keeps the key when it refuses", async () => {
+  await act(async () => root.render(<Call roomAi={roomKey} />));
+  const answers = globalThis.fetch;
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const answer = await answers(url, init);
+    return url === "/api/conclave/voice"
+      ? Response.json({ code: "ai_consent_required", companies: ["openai"] }, { status: 403 })
+      : answer;
+  });
+  await act(async () => void assistant.start(""));
+  await settle();
+  const secret = sentTo.find(({ what }) => what === "/api/conclave/voice");
+  expect(JSON.parse(secret!.body).agreedCompanies).toEqual(["openai"]);
+  expect(assistant.errorCode).toBe("generic");
+});

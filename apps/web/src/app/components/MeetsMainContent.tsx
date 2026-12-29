@@ -267,6 +267,7 @@ interface MeetsMainContentProps {
   askAssistant: (content: string) => Promise<AssistantOutcome>;
   confirmAiUse: ConfirmAiUse;
   liveNotesNotice: ReactNode;
+  voiceAssistantNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
   sendChatImage: (
     file: File,
@@ -559,6 +560,7 @@ export default function MeetsMainContent({
   askAssistant,
   confirmAiUse,
   liveNotesNotice,
+  voiceAssistantNotice,
   sendChatGif,
   sendChatImage,
   chatOverlayMessages,
@@ -2346,6 +2348,7 @@ export default function MeetsMainContent({
           overPanel={isFullScreenPanelOpen}
         >
           <InCallNotice show={Boolean(liveNotesNotice)}>{liveNotesNotice}</InCallNotice>
+          <InCallNotice show={Boolean(voiceAssistantNotice)}>{voiceAssistantNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaBlockedNotice)}>{mediaBlockedNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaErrorNotice)}>{mediaErrorNotice}</InCallNotice>
           <InCallNotice show={Boolean(errorNotice)}>{errorNotice}</InCallNotice>

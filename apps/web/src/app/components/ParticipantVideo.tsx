@@ -9,7 +9,7 @@ import {
   isRenderingParticipantScreenShare,
 } from "../lib/participant-media";
 import type { Participant } from "../lib/types";
-import { isVoiceAgentUserId } from "../lib/voice-agent";
+import { isVoiceAssistantSeat } from "@conclave/meeting-core/voice-assistant";
 import ParticipantAudio from "./ParticipantAudio";
 import ParticipantConnectionOverlay from "./ParticipantConnectionOverlay";
 import GameTileOverlay from "./games/GameTileOverlay";
@@ -95,7 +95,7 @@ function ParticipantVideo({
   const { dense, avatarSize, avatarLift } = computeTileChrome(tileSize, {
     maxAvatar: compact ? 48 : 80,
   });
-  const isAgent = isVoiceAgentUserId(participant.userId);
+  const isAgent = isVoiceAssistantSeat(participant.userId);
   const videoStream = getRenderableParticipantVideoStream(participant);
   const isRenderingScreenShare = isRenderingParticipantScreenShare(
     participant,
