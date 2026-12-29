@@ -6551,7 +6551,7 @@ final class MeetingViewModel {
             refreshBrowserStage()
             return
         }
-        if MeetingState.isVoiceAgentUserId(producerUserId) {
+        if VoiceAssistantSeat.isSeat(producerUserId) {
             return
         }
         guard !MeetingState.isSystemUserId(producerUserId) else { return }

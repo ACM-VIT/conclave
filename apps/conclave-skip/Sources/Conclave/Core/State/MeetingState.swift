@@ -645,8 +645,6 @@ final class MeetingState {
 
     static let browserAudioUserIdPrefix = "shared-browser:"
     static let browserVideoUserIdPrefix = "shared-browser-video:"
-    static let voiceAgentUserIdPrefix = "voice-agent-"
-    static let voiceAgentEmailSuffix = "@agent.conclave"
     static let overflowTileId = "__conclave_overflow__"
 
     static func isBrowserAudioUserId(_ userId: String) -> Bool {
@@ -655,12 +653,6 @@ final class MeetingState {
 
     static func isBrowserVideoUserId(_ userId: String) -> Bool {
         userId.hasPrefix(browserVideoUserIdPrefix)
-    }
-
-    static func isVoiceAgentUserId(_ userId: String) -> Bool {
-        let normalized = userId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return normalized.hasPrefix(voiceAgentUserIdPrefix) ||
-            normalized.contains(voiceAgentEmailSuffix)
     }
 
     static func isConclaveAssistantUserId(_ userId: String) -> Bool {
@@ -672,14 +664,14 @@ final class MeetingState {
     }
 
     static func isSyntheticRosterUserId(_ userId: String) -> Bool {
-        isSystemUserId(userId) || isVoiceAgentUserId(userId) || isConclaveAssistantUserId(userId)
+        isSystemUserId(userId) || VoiceAssistantSeat.isSeat(userId) || isConclaveAssistantUserId(userId)
     }
 
     static func systemDisplayName(for userId: String) -> String? {
         if isConclaveAssistantUserId(userId) {
             return ConclaveAssistantChatIdentity.displayName
         }
-        if isVoiceAgentUserId(userId) {
+        if VoiceAssistantSeat.isSeat(userId) {
             return "Voice Agent"
         }
         if isBrowserVideoUserId(userId) {

@@ -301,7 +301,7 @@ struct StageParticipantInput: Equatable {
                               shareVideoKey: shareVideoKey)
     }
 
-    var isVoiceAgent: Bool { userId.contains("@agent.conclave") || userId.hasPrefix("voice-agent-") }
+    var isVoiceAgent: Bool { VoiceAssistantSeat.isSeat(userId) }
 }
 
 struct StageInputs: Equatable {

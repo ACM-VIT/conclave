@@ -15,7 +15,7 @@ struct ParticipantAudioTests {
             PeopleParticipantInput.make(userId: "me", isLocal: true),
             PeopleParticipantInput.make(userId: "other", displayName: "Other"),
             PeopleParticipantInput.make(userId: "third"),
-            PeopleParticipantInput.make(userId: "voice-agent-test"),
+            PeopleParticipantInput.make(userId: "person_7f3c#agent-session-test"),
         ], isRosterLoaded: true)
     }
 
@@ -53,8 +53,8 @@ struct ParticipantAudioTests {
     @Test func localActionsExcludeSelfAgentsAttendeesAndDepartedPeople() {
         let excluded = [
             PeopleParticipantInput.make(userId: "me", isLocal: true),
-            PeopleParticipantInput.make(userId: "voice-agent-test"),
-            PeopleParticipantInput.make(userId: "test@agent.conclave#session"),
+            PeopleParticipantInput.make(userId: "person_7f3c#agent-session-test"),
+            PeopleParticipantInput.make(userId: "person_8a21#agent-session-other"),
             PeopleParticipantInput.make(userId: ConclaveAssistantChatIdentity.userId),
             PeopleParticipantInput.make(userId: "shared-browser:test"),
             PeopleParticipantInput.make(userId: "gone", isLeaving: true),
@@ -96,7 +96,7 @@ struct ParticipantAudioTests {
         #expect(commands == 0)
         #expect(people.rows.entry(for: "third").model.localAudio.gain == 1)
         #expect(people.perform(.muteForMe, rowId: "me", source: PeopleActionSource.rowMenu) == .ignored)
-        people.setParticipantVolume(rowId: "voice-agent-test", volume: 0)
+        people.setParticipantVolume(rowId: "person_7f3c#agent-session-test", volume: 0)
         people.setParticipantVolume(rowId: "me", volume: 0)
         #expect(gains.count == 3)
     }

@@ -2458,7 +2458,7 @@ final class ConclaveTests: XCTestCase {
         state.connectionState = ConnectionState.joined
         state.viewMode = MeetingViewMode.auto
         state.selfViewMode = MeetingSelfViewMode.auto
-        let agentUserId = "voice-agent-123@agent.conclave#agent-session"
+        let agentUserId = "person_7f3c#agent-session-123"
         state.participants["remote@example.com#remote-session"] = Participant(
             id: "remote@example.com#remote-session",
             displayName: "Remote"
@@ -2468,8 +2468,6 @@ final class ConclaveTests: XCTestCase {
             displayName: "Voice Agent"
         )
 
-        XCTAssertTrue(MeetingState.isVoiceAgentUserId("voice-agent-123"))
-        XCTAssertTrue(MeetingState.isVoiceAgentUserId(agentUserId))
         XCTAssertTrue(MeetingState.isSyntheticRosterUserId(agentUserId))
         XCTAssertFalse(MeetingState.isSystemUserId(agentUserId))
         XCTAssertEqual(state.displayName(for: agentUserId), "Voice Agent")
@@ -2482,7 +2480,7 @@ final class ConclaveTests: XCTestCase {
     @MainActor
     func testVoiceAgentProducerStateDoesNotCreateNativeRosterParticipant() throws {
         let viewModel = isolatedViewModel()
-        let agentUserId = "voice-agent-456@agent.conclave#agent-session"
+        let agentUserId = "person_7f3c#agent-session-456"
 
         viewModel.handleProducerState(ProducerInfo(
             producerId: "agent-audio-producer",
