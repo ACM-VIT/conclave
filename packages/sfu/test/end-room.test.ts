@@ -239,6 +239,21 @@ describe("someone whose connection dropped as the call ended", () => {
     expect(await visitor.tell("joinRoom", { roomId: ROOM, sessionId: "kim" })).toEqual({ error: "No room found." });
   });
 
+  it("still says the call ended after someone fails to open the code again", async () => {
+    const stores = durable();
+    const { sfu, memberPass } = await startCall(stores);
+    expect((await operatorEnds(sfu, { message: "The first call ended" })).status).toBe(200);
+    const other = await startSfu(stores);
+    vi.spyOn(other.state.roomRegistry, "renewRoom").mockRejectedValue(new Error("the registry is away"));
+    expect(await rejoin(other, "ada", { opens: true })).toHaveProperty("error");
+    expect(other.state.rooms.size).toBe(0);
+
+    expect(await rejoin(sfu, "ben", { pass: memberPass })).toMatchObject({
+      error: "The first call ended",
+      roomEnded: { message: "The first call ended" },
+    });
+  });
+
   it("lets a fresh host open the code when another call opens and ends during assignment lookup", async () => {
     const sfu = await startSfu();
     const registry = sfu.state.roomRegistry;

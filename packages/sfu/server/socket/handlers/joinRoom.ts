@@ -643,9 +643,6 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           const assignment = await state.roomRegistry.getAssignment(roomChannelId);
           if (stopped()) return null;
           if (assignment && !state.roomRegistry.isLocalOwner(assignment)) {
-            if (assignment.kind !== "placement") {
-              state.roomEndings.supersedeRoom(roomChannelId, assignment.generation ?? null);
-            }
             respondWithRoomOwner(assignment);
             return null;
           }
@@ -691,7 +688,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             const booked = await state.controlPlane.read(meetingByRoomCode(clientId, roomId));
             const recalled = await state.roomRecovery.recall(roomChannelId);
             if (!state.rooms.has(roomChannelId)) {
-              state.roomEndings.supersedeRoom(roomChannelId, recalled.generation);
+              state.roomEndings.supersedeRoom(roomChannelId, recalled.ranGeneration);
             }
             mayOpen = recordedOwnerOf(booked, recalled) === normalizedJoinEmail;
           }

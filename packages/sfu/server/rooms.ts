@@ -501,7 +501,7 @@ const makeRouter = async (worker: Worker, channelId: string): Promise<Router> =>
 export const reconcileRoomEnding = async (state: SfuState, channelId: string): Promise<void> => {
   if (state.rooms.has(channelId) || !state.roomEndings.forRoom(channelId)) return;
   const generation = await withDeadline(
-    state.roomRecovery.recall(channelId).then((record) => record.generation),
+    state.roomRecovery.recall(channelId).then((record) => record.ranGeneration),
     null,
   );
   state.roomEndings.supersedeRoom(channelId, generation);

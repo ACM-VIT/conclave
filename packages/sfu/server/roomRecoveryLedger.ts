@@ -99,7 +99,7 @@ export type LostRoom = {
 };
 
 export type RecalledRoom = {
-  generation: number | null;
+  ranGeneration: number | null;
   lost: LostRoom | null;
   passesVoidUntil: number | null;
   // Who wrote the newest record. A room created now takes that record over.
@@ -435,6 +435,7 @@ export const createRoomRecoveryLedger = (
       temporaryHostUserKey: null,
       coHostUserKeys: [],
       guestPasses: {},
+      ...(typeof room.ownershipGeneration === "number" ? { passGeneration: room.ownershipGeneration } : {}),
     });
   const saveRecord = (
     room: Pick<Room, "channelId" | "takesOverRecordOf">,
@@ -525,7 +526,7 @@ export const createRoomRecoveryLedger = (
             : null,
         passesVoidUntil: stillVoids(record?.overAt ?? null),
         lastWriter: writerOf(stored),
-        generation: generationOf(stored),
+        ranGeneration: record?.passGeneration ?? null,
         owner: record?.ownerEmail === undefined ? null : { email: record.ownerEmail },
       };
     },
