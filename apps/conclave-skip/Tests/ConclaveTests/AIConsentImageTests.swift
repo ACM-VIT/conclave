@@ -7,9 +7,13 @@ final class ImageWire: URLProtocol {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var refusals: [String: Data] = [:]
     nonisolated(unsafe) private static var tokens: [String] = []
+    nonisolated(unsafe) private static var held: [String: ImageWire?] = [:]
     static let isInstalled = URLProtocol.registerClass(ImageWire.self)
 
     static func refuse(token: String, with body: Data) { lock.withLock { refusals[token] = body } }
+    static func hold(token: String) { lock.withLock { held[token] = .some(nil) } }
+    static func isHolding(token: String) -> Bool { lock.withLock { (held[token] ?? nil) != nil } }
+    static func release(token: String) { lock.withLock { (held.removeValue(forKey: token) ?? nil) }?.startLoading() }
     static func uploads(from room: String) -> [String] { lock.withLock { tokens.filter { $0.hasPrefix(room) } } }
 
     override class func canInit(with request: URLRequest) -> Bool { request.url?.path == "/chat-images" }
@@ -18,6 +22,12 @@ final class ImageWire: URLProtocol {
 
     override func startLoading() {
         let token = (request.value(forHTTPHeaderField: "Authorization") ?? "").replacingOccurrences(of: "Bearer ", with: "")
+        let isHeld = ImageWire.lock.withLock {
+            guard ImageWire.held.keys.contains(token) else { return false }
+            ImageWire.held[token] = .some(self)
+            return true
+        }
+        if isHeld { return }
         let refusal = ImageWire.lock.withLock {
             ImageWire.tokens.append(token)
             return ImageWire.refusals[token]
@@ -84,7 +94,26 @@ struct AIConsentImageTests {
             let id = try #require(consent.prompt).id
             if accepted { consent.accept(id: id) } else { consent.cancel(id: id) }
         }
+
+        func show(_ people: [String: String]) {
+            viewModel.state.participants = people.reduce(into: [:]) { all, person in
+                all[person.key] = Participant(id: person.key, displayName: person.value)
+            }
+            viewModel.state.displayNames = people
+        }
+
+        func agreeToUpload(_ caption: String) async throws -> String {
+            try await pick()
+            let key = chat.composer.draftKey
+            chat.drafts.setText(caption, for: key)
+            try #require(chat.send(text: caption) == .asked)
+            try answer(true)
+            try #require(attachment.isUploading)
+            return key
+        }
     }
+
+    enum Later: CaseIterable { case privateChip, privateReply, voiceMode }
 
     @Test func thePhotoGoesOutWithItsCaptionAfterOneYes() async throws {
         let rig = try Rig()
@@ -131,8 +160,74 @@ struct AIConsentImageTests {
         }
         #expect(await settle { rig.sent.count == 1 })
         #expect(rig.sent[0].content == "Our whiteboard" && rig.sent[0].replyTo == nil)
-        #expect(rig.chat.sentAgreedPhoto == ChatSentPhoto(number: 1, caption: "Our whiteboard"))
+        #expect(rig.chat.sentAgreedPhoto == ChatSentPhoto(number: 1, draftKey: key, caption: "Our whiteboard"))
         #expect(rig.chat.drafts.text(for: key) == (changed ? "Something else" : "") && (rig.chat.composer.reply != nil) == changed)
+    }
+
+    @Test(arguments: Later.allCases) func theAgreedPhotoGoesToTheRoomWhateverTheBoxIsForByThen(later: Later) async throws {
+        let rig = try Rig()
+        rig.show(["avery": "Avery"])
+        rig.viewModel.state.chatMessages = [
+            ChatMessage(id: "m1", userId: "bob", displayName: "Bob", content: "Hello"),
+            ChatMessage(id: "m2", userId: "avery", displayName: "Avery", content: "Psst", isDirect: true, dmTargetUserId: "me")]
+        rig.chat.openPanel()
+        rig.chat.beginReply(rowId: "m1")
+        let key = try await rig.agreeToUpload("Our whiteboard")
+        switch later {
+        case .privateChip: rig.chat.setPrivateTo(userId: "avery")
+        case .privateReply: rig.chat.beginReply(rowId: "m2")
+        case .voiceMode: rig.chat.setVoiceMode(true)
+        }
+        let laterKey = rig.chat.composer.draftKey
+        if laterKey != key { rig.chat.drafts.setText("Our whiteboard", for: laterKey) }
+        #expect(await settle { rig.sent.count == 1 })
+        #expect(rig.sent.first?.content == "Our whiteboard" && rig.sent.first?.isDirect == false && rig.sent.first?.replyTo?.id == "m1")
+        #expect(await settle { rig.viewModel.socketManager.testSentChats == ["Our whiteboard"] })
+        let box = rig.chat.composer
+        #expect(box.inlineNotice == .none && box.attachment.phase == .none && box.isVoiceMode == (later == .voiceMode))
+        #expect(box.privateTo?.userId == (later == .voiceMode ? nil : "avery"))
+        #expect((box.reply != nil) == (later == .privateReply))
+        #expect(rig.chat.drafts.text(for: laterKey) == (laterKey == key ? "" : "Our whiteboard"))
+        #expect(laterKey == key || rig.chat.drafts.text(for: key).isEmpty)
+    }
+
+    @Test func aPhotoForOnePersonGoesToThatPersonOnly() async throws {
+        let rig = try Rig()
+        rig.show(["avery-1": "Avery"])
+        _ = try await rig.agreeToUpload("@avery look")
+        rig.show(["avery-1": "Avery Lee", "avery-2": "Avery"])
+        #expect(await settle { rig.sent.count == 1 })
+        #expect(rig.sent.first?.dmTargetUserId == "avery-1" && rig.sent.first?.content == "look")
+        #expect(await settle { rig.viewModel.socketManager.testSentChats == ["/dm avery-1 look"] })
+
+        let left = try Rig()
+        left.show(["avery-1": "Avery"])
+        let key = try await left.agreeToUpload("@avery look")
+        left.show(["avery-2": "Avery"])
+        #expect(await settle { left.attachment.isReady })
+        #expect(left.sent.isEmpty && left.viewModel.socketManager.testSentChats.isEmpty)
+        #expect(left.chat.composer.inlineNotice == .privateTargetLeft && left.chat.drafts.text(for: key) == "@avery look")
+    }
+
+    @Test(arguments: [("@quinn look", ChatFailure.privateTargetMissing), ("@avery look", .privateTargetAmbiguous)])
+    func aPhotoForNobodyItCanNameIsNotAskedAbout(caption: String, notice: ChatFailure) async throws {
+        let rig = try Rig()
+        rig.show(["avery-1": "Avery", "avery-2": "Avery"])
+        try await rig.pick()
+        #expect(rig.chat.send(text: caption) == .blocked)
+        #expect(rig.consent.prompt == nil && rig.chat.composer.inlineNotice == notice && rig.attachment.isReady)
+    }
+
+    @Test func aPhotoThatCannotGoOutYetStaysReadyWithItsCaption() async throws {
+        let rig = try Rig()
+        let key = try await rig.agreeToUpload("Our whiteboard")
+        rig.viewModel.state.isChatLocked = true
+        #expect(await settle { rig.attachment.isReady })
+        #expect(rig.sent.isEmpty && rig.chat.drafts.text(for: key) == "Our whiteboard")
+        rig.viewModel.state.isChatLocked = false
+        #expect(rig.sent.isEmpty, "it does not go out by itself later")
+        #expect(rig.chat.send(text: "Our whiteboard") == .dispatched && rig.consent.prompt == nil)
+        #expect(await settle { rig.sent.count == 1 })
     }
 
     @Test func aCheckThatIsSwitchedOnDuringTheUploadAsksToo() async throws {

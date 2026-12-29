@@ -125,7 +125,7 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
     }
 
     LaunchedEffect(composer.draftKey) {
-        chatSwitchDraft(draftState, presenter.drafts, loadedKey, hasLoaded, composer.draftKey)
+        chatSwitchDraft(draftState, presenter, loadedKey, hasLoaded, composer.draftKey)
         loadedKey = composer.draftKey
         hasLoaded = true
         chatTakeReturned(draftState, presenter, loadedKey)
@@ -227,7 +227,7 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
         if (seenAgreedPhoto == photo.number) return@LaunchedEffect
         seenAgreedPhoto = photo.number
         haptics.gesture(FeedbackKind.messageSent)
-        if (draftState.text.toString() == photo.caption) clearText()
+        if (loadedKey == photo.draftKey && draftState.text.toString() == photo.caption) clearText()
     }
 
     val sendFromKeyboard: () -> Unit = {
@@ -322,18 +322,10 @@ private fun ChatBlockedSendAnnouncer(press: Int, reason: String) {
     }
 }
 
-internal fun chatSwitchDraft(state: TextFieldState, drafts: ChatDraftStore, loadedKey: String, hasLoaded: Boolean, key: String) {
-    val stored = drafts.text(key)
-    if (hasLoaded) {
-        if (stored.isEmpty()) {
-            drafts.setText("", loadedKey)
-        } else {
-            drafts.setText(state.text.toString(), loadedKey)
-            state.setTextAndPlaceCursorAtEnd(stored)
-        }
-    } else {
-        state.setTextAndPlaceCursorAtEnd(stored)
-    }
+internal fun chatSwitchDraft(state: TextFieldState, presenter: ChatPresenter, loadedKey: String, hasLoaded: Boolean, key: String) {
+    val current = state.text.toString()
+    val next = if (hasLoaded) presenter.switchDraft(current, loadedKey, key) else presenter.drafts.text(key)
+    if (!hasLoaded || next != current) state.setTextAndPlaceCursorAtEnd(next)
 }
 
 internal fun chatTakeReturned(state: TextFieldState, presenter: ChatPresenter, key: String) {

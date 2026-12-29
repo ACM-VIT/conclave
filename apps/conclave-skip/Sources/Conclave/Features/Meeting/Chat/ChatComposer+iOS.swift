@@ -146,7 +146,7 @@ struct ChatComposer: View {
         }
         .onChange(of: chat.sentAgreedPhoto) { _, photo in
             sentMessages += 1
-            if text == photo.caption { clearText() }
+            if loadedKey == photo.draftKey && text == photo.caption { clearText() }
         }
         .task(id: text) {
 
@@ -241,17 +241,7 @@ struct ChatComposer: View {
 
     private func switchDraft(to key: String) {
         guard key != loadedKey || !hasLoaded else { return }
-        let stored = chat.drafts.text(for: key)
-        if hasLoaded {
-            if stored.isEmpty {
-                chat.drafts.setText("", for: loadedKey)
-            } else {
-                chat.drafts.setText(text, for: loadedKey)
-                text = stored
-            }
-        } else {
-            text = stored
-        }
+        text = hasLoaded ? chat.switchDraft(text: text, from: loadedKey, to: key) : chat.drafts.text(for: key)
         loadedKey = key
         hasLoaded = true
     }
