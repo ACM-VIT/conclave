@@ -33,7 +33,7 @@ The person's own tile says "Others can't see you" from the pause until a trial s
 - The app starts no camera swap or capture restore while the camera is held back. mediasoup-client runs one operation at a time and holds the queue until the server answers, so a swap on a dying link would delay the next pause.
 - A swap that was already waiting for the server when the link failed still delays the first pause.
 - A camera producer that anything else creates during a pause is paused at the next check, within a second.
-- Muting does not bring the camera back, so the first words after unmuting stay clear.
+- Muting changes nothing by itself and starts no reconnect. A trial can then succeed, because the link has room without speech. The camera pauses again if the link cannot carry the first words after unmuting.
 - A browser that gives no `availableOutgoingBitrate` never pauses.
 - The pause ends the camera's share of the harm, not the resent speech. That stops at the first gap in the talk.
 - A link that stays under 90 kbps and loses about a third of its packets keeps the camera off, with a trial after every wait.
