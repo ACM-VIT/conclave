@@ -22,5 +22,5 @@ Compiling on each server at startup would require a compiler in the runtime imag
 ## Code
 
 - `packages/shared-browser/src/pageObserver.ts` defines `observePage`.
-- `packages/shared-browser/scripts/build-page-observer.mjs` writes `src/pageObserver.generated.json`.
+- `packages/shared-browser/scripts/build-page-observer.mjs` writes `packages/shared-browser/src/pageObserver.generated.json`.
 - `packages/shared-browser/test/page-observer.test.ts` checks the result in Chrome.
