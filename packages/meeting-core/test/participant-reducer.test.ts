@@ -73,6 +73,18 @@ describe("participantReducer — ADD_PARTICIPANT (join)", () => {
     expect(next.get("a")!.isLeaving).toBe(false);
   });
 
+  it("knows a new stay under the same ID, whether or not the departure was seen", () => {
+    const join = (stayId?: string): ParticipantAction => ({ type: "ADD_PARTICIPANT", userId: "a", stayId });
+    const first = participantReducer(empty(), join("first"));
+    expect(first.get("a")!.stayId).toBe("first");
+    expect(participantReducer(first, join("first"))).toBe(first);
+    expect(participantReducer(first, join()).get("a")!.stayId).toBe("first");
+    expect(participantReducer(first, join("second")).get("a")!.stayId).toBe("second");
+
+    const leaving = participantReducer(first, { type: "MARK_LEAVING", userId: "a" });
+    expect(participantReducer(leaving, join("second")).get("a")).toMatchObject({ stayId: "second", isLeaving: false });
+  });
+
   it("does not add a missing participant when addIfMissing is false", () => {
     const state = empty();
     const next = participantReducer(state, {
