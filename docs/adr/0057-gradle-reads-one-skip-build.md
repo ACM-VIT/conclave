@@ -13,7 +13,7 @@ Until now the script then ran a second build, `swift build --scratch-path .build
 
 ## Decision
 
-The script runs the iOS `swift build` itself, with the same target and SDK that Skip uses, and then `skip plugin --no-prebuild`. A Swift error now fails the Gradle run. The script prints the output before it checks the exit code, because Gradle would otherwise hide the compiler message.
+The script runs the iOS `swift build` itself, with the same target, SDK, and `SKIP_DYNAMIC_LIBRARIES=1` setting as Skip 1.9.27. It then runs `skip plugin --no-prebuild` to write the Gradle plugin. A Swift error now fails the Gradle run. The script prints the output before it checks the exit code, because Gradle would otherwise hide the compiler message.
 
 Every module comes from `.build/plugins/outputs`, as in Skip's own project template.
 

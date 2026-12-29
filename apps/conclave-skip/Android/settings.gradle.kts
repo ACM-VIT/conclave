@@ -18,7 +18,8 @@ pluginManagement {
             if (isXcodeDriven) {
                 "skip plugin --prebuild --package-path '${packagePath}' --plugin-ref '${pluginPath.absolutePath}'"
             } else {
-                "swift build --triple arm64-apple-ios --sdk \"$(xcrun --sdk iphoneos --show-sdk-path)\" --package-path '${packagePath}'" +
+                "sdk=\$(xcrun --sdk iphoneos --show-sdk-path)" +
+                    " && SKIP_DYNAMIC_LIBRARIES=1 xcrun swift build --triple arm64-apple-ios --sdk \"\$sdk\" --package-path '${packagePath}'" +
                     " && skip plugin --no-prebuild --package-path '${packagePath}' --plugin-ref '${pluginPath.absolutePath}'"
             }
         )
@@ -97,7 +98,7 @@ pluginManagement {
 
     if (skipstoneSettings.isFile) {
         val settingsText = addJitPackRepository(skipstoneSettings.readText())
-            .replace(Regex("""file\("[^"]*/index-build/[^"]*/([^"/]+)"\)""")) { match ->
+            .replace(Regex("""file\("[^"]*/\.build/index-build/plugins/outputs/[^"]*/([^"/]+)"\)""")) { match ->
                 "file(\"${match.groupValues[1]}\")"
             }
 
