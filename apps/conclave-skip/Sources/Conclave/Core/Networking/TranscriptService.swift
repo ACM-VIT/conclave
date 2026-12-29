@@ -315,16 +315,17 @@ final class TranscriptService {
 
     private func allows(_ request: NotesRequest, proceed: @escaping () -> Void) -> Bool {
         let named = request.named.map { company in company.label }
+        let host: AIConsentHost? = request.isAutomatic ? nil : consent.openHost()
         switch request.kind {
         case .start, .takeover:
-            return consent.allowsLiveNotes(options: request.options, named: named, proceed: proceed)
+            return consent.allowsLiveNotes(options: request.options, host: host, named: named, proceed: proceed)
         case .resume:
             return consent.allowsResumedNotes(transcriptModel: state.sessionTranscriptModel, qaModel: state.sessionQaModel,
-                                              named: named, proceed: proceed)
+                                              host: host, named: named, proceed: proceed)
         case .refreshMinutes:
-            return consent.allowsMinutes(qaModel: state.sessionQaModel, named: named, proceed: proceed)
+            return consent.allowsMinutes(qaModel: state.sessionQaModel, host: host, named: named, proceed: proceed)
         case .question:
-            return consent.allowsTranscriptQuestion(qaModel: state.sessionQaModel, named: named, proceed: proceed)
+            return consent.allowsTranscriptQuestion(qaModel: state.sessionQaModel, host: host, named: named, proceed: proceed)
         }
     }
 
@@ -557,7 +558,7 @@ final class TranscriptService {
                       (session["requestId"] as? String) == latestStart.id,
                       state.canStart {
                 recoverSessionAfterReconnect = false
-                begin(NotesRequest(kind: .takeover, id: Self.newRequestId(), options: latestStart.options))
+                begin(NotesRequest(kind: .takeover, id: Self.newRequestId(), options: latestStart.options, isAutomatic: true))
             } else if status == "idle" {
                 recoverSessionAfterReconnect = false
                 startedByThisClient = false

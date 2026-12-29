@@ -64,8 +64,8 @@ struct AIConsentTests {
         #expect(started == 1 && first.prompt == nil)
 
         let later = consent(defaults)
-        #expect(later.allowsLiveNotes(options: options(openAITranscribe, gpt), proceed: {}))
-        #expect(!later.allowsLiveNotes(options: options(sarvam, gpt), proceed: {}))
+        #expect(later.allowsLiveNotes(options: options(openAITranscribe, gpt), host: nil, proceed: {}))
+        #expect(!later.allowsLiveNotes(options: options(sarvam, gpt), host: nil, proceed: {}))
         #expect(later.prompt?.providers == ["Sarvam", "OpenAI"], "a new provider asks again and names everyone")
         #expect(!later.allowsAssistant(host: .chat, proceed: {}), "a yes to live notes is not a yes to a question")
     }

@@ -348,6 +348,58 @@ class SafetyBridgeTests {
         assertEquals(listOf("session.takeover"), sockets[1].sent)
     }
 
+    @Test fun aTapInTheNotesPanelEndsWithThePanelOrAfterTenSeconds() {
+        val earlier = Notes()
+        earlier.wire.push("ai:changed", room())
+        earlier.service.startTranscription()
+        earlier.yes()
+        for (ending in listOf("settings", "panel", "time")) {
+            val notes = Notes()
+            val worker = notes.sockets[0]
+            notes.wire.push("ai:changed", room())
+            worker.session("paused", startedAt = 1L)
+            val sent = worker.sent.size
+            notes.consent.openHost = { AIConsentHost.transcript }
+            val waits = mutableListOf<Double>()
+            notes.consent.sleep = { millis ->
+                waits.add(millis)
+                if (ending != "time") kotlinx.coroutines.delay(60_000)
+            }
+            notes.consent.roomConnectionLost()
+            notes.service.resumeTranscription()
+            notes.service.refreshMinutes()
+            waitFor("both taps are timed") { waits == listOf(10_000.0, 10_000.0) }
+            if (ending == "panel") notes.consent.hostDidClose(AIConsentHost.transcript)
+            shadowOf(Looper.getMainLooper()).idle()
+            notes.wire.push("ai:changed", room())
+            assertEquals(ending, if (ending == "settings") listOf("session.resume", "minutes.refresh") else emptyList<String>(),
+                worker.sent.drop(sent))
+        }
+    }
+
+    @Test fun aQuestionThatOutwaitsTheRoomSettingsFailsAndIsNotSentLater() {
+        val (manager, wire) = connect(emptyMap())
+        val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+        manager.onRoomAIChanged = { consent.applyRoom(it) }
+        val waits = mutableListOf<Double>()
+        consent.sleep = { millis -> waits.add(millis) }
+        var permits = 0
+        var outcome: Result<Any>? = null
+        MainScope().launch {
+            outcome = runCatching {
+                NativeConclaveAssistantService.ask(answerId = "a", question = "What now?", history = skip.lib.Array(emptyList()),
+                    consent = consent, authorize = { permits += 1; "permit" }, baseURL = URL(string = "http://127.0.0.1:9")) { }
+            }
+        }
+        waitFor("the question fails") { outcome != null }
+        assertTrue("the row offers another try", outcome!!.exceptionOrNull() is NativeConclaveAssistantError)
+        assertEquals(listOf(10_000.0), waits)
+        wire.push("ai:changed", room())
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull(consent.prompt)
+        assertEquals(0, permits)
+    }
+
     @Test fun aQuestionWaitsForTheRoomSettingsAndStopsAtANo() {
         val (manager, wire) = connect(emptyMap())
         val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())

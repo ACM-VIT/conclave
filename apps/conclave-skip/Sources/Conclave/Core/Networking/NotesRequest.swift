@@ -35,6 +35,7 @@ struct NotesRequest {
     let kind: NotesRequestKind
     var id = ""
     var options = TranscriptStartOptions()
+    var isAutomatic = false
     var question = ""
     var named: [AICompany] = []
     var agreed: [AICompany] = []

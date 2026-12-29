@@ -38,10 +38,10 @@ struct LiveNotesToldCompaniesTests {
         func agreeToStart(captions: String, isAccepted: Bool = true) throws -> [String] {
             let consent = viewModel.shell.aiConsent
             let options = TranscriptStartOptions(transcriptModel: captions, qaModel: LiveNotesToldCompaniesTests.gpt)
-            _ = consent.allowsLiveNotes(options: options, proceed: {})
+            _ = consent.allowsLiveNotes(options: options, host: nil, proceed: {})
             let prompt = try #require(consent.prompt)
             consent.accept(id: prompt.id)
-            #expect(consent.allowsLiveNotes(options: options, proceed: {}))
+            #expect(consent.allowsLiveNotes(options: options, host: nil, proceed: {}))
             if isAccepted { consent.notesAccepted(prompt.providers, startedAt: 0) }
             return prompt.providers
         }

@@ -137,6 +137,103 @@ struct AISendGateTests {
         #expect(rig.sentToWorker == ["session.resume", "qa.ask", "minutes.refresh"], "a start is out of date once notes run")
     }
 
+    private static let taps: [(tap: String, notes: String, sends: String, perform: @MainActor (MeetingViewModel) -> Void)] = [
+        ("resume", "paused", "session.resume", { _ = $0.shell.transcript.resume() }),
+        ("minutes", "live", "minutes.refresh", { _ = $0.shell.transcript.refreshMinutes() }),
+        ("question", "live", "qa.ask", { _ = $0.askTranscript("What did we decide?") }),
+        ("start", "idle", "session.start", { $0.startTranscription() }),
+        ("takeover", "takeover_needed", "session.takeover", { $0.startTranscription() }),
+    ]
+
+    private func tapped(_ perform: (MeetingViewModel) -> Void, notes: String) async throws -> AISendRig {
+        let rig = AISendRig(notes: ["OpenAI"], assistant: ["OpenAI"])
+        rig.consent.sleep = { _ in try? await Task.sleep(for: .seconds(3_600)) }
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        rig.session(notes)
+        rig.viewModel.shell.transcript.panelDidOpen(destination: .none)
+        rig.viewModel.socketManager.onReconnecting?(1)
+        try #require(await settle { rig.viewModel.state.connectionState == .reconnecting })
+        perform(rig.viewModel)
+        #expect(rig.worker.sent.isEmpty, "nobody knows the company yet")
+        return rig
+    }
+
+    @Test func aTapInTheNotesPanelGoesOutWhenTheRoomSettingsReturnWhileThePanelIsOpen() async throws {
+        for tap in Self.taps {
+            let rig = try await tapped(tap.perform, notes: tap.notes)
+            try await rig.serverSends(AISendRig.room(assistant: AISendRig.claude))
+            #expect(rig.worker.sent == [tap.sends], "\(tap.tap)")
+        }
+    }
+
+    @Test func aTapInTheNotesPanelEndsWithThePanel() async throws {
+        for tap in Self.taps {
+            let rig = try await tapped(tap.perform, notes: tap.notes)
+            rig.viewModel.shell.transcript.panelDidClose()
+            try await rig.serverSends(AISendRig.room(assistant: AISendRig.claude))
+            #expect(rig.worker.sent.isEmpty && rig.consent.prompt == nil, "\(tap.tap)")
+        }
+    }
+
+    @Test func aTapInTheNotesPanelEndsAfterTenSeconds() async throws {
+        for tap in Self.taps {
+            var waits: [Double] = []
+            var isOver = false
+            let rig = try await tapped({ viewModel in
+                viewModel.shell.aiConsent.sleep = { millis in
+                    waits.append(millis)
+                    _ = await settle { isOver }
+                }
+                tap.perform(viewModel)
+            }, notes: tap.notes)
+            #expect(await settle { !waits.isEmpty }, "\(tap.tap)")
+            isOver = true
+            _ = await settle(floor: .milliseconds(50), turns: 100) { false }
+            try await rig.serverSends(AISendRig.room(assistant: AISendRig.claude))
+            #expect(waits == [10_000] && rig.worker.sent.isEmpty, "\(tap.tap)")
+        }
+    }
+
+    @Test func aRefusalThatComesAfterThePanelClosedIsAskedOnTheStage() async throws {
+        let rig = AISendRig(notes: ["OpenAI"])
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        rig.session("paused")
+        rig.viewModel.shell.transcript.panelDidOpen(destination: .none)
+        #expect(rig.viewModel.shell.transcript.resume() && rig.worker.sent == ["session.resume"])
+        rig.viewModel.shell.transcript.panelDidClose()
+        rig.say(["type": "consent.required", "code": "ai_consent_required", "companies": ["anthropic"], "request": "session.resume",
+                 "notesStartedAt": NSNull()])
+        #expect(rig.consent.prompt(on: .stage)?.providers == ["Anthropic"])
+    }
+
+    @Test func aChatQuestionThatOutwaitsTheRoomSettingsFailsAndIsNotSentLater() async throws {
+        try await AssistantWire.install()
+        for isRecap in [false, true] {
+            let rig = AISendRig(assistant: ["OpenAI"])
+            var isOver = false
+            rig.consent.sleep = { _ in _ = await settle { isOver } }
+            rig.viewModel.chat.openPanel()
+            let recap = rig.viewModel.recapCoordinator
+            let question = "outwaits-" + UUID().uuidString
+            if isRecap {
+                #expect(rig.viewModel.controls.onRecap?(.postAndEnd) == true)
+            } else {
+                rig.viewModel.sendChatMessage("@Conclave " + question)
+            }
+            let sent = isRecap ? recap.requestedAnswerId : question
+            #expect(await settle { rig.viewModel.state.chatMessages.count == 2 }, "the answer waits in its row")
+            let answer = rig.viewModel.chat.rows.entry(for: try #require(rig.viewModel.state.chatMessages.last).id)
+            #expect(answer.assistant?.state == .thinking)
+            isOver = true
+            #expect(await settle { answer.assistant?.canRetry == true }, "recap \(isRecap)")
+            #expect(recap.endCount == 0 && recap.phase == (isRecap ? .failed : .idle))
+            try await rig.serverSends(AISendRig.room())
+            #expect(await !settle(floor: .milliseconds(100), turns: 200) { !AssistantWire.bodies(with: sent).isEmpty })
+        }
+    }
+
     @Test func everyMessageToTheNotesServiceNamesItsOwnCompany() async throws {
         let rig = AISendRig()
         try await rig.connect()
@@ -217,8 +314,12 @@ struct AISendGateTests {
         rig.viewModel.socketManager.onReconnecting?(1)
         #expect(await settle { rig.viewModel.state.connectionState == .reconnecting })
         try await rig.connect()
+        rig.consent.sleep = { _ in }
+        rig.viewModel.shell.transcript.panelDidOpen(destination: .none)
         rig.session("takeover_needed", controller: "me")
         #expect(rig.worker.sent.isEmpty && rig.consent.prompt == nil, "the host may have changed the room meanwhile")
+        rig.viewModel.shell.transcript.panelDidClose()
+        _ = await settle(floor: .milliseconds(50), turns: 100) { false }
         try await rig.serverSends(AISendRig.room(assistant: AISendRig.claude))
         #expect(rig.worker.sent == ["session.takeover"])
     }

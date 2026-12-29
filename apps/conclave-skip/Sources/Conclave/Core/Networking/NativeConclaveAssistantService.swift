@@ -278,8 +278,10 @@ enum NativeConclaveAssistantService {
     ) async throws -> NativeConclaveAssistantResult {
         var named: [AICompany] = []
         while !Task.isCancelled {
-            guard await consent.confirmsAssistant(named: named.map { company in company.label }) else {
-                throw AssistantQuestionDropped()
+            let answer = await consent.confirmsAssistant(named: named.map { company in company.label })
+            if answer == AIConsentAnswer.no { throw AssistantQuestionDropped() }
+            if answer == AIConsentAnswer.neverAsked {
+                throw NativeConclaveAssistantError(message: genericFailureMessage, requiresApiKey: false)
             }
             let relayToken = try await authorize()
             guard await consent.isAssistantAgreed() else { continue }

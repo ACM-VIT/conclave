@@ -139,7 +139,7 @@ struct AIHeldMessageTests {
         chat.consent.applyRoom(try room(captions: "saaras:v3"))
         #expect(chat.presenter.send(text: "@Conclave first") == .held)
         var started = 0
-        #expect(!chat.consent.allowsLiveNotes(options: TranscriptStartOptions(), proceed: { started += 1 }))
+        #expect(!chat.consent.allowsLiveNotes(options: TranscriptStartOptions(), host: nil, proceed: { started += 1 }))
         #expect(chat.consent.prompt?.kind == .assistant, "a takeover after a reconnect does not close an open question")
         try chat.answer(true)
         #expect(chat.texts == ["@Conclave first"] && chat.consent.prompt?.kind == .liveNotes && started == 0)
