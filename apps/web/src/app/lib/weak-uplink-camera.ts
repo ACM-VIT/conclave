@@ -45,10 +45,14 @@ export const NO_UPLINK_REPORTS: UplinkReportMarks = {
   speechCountedAt: 0,
 };
 
-const learnRtt = (usualRttMs: number | null, rttMs: number | null): number | null =>
+const learnRtt = (
+  usualRttMs: number | null,
+  rttMs: number | null,
+  drift = USUAL_RTT_DRIFT,
+): number | null =>
   rttMs === null || usualRttMs === null
     ? (rttMs ?? usualRttMs)
-    : Math.min(rttMs, usualRttMs * USUAL_RTT_DRIFT);
+    : Math.min(rttMs, usualRttMs * drift);
 
 const suffers = (
   { rttMs, speechResendsPerSecond }: UplinkSample,
@@ -76,11 +80,11 @@ export const stepWeakUplinkCamera = (
         return sending(learnRtt(state.usualRttMs, sample.rttMs));
       }
       const weakSinceMs = state.weakSinceMs ?? nowMs;
-      const suffered =
-        state.suffered || suffers(sample, state.usualRttMs, RTT_RISE_TO_PAUSE_MS);
+      const usualRttMs = learnRtt(state.usualRttMs, sample.rttMs, 1);
+      const suffered = state.suffered || suffers(sample, usualRttMs, RTT_RISE_TO_PAUSE_MS);
       return suffered && nowMs - weakSinceMs >= WEAK_FOR_MS
         ? pause()
-        : { ...state, weakSinceMs, suffered };
+        : { ...state, usualRttMs, weakSinceMs, suffered };
     }
     case "paused": {
       const usualRttMs = learnRtt(state.usualRttMs, sample.rttMs);

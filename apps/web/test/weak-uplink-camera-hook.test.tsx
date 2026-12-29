@@ -194,6 +194,19 @@ describe("the camera on an upload too weak for speech", () => {
     expect(await call.secondsUntil(() => call.camera().paused, 10)).toBeLessThanOrEqual(2);
   });
 
+  it("pauses when the link is weak from the first second and the round trip grows", async () => {
+    const weak = { ...STARVED, rttMs: 120, speechResends: 3 };
+    call = await mountCall(weak);
+    await call.pass(10);
+    expect(call.camera().paused).toBe(false);
+    for (let rttMs = 200; rttMs <= 700; rttMs += 100) {
+      call.become({ ...weak, rttMs });
+      await call.pass(1);
+    }
+
+    expect(call.camera().paused).toBe(true);
+  });
+
   it("is left alone on an open link", async () => {
     call = await mountCall();
     const pause = vi.spyOn(call.camera(), "pause");
