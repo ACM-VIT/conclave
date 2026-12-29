@@ -26,8 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -83,25 +81,24 @@ internal fun LegalPageScreen(page: LegalPage, onBack: () -> Unit, modifier: Modi
 @Composable
 internal fun LegalPageContent(page: LegalPage, reservation: PaddingValues, modifier: Modifier = Modifier) {
     val blocks = remember(page) { page.blocks.toList() }
-    val uriHandler = LocalUriHandler.current
     LazyColumn(modifier.fillMaxSize().testTag("legal.page.${page.rawValue}"), contentPadding = reservation) {
         items(blocks, key = { it.id }, contentType = { it.kind }) { block ->
-            LegalBlockItem(block, onLink = { url -> openLegalLink(url, uriHandler) })
+            LegalBlockItem(block, onLink = { url -> openLegalLink(url) })
         }
         item("web") {
             ListItem(
                 headlineContent = { Text(conclaveString("pm_view_on_web"), color = MaterialTheme.colorScheme.primary) },
                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.testTag("legal.web").clickable(role = Role.Button) {
-                    openLegalLink(page.webURLString, uriHandler)
+                    openLegalLink(page.webURLString)
                 },
             )
         }
     }
 }
 
-private fun openLegalLink(url: String, uriHandler: UriHandler) {
-    if (url.startsWith("mailto:")) runCatching { uriHandler.openUri(url) } else NativeExternalHandoff.openWebLink(url)
+private fun openLegalLink(url: String) {
+    if (url.startsWith("mailto:")) NativeExternalHandoff.openExternalApp(url) else NativeExternalHandoff.openWebLink(url)
 }
 
 internal fun legalAnnotatedText(spans: List<LegalSpan>, linkColor: Color, onLink: (String) -> Unit): AnnotatedString = buildAnnotatedString {
