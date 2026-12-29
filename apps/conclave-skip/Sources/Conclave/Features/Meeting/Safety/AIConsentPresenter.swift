@@ -59,6 +59,7 @@ final class AIConsentPresenter {
     @ObservationIgnored private var acceptedCompanies: [String] = []
     @ObservationIgnored private var acceptedNotesStartedAt = 0.0
     @ObservationIgnored var onPromptChanged: ((Bool) -> Void)? = nil
+    @ObservationIgnored var onRoomChanged: (() -> Void)? = nil
     @ObservationIgnored var openHost: () -> AIConsentHost = { AIConsentHost.stage }
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
         try? await Task.sleep(nanoseconds: UInt64(max(0.0, millis) * 1_000_000.0))
@@ -76,14 +77,17 @@ final class AIConsentPresenter {
     @discardableResult
     func applyRoom(_ next: RoomAIState) -> Bool {
         let changed = room != next
+        let isNews = changed || !knowsRoom
         room = next
         knowsRoom = true
+        if isNews { onRoomChanged?() }
         settle()
         return changed
     }
 
     func roomConnectionLost() {
         knowsRoom = false
+        onRoomChanged?()
         settle()
     }
 

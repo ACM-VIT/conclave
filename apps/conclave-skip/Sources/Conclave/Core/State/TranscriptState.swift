@@ -345,6 +345,8 @@ final class TranscriptState {
             onPanelChanged?(TranscriptPanelChange.session)
         }
     }
+    var localUserId: String = ""
+    var isController: Bool { !controllerUserId.isEmpty && controllerUserId == localUserId }
     var sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel {
         didSet {
             guard oldValue != sessionTranscriptModel else { return }
@@ -363,7 +365,7 @@ final class TranscriptState {
     private(set) var capabilitiesKnown = false
     private(set) var canStart: Bool = false
     private(set) var canTakeover: Bool = false
-    private(set) var canStop: Bool = false
+    private(set) var canStopForOthers: Bool = false
     private(set) var canAsk: Bool = false
     private(set) var providerKeyAvailabilityKnown = false
     private(set) var globalOpenAIKeyAvailable = false
@@ -505,6 +507,7 @@ final class TranscriptState {
             sessionStatus == "paused" ||
             sessionStatus == "stopping"
     }
+    var canStop: Bool { canStopForOthers || isController }
     var canPause: Bool { canStop && (sessionStatus == "live" || sessionStatus == "paused") }
     var hasExportContent: Bool { !orderedSegments.isEmpty || minutes.hasContent }
 
@@ -520,7 +523,7 @@ final class TranscriptState {
         if !capabilitiesKnown { capabilitiesKnown = true }
         if canStart != start { canStart = start }
         if canTakeover != takeover { canTakeover = takeover }
-        if canStop != stop { canStop = stop }
+        if canStopForOthers != stop { canStopForOthers = stop }
         if canAsk != ask { canAsk = ask }
         onPanelChanged?(TranscriptPanelChange.session)
     }
@@ -694,7 +697,7 @@ final class TranscriptState {
         capabilitiesKnown = false
         canStart = false
         canTakeover = false
-        canStop = false
+        canStopForOthers = false
         canAsk = false
         providerKeyAvailabilityKnown = false
         globalOpenAIKeyAvailable = false

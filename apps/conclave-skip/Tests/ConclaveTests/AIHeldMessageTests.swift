@@ -185,9 +185,9 @@ struct AIHeldMessageTests {
         let options = TranscriptStartOptions(apiKey: "first", transcriptModel: "saaras:v3", qaModel: "claude-opus-5-5")
         var cleared = 0
         #expect(!transcript.start(options: options, started: { cleared += 1 }) && cleared == 0)
-        transcript.drafts.providerKey = "second"
+        transcript.drafts.typedKeys = TranscriptTypedKeys(openAI: "second", sarvam: "")
         gate.accept(id: try #require(gate.prompt(on: .transcript)).id)
-        #expect(started == [options] && cleared == 1 && transcript.drafts.providerKey.isEmpty)
+        #expect(started == [options] && cleared == 1 && transcript.drafts.typedKeys == .none)
     }
 
     @Test func aStartDoesNotTurnIntoATakeoverWhileThePersonReads() throws {
