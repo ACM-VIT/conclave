@@ -1141,6 +1141,7 @@ export default function MeetsClient({
   const {
     request: aiConsentRequest,
     answer: answerAiConsent,
+    askAiUse,
     confirmAiUse,
     agreedCompanies,
     agreeAfterRefusal,
@@ -1165,7 +1166,7 @@ export default function MeetsClient({
   const { allowOwnVoice, getOutgoingVoiceToken } = useOwnVoice({
     voice: clonedVoice,
     saveVoice: saveClonedVoice,
-    confirmAiUse,
+    askAiUse,
     agreedCompanies,
   });
   const effectiveActiveSpeakerId = ttsSpeakerId ?? activeSpeakerId;
