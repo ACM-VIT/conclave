@@ -101,6 +101,16 @@ describe("taking from several buckets at once", () => {
     expect(buckets.take("ben", PERSON, now)).toEqual({ ok: true });
   });
 
+  it("counts against every new bucket when it holds as many as it may", () => {
+    const buckets = new RateBuckets(2, 2);
+    buckets.take("asha", PERSON, now);
+    buckets.take("ben", PERSON, now);
+
+    expect(take(buckets, "chitra")).toEqual({ ok: true });
+    expect([1, 2].map(() => buckets.take("chitra", PERSON, now).ok)).toEqual([true, false]);
+    expect(buckets.size).toBe(2);
+  });
+
   it("counts against a refilled bucket that cleaning would drop", () => {
     const buckets = new RateBuckets(1);
     buckets.take("asha", PERSON, now);

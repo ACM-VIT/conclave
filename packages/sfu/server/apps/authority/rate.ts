@@ -50,6 +50,7 @@ export class RateBuckets {
     ) {
       this.clean(now);
     }
+    if (this.buckets.size + claims.length > this.most) this.makeRoomFor(claims.map(([key]) => key));
     const claimed = claims.map(([key, limit]) => ({
       bucket: this.refilled(key, limit, now),
       limit,
@@ -78,7 +79,6 @@ export class RateBuckets {
   private refilled(key: string, limit: RateLimit, now: number): Bucket {
     let bucket = this.buckets.get(key);
     if (!bucket) {
-      if (this.buckets.size >= this.most) this.dropSoonestFull();
       bucket = { tokens: limit.burst, refilledAt: now, fullAt: now };
       this.buckets.set(key, bucket);
     } else if (now > bucket.refilledAt) {
@@ -109,11 +109,17 @@ export class RateBuckets {
     this.cleanAfter = next;
   }
 
-  private dropSoonestFull(): void {
+  private makeRoomFor(keys: readonly string[]): void {
+    const kept = new Set(keys);
+    const added = [...kept].filter((key) => !this.buckets.has(key)).length;
+    for (let over = this.buckets.size + added - this.most; over > 0; over -= 1) this.dropSoonestFull(kept);
+  }
+
+  private dropSoonestFull(kept: ReadonlySet<string>): void {
     let soonest: string | undefined;
     let fullAt = Number.POSITIVE_INFINITY;
     for (const [key, bucket] of this.buckets) {
-      if (soonest !== undefined && bucket.fullAt >= fullAt) continue;
+      if (kept.has(key) || (soonest !== undefined && bucket.fullAt >= fullAt)) continue;
       soonest = key;
       fullAt = bucket.fullAt;
     }
