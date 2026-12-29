@@ -30,6 +30,7 @@
     "./transcript-types": "./src/transcript-types.ts",
     "./types": "./src/types.ts",
     "./video-encodings": "./src/video-encodings.ts",
+    "./voice-assistant": "./src/voice-assistant.ts",
     "./webcam-top-layer-demand": "./src/webcam-top-layer-demand.ts"
   },
   "scripts": {

@@ -125,7 +125,7 @@ interface UseMeetChatOptions
     ttsVoiceToken?: string;
     messageId?: string;
   }) => void;
-  outgoingTtsVoiceToken?: string;
+  getOutgoingVoiceToken?: () => Promise<string | undefined>;
   isTtsDisabled?: boolean;
   assistantEnabled?: boolean;
   getAssistantContext?: () => ConclaveAssistantContext;
@@ -152,7 +152,7 @@ export function useMeetChat({
   onSetHandRaised,
   onLeaveRoom,
   onTtsMessage,
-  outgoingTtsVoiceToken,
+  getOutgoingVoiceToken,
   isTtsDisabled,
   assistantEnabled = true,
   getAssistantContext,
@@ -632,7 +632,7 @@ export function useMeetChat({
       const history: ConclaveAssistantHistoryItem[] = messagesForAi(
         chatMessagesRef.current,
       )
-        .filter((message) => !message.gif && !message.image)
+        .filter(({ id, gif, image }) => id !== questionMessageId && !gif && !image)
         .map((message) => ({
           name: message.displayName,
           isAssistant:
@@ -823,22 +823,23 @@ export function useMeetChat({
   }, [setChatMessages, setChatOverlayMessages, setUnreadCount]);
 
   const sendChatInternal = useCallback(
-    (
+    async (
       content: string,
       gif?: ChatGifAttachment,
       replyTo?: ChatReplyPreview,
       image?: ChatImageAttachment,
       suppressEmbeds?: boolean,
     ): Promise<ChatMessage | null> => {
-      const socket = socketRef.current;
       const trimmedContent = content.trim();
-      if (!socket || (!trimmedContent && !gif && !image)) {
-        return Promise.resolve(null);
-      }
+      if (!socketRef.current || (!trimmedContent && !gif && !image)) return null;
 
       const rawContent =
         trimmedContent || gif?.title || image?.fileName || "Image";
       const isTtsMessage = /^\/tts(?:\s|$)/i.test(rawContent);
+      const meeting = currentMeetingRef.current.signal;
+      const ttsVoiceToken = isTtsMessage ? await getOutgoingVoiceToken?.() : undefined;
+      const socket = socketRef.current;
+      if (!socket || meeting.aborted) return null;
       // Expand :name: shortcuts before sending so every client, native
       // included, receives the emoji. TTS text is spoken, so it stays as typed.
       const messageContent =
@@ -872,9 +873,7 @@ export function useMeetChat({
             ...(gif ? { gif } : {}),
             ...(image ? { image: { id: image.id } } : {}),
             ...(replyTo ? { replyTo } : {}),
-            ...(isTtsMessage && outgoingTtsVoiceToken
-              ? { ttsVoiceToken: outgoingTtsVoiceToken }
-              : {}),
+            ...(ttsVoiceToken ? { ttsVoiceToken } : {}),
             ...(suppressEmbeds ? { suppressEmbeds: true } : {}),
           },
           (
@@ -937,7 +936,7 @@ export function useMeetChat({
       isTtsDisabled,
       appendLocalMessage,
       buildOptimisticMessage,
-      outgoingTtsVoiceToken,
+      getOutgoingVoiceToken,
     ],
   );
 
