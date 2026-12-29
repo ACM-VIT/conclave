@@ -15,6 +15,8 @@ For browsers that support the Network Information API, a visible camera with a g
 
 The SFU still determines which layers fit the listener's link. The client must ask for a higher layer before the SFU can send it.
 
+On mobile browsers without Network Information, use the mobile startup fallback before joining. After joining, selecting a camera preset uses that preset even when the browser has no network estimate.
+
 ## Code
 
 - `apps/web/src/app/hooks/useConnectionQuality.ts` selects the quality and emergency signals for each direction.
