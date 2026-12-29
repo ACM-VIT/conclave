@@ -2219,12 +2219,14 @@ for svc in "${ALL_SFU_SERVICES[@]}"; do
     FINAL_SERVING[$svc]="$SERVING_WHY"
   fi
 done
+declare -A DEPLOYED_SERVICES=()
 for svc in "${ORDERED_SERVICES[@]}"; do
   if [[ "${FINAL_SERVING[$svc]}" != yes ]]; then
     echo "" >&2
     echo "Deploy stopped: ${svc} was deployed on ${TARGET_COMMIT} but is not serving now (${FINAL_SERVING[$svc]}). Check it now, then rerun this script." >&2
     exit 1
   fi
+  DEPLOYED_SERVICES[$svc]=yes
 done
 all_final_serving() {
   local svc
@@ -2268,7 +2270,7 @@ echo "SFU deploy complete: ${ORDERED_SERVICES[*]} on ${TARGET_COMMIT}."
 if [[ "$DEPLOY_BROWSER_LOCAL" == "true" ]]; then
   echo "Browser service deploy complete."
 fi
-if [[ "$ROLLBACK" != "true" ]] && all_final_serving; then
-  SFU_DEPLOY_STATE_DIR="$DEPLOY_STATE_DIR" node "${ROOT_DIR}/scripts/sfu-images.mjs" remove "$PROJECT" ||
+if [[ "$ROLLBACK" != "true" ]] && (( ${#DEPLOYED_SERVICES[@]} == ${#ALL_SFU_SERVICES[@]} )) && all_final_serving; then
+  SFU_DEPLOY_LOCK_FILE="$DEPLOY_LOCK" SFU_DEPLOY_STATE_DIR="$DEPLOY_STATE_DIR" node "${ROOT_DIR}/scripts/sfu-images.mjs" remove "$PROJECT" ||
     echo "Some old SFU images are still on this host. The deploy itself is complete." >&2
 fi

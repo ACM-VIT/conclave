@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, realpathSync } from "node:fs";
+import { fstatSync, lstatSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -38,8 +38,11 @@ export const planRemoval = ({ project, tags, containers, record, journals }) => 
     throw new Error("the recorded last good image is not among this host's images");
   }
 
-  const builds = { [`${project}-sfu`]: /^[0-9a-f]{12,40}(-candidate)?$/, [`${project}-sfu-canary`]: /^[0-9a-f]{12,40}$/ };
-  const ours = tags.filter((tag) => builds[tag.repository]?.test(tag.tag));
+  const builds = new Map([
+    [`${project}-sfu`, /^[0-9a-f]{12,40}(-candidate)?$/],
+    [`${project}-sfu-canary`, /^[0-9a-f]{12,40}$/],
+  ]);
+  const ours = tags.filter((tag) => builds.get(tag.repository)?.test(tag.tag));
   const keptBecause = new Map();
   const keep = (id, reason) => id && !keptBecause.has(id) && keptBecause.set(id, reason);
   const idOf = (name) => tags.find((tag) => tag.name === name)?.id ?? name;
@@ -86,6 +89,32 @@ const readHost = (project, stateDir) => {
   return { project, tags, containers, record, journals };
 };
 
+const keepOtherReferences = (plan) => {
+  if (!plan.remove.length) return plan;
+  const drivers = JSON.parse(docker(["info", "--format", "{{json .DriverStatus}}"]).join("\n")) ?? [];
+  const usesContainerd = drivers.some(([key, value]) => key === "driver-type" && value === "io.containerd.snapshotter.v1");
+  const plannedIds = new Map(plan.remove.map(({ name, id }) => [name, id]));
+  const ids = [...new Set(plannedIds.values())];
+  const format = "{{.Id}}\t{{json .RepoTags}}\t{{json .RepoDigests}}";
+  const refsById = new Map(docker(["image", "inspect", "--format", format, ...ids]).map((line) => {
+    const [id, tags, digests] = line.split("\t");
+    return [id, { tags: JSON.parse(tags), digests: JSON.parse(digests) ?? [] }];
+  }));
+  const keep = new Map();
+  for (const { name, id } of plan.remove) {
+    const refs = refsById.get(id);
+    if (!refs || !Array.isArray(refs.tags) || !Array.isArray(refs.digests) || !refs.tags.includes(name)) {
+      throw new Error(`${name} changed while reading Docker's image references`);
+    }
+    const other = refs.tags.find((ref) => plannedIds.get(ref) !== id) ?? (usesContainerd ? undefined : refs.digests[0]);
+    if (other) keep.set(id, `also referenced as ${other}`);
+  }
+  return {
+    remove: plan.remove.filter(({ id }) => !keep.has(id)),
+    kept: [...plan.kept, ...plan.remove.filter(({ id }) => keep.has(id)).map((tag) => ({ ...tag, reason: keep.get(tag.id) }))],
+  };
+};
+
 const removeAll = (tags) => {
   const deadline = Date.now() + REMOVE_ALL_MS;
   let failed = 0;
@@ -95,7 +124,7 @@ const removeAll = (tags) => {
       return 1;
     }
     try {
-      docker(["rmi", name], REMOVE_TIMEOUT_MS);
+      docker(["rmi", "--no-prune", name], REMOVE_TIMEOUT_MS);
       console.log(`Removed ${name}.`);
     } catch (error) {
       failed += 1;
@@ -105,19 +134,31 @@ const removeAll = (tags) => {
   return failed ? 1 : 0;
 };
 
+const holdsDeployLock = (lockFile) => {
+  if (!lockFile) return false;
+  try {
+    const inherited = fstatSync(9, { bigint: true });
+    const named = lstatSync(lockFile, { bigint: true });
+    if (!named.isFile() || inherited.dev !== named.dev || inherited.ino !== named.ino) return false;
+    return spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "ignore", 9], timeout: READ_TIMEOUT_MS }).status === 0;
+  } catch {
+    return false;
+  }
+};
+
 const main = ([command, project, ...rest]) => {
   if (!["list", "remove"].includes(command) || !project || rest.length) {
     console.error("Usage: node scripts/sfu-images.mjs list <compose project>");
     return 2;
   }
-  if (command === "remove" && !process.env.SFU_DEPLOY_LOCK_HELD) {
+  if (command === "remove" && !holdsDeployLock(process.env.SFU_DEPLOY_LOCK_FILE)) {
     console.error("Only deploy-sfu.sh removes images, because it holds the deploy lock. Use list to see what the next deploy removes.");
     return 2;
   }
   const stateDir = process.env.SFU_DEPLOY_STATE_DIR || path.join(homedir(), ".local/state/conclave-sfu-deploy");
   let plan;
   try {
-    plan = planRemoval(readHost(project, stateDir));
+    plan = keepOtherReferences(planRemoval(readHost(project, stateDir)));
   } catch (error) {
     console.error(`No old SFU image can be removed: ${error.message}.`);
     return 1;
