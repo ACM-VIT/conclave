@@ -14,10 +14,11 @@ Socket.IO on Android uses Engine.IO's OkHttp listener. The listener handles `onC
 - On iOS, report transport loss when `.reconnect` arrives. Report a namespace disconnect with the same reason that Android uses, so the app can distinguish a drain with a restart notice from a server-ended session.
 - On both platforms, resume the meeting from the authenticated namespace connect event. The meeting uses its existing fresh join token, room recovery pass, and media setup path. If the socket closes during that setup, the rejoin takes the existing retry path.
 - Give Android's SFU WebSocket factory an OkHttp listener that replies to a server close frame. Engine.IO still owns the connection lifecycle and receives OkHttp's normal close callback. Heartbeat timings stay the same.
+- When the server refuses the token during a reconnect, ask for a fresh one at once on both platforms. The Java client reports a refusal and a failed transport with the same `connect_error` event. Only a failed transport carries a `Throwable`, and Engine.IO keeps retrying those by itself.
 
 ## Code
 
 - `SocketIOManager.swift` translates the Swift socket events.
 - `SocketIOManager+Android.kt` registers the Android namespace callbacks and uses `SfuWebSocketFactory.kt`.
 - `MeetingViewModel.swift` owns room and media recovery.
-- `SocketIORecoveryTests.swift` exercises the Swift client events. `SfuWebSocketFactoryTests.kt` sends a WebSocket close frame and waits for the close callback while the server keeps TCP open.
+- `SocketIORecoveryTests.swift` exercises the Swift client events. `SfuWebSocketFactoryTests.kt` sends a WebSocket close frame and waits for the close callback while the server keeps TCP open. `SocketRefusalTests.kt` refuses the old token after a restart.

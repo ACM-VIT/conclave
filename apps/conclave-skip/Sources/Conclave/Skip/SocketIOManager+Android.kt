@@ -489,9 +489,13 @@ internal class SocketIOManager {
 
                     currentSocket.on(Socket.EVENT_CONNECT_ERROR, Emitter.Listener { args ->
                         if (socketManager.socket !== currentSocket) return@Listener
+                        val refusedByServer = args.firstOrNull() !is Throwable
                         val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Connection error"))
                         connectionError = error
                         onError?.invoke(error)
+                        if (didResume && refusedByServer && !isIntentionalDisconnect) {
+                            onReconnectFailed?.invoke()
+                        }
                         fail(error)
                     })
 
