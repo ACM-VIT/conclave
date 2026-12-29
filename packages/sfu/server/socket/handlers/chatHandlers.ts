@@ -1,4 +1,5 @@
 import { AI_GENERATION_LIMITS } from "@conclave/ai/limits";
+import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-limits";
 import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import jwt from "jsonwebtoken";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
@@ -30,9 +31,9 @@ const CONCLAVE_BOT_USER_ID = "conclave-assistant";
 const CONCLAVE_BOT_DISPLAY_NAME = "Conclave";
 const MAX_CONCLAVE_CONTENT_LENGTH = AI_GENERATION_LIMITS.relayContentChars;
 const MAX_CONCLAVE_REASONING_LENGTH = AI_GENERATION_LIMITS.relayReasoningChars;
-const MAX_CONCLAVE_TASKS = 32;
-const MAX_CONCLAVE_TASK_ID_LENGTH = 120;
-const MAX_CONCLAVE_TASK_QUERY_LENGTH = 600;
+const MAX_CONCLAVE_TASKS = AI_GENERATION_LIMITS.relayTasks;
+const MAX_CONCLAVE_TASK_ID_LENGTH = AI_GENERATION_LIMITS.relayTaskIdChars;
+const MAX_CONCLAVE_TASK_QUERY_LENGTH = AI_GENERATION_LIMITS.relayTaskQueryChars;
 const CONCLAVE_TASK_KINDS = new Set([
   "reasoning",
   "web_search",
@@ -53,7 +54,6 @@ const MAX_GIF_URL_LENGTH = 2048;
 const MAX_REPLY_CONTENT_LENGTH = 280;
 const MAX_REPLY_NAME_LENGTH = 120;
 const MAX_TTS_VOICE_TOKEN_LENGTH = 2048;
-const MAX_TTS_TEXT_LENGTH = 500;
 const TTS_VOICE_TOKEN_PATTERN = /^[A-Za-z0-9._~-]+$/;
 const KLIPY_MEDIA_HOSTS = new Set(["static.klipy.com"]);
 const KLIPY_PAGE_HOSTS = new Set(["klipy.com", "www.klipy.com"]);
@@ -827,9 +827,9 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
             return;
           }
           const spokenText = messageContent.slice("/tts".length).trim();
-          if (spokenText.length > MAX_TTS_TEXT_LENGTH) {
+          if (spokenText.length > TTS_MAX_TEXT_LENGTH) {
             rejectMessage(
-              `TTS messages are limited to ${MAX_TTS_TEXT_LENGTH} characters.`,
+              `TTS messages are limited to ${TTS_MAX_TEXT_LENGTH} characters.`,
             );
             return;
           }
