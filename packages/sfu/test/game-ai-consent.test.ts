@@ -2,6 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { runDecisionBatches } from "@conclave/ai/decisions";
 import { Admin } from "../config/classes/Admin.js";
 import { Client } from "../config/classes/Client.js";
+import type { AddressInfo } from "node:net";
+import type { Server as SocketIOServer } from "socket.io";
+import type { Room } from "../config/classes/Room.js";
+import { config } from "../config/config.js";
+import { createSfuApp } from "../server/http/createApp.js";
+import { createSfuState } from "../server/state.js";
 import { RoomAiCredentials } from "../server/roomAiCredentials.js";
 import type { GameSession } from "../server/games/engine.js";
 import type { GameMoveResponse, GamePublicState, GameStartResponse } from "../server/games/types.js";
@@ -53,9 +59,11 @@ const meeting = () => {
     ana: member(Client.prototype, "ana"),
   };
   const roomEmit = vi.fn();
+  const io = { to: () => ({ emit: roomEmit }) } as unknown as SocketIOServer;
   const clients = new Map(Object.entries(people));
   const room = {
     id: "room",
+    clientId: "client",
     channelId: "room",
     clients,
     userKeysById: new Map(),
@@ -72,7 +80,7 @@ const meeting = () => {
     const on = vi.fn();
     const context = {
       socket: Object.assign(people[id].socket, { on }),
-      io: { to: () => ({ emit: roomEmit }) },
+      io,
       currentRoom: room,
       currentClient: people[id],
     } as unknown as ConnectionContext;
@@ -100,8 +108,30 @@ const meeting = () => {
     roomEmit.mock.calls.filter(([event]) => event === "game:state").at(-1)?.[1] as GamePublicState;
   const configure = (settings: object) =>
     call("host", "ai:configure", { roomId: "room", feature: "answers", settings });
+  const configureByAssistant = async (settings: object) => {
+    const state = createSfuState();
+    state.rooms.set("room", room as unknown as Room);
+    const app = createSfuApp({ state, config: { ...config, sfuSecret: "secret" }, getIo: () => io });
+    const server = app.listen(0, "127.0.0.1");
+    await new Promise((resolve) => server.once("listening", resolve));
+    const { port } = server.address() as AddressInfo;
+    const response = await fetch(`http://127.0.0.1:${port}/internal/ai/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-room-ai-secret": "secret" },
+      body: JSON.stringify({
+        roomId: "room",
+        clientId: "client",
+        channelId: "room",
+        userId: "host",
+        feature: "answers",
+        settings,
+      }),
+    });
+    server.close();
+    return response.status;
+  };
   const seenBy = (id: keyof typeof people) => room.gameSession!.getPlayerView(id) as LongShotPlayer;
-  return { room, start, answer, longShot, lastState, configure, seenBy };
+  return { room, start, answer, longShot, lastState, configure, configureByAssistant, seenBy };
 };
 
 beforeEach(() => {
@@ -153,6 +183,14 @@ describe("a Long Shot answer that is not on the list", () => {
     expect(lastState().answersGoTo).toBe("openai");
     await configure({ enabled: false });
     expect(lastState()).not.toHaveProperty("answersGoTo");
+  });
+
+  it("says so too when the assistant changed the setting for a host", async () => {
+    vi.useRealTimers();
+    const { start, lastState, configureByAssistant } = meeting();
+    await start({ gameId: "long-shot" });
+    expect(await configureByAssistant({ model: "gpt-6-luna" })).toBe(200);
+    expect(lastState().answersGoTo).toBe("openai");
   });
 
   it("names no company in a game without a judge", async () => {

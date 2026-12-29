@@ -50,6 +50,7 @@ import {
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../admin/moderation.js";
 import { recordAdminAudit } from "../admin/adminAudit.js";
+import { announceRoomAi } from "../socket/handlers/roomAiHandlers.js";
 import { createTranscriptSpectatorToken } from "../socket/handlers/transcriptHandlers.js";
 import {
   confirmRoomLease,
@@ -728,7 +729,8 @@ export const createSfuApp = ({
       try {
         if (!isAiFeature(body.feature)) throw new Error("Choose an AI feature.");
         room.aiCredentials.configureFeature(body.feature, body.settings, member.id, member instanceof Admin, environment);
-        getIo?.()?.to(room.channelId).emit("ai:changed", room.aiCredentials.status(environment));
+        const io = getIo?.();
+        if (io) announceRoomAi(io, room, room.aiCredentials.status(environment));
       } catch (error) {
         res.status(403).json({error: error instanceof Error ? error.message : "Could not save AI settings."});
         return;
