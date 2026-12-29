@@ -8,16 +8,17 @@ import type { AiConsentController } from "./useAiConsent";
 export function useOwnVoice({
   voice,
   saveVoice,
-  confirmAiUse,
+  askAiUse,
   agreedCompanies,
 }: {
   voice: OwnVoice | null;
   saveVoice: (voice: OwnVoice) => void;
-} & Pick<AiConsentController, "confirmAiUse" | "agreedCompanies">) {
+} & Pick<AiConsentController, "askAiUse" | "agreedCompanies">) {
   const allowOwnVoice = useCallback(async (): Promise<OwnVoice | null> => {
     if (!voice || mayUseOwnVoice(voice)) return voice;
-    if (!(await confirmAiUse("ownVoice", OWN_VOICE_COMPANIES))) {
-      saveVoice({ ...voice, wasAsked: true });
+    const answer = await askAiUse("ownVoice", OWN_VOICE_COMPANIES);
+    if (!answer) {
+      if (answer === false) saveVoice({ ...voice, wasAsked: true });
       return null;
     }
     const response = await fetch("/api/tts/voices/agree", {
@@ -29,7 +30,7 @@ export function useOwnVoice({
     if (!response.ok || !allowed) throw new Error("Could not turn your voice on. Try again.");
     saveVoice(allowed);
     return allowed;
-  }, [agreedCompanies, confirmAiUse, saveVoice, voice]);
+  }, [agreedCompanies, askAiUse, saveVoice, voice]);
 
   const getOutgoingVoiceToken = useCallback(async (): Promise<string | undefined> => {
     if (!voice || (voice.wasAsked && !mayUseOwnVoice(voice))) return undefined;

@@ -25,8 +25,8 @@ let chat!: ReturnType<typeof useMeetChat>;
 let voice!: ReturnType<typeof useOwnVoice>;
 const agree = vi.fn<(body: object) => Response>();
 
-function Call() {
-  const consent = useAiConsent(true, async () => null);
+function Call({ inMeeting = true }: { inMeeting?: boolean }) {
+  const consent = useAiConsent(inMeeting, async () => null);
   const tts = useMeetTts();
   voice = useOwnVoice({ voice: tts.clonedVoice, saveVoice: tts.saveClonedVoice, ...consent });
   chat = useMeetChat({
@@ -109,6 +109,16 @@ describe("a message read with the person's own voice", () => {
     await press("Continue");
     await say("/tts mine");
     expect(sent()[2]).toEqual({ content: "/tts mine", ttsVoiceToken: "new-token" });
+  });
+
+  it("asks again in the next meeting when the first one ended before an answer", async () => {
+    await open({ token: "old-token", name: "Hana" });
+    await say("/tts hello");
+    await act(async () => root.render(<Call inMeeting={false} />));
+    expect(sheet()).toBeNull();
+    await act(async () => root.render(<Call />));
+    await say("/tts again");
+    expect(sheet()).not.toBeNull();
   });
 
   it("still goes out, with the standard voice, when the yes cannot be saved", async () => {
