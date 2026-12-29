@@ -2329,6 +2329,13 @@
     <string name="saf_consent_minutes">The live notes go to %1$s to write the minutes.</string>
     <string name="saf_start_live_notes">Start live notes</string>
     <string name="saf_continue">Continue</string>
+    <string name="saf_consent_questions_title">Write questions with AI?</string>
+    <string name="saf_consent_questions">Your topic goes to %1$s to write the questions.</string>
+    <string name="saf_consent_answers_title">Let AI check your answers?</string>
+    <string name="saf_consent_answers">Answers that are not on the game’s list go to %1$s to be judged.</string>
+    <string name="saf_consent_image_title">Send this image?</string>
+    <string name="saf_consent_image">%1$s checks it for safety first.</string>
+    <string name="saf_play_without">Play Without</string>
     <string name="saf_ok">OK</string>
     <string name="saf_terms">Terms</string>
     <string name="saf_privacy_policy">Privacy Policy</string>
