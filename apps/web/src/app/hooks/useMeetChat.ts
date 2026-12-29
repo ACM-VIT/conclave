@@ -827,16 +827,16 @@ export function useMeetChat({
       image?: ChatImageAttachment,
       suppressEmbeds?: boolean,
     ): Promise<ChatMessage | null> => {
-      const socket = socketRef.current;
       const trimmedContent = content.trim();
-      if (!socket || (!trimmedContent && !gif && !image)) return null;
+      if (!socketRef.current || (!trimmedContent && !gif && !image)) return null;
 
       const rawContent =
         trimmedContent || gif?.title || image?.fileName || "Image";
       const isTtsMessage = /^\/tts(?:\s|$)/i.test(rawContent);
       const meeting = currentMeetingRef.current.signal;
       const ttsVoiceToken = isTtsMessage ? await getOutgoingVoiceToken?.() : undefined;
-      if (meeting.aborted) return null;
+      const socket = socketRef.current;
+      if (!socket || meeting.aborted) return null;
       // Expand :name: shortcuts before sending so every client, native
       // included, receives the emoji. TTS text is spoken, so it stays as typed.
       const messageContent =
