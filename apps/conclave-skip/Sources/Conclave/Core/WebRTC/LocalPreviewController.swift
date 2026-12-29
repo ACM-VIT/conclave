@@ -52,8 +52,8 @@ final class LocalPreviewController {
     }
 
     func start(facing requested: LocalCameraFacing) {
-        let facingChanged = requested != facing
-        facing = requested
+        let facingChanged = requested != self.facing
+        self.facing = requested
         if facingChanged {
             onCallCameraChange?()
         }
@@ -121,7 +121,7 @@ final class LocalPreviewController {
 
     func startScopedPreview(facing requested: LocalCameraFacing) {
         if isScopedPreviewActive && LocalPreviewPolicy.mayCapture(machine) {
-            if requested != facing {
+            if requested != self.facing {
                 start(facing: requested)
             }
             return
