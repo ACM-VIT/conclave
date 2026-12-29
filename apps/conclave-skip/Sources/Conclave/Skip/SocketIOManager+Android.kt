@@ -252,8 +252,6 @@ internal class SocketIOManager {
     internal var onConnected: (() -> Unit)? = null
     internal var onDisconnected: ((String?) -> Unit)? = null
     internal var onError: ((Error) -> Unit)? = null
-    internal var onReconnecting: ((Int) -> Unit)? = null
-    internal var onReconnected: (() -> Unit)? = null
     internal var onReconnectFailed: (() -> Unit)? = null
 
     internal var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Unit)? = null
@@ -336,7 +334,6 @@ internal class SocketIOManager {
     private var manager: Manager? = null
     private var socket: Socket? = null
     private var isIntentionalDisconnect = false
-    private var didAttemptReconnect = false
     private var activeRoomId: String? = null
     private var activeRoomAliases: Set<String> = emptySet()
     private var pendingRoomAliases: Set<String> = emptySet()
@@ -384,6 +381,7 @@ internal class SocketIOManager {
             reconnectionAttempts = 8
             reconnectionDelay = 1000
             reconnectionDelayMax = 5000
+            webSocketFactory = SfuWebSocketFactory
             query = "token=${java.net.URLEncoder.encode(normalizedToken, "UTF-8")}"
             auth = mapOf("token" to normalizedToken)
         }
@@ -456,7 +454,6 @@ internal class SocketIOManager {
                         if (socketManager.socket !== currentSocket) return@Listener
                         isConnected = true
                         connectionError = null
-                        didAttemptReconnect = false
                         onConnected?.invoke()
                         if (!didResume) {
                             didResume = true
@@ -497,23 +494,9 @@ internal class SocketIOManager {
                         fail(error)
                     })
 
-                    currentManager.on(Manager.EVENT_RECONNECT_ATTEMPT, Emitter.Listener { args ->
-                        if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        val attempt = (args.firstOrNull() as? Number)?.toInt() ?: 0
-                        didAttemptReconnect = true
-                        onReconnecting?.invoke(attempt)
-                    })
-
-                    currentManager.on(Manager.EVENT_RECONNECT, Emitter.Listener {
-                        if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        didAttemptReconnect = false
-                        onReconnected?.invoke()
-                    })
-
                     currentManager.on(Manager.EVENT_RECONNECT_FAILED, Emitter.Listener {
                         if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        if (didAttemptReconnect && !isIntentionalDisconnect) {
-                            didAttemptReconnect = false
+                        if (didResume && !isIntentionalDisconnect) {
                             onReconnectFailed?.invoke()
                         }
                     })

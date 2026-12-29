@@ -309,8 +309,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnecting: ((Int) -> Void)?
-    var onReconnected: (() -> Void)?
     var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
@@ -393,7 +391,6 @@ final class SocketIOManager {
     var manager: SocketManager?
     var socket: SocketIOClient?
     var isIntentionalDisconnect = false
-    var didAttemptReconnect = false
     private var activeRoomId: String?
     private var activeRoomAliases: Set<String> = []
     private var pendingRoomAliases: Set<String> = []
@@ -462,6 +459,7 @@ final class SocketIOManager {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 var didResume = false
+                var isReconnecting = false
                 var timeoutWorkItem: DispatchWorkItem?
 
                 @MainActor
@@ -507,7 +505,7 @@ final class SocketIOManager {
                     guard let self, self.socket === socket else { return }
                     self.isConnected = true
                     self.connectionError = nil
-                    self.didAttemptReconnect = false
+                    isReconnecting = false
                     self.onConnected?()
                     finish(.success(()))
                 }
@@ -515,9 +513,15 @@ final class SocketIOManager {
                 socket.on(clientEvent: .disconnect) { [weak self] data, _ in
                     guard let self, self.socket === socket else { return }
                     self.isConnected = false
-                    let reason = data.first as? String
+                    let socketReason = data.first as? String
+                    let reason = socketReason == "Got Disconnect" ? "io server disconnect" : socketReason
                     if !self.isIntentionalDisconnect {
-                        self.onDisconnected?(reason)
+                        if isReconnecting, socketReason == "Reconnect Failed" {
+                            isReconnecting = false
+                            self.onReconnectFailed?()
+                        } else {
+                            self.onDisconnected?(reason)
+                        }
                     }
                     if !didResume {
                         let suffix = reason.map { ": \($0)" } ?? ""
@@ -530,31 +534,18 @@ final class SocketIOManager {
                     let error = self.socketClientError(from: data, fallback: "Socket error")
                     self.connectionError = error
                     self.onError?(error)
+                    if isReconnecting, manager.status == .connected {
+                        isReconnecting = false
+                        self.onReconnectFailed?()
+                    }
                     finish(.failure(error))
                 }
 
-                socket.on(clientEvent: .reconnectAttempt) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    let attempt = data.first as? Int ?? 0
-                    self.didAttemptReconnect = true
-                    self.onReconnecting?(attempt)
-                }
-
-                socket.on(clientEvent: .reconnect) { [weak self] _, _ in
-                    guard let self, self.socket === socket else { return }
-                    self.didAttemptReconnect = false
-                    self.onReconnected?()
-                }
-
-                socket.on(clientEvent: .statusChange) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    guard let status = data.first as? SocketIOStatus else { return }
-                    if (status == .notConnected || status == .disconnected),
-                       self.didAttemptReconnect,
-                       !self.isIntentionalDisconnect {
-                        self.didAttemptReconnect = false
-                        self.onReconnectFailed?()
-                    }
+                socket.on(clientEvent: .reconnect) { [weak self] data, _ in
+                    guard let self, self.socket === socket, self.isConnected, !self.isIntentionalDisconnect else { return }
+                    self.isConnected = false
+                    isReconnecting = true
+                    self.onDisconnected?(data.first as? String)
                 }
 
                 socket.connect(withPayload: ["token": normalizedToken])
