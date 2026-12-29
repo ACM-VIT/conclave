@@ -505,6 +505,29 @@ describe("AI setup UX", () => {
     expect(requestModels).toHaveBeenLastCalledWith({ refresh: true });
   });
 
+  it.each([
+    ["gpt-9-sol", "unknown", "Reasoning is not confirmed for this model."],
+    ["claude-haiku-9", "unsupported", "This model has no reasoning setting."],
+    ["claude-opus-9", "supported", null],
+  ] as const)("offers reasoning for %s according to its %s support", async (model, reasoningSupport, note) => {
+    const state = emptyRoomAiState();
+    state.features = { assistant: { model, reasoningEffort: "high" } };
+    const config = { ...getTranscriptResponseModelConfig(model), reasoningSupport };
+    const requestModels = vi.fn().mockResolvedValue([{ provider: config.provider, source: "live", models: [config] }]);
+    await act(async () => root.render(<RoomAiSettings controller={roomAi({ state, isAdmin: true, requestModels })} onClose={() => {}} />));
+    await openFeature();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const reasoning = container.querySelector<HTMLSelectElement>('[aria-label="Reasoning"]')!;
+    expect(reasoning.disabled).toBe(note !== null);
+    expect(reasoning.value).toBe(note === null ? "high" : "default");
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="Answer length"]')!.disabled).toBe(false);
+    for (const text of ["Reasoning is not confirmed for this model.", "This model has no reasoning setting."]) {
+      expect(container.textContent!.includes(text)).toBe(text === note);
+    }
+  });
+
   it("discards an old model response after room credentials change", async () => {
     let resolveOld!: (value: unknown) => void;
     const requestModels = vi

@@ -231,6 +231,11 @@ const nativeAndroidDark = {
   onTertiaryFixedVariant: nativeAndroidLight.onTertiaryFixedVariant,
 } as const;
 
+const nativeGameBoard = {
+  light: nativeNeutral.zinc500,
+  dark: nativeNeutral.zinc700,
+} as const;
+
 export const native = {
   brand: nativeBrand,
   neutral: nativeNeutral,
@@ -281,8 +286,8 @@ export const native = {
       leaveHighContrast: 0xFFE9152D,
     },
     game: {
-      boardLight: nativeNeutral.zinc500,
-      boardDark: nativeNeutral.zinc700,
+      boardLight: nativeGameBoard.light,
+      boardDark: nativeGameBoard.dark,
     },
   },
   android: {
@@ -320,8 +325,8 @@ export const native = {
       borderDark: 0x24FAFAFA,
       borderLightHighContrast: 0x52000000,
       borderDarkHighContrast: 0x52FAFAFA,
-      gameBoardLight: nativeNeutral.zinc500,
-      gameBoardDark: nativeNeutral.zinc700,
+      gameBoardLight: nativeGameBoard.light,
+      gameBoardDark: nativeGameBoard.dark,
     },
   },
   space: {

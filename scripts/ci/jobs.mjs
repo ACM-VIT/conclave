@@ -58,6 +58,7 @@ export const jobs = {
       { dir: "packages/ai", script: "typecheck" },
       { dir: "packages/sfu", script: "typecheck" },
       { dir: "packages/shared-browser", script: "typecheck" },
+      { dir: "packages/ui-tokens", script: "typecheck" },
     ],
   },
   test: {
@@ -96,7 +97,7 @@ export const jobs = {
     budgetSeconds: 300,
     budgetFrom: "run",
     tmpInMemory: true,
-    tasks: [{ dir: ".", script: "test:backup" }],
+    tasks: [{ dir: ".", script: "test:backup" }, { dir: ".", script: "test:sfu-images" }],
   },
   "test-sfu-app-model": {
     budgetSeconds: 110,
