@@ -310,6 +310,21 @@ export class AdmissionLedger {
     return [...userKeys];
   }
 
+  refusedPrincipals(scope: AdmissionScope): string[] {
+    return [...this.records]
+      .filter(([, record]) => record.marks[scope]?.admitted === false)
+      .map(([principal]) => principal);
+  }
+
+  forget(scope: AdmissionScope): void {
+    for (const [principal, record] of this.records) {
+      delete record.marks[scope];
+      if (record.answer === undefined && Object.keys(record.marks).length === 0) {
+        this.records.delete(principal);
+      }
+    }
+  }
+
   clear(): void {
     this.records.clear();
     this.lockedAt = 0;
