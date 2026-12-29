@@ -21,6 +21,7 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class TranscriptWebSocketBridgeTests {
     private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress()).apply { soTimeout = 5_000 }
+    private val url = "ws://127.0.0.1:${server.localPort}/notes"
     private val peers = mutableListOf<Peer>()
     private val clients = mutableListOf<Client>()
 
@@ -53,6 +54,11 @@ class TranscriptWebSocketBridgeTests {
 
         fun say(text: String) = write(byteArrayOf(0x81.toByte(), text.length.toByte()) + text.toByteArray())
 
+        fun awaitMessageRead() {
+            write(byteArrayOf(0x89.toByte(), 0))
+            assertEquals(10 to "", nextFrame())
+        }
+
         fun hangUp() = socket.close()
 
         fun nextFrame(): Pair<Int, String> {
@@ -73,10 +79,14 @@ class TranscriptWebSocketBridgeTests {
         }
     }
 
+    private fun newClient() = Client().also { clients.add(it) }
+
+    private fun acceptPeer() = Peer(server.accept()).also { peers.add(it) }
+
     private fun connect(): Pair<Client, Peer> {
-        val client = Client().also { clients.add(it) }
-        client.socket.connect(urlString = "ws://127.0.0.1:${server.localPort}/notes")
-        val peer = Peer(server.accept()).also { peers.add(it) }
+        val client = newClient()
+        client.socket.connect(urlString = url)
+        val peer = acceptPeer()
         waitFor(client, listOf("open"))
         return client to peer
     }
@@ -96,10 +106,29 @@ class TranscriptWebSocketBridgeTests {
         server.close()
     }
 
+    @Test fun closingBeforeTheUpgradeDisconnectsThePeer() {
+        val client = newClient()
+        client.socket.connect(urlString = url)
+        server.accept().use { peer ->
+            peer.soTimeout = 5_000
+            val input = peer.getInputStream().bufferedReader()
+            while (input.readLine()?.isNotEmpty() == true) {
+            }
+
+            client.socket.close()
+
+            assertEquals("closing aborts the pending upgrade", -1, input.read())
+        }
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(emptyList<String>(), client.events)
+    }
+
     @Test fun closingTheOldConnectionLeavesTheNewOneReceiving() {
         val (old, oldPeer) = connect()
         val (new, newPeer) = connect()
 
+        oldPeer.say("queued")
+        oldPeer.awaitMessageRead()
         old.socket.close()
         assertEquals("the old connection says goodbye", 8, oldPeer.nextFrame().first)
         oldPeer.say("late")
@@ -109,6 +138,18 @@ class TranscriptWebSocketBridgeTests {
         new.socket.send("start")
         assertEquals(1 to "start", newPeer.nextFrame())
         assertEquals("a closed connection reports nothing more", listOf("open"), old.events)
+    }
+
+    @Test fun replacingAConnectionDropsItsQueuedMessage() {
+        val (client, oldPeer) = connect()
+        oldPeer.say("queued")
+        oldPeer.awaitMessageRead()
+
+        client.socket.connect(urlString = url)
+        val newPeer = acceptPeer()
+        waitFor(client, listOf("open", "open"))
+        newPeer.say("hello")
+        waitFor(client, listOf("open", "open", "hello"))
     }
 
     @Test fun eventsFromTheOldConnectionStayWithTheOldConnection() {
