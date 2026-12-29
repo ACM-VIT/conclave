@@ -61,7 +61,8 @@ struct RoomKeysTests {
         let rig = try await call("sarvamCaptions")
         let transcript = rig.viewModel.shell.transcript
         transcript.panelDidOpen(destination: .transcriptLive)
-        #expect(transcript.drafts.provider == .sarvam)
+        #expect(transcript.drafts.provider == .sarvam && transcript.snapshot.keys.roomPicksProvider)
+        #expect(transcript.snapshot.keys.provider(picked: .openAI) == .sarvam, "the form shows the company that gets the audio")
         #expect(transcript.snapshot.coverage == .sarvamNeedsOpenAI && transcript.snapshot.needsAssistantKey)
         let options = TranscriptKeyPolicy.options(picked: .openAI, assistantModel: "gpt-5.6-terra", keys: transcript.snapshot.keys,
                                                   providerKey: "sk", assistantKey: "sk")

@@ -88,8 +88,10 @@ struct TranscriptKeys: Equatable {
                               textNeedsOpenAI: AIProviderPolicy.notesText(room: room, qaModel: qaModel).contains(AIProviderPolicy.openAI))
     }
 
+    var roomPicksProvider: Bool { !roomTranscriptModel.isEmpty }
+
     func provider(picked: TranscriptProvider) -> TranscriptProvider {
-        roomTranscriptModel.isEmpty ? picked : TranscriptConfiguration.provider(for: roomTranscriptModel)
+        roomPicksProvider ? TranscriptConfiguration.provider(for: roomTranscriptModel) : picked
     }
 }
 

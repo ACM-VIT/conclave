@@ -356,6 +356,7 @@ class SafetyBridgeTests {
 
         notes.wire.push("ai:changed", room(captions = "saaras:v3").put("sarvam", key("room")).put("openai", key(JSONObject.NULL)))
         assertEquals("the room's caption model decides", KeyCoverage.sarvamNeedsOpenAI, transcript.snapshot.coverage)
+        assertEquals("sarvam", transcript.snapshot.keys.provider(picked = TranscriptProvider.openAI).rawValue)
     }
 
     @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {

@@ -278,6 +278,10 @@ private struct TranscriptPanelStartCard: View {
         TranscriptKeyPolicy.coverage(picked: provider, keys: snapshot.keys)
     }
 
+    private var shownProvider: Binding<TranscriptProvider> {
+        Binding(get: { snapshot.keys.provider(picked: provider) }, set: { provider = $0 })
+    }
+
     private var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
@@ -295,12 +299,13 @@ private struct TranscriptPanelStartCard: View {
                 .accessibilityIdentifier("transcript.startCard.header")
                 if snapshot.offersStart {
                     VStack(alignment: .leading, spacing: 16) {
-                        Picker(TranscriptCopy.provider, selection: $provider) {
+                        Picker(TranscriptCopy.provider, selection: shownProvider) {
                             ForEach(TranscriptConfiguration.providers) { option in
                                 Text(TranscriptCopy.providerName(option)).tag(option)
                             }
                         }
                         .pickerStyle(.segmented)
+                        .disabled(snapshot.keys.roomPicksProvider)
                         .accessibilityIdentifier("transcript.options.provider")
                         if TranscriptKeyPolicy.needsProviderKey(picked: provider, keys: snapshot.keys) {
                             SecureField(TranscriptCopy.providerKey(snapshot.keys.provider(picked: provider)), text: $providerKey)

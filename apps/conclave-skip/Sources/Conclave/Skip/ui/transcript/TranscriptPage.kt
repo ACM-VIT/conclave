@@ -420,10 +420,11 @@ private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: Transc
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ConclaveText(conclaveString("trn_provider"), line = "transcript.provider.label", style = typography.labelLarge,
                         color = scheme.onSurfaceVariant)
+                    val shown = snapshot.keys.provider(picked = page.provider)
                     val options = TranscriptConfiguration.providers.toList().map {
-                        ConclaveSegmentModel(id = it.rawValue, title = it.label, isEnabled = true)
+                        ConclaveSegmentModel(id = it.rawValue, title = it.label, isEnabled = !snapshot.keys.roomPicksProvider || it == shown)
                     }
-                    ConclaveSegmentedRow(options = options, selectedId = page.provider.rawValue, identifier = "transcript.options.provider",
+                    ConclaveSegmentedRow(options = options, selectedId = shown.rawValue, identifier = "transcript.options.provider",
                         onSelect = { raw -> page.updateProvider(TranscriptProvider.init(rawValue = raw) ?: TranscriptProvider.openAI) },
                         fallback = ConclaveSegmentedFallback.menu)
                 }
