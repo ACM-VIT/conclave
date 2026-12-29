@@ -35,6 +35,9 @@ internal fun aiConsentTitleOf(context: Context, kind: AIConsentKind): String =
         AIConsentKind.liveNotes -> "trn_title"
         AIConsentKind.assistant -> "chat_mention_assistant"
         AIConsentKind.minutes -> "trn_tab_minutes"
+        AIConsentKind.gameQuestions -> "saf_consent_questions_title"
+        AIConsentKind.gameAnswers -> "saf_consent_answers_title"
+        AIConsentKind.chatImages -> "saf_consent_image_title"
     })
 
 internal fun aiConsentMessageOf(context: Context, prompt: AIConsentPrompt): String =
@@ -42,10 +45,20 @@ internal fun aiConsentMessageOf(context: Context, prompt: AIConsentPrompt): Stri
         AIConsentKind.liveNotes -> "saf_consent_live_notes"
         AIConsentKind.assistant -> "saf_consent_assistant"
         AIConsentKind.minutes -> "saf_consent_minutes"
+        AIConsentKind.gameQuestions -> "saf_consent_questions"
+        AIConsentKind.gameAnswers -> "saf_consent_answers"
+        AIConsentKind.chatImages -> "saf_consent_image"
     }, aiProviderNamesOf(context, prompt.providers.toList()))
 
 internal fun aiConsentConfirmOf(context: Context, kind: AIConsentKind): String =
-    conclaveStringOf(context, if (kind == AIConsentKind.liveNotes) "saf_start_live_notes" else "saf_continue")
+    conclaveStringOf(context, when (kind) {
+        AIConsentKind.liveNotes -> "saf_start_live_notes"
+        AIConsentKind.chatImages -> "ds_send"
+        else -> "saf_continue"
+    })
+
+internal fun aiConsentDeclineOf(context: Context, kind: AIConsentKind): String =
+    conclaveStringOf(context, if (kind == AIConsentKind.gameAnswers) "saf_play_without" else "ds_cancel")
 
 internal fun liveNotesNoticeOf(context: Context, encodedProviders: String): String =
     conclaveStringOf(context, "stg_banner_live_notes", aiProviderNamesOf(context, AIProviderPolicy.decoded(encodedProviders).toList()))

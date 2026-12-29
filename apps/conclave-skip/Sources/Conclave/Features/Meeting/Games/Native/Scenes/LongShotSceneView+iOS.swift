@@ -72,6 +72,8 @@ struct LongShotDiveView: View {
                     LongShotEntry(entry: scene.entry, games: games, missKey: board.miss?.atMillis ?? 0)
                     if let miss = board.miss {
                         LongShotNoteLine(text: LongShotCopy.miss(miss), symbol: LongShotSymbols.miss)
+                    } else if games.countsListedOnly {
+                        LongShotListedOnlyLine()
                     }
                 }
             }
@@ -201,6 +203,16 @@ struct LongShotNoteLine: View {
         .foregroundStyle(HostingTheme.inCallTextSecondary)
         .padding(.leading, 12)
         .accessibilityIdentifier("game.longShot.note")
+    }
+}
+
+struct LongShotListedOnlyLine: View {
+    var body: some View {
+        Text(ConclaveStrings.text("Only answers on the game’s list count for you."))
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(HostingTheme.inCallTextSecondary)
+            .padding(.leading, 12)
+            .accessibilityIdentifier("game.longShot.listedOnly")
     }
 }
 
@@ -433,6 +445,8 @@ struct LongShotFuseView: View {
                 LongShotNoteLine(text: line.isYou ? ConclaveStrings.text("You earned a heart")
                                                   : ConclaveStrings.format("Long Shot Heart %@", line.name),
                                  symbol: LongShotSymbols.heart)
+            } else if games.countsListedOnly {
+                LongShotListedOnlyLine()
             }
             if !board.chain.isEmpty {
                 LongShotRows {

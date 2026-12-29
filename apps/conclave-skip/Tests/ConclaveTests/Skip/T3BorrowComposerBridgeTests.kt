@@ -179,19 +179,20 @@ class T3BorrowComposerBridgeTests {
 
     @Test
     fun draftsSwitchAndSuggestionsInsertOnTheTextFieldState() {
-        val drafts = ChatDraftStore()
+        val presenter = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
+        val drafts = presenter.drafts
         drafts.setText("for avery", "room-a|avery")
         val state = TextFieldState()
-        chatSwitchDraft(state, drafts, "", false, "room-a|")
+        chatSwitchDraft(state, presenter, "", false, "room-a|")
         assertEquals("", state.text.toString())
         state.setTextAndPlaceCursorAtEnd("hello all")
 
-        chatSwitchDraft(state, drafts, "room-a|", true, "room-a|avery")
+        chatSwitchDraft(state, presenter, "room-a|", true, "room-a|avery")
         assertEquals("for avery", state.text.toString())
         assertEquals("hello all", drafts.text("room-a|"))
         assertEquals("the caret is at the end", 9, state.selection.start)
 
-        chatSwitchDraft(state, drafts, "room-a|avery", true, "room-a|robin")
+        chatSwitchDraft(state, presenter, "room-a|avery", true, "room-a|robin")
         assertEquals("for avery", state.text.toString())
         assertEquals("", drafts.text("room-a|avery"))
 

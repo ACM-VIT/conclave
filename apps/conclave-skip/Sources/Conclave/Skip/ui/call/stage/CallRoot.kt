@@ -185,6 +185,7 @@ private fun StageSurface(
 
             StagePeopleConfirmationHost(people)
             AIConsentSheetHost(shell.aiConsent, AIConsentHost.stage)
+            AIConsentSheetHost(shell.aiConsent, AIConsentHost.panel)
             StageChrome(shell, stage, chrome, forceScreenReader, onMinimize, onRoute)
 
             NoticeLanes(stage, forceScreenReader, installsSound = !renderers.usesProbes)

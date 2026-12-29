@@ -8,7 +8,7 @@ import { GameSession } from "../server/games/engine.js";
 import { LONG_SHOT_BANK, type LongShotListTier } from "../server/games/longShotBank.js";
 import { longShotModule } from "../server/games/modules/longShot.js";
 import { getGameCatalog } from "../server/games/registry.js";
-import type { GameConfig, GameDecider, GamePlayer } from "../server/games/types.js";
+import type { GameConfig, GameDecider, GamePlayer, GamePublicState } from "../server/games/types.js";
 
 const OUTPUT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -49,7 +49,12 @@ const snap = (name: string, session: GameSession, viewers: GamePlayer[]) => {
   if (snapshots[name]) throw new Error(`duplicate snapshot ${name}`);
   const views: Record<string, unknown> = {};
   for (const viewer of viewers) views[viewer.id] = session.getPlayerView(viewer.id, clock);
-  snapshots[name] = JSON.parse(JSON.stringify({ public: session.getPublicState(clock), views })) as Snapshot;
+  const state: GamePublicState = {
+    ...session.getPublicState(clock),
+    instanceId: `game-${name.split("-")[0]}`,
+    answersGoTo: "cloudflare",
+  };
+  snapshots[name] = JSON.parse(JSON.stringify({ public: state, views })) as Snapshot;
 };
 
 const move = async (session: GameSession, player: GamePlayer, type: string, payload: unknown = {}) => {
