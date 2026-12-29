@@ -99,6 +99,7 @@ export type LostRoom = {
 };
 
 export type RecalledRoom = {
+  generation: number | null;
   lost: LostRoom | null;
   passesVoidUntil: number | null;
   // Who wrote the newest record. A room created now takes that record over.
@@ -524,6 +525,7 @@ export const createRoomRecoveryLedger = (
             : null,
         passesVoidUntil: stillVoids(record?.overAt ?? null),
         lastWriter: writerOf(stored),
+        generation: generationOf(stored),
         owner: record?.ownerEmail === undefined ? null : { email: record.ownerEmail },
       };
     },

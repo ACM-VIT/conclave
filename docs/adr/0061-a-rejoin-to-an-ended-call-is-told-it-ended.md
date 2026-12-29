@@ -14,16 +14,18 @@ The phone app 1.0.11 has no handler for `roomEnded`. It only knows `roomClosed`,
 ## Decision
 
 - The SFU remembers the ownership generation (ADR 0027) under which the meeting at a code ended. A join with a recovery pass from that generation or an earlier one is refused, whatever its token may open. The room's id is not enough: a call that moved to another SFU has a new room, and its earlier passes are still good. The time of the pass is not enough either, because the clocks of two SFUs differ. The apps drop the pass when they learn of the end, so a person who opens the code again on purpose sends none.
-- A join asks again after each wait, because the call can end while the join waits for the registry or the booking.
-- A join refused because the meeting ended carries the missed notice as `roomEnded`, with the message and who ended it. The web app handles it exactly like the event, on the first answer.
-- One function, `endRoomForEveryone`, ends a call for a host, an operator and the server. Just before the cut it sends `roomClosed`, for 1.0.11. People waiting to be let in get both at once: the room can be gone before the cut, when everyone in the call hangs up.
+- A room records its first ending once. The notice and ownership generation stay with the room during the goodbye period. The SFU indexes the same ending by channel and, for a webinar, by viewer link. The index keeps at most 1,024 endings for up to the lifetime of a recovery pass. It drops the oldest entry when full.
+- Publishing a new room clears the channel's old ending and its viewer link. A different room that claims the viewer link clears the link's old ending. When the code was reopened on another SFU, a newer ownership generation in the registry or recovery ledger supersedes the old ending.
+- A join reads the ending again after waiting for ownership or booking and before creating or seating anyone. A fresh host can open the code once the ended room closes. A recovery pass issued under that ending's generation or an earlier one cannot reopen it.
+- A join refused because the meeting ended carries the missed notice as `roomEnded`, with the message and who ended it. The web app uses the same ended screen when a guest was waiting, was just admitted, or was reconnecting. It asks for a media rating only if the guest was in the call.
+- Hosts, operators, and the server end calls through `endRoomForEveryone`. Repeating the action preserves the first notice and scheduled close. Seated clients get `roomClosed` just before the cut, for 1.0.11. People waiting to be let in get both events at once and the room disconnects anyone still waiting when it closes. Closing the room cancels its scheduled close.
 - No client acknowledges `roomEnded`. Current apps hang up when it arrives, and that is the acknowledgement. The 400 ms (`LEAVE_ON_THEIR_OWN_MS`) stays only as the limit for clients that do not hang up, and leaves room for the host's own answer, which waits for the shared store.
 
 ## Consequences
 
 - The ended screen no longer depends on the socket surviving the end.
 - A web app that was never in the meeting is refused as before, with the same text.
-- An SFU forgets ended meetings when it restarts, or when the code is opened again. Someone who drops at the end and rejoins after that is treated as a new arrival.
+- The goodbye index is local to the SFU and lives in memory. When the index no longer has the notice, the recovery ledger still decides which passes the next call accepts.
 - The phone apps on staging recognise the end by the text of the refusal. An operator's own message, or a webinar audience link, does not match, and they retry until they give up.
 
 ## Alternatives considered
@@ -35,6 +37,7 @@ The phone app 1.0.11 has no handler for `roomEnded`. It only knows `roomClosed`,
 ## Code
 
 - `packages/sfu/server/endRoom.ts`: `endRoomForEveryone`
+- `packages/sfu/server/roomEndings.ts`: bounded goodbye index
 - `packages/sfu/server/socket/handlers/adminHandlers.ts`: `LEAVE_ON_THEIR_OWN_MS`
 - `packages/sfu/server/socket/handlers/joinRoom.ts`: `endedRefusal`
 - `packages/sfu/server/roomRecoveryPass.ts`: `isRecoveryPassUpTo`

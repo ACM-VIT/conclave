@@ -122,6 +122,7 @@
   "server/roomAiSettings.ts",
   "server/roomApps.ts",
   "server/roomAppsScheduler.ts",
+  "server/roomEndings.ts",
   "server/roomLease.ts",
   "server/roomRecoveryLedger.ts",
   "server/roomRecoveryPass.ts",

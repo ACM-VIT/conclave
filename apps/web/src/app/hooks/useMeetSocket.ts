@@ -9743,6 +9743,10 @@ export function useMeetSocket({
                   }
                 } catch (joinError) {
                   if (stale() || (!rerouted && socketRef.current !== socket)) return;
+                  if (joinError instanceof MeetingEndedError) {
+                    finishRoomEnded(joinError.notice);
+                    return;
+                  }
                   logCallError("[Meets] Join after approval failed", joinError);
                   refuseEntry(createMeetError(joinError));
                 }
