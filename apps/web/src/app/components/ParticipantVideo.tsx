@@ -18,6 +18,7 @@ import VoiceAgentOrb from "./VoiceAgentOrb";
 import { Avatar } from "@conclave/ui-tokens/web";
 import { color } from "@conclave/ui-tokens";
 import { useElementSize } from "../hooks/useElementSize";
+import { useFrozenVideo } from "../hooks/useFrozenVideo";
 import { computeTileChrome } from "../lib/tile-chrome";
 import { observeRemoteVideoPresentation } from "../lib/remote-video-presentation";
 import {
@@ -113,7 +114,15 @@ function ParticipantVideo({
     isScreenShare: isRenderingScreenShare,
     isTileShapedToVideo,
   });
-  const showsPortraitBackdrop = isPortraitFraming(videoFraming);
+  const isVideoFrozen = useFrozenVideo(
+    videoRef,
+    !participant.isCameraOff &&
+      !participant.isVideoAdaptivelyPaused &&
+      !isRenderingScreenShare,
+  );
+  const showPlaceholder = !videoStream || isVideoFrozen;
+  const showsPortraitBackdrop =
+    isPortraitFraming(videoFraming) && !showPlaceholder;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -240,8 +249,6 @@ function ParticipantVideo({
     };
   }, [videoStream, videoTrack]);
 
-  const showPlaceholder = !videoStream;
-
   const handleClick = () => {
     if (isAdmin && onAdminClick) {
       onAdminClick(participant.userId);
@@ -360,7 +367,7 @@ function ParticipantVideo({
           showPlaceholder ? "hidden" : ""
         } ${isReconnecting ? "opacity-75 saturate-90" : ""}`}
       />
-      {showsPortraitBackdrop && !showPlaceholder && (
+      {showsPortraitBackdrop && (
         <video
           ref={backdropRef}
           autoPlay
