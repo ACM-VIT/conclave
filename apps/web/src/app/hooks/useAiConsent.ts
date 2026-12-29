@@ -18,17 +18,25 @@ export interface AiConsentRequest {
   companies: readonly ConsentCompany[];
 }
 
+type ConsentAnswer = boolean | null;
+
 type OpenAiConsentRequest = AiConsentRequest & {
-  resolve: (accepted: boolean) => void;
-  answered: Promise<boolean>;
+  resolve: (answer: ConsentAnswer) => void;
+  answered: Promise<ConsentAnswer>;
   waiting: number;
 };
 
 export type ConfirmAiUse = (
   use: AiUse,
-  companiesInUse: (room: RoomAiState) => ConsentCompany[],
+  companies: readonly ConsentCompany[] | ((room: RoomAiState) => ConsentCompany[]),
   signal?: AbortSignal,
 ) => Promise<boolean>;
+
+export type AskAiUse = (
+  use: AiUse,
+  companies: readonly ConsentCompany[],
+  signal?: AbortSignal,
+) => Promise<ConsentAnswer>;
 
 export type AgreeAfterRefusal = (
   use: AiUse,
@@ -40,6 +48,7 @@ export type AgreeAfterRefusal = (
 export interface AiConsentController {
   request: AiConsentRequest | null;
   answer: (accepted: boolean) => void;
+  askAiUse: AskAiUse;
   confirmAiUse: ConfirmAiUse;
   agreedCompanies: (use: AiUse) => ConsentCompany[];
   agreeAfterRefusal: AgreeAfterRefusal;
@@ -53,11 +62,11 @@ export function useAiConsent(
   const openRef = useRef<OpenAiConsentRequest | null>(null);
   const acceptedRef = useRef(noAiConsent());
 
-  const answer = useCallback((accepted: boolean) => {
+  const closeSheet = useCallback((answered: ConsentAnswer) => {
     const open = openRef.current;
     openRef.current = null;
     setRequest(null);
-    open?.resolve(accepted);
+    open?.resolve(answered);
   }, []);
 
   const agreedCompanies = useCallback(
@@ -74,25 +83,25 @@ export function useAiConsent(
     (use: AiUse, companies: readonly ConsentCompany[]) => {
       const open = openRef.current;
       if (open?.use === use && !aiConsentRefusal(companies, open.companies)) return open;
-      answer(false);
-      let resolve!: (accepted: boolean) => void;
-      const answered = new Promise<boolean>((settle) => {
+      closeSheet(null);
+      let resolve!: (answer: ConsentAnswer) => void;
+      const answered = new Promise<ConsentAnswer>((settle) => {
         resolve = settle;
-      }).then((accepted) => {
-        if (accepted) remember(use, companies);
-        return accepted;
+      }).then((answer) => {
+        if (answer) remember(use, companies);
+        return answer;
       });
       const sheet = { use, companies, resolve, answered, waiting: 0 };
       openRef.current = sheet;
       setRequest({ use, companies });
       return sheet;
     },
-    [answer, remember],
+    [closeSheet, remember],
   );
 
-  const confirmCompanies = useCallback(
-    async (use: AiUse, companies: readonly ConsentCompany[], signal?: AbortSignal) => {
-      if (signal?.aborted) return false;
+  const askAiUse = useCallback<AskAiUse>(
+    async (use, companies, signal) => {
+      if (signal?.aborted) return null;
       if (!aiConsentRefusal(companies, agreedCompanies(use))) {
         remember(use, companies);
         return true;
@@ -103,21 +112,25 @@ export function useAiConsent(
         "abort",
         () => {
           sheet.waiting -= 1;
-          if (sheet.waiting === 0 && openRef.current === sheet) answer(false);
+          if (sheet.waiting === 0 && openRef.current === sheet) closeSheet(null);
         },
         { once: true },
       );
-      return (await sheet.answered) && !signal?.aborted;
+      const answer = await sheet.answered;
+      return signal?.aborted ? null : answer;
     },
-    [agreedCompanies, answer, openSheet, remember],
+    [agreedCompanies, closeSheet, openSheet, remember],
   );
 
   const confirmAiUse = useCallback<ConfirmAiUse>(
-    async (use, companiesInUse, signal) => {
+    async (use, companies, signal) => {
+      if (typeof companies !== "function") {
+        return (await askAiUse(use, companies, signal)) === true;
+      }
       const room = await loadRoomAi();
-      return room !== null && confirmCompanies(use, companiesInUse(room), signal);
+      return room !== null && (await askAiUse(use, companies(room), signal)) === true;
     },
-    [confirmCompanies, loadRoomAi],
+    [askAiUse, loadRoomAi],
   );
 
   const agreeAfterRefusal = useCallback<AgreeAfterRefusal>(
@@ -125,21 +138,28 @@ export function useAiConsent(
       if (!aiConsentRefusal(companies, sentCompanies)) {
         throw new Error("Conclave AI could not check what you agreed to. Please try again.");
       }
-      return confirmCompanies(use, companies, signal);
+      return (await askAiUse(use, companies, signal)) === true;
     },
-    [confirmCompanies],
+    [askAiUse],
   );
 
   useEffect(() => {
-    if (!inMeeting) answer(false);
-  }, [answer, inMeeting]);
+    if (!inMeeting) closeSheet(null);
+  }, [closeSheet, inMeeting]);
   useEffect(
     () => () => {
-      openRef.current?.resolve(false);
+      openRef.current?.resolve(null);
       openRef.current = null;
     },
     [],
   );
 
-  return { request, answer, confirmAiUse, agreedCompanies, agreeAfterRefusal };
+  return {
+    request,
+    answer: closeSheet,
+    askAiUse,
+    confirmAiUse,
+    agreedCompanies,
+    agreeAfterRefusal,
+  };
 }

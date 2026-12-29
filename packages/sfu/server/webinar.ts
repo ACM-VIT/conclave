@@ -44,6 +44,7 @@ export type WebinarLinkTarget = {
   roomChannelId: string;
   roomId: string;
   clientId: string;
+  isOnlyHeld?: boolean;
 };
 
 export const createDefaultWebinarRoomConfig = (): WebinarRoomConfig => ({
@@ -113,6 +114,10 @@ const normalizeInviteCode = (value: unknown): string => {
   return normalized;
 };
 
+export const WEBINAR_LINK_IN_USE = "This webinar link code is already in use.";
+
+export const UNREADABLE_INVITE_CODE_HASH = "unreadable";
+
 export const hashWebinarInviteCode = (inviteCode: string): string =>
   hashInviteCode(inviteCode);
 
@@ -163,16 +168,18 @@ const randomWebinarLinkSlug = (length = RANDOM_WEBINAR_LINK_LENGTH): string => {
   return value;
 };
 
+const webinarLinkTargetOf = (room: Pick<Room, "channelId" | "id" | "clientId">): WebinarLinkTarget => ({
+  roomChannelId: room.channelId,
+  roomId: room.id,
+  clientId: canonicalizeClientId(room.clientId),
+});
+
 const upsertWebinarLinkTarget = (
   webinarLinks: Map<string, WebinarLinkTarget>,
   slug: string,
   room: Pick<Room, "channelId" | "id" | "clientId">,
 ): void => {
-  webinarLinks.set(slug, {
-    roomChannelId: room.channelId,
-    roomId: room.id,
-    clientId: canonicalizeClientId(room.clientId),
-  });
+  webinarLinks.set(slug, webinarLinkTargetOf(room));
 };
 
 export const clearWebinarLinkSlug = (options: {
@@ -195,6 +202,46 @@ export const clearWebinarLinkSlug = (options: {
   return true;
 };
 
+const freeWebinarLinkSlug = (
+  webinarLinks: ReadonlyMap<string, WebinarLinkTarget>,
+  channelId: string,
+  slug: string,
+): string => {
+  const normalizedSlug = normalizeWebinarLinkSlug(slug);
+  const existingTarget = webinarLinks.get(normalizedSlug);
+  if (existingTarget && existingTarget.roomChannelId !== channelId) {
+    throw new Error(WEBINAR_LINK_IN_USE);
+  }
+  return normalizedSlug;
+};
+
+export const assertWebinarUpdateFits = (options: {
+  update: Pick<WebinarUpdateRequest, "maxAttendees">;
+  linkSlug: string;
+  webinarLinks: ReadonlyMap<string, WebinarLinkTarget>;
+  channelId: string;
+}): void => {
+  const { update, linkSlug, webinarLinks, channelId } = options;
+  if (typeof update.maxAttendees === "number") normalizeWebinarMaxAttendees(update.maxAttendees);
+  if (linkSlug) freeWebinarLinkSlug(webinarLinks, channelId, linkSlug);
+};
+
+export const holdWebinarLinkSlug = (options: {
+  webinarConfig: Pick<WebinarRoomConfig, "linkSlug">;
+  webinarLinks: Map<string, WebinarLinkTarget>;
+  room: Pick<Room, "channelId" | "id" | "clientId">;
+  slug: string;
+}): (() => void) => {
+  const { webinarConfig, webinarLinks, room } = options;
+  const slug = freeWebinarLinkSlug(webinarLinks, room.channelId, options.slug);
+  if (webinarConfig.linkSlug === slug) return () => {};
+  const held = { ...webinarLinkTargetOf(room), isOnlyHeld: true };
+  webinarLinks.set(slug, held);
+  return () => {
+    if (webinarLinks.get(slug) === held) webinarLinks.delete(slug);
+  };
+};
+
 export const setCustomWebinarLinkSlug = (options: {
   webinarConfig: WebinarRoomConfig;
   webinarLinks: Map<string, WebinarLinkTarget>;
@@ -202,13 +249,8 @@ export const setCustomWebinarLinkSlug = (options: {
   slug: string;
 }): { slug: string; changed: boolean } => {
   const { webinarConfig, webinarLinks, room } = options;
-  const normalizedSlug = normalizeWebinarLinkSlug(options.slug);
+  const normalizedSlug = freeWebinarLinkSlug(webinarLinks, room.channelId, options.slug);
   const currentSlug = webinarConfig.linkSlug;
-
-  const existingTarget = webinarLinks.get(normalizedSlug);
-  if (existingTarget && existingTarget.roomChannelId !== room.channelId) {
-    throw new Error("This webinar link code is already in use.");
-  }
 
   if (currentSlug && currentSlug !== normalizedSlug) {
     const currentTarget = webinarLinks.get(currentSlug);
@@ -291,6 +333,7 @@ export const resolveWebinarLinkTarget = (
   const target = webinarLinks.get(normalizedSlug);
   if (
     !target ||
+    target.isOnlyHeld ||
     canonicalizeClientId(target.clientId) !== canonicalizeClientId(clientId)
   ) {
     return null;
@@ -307,6 +350,9 @@ export const setWebinarInviteCodeHash = (
   webinarConfig.inviteCodeVersion = newInviteCodeVersion(inviteCodeHash);
   return true;
 };
+
+export const unscheduledCodeOf = (webinarConfig: WebinarRoomConfig | undefined): string | null =>
+  webinarConfig && !webinarConfig.scheduledWebinarId ? webinarConfig.inviteCodeHash : null;
 
 export const updateWebinarRoomConfig = (
   webinarConfig: WebinarRoomConfig,

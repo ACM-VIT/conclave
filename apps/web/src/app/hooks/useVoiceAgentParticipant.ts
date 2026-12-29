@@ -5,6 +5,11 @@ import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 
 import { AI_DEFAULT_MODELS, AI_ENDPOINTS } from "@conclave/ai/models";
 
+import {
+  aiConsentRefusalSchema,
+  type AiConsentCompany,
+} from "@conclave/meeting-core/ai-consent";
+import { isVoiceAssistantSeat, VOICE_ASSISTANT_SESSION } from "@conclave/meeting-core/voice-assistant";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
 import type { Device as MediasoupDevice, Producer, Transport } from "mediasoup-client/types";
@@ -19,10 +24,7 @@ import type {
   TranscriptSegment,
   TransportResponse,
 } from "../lib/types";
-import {
-  isVoiceAgentUserId,
-  VOICE_AGENT_DISPLAY_NAME,
-} from "../lib/voice-agent";
+import { VOICE_AGENT_DISPLAY_NAME } from "../lib/voice-agent";
 import {
   buildMicrophoneOpusCodecOptions,
   type AudioProducerNetworkProfile,
@@ -55,11 +57,13 @@ type RuntimeState = {
   sfuSocket: Socket | null;
   producerTransport: Transport | null;
   producer: Producer | null;
+  publishing: Promise<void> | null;
   revokeAdmission: (() => void) | null;
 };
 
 type UseVoiceAgentParticipantOptions = {
   roomAi?: RoomAiController;
+  agreedCompanies: () => AiConsentCompany[];
   // The host's own connection to the meeting, which admits the agent.
   hostSocketRef: React.MutableRefObject<Socket | null>;
   roomId: string;
@@ -345,6 +349,7 @@ const createRuntimeState = (): RuntimeState => ({
   sfuSocket: null,
   producerTransport: null,
   producer: null,
+  publishing: null,
   revokeAdmission: null,
 });
 
@@ -644,6 +649,7 @@ const waitForDataChannelOpen = (channel: RTCDataChannel) => {
 
 export function useVoiceAgentParticipant({
   roomAi,
+  agreedCompanies,
   hostSocketRef,
   roomId,
   isJoined,
@@ -701,6 +707,7 @@ export function useVoiceAgentParticipant({
   const [status, setStatus] = useState<VoiceAgentStatus>("idle");
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<VoiceAgentErrorCode | null>(null);
+  const [seatSession, setSeatSession] = useState<string | null>(null);
 
   const setSafeStatus = useCallback((next: VoiceAgentStatus) => {
     if (!mountedRef.current) return;
@@ -791,21 +798,23 @@ export function useVoiceAgentParticipant({
   const producePendingTrack = useCallback(async () => {
     const pendingTrack = pendingRemoteTrackRef.current;
     const runtime = runtimeRef.current;
-    if (!pendingTrack || !runtime.producerTransport || runtime.producer) {
-      return;
-    }
+    if (!pendingTrack || !runtime.producerTransport) return;
     if ("contentHint" in pendingTrack) {
       pendingTrack.contentHint = "speech";
     }
 
-    const producer = await runtime.producerTransport.produce({
-      track: pendingTrack,
-      codecOptions: buildMicrophoneOpusCodecOptions(
-        getBrowserAudioNetworkProfile(),
-      ),
-      appData: { type: "webcam", paused: false },
-    });
-    runtime.producer = producer;
+    runtime.publishing ??= runtime.producerTransport
+      .produce({
+        track: pendingTrack,
+        codecOptions: buildMicrophoneOpusCodecOptions(
+          getBrowserAudioNetworkProfile(),
+        ),
+        appData: { type: "webcam", paused: false },
+      })
+      .then((producer) => {
+        runtime.producer = producer;
+      });
+    await runtime.publishing;
   }, []);
 
   const rebuildOpenAiMix = useCallback(
@@ -874,7 +883,7 @@ export function useVoiceAgentParticipant({
         }
       } else {
         const speaker = participants.get(speakerId);
-        if (speaker && !speaker.isMuted && !isVoiceAgentUserId(speaker.userId)) {
+        if (speaker && !speaker.isMuted && !isVoiceAssistantSeat(speaker.userId)) {
           connectStream(speaker.audioStream);
           connectStream(speaker.screenShareAudioStream);
         }
@@ -897,7 +906,7 @@ export function useVoiceAgentParticipant({
       const includeMuted = normalizeBoolean(options?.includeMuted, true);
       const resolver = resolveDisplayNameRef.current;
       return Array.from(participantsRef.current.values())
-        .filter((participant) => !isVoiceAgentUserId(participant.userId))
+        .filter((participant) => !isVoiceAssistantSeat(participant.userId))
         .filter((participant) => (includeMuted ? true : !participant.isMuted))
         .map((participant) => ({
           userId: participant.userId,
@@ -1047,7 +1056,7 @@ export function useVoiceAgentParticipant({
   const buildSessionInstructions = useCallback(() => {
     const resolver = resolveDisplayNameRef.current;
     const participantList = Array.from(participantsRef.current.values())
-      .filter((participant) => !isVoiceAgentUserId(participant.userId))
+      .filter((participant) => !isVoiceAssistantSeat(participant.userId))
       .map((participant) => resolver?.(participant.userId) ?? participant.userId)
       .slice(0, 12);
     const recentChatPreview = recentMessagesRef.current
@@ -1108,7 +1117,6 @@ export function useVoiceAgentParticipant({
     pendingRemoteTrackRef.current = null;
 
     try {
-      const sessionInstructions = [buildSessionInstructions(), !useRoomKey ? voiceSettings.instructions : ""].filter(Boolean).join("\n\n");
       const AudioContextImpl = getAudioContextCtor();
       if (!AudioContextImpl) {
         throw new Error(
@@ -1123,6 +1131,140 @@ export function useVoiceAgentParticipant({
       runtime.openAiMicStream = runtime.openAiMixDestination.stream;
       await rebuildOpenAiMix(runtime);
 
+      const agentSessionId = buildRandomId(VOICE_ASSISTANT_SESSION);
+      const agentUserId = buildRandomId("voice-agent");
+      setSeatSession(agentSessionId);
+
+      const joinInfoResponse = await fetch("/api/sfu/join", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-sfu-client": SFU_CLIENT_ID,
+        },
+        credentials: "omit",
+        body: JSON.stringify({
+          roomId,
+          sessionId: agentSessionId,
+          joinMode: "meeting",
+          isHost: false,
+          isAdmin: false,
+          allowRoomCreation: false,
+          user: {
+            id: agentUserId,
+            email: `${agentUserId}@agent.conclave`,
+            name: AGENT_DISPLAY_NAME,
+          },
+          clientId: SFU_CLIENT_ID,
+        }),
+      });
+      const joinInfo = (await joinInfoResponse.json().catch(() => null)) as JoinInfo | null;
+      const token = joinInfo?.token?.trim();
+      const sfuUrl = joinInfo?.sfuUrl?.trim();
+      if (!joinInfoResponse.ok || !token || !sfuUrl) {
+        throw new ServerError(joinInfo?.error ?? "Failed to create SFU token for voice agent.");
+      }
+      if (runtimeRef.current !== runtime) return;
+
+      // New meetings are locked, and the agent arrives as a guest nobody has
+      // let in. The host starting it is the admission: their connection lets
+      // in the identity /api/sfu/join gave the agent, and takes that back
+      // when the agent stops.
+      const agentUserKey = `guest-${agentSessionId}`;
+      const revokeAgentAdmission = () => {
+        pendingRevocationsRef.current.add(agentUserKey);
+        flushRevocations();
+      };
+      const hostSocket = hostSocketRef.current;
+      const admissionCode = hostSocket?.connected
+        ? await createAdmission(hostSocket).catch((error) => {
+            console.warn("[Voice Agent] Could not admit the agent ahead of its join.", error);
+            return undefined;
+          })
+        : undefined;
+      if (runtimeRef.current !== runtime) {
+        revokeAgentAdmission();
+        return;
+      }
+      runtime.revokeAdmission = revokeAgentAdmission;
+
+      const connectAgentSocket = async (url: string) => {
+        const socket = await createSocketConnection(url, token);
+        runtime.sfuSocket = socket;
+        socket.on("disconnect", (reason) => {
+          if (reason === "io client disconnect" || runtimeRef.current.sfuSocket !== socket) return;
+          failRuntime(runtime, "Voice agent disconnected from SFU.");
+        });
+        return socket;
+      };
+
+      let agentSocket = await connectAgentSocket(sfuUrl);
+      let joinRoomResponse: JoinRoomResponse;
+      let redirectCount = 0;
+      while (true) {
+        try {
+          joinRoomResponse = await joinRoomAsAgent(
+            agentSocket,
+            roomId,
+            agentSessionId,
+            admissionCode,
+          );
+          break;
+        } catch (error) {
+          if (
+            error instanceof JoinRoomRedirectError &&
+            redirectCount < MAX_JOIN_ROOM_REDIRECTS
+          ) {
+            redirectCount += 1;
+            agentSocket.disconnect();
+            agentSocket = await connectAgentSocket(error.redirectUrl);
+            continue;
+          }
+          throw error;
+        }
+      }
+
+      const { Device } = await import("mediasoup-client");
+      const device = new Device();
+      await device.load({
+        routerRtpCapabilities: joinRoomResponse.rtpCapabilities,
+      });
+
+      const { stunIceServers, turnIceServers } = splitIceServersByType(
+        Array.isArray(joinInfo?.iceServers) ? joinInfo.iceServers : undefined,
+      );
+      const stunOnlyIceServers =
+        stunIceServers.length > 0 ? stunIceServers : undefined;
+      const turnFallbackIceServers =
+        turnIceServers.length > 0
+          ? [...(stunIceServers.length > 0 ? stunIceServers : []), ...turnIceServers]
+          : undefined;
+
+      try {
+        runtime.producerTransport = await createProducerTransport(
+          agentSocket,
+          device,
+          stunOnlyIceServers,
+        );
+      } catch (stunTransportError) {
+        if (!turnFallbackIceServers) {
+          throw stunTransportError;
+        }
+        console.warn(
+          "[Voice Agent] STUN-only transport failed. Retrying with TURN fallback.",
+          stunTransportError,
+        );
+        runtime.producerTransport = await createProducerTransport(
+          agentSocket,
+          device,
+          turnFallbackIceServers,
+        );
+      }
+
+      if (runtimeRef.current !== runtime || !runtime.sfuSocket?.connected) {
+        throw new Error("Voice agent disconnected while starting.");
+      }
+
+      const sessionInstructions = [buildSessionInstructions(), !useRoomKey ? voiceSettings.instructions : ""].filter(Boolean).join("\n\n");
       const sessionPayload = {
         session: {
           type: "realtime" as const,
@@ -1153,7 +1295,9 @@ export function useVoiceAgentParticipant({
             Authorization: `Bearer ${roomToken ?? apiKey}`,
             "Content-Type": "application/json",
           },
-          body: JSON.stringify(sessionPayload),
+          body: JSON.stringify(
+            roomToken ? { ...sessionPayload, agreedCompanies: agreedCompanies() } : sessionPayload,
+          ),
           credentials: "omit",
           referrerPolicy: "no-referrer",
         },
@@ -1172,6 +1316,9 @@ export function useVoiceAgentParticipant({
         const reason =
           clientSecretBody?.error?.message ??
           "Failed to create voice agent session secret.";
+        if (aiConsentRefusalSchema.safeParse(clientSecretBody).success) {
+          throw new Error("Conclave could not check what you agreed to. Try again.");
+        }
         if (
           clientSecretResponse.status === 401 ||
           clientSecretResponse.status === 403
@@ -1277,134 +1424,6 @@ export function useVoiceAgentParticipant({
         );
       }
 
-      const agentSessionId = buildRandomId("agent-session");
-      const agentUserId = buildRandomId("voice-agent");
-
-      const joinInfoResponse = await fetch("/api/sfu/join", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "x-sfu-client": SFU_CLIENT_ID,
-        },
-        credentials: "omit",
-        body: JSON.stringify({
-          roomId,
-          sessionId: agentSessionId,
-          joinMode: "meeting",
-          isHost: false,
-          isAdmin: false,
-          allowRoomCreation: false,
-          user: {
-            id: agentUserId,
-            email: `${agentUserId}@agent.conclave`,
-            name: AGENT_DISPLAY_NAME,
-          },
-          clientId: SFU_CLIENT_ID,
-        }),
-      });
-      const joinInfo = (await joinInfoResponse.json().catch(() => null)) as JoinInfo | null;
-      const token = joinInfo?.token?.trim();
-      const sfuUrl = joinInfo?.sfuUrl?.trim();
-      if (!joinInfoResponse.ok || !token || !sfuUrl) {
-        throw new ServerError(joinInfo?.error ?? "Failed to create SFU token for voice agent.");
-      }
-      if (runtimeRef.current !== runtime) return;
-
-      // New meetings are locked, and the agent arrives as a guest nobody has
-      // let in. The host starting it is the admission: their connection lets
-      // in the identity /api/sfu/join gave the agent, and takes that back
-      // when the agent stops.
-      const agentUserKey = `guest-${agentSessionId}`;
-      const revokeAgentAdmission = () => {
-        pendingRevocationsRef.current.add(agentUserKey);
-        flushRevocations();
-      };
-      const hostSocket = hostSocketRef.current;
-      const admissionCode = hostSocket?.connected
-        ? await createAdmission(hostSocket).catch((error) => {
-            console.warn("[Voice Agent] Could not admit the agent ahead of its join.", error);
-            return undefined;
-          })
-        : undefined;
-      if (runtimeRef.current !== runtime) {
-        revokeAgentAdmission();
-        return;
-      }
-      runtime.revokeAdmission = revokeAgentAdmission;
-
-      const connectAgentSocket = async (url: string) => {
-        const socket = await createSocketConnection(url, token);
-        runtime.sfuSocket = socket;
-        socket.on("disconnect", () => {
-          if (runtimeRef.current.sfuSocket !== socket) return;
-          failRuntime(runtime, "Voice agent disconnected from SFU.");
-        });
-        return socket;
-      };
-
-      let agentSocket = await connectAgentSocket(sfuUrl);
-      let joinRoomResponse: JoinRoomResponse;
-      let redirectCount = 0;
-      while (true) {
-        try {
-          joinRoomResponse = await joinRoomAsAgent(
-            agentSocket,
-            roomId,
-            agentSessionId,
-            admissionCode,
-          );
-          break;
-        } catch (error) {
-          if (
-            error instanceof JoinRoomRedirectError &&
-            redirectCount < MAX_JOIN_ROOM_REDIRECTS
-          ) {
-            redirectCount += 1;
-            agentSocket.disconnect();
-            agentSocket = await connectAgentSocket(error.redirectUrl);
-            continue;
-          }
-          throw error;
-        }
-      }
-
-      const { Device } = await import("mediasoup-client");
-      const device = new Device();
-      await device.load({
-        routerRtpCapabilities: joinRoomResponse.rtpCapabilities,
-      });
-
-      const { stunIceServers, turnIceServers } = splitIceServersByType(
-        Array.isArray(joinInfo?.iceServers) ? joinInfo.iceServers : undefined,
-      );
-      const stunOnlyIceServers =
-        stunIceServers.length > 0 ? stunIceServers : undefined;
-      const turnFallbackIceServers =
-        turnIceServers.length > 0
-          ? [...(stunIceServers.length > 0 ? stunIceServers : []), ...turnIceServers]
-          : undefined;
-
-      try {
-        runtime.producerTransport = await createProducerTransport(
-          agentSocket,
-          device,
-          stunOnlyIceServers,
-        );
-      } catch (stunTransportError) {
-        if (!turnFallbackIceServers) {
-          throw stunTransportError;
-        }
-        console.warn(
-          "[Voice Agent] STUN-only transport failed. Retrying with TURN fallback.",
-          stunTransportError,
-        );
-        runtime.producerTransport = await createProducerTransport(
-          agentSocket,
-          device,
-          turnFallbackIceServers,
-        );
-      }
-
       await producePendingTrack();
       if (runtimeRef.current !== runtime || !runtime.sfuSocket?.connected) {
         throw new Error("Voice agent disconnected while starting.");
@@ -1427,6 +1446,7 @@ export function useVoiceAgentParticipant({
       setSafeStatus("error");
     }
   }, [
+    agreedCompanies,
     buildSessionInstructions,
     failRuntime,
     flushRevocations,
@@ -1497,6 +1517,7 @@ export function useVoiceAgentParticipant({
     isRunning: status === "running",
     error,
     errorCode,
+    seatSession,
     start,
     stop,
     clearError,

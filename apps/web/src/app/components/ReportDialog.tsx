@@ -58,9 +58,6 @@ export default function ReportDialog({
       openRef.current = false;
     };
   }, []);
-  useEffect(() => {
-    if (step === "sent") doneRef.current?.focus();
-  }, [step]);
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
@@ -83,6 +80,7 @@ export default function ReportDialog({
         title={reportTitle(subject)}
         description={<p role="status">Report sent.</p>}
         onClose={onClose}
+        focusRef={doneRef}
         footer={
           <>
             {onHideMessages ? (

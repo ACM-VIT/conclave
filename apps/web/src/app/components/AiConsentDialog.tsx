@@ -21,7 +21,7 @@ export default function AiConsentDialog({
       footer={
         <>
           <button type="button" onClick={() => answer(false)} className={dialogSecondaryButtonClass}>
-            Cancel
+            {copy.decline ?? "Cancel"}
           </button>
           <button type="button" onClick={() => answer(true)} className={dialogPrimaryButtonClass}>
             {copy.accept}

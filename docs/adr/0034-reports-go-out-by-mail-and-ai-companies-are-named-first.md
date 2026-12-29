@@ -63,7 +63,7 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - The transcript worker, the web app and the native app have to be released together. A client that sends no list is refused every time, and one that does not know the refusal shows nothing for it.
 - A refused question costs one more round trip: the client asks the SFU for a new authorization before it sends the question again.
 - A call whose host pressed "Post recap and end" and walked away stays open when the recap fails or hangs.
-- The voice agent sends the room's audio to OpenAI. A cloned voice sends text to ElevenLabs. The check of a chat picture sends it to OpenAI. Each uses one fixed company, has no sheet yet and carries no list.
+- The voice assistant and cloned voices use the same list and sheet, see [0068](0068-every-ai-use-asks-first-and-the-server-checks.md). AI in games and the check of a chat picture have no sheet yet and carry no list.
 - Revisit when reports arrive faster than one mailbox can be read.
 
 ## Alternatives considered

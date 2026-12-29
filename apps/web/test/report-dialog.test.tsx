@@ -220,4 +220,64 @@ describe("the report dialog", () => {
     await pressKey("Escape");
     expect(titles()).toEqual([]);
   });
+
+  it("keeps the focus in an AI question while the report under it is sent, then puts it in the report", async () => {
+    let sent!: (answer: ReportAck) => void;
+    submit.mockReturnValue(new Promise((resolve) => void (sent = resolve)));
+    const show = (isAsking: boolean) =>
+      act(async () =>
+        root.render(
+          <>
+            <Harness roomId="room-1" />
+            <AiConsentDialog
+              request={isAsking ? { use: "assistant", companies: ["openai"] } : null}
+              answer={() => {}}
+            />
+          </>,
+        ),
+      );
+    await show(false);
+    await open(sam);
+    await choose("hate");
+    button("Send Report")?.focus();
+    await click(button("Send Report"));
+    await show(true);
+    button("Continue")?.focus();
+
+    await act(async () => sent({ ok: true }));
+    expect(dialog()?.textContent).toContain("Report sent.");
+    expect(document.activeElement).toBe(button("Continue"));
+
+    await show(false);
+    expect(document.activeElement).toBe(button("Done"));
+  });
+
+  it("puts the focus back where it was when the sheet under an AI question closes first", async () => {
+    const chat = document.createElement("textarea");
+    document.body.append(chat);
+    chat.focus();
+    const show = (isAsking: boolean) =>
+      act(async () =>
+        root.render(
+          <>
+            <Harness roomId="room-1" />
+            <AiConsentDialog
+              request={isAsking ? { use: "assistant", companies: ["openai"] } : null}
+              answer={() => {}}
+            />
+          </>,
+        ),
+      );
+    await show(false);
+    await open(sam);
+    button("Cancel")?.focus();
+    await show(true);
+    button("Continue")?.focus();
+    await click(host.querySelector<HTMLElement>("button[aria-label=Close]"));
+    expect(document.activeElement).toBe(button("Continue"));
+
+    await show(false);
+    expect(document.activeElement).toBe(chat);
+    chat.remove();
+  });
 });

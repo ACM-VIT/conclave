@@ -30,10 +30,8 @@ import type {
   MediaTrackQualityStats,
 } from "../hooks/useConnectionQuality";
 import { useMicTest, playSpeakerTestSound } from "../hooks/useMicTest";
-import type {
-  ClonedTtsVoice,
-  TtsSystemVoiceOption,
-} from "../hooks/useMeetTts";
+import type { TtsSystemVoiceOption } from "../hooks/useMeetTts";
+import type { OwnVoice } from "../lib/own-voice";
 import { useEnumeratedDevices } from "./DeviceCaretMenu";
 import { SYSTEM_AUDIO_OUTPUT, SYSTEM_AUDIO_OUTPUT_HINT } from "../lib/audio-output";
 import TtsVoiceSettings from "./TtsVoiceSettings";
@@ -77,9 +75,10 @@ interface DeviceSettingsPanelProps {
   ttsSystemVoices?: TtsSystemVoiceOption[];
   selectedTtsSystemVoiceUri?: string | null;
   onTtsSystemVoiceChange?: (voiceUri: string | null) => void;
-  clonedTtsVoice?: ClonedTtsVoice | null;
-  onClonedTtsVoiceChange?: (voice: ClonedTtsVoice) => void;
+  clonedTtsVoice?: OwnVoice | null;
+  onClonedTtsVoiceChange?: (voice: OwnVoice) => void;
   onClonedTtsVoiceClear?: () => void;
+  onAllowOwnVoice?: () => Promise<OwnVoice | null>;
   canCloneTtsVoice?: boolean;
   ttsVoiceOwnerName?: string;
   selectedVideoInputDeviceId?: string;
@@ -664,6 +663,7 @@ export default function DeviceSettingsPanel({
   clonedTtsVoice,
   onClonedTtsVoiceChange,
   onClonedTtsVoiceClear,
+  onAllowOwnVoice,
   canCloneTtsVoice = false,
   ttsVoiceOwnerName = "My voice",
   selectedVideoInputDeviceId,
@@ -1406,6 +1406,7 @@ export default function DeviceSettingsPanel({
                 clonedVoice={clonedTtsVoice}
                 onClonedVoiceChange={onClonedTtsVoiceChange}
                 onClonedVoiceClear={onClonedTtsVoiceClear}
+                onAllowOwnVoice={onAllowOwnVoice}
                 getRecordingStream={micTest.getRecordingStream}
                 canCloneVoice={canCloneTtsVoice}
                 ownerName={ttsVoiceOwnerName}

@@ -1,3 +1,4 @@
+import { aiConsentRefusal, OWN_VOICE_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { publicName } from "@conclave/meeting-core/public-name";
 import { NextResponse } from "next/server";
 import { requireSfuSessionUser } from "@/lib/sfu-user-auth";
@@ -35,6 +36,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       400,
     );
   }
+  const refusal = aiConsentRefusal(OWN_VOICE_COMPANIES, formData.getAll("agreedCompanies"));
+  if (refusal) return NextResponse.json(refusal, { status: 403 });
   const durationSeconds = Number(formData.get("durationSeconds"));
   if (
     !Number.isFinite(durationSeconds) ||
@@ -64,8 +67,9 @@ export async function POST(request: Request): Promise<NextResponse> {
       voiceId: clone.voiceId,
       voiceName,
       ownerId: voiceOwnerId(auth.user.email),
+      agreedCompanies: OWN_VOICE_COMPANIES,
     });
-    return NextResponse.json({ token, name: voiceName });
+    return NextResponse.json({ token, name: voiceName, agreedCompanies: OWN_VOICE_COMPANIES });
   } catch (error) {
     return errorResponse(error);
   }

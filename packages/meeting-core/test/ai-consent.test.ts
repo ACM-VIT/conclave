@@ -26,7 +26,7 @@ describe("aiConsentRefusal", () => {
     ["an empty list", []],
     ["a name instead of a list", "openai"],
     ["a yes to everything", true],
-    ["a list that names a company nobody can agree to", ["openai", "cloudflare"]],
+    ["a list that names a company nobody can agree to", ["openai", "acme"]],
     ["a list longer than there are companies", [...AI_CONSENT_COMPANIES, "openai"]],
   ])("counts %s as agreed to nothing", (_what, agreedCompanies) => {
     expect(aiConsentRefusal(["openai"], agreedCompanies)?.companies).toEqual(["openai"]);
@@ -58,7 +58,7 @@ describe("the refusal on the wire", () => {
   it.each([
     ["another code", { ...refusal, code: "api_key_required" }],
     ["no company", { ...refusal, companies: [] }],
-    ["a company the sheet cannot name", { ...refusal, companies: ["typesafe"] }],
+    ["a company the sheet cannot name", { ...refusal, companies: ["acme"] }],
   ])("does not take %s", (_what, answer) => {
     expect(aiConsentRefusalSchema.safeParse(answer).success).toBe(false);
   });
@@ -78,7 +78,7 @@ describe("the answer to a yes that notes acted on", () => {
   it.each([
     ["no notes", { ...accepted, notesStartedAt: null }],
     ["no company", { ...accepted, companies: [] }],
-    ["a company the sheet cannot name", { ...accepted, companies: ["typesafe"] }],
+    ["a company the sheet cannot name", { ...accepted, companies: ["acme"] }],
   ])("does not take %s", (_what, answer) => {
     expect(notesConsentAcceptedSchema.safeParse(answer).success).toBe(false);
   });

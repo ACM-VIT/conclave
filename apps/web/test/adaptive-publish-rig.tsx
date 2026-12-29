@@ -61,6 +61,7 @@ export type RigInputs = {
   publishCpuLimited: boolean;
   dataSaverMode: boolean;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   participantCount: number;
   availableOutgoingBitrateBps: number | null;
   soleReceiverCapacityProof: ActiveWebcamReceiverCapacityProof | null;

@@ -170,6 +170,21 @@ export const updateWebinar =
       return done({ ...updated, webinar: served(updated.webinar) });
     });
 
+export const setWebinarInviteCode =
+  (id: string, inviteCodeHash: string | null): Command<ScheduledWebinar> =>
+  (tx) => {
+    const current = tx.get("webinar", id);
+    if (!current) return fail("not_found", WEBINAR_NOT_FOUND);
+    const next = {
+      ...current.value,
+      requiresInviteCode: inviteCodeHash !== null,
+      inviteCodeHash,
+      updatedAt: tx.now,
+    };
+    tx.put("webinar", next);
+    return done(served(next));
+  };
+
 export const deleteWebinar =
   (id: string, access: WebinarAccess): Command<ScheduledWebinar> =>
   (tx) =>

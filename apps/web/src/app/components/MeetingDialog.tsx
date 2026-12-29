@@ -1,12 +1,46 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import PanelHeader from "./PanelHeader";
 
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
 
-const openDialogs: HTMLElement[] = [];
+type OpenDialog = {
+  element: HTMLElement;
+  openedFrom: Element | null;
+  focusTarget: () => HTMLElement | null | undefined;
+};
+
+const openDialogs: OpenDialog[] = [];
+
+const focusFirst = (...targets: (Element | null | undefined)[]) => {
+  for (const target of targets) {
+    if (!(target instanceof HTMLElement) || !target.isConnected) continue;
+    target.focus();
+    if (document.activeElement === target) return;
+  }
+};
+
+const closeDialog = (dialog: OpenDialog) => {
+  const index = openDialogs.indexOf(dialog);
+  openDialogs.splice(index, 1);
+  const above = openDialogs[index];
+  if (above) {
+    if (above.openedFrom && dialog.element.contains(above.openedFrom)) {
+      above.openedFrom = dialog.openedFrom;
+    }
+    return;
+  }
+  const below = openDialogs.at(-1);
+  if (!below) {
+    focusFirst(dialog.openedFrom);
+  } else if (dialog.openedFrom && below.element.contains(dialog.openedFrom)) {
+    focusFirst(dialog.openedFrom, below.focusTarget(), below.element);
+  } else {
+    focusFirst(below.focusTarget(), below.element);
+  }
+};
 
 const isRadio = (element: Element): element is HTMLInputElement =>
   element instanceof HTMLInputElement && element.type === "radio";
@@ -35,6 +69,7 @@ interface MeetingDialogProps {
   onClose: () => void;
   children?: ReactNode;
   footer: ReactNode;
+  focusRef?: RefObject<HTMLElement | null>;
 }
 
 export default function MeetingDialog({
@@ -43,27 +78,30 @@ export default function MeetingDialog({
   onClose,
   children,
   footer,
+  focusRef,
 }: MeetingDialogProps) {
   const titleId = useId();
   const descriptionId = useId();
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const latestFocusRef = useRef(focusRef);
   useEffect(() => {
     onCloseRef.current = onClose;
-  }, [onClose]);
-
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    dialogRef.current?.focus();
-    return () => previouslyFocused?.focus?.();
-  }, []);
+    latestFocusRef.current = focusRef;
+  }, [onClose, focusRef]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    openDialogs.push(dialog);
+    const open: OpenDialog = {
+      element: dialog,
+      openedFrom: document.activeElement,
+      focusTarget: () => latestFocusRef.current?.current,
+    };
+    openDialogs.push(open);
+    dialog.focus();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (openDialogs.at(-1) !== dialog) return;
+      if (openDialogs.at(-1) !== open) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -88,9 +126,13 @@ export default function MeetingDialog({
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
       window.removeEventListener("keydown", onKeyDown, true);
-      openDialogs.splice(openDialogs.indexOf(dialog), 1);
+      closeDialog(open);
     };
   }, []);
+
+  useEffect(() => {
+    if (focusRef && openDialogs.at(-1)?.element === dialogRef.current) focusRef.current?.focus();
+  }, [focusRef]);
 
   return (
     <div

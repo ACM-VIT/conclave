@@ -13,7 +13,7 @@ swift test -q
 
 ## Android
 
-Requires JDK 21, as the README and CONTRIBUTING say (AGP 9.3 needs 17 or newer), and Android SDK Platform 37.1 (`platforms;android-37.1`, which Skip compiles against). Pin `JAVA_HOME` before `pnpm native:gates` or any Gradle command, so Gradle does not pick up the machine's default JDK. On a fresh clone, run `swift build` first so Gradle's prebuild can pick up the pinned `skip` CLI from `.build/artifacts`; if the prebuild fails, rerun `swift build` to see the error.
+Requires JDK 21, as the README and CONTRIBUTING say (AGP 9.3 needs 17 or newer), and Android SDK Platform 37.1 (`platforms;android-37.1`, which Skip compiles against). Pin `JAVA_HOME` before `pnpm native:gates` or any Gradle command, so Gradle does not pick up the machine's default JDK. From the command line, Gradle builds the Swift package for iOS to generate Kotlin. A Swift compiler error stops Gradle and appears in its output.
 
 ```sh
 cd apps/conclave-skip/Android

@@ -1477,6 +1477,11 @@ export async function produceWebcamTrackWithRawTrackFallback<T>({
   }
 }
 
+const WEBCAM_PAUSE_OPTIONS = {
+  disableTrackOnPause: false,
+  zeroRtpOnPause: true,
+} as const;
+
 export async function produceWebcamTrack({
   transport,
   track,
@@ -1507,6 +1512,7 @@ export async function produceWebcamTrack({
     ),
     codecOptions: buildWebcamCodecOptions(quality, networkProfile),
     stopTracks: false,
+    ...WEBCAM_PAUSE_OPTIONS,
     ...(codec ? { codec } : {}),
     appData: {
       type: "webcam" as ProducerType,
@@ -1547,6 +1553,7 @@ export async function produceWebcamTrack({
         ],
         codecOptions: buildWebcamCodecOptions(quality, networkProfile),
         stopTracks: false,
+        ...WEBCAM_PAUSE_OPTIONS,
         codec: preferredCodec,
         appData: { type: "webcam", paused },
       }),
