@@ -113,6 +113,14 @@ it("recovers call quality while Chrome's HTTP estimate stays at 3g", async () =>
   expect(call.quality()).toBe("good/normal good/normal");
 });
 
+it("clears browser-only media emergency when receive stats are healthy", async () => {
+  const call = await mount({ ...browserHint, downlink: 0.25 });
+  expect(call.quality()).toBe("poor/emergency poor/emergency");
+
+  await call.sample(recovered);
+  expect(call.quality()).toBe("good/normal good/normal");
+});
+
 it("keeps data saver enabled on a healthy call", async () => {
   const call = await mount({ ...browserHint, saveData: true });
   await call.sample(recovered);
