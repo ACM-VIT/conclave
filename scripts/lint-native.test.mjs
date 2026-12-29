@@ -42,6 +42,30 @@ test("a two-value onChange fails only where Skip transpiles it", () => {
   assert.deepEqual(rules(source), ["1:two-value-on-change"]);
 });
 
+test("a property read under the outside label of a parameter fails", () => {
+  const source = [
+    "func attach(sessionId id: String, mount: Int) -> Bool {",
+    "    if id != sessionId { return false }",
+    "    return id == self.sessionId && start(sessionId: id)",
+    "}",
+    "init(name given: String) { name = given }",
+  ].join("\n");
+  assert.deepEqual(rules(source), ["2:label-hides-property", "5:label-hides-property"]);
+});
+
+test("labels that hide nothing pass", () => {
+  const source = [
+    "func rows(for id: String) { for row in rows { show(row) } }",
+    "func pick(at index: Int) -> Int { let at = index; return at }",
+    "func install(on host: Host) { host.mirror = { [weak self] on in self?.set(on) } }",
+    "func send(to user: String) { send(to: user); log(user.to, .to) }",
+    "func move(x: Int, _ y: Int) { x + y }",
+    "protocol Host { func attach(sessionId id: String) }",
+    "var sessionId: String { return sessionId }",
+  ].join("\n");
+  assert.deepEqual(rules(source), []);
+});
+
 test("text inside strings and comments never fails a transpile rule", () => {
   const source = [
     'let a = "Character.isLetter is unavailable"',

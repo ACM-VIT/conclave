@@ -103,6 +103,39 @@ const twoValueOnChanges = (code) => {
   return hits;
 };
 
+const endOfGroup = (code, start) => {
+  let depth = 0;
+  for (let index = start; index < code.length; index += 1) {
+    if ("([{".includes(code[index])) depth += 1;
+    else if (")]}".includes(code[index]) && --depth === 0) return index;
+  }
+  return code.length;
+};
+
+const SWIFT_KEYWORDS = new Set(["as", "for", "if", "in", "is", "repeat", "where", "while"]);
+
+const hiddenProperties = (code) => {
+  const hits = [];
+  for (const match of code.matchAll(/\b(?:func\s+\w+|init[?!]?)\s*(?:<[^(){}]*>)?\s*(?=\()/g)) {
+    const open = match.index + match[0].length;
+    const close = endOfGroup(code, open);
+    const header = /^[^{}]*?\{/.exec(code.slice(close + 1));
+    if (!header || /\b(?:func|var|let|init)\b/.test(header[0])) continue;
+    const start = close + header[0].length;
+    const body = code.slice(start, endOfGroup(code, start) + 1);
+    for (const [, label, name] of code.slice(open, close).matchAll(/[(,]\s*([A-Za-z]\w*)\s+([A-Za-z_]\w*)\s*:/g)) {
+      if (label === name || SWIFT_KEYWORDS.has(label)) continue;
+      const redeclared = `\\b(?:let|var)\\s+${label}\\b|\\{\\s*(?:\\[[^\\]]*\\]\\s*)?\\(?[^{}()]*\\b${label}\\b[^{}()]*\\)?\\s*in\\b`;
+      if (new RegExp(redeclared).test(body)) continue;
+      for (const use of body.matchAll(new RegExp(`(?<![\\w.])${label}\\b(?!\\s*\\()`, "g"))) {
+        const isArgumentLabel = /[(,]\s*$/.test(body.slice(0, use.index)) && /^\s*:/.test(body.slice(use.index + label.length));
+        if (!isArgumentLabel) hits.push(start + use.index);
+      }
+    }
+  }
+  return hits;
+};
+
 export const TRANSPILE_RULES = [
   {
     id: "function-reference",
@@ -123,6 +156,11 @@ export const TRANSPILE_RULES = [
     id: "two-value-on-change",
     find: (code) => twoValueOnChanges(code),
     message: "SkipUI can restore a null old value into a two-value onChange and crash; use the zero-value overload in transpiled code",
+  },
+  {
+    id: "label-hides-property",
+    find: hiddenProperties,
+    message: "Skip names the Kotlin parameter after the outside label, so this reads the argument and not the property; write `self.` in front of it",
   },
 ];
 
