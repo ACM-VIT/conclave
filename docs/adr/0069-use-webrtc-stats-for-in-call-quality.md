@@ -14,3 +14,12 @@ Use WebRTC quality and emergency signals for each direction once that direction 
 For browsers that support the Network Information API, a visible camera with a good consumer score can probe a higher layer once receive stats are available and the call has no receive continuity risk. The probe keeps its existing time limits and data saver check. The original browser support boundary preserves the probe behavior on browsers without the API.
 
 The SFU still determines which layers fit the listener's link. The client must ask for a higher layer before the SFU can send it.
+
+## Code
+
+- `apps/web/src/app/hooks/useConnectionQuality.ts` selects the quality and emergency signals for each direction.
+- `apps/web/src/app/lib/connection-quality-policy.ts` limits `hasBrowserMediaEmergencyEvidence` to directions without WebRTC measurements.
+- `apps/web/src/app/hooks/useMeetMediaSettings.ts` applies camera settings in `applyCameraBaseQuality`.
+- `apps/web/src/app/hooks/useMeetMedia.ts` and `apps/web/src/app/hooks/useMeetSocket.ts` use those signals when creating media tracks and consumers.
+- `apps/web/src/app/meets-client.tsx` sets `browserAllowsFairWebcamLayerRecovery` from receive stats and continuity risk.
+- `apps/web/test/connection-quality-recovery.test.tsx` covers recovery, startup emergency and Data Saver.
