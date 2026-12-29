@@ -17,6 +17,7 @@ const originalCloudflareBaseUrl = process.env.CLOUDFLARE_BROWSER_RUN_BASE_URL;
 afterEach(async () => {
   await shutdownBrowserBackend();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   if (originalBackend === undefined) delete process.env.SFU_BROWSER_BACKEND;
   else process.env.SFU_BROWSER_BACKEND = originalBackend;
   if (originalServiceUrl === undefined) delete process.env.BROWSER_SERVICE_URL;
@@ -153,6 +154,26 @@ describe("external browser service errors", () => {
     expect(second).toEqual(first);
     expect(third).toEqual(first);
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("browser backend choice", () => {
+  it("leaves BROWSER_PROVIDER to the standalone browser service", async () => {
+    vi.stubEnv("SFU_BROWSER_BACKEND", undefined);
+    vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", undefined);
+    vi.stubEnv("CLOUDFLARE_BROWSER_RUN_TOKEN", undefined);
+    vi.stubEnv("CLOUDFLARE_API_TOKEN", undefined);
+    vi.stubEnv("BROWSER_PROVIDER", "kitesurf");
+    vi.stubEnv("BROWSER_SERVICE_URL", "https://browser-service.test");
+    const capabilities = { provider: "kitesurf", audio: false, video: false, agentic: true };
+    const fetchMock = vi.fn(async () => Response.json({ capabilities }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(getBrowserServiceCapabilities()).resolves.toEqual(capabilities);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://browser-service.test/capabilities",
+      expect.objectContaining({ method: "GET" }),
+    );
   });
 });
 

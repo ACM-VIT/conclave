@@ -17,7 +17,6 @@ The config is a hand-picked list of rules, each of which catches a bug class or 
 
 - Lint output is short and every finding is worth reading.
 - A new rule needs the packages to be clean on it first, since there are no warnings.
-- `packages/ui-tokens` has no tsconfig, so it only gets the syntax-level rules. An issue tracks adding one.
 
 ## Alternatives considered
 
