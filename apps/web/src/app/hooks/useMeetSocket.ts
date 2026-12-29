@@ -581,13 +581,15 @@ const getConnectionStatsNetworkProfile = (
     direction === "publish"
       ? stats?.publishEmergencyMode
       : stats?.receiveEmergencyMode;
+  const rtcQuality =
+    direction === "publish" ? stats?.rtcPublishQuality : stats?.rtcReceiveQuality;
   const quality: ConnectionQuality =
     statsQuality && statsQuality !== "unknown"
       ? statsQuality
       : getBrowserMediaAdaptationQuality(snapshot);
 
   if (
-    hasBrowserMediaEmergencyEvidence(snapshot) ||
+    hasBrowserMediaEmergencyEvidence(snapshot, rtcQuality) ||
     (statsEmergency === true && quality !== "good")
   ) {
     return "emergency";
@@ -1560,7 +1562,10 @@ export function useMeetSocket({
         baseProfile,
         availableOutgoingBitrateBps: stats?.availableOutgoingBitrate,
         emergencyMode:
-          hasBrowserMediaEmergencyEvidence(browserNetwork) ||
+          hasBrowserMediaEmergencyEvidence(
+            browserNetwork,
+            stats?.rtcPublishQuality,
+          ) ||
           (stats?.publishEmergencyMode === true &&
             stats.publishAdaptationQuality !== "good"),
         browserNetwork,
@@ -1635,11 +1640,13 @@ export function useMeetSocket({
     [producerSlotOrder, userId],
   );
 
+  const forgetCameraDelivery = useCallback(() => {
+    updateMediaPathRecovery({ type: "send-stream-disabled", stream: "camera" });
+  }, [updateMediaPathRecovery]);
+
   useEffect(() => deviceIntents.subscribe(() => {
-    if (!deviceIntents.get().video.chosen) {
-      updateMediaPathRecovery({ type: "send-stream-disabled", stream: "camera" });
-    }
-  }), [deviceIntents, updateMediaPathRecovery]);
+    if (!deviceIntents.get().video.chosen) forgetCameraDelivery();
+  }), [deviceIntents, forgetCameraDelivery]);
 
   const shouldPlayJoinLeaveSound = useCallback(
     (type: "join" | "leave", targetUserId: string) => {
@@ -11936,6 +11943,7 @@ export function useMeetSocket({
     joinRoom,
     joinRoomById,
     retryReconnect,
+    forgetCameraDelivery,
     mediaPathHealth,
     reconnectRecoveryStatus,
     admittedAt,

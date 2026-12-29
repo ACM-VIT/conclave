@@ -2,6 +2,7 @@
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { releaseAllCaptures } from "../src/app/lib/media-captures";
+import { CAMERA_QUALITY_PRESETS } from "../src/app/lib/media-quality-settings";
 import {
   createInCallRig,
   installMediaWorld,
@@ -428,6 +429,70 @@ describe("a chosen device ends up sending", () => {
     expect(notLive(world, rig.rig())).toEqual([]);
     expect(opened("video")).toBe(2);
     expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("new camera settings wait until the upload can carry the camera again", async () => {
+    const rig = await join({ mic: false });
+    const constrain = vi.spyOn(liveCameraTrack(rig), "applyConstraints");
+    const published = world.producers.length;
+    await act(async () => rig.rig().setCameraHeldBack(true));
+
+    await act(async () => rig.rig().setCameraSettings({ preset: "data-saver", ...CAMERA_QUALITY_PRESETS["data-saver"] }));
+    await rig.settle();
+    expect(constrain).not.toHaveBeenCalled();
+    expect(world.producers.length).toBe(published);
+
+    await act(async () => rig.rig().setCameraHeldBack(false));
+    await rig.settle();
+    expect(constrain).toHaveBeenCalledWith(expect.objectContaining({ height: expect.objectContaining({ ideal: 360 }) }));
+    expect(notLive(world, rig.rig())).toEqual([]);
+  });
+
+  it("camera settings queued before an upload pause wait until it ends", async () => {
+    const rig = await join({ mic: false });
+    const constrain = vi.spyOn(liveCameraTrack(rig), "applyConstraints");
+    const smaller = expect.objectContaining({ height: expect.objectContaining({ ideal: 360 }) });
+    world.holds.add("applyConstraints");
+    await act(async () => rig.rig().setCameraSettings({ preset: "studio", ...CAMERA_QUALITY_PRESETS.studio }));
+    await until("the first settings change", () => pendingOf("applyConstraints") === 1);
+    await act(async () => rig.rig().setCameraSettings({ preset: "data-saver", ...CAMERA_QUALITY_PRESETS["data-saver"] }));
+    await act(async () => rig.rig().setCameraHeldBack(true));
+    await releaseAll(rig);
+    expect(constrain).not.toHaveBeenCalledWith(smaller);
+
+    await act(async () => rig.rig().setCameraHeldBack(false));
+    await rig.settle();
+    expect(constrain).toHaveBeenCalledWith(smaller);
+  });
+
+  it("a video quality from the server waits until the upload can carry the camera again", async () => {
+    const rig = await join({ mic: false });
+    const constrain = vi.spyOn(liveCameraTrack(rig), "applyConstraints");
+    await act(async () => rig.rig().setCameraHeldBack(true));
+    await act(async () => rig.dispatch("setVideoQuality", { quality: "low" }));
+    await rig.settle();
+    expect(constrain).not.toHaveBeenCalled();
+
+    await act(async () => rig.rig().setCameraHeldBack(false));
+    await rig.settle();
+    expect(constrain).toHaveBeenCalled();
+    expect(rig.rig().refs.videoQualityRef.current).toBe("low");
+  });
+
+  it("no camera topology is swapped while the upload cannot carry the camera", async () => {
+    const rig = await join({ mic: false });
+    const camera = rig.rig().refs.videoProducerRef.current!.id;
+    const published = world.producers.length;
+    await act(async () => rig.rig().setCameraHeldBack(true));
+    let result: unknown;
+    await act(async () => {
+      result = await rig.rig().media.replaceWebcamProducerTopology({
+        target: "single-receiver", expectedProducerId: camera, quality: "standard", networkProfile: "good",
+        transition: { fromProducerId: camera, nonce: "offer" },
+      });
+    });
+    expect(result).toMatchObject({ status: "failed", retryable: true });
+    expect(world.producers.length).toBe(published);
   });
 
   it("camera recovery whose publish finishes after Turn off camera closes what it published", async () => {
