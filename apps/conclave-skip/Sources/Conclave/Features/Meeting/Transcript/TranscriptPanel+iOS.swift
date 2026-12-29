@@ -788,7 +788,7 @@ private struct TranscriptPanelAskList: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: CGFloat(DesignTokens.space20)) {
                         ForEach(ids, id: \.self) { id in
-                            TranscriptPanelAskRow(row: thread.row(id), onRetry: { transcript.retryAsk(rowId: id) })
+                            TranscriptPanelAskRow(row: thread.row(id), phase: transcript.snapshot.phase, onRetry: { transcript.retryAsk(rowId: id) })
                                 .id(id)
                         }
                         if !TranscriptPanelPlatform.usesScrollGeometry {
@@ -909,6 +909,7 @@ private struct TranscriptPanelAskFollowLeaf: View {
 
 private struct TranscriptPanelAskRow: View {
     let row: AskRow
+    let phase: LiveNotesPhase
     let onRetry: () -> Void
 
     var body: some View {
@@ -957,6 +958,9 @@ private struct TranscriptPanelAskRow: View {
                 }
         case .error, .notSent, .timedOut:
             VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space4)) {
+                if !row.answerText.isEmpty {
+                    AssistantMarkdownView(blocks: row.blocks, identifier: "transcript.ask." + row.id + ".markdown")
+                }
                 Label {
                     Text(TranscriptCopy.askState(row.state, errorText: row.errorText))
                         .lineLimit(4)
@@ -967,12 +971,14 @@ private struct TranscriptPanelAskRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(HostingTheme.secondaryText)
-                Button(TranscriptCopy.tryAgain, action: onRetry)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.borderless)
-                    .tint(HostingTheme.coralText)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("transcript.ask." + row.id + ".retry")
+                if AskRowPolicy.offersRetry(row.state, phase: phase) {
+                    Button(TranscriptCopy.tryAgain, action: onRetry)
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderless)
+                        .tint(HostingTheme.coralText)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("transcript.ask." + row.id + ".retry")
+                }
             }
             .accessibilityIdentifier("transcript.ask." + row.id + ".answer")
         }

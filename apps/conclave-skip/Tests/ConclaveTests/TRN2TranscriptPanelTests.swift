@@ -541,9 +541,9 @@ struct TRN2TranscriptPanelTests {
     }
 
     @Test func viewPolicyTables() {
-        #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable) == .relayUnavailable)
-        #expect(TranscriptViewPolicy.body(phase: .takeoverNeeded, relay: .available) == .startCard)
-        #expect(TranscriptViewPolicy.body(phase: .ended, relay: .unavailable) == .content)
+        #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable, hasContent: false) == .relayUnavailable)
+        #expect(TranscriptViewPolicy.body(phase: .takeoverNeeded, relay: .available, hasContent: true) == .startCard)
+        #expect(TranscriptViewPolicy.body(phase: .ended, relay: .unavailable, hasContent: true) == .content)
         #expect(TranscriptViewPolicy.status(phase: .live, link: .reconnecting) == .reconnecting)
         #expect(TranscriptViewPolicy.status(phase: .ended, link: .reconnecting) == .ended)
         #expect(TranscriptViewPolicy.host(phase: .live, controllerName: "", controllerUserId: "", localUserId: "me") == .following)
