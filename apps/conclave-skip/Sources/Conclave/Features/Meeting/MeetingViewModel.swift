@@ -3486,6 +3486,7 @@ final class MeetingViewModel {
         } else {
             state.participants.removeAll()
             state.displayNames.removeAll()
+            state.voiceAssistants = []
             state.pendingUsers.removeAll()
         }
         state.hasInitialPresenceSnapshot = false
@@ -4247,6 +4248,10 @@ final class MeetingViewModel {
     }
 
     private func applyUserJoinedNotification(_ notification: UserJoinedNotification) {
+        if isCurrentRoomEvent(notification.roomId), let session = VoiceAssistantSeat.session(notification.userId),
+           !state.voiceAssistants.contains(session) {
+            state.voiceAssistants.append(session)
+        }
         guard isCurrentRoomEvent(notification.roomId),
               let userId = normalizedParticipantUserId(notification.userId),
               state.isRemoteParticipantUserId(userId) else { return }
@@ -4267,6 +4272,10 @@ final class MeetingViewModel {
         _ notification: UserLeftNotification,
         context: SocketEventContext
     ) async {
+        if isCurrentSocketEvent(context, roomId: notification.roomId),
+           let session = VoiceAssistantSeat.session(notification.userId) {
+            state.voiceAssistants.removeAll { other in other == session }
+        }
         guard isCurrentSocketEvent(context, roomId: notification.roomId),
               let userId = normalizedParticipantUserId(notification.userId),
               state.isRemoteParticipantUserId(userId) else { return }
@@ -4781,6 +4790,7 @@ final class MeetingViewModel {
     func applyDisplayNameSnapshot(_ snapshot: DisplayNameSnapshotNotification) {
         guard isCurrentRoomEvent(snapshot.roomId) else { return }
         state.hasInitialPresenceSnapshot = true
+        state.voiceAssistants = snapshot.users.compactMap { user in VoiceAssistantSeat.session(user.userId) }
 
         var nextNames = state.displayNames
         var snapshotRemoteUserIds = Set<String>()
@@ -8484,6 +8494,7 @@ final class MeetingViewModel {
             liveNotesProviders: liveNotesProviders(),
             agreedLiveNotesProviders: AIProviderPolicy.encoded(
                 shell.aiConsent.agreedLiveNotes(startedAt: transcriptState.sessionStartedAtMillis)),
+            untoldAssistants: AIProviderPolicy.encoded(shell.aiConsent.untoldAssistants(state.voiceAssistants)),
             catchUpMinutes: CatchUpPolicy.minutes(phase: transcriptState.phase,
                                                   sessionStartedAtMillis: transcriptState.sessionStartedAtMillis,
                                                   joinedAtMillis: presenceJoinedAtMillis,
@@ -10778,6 +10789,7 @@ final class MeetingViewModel {
         people.resetParticipantAudio()
         state.participants.removeAll()
         state.displayNames.removeAll()
+        state.voiceAssistants = []
         state.pendingUsers.removeAll()
         state.hasInitialPresenceSnapshot = false
         state.resetParticipantJoinSerials()
@@ -12874,6 +12886,7 @@ final class MeetingViewModel {
 
         let (responseData, response) = try await URLSession.shared.data(for: request)
         let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if statusCode == 403 { try AIConsentRefusal.check(responseData) }
         let result = try? JSONDecoder().decode(ChatImageUploadResult.self, from: responseData)
         if statusCode >= 200, statusCode < 300, let image = result?.image {
             return image

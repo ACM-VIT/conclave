@@ -639,6 +639,7 @@
     <string name="stg_banner_share_stalled">Your screen share isn’t sending. Return to the shared screen or share again.</string>
     <string name="stg_banner_notice_from">From %1$s:</string>
     <string name="stg_banner_live_notes">Live notes are on. What you say is sent to %1$s to write captions and notes.</string>
+    <string name="stg_banner_voice_assistant">The voice assistant is on. What you say, your name, the chat and live notes are sent to %1$s.</string>
     <plurals name="stg_banner_catch_up">
         <item quantity="one">Catch up on the last %1$d min</item>
         <item quantity="other">Catch up on the last %1$d min</item>

@@ -429,6 +429,11 @@ final class MeetingState {
     var displayNames: [String: String] = [:] {
         didSet { onStageInputChanged?(); onChatInputChanged?(ChatInputChange.roster); onPeopleInputChanged?() }
     }
+    var voiceAssistants: [String] = [] {
+        didSet {
+            if oldValue != voiceAssistants { onStageInputChanged?() }
+        }
+    }
     var pendingUsers: [String: String] = [:] {
         didSet {
             pendingUserRows = PendingUserRowsPolicy.sortedRows(from: pendingUsers)

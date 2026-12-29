@@ -66,6 +66,7 @@ private fun NoticeBanners(stage: StagePresenter, modifier: Modifier = Modifier) 
         .padding(top = geometry.bannerTop.dp, bottom = (geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP).dp)
         .verticalScroll(rememberScrollState())) {
         NoticeBannerLane(stage, stage.aiNotice, "stage.aiNotice")
+        NoticeBannerLane(stage, stage.assistantNotice, "stage.assistantNotice")
         NoticeBannerLane(stage, stage.banner, "stage.banner")
     }
 }
@@ -204,6 +205,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     NoticeKind.hostNotice -> if (notice.name.isEmpty()) notice.serverText
         else conclaveString("stg_banner_notice_from", notice.name) + " " + notice.serverText
     NoticeKind.liveNotesStarted -> liveNotesNoticeOf(LocalContext.current, notice.detail)
+    NoticeKind.voiceAssistant -> conclaveString("stg_banner_voice_assistant", AIProviderPolicy.openAI)
     NoticeKind.catchUp -> conclavePlural("stg_banner_catch_up", notice.count, notice.count)
     NoticeKind.audioOnly -> conclaveString("stg_banner_audio_only")
     NoticeKind.veryPoorConnection -> conclaveString("stg_banner_poor_connection")
