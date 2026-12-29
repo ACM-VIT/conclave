@@ -154,8 +154,30 @@ class ACT7AppHostBridgeTests {
         assertTrue(presenter.model.wantsWebView)
         assertEquals(AppHostPhase.opening, presenter.model.phase)
         assertTrue(relay.attachBridge(appSessionId = relay.appSessionId) {})
+        presenter.fireReadyTimeout(appSessionId = relay.appSessionId, reloadSerial = presenter.model.reloadSerial - 1)
+        presenter.fireReadyTimeout(appSessionId = "earlier-app", reloadSerial = presenter.model.reloadSerial)
+        assertEquals(AppHostIssue.none, presenter.model.issue)
         presenter.fireReadyTimeout(appSessionId = relay.appSessionId, reloadSerial = presenter.model.reloadSerial)
         assertEquals(AppHostIssue.timedOut, presenter.model.issue)
+    }
+
+    @Test fun anEarlierAppCannotTouchTheOneThatIsOpen() {
+        val relay = ActiveAppSession()
+        relay.bundleOrigin = AppBridgeProtocol.androidOrigin
+        relay.begin(appId = "watch", callSessionId = call, isReadOnly = false)
+        val earlier = relay.appSessionId
+        relay.begin(appId = "whiteboard", callSessionId = call, isReadOnly = false)
+        val snapshot = AppsSyncResponse(syncMessage = skip.foundation.Data(platformValue = byteArrayOf(1)), stateVector = null, awarenessUpdate = null)
+
+        assertFalse(relay.attachBridge(appSessionId = earlier) {})
+        assertTrue(relay.attachBridge(appSessionId = relay.appSessionId) {})
+        relay.acceptPrimedSnapshot(snapshot, appSessionId = earlier)
+        assertFalse(relay.hasHeldSnapshot)
+        relay.embedFailed(appSessionId = earlier, issue = AppHostIssue.rendererGone)
+        assertEquals(ActiveAppLifecycle.opening, relay.lifecycle)
+
+        relay.acceptPrimedSnapshot(snapshot, appSessionId = relay.appSessionId)
+        assertTrue(relay.hasHeldSnapshot)
     }
 
     @Test fun rendererLossOnlyBlocksStageChangeForUnverifiedLocalEdits() {
