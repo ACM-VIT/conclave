@@ -670,7 +670,12 @@ describe("room lookup across the lease renew await", () => {
 });
 
 describe("transport creation across its await", () => {
-  it("closes a transport created for a seat the socket no longer holds", async () => {
+  it.each([
+    ["producer", "leaves the room"],
+    ["consumer", "leaves the room"],
+    ["producer", "switches to another room"],
+    ["consumer", "switches to another room"],
+  ] as const)("closes a new %s transport when the socket %s before it is ready", async (direction, change) => {
     const handlers = new Map<string, Handler>();
     const socket = {
       id: "s1",
@@ -678,7 +683,7 @@ describe("transport creation across its await", () => {
     } as unknown as Socket;
     let resolveTransport!: (transport: unknown) => void;
     const close = vi.fn();
-    const client = { id: "u#1", isObserver: false, producerTransport: null } as unknown as Client;
+    const client = { id: "u#1", isObserver: false, producerTransport: null, consumerTransport: null } as unknown as Client;
     const room = {
       createWebRtcTransport: vi.fn(() => new Promise((resolve) => { resolveTransport = resolve; })),
       getClient: (id: string) => (id === "u#1" ? client : undefined),
@@ -689,15 +694,19 @@ describe("transport creation across its await", () => {
     registerTransportHandlers(context);
 
     const callback = vi.fn();
-    const pending = handlers.get("createProducerTransport")!(...[callback] as never[]);
-    // The socket disconnects while mediasoup is creating the transport.
-    context.currentRoom = null;
-    context.currentClient = null;
+    const event = direction === "producer" ? "createProducerTransport" : "createConsumerTransport";
+    const pending = handlers.get(event)!(...[callback] as never[]);
+    const nextSeat = { id: "u#2", producerTransport: null, consumerTransport: null } as unknown as Client;
+    const switched = change === "switches to another room";
+    context.currentRoom = switched ? ({ getClient: () => nextSeat } as unknown as Room) : null;
+    context.currentClient = switched ? nextSeat : null;
     resolveTransport({ id: "t1", close, on: vi.fn(), observer: { on: vi.fn() } });
     await pending;
 
     expect(close).toHaveBeenCalledOnce();
-    expect(client.producerTransport).toBeNull();
+    for (const seat of [client, nextSeat]) {
+      expect(seat).toMatchObject({ producerTransport: null, consumerTransport: null });
+    }
     expect(callback).toHaveBeenCalledWith({ error: "Left the room while creating the transport" });
   });
 });
