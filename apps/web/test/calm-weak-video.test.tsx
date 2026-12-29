@@ -175,6 +175,8 @@ describe("a camera whose frames stopped arriving", () => {
     joinCall({ videoStream: new MediaStream() });
     passTime(2, 10);
     passTime(5, 0);
+    joinCall({ videoStream: null });
+    passTime(1, 0);
     const retried = new MediaStream();
     joinCall({ videoStream: retried });
     passTime(1, 0);

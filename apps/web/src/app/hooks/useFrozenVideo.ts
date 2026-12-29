@@ -14,15 +14,15 @@ import {
 
 export function useFrozenVideo(
   videoRef: RefObject<HTMLVideoElement | null>,
-  isCameraShown: boolean,
+  isCameraOn: boolean,
 ): boolean {
   const [isFrozen, setIsFrozen] = useState(false);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !isCameraShown) return;
+    if (!video || !isCameraOn) return;
     return watchForFrozenVideo(video, setIsFrozen);
-  }, [videoRef, isCameraShown]);
+  }, [videoRef, isCameraOn]);
 
   return isFrozen;
 }

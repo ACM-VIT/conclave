@@ -3424,7 +3424,7 @@ const OverflowGalleryTile = memo(function OverflowGalleryTile({
 
   const isVideoFrozen = useFrozenVideo(
     videoRef,
-    Boolean(videoStream) && !isRenderingScreenShare,
+    !participant.isCameraOff && !isRenderingScreenShare,
   );
   const showPlaceholder = !videoStream || isVideoFrozen;
   const tileLabel = truncateDisplayName(displayName, 18);

@@ -13,7 +13,7 @@ Three facts shaped the web version:
 
 - `requestVideoFrameCallback` is the only frame signal that works everywhere. In Chrome, WebKit and Firefox it fires for shown and for `display: none` videos, stops when frames stop, and survives a change of `srcObject`. `getVideoPlaybackQuality` counts nothing in Firefox, and `currentTime` keeps running without frames.
 - It does not fire in a background tab.
-- When a camera stalls, the client swaps in a new stream, often one that is stuck too.
+- When a camera stalls, the client drops its stream and adds a new one, often one that is stuck too.
 
 ## Decision
 
@@ -22,7 +22,7 @@ A remote camera tile looks every 500 ms whether a new frame arrived.
 - **8 looks in a row without a frame, 4 seconds:** the tile shows the person's avatar.
 - **3 looks with frames, never 2 seconds apart:** the picture comes back. A short burst on a dead link does not bring it back for a moment, and a camera at one frame per second still returns.
 
-The video element stays mounted and hidden, so the tile keeps its size and the frames that bring the picture back can be seen. The watch follows the tile's camera and not its stream, so a swapped stream does not show a dead picture again. Time in a background tab does not count. A shared screen may stand still and is never hidden.
+The video element stays mounted and hidden, so the tile keeps its size and the frames that bring the picture back can be seen. The watch lasts as long as the person's camera is on and does not start over with a new stream, so a retried stream does not show a black tile. Time in a background tab does not count. A shared screen may stand still and is never hidden.
 
 One-time tips wait while any camera is stuck, while the connection is poor and while the call reconnects. A tip that leaves this way is not used up.
 
