@@ -19,7 +19,10 @@ afterEach(async () => {
 
 const browserHint = { effectiveType: "3g", downlink: 1.3, rtt: 1100, saveData: false };
 
-const mount = async (connection?: typeof browserHint) => {
+const mount = async (
+  connection?: typeof browserHint,
+  direction: "receive" | "publish" = "receive",
+) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("navigator", { connection });
   vi.useFakeTimers();
@@ -34,10 +37,14 @@ const mount = async (connection?: typeof browserHint) => {
       producerTransportRef,
       enabled: true,
     });
+    const [quality, isEmergency] =
+      direction === "receive"
+        ? [stats.receiveAdaptationQuality, stats.receiveEmergencyMode]
+        : [stats.publishAdaptationQuality, stats.publishEmergencyMode];
     return (
       <output>
         {stats.quality}/{stats.emergencyMode ? "emergency" : "normal"}{" "}
-        {stats.receiveAdaptationQuality}/{stats.receiveEmergencyMode ? "emergency" : "normal"}
+        {quality}/{isEmergency ? "emergency" : "normal"}
       </output>
     );
   }
@@ -77,7 +84,7 @@ const mount = async (connection?: typeof browserHint) => {
           currentRoundTripTime: rttMs / 1000,
         }],
         ["video", {
-          type: "inbound-rtp",
+          type: direction === "receive" ? "inbound-rtp" : "remote-inbound-rtp",
           kind: "video",
           jitter: jitterMs / 1000,
           packetsReceived,
@@ -87,7 +94,7 @@ const mount = async (connection?: typeof browserHint) => {
         }],
       ]),
     );
-    consumerTransportRef.current = transport;
+    (direction === "receive" ? consumerTransportRef : producerTransportRef).current = transport;
     await act(async () => vi.advanceTimersByTimeAsync(2000));
   };
   return { sample, quality: () => host.textContent };
@@ -113,13 +120,27 @@ it("recovers call quality while Chrome's HTTP estimate stays at 3g", async () =>
   expect(call.quality()).toBe("good/normal good/normal");
 });
 
-it("clears browser-only media emergency when receive stats are healthy", async () => {
-  const call = await mount({ ...browserHint, downlink: 0.25 });
-  expect(call.quality()).toBe("poor/emergency poor/emergency");
+it.each(["receive", "publish"] as const)(
+  "clears browser-only %s emergency when its stats are healthy",
+  async (direction) => {
+    const call = await mount({ ...browserHint, downlink: 0.25 }, direction);
+    expect(call.quality()).toBe("poor/emergency poor/emergency");
 
-  await call.sample(recovered);
-  expect(call.quality()).toBe("good/normal good/normal");
-});
+    await call.sample(recovered);
+    expect(call.quality()).toBe("good/normal good/normal");
+  },
+);
+
+it.each(["receive", "publish"] as const)(
+  "stays in %s emergency while a weak link has not shown its loss yet",
+  async (direction) => {
+    const call = await mount({ ...browserHint, effectiveType: "slow-2g", downlink: 0.25 }, direction);
+    for (let i = 0; i < 4; i++) {
+      await call.sample(weak);
+      expect(call.quality()).toBe("poor/emergency poor/emergency");
+    }
+  },
+);
 
 it("keeps data saver enabled on a healthy call", async () => {
   const call = await mount({ ...browserHint, saveData: true });

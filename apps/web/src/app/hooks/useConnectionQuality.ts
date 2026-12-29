@@ -15,6 +15,8 @@ import {
   getSustainedReceiveEmergencyLoss,
   hasBrowserMediaEmergencyEvidence,
   hasReceiveContinuityRisk,
+  RECEIVE_EMERGENCY_MIN_SAMPLES,
+  unsettledUntilLossIsMeasured,
   updateRollingPacketLoss,
   type NetworkQuality,
   type PacketLossWindowSample,
@@ -1056,7 +1058,10 @@ export function useConnectionQuality({
       const publishEmergencyMode =
         hasBrowserMediaEmergencyEvidence(
           browserNetwork,
-          observedPublishQuality,
+          unsettledUntilLossIsMeasured(
+            observedPublishQuality,
+            publishLoss !== null,
+          ),
         ) ||
         deriveDirectionalEmergencyMode({
           rttMs: null,
@@ -1072,7 +1077,10 @@ export function useConnectionQuality({
       const receiveEmergencyMode =
         hasBrowserMediaEmergencyEvidence(
           browserNetwork,
-          observedReceiveQuality,
+          unsettledUntilLossIsMeasured(
+            observedReceiveQuality,
+            receiveLossSnapshot.sampleCount >= RECEIVE_EMERGENCY_MIN_SAMPLES,
+          ),
         ) ||
         deriveDirectionalEmergencyMode({
           rttMs: null,

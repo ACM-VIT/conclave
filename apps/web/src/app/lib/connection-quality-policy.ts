@@ -15,6 +15,12 @@ export const hasBrowserMediaEmergencyEvidence = (
     (downlinkMbps !== null && downlinkMbps <= 0.3) ||
     (saveData === true && downlinkMbps !== null && downlinkMbps <= 0.35));
 
+export const unsettledUntilLossIsMeasured = (
+  rtcQuality: NetworkQuality,
+  isLossMeasured: boolean,
+): NetworkQuality =>
+  rtcQuality === "poor" && !isLossMeasured ? "unknown" : rtcQuality;
+
 export const getBrowserMediaAdaptationQuality = ({
   effectiveType,
   saveData,
