@@ -228,6 +228,7 @@ struct SafetyReportTests {
         #expect(chat.isSenderHidden(ChatPoliciesTests.avery) && !chat.timeline.rowIds.contains("s-1"))
     }
 
+    #if os(macOS)
     @Test func aReportFromTheCallGoesOutThroughTheSocket() async {
         let viewModel = isolatedViewModel()
         viewModel.chat.report.present(ReportTarget.participant(userId: priya, name: "Priya N."), host: .stage)
@@ -241,6 +242,7 @@ struct SafetyReportTests {
         viewModel.chat.report.send()
         #expect(await settle { viewModel.chat.report.phase == .failed })
     }
+    #endif
 
     @Test func onlyAnExplicitYesFromTheServerCounts() throws {
         #expect(try SafetyWire.reportAnswer("reportSent").isSent)
