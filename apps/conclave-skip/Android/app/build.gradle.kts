@@ -104,6 +104,10 @@ kotlin {
     }
 }
 
+tasks.configureEach {
+    outputs.doNotCacheIf("app outputs carry configured URLs and keys") { true }
+}
+
 android {
     namespace = group as String
 
