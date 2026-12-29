@@ -35,7 +35,7 @@ vi.mock("../server/socket/rateLimit.js", () => ({
 }));
 
 type Handler = (...args: unknown[]) => Promise<void> | void;
-type LongShotView = { turnPlayerId: string; lastMiss: { text: string; reason: string } | null };
+type LongShotView = { prompt: string; turnPlayerId: string; lastMiss: { text: string; reason: string } | null };
 type LongShotPlayer = { answer: { text: string } | null; lastMiss: { reason: string } | null };
 
 const T0 = 1_800_000_000_000;
@@ -279,5 +279,17 @@ describe("a Long Shot answer that is not on the list", () => {
     const toOpenAi = JSON.stringify(decide.mock.calls[2]);
     expect(toOpenAi).toContain("Vlei cherry");
     expect(toOpenAi).not.toMatch(/Zzyzx|Quokka/);
+  });
+
+  it("goes out without a word about which listed answers others gave", async () => {
+    const { room, answer, longShot } = meeting();
+    await longShot({ mode: "fuse" });
+    const view = () => room.gameSession!.getPublicState().view as LongShotView;
+    const holder = () => view().turnPlayerId as "host" | "ana";
+    const question = LONG_SHOT_BANK.find(({ prompt }) => prompt === view().prompt)!;
+    await answer(holder(), question.obvious[0]);
+    await answer(holder(), offList, ["cloudflare"]);
+    expect(decide).toHaveBeenCalledTimes(1);
+    expect(decide.mock.calls[0][0].questions).not.toHaveProperty("repeat");
   });
 });

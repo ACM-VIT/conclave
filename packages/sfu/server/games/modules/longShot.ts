@@ -495,7 +495,7 @@ export const prepareLongShotAnswer = async (
     state.mode === "fuse"
       ? prompt.answers.filter(
           (answer) =>
-            state.used.includes(answer.id) && (!answer.judged || answer.judgedBy === ctx.company),
+            state.used.includes(answer.id) && answer.judged && answer.judgedBy === ctx.company,
         )
       : [];
   const cacheKey = `verdict:${state.promptIndex}:${prompt.prompt}:${JSON.stringify(text)}:${used.map((answer) => answer.id).join(",")}`;
