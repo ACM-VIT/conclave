@@ -54,6 +54,7 @@ export type RoomRecoveryRecord = {
   coHostUserKeys: string[];
   guestPasses: Record<string, string[]>;
   webinarDemotedPrincipals: string[];
+  webinarInviteCodeHash: string | null;
   generation?: number;
   passGeneration?: number;
   earlierPassGenerations?: PassGeneration[];
@@ -94,6 +95,7 @@ export type LostRoom = {
   readmissionRequiredUserKeys: string[];
   guestPasses: Record<string, string[]>;
   webinarDemotedPrincipals: string[];
+  webinarInviteCodeHash: string | null;
   // After this no pass from the lost call can still be good, so the room is
   // anyone's to open again.
   claimableUntil: number;
@@ -188,6 +190,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
     coHostUserKeys,
     guestPasses = {},
     webinarDemotedPrincipals = [],
+    webinarInviteCodeHash = null,
     generation,
     passGeneration,
     earlierPassGenerations,
@@ -205,6 +208,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
   if (coHostUserKeys !== undefined && !isStringList(coHostUserKeys)) return null;
   if (!isStringListRecord(guestPasses)) return null;
   if (!isStringList(webinarDemotedPrincipals)) return null;
+  if (webinarInviteCodeHash !== null && typeof webinarInviteCodeHash !== "string") return null;
   return {
     liveAt,
     hostUserKey,
@@ -219,6 +223,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
       coHostUserKeys ?? adminUserKeys.filter((userKey) => userKey !== temporaryHostUserKey),
     guestPasses,
     webinarDemotedPrincipals,
+    webinarInviteCodeHash,
     ...(typeof generation === "number" ? { generation } : {}),
     ...(typeof passGeneration === "number" ? { passGeneration } : {}),
     ...(isPassGenerationList(earlierPassGenerations) ? { earlierPassGenerations } : {}),
@@ -331,6 +336,7 @@ const NOTHING_RECORDED = {
   coHostUserKeys: [],
   guestPasses: {},
   webinarDemotedPrincipals: [],
+  webinarInviteCodeHash: null,
 } satisfies Partial<RoomRecoveryRecord>;
 
 // Rooms this SFU has seen finish, newest last. Such a room never writes
@@ -339,6 +345,7 @@ const FINISHED_ROOMS_KEPT = 10_000;
 
 export const createRoomRecoveryLedger = (
   store: RoomRecoveryStore,
+  webinarInviteCodeHashOf: (channelId: string) => string | null = () => null,
 ): RoomRecoveryLedger => {
   const finished = new Set<string>();
   const noteFinished = (writer: string) => {
@@ -423,6 +430,7 @@ export const createRoomRecoveryLedger = (
           ...room.usersNeedingReadmission,
         ]),
         webinarDemotedPrincipals: room.webinarDemotedPrincipals(),
+        webinarInviteCodeHash: webinarInviteCodeHashOf(room.channelId),
         ...(typeof room.ownershipGeneration === "number"
           ? {
               passGeneration: room.ownershipGeneration,
@@ -444,6 +452,7 @@ export const createRoomRecoveryLedger = (
       coHostUserKeys: [],
       guestPasses: {},
       webinarDemotedPrincipals: [],
+      webinarInviteCodeHash: null,
     });
   const saveRecord = (
     room: Pick<Room, "channelId" | "takesOverRecordOf">,
@@ -521,6 +530,7 @@ export const createRoomRecoveryLedger = (
                 readmissionRequiredUserKeys: record.readmissionRequiredUserKeys,
                 guestPasses: record.guestPasses,
                 webinarDemotedPrincipals: record.webinarDemotedPrincipals,
+                webinarInviteCodeHash: record.webinarInviteCodeHash,
                 claimableUntil: liveAt + LOST_ROOM_WINDOW_MS,
                 passGenerations:
                   record.passGeneration === undefined

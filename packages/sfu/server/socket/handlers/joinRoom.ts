@@ -57,8 +57,10 @@ import {
 } from "../../webinarNotifications.js";
 import {
   createDefaultWebinarRoomConfig,
+  getOrCreateWebinarRoomConfig,
   normalizeHostEmail,
   resolveWebinarLinkTarget,
+  setWebinarInviteCodeHash,
   toWebinarConfigSnapshot,
   verifyInviteCode,
 } from "../../webinar.js";
@@ -740,6 +742,12 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             // hosts again when they return, and the people a host had put out
             // still have to be let in.
             if (lost) {
+              if (lost.webinarInviteCodeHash && !state.webinarConfigs.has(roomChannelId)) {
+                setWebinarInviteCodeHash(
+                  getOrCreateWebinarRoomConfig(state.webinarConfigs, roomChannelId),
+                  lost.webinarInviteCodeHash,
+                );
+              }
               openedRoom.restoreLostCall(lost);
             }
             if (created) {

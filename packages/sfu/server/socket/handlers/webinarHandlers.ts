@@ -22,7 +22,7 @@ import type { Room } from "../../../config/classes/Room.js";
 import { forgetLostSeat, type ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
-import { getRoomChannelId } from "../../rooms.js";
+import { getRoomChannelId, noteRoomRunning } from "../../rooms.js";
 import { notifyRoomConfig, saveLiveWebinarCode } from "../../scheduledWebinarScheduler.js";
 import { STORE_UNAVAILABLE_MESSAGE } from "../../http/controlPlaneReplies.js";
 import { Logger } from "../../../utilities/loggers.js";
@@ -174,6 +174,7 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
           state.webinarConfigs,
           room.channelId,
         );
+        const codeBefore = webinarConfig.inviteCodeHash;
         const {
           changed: baseChanged,
           linkVersionBumped,
@@ -182,6 +183,7 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
           update,
         );
         let changed = baseChanged;
+        if (webinarConfig.inviteCodeHash !== codeBefore) noteRoomRunning(state, room);
 
         if (
           !disablingWebinar &&

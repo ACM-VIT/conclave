@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { updateWebinar, webinarById } from "../server/controlPlane/webinarCommands.js";
 import { done } from "../server/controlPlane/model.js";
 import type { ControlPlaneStore } from "../server/controlPlane/store.js";
-import { closeRecordedCalls, durable, startSfu, type Durable, type Sfu } from "./support/recordedCall.js";
+import { closeRecordedCalls, durable, sit, startSfu, type Durable, type Sfu } from "./support/recordedCall.js";
 import {
   account,
   CODE,
@@ -94,6 +94,23 @@ describe("a code the host saved during the webinar, once another SFU recovers th
     await host.ask("admin:endRoom", { message: "Done", delayMs: 0 });
     await vi.waitFor(() => expect(second.state.rooms.size).toBe(0));
     const next = await hostOf(first, ROOM);
+    expect(await next.ask("webinar:updateConfig", { enabled: true })).toMatchObject({ config: { requiresInviteCode: false } });
+  });
+});
+
+describe("a lost call nobody from it came back to", () => {
+  it("leaves no code behind for the people who meet there next", async () => {
+    const { first, second } = await twoSfus();
+    const before = await hostOf(first, ROOM);
+    await before.ask("webinar:updateConfig", { enabled: true, inviteCode: LIVE });
+    await drain(first);
+    const { who, sessionId } = account("Max");
+    const max = await sit(second, who, { roomId: ROOM, sessionId, claims: { allowRoomCreation: true } });
+    expect(await max.join()).toMatchObject({ status: "waiting" });
+
+    second.state.rooms.get(`conclave:${ROOM}`)!.endLostCall();
+
+    const next = await hostOf(second, ROOM);
     expect(await next.ask("webinar:updateConfig", { enabled: true })).toMatchObject({ config: { requiresInviteCode: false } });
   });
 });

@@ -2,7 +2,7 @@ import type { Worker } from "mediasoup/types";
 import { config as defaultConfig } from "../config/config.js";
 import { Room } from "../config/classes/Room.js";
 import type { NextMeetingLobby } from "./nextMeetingLobby.js";
-import type { WebinarLinkTarget, WebinarRoomConfig } from "./webinar.js";
+import { unscheduledCodeOf, type WebinarLinkTarget, type WebinarRoomConfig } from "./webinar.js";
 import { createMemoryBackend } from "./controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "./controlPlane/store.js";
 import type { LeasedRoom } from "./roomLease.js";
@@ -88,6 +88,7 @@ export const createSfuState = (options?: {
   const config = options?.config ?? defaultConfig;
   const workerPlan = planWorkers(config.workerSettings);
   const persistenceFence = createPersistenceFence();
+  const webinarConfigs: SfuState["webinarConfigs"] = new Map();
   return {
     workers: [],
     rooms: new Map(),
@@ -95,7 +96,7 @@ export const createSfuState = (options?: {
     nextMeetingLobbies: new Map(),
     workerRoomReservations: new Map(),
     endedRooms: new Map(),
-    webinarConfigs: new Map(),
+    webinarConfigs,
     webinarPublicationEpoch: 0,
     webinarLinks: new Map(),
     controlPlane: fenceControlPlane(options?.controlPlane ?? controlPlaneStore(createMemoryBackend()), persistenceFence),
@@ -109,6 +110,7 @@ export const createSfuState = (options?: {
     roomCommitsInFlight: new Map(),
     roomRecovery: createRoomRecoveryLedger(
       options?.roomRecoveryStore ?? createMemoryRoomRecoveryStore(),
+      (channelId) => unscheduledCodeOf(webinarConfigs.get(channelId)),
     ),
     transcriptRelays: createTranscriptRelayRegistry(config.transcriptRelay),
     workerPlan,

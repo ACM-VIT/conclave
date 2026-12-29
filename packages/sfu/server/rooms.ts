@@ -18,7 +18,7 @@ import { cleanupRoomBrowser } from "./socket/handlers/sharedBrowserHandlers.js";
 import type { DeferredRoomWrites, EndedRoom, SfuState } from "./state.js";
 import type { RecalledRoom } from "./roomRecoveryLedger.js";
 import { holdsRoomLease, type LeasedRoom } from "./roomLease.js";
-import { clearWebinarLinkSlug } from "./webinar.js";
+import { clearWebinarLinkSlug, setWebinarInviteCodeHash } from "./webinar.js";
 import {
   followMeetingsOpenedElsewhere,
   takeNextMeetingLobby,
@@ -494,7 +494,11 @@ const recordRecoverableChanges = (state: SfuState, room: Room): void => {
   room.onRecoverableChange = () => noteRoomRunning(state, room);
   // A lost call whose time ran out is a meeting that is over, as one that
   // emptied or was ended is.
-  room.onLostCallEnded = () => noteMeetingOver(state, room);
+  room.onLostCallEnded = () => {
+    const webinarConfig = state.webinarConfigs.get(room.channelId);
+    if (webinarConfig && !webinarConfig.scheduledWebinarId) setWebinarInviteCodeHash(webinarConfig, null);
+    noteMeetingOver(state, room);
+  };
 };
 
 const bindScheduledInvitations = (state: SfuState, room: Room, booking: RoomBooking | null): void => {

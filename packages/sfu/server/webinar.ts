@@ -310,6 +310,9 @@ export const setWebinarInviteCodeHash = (
   return true;
 };
 
+export const unscheduledCodeOf = (webinarConfig: WebinarRoomConfig | undefined): string | null =>
+  webinarConfig && !webinarConfig.scheduledWebinarId ? webinarConfig.inviteCodeHash : null;
+
 export const updateWebinarRoomConfig = (
   webinarConfig: WebinarRoomConfig,
   update: WebinarUpdateRequest,

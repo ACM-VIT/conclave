@@ -184,6 +184,7 @@ describe("how far a guest's proof reaches", () => {
       readmissionRequiredUserKeys: [OTHER_ROOM_TAB],
       guestPasses: { [ROOM_TAB]: [PASS], [OTHER_ROOM_TAB]: ["proof-other"] },
       webinarDemotedPrincipals: ["pass:proof-speaker"],
+      webinarInviteCodeHash: null,
       claimableUntil: Date.now() + 60_000,
       passGenerations: null,
     });
