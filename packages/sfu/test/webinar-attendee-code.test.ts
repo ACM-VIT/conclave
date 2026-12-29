@@ -1,87 +1,35 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MAX_BROWSER_GUEST_PASSES } from "@conclave/meeting-core/guest-join-claims";
-import { createWebinar, updateWebinar } from "../server/controlPlane/webinarCommands.js";
+import { updateWebinar } from "../server/controlPlane/webinarCommands.js";
 import { advanceScheduledWebinars } from "../server/scheduledWebinarScheduler.js";
-import { forceDrainRooms } from "../server/serverShutdown.js";
+import { closeRecordedCalls, durable, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
 import {
-  closeRecordedCalls,
-  durable,
-  letIn,
-  person,
-  sit,
-  startSfu,
-  type Durable,
-  type Person,
-  type Seat,
-  type Sfu,
-} from "./support/recordedCall.js";
+  account,
+  CODE,
+  drain,
+  guestNamed,
+  guestWithPass,
+  hostOf,
+  loseConnection,
+  moveToAudience,
+  NEEDS_CODE,
+  ROOM,
+  scheduled,
+  speak,
+  watch,
+  watchAs,
+  WATCHING,
+  webinar,
+  WRONG_CODE,
+  type Viewer,
+} from "./support/webinarCall.js";
 
 vi.mock("../utilities/createWorkers.js", async (original) => ({
   ...(await original<object>()),
   getWorkerWebRtcServer: () => ({}),
 }));
 
-const ROOM = "abc-mnop-xyz";
-const CODE = "tea-time";
-const NEEDS_CODE = { error: "Webinar invite code required." };
-const WRONG_CODE = { error: "Invalid webinar invite code." };
-const WATCHING = { status: "joined", webinarRole: "attendee" };
-
 afterEach(closeRecordedCalls);
-
-const webinar = async (config: { publicAccess: boolean; inviteCode?: string }) => {
-  const sfu = await startSfu();
-  const host = await sit(sfu, person("Ada", "ada.quill@example.test"), { roomId: ROOM, sessionId: "tab-ada", opens: true });
-  await host.join();
-  await host.ask("webinar:updateConfig", { enabled: true, ...config });
-  const { slug } = await host.ask("webinar:generateLink");
-  return { sfu, host, slug };
-};
-
-type Viewer = { who: Person; sessionId: string; claims?: Record<string, unknown> };
-
-const account = (name: string, sessionId = `tab-${name}`): Viewer => ({
-  who: person(name, `${name.toLowerCase()}@example.test`),
-  sessionId,
-});
-const guestNamed = (name: string): Viewer => ({ who: person(name), sessionId: `tab-${name}` });
-const guestWithPass = (name: string, guestRoom: string, guestProof = `pass-of-${name}`): Viewer => ({
-  ...guestNamed(name),
-  claims: { userId: `guest-gp_${name}-${guestRoom}`, guestProof, guestRoom },
-});
-
-const watchAs = async (sfu: Sfu, slug: string, viewer: Viewer, webinarInviteCode?: string) => {
-  const { who, sessionId, claims } = viewer;
-  const seat = await sit(sfu, who, { roomId: slug, sessionId, claims, watches: true });
-  const answer = await seat.tell("joinRoom", {
-    roomId: slug,
-    sessionId,
-    ...(webinarInviteCode ? { webinarInviteCode } : {}),
-  });
-  return { seat, answer };
-};
-
-const watch = (sfu: Sfu, slug: string, name: string, webinarInviteCode?: string) =>
-  watchAs(sfu, slug, account(name), webinarInviteCode);
-
-const speak = async (sfu: Sfu, host: Seat, speaker: Viewer) => {
-  const seat = await sit(sfu, speaker.who, { roomId: ROOM, sessionId: speaker.sessionId, claims: speaker.claims });
-  await letIn(host, seat, (userId) => host.ask("admitUser", { userId }));
-  const { userId } = (await seat.ask("sendChat", { content: "Hello" })).message;
-  return { seat, userId };
-};
-
-const moveToAudience = async (host: Seat, speaker: Awaited<ReturnType<typeof speak>>) => {
-  await host.ask("webinar:demoteParticipant", { userId: speaker.userId });
-  await speaker.seat.heard("webinar:demoted");
-};
-
-const loseConnection = async (sfu: Sfu, seat: Seat, roomId = ROOM) => {
-  const room = sfu.state.rooms.get(`conclave:${roomId}`)!;
-  const pending = room.pendingDisconnects.size;
-  seat.socket.io.engine.close();
-  await vi.waitFor(() => expect(room.pendingDisconnects.size).toBe(pending + 1));
-};
 
 const alsoShowing = (viewer: Viewer, other: Viewer): Viewer => ({
   ...viewer,
@@ -186,29 +134,14 @@ describe("coming back without the code", () => {
     }
     const oneTooMany = alsoShowing(pass(MAX_BROWSER_GUEST_PASSES), pass(0));
 
+    const lastWatching = pass(MAX_BROWSER_GUEST_PASSES - 1);
+    const inTheSameTab = { ...alsoShowing(oneTooMany, lastWatching), sessionId: lastWatching.sessionId };
+
+    expect((await watchAs(sfu, slug, inTheSameTab)).answer).toEqual(NEEDS_CODE);
     expect((await watchAs(sfu, slug, oneTooMany)).answer).toEqual(NEEDS_CODE);
     expect((await watchAs(sfu, slug, oneTooMany, CODE)).answer).toMatchObject(WATCHING);
   });
 });
-
-const scheduled = async (stores: Durable, request: { inviteCode?: string } = {}) => {
-  const made = await stores.schedule.commit(
-    createWebinar(
-      { title: "Launch", scheduledStartAt: Date.now() - 60_000, linkSlug: "launch", ...request },
-      { clientId: "conclave", createdBy: "ada.quill@example.test", defaultHostEmail: "ada.quill@example.test" },
-    ),
-  );
-  if (!made.ok) throw new Error(made.message);
-  return made.value.webinar;
-};
-
-const hostOf = async (sfu: Sfu, roomId: string) => {
-  const host = await sit(sfu, person("Ada", "ada.quill@example.test"), { roomId, sessionId: "tab-ada", opens: true });
-  await host.join();
-  return host;
-};
-
-const drain = (sfu: Sfu) => forceDrainRooms(sfu.state, sfu.io, { message: "Moving", noticeMs: 0 });
 
 describe("a speaker moved to the audience, once another SFU recovers the room", () => {
   const viewerIn = (sfu: Sfu, roomId: string) =>
