@@ -8,6 +8,7 @@ import {
 
 const STANDARD_BASE_LAYER_MAX_BITRATE = 80_000;
 const STANDARD_MIDDLE_LAYER_MAX_BITRATE = 250_000;
+export const CAPTURE_LIMITED_LAYER_MAX_FRAMERATE = 120;
 
 const {
   buildWebcamSimulcastEncodings: buildBaseWebcamSimulcastEncodings,
@@ -35,21 +36,21 @@ const {
           scaleResolutionDownBy: 2,
           bitrateRatio: 0.35,
           minBitrate: 80000,
-          maxFramerate: 12,
+          maxFramerate: 15,
         },
         {
           rid: "h",
           scaleResolutionDownBy: 1,
           bitrateRatio: 1,
           minBitrate: 0,
-          maxFramerate: 20,
+          maxFramerate: CAPTURE_LIMITED_LAYER_MAX_FRAMERATE,
         },
         {
           rid: "f",
           scaleResolutionDownBy: 1,
           bitrateRatio: 1,
           minBitrate: 0,
-          maxFramerate: 20,
+          maxFramerate: CAPTURE_LIMITED_LAYER_MAX_FRAMERATE,
           active: false,
         },
       ],
@@ -75,7 +76,7 @@ const {
           scaleResolutionDownBy: 1,
           bitrateRatio: 1,
           minBitrate: 0,
-          maxFramerate: 30,
+          maxFramerate: CAPTURE_LIMITED_LAYER_MAX_FRAMERATE,
         },
       ],
     },

@@ -1018,7 +1018,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           const isAlreadyLetIn =
             provesWhoTheyAre &&
             (reclaimingWebinarSeat ||
-              (room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink) &&
+              (room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink?.recordable ? guestLink : undefined) &&
                 !room.needsReadmission(userKey, guestProof, guestLink)));
 
           if (inviteCodeHash && !isAlreadyLetIn) {

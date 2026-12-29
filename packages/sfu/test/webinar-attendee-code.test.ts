@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { MAX_BROWSER_GUEST_PASSES } from "@conclave/meeting-core/guest-join-claims";
 import { updateWebinar } from "../server/controlPlane/webinarCommands.js";
 import { advanceScheduledWebinars } from "../server/scheduledWebinarScheduler.js";
 import { closeRecordedCalls, durable, letIn, person, sit, startSfu, type Seat, type Sfu } from "./support/recordedCall.js";
@@ -29,6 +30,11 @@ vi.mock("../utilities/createWorkers.js", async (original) => ({
 }));
 
 afterEach(closeRecordedCalls);
+
+const alsoShowing = (viewer: Viewer, other: Viewer): Viewer => ({
+  ...viewer,
+  claims: { ...viewer.claims, guestWas: [{ userKey: other.claims?.userId, guestProof: other.claims?.guestProof }] },
+});
 
 describe.each([
   { access: "on", publicAccess: true },
@@ -118,6 +124,19 @@ describe("coming back without the code", () => {
     expect((await watchAs(sfu, slug, guestWithPass("Max", slug))).answer).toEqual(NEEDS_CODE);
     expect((await watchAs(sfu, slug, guestWithPass("Lee", slug))).answer).toMatchObject(WATCHING);
   });
+
+  it("does not reach a pass the room cannot link to the speaker's, so a removal cannot miss it", async () => {
+    const { sfu, host, slug } = await webinar({ publicAccess: true, inviteCode: CODE });
+    const pass = (nth: number) => guestWithPass(`Lee-${nth}`, slug);
+    await moveToAudience(host, await speak(sfu, host, guestWithPass("Lee-0", ROOM)));
+    for (let nth = 1; nth < MAX_BROWSER_GUEST_PASSES; nth += 1) {
+      expect((await watchAs(sfu, slug, alsoShowing(pass(nth), pass(nth - 1)))).answer).toMatchObject(WATCHING);
+    }
+    const oneTooMany = alsoShowing(pass(MAX_BROWSER_GUEST_PASSES), pass(0));
+
+    expect((await watchAs(sfu, slug, oneTooMany)).answer).toEqual(NEEDS_CODE);
+    expect((await watchAs(sfu, slug, oneTooMany, CODE)).answer).toMatchObject(WATCHING);
+  });
 });
 
 describe("a speaker moved to the audience, once another SFU recovers the room", () => {
@@ -170,13 +189,11 @@ describe("a speaker moved to the audience, once another SFU recovers the room", 
     const { roomId, linkSlug } = await scheduled(stores, { inviteCode: CODE });
     const before = await hostOf(first, roomId);
     const [onePass, otherPass] = [guestWithPass("Ben", linkSlug), guestWithPass("Ben-again", linkSlug)];
-    const guestWas = [{ userKey: onePass.claims?.userId, guestProof: onePass.claims?.guestProof }];
     await moveToAudience(
       before,
       await speakerOnStage(first, before, roomId, linkSlug, (room) => guestWithPass("Ben", room), CODE),
     );
-    const withBoth = { ...otherPass, claims: { ...otherPass.claims, guestWas } };
-    expect((await watchAs(first, linkSlug, withBoth)).answer).toMatchObject(WATCHING);
+    expect((await watchAs(first, linkSlug, alsoShowing(otherPass, onePass))).answer).toMatchObject(WATCHING);
 
     const host = await hostOf(second, roomId);
     expect((await watchAs(second, linkSlug, otherPass)).answer).toMatchObject(WATCHING);
