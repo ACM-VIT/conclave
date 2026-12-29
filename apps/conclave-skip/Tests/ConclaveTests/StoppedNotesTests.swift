@@ -150,6 +150,42 @@ struct StoppedNotesTests {
         #expect(transcript.ask.row(id).state == .error && transcript.ask.row(id).answerText.isEmpty)
     }
 
+    @Test func startAfterNotesOnTypedKeysAsksForTheKeyAgain() async throws {
+        let rig = try await notesWithWords(controller: "me")
+        let transcript = rig.viewModel.shell.transcript
+        transcript.panelDidOpen(destination: .transcriptLive)
+        rig.say(["type": "session.state", "session": session("idle", startedAt: nil, controller: "me"),
+                 "globalProviderKeysAvailable": ["openai": false, "sarvam": false]])
+        #expect(transcript.snapshot.body == .content && transcript.canRestart && transcript.restartOptions == nil)
+
+        transcript.restart()
+        #expect(transcript.snapshot.body == .startCard && transcript.snapshot.offersStart && rig.worker.sent.isEmpty)
+        #expect(transcript.snapshot.hasContent, "the copy stays in the menu while the form is open")
+        transcript.panelDidClose()
+        #expect(transcript.snapshot.body == .content && shown(rig) == ["Ship on Friday."])
+
+        transcript.restart()
+        #expect(transcript.start(options: TranscriptStartOptions(apiKey: "sk", assistantApiKey: nil, transcriptModel: AISendRig.openAITranscribe,
+                                                                 qaModel: AISendRig.gpt)))
+        rig.say(["type": "error", "message": "That key does not work."])
+        #expect(transcript.snapshot.body == .startCard, "a refused key can be typed again")
+        state(rig, "starting", startedAt: Self.laterNotes, controller: "me")
+        #expect(transcript.snapshot.body == .content && shown(rig).isEmpty)
+        state(rig, "live", startedAt: Self.laterNotes, controller: "me")
+        hears(rig, "n", 1, "A new topic.")
+        stop(rig)
+        #expect(transcript.snapshot.body == .content && shown(rig) == ["A new topic."], "the next stop shows the notes, not the form")
+    }
+
+    @Test func startWithARoomKeyStartsAtOnce() async throws {
+        let rig = try await notesWithWords()
+        let transcript = rig.viewModel.shell.transcript
+        rig.say(["type": "session.state", "session": session("idle", startedAt: nil, controller: "me"),
+                 "globalProviderKeysAvailable": ["openai": true, "sarvam": false]])
+        transcript.restart()
+        #expect(transcript.snapshot.body == .content && rig.worker.sent == ["session.start"])
+    }
+
     @Test func aStopWhileThisPhoneWasOfflineKeepsItsCopy() async throws {
         let rig = try await notesWithWords()
         try await dropsTheConnection(rig)
