@@ -20,6 +20,7 @@ import type {
 } from "@mediapipe/tasks-vision";
 import { TASKS_VISION_WASM_LOCAL_PATH, TASKS_VISION_WASM_CDN } from "../lib/tasks-vision-assets";
 import {
+  APPEARANCE_STYLE_FILTERS,
   BACKGROUND_ASSET_PATHS,
   DEFAULT_VIDEO_EFFECTS,
   getFaceFilterEffectGraph,
@@ -5475,31 +5476,7 @@ const getStyleFilter = (
       `saturate(${(1 + lowLightStrength * 0.05).toFixed(3)})`,
     );
   }
-  if (style === "cloudy") {
-    filters.push("brightness(1.08)", "saturate(0.92)");
-  } else if (style === "ocean") {
-    filters.push("brightness(1.02)", "saturate(1.16)", "hue-rotate(188deg)");
-  } else if (style === "mono") {
-    filters.push("grayscale(1)", "contrast(1.06)");
-  } else if (style === "glow") {
-    filters.push("brightness(1.08)", "contrast(1.18)", "saturate(1.12)");
-  } else if (style === "bloom") {
-    filters.push("brightness(1.1)", "contrast(1.04)", "saturate(1.18)");
-  } else if (style === "moonlight") {
-    filters.push(
-      "brightness(0.94)",
-      "contrast(1.1)",
-      "saturate(0.82)",
-      "hue-rotate(196deg)",
-    );
-  } else if (style === "sunlight") {
-    filters.push(
-      "brightness(1.09)",
-      "contrast(1.05)",
-      "saturate(1.12)",
-      "sepia(0.08)",
-    );
-  }
+  if (style !== "none") filters.push(APPEARANCE_STYLE_FILTERS[style]);
   if (studioLook) {
     filters.push("contrast(1.08)", "saturate(1.06)");
   }

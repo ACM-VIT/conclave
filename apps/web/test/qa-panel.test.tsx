@@ -81,6 +81,7 @@ it("gives a meeting host moderation actions that fit each question", async () =>
 
 it("shows participants public questions without moderation controls", async () => {
   await render({
+    onSubmit: vi.fn(async () => ({ ok: true })),
     entries: [
       entry({ id: "q1", question: "Is this recorded?" }),
       entry({ id: "q3", question: "Off topic", status: "dismissed" }),

@@ -264,6 +264,7 @@ describe("chess vs computer", () => {
   });
 
   it.each([
+    { left: 600, tickAt: 100 },
     { left: 700, tickAt: 250 },
     { left: 1_000, tickAt: 400 },
     { left: 1_500, tickAt: 450 },
