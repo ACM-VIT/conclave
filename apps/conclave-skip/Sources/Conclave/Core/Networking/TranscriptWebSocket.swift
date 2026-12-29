@@ -11,17 +11,21 @@ final class TranscriptWebSocket {
 
     #if SKIP
     private var bridge: TranscriptWebSocketBridge?
+    private var connectionGeneration = 0
 
     func connect(urlString: String) {
-        bridge?.close()
+        close()
+        let generation = connectionGeneration
         bridge = TranscriptWebSocketBridge(url: urlString) { event, payload in
             Task { @MainActor in
+                guard self.bridge != nil, self.connectionGeneration == generation else { return }
                 switch event {
                 case "open":
                     self.onOpen?()
                 case "message":
                     if let payload { self.onMessage?(payload) }
                 case "closed", "error":
+                    self.bridge = nil
                     self.onClosed?(payload)
                 default:
                     break
@@ -35,6 +39,7 @@ final class TranscriptWebSocket {
     }
 
     func close() {
+        connectionGeneration += 1
         bridge?.close()
         bridge = nil
     }
