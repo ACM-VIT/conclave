@@ -163,9 +163,13 @@ it("keeps WebRTC-driven adaptation when the browser has no network hint", async 
   expect(call.quality()).toBe("good/normal good/normal");
 });
 
-it("does not apply a stale startup hint to camera settings changed in a call", async () => {
+it.each([
+  ["stale browser estimate", { connection: { ...browserHint } }],
+  ["iPhone without Network Information", { userAgent: "iPhone" }],
+  ["Firefox on Android without Network Information", { userAgent: "Android Mobile Firefox" }],
+])("uses the selected in-call camera quality with %s", async (_, navigator) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.stubGlobal("navigator", { connection: { ...browserHint } });
+  vi.stubGlobal("navigator", navigator);
   const videoQualityRef: MutableRefObject<VideoQuality> = { current: "standard" };
   const host = document.createElement("div");
   root = createRoot(host);

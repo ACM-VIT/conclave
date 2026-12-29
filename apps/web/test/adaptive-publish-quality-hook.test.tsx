@@ -146,6 +146,21 @@ describe("data saver", () => {
 });
 
 describe("start-up window", () => {
+  it("restores the full layer of a replacement camera published during an upload emergency", async () => {
+    const target = await mount({ transport: "supported" });
+    await target.advance(6_000);
+    await target.set({ availableOutgoingBitrateBps: 35_000 });
+    await target.recoverWebcamWithEmergencyCaps();
+    await target.set({ availableOutgoingBitrateBps: 2_000_000 });
+    await target.advance(5_000);
+
+    expect(fullLayerBitrate(target)).toBe(VP8_FULL_LAYER_BITRATE.good);
+    expect(target.lastSend("webcam")?.encodings.at(-1)).toMatchObject({
+      active: true,
+      maxFramerate: 120,
+    });
+  });
+
   it("waits five seconds after joining before the first good profile when no camera publishes", async () => {
     const target = await mount({ withWebcam: false });
 
@@ -398,5 +413,21 @@ describe("producer transport authority", () => {
     expect(target.of("key-frame")).toEqual([
       { at: 10_000, type: "key-frame", producerId },
     ]);
+  });
+
+  it("lifts a budget whose answer was lost before the sender of a replacement camera takes over", async () => {
+    const target = await mount({ transport: "supported" });
+    await target.advance(6_000);
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("good");
+    target.loseTransportAnswers(true);
+    await target.set({ dataSaverMode: true });
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("poor");
+    target.loseTransportAnswers(false);
+    await target.recoverWebcamWithEmergencyCaps();
+    await target.set({ dataSaverMode: false });
+    await target.advance(5_000);
+
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("good");
+    expect(fullLayerBitrate(target)).toBe(VP8_FULL_LAYER_BITRATE.good);
   });
 });

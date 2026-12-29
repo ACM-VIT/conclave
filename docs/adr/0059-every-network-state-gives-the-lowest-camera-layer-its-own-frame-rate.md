@@ -25,6 +25,7 @@ The upper layers keep their lower limits in the weak states. Those limits also d
 ## Consequences
 
 - Two network states must never share a limit for the lowest layer, and no limit above it may be lower than or equal to it when the network is good. The test tries every change from one state to another.
+- A VP8 simulcast producer that starts with a low frame-rate ceiling uses sender profile updates. The producer's initial lowest-layer ceiling identifies this case. Raising the SFU transport budget cannot lift sender ceilings, so a camera republished after a swap timeout can otherwise keep its emergency caps on a recovered link.
 - The camera's frame-rate setting relies on the capture track for upper layers in good conditions. A browser that ignores the capture constraint can send more frames than requested.
 - When Settings go from 30 to 60 fps while Chrome keeps only two layers, the middle one runs at 60 fps instead of 30 until the encoder is next rebuilt.
 - VP9 cameras and screen shares use their existing single-encoding limits. Top-layer parking still adjusts only the bitrate.

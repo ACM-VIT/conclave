@@ -183,10 +183,9 @@ export function useMeetMediaSettings({
   const applyCameraBaseQuality = useEffectEvent((camera: MediaQualitySettings["camera"]) => {
     const cameraBaseQuality = getCameraBaseVideoQuality(camera);
     const connection = getBrowserNetworkInformation();
-    const useBrowserStartupHint = allowNetworkAutoDowngrade || !connection;
     const shouldUseNetworkManagedLowQuality =
       cameraBaseQuality !== "low" &&
-      (useBrowserStartupHint || connection?.saveData === true) &&
+      (allowNetworkAutoDowngrade || connection?.saveData === true) &&
       shouldStartLowBandwidthVideo(connection);
     const nextQuality = shouldUseNetworkManagedLowQuality
       ? "low"
