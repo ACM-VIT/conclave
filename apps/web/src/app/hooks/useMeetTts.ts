@@ -4,6 +4,7 @@ import type { RoomAiController } from "./useRoomAi";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clampMeetVolume, DEFAULT_MEET_VOLUME } from "../lib/meet-volume";
+import { ownVoiceSchema, type OwnVoice } from "../lib/own-voice";
 
 export interface TtsPayload {
   userId: string;
@@ -17,11 +18,6 @@ export interface TtsSystemVoiceOption {
   voiceURI: string;
   name: string;
   lang: string;
-}
-
-export interface ClonedTtsVoice {
-  token: string;
-  name: string;
 }
 
 const TTS_RATE = 0.94;
@@ -47,7 +43,7 @@ const VOICE_QUALITY_KEYWORDS = [
 ];
 const MOBILE_USER_AGENT = /android|iphone|ipad|ipod|mobile/i;
 const SYSTEM_VOICE_STORAGE_KEY = "conclave:tts:system-voice";
-const CLONED_VOICE_STORAGE_KEY = "conclave:tts:cloned-voice";
+export const CLONED_VOICE_STORAGE_KEY = "conclave:tts:cloned-voice";
 
 const readStoredValue = (key: string): string | null => {
   if (typeof window === "undefined") return null;
@@ -58,16 +54,14 @@ const readStoredValue = (key: string): string | null => {
   }
 };
 
-const readStoredClonedVoice = (): ClonedTtsVoice | null => {
+export const readStoredClonedVoice = (): OwnVoice | null => {
   const stored = readStoredValue(CLONED_VOICE_STORAGE_KEY);
   if (!stored) return null;
   try {
-    const value = JSON.parse(stored) as Partial<ClonedTtsVoice>;
-    if (typeof value.token === "string" && typeof value.name === "string") {
-      return { token: value.token, name: value.name };
-    }
-  } catch {}
-  return null;
+    return ownVoiceSchema.parse(JSON.parse(stored));
+  } catch {
+    return null;
+  }
 };
 
 function getPreferredLanguage(): string {
@@ -149,7 +143,7 @@ export function useMeetTts({
   const [selectedSystemVoiceUri, setSelectedSystemVoiceUriState] = useState<
     string | null
   >(() => readStoredValue(SYSTEM_VOICE_STORAGE_KEY));
-  const [clonedVoice, setClonedVoiceState] = useState<ClonedTtsVoice | null>(
+  const [clonedVoice, setClonedVoiceState] = useState<OwnVoice | null>(
     readStoredClonedVoice,
   );
   const activeTokenRef = useRef<number | null>(null);
@@ -257,7 +251,7 @@ export function useMeetTts({
     } catch {}
   }, []);
 
-  const saveClonedVoice = useCallback((voice: ClonedTtsVoice) => {
+  const saveClonedVoice = useCallback((voice: OwnVoice) => {
     setClonedVoiceState(voice);
     try {
       window.localStorage.setItem(CLONED_VOICE_STORAGE_KEY, JSON.stringify(voice));
@@ -555,6 +549,5 @@ export function useMeetTts({
     clonedVoice,
     saveClonedVoice,
     clearClonedVoice,
-    outgoingTtsVoiceToken: clonedVoice?.token,
   };
 }

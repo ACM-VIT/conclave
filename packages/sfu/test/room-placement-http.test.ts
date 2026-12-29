@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterEach, describe, expect, it } from "vitest";
 import { config } from "../config/config.js";
+import { createWebinar } from "../server/controlPlane/webinarCommands.js";
 import { createSfuApp } from "../server/http/createApp.js";
 import {
   LocalRoomRegistry,
@@ -9,7 +10,7 @@ import {
   type RoomPlacementRecord,
   type RoomRegistry,
 } from "../server/roomRegistry.js";
-import { createSfuState } from "../server/state.js";
+import { createSfuState, type SfuState } from "../server/state.js";
 import type { RedisPublisherHealth } from "../server/socket/redisPublisher.js";
 
 const servers: Server[] = [];
@@ -287,7 +288,58 @@ describe("room placement HTTP API", () => {
     expect(response.headers.get("retry-after")).toBe("2");
   });
 
-  it("reserves a webinar link slug against its canonical room channel", async () => {
+  describe("for a webinar attendee", () => {
+    const route = async (url: string, step: "rooms" | "placements", slug: string) => {
+      const response = await fetch(`${url}/routing/${step}/conclave/${slug}?joinMode=webinar_attendee`, {
+        method: step === "rooms" ? "GET" : "POST",
+        headers: { "x-sfu-secret": config.sfuSecret },
+      });
+      expect(response.status).toBe(200);
+      return await response.json() as Record<string, unknown>;
+    };
+    const leadTo = (state: SfuState, slug: string, roomId: string) =>
+      state.webinarLinks.set(slug, { roomChannelId: `conclave:${roomId}`, roomId, clientId: "conclave" });
+
+    it("reserves a link's room, and nothing under the link's own name", async () => {
+      const { url, state, registry } = await startPlacementApp();
+      leadTo(state, "public-room", "canonical-room");
+
+      expect(await route(url, "placements", "public-room")).toMatchObject({
+        requestedRoomId: "public-room",
+        roomId: "canonical-room",
+        channelId: "conclave:canonical-room",
+        assignment: { kind: "placement", roomId: "canonical-room" },
+      });
+      await expect(registry.getPlacement("conclave:canonical-room")).resolves.toMatchObject({ roomId: "canonical-room" });
+      await expect(registry.getPlacement("conclave:public-room")).resolves.toBeNull();
+    });
+
+    it("answers a scheduled webinar's own room before this SFU has bound the link", async () => {
+      const { url, state } = await startPlacementApp();
+      const booked = await state.controlPlane.commit(createWebinar(
+        { title: "Town hall", linkSlug: "town-hall", scheduledStartAt: Date.now() + 60_000 },
+        { clientId: "conclave", createdBy: "host@example.com", defaultHostEmail: "host@example.com" },
+      ));
+      if (!booked.ok) throw Error(booked.message ?? booked.reason);
+      const { roomId } = booked.value.webinar;
+
+      expect(await route(url, "rooms", "town-hall")).toMatchObject({ roomId, owner: null, placement: null });
+      expect(await route(url, "placements", "town-hall")).toMatchObject({ roomId, assignment: { roomId } });
+      leadTo(state, "town-hall", "someone-elses-room");
+      expect(await route(url, "rooms", "town-hall")).toMatchObject({ roomId, placement: { roomId } });
+    });
+
+    it("follows the link although a meeting has the same code", async () => {
+      const { url, state } = await startPlacementApp();
+      leadTo(state, "public-room", "canonical-room");
+      expect((await reserve(url, "public-room")).status).toBe(200);
+
+      expect(await route(url, "rooms", "public-room")).toMatchObject({ roomId: "canonical-room", placement: null });
+      expect(await route(url, "placements", "public-room")).toMatchObject({ roomId: "canonical-room" });
+    });
+  });
+
+  it("places a meeting in the room it asked for, also when a webinar link has that code", async () => {
     const { url, state, registry } = await startPlacementApp();
     state.webinarLinks.set("public-room", {
       roomChannelId: "conclave:canonical-room",
@@ -295,19 +347,7 @@ describe("room placement HTTP API", () => {
       clientId: "conclave",
     });
 
-    const response = await reserve(url, "public-room");
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
-      requestedRoomId: "public-room",
-      roomId: "canonical-room",
-      channelId: "conclave:canonical-room",
-      assignment: { kind: "placement", roomId: "canonical-room" },
-    });
-    await expect(
-      registry.getPlacement("conclave:canonical-room"),
-    ).resolves.toMatchObject({ roomId: "canonical-room" });
-    await expect(
-      registry.getPlacement("conclave:public-room"),
-    ).resolves.toBeNull();
+    expect(await (await reserve(url, "public-room")).json()).toMatchObject({ roomId: "public-room" });
+    await expect(registry.getPlacement("conclave:canonical-room")).resolves.toBeNull();
   });
 });

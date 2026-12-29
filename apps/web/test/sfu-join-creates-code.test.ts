@@ -1,6 +1,7 @@
 import jwt from "jsonwebtoken";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/sfu/join/route";
+import { owningSfu } from "./support/owning-sfu";
 
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: { api: { getSession } } }));
@@ -21,12 +22,7 @@ beforeEach(() => {
   vi.stubEnv("SFU_DEBUG_SECRET", "0");
   vi.stubEnv("SFU_URL", "http://localhost:3031");
   vi.stubEnv("SFU_URLS", "http://localhost:3031");
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockResolvedValue(
-      Response.json({ local: true, owner: { instanceUrl: "http://localhost:3031" }, draining: false }),
-    ),
-  );
+  vi.stubGlobal("fetch", vi.fn(owningSfu()));
 });
 
 afterEach(() => {
@@ -87,11 +83,12 @@ describe("room placement for an unassigned code", () => {
       if (pathname === "/status") {
         return origin === selectedUrl ? Response.json({ healthy: true }) : new Response(null, { status: 503 });
       }
-      if (pathname.startsWith("/routing/rooms/")) return Response.json({ owner: null, placement: null });
+      if (pathname.startsWith("/routing/rooms/")) return Response.json({ roomId: "abc-mnop-xyz", owner: null, placement: null });
       if (pathname.startsWith("/routing/placements/")) {
         reserve(origin, pathname, init?.method);
         return Response.json({
           registryMode: "redis",
+          roomId: "abc-mnop-xyz",
           assignment: { kind: "placement", instanceId: "reserved-sfu", instanceUrl: reservedUrl },
         });
       }
@@ -117,7 +114,7 @@ describe("room placement for an unassigned code", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       const { pathname } = new URL(url);
       if (pathname === "/status") return Response.json({ healthy: true, draining: false });
-      if (pathname.startsWith("/routing/rooms/")) return Response.json({ owner: null, placement: null });
+      if (pathname.startsWith("/routing/rooms/")) return Response.json({ roomId: "abc-mnop-xyz", owner: null, placement: null });
       if (pathname.startsWith("/routing/placements/")) {
         reserve(init?.method);
         return new Response(null, { status });

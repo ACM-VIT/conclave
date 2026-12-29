@@ -1,3 +1,7 @@
+import {
+  holdsEmailAddress,
+  UNNAMED_PARTICIPANT,
+} from "@conclave/meeting-core/public-name";
 import { resolveViewerUrl } from "../../lib/novnc-viewer";
 import { EMOJI_REACTIONS, type ReactionEmoji } from "./constants";
 import { isMediaCaptureTimeoutError } from "./media-capture-timeout";
@@ -548,6 +552,9 @@ function classifyMediaFailure(error: unknown): MediaFailureKind | null {
   return null;
 }
 
+export const isMissingDeviceError = (error: unknown): boolean =>
+  classifyMediaFailure(error) === "missing";
+
 const isConnectionFailure = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   return message.includes("Connection") || message.includes("socket");
@@ -725,6 +732,7 @@ export function getOrCreateSessionId(): string {
 
 export function formatDisplayName(raw: string): string {
   const base = raw.split("#")[0] || raw;
+  if (base.startsWith("person_")) return UNNAMED_PARTICIPANT;
   if (base.startsWith("guest-")) {
     return "Guest";
   }
@@ -746,6 +754,7 @@ export function sanitizeInstitutionDisplayName(
   name: string,
   email?: string | null
 ): string {
+  if (holdsEmailAddress(name)) return UNNAMED_PARTICIPANT;
   const normalizedEmail = email?.trim().toLowerCase();
   if (!normalizedEmail || !normalizedEmail.endsWith(`@${VIT_STUDENT_DOMAIN}`)) {
     return name;

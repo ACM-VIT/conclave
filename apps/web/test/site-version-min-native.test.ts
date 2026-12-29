@@ -5,6 +5,7 @@ import {
   resolveConclaveMinNativeVersion,
 } from "../src/app/lib/site-version";
 import { getConclaveVersionResponse } from "../src/app/lib/site-version.server";
+import { owningSfu } from "./support/owning-sfu";
 
 const { getSession } = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("@opennextjs/cloudflare", () => ({
@@ -59,11 +60,7 @@ describe("minimum native version", () => {
     vi.stubEnv("SFU_DEBUG_SECRET", "0");
     vi.stubEnv("SFU_URL", "http://localhost:3031");
     vi.stubEnv("SFU_URLS", "http://localhost:3031");
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
-      local: true,
-      owner: { instanceUrl: "http://localhost:3031" },
-      draining: false,
-    })));
+    vi.stubGlobal("fetch", vi.fn(owningSfu()));
     const response = await POST(new Request("http://localhost/api/sfu/join", {
       method: "POST",
       body: JSON.stringify({ roomId: "room", sessionId: "session" }),

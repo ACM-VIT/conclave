@@ -146,6 +146,21 @@ describe("data saver", () => {
 });
 
 describe("start-up window", () => {
+  it("restores the full layer of a replacement camera published during an upload emergency", async () => {
+    const target = await mount({ transport: "supported" });
+    await target.advance(6_000);
+    await target.set({ availableOutgoingBitrateBps: 35_000 });
+    await target.recoverWebcamWithEmergencyCaps();
+    await target.set({ availableOutgoingBitrateBps: 2_000_000 });
+    await target.advance(5_000);
+
+    expect(fullLayerBitrate(target)).toBe(VP8_FULL_LAYER_BITRATE.good);
+    expect(target.lastSend("webcam")?.encodings.at(-1)).toMatchObject({
+      active: true,
+      maxFramerate: 120,
+    });
+  });
+
   it("waits five seconds after joining before the first good profile when no camera publishes", async () => {
     const target = await mount({ withWebcam: false });
 
@@ -276,6 +291,72 @@ describe("single-receiver VP8 topology", () => {
   });
 });
 
+describe("a camera held back on a weak upload", () => {
+  it("is not republished as one layer until it sends again", async () => {
+    const target = createPublishRig();
+    rig = target;
+    const producerId = target.refs.videoProducerRef.current!.id;
+    await target.set({
+      isCameraHeldBack: true,
+      soleReceiverCapacityProof: {
+        ...fullLayerProof(producerId),
+        replacementOffer: {
+          nonce: "offer",
+          target: "vp8-single-layer",
+          expiresAtMonotonicMs: 1e12,
+        },
+      },
+    });
+    await target.mount();
+    await target.advance(60_000);
+    expect(target.of("replace-topology")).toEqual([]);
+
+    await target.set({ isCameraHeldBack: false });
+    await target.advance(4_000);
+    expect(target.of("replace-topology")).toHaveLength(1);
+  });
+
+  it("keeps its quality until it sends again, while the mic still adapts", async () => {
+    const target = await mount({
+      videoQuality: "low",
+      networkManagedVideoQuality: true,
+      inputs: { isCameraHeldBack: true, availableOutgoingBitrateBps: 30_000 },
+    });
+    await target.advance(60_000);
+    expect(target.of("update-video-quality")).toEqual([]);
+    expect(micBitrate(target)).toBe(MIC_BITRATE.emergency);
+
+    await target.set({ isCameraHeldBack: false });
+    await target.advance(4_000);
+    expect(target.of("update-video-quality")).toHaveLength(1);
+  });
+
+  it("does not retry a capture restore that failed after the hold began", async () => {
+    const target = createPublishRig({
+      captureSettings: { width: 640, height: 360, frameRate: 15 },
+    });
+    rig = target;
+    let fail!: (error: Error) => void;
+    const update = target.refs.updateVideoQualityRef.current;
+    target.refs.updateVideoQualityRef.current = async () => {
+      target.refs.updateVideoQualityRef.current = update;
+      await new Promise<never>((_, reject) => {
+        fail = reject;
+      });
+    };
+    await target.mount();
+    await target.advance(6_000);
+    await target.set({ isCameraHeldBack: true });
+    fail(new Error("capture refresh failed"));
+    await target.advance(60_000);
+    expect(captureRefreshes(target)).toEqual([]);
+
+    await target.set({ isCameraHeldBack: false });
+    await target.advance(4_000);
+    expect(captureRefreshes(target)).toHaveLength(1);
+  });
+});
+
 describe("screen share", () => {
   it("follows the available outgoing bitrate while sharing", async () => {
     const target = createPublishRig({
@@ -332,5 +413,21 @@ describe("producer transport authority", () => {
     expect(target.of("key-frame")).toEqual([
       { at: 10_000, type: "key-frame", producerId },
     ]);
+  });
+
+  it("lifts a budget whose answer was lost before the sender of a replacement camera takes over", async () => {
+    const target = await mount({ transport: "supported" });
+    await target.advance(6_000);
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("good");
+    target.loseTransportAnswers(true);
+    await target.set({ dataSaverMode: true });
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("poor");
+    target.loseTransportAnswers(false);
+    await target.recoverWebcamWithEmergencyCaps();
+    await target.set({ dataSaverMode: false });
+    await target.advance(5_000);
+
+    expect(target.of("transport-profile").at(-1)?.profile).toBe("good");
+    expect(fullLayerBitrate(target)).toBe(VP8_FULL_LAYER_BITRATE.good);
   });
 });

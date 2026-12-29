@@ -1,6 +1,8 @@
 import { betterAuth } from "better-auth";
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { revokeAppleAuthorizationForDeletion } from "@/lib/apple-token-revocation";
+import { appleAppBundleIdentifier, bindNativeAppleGrant } from "./native-apple";
+import { accountDeletion } from "./account-deletion";
+import { provenSessionEmail, signInAddress } from "./proven-email";
 import { isLocalDevAuthRuntimeEnabled } from "@/lib/dev-auth";
 import {
   getAuthBaseUrl,
@@ -8,15 +10,11 @@ import {
   normalizeOrigin,
 } from "@/lib/site-url";
 
-const appleAppBundleIdentifier =
-  process.env.APPLE_APP_BUNDLE_IDENTIFIER ||
-  process.env.APPLE_APP_BUNDLE_ID ||
-  "com.acmvit.conclave";
-
 const appleProvider =
   process.env.APPLE_CLIENT_ID && process.env.APPLE_CLIENT_SECRET
     ? {
         apple: {
+          ...signInAddress("apple"),
           clientId: process.env.APPLE_CLIENT_ID,
           clientSecret: process.env.APPLE_CLIENT_SECRET,
           appBundleIdentifier: appleAppBundleIdentifier,
@@ -39,6 +37,7 @@ const vercelProvider =
   process.env.VERCEL_CLIENT_ID && process.env.VERCEL_CLIENT_SECRET
     ? {
         vercel: {
+          ...signInAddress("vercel"),
           clientId: process.env.VERCEL_CLIENT_ID,
           clientSecret: process.env.VERCEL_CLIENT_SECRET,
         },
@@ -93,25 +92,8 @@ export const auth = betterAuth({
       maxAge: AUTH_SESSION_MAX_AGE_SECONDS,
     },
   },
-  user: {
-    deleteUser: {
-      enabled: true,
-      beforeDelete: async (_user, request): Promise<void> => {
-        await revokeAppleAuthorizationForDeletion({
-          clientId: process.env.APPLE_CLIENT_ID,
-          clientSecret: process.env.APPLE_CLIENT_SECRET,
-          loadRefreshToken: async () => {
-            if (!request) return null;
-            const tokens = await auth.api.refreshToken({
-              body: { useAccountCookie: true },
-              headers: request.headers,
-            });
-            return tokens.providerId === "apple" ? tokens.refreshToken ?? null : null;
-          },
-        });
-      },
-    },
-  },
+  plugins: [provenSessionEmail, accountDeletion],
+  hooks: { after: bindNativeAppleGrant },
   emailAndPassword: {
     enabled: isDevAuthEnabled,
     disableSignUp: !isDevAuthEnabled,
@@ -120,6 +102,7 @@ export const auth = betterAuth({
 
   socialProviders: {
     google: {
+      ...signInAddress("google"),
       clientId: process.env.GOOGLE_CLIENT_ID!,
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
       verifyIdToken: async (token, nonce) => {

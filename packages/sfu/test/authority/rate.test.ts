@@ -60,6 +60,17 @@ describe("cleaning up rate buckets", () => {
     ).toEqual(Array(10).fill(false));
   });
 
+  it("holds no more than its ceiling, and lets go of the shortest cooldown first", () => {
+    const buckets = new RateBuckets(2, 3);
+    const now = 1_000_000;
+    for (let question = 0; question < 3; question += 1) buckets.take("priya/ask", ASK, now);
+    for (let index = 0; index < 20; index += 1) buckets.take(`other-${index}/ask`, ASK, now);
+
+    expect(buckets.size).toBe(3);
+    expect(buckets.has("priya/ask", ASK, now)).toBe(false);
+    expect(buckets.has("priya/ask", ASK, now + 10_000)).toBe(true);
+  });
+
   it("never drops a bucket that does not refill", () => {
     const buckets = new RateBuckets(2);
     let now = 1_000_000;
@@ -69,5 +80,44 @@ describe("cleaning up rate buckets", () => {
     for (let index = 0; index < 6; index += 1) buckets.take(`other-${index}`, UPVOTE, now);
 
     expect(buckets.take("one-shot", once, now).ok).toBe(false);
+  });
+});
+
+describe("taking from several buckets at once", () => {
+  const PERSON = { burst: 2, perSecond: 0.1 };
+  const ROOM = { burst: 3, perSecond: 0.01 };
+  const now = 1_000_000;
+  const take = (buckets: RateBuckets, person: string, at = now) =>
+    buckets.takeAll([[person, PERSON], ["room", ROOM]], at);
+
+  it("takes from none of them when one is empty, and gives the longest wait", () => {
+    const buckets = new RateBuckets(100);
+    expect([take(buckets, "asha"), take(buckets, "asha")]).toEqual([{ ok: true }, { ok: true }]);
+    expect(take(buckets, "asha")).toEqual({ ok: false, retryAfterMs: 10_000 });
+
+    expect(take(buckets, "ben")).toEqual({ ok: true });
+    expect(take(buckets, "ben")).toEqual({ ok: false, retryAfterMs: 100_000 });
+    expect(take(buckets, "asha")).toEqual({ ok: false, retryAfterMs: 100_000 });
+    expect(buckets.take("ben", PERSON, now)).toEqual({ ok: true });
+  });
+
+  it("counts against every new bucket when it holds as many as it may", () => {
+    const buckets = new RateBuckets(2, 2);
+    buckets.take("asha", PERSON, now);
+    buckets.take("ben", PERSON, now);
+
+    expect(take(buckets, "chitra")).toEqual({ ok: true });
+    expect([1, 2].map(() => buckets.take("chitra", PERSON, now).ok)).toEqual([true, false]);
+    expect(buckets.size).toBe(2);
+  });
+
+  it("counts against a refilled bucket that cleaning would drop", () => {
+    const buckets = new RateBuckets(1);
+    buckets.take("asha", PERSON, now);
+    const later = now + 10_000;
+
+    expect(take(buckets, "asha", later)).toEqual({ ok: true });
+    expect(buckets.take("asha", PERSON, later)).toEqual({ ok: true });
+    expect(buckets.take("asha", PERSON, later).ok).toBe(false);
   });
 });

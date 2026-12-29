@@ -129,10 +129,11 @@ describe("a guest join token for a client that names itself", () => {
 
 describe("the user key a join token names", () => {
   it.each([
-    ["the account's email, lowercased", { email: " Me@Example.com ", userId: "u1" }, "me@example.com"],
+    ["the user id, whatever email the token holds", { email: "me@example.com", userId: "u1" }, "u1"],
+    ["nothing for a user id that is an email", { userId: "me@example.com" }, null],
     ["the user id when there is no email", { userId: " guest-gp_AAAA " }, "guest-gp_AAAA"],
     ["nothing for an empty token", {}, null],
-    ["nothing for claims of the wrong type", { email: 5, userId: "u1" }, null],
+    ["nothing for claims of the wrong type", { userId: 5 }, null],
     ["nothing for no claims", null, null],
   ])("is %s", (_label, claims, expected) => {
     expect(readJoinTokenSubject(claims)).toBe(expected);

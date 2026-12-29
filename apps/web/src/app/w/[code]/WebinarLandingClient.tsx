@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, CalendarPlus, Check, Copy } from "lucide-react";
+import { cutName } from "@conclave/meeting-core/public-name";
 import { useSession } from "@/lib/auth-client";
 import { buildWebinarPath } from "@/lib/meeting-links";
 import { webOrigin } from "@/lib/meeting-origin";
+import TermsLine from "../../components/TermsLine";
 import MeetsClientPage from "../../meets-client-page";
 
 const GUEST_USER_STORAGE_KEY = "conclave:guest-user";
@@ -168,7 +170,7 @@ export default function WebinarLandingClient({
     !storedGuestName;
 
   const handleSubmitAttendeeName = (): void => {
-    const name = nameDraft.trim().slice(0, MAX_ATTENDEE_NAME_LENGTH);
+    const name = cutName(nameDraft.trim(), MAX_ATTENDEE_NAME_LENGTH);
     if (!name) return;
     storeGuestName(name);
     setStoredGuestName(name);
@@ -257,7 +259,7 @@ export default function WebinarLandingClient({
                 value={nameDraft}
                 onChange={(event) =>
                   setNameDraft(
-                    event.target.value.slice(0, MAX_ATTENDEE_NAME_LENGTH),
+                    cutName(event.target.value, MAX_ATTENDEE_NAME_LENGTH),
                   )
                 }
                 placeholder="Your name"
@@ -274,6 +276,7 @@ export default function WebinarLandingClient({
                 Start watching
                 <ArrowRight className="h-4 w-4" />
               </button>
+              <TermsLine action="joining" />
             </form>
           </StatusCard>
         </PageShell>

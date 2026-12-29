@@ -7,7 +7,7 @@ import {
 
 export type SfuAuthenticatedUser = {
   id: string;
-  email: string | null;
+  email: string;
   name: string | null;
   isAdmin: boolean;
 };

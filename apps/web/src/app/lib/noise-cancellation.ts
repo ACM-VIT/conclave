@@ -44,7 +44,7 @@ const rnnoiseWorkletLoadPromises = new WeakMap<
   Promise<boolean>
 >();
 
-const NOISE_SUPPRESSOR_ASSET_VERSION = "0.4.1";
+const NOISE_SUPPRESSOR_ASSET_VERSION = "0.4.2";
 const NOISE_SUPPRESSOR_ASSET_BASE = `/noise-suppressor/${NOISE_SUPPRESSOR_ASSET_VERSION}`;
 const RNNOISE_WASM_URL = `${NOISE_SUPPRESSOR_ASSET_BASE}/rnnoise.wasm`;
 const RNNOISE_SIMD_WASM_URL = `${NOISE_SUPPRESSOR_ASSET_BASE}/rnnoise_simd.wasm`;

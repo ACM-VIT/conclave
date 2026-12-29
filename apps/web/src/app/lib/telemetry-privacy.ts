@@ -105,7 +105,7 @@ export type EventSource = OutboundContext & {
    * own at /ingest; null for an event the SDK raised itself.
    */
   payload: Properties | null;
-  /** Keys posthog-js merged in from local and session storage. */
+  /** Keys posthog-js merged in from its own store. */
   storedKeys: ReadonlySet<string>;
   /** The origin our scripts are served from; a frame from any other names no file. */
   siteOrigin: string | null;
@@ -199,6 +199,7 @@ const GENERATED: Record<string, unknown> = {
   $host: TELEMETRY_HOST,
   $lib: "web",
   $process_person_profile: false,
+  $geoip_disable: true,
 };
 
 /** One property's value, shaped for its form, from where that property may come. */

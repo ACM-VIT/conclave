@@ -66,6 +66,7 @@ internal fun conclaveMenuIcon(concept: String): ImageVector? = when (concept) {
     "private_message" -> ConclaveIcons.LockFill1
     "hide_sender" -> ConclaveIcons.VisibilityOffFill0
     "visibility" -> ConclaveIcons.VisibilityFill0
+    "report" -> ConclaveIcons.ErrorFill1
     "change_name" -> ConclaveIcons.EditFill0
     "lower_hand" -> ConclaveIcons.DoNotTouchFill0
     "request_declined" -> ConclaveIcons.DoNotTouchFill0

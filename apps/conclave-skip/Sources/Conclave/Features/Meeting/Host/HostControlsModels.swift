@@ -50,9 +50,10 @@ struct HostAccessSummary: Equatable {
     let allowed: [String]
     let lockedAllowed: [String]
     let blocked: [String]
+    let names: [String: String]
 
     static let empty = HostAccessSummary(requiresCode: false, allowedCount: 0, lockedAllowedCount: 0, blockedCount: 0,
-                                         isRefreshing: false, allowed: [], lockedAllowed: [], blocked: [])
+                                         isRefreshing: false, allowed: [], lockedAllowed: [], blocked: [], names: [:])
 }
 
 enum WebinarLinkPhase {
@@ -208,6 +209,7 @@ struct HostControlsInputs: Equatable {
     let allowedKeys: [String]
     let lockedAllowedKeys: [String]
     let blockedKeys: [String]
+    let accessNames: [String: String]
     let isAccessListRefreshing: Bool
     let isWebinarEnabled: Bool
     let isWebinarPublic: Bool
@@ -242,6 +244,7 @@ struct HostControlsInputs: Equatable {
         allowedKeys: [String] = [],
         lockedAllowedKeys: [String] = [],
         blockedKeys: [String] = [],
+        accessNames: [String: String] = [:],
         isAccessListRefreshing: Bool = false,
         isWebinarEnabled: Bool = false,
         isWebinarPublic: Bool = false,
@@ -264,7 +267,7 @@ struct HostControlsInputs: Equatable {
                            isTtsDisabled: isTtsDisabled, isReactionsDisabled: isReactionsDisabled,
                            meetingRequiresInviteCode: meetingRequiresInviteCode,
                            meetingInviteCodeVersion: meetingInviteCodeVersion, allowedKeys: allowedKeys,
-                           lockedAllowedKeys: lockedAllowedKeys, blockedKeys: blockedKeys,
+                           lockedAllowedKeys: lockedAllowedKeys, blockedKeys: blockedKeys, accessNames: accessNames,
                            isAccessListRefreshing: isAccessListRefreshing, isWebinarEnabled: isWebinarEnabled,
                            isWebinarPublic: isWebinarPublic, isWebinarLocked: isWebinarLocked,
                            webinarRequiresCode: webinarRequiresCode, webinarInviteCodeVersion: webinarInviteCodeVersion,

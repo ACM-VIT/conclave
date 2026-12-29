@@ -860,10 +860,10 @@ describe("scheduled webinar link codes", () => {
       userId: "organizer", email: "host@example.com", clientId: "conclave", sessionId: "h",
     }, webinar.roomId);
     expect(scheduledHost.ack).toHaveBeenCalledWith(expect.objectContaining({
-      status: "joined", webinarRole: "host", hostUserIds: ["host@example.com#h"], webinarAttendeeCount: 1,
+      status: "joined", webinarRole: "host", hostUserIds: [scheduledHost.context.currentClient!.id], webinarAttendeeCount: 1,
     }));
     expect(broadcast).toHaveBeenCalledWith("hostChanged", {
-      roomId: webinar.roomId, hostUserId: "host@example.com#h",
+      roomId: webinar.roomId, hostUserId: scheduledHost.context.currentClient!.id,
     });
   });
 

@@ -180,12 +180,6 @@ export type RoomAuthorityStats = {
   flushes: number;
 };
 
-/**
- * A person's name as apps are handed it: at most `DISPLAY_NAME_MAX_LENGTH`
- * long. The join path names someone without a name by their email, which
- * can be longer, and an app storing names must not be broken by it. The cut
- * never splits a character written as two UTF-16 units.
- */
 const boundedName = (name: string): string => {
   if (name.length <= DISPLAY_NAME_MAX_LENGTH) return name;
   const end = DISPLAY_NAME_MAX_LENGTH;

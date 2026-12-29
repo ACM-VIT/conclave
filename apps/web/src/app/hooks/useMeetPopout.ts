@@ -8,23 +8,12 @@ import { getRenderableParticipantVideoStream } from "../lib/participant-media";
 import type { Participant } from "../lib/types";
 import { isSystemUserId } from "../lib/utils";
 
-
-interface DocumentPictureInPictureWindow extends Window {
-}
-
-interface DocumentPictureInPicture extends EventTarget {
-  requestWindow(options?: {
-    width?: number;
-    height?: number;
-    disallowReturnToOpener?: boolean;
-  }): Promise<DocumentPictureInPictureWindow>;
-  window: DocumentPictureInPictureWindow | null;
-}
-
-declare global {
-  interface Window {
-    documentPictureInPicture?: DocumentPictureInPicture;
-  }
+function supportsPopout(target: Window): target is Window & {
+  documentPictureInPicture: {
+    requestWindow(options: { width: number; height: number }): Promise<Window>;
+  };
+} {
+  return "documentPictureInPicture" in target;
 }
 
 export interface UseMeetPopoutOptions {
@@ -34,6 +23,7 @@ export interface UseMeetPopoutOptions {
   activeSpeakerId: string | null;
   currentUserId: string;
   isCameraOff: boolean;
+  isCameraHeldBack: boolean;
   isMuted: boolean;
   isMicrophoneUnmuteDisabled?: boolean;
   isCameraEnableDisabled?: boolean;
@@ -142,6 +132,31 @@ const POPOUT_CSS = `
     display: flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .video-tile .held-back {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 0 8px 32px;
+    background: rgba(0, 0, 0, 0.65);
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.25;
+    text-align: center;
+  }
+
+  .video-tile .held-back[hidden] { display: none; }
+
+  .video-tile .held-back svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    color: #F95F4A;
   }
 
   .video-tile .label {
@@ -315,6 +330,7 @@ export function useMeetPopout({
   activeSpeakerId,
   currentUserId,
   isCameraOff,
+  isCameraHeldBack,
   isMuted,
   isMicrophoneUnmuteDisabled = false,
   isCameraEnableDisabled = false,
@@ -339,8 +355,9 @@ export function useMeetPopout({
   useEffect(() => { onToggleCameraRef.current = onToggleCamera; }, [onToggleCamera]);
   useEffect(() => { onLeaveRef.current = onLeave; }, [onLeave]);
 
-  const isPopoutSupported =
-    typeof window !== "undefined" && "documentPictureInPicture" in window;
+  const popout = typeof window !== "undefined" && supportsPopout(window)
+    ? window.documentPictureInPicture
+    : null;
 
   const remoteParticipants = useSmartParticipantOrder(
     Array.from(participants.entries())
@@ -457,6 +474,7 @@ export function useMeetPopout({
             <div class="avatar-mount"></div>
           </div>
           <video autoplay playsinline muted style="display: none;"></video>
+          <div class="held-back" role="status" hidden></div>
           <div class="label">
             <span class="label-name"></span>
             <span class="label-you" style="display: none;">You</span>
@@ -515,6 +533,13 @@ export function useMeetPopout({
         }
       }
 
+      const heldBack = tile.querySelector(".held-back") as HTMLElement;
+      const isHeldBack = participant.isLocal && isCameraHeldBack && !isCameraOff;
+      if (heldBack.hidden === isHeldBack) {
+        heldBack.hidden = !isHeldBack;
+        heldBack.innerHTML = isHeldBack ? `${CAM_OFF_SVG}<span>Others can&apos;t see you</span>` : "";
+      }
+
       labelName.textContent = participant.displayName;
       labelYou.style.display = participant.isLocal ? "inline" : "none";
       const showVoice = participant.isActiveSpeaker && !participant.isMuted;
@@ -542,6 +567,7 @@ export function useMeetPopout({
     getVisibleParticipants,
     isMuted,
     isCameraOff,
+    isCameraHeldBack,
     isMicrophoneUnmuteDisabled,
     isCameraEnableDisabled,
     mirrorLocalPreview,
@@ -567,15 +593,14 @@ export function useMeetPopout({
   }, []);
 
   const openPopout = useCallback(async () => {
-    if (!isPopoutSupported || !isJoined || isPopoutActive) return;
+    if (!popout || !isJoined || isPopoutActive) return;
 
     let pipWin: Window | null = null;
     try {
       cleanupPopoutResources();
-      pipWin = await window.documentPictureInPicture!.requestWindow({
+      pipWin = await popout.requestWindow({
         width: 380,
         height: 320,
-        disallowReturnToOpener: false,
       });
 
       popoutWindowRef.current = pipWin;
@@ -676,7 +701,7 @@ export function useMeetPopout({
       console.warn("[Popout] Failed to open popout:", err);
     }
   }, [
-    isPopoutSupported,
+    popout,
     isJoined,
     isPopoutActive,
     updatePopoutContent,
@@ -719,7 +744,7 @@ export function useMeetPopout({
 
   return {
     isPopoutActive,
-    isPopoutSupported,
+    isPopoutSupported: Boolean(popout),
     openPopout,
     closePopout,
   };

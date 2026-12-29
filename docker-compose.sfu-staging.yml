@@ -64,7 +64,7 @@ services:
   # staging SFU on the production Redis would join production's socket.io
   # channels even on another database.
   redis:
-    image: redis:7.2
+    image: redis:8.12.2
     network_mode: "host"
     logging: *container-logs
     environment:

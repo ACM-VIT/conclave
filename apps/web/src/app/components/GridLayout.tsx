@@ -41,13 +41,10 @@ import { getVisibleRemoteParticipantLimit } from "../lib/participant-order-polic
 import type { Participant } from "../lib/types";
 import { isSystemUserId, truncateDisplayName } from "../lib/utils";
 import { observeRemoteVideoPresentation } from "../lib/remote-video-presentation";
-import {
-  placeSoloInvite,
-  reserveSoloInvite,
-  type SoloInviteForm,
-  type SoloInvitePlacement,
-} from "../lib/solo-invite-placement";
+import { useFrozenVideo } from "../hooks/useFrozenVideo";
+import { placeSoloInvite } from "../lib/solo-invite-placement";
 import ParticipantAudio from "./ParticipantAudio";
+import HeldBackCameraNotice from "./HeldBackCameraNotice";
 import ParticipantConnectionOverlay from "./ParticipantConnectionOverlay";
 import LocalVideoTile from "./LocalVideoTile";
 import StageNotice from "./StageNotice";
@@ -104,6 +101,7 @@ import { logCallError } from "../lib/call-error-capture";
 interface GridLayoutProps {
   localStream: MediaStream | null;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   isMuted: boolean;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
@@ -133,12 +131,7 @@ interface GridLayoutProps {
   getDisplayName: (userId: string) => string;
   sidePanelReserve?: number;
   isMobile?: boolean;
-  soloInvite?: SoloInviteRequest | null;
-}
-
-export interface SoloInviteRequest {
-  form: SoloInviteForm;
-  render: (placed: Pick<SoloInvitePlacement, "form" | "arrangement">) => ReactNode;
+  soloInvite?: ReactNode;
 }
 
 const WARM_BUFFER_TILES = 4;
@@ -804,6 +797,7 @@ function useFlip(
 function GridLayout({
   localStream,
   isCameraOff,
+  isCameraHeldBack = false,
   isMuted,
   isHandRaised,
   participants,
@@ -1276,20 +1270,6 @@ function GridLayout({
       ? featuredRemoteParticipant
       : orderedRemoteParticipants.find(participantHasLiveVideo) ?? null;
   }, [featuredRemoteParticipant, hasPresentation, orderedRemoteParticipants, renderedViewMode]);
-  const soloInviteForm = isSolo ? soloInvite?.form ?? null : null;
-  const soloInviteReservation = useMemo(
-    () =>
-      soloInviteForm
-        ? reserveSoloInvite(
-            {
-              width: Math.max(0, gridSize.width - GRID_PADDING * 2),
-              height: Math.max(0, gridSize.height - GRID_PADDING * 2),
-            },
-            soloInviteForm,
-          )
-        : null,
-    [gridSize, soloInviteForm],
-  );
   const stageLayout = useMemo(() => {
     if (!wantsStageLayout) return null;
     const local = { kind: "local" } as const;
@@ -1298,7 +1278,7 @@ function GridLayout({
       participant ? { kind: "remote" as const, participant } : null;
 
     return resolveMeetingStageLayout({
-      size: soloInviteReservation?.tileBox ?? {
+      size: {
         width: Math.max(0, gridSize.width - GRID_PADDING * 2),
         height: Math.max(0, gridSize.height - GRID_PADDING * 2),
       },
@@ -1328,7 +1308,6 @@ function GridLayout({
     preferredRemoteParticipant,
     renderedViewMode,
     requestedSelfViewCorner,
-    soloInviteReservation,
     stageShare,
     wantsStageLayout,
   ]);
@@ -1489,27 +1468,21 @@ function GridLayout({
         : undefined,
     [fullVideoTileIds, tiledGridTileIds, usesVideoShapedTiles, videoAspectById],
   );
-  const layoutBox = soloInviteReservation?.tileBox ?? {
-    width: gridUsableWidth,
-    height: gridUsableHeight,
-  };
-  const layoutWidth = layoutBox.width;
-  const layoutHeight = layoutBox.height;
   const layout = useMemo(() => {
     if (isMobilePortraitGrid) {
       return computeMobilePortraitGridLayout(
         totalParticipants,
-        layoutWidth,
-        layoutHeight,
+        gridUsableWidth,
+        gridUsableHeight,
         GRID_GAP,
         maxGridTiles,
       );
     }
     const { maxCols, targetAspect } = getGridPackingParams(
       isMobile,
-      layoutWidth,
+      gridUsableWidth,
     );
-    return computeGridLayout(totalParticipants, layoutWidth, layoutHeight, {
+    return computeGridLayout(totalParticipants, gridUsableWidth, gridUsableHeight, {
       gap: GRID_GAP,
       maxCols,
       maxTilesPerPage: maxGridTiles,
@@ -1518,29 +1491,21 @@ function GridLayout({
     });
   }, [
     totalParticipants,
-    layoutWidth,
-    layoutHeight,
+    gridUsableWidth,
+    gridUsableHeight,
     isMobilePortraitGrid,
     maxGridTiles,
     isMobile,
     tileAspects,
   ]);
-  const soloInvitePlacement = useMemo(() => {
-    if (!soloInviteReservation) return null;
-    const size = { width: gridUsableWidth, height: gridUsableHeight };
-    if (stageLayout) {
-      return placeSoloInvite(size, soloInviteReservation, stageLayout.rects.main);
-    }
-    const tile = tiledGridTileIds.length === 1 ? layout.positions[0] : undefined;
-    return tile ? placeSoloInvite(size, soloInviteReservation, tile) : null;
-  }, [
-    gridUsableHeight,
-    gridUsableWidth,
-    layout.positions,
-    soloInviteReservation,
-    stageLayout,
-    tiledGridTileIds.length,
-  ]);
+  const soloTile = stageLayout
+    ? stageLayout.rects.main
+    : tiledGridTileIds.length === 1
+      ? layout.positions[0]
+      : undefined;
+  const soloInviteRect = isSolo && soloInvite && soloTile
+    ? placeSoloInvite({ width: gridUsableWidth, height: gridUsableHeight }, soloTile)
+    : null;
   const tileStyle =
     layout.tileWidth > 0
       ? { width: layout.tileWidth, height: layout.tileHeight }
@@ -1551,12 +1516,8 @@ function GridLayout({
       const position = layout.positions[index];
       if (position) positions.set(id, position);
     });
-    const solo = positions.get(LOCAL_TILE_ID);
-    if (soloInvitePlacement && !stageLayout && solo) {
-      positions.set(LOCAL_TILE_ID, { ...solo, ...soloInvitePlacement.tile });
-    }
     return positions;
-  }, [layout.positions, soloInvitePlacement, stageLayout, tiledGridTileIds]);
+  }, [layout.positions, tiledGridTileIds]);
   const tiledGridPlacement = useMemo(
     () =>
       resolveTiledGridPlacement({
@@ -2234,6 +2195,7 @@ function GridLayout({
           <LocalVideoTile
             stream={localStream}
             isCameraOff={isCameraOff}
+            isCameraHeldBack={isCameraHeldBack}
             isMuted={isMuted}
             isHandRaised={isHandRaised}
             isMirrorCamera={isMirrorCamera}
@@ -2464,29 +2426,23 @@ function GridLayout({
         }`}
         style={{ gap: GRID_GAP }}
       >
-        {soloInvite && soloInvitePlacement ? (
+        {soloInviteRect ? (
           <div
-            className="absolute z-20"
+            className="pointer-events-none absolute z-20"
             style={{
-              left: GRID_PADDING + soloInvitePlacement.invite.x,
-              top: GRID_PADDING + soloInvitePlacement.invite.y,
-              ...stageRectSize(soloInvitePlacement.invite),
+              left: GRID_PADDING + soloInviteRect.x,
+              top: GRID_PADDING + soloInviteRect.y,
+              ...stageRectSize(soloInviteRect),
             }}
-            data-meet-solo-invite={soloInvitePlacement.arrangement}
+            data-meet-solo-invite=""
           >
-            {soloInvite.render(soloInvitePlacement)}
+            {soloInvite}
           </div>
         ) : null}
         {stage ? (
           <div
             key="meeting-stage"
             className={stageSplitClass(stage)}
-            style={soloInvitePlacement ? {
-              position: "absolute",
-              left: GRID_PADDING + soloInvitePlacement.tile.x,
-              top: GRID_PADDING + soloInvitePlacement.tile.y,
-              ...stageRectSize(soloInvitePlacement.tile),
-            } : undefined}
             data-meet-stage-split={stage.split.mode}
             data-meet-side-by-side={usesSideBySideLayout || undefined}
             data-meet-side-by-side-companion-kind={sideBySideCompanionKind ?? undefined}
@@ -2601,6 +2557,9 @@ function GridLayout({
                   </div>
                 </div>
               )}
+              {isCameraHeldBack && !isCameraOff ? (
+                <HeldBackCameraNotice dense={localTileChrome.dense} />
+              ) : null}
               <button
                 type="button"
                 onClick={(event) => {
@@ -2783,6 +2742,7 @@ function GridLayout({
           <LocalVideoTile
             stream={localStream}
             isCameraOff={isCameraOff}
+            isCameraHeldBack={isCameraHeldBack}
             isMuted={isMuted}
             isHandRaised={isHandRaised}
             isMirrorCamera={isMirrorCamera}
@@ -3470,7 +3430,13 @@ const OverflowGalleryTile = memo(function OverflowGalleryTile({
     };
   }, [videoStream, videoTrack]);
 
-  const showPlaceholder = !videoStream;
+  const isVideoFrozen = useFrozenVideo(
+    videoRef,
+    !participant.isCameraOff &&
+      !participant.isVideoAdaptivelyPaused &&
+      !isRenderingScreenShare,
+  );
+  const showPlaceholder = !videoStream || isVideoFrozen;
   const tileLabel = truncateDisplayName(displayName, 18);
   const isClickable = isAdmin && Boolean(onParticipantClick);
   const handleClick = () => {

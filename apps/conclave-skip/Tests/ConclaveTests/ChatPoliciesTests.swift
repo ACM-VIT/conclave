@@ -41,8 +41,8 @@ struct ChatPoliciesTests {
                               timestampMillis: base + offset, delivery: delivery, failure: failure, isRetryable: retryable)
     }
 
-    static func presenter(_ inputs: ChatInputs) -> ChatPresenter {
-        let chat = ChatPresenter()
+    static func presenter(_ inputs: ChatInputs, aiConsent: AIConsentPresenter? = nil) -> ChatPresenter {
+        let chat = ChatPresenter(aiConsent: aiConsent ?? AIConsentFixtures.accepted())
         chat.now = { base + 600_000 }
         chat.sleep = { _ in }
         chat.apply(inputs, change: .messages)
@@ -196,7 +196,7 @@ struct ChatPoliciesTests {
     @Test func daySeparatorsMarkOnlyDayChanges() throws {
         let today = Self.base + 600_000
         let yesterday = today - 86_400_000
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { today }
         chat.apply(Self.inputs([
             ChatMessageInput.make(id: "s-1", senderId: Self.avery, senderName: "Avery Lee", content: "old", timestampMillis: yesterday),
@@ -233,7 +233,7 @@ struct ChatPoliciesTests {
         let open = Self.presenter(Self.inputs(messages))
         let peer = Self.row(open, "s-1")
         #expect(peer.canReply && peer.canReact && peer.canMessagePrivately && peer.canHideSender && peer.canCopy && peer.canCopyLink)
-        #expect(!peer.canReport)
+        #expect(peer.canReport && Self.row(open, "s-2").canReport)
         #expect(!Self.row(open, "s-2").canReact && Self.row(open, "s-2").canReply)
         #expect(!Self.row(open, "optimistic-3").canReply && !Self.row(open, "optimistic-3").canReact)
         let assistant = Self.row(open, "s-4")
@@ -244,9 +244,8 @@ struct ChatPoliciesTests {
         #expect(!Self.row(reactionsOff, "s-1").canReact)
         let host = Self.presenter(Self.inputs(messages, isHost: true, reactionsEnabled: false))
         #expect(Self.row(host, "s-1").canReact)
-        for rowId in open.timeline.rowIds {
-            #expect(!Self.row(open, rowId).canReport)
-        }
+        #expect(!Self.row(open, "optimistic-3").canReport && assistant.canReport)
+        #expect(Self.row(locked, "s-1").canReport)
     }
 
     @Test func thePanelSnapshotCarriesTheLockAndTheGate() {

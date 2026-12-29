@@ -17,6 +17,7 @@ import {
 import type { CalendarTask } from "./controlPlane/model.js";
 import { hostCalendar } from "./controlPlane/schedulingCommands.js";
 import {
+  CREATE_NOT_CONFIRMED,
   createGoogleCalendarEvent,
   deleteGoogleCalendarEvent,
   GOOGLE_EVENT_DEADLINE_MS,
@@ -33,7 +34,6 @@ export type CalendarTaskRun =
   | { booking: "gone" }
   | { booking: "kept"; meeting: ScheduledMeeting | null; error: string | null };
 
-const CREATE_NOT_CONFIRMED = "Google did not find the event and a previous insert may still complete.";
 
 const idle = (): CalendarTaskRun => ({ booking: "kept", meeting: null, error: null });
 const gone = (): CalendarTaskRun => ({ booking: "gone" });

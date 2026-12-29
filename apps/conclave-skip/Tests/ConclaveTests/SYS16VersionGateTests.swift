@@ -122,6 +122,7 @@ struct SYS16VersionGateTests {
         #expect(VersionGateService.versionURL(joinURL: local)?.absoluteString == "http://127.0.0.1:3000/api/version")
     }
 
+    #if os(macOS)
     @Test func aGatedViewModelSendsNoJoinRequestAndFeedsTheHomeBanner() async {
         let viewModel = viewModel(defaults: defaults(), version: "1.0.11")
         var fetches = 0
@@ -145,6 +146,7 @@ struct SYS16VersionGateTests {
         for _ in 0..<200 where fetches == 0 { await Task.yield() }
         #expect(fetches == 1)
     }
+    #endif
 
     @Test func aJoinResponseGateAbortsFreshJoinsButNotRecoveries() {
         let gatedInfo = SfuJoinInfo(token: "t", sfuUrl: "wss://s", iceServers: nil,

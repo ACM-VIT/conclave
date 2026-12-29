@@ -27,6 +27,9 @@ import {
   type Removal,
   type UniqueIndex,
   type CalendarTask,
+  type CalendarEventToDelete,
+  type CalendarToEnd,
+  type DeletionTask,
 } from "./model.js";
 
 export type EntitySpec<K extends Kind> = {
@@ -99,7 +102,51 @@ const decodeCalendarTask = (raw: unknown): CalendarTask | null => {
   return record as unknown as CalendarTask;
 };
 
+const decodeEventToDelete = (raw: unknown): CalendarEventToDelete | null => {
+  const { id, awaitingCreate } = asRecord(raw);
+  return typeof id === "string" && typeof awaitingCreate === "boolean" ? { id, awaitingCreate } : null;
+};
+
+const decodeCalendarToEnd = (raw: unknown): CalendarToEnd | null => {
+  const record = asRecord(raw);
+  const connection = normalizeStoredCalendar(record.connection);
+  if (!connection || !Array.isArray(record.events)) return null;
+  const events = record.events.map(decodeEventToDelete).filter((event) => event !== null);
+  return events.length === record.events.length ? { connection, events } : null;
+};
+
+const decodeDeletionTask = (raw: unknown): DeletionTask | null => {
+  const { id, action, lease, attempts, nextAttemptAt } = asRecord(raw);
+  if (typeof id !== "string" || typeof attempts !== "number" || typeof nextAttemptAt !== "number") return null;
+  if (lease !== null && typeof lease !== "string") return null;
+  const task = { id, lease, attempts, nextAttemptAt };
+  const { kind, email, meetingId, recipient, startAt, timeZone, calendars, tenants } = asRecord(action);
+  if (kind === "ownership" && typeof email === "string" && Array.isArray(tenants) &&
+      tenants.every((tenant) => typeof tenant === "string")) {
+    return { ...task, action: { kind, email, tenants } };
+  }
+  if (kind === "cancellation" && typeof meetingId === "string" && typeof recipient === "string" &&
+      typeof startAt === "number" && typeof timeZone === "string") {
+    return { ...task, action: { kind, meetingId, recipient, startAt, timeZone } };
+  }
+  if (kind === "calendars" && Array.isArray(calendars)) {
+    const decoded = calendars.map(decodeCalendarToEnd).filter((calendar) => calendar !== null);
+    if (decoded.length === calendars.length) return { ...task, action: { kind, calendars: decoded } };
+  }
+  return null;
+};
+
 export const entities: Registry = {
+  deletionTask: {
+    id: (task) => task.id,
+    unique: () => [],
+    tags: () => [],
+    encode: (task) => task.action.kind === "calendars"
+      ? { ...task, action: { ...task.action, calendars: task.action.calendars.map(({ connection, events }) =>
+        ({ connection: encodeStoredCalendar(connection), events })) } }
+      : task,
+    decode: decodeDeletionTask,
+  },
   profile: {
     id: (profile) => profile.id,
     unique: (profile) => [

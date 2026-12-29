@@ -64,7 +64,7 @@ export function DevPlaygroundWebApp() {
 
   const canEdit = !isReadOnly && (!locked || Boolean(isAdmin));
   const userId = user?.id ?? "guest";
-  const userName = user?.name ?? user?.email ?? userId;
+  const userName = user?.name ?? userId;
   const presenceColor = useMemo(() => stringToColor(userId), [userId]);
 
   useEffect(() => {

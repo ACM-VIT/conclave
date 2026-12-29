@@ -928,8 +928,8 @@ describe("webinar Q&A on a server without the runtime", () => {
     return { isAdmin, refreshes };
   };
   const seedHostState = (stack: Stack, attendeeSeat: string) => {
-    stack.room.recordChatMessage({ id: "m1", userId: "asha@example.com#h1", displayName: "Asha", content: "Welcome", timestamp: 1 });
-    stack.room.addPendingClient("kit@example.com", "kit@example.com#k1", { id: "knocking", emit: () => true } as never, "Kit");
+    stack.room.recordChatMessage({ id: "m1", userId: "asha#h1", displayName: "Asha", content: "Welcome", timestamp: 1 });
+    stack.room.addPendingClient("kit@example.com", "kit#k1", { id: "knocking", emit: () => true } as never, "Kit");
     stack.room.setLocked(true);
     stack.room.setWebinarHandRaised(attendeeSeat, true);
   };
@@ -962,9 +962,9 @@ describe("webinar Q&A on a server without the runtime", () => {
         roomId,
         users: [
           {
-            userId: "kit@example.com",
-            participantUserId: "kit@example.com#k1",
-            userKey: "kit@example.com",
+            userId: stack.room.publicUserKey("kit@example.com"),
+            participantUserId: "kit#k1",
+            userKey: stack.room.publicUserKey("kit@example.com"),
             displayName: "Kit",
             socketId: "knocking",
           },
@@ -972,7 +972,7 @@ describe("webinar Q&A on a server without the runtime", () => {
       },
       chatHistorySnapshot: {
         roomId,
-        messages: [{ id: "m1", userId: "asha@example.com#h1", displayName: "Asha", content: "Welcome", timestamp: 1 }],
+        messages: [{ id: "m1", userId: "asha#h1", displayName: "Asha", content: "Welcome", timestamp: 1 }],
       },
       roomLockChanged: { roomId, locked: true },
       "admin:roomStateChanged": { roomId, snapshot: toRoomSnapshot(stack.room) },

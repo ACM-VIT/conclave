@@ -1,3 +1,5 @@
+import { aiConsentRefusal, OWN_VOICE_COMPANIES } from "@conclave/meeting-core/ai-consent";
+import { publicName } from "@conclave/meeting-core/public-name";
 import { NextResponse } from "next/server";
 import { requireSfuSessionUser } from "@/lib/sfu-user-auth";
 import {
@@ -6,6 +8,7 @@ import {
   deleteInstantVoiceClone,
   MAX_VOICE_SAMPLE_SECONDS,
   MIN_VOICE_SAMPLE_SECONDS,
+  voiceOwnerId,
 } from "@/lib/tts-voice";
 import { readVoiceUpload } from "@/lib/voice-upload";
 
@@ -33,6 +36,8 @@ export async function POST(request: Request): Promise<NextResponse> {
       400,
     );
   }
+  const refusal = aiConsentRefusal(OWN_VOICE_COMPANIES, formData.getAll("agreedCompanies"));
+  if (refusal) return NextResponse.json(refusal, { status: 403 });
   const durationSeconds = Number(formData.get("durationSeconds"));
   if (
     !Number.isFinite(durationSeconds) ||
@@ -45,8 +50,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
-  const requestedName = String(formData.get("name") || "").trim();
-  const ownerName = auth.user.name?.trim() || auth.user.email || "Conclave user";
+  const requestedName = publicName(String(formData.get("name") || ""));
+  const ownerName = publicName(auth.user.name) || "Conclave user";
   const voiceName = `${(requestedName || ownerName).slice(0, 70)} · Conclave`;
 
   try {
@@ -61,9 +66,10 @@ export async function POST(request: Request): Promise<NextResponse> {
     const token = await createVoiceToken({
       voiceId: clone.voiceId,
       voiceName,
-      ownerId: auth.user.id,
+      ownerId: voiceOwnerId(auth.user.email),
+      agreedCompanies: OWN_VOICE_COMPANIES,
     });
-    return NextResponse.json({ token, name: voiceName });
+    return NextResponse.json({ token, name: voiceName, agreedCompanies: OWN_VOICE_COMPANIES });
   } catch (error) {
     return errorResponse(error);
   }

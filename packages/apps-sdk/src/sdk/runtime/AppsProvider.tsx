@@ -102,7 +102,7 @@ type AwarenessUpdateEvent = {
 
 const rosterSignature = (roster: AppUser[]): string =>
   roster
-    .map((member) => `${member.id}\u0001${member.name ?? ""}\u0001${member.email ?? ""}`)
+    .map((member) => `${member.id}\u0001${member.name ?? ""}`)
     .join("\u0000");
 
 type StageCommandResponse =

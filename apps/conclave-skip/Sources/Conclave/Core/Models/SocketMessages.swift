@@ -236,6 +236,10 @@ struct ConclaveAssistantRelayPacket: Codable {
     var errored: Bool? = nil
 }
 
+struct ConclaveAnswerResponse: Codable {
+    let success: Bool
+}
+
 struct SendReactionRequest: Codable {
     let emoji: String?
     let kind: String?
@@ -1762,6 +1766,7 @@ struct AdminAccessListSnapshot: Codable {
     let allowedUserKeys: [String]
     let lockedAllowedUserKeys: [String]
     let blockedUserKeys: [String]
+    let names: [String: String]?
 }
 
 struct AdminAccessListsResponse: Codable {

@@ -3,11 +3,13 @@
 import { Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { signIn, useSession } from "@/lib/auth-client";
+import { CLONED_VOICE_STORAGE_KEY, readStoredClonedVoice } from "../hooks/useMeetTts";
 
 type Provider = "google" | "apple";
 
 type DeleteUserResponse = {
   success?: boolean;
+  voiceDeleted?: boolean;
   message?: string;
   error?: string;
 };
@@ -59,7 +61,7 @@ export default function DeleteAccountClient() {
   const [isDeleting, setIsDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const isSignedIn = Boolean(session?.user?.id);
+  const isSignedIn = !notice && Boolean(session?.user?.id);
   const signedInEmail = session?.user?.email || "";
 
   useEffect(() => {
@@ -102,13 +104,19 @@ export default function DeleteAccountClient() {
           "Content-Type": "application/json",
         },
         credentials: "include",
-        body: JSON.stringify({}),
+        body: JSON.stringify({ voiceToken: readStoredClonedVoice()?.token }),
       });
       const { data, text } = await readResponsePayload(response);
+      if (response.status === 401) throw new Error("Sign in again to delete your account.");
       if (!response.ok || !data?.success) {
         throw new Error(formatDeleteError(data, text));
       }
-      setNotice("Account deleted.");
+      if (data.voiceDeleted) {
+        try {
+          window.localStorage.removeItem(CLONED_VOICE_STORAGE_KEY);
+        } catch {}
+      }
+      setNotice(data.message || "Account deleted.");
     } catch (deleteError) {
       const message =
         deleteError instanceof Error ? deleteError.message : "Unable to delete account.";

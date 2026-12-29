@@ -1,5 +1,6 @@
 import type { AiEnvironment } from "@conclave/ai/models";
 import type { DecisionAnswer, DecisionQuestion } from "@conclave/ai/decisions";
+import type { AiConsentCompany, AiConsentRefusal } from "@conclave/meeting-core/ai-consent";
 
 export type GamePlayer = {
   id: string;
@@ -93,10 +94,18 @@ export type GamePrepareContext = {
   config: GameConfig;
   now: number;
   decide: GameDecider | null;
+  company: AiConsentCompany | null;
   signal: AbortSignal;
   cache: Map<string, unknown>;
   isAdmin(playerId: string): boolean;
 };
+
+export type GameBackgroundTask = {
+  key: string;
+  run(signal: AbortSignal): Promise<unknown>;
+};
+
+export type GameBackgroundResult = { value: unknown };
 
 type LateJoinPhasesResolver<S> = {
   bivarianceHack(state: S, ctx: GameContext): string[];
@@ -115,11 +124,13 @@ export type GameModule<S = unknown> = {
   spectatable?: boolean;
 
   generateContent?(ctx: GameContentContext): Promise<unknown | null>;
+  checksGeneratedContent?: boolean;
   setup(ctx: GameContext): S;
   prepareMove?(state: S, move: GameMove, ctx: GamePrepareContext): Promise<unknown>;
   holdTick?(state: S, pending: GamePendingMove[], ctx: GameContext): boolean;
   onMove(state: S, move: GameMove, ctx: GameContext): S;
-  onTick?(state: S, ctx: GameContext): S;
+  background?(state: S): GameBackgroundTask | null;
+  onTick?(state: S, ctx: GameContext, background?: GameBackgroundResult | null): S;
 
   getPhase(state: S): string;
   publicView(state: S, ctx: GameContext): unknown;
@@ -148,18 +159,20 @@ export type GameCatalogEntry = {
 export type GameStartData = {
   gameId?: unknown;
   options?: unknown;
+  agreedCompanies?: unknown;
 };
 
 export type GameStartResponse = {
   success: boolean;
   gameId?: string;
   error?: string;
-};
+} & Partial<AiConsentRefusal>;
 
 export type GameMoveData = {
   gameId?: unknown;
   type?: unknown;
   payload?: unknown;
+  agreedCompanies?: unknown;
 };
 
 export type GameMoveResponse = {
@@ -179,6 +192,7 @@ export type GameJoinResponse = {
 
 export type GamePublicState = {
   gameId: string;
+  instanceId: string;
   name: string;
   phase: string;
   players: GamePlayer[];
@@ -189,6 +203,7 @@ export type GamePublicState = {
   pendingJoiners: GamePlayer[];
   canJoinLate: boolean;
   config: GameConfig;
+  answersGoTo?: AiConsentCompany;
 };
 
 export type GameStateResponse = {

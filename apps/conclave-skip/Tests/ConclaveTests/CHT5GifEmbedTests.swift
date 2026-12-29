@@ -88,7 +88,7 @@ struct CHT5GifEmbedTests {
 
     @Test func embedsAreFetchedWhenTheRowIsBuiltAtMostTwoAndCachedIncludingNoCard() async {
         var fetched: [String] = []
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { ChatPoliciesTests.base + 600_000 }
         chat.sleep = { _ in }
         chat.embeds.fetcher = { url in
@@ -128,7 +128,7 @@ struct CHT5GifEmbedTests {
     }
 
     @Test func aRowChangesHeightAtMostOnceForItsCards() async {
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { ChatPoliciesTests.base + 600_000 }
         chat.sleep = { _ in }
         chat.embeds.fetcher = { url in ChatEmbedModel.make(url: url, kind: .page, title: "T") }
@@ -285,7 +285,8 @@ struct ChatSuppressedEmbedsSendTests {
     private let dismissedURL = "https://a.example/x"
 
     private func joinedViewModel() -> MeetingViewModel {
-        let viewModel = isolatedViewModel()
+        let viewModel = isolatedViewModel(defaults: AIConsentFixtures.acceptedDefaults())
+        viewModel.shell.aiConsent.applyRoom(AIConsentFixtures.room)
         viewModel.state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
         viewModel.state.sfuUserId = "local@example.com"
         viewModel.state.displayName = "Local"

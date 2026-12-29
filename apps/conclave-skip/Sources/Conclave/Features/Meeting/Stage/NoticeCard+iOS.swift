@@ -36,6 +36,7 @@ struct NoticeCard: View {
     let isAssertive: Bool
     let lineLimit: Int?
     let identifier: String
+    var allowsSwipe = true
 
     @State private var drag = NoticeSwipeOffset.zero
     @State private var isLeaving = false
@@ -85,7 +86,7 @@ struct NoticeCard: View {
         .offset(x: reduceMotion ? 0 : CGFloat(drag.x), y: reduceMotion ? 0 : CGFloat(drag.y))
         .opacity(NoticeSwipePolicy.opacity(drag))
         .contentShape(RoundedRectangle(cornerRadius: NoticeCardMetrics.radius, style: .continuous))
-        .gesture(swipe)
+        .gesture(swipe, including: allowsSwipe ? .all : .subviews)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(identifier)
         .onAppear { announce() }

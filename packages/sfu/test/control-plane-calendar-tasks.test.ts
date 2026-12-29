@@ -1,6 +1,7 @@
 import { createServer, type Server } from "node:http";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { config } from "../config/config.js";
+import { drainAccountCleanup } from "../server/accountCleanup.js";
 import { drainCalendarTasks, runCalendarTask } from "../server/calendarTasks.js";
 import { createMemoryBackend, createMemoryData } from "../server/controlPlane/backends/memory.js";
 import { CALENDAR_CHANGED, CALENDAR_TASK_LEASE_MS, CALENDAR_TASK_RETRY_DELAYS_MS } from "../server/controlPlane/calendarTaskCommands.js";
@@ -88,10 +89,10 @@ const sfuWithClock = async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("no port");
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown, as: Record<string, string> = {}) => {
     const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
       method,
-      headers: { "x-sfu-secret": config.sfuSecret, "x-sfu-client": "conclave", "content-type": "application/json", ...HOST },
+      headers: { "x-sfu-secret": config.sfuSecret, "x-sfu-client": "conclave", "content-type": "application/json", ...HOST, ...as },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
@@ -107,9 +108,9 @@ const sfuWithClock = async () => {
 
 type Sfu = Awaited<ReturnType<typeof sfuWithClock>>;
 
-const bookIntro = (call: Sfu["call"], username: string) =>
+const bookIntro = (call: Sfu["call"], username: string, inDays = 2) =>
   call("POST", `/scheduling/public/${username}/intro/book`, {
-    startAt: Math.ceil((Date.now() + 2 * DAY_MS) / 1_800_000) * 1_800_000,
+    startAt: Math.ceil((Date.now() + inDays * DAY_MS) / 1_800_000) * 1_800_000,
     attendeeName: "Guest",
     attendeeEmail: "guest@example.test",
   });
@@ -570,6 +571,47 @@ describe("a host who changes Google Calendar between a booking's commit and its 
     const id = (booked.body.booking as { id: string }).id;
     expect(await savedMeeting(call, id)).toMatchObject({ calendarSyncStatus: "failed", calendarSyncError: CALENDAR_CHANGED, googleCalendarEventId: null });
     expect(state.calendarTasks.failed).toBe(0);
+  });
+});
+
+describe("deleting an account whose Google account is connected more than once", () => {
+  const connection = { email: "shared@gmail.test", refreshToken: "refresh", accessToken: "stale", accessTokenExpiresAt: 1 };
+
+  it.each(["conclave", "acme"])("asks another account in %s to reconnect and keeps its bookings", async (tenant) => {
+    const { state, call, username } = await sfuWithClock();
+    await call("POST", "/scheduling/calendar/google", connection);
+    const { id } = (await bookIntro(call, username)).body.booking as { id: string };
+    const leaver = { "x-user-id": "leaver", "x-user-email": "leaver@example.test", "x-sfu-client": tenant };
+    vi.stubEnv("SFU_CLIENT_ID", tenant);
+    expect((await call("POST", "/scheduling/calendar/google", connection, leaver)).status).toBe(200);
+
+    expect((await call("POST", "/account/delete", undefined, leaver)).status).toBe(200);
+    await drainAccountCleanup(state);
+    expect(google.accessEnded).toBe(true);
+
+    const next = await bookIntro(call, username, 3);
+    expect(next.status).toBe(201);
+    expect((await call("GET", "/scheduling/calendar/google")).body.calendar).toMatchObject({ status: "needs_reconnect" });
+    expect(await savedMeeting(call, id)).toMatchObject({ status: "scheduled", calendarSyncStatus: "synced" });
+    expect(await savedMeeting(call, (next.body.booking as { id: string }).id)).toMatchObject({ status: "scheduled" });
+    expect(google.events.size).toBe(1);
+  });
+
+  it("removes the events of all its calendars before it ends Google access", async () => {
+    const { state, call } = await sfuWithClock();
+    const second = { "x-user-id": "second-sign-in" };
+    const profile = await call("GET", "/scheduling/profile", undefined, second);
+    await call("PUT", "/scheduling/availability/default", { timeZone: "UTC", windows: ALL_DAY, overrides: [] }, second);
+    await call("POST", "/scheduling/event-types", { title: "Intro", slug: "intro", isActive: true, minimumNoticeMinutes: 0 }, second);
+    await call("POST", "/scheduling/calendar/google", connection, second);
+    const { username } = profile.body.profile as { username: string };
+    for (const inDays of [2, 3]) expect((await bookIntro(call, username, inDays)).status).toBe(201);
+    expect(google.events.size).toBe(2);
+
+    expect((await call("POST", "/account/delete")).status).toBe(200);
+    await drainAccountCleanup(state).catch(() => undefined);
+    expect(google.accessEnded).toBe(true);
+    expect(google.events.size).toBe(0);
   });
 });
 

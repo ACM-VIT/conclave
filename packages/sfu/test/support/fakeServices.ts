@@ -39,6 +39,7 @@ export class FakeGoogle {
   deleteAttempts = 0;
   failCreatesWith: number | null = null;
   loseCreateReplies = false;
+  accessEnded = false;
   private next = 1;
 
   constructor(private readonly gates: Gates) {}
@@ -46,6 +47,16 @@ export class FakeGoogle {
   async handle(url: URL, init: RequestInit | undefined): Promise<Response> {
     const json = (status: number, body: unknown) =>
       new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    if (url.pathname === "/revoke") {
+      if (this.accessEnded) return json(400, { error: "invalid_token" });
+      this.accessEnded = true;
+      return json(200, {});
+    }
+    if (this.accessEnded) {
+      return url.hostname === "oauth2.googleapis.com"
+        ? json(400, { error: "invalid_grant" })
+        : json(401, { error: { code: 401, status: "UNAUTHENTICATED" } });
+    }
     if (url.hostname === "oauth2.googleapis.com") {
       await this.gates.admit("google-token", url.pathname);
       return json(200, { access_token: `access-${this.next++}`, expires_in: 3600 });

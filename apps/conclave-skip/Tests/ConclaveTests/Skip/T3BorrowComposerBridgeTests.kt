@@ -209,6 +209,27 @@ class T3BorrowComposerBridgeTests {
     }
 
     @Test
+    fun aRefusedQuestionReturnsToTheFieldOnlyWhenItIsEmpty() {
+        for (next in listOf("", "next message")) {
+            val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+            consent.applyRoom(RoomAIState(assistantModel = "claude-opus-5-5", features = null))
+            val presenter = ChatPresenter(aiConsent = consent)
+            presenter.apply(ChatInputs.make(callSession = 1, roomId = "room-a", localUserId = "you", localName = "You",
+                gate = ChatSendGate.allowed), change = ChatInputChange.policy)
+            val field = TextFieldState("@Conclave what now")
+            val key = presenter.composer.draftKey
+            assertEquals(ChatSendResult.held, presenter.send(text = field.text.toString()))
+            field.setTextAndPlaceCursorAtEnd(next)
+            chatTakeReturned(field, presenter, key)
+            assertEquals(next, field.text.toString())
+            consent.cancel(id = consent.prompt!!.id)
+            chatTakeReturned(field, presenter, key)
+            assertEquals(next.ifEmpty { "@Conclave what now" }, field.text.toString())
+            assertNull(presenter.returnedMessage)
+        }
+    }
+
+    @Test
     fun sendReasonsMapToOneResourceAndTheSharedBlock() {
         assertEquals("", chatSendBlockReasonName(ChatSendBlock.none))
         assertEquals("", chatSendBlockReasonName(ChatSendBlock.attendee))
@@ -243,7 +264,7 @@ class T3BorrowComposerBridgeTests {
 
     @Test
     fun theGifPickersFocusCaptureOutlivesTheComposer() {
-        val actions = ChatRowActions(ChatPresenter(), RuntimeEnvironment.getApplication())
+        val actions = ChatRowActions(ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make())), RuntimeEnvironment.getApplication())
         assertNull("a plain open restores nothing (S40 Q11)", actions.takeGifsFocusCapture())
         val capture = ChatFocusCapture.capture(wasFocused = true, imeVisible = true, touchExploration = false)
         actions.gifsFocusCapture = capture

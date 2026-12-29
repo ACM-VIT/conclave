@@ -97,7 +97,7 @@ type ProducerRtpParameters = Producer["rtpParameters"];
 // mediasoup clones this immutable snapshot on every getter read.
 const producerRtpParameters = new WeakMap<Producer, ProducerRtpParameters>();
 
-const getProducerRtpParameters = (producer: Producer): ProducerRtpParameters => {
+export const getProducerRtpParameters = (producer: Producer): ProducerRtpParameters => {
   const cached = producerRtpParameters.get(producer);
   if (cached) return cached;
   const parameters = producer.rtpParameters;

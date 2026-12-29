@@ -138,12 +138,12 @@ class PPL2PPL4BridgeTests {
         assertEquals(listOf("field", "buttons", "footer", "h:allowed", "e:allowed", "h:blocked", "e:blocked"), empty)
         val filled = HostAccessSummary(requiresCode = false, allowedCount = 1, lockedAllowedCount = 0, blockedCount = 1,
             isRefreshing = false, allowed = skip.lib.Array(listOf("ana@x.org")), lockedAllowed = skip.lib.Array(listOf<String>()),
-            blocked = skip.lib.Array(listOf("spam@x.org")))
+            blocked = skip.lib.Array(listOf("spam@x.org")), names = skip.lib.dictionaryOf())
         assertEquals(listOf("field", "buttons", "footer", "h:allowed", "a:ana@x.org", "h:blocked", "b:spam@x.org"),
             accessListItems(filled).map { it.key })
         val loading = HostAccessSummary(requiresCode = false, allowedCount = 0, lockedAllowedCount = 0, blockedCount = 0,
             isRefreshing = true, allowed = skip.lib.Array(listOf<String>()), lockedAllowed = skip.lib.Array(listOf<String>()),
-            blocked = skip.lib.Array(listOf<String>()))
+            blocked = skip.lib.Array(listOf<String>()), names = skip.lib.dictionaryOf())
         assertTrue(accessListItems(loading).any { it.kind == AccessItemKind.Loading })
     }
 

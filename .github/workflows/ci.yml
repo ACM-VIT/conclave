@@ -5,9 +5,12 @@ name: CI
     branches: [staging, main]
   merge_group:
     branches: [staging, main]
-  push:
-    branches: [staging, main]
   workflow_dispatch:
+    inputs:
+      before:
+        description: The commit the branch was on before the push under test, for the comment ratchet.
+        type: string
+        default: ""
 
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
@@ -20,13 +23,13 @@ jobs:
   ci:
     name: ${{ matrix.job }}
     runs-on: &ci-runner ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ startsWith(matrix.job, 'fuzz-') && 20 || 10 }}
+    timeout-minutes: 10
     env:
       CI_JOB: ${{ matrix.job }}
     strategy:
       fail-fast: false
       matrix:
-        job: [lint, typecheck, build, checks, deploy, fuzz-a, fuzz-b, fuzz-c]
+        job: [lint, typecheck, build, checks, deploy, deploy-crash]
     steps: &ci-steps
       - run: echo "CI_JOB_STARTED_AT=$(date +%s%3N)" >> "$GITHUB_ENV"
 
@@ -39,14 +42,10 @@ jobs:
         uses: ./.github/actions/setup
 
       - if: steps.setup.outputs.modules-hit != 'true'
-        env:
-          EVENT: ${{ github.event_name }}
         run: |
           echo "CI_JOB_STARTED_AT=$(date +%s%3N)" >> "$GITHUB_ENV"
           echo "CI_BUDGET_FROM=setup ended, as node_modules missed the cache" >> "$GITHUB_ENV"
-          if [ "$EVENT" != "push" ]; then
-            echo "::warning title=node_modules cache miss::This $EVENT run installed node_modules without a cache. A miss on every run means staging or main has not saved a cache for this lockfile and toolchain."
-          fi
+          echo "::warning title=node_modules cache miss::This run installed node_modules without a cache. A miss on every run means the After push workflow has not saved one for this lockfile and toolchain."
 
       # The backup and restore tests run the real scripts, which need these.
       # The tests fail on CI when one is missing rather than skip.
@@ -63,20 +62,24 @@ jobs:
           key: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
           restore-keys: next-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
+      - name: Check toolchains for the comment ratchet
+        id: toolchains
+        if: env.CI_JOB == 'checks'
+        run: |
+          swift --version > "$RUNNER_TEMP/swift-version"
+          cat "$RUNNER_TEMP/swift-version"
+          echo "swift=$(sha256sum < "$RUNNER_TEMP/swift-version" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+
       - name: Cache the comment parsers
         if: env.CI_JOB == 'checks'
-        uses: actions/cache@v4
+        uses: actions/cache@v6.1.0
         with:
           path: |
             ~/.cache/conclave/swift-trivia
             ~/.cache/conclave/kotlin-lexer
-          key: comment-parsers-${{ runner.os }}-${{ hashFiles('scripts/quality/comments/swift-trivia/Package.resolved', 'scripts/quality/comments/tokenizers.mjs') }}
-
-      - name: Check toolchains for the comment ratchet
-        if: env.CI_JOB == 'checks'
-        run: |
-          swift --version
-          python3 -c 'import sys; assert sys.version_info >= (3, 12), sys.version'
+          key: comment-parsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchains.outputs.swift }}-${{ hashFiles('scripts/quality/comments/swift-trivia/**', 'scripts/quality/comments/kotlin-lexer/**', 'scripts/quality/comments/swift-helper.mjs', 'scripts/quality/comments/tokenizers.mjs') }}
+          restore-keys: comment-parsers-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchains.outputs.swift }}-
 
       - name: Fetch the comment parsers
         if: env.CI_JOB == 'checks'
@@ -85,29 +88,18 @@ jobs:
       - id: run
         run: node scripts/ci/run.mjs "$CI_JOB"
         env:
-          COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/staging' }}
-          COMMENT_RATCHET_MODE: ${{ github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000' && 'exact' || 'merge-base' }}
+          COMMENT_RATCHET_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.merge_group.base_sha || inputs.before || 'origin/staging' }}
+          COMMENT_RATCHET_MODE: ${{ (github.event.merge_group.base_sha || inputs.before) && 'exact' || 'merge-base' }}
+          CI_MARKER_TOKEN: ${{ startsWith(env.CI_JOB, 'fuzz-') && github.token || '' }}
 
-      - if: always() && github.event_name == 'push' && env.CI_JOB == 'typecheck' && steps.setup.outcome == 'success' && steps.setup.outputs.modules-hit != 'true'
-        uses: actions/cache/save@v6.1.0
+      - if: steps.run.outputs.pass-marker != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@v7.0.2
         with:
-          path: |
-            node_modules
-            apps/*/node_modules
-            packages/*/node_modules
-          key: ${{ steps.setup.outputs.modules-key }}
-
-      - if: always() && github.event_name == 'push' && env.CI_JOB == 'typecheck' && steps.setup.outcome == 'success' && steps.setup.outputs.modules-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: ${{ steps.setup.outputs.store-path }}
-          key: ${{ steps.setup.outputs.store-key }}
-
-      - if: github.event_name == 'push' && env.CI_JOB == 'build' && steps.run.outcome == 'success' && steps.next-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6.1.0
-        with:
-          path: apps/web/.next/cache
-          key: ${{ steps.next-cache.outputs.cache-primary-key }}
+          name: ${{ steps.run.outputs.pass-marker }}
+          path: ${{ steps.run.outputs.pass-marker-file }}
+          retention-days: 30
+          overwrite: true
 
   test-unit:
     runs-on: *ci-runner
@@ -155,9 +147,24 @@ jobs:
       CI_JOB: test-sfu-app-model
     steps: *ci-steps
 
+  test-deploy-fuzz:
+    name: ${{ matrix.job }}
+    runs-on: *ci-runner
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    env:
+      CI_JOB: ${{ matrix.job }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [fuzz-a, fuzz-b, fuzz-c]
+    steps: *ci-steps
+
   test-result:
     name: test
-    needs: [test-unit, test-sfu, test-sfu-b, test-transcript-oracle, test-backup, test-sfu-app-model]
+    needs: [test-unit, test-sfu, test-sfu-b, test-transcript-oracle, test-backup, test-sfu-app-model, test-deploy-fuzz]
     if: ${{ always() }}
     runs-on: *ci-runner
     timeout-minutes: 1
@@ -169,10 +176,12 @@ jobs:
           TEST_TRANSCRIPT_ORACLE_RESULT: ${{ needs.test-transcript-oracle.result }}
           TEST_BACKUP_RESULT: ${{ needs.test-backup.result }}
           TEST_SFU_APP_MODEL_RESULT: ${{ needs.test-sfu-app-model.result }}
+          TEST_DEPLOY_FUZZ_RESULT: ${{ needs.test-deploy-fuzz.result }}
         run: |
           test "$TEST_UNIT_RESULT" = success &&
           test "$TEST_SFU_RESULT" = success &&
           test "$TEST_SFU_B_RESULT" = success &&
           test "$TEST_TRANSCRIPT_ORACLE_RESULT" = success &&
           test "$TEST_BACKUP_RESULT" = success &&
-          test "$TEST_SFU_APP_MODEL_RESULT" = success
+          test "$TEST_SFU_APP_MODEL_RESULT" = success &&
+          test "$TEST_DEPLOY_FUZZ_RESULT" = success

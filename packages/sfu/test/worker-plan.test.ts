@@ -44,10 +44,6 @@ describe("worker plan", () => {
     }
   });
 
-  it.each([1, 2])("plans one mediasoup and one app document worker on a %i-CPU share", (cpus) => {
-    expect(planWorkers(settings(), cpus)).toMatchObject({ mediasoupWorkers: 1, appDocumentWorkers: 1 });
-  });
-
   it.each([
     { cpus: 1, app: 2 },
     { cpus: 2, app: 2 },

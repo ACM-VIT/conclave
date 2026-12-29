@@ -247,6 +247,9 @@ final class MeetingState {
     var adminBlockedUserKeys: [String] = [] {
         didSet { onHostInputChanged?() }
     }
+    var adminAccessNames: [String: String] = [:] {
+        didSet { onHostInputChanged?() }
+    }
     var isAdminAccessListRefreshing: Bool = false {
         didSet { onHostInputChanged?() }
     }
@@ -355,6 +358,7 @@ final class MeetingState {
         if !adminAllowedUserKeys.isEmpty { adminAllowedUserKeys = [] }
         if !adminLockedAllowedUserKeys.isEmpty { adminLockedAllowedUserKeys = [] }
         if !adminBlockedUserKeys.isEmpty { adminBlockedUserKeys = [] }
+        if !adminAccessNames.isEmpty { adminAccessNames = [:] }
         if !webinarHandQueue.isEmpty { webinarHandQueue = [] }
         if webinarHandQueueReceived { webinarHandQueueReceived = false }
         if !webinarStageInvites.isEmpty { webinarStageInvites = [:] }
@@ -1416,6 +1420,9 @@ final class MeetingState {
         guard !normalized.isEmpty else { return "Guest" }
 
         let withoutInstanceSuffix = userKeyPart(for: normalized)
+        if withoutInstanceSuffix.hasPrefix("person_") {
+            return "Participant"
+        }
         if withoutInstanceSuffix.hasPrefix("guest-") {
             return "Guest"
         }

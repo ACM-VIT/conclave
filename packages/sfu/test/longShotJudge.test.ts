@@ -11,6 +11,7 @@ import {
   verdictFromAnswers,
 } from "../server/games/longShotJudge.js";
 import type { GameDecider, GameDecisionRequest, GamePlayer } from "../server/games/types.js";
+import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 
 const players: GamePlayer[] = [
   { id: "host", name: "Host" },
@@ -102,10 +103,12 @@ const submit = async (
   playerId: string,
   text: string,
   decide: GameDecider | null,
+  company?: AiConsentCompany,
 ) => {
   const receivedAt = Date.now();
   const prepared = await session.prepareMove(playerId, "answer", { text }, {
     decide,
+    company,
     signal: new AbortController().signal,
     receivedAt,
   });
@@ -174,6 +177,17 @@ describe("long shot judge plan", () => {
 });
 
 describe("long shot with an answer judge", () => {
+  it("uses the new judge's verdict for the same answer after the company changes", async () => {
+    const session = classicSession();
+    const cloudflare = fakeDecider({ correct: 0.25 });
+    const openai = fakeDecider();
+    expect(await submit(session, "host", offList, cloudflare, "cloudflare")).toEqual({ ok: true });
+    expect(me(session, "host").answer).toBeNull();
+    expect(await submit(session, "p2", offList, openai, "openai")).toEqual({ ok: true });
+    expect(me(session, "p2").answer).toMatchObject({ text: offList });
+    expect(openai).toHaveBeenCalledOnce();
+  });
+
   it("accepts a correct off-list answer at the judged tier and scores it", async () => {
     const session = classicSession();
     const decide = fakeDecider({ level: 3 });
@@ -289,10 +303,16 @@ describe("long shot with an answer judge", () => {
     const first = prompt.answers[0];
     expect(await submit(session, view(session).turnPlayerId, first.display, null)).toEqual({ ok: true });
     const holder = view(session).turnPlayerId;
-    const decide = fakeDecider({ repeat: "u0" });
-    expect(await submit(session, holder, "another name for it", decide)).toEqual({ ok: true });
+    const listedAgain = fakeDecider({ listed: "a0" });
+    expect(await submit(session, holder, "another name for it", listedAgain)).toEqual({ ok: true });
     expect(view(session).lastMiss).toMatchObject({ reason: "used", text: first.display });
     expect(view(session).turnPlayerId).toBe(holder);
+
+    await submit(session, holder, offList, fakeDecider());
+    const next = view(session).turnPlayerId;
+    await submit(session, next, "the berry from Zzyzx", fakeDecider({ repeat: "u0" }));
+    expect(view(session).lastMiss).toMatchObject({ reason: "used", text: offList });
+    expect(view(session).turnPlayerId).toBe(next);
   });
 
   it("keeps text the judge rejected as unsafe out of the room", async () => {

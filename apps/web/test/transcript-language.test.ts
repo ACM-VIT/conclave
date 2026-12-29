@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import { connectSarvamTranscription } from "../transcript-worker/src/transcription/sarvam";
 import type {
@@ -64,6 +65,7 @@ const start: SessionStartEnvelope = {
   transcriptModel: "gpt-live-transcribe",
   qaModel: "gpt-6.1-sol",
   transportMode: "sfu",
+  agreedCompanies: AI_CONSENT_COMPANIES,
 };
 
 const providerLanguages = (room: TestRoom) =>
@@ -137,7 +139,7 @@ describe("caption language in the transcript worker", () => {
         languageChosen: true,
         keySource: "global",
         startedAt: 1,
-        updatedAt: 1,
+        updatedAt: Date.now(),
         error: null,
       },
       segments: [],

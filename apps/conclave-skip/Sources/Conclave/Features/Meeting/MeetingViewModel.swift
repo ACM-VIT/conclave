@@ -516,6 +516,7 @@ final class MeetingViewModel {
 
     private var isHostConfigLoading = false
     private var hostConfigRefreshToken = 0
+    private var typedAccessEmails: [String: String] = [:]
 
     private(set) var qaRefreshCount = 0
 
@@ -557,7 +558,7 @@ final class MeetingViewModel {
     let socketManager = SocketIOManager()
     let webRTCClient = WebRTCClient()
     let transcriptState = TranscriptState()
-    private var transcriptService: TranscriptService?
+    private(set) var transcriptService: TranscriptService?
     private let ttsSpeaker: TtsSpeaker
     private let networkMonitor = NetworkReachabilityMonitor()
     var lastJoinContext: JoinContext?
@@ -1130,20 +1131,6 @@ final class MeetingViewModel {
         return displayName.isEmpty ? nil : displayName
     }
 
-    private func localSfuUserKey(sessionId: String, user: SfuJoinUser?) -> String {
-        if let email = normalizedSfuEmail(user?.email) {
-            return email
-        }
-        if let userId = normalizedSfuUserId(user?.id) {
-            return userId
-        }
-        return GuestJoinIdentityPolicy.provisionalUserKey(
-            sessionId: sessionId,
-            currentUserKey: state.sfuUserId,
-            currentUserId: state.userId
-        )
-    }
-
     func applyLocalJoinIdentity(_ identity: SfuJoinIdentity, isHostHint: Bool) {
         let previousUserId = state.userId
         let previousSfuUserId = state.sfuUserId
@@ -1200,45 +1187,6 @@ final class MeetingViewModel {
         }
     }
 
-    private func normalizedSfuEmail(_ value: String?) -> String? {
-        let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        guard !normalized.isEmpty, !isSyntheticGuestEmail(normalized) else { return nil }
-        return normalized
-    }
-
-    private func normalizedSfuUserId(_ value: String?) -> String? {
-        let normalized = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !normalized.isEmpty,
-              normalized.count <= 128,
-              !normalized.hasPrefix("guest-"),
-              hasOnlyAllowedSfuUserIdCharacters(normalized) else {
-            return nil
-        }
-        return normalized
-    }
-
-    private func isSyntheticGuestEmail(_ value: String) -> Bool {
-        guard value.hasPrefix("guest-") else { return false }
-        let suffixes = ["@guest.conclave", "@guest.com"]
-        return suffixes.contains { suffix in
-            value.hasSuffix(suffix) && value.count > "guest-".count + suffix.count
-        }
-    }
-
-    private func hasOnlyAllowedSfuUserIdCharacters(_ value: String) -> Bool {
-        for character in value {
-            if !isAllowedSfuUserIdCharacter(character) {
-                return false
-            }
-        }
-        return true
-    }
-
-    private func isAllowedSfuUserIdCharacter(_ character: Character) -> Bool {
-        let allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:@-"
-        return allowed.contains(character)
-    }
-
     init(defaults: UserDefaults, appState: AppState, notifications: SystemNotifications) {
         self.defaults = defaults
         self.appState = appState
@@ -1258,7 +1206,7 @@ final class MeetingViewModel {
         #if SKIP
         webRTCClient.prewarmMediaStack()
         #endif
-        transcriptService = TranscriptService(state: transcriptState, socketManager: socketManager)
+        transcriptService = TranscriptService(state: transcriptState, socketManager: socketManager, consent: shell.aiConsent)
 
         transcriptState.onStageInputChanged = { [weak self] in
             self?.requestStageRefresh()
@@ -1286,6 +1234,9 @@ final class MeetingViewModel {
             self?.requestControlsRefresh()
             self?.requestStageRefresh()
             self?.requestTranscriptRefresh()
+        }
+        shell.aiConsent.onPromptChanged = { [weak self] isOpen in
+            self?.recapCoordinator.holdTime(isOpen)
         }
         controls.onRecap = { [weak self] kind in
             self?.performRecapCommand(kind) ?? false
@@ -1422,6 +1373,10 @@ final class MeetingViewModel {
             self?.performChatCommand(request)
         }
 
+        chat.report.submit = { [weak self] request in
+            await self?.submitReport(request) ?? ReportSubmitResponse.failed
+        }
+
         chat.gifSearch = { kind, query, page in
             await KlipyService.searchPage(kind: kind, query: query, page: page)
         }
@@ -1429,6 +1384,10 @@ final class MeetingViewModel {
             await LinkEmbedService.fetchPreview(url: url)
         }
         bindChatInputs()
+    }
+
+    private func submitReport(_ request: ReportSubmitRequest) async -> ReportSubmitResponse {
+        (try? await socketManager.submitReport(request)) ?? ReportSubmitResponse.failed
     }
 
     func openTranscriptStream() {
@@ -1735,9 +1694,7 @@ final class MeetingViewModel {
                 self.state.isNetworkOffline = false
 
                 if self.shouldRejoinAfterReconnect && !self.isIntentionalLeave {
-                    self.beginConnectionRecovery()
-
-                    Task { await self.rejoinIfPossible() }
+                    await self.rejoinIfPossible()
                     return
                 }
                 if self.activeJoinAttemptId != nil && !self.isIntentionalLeave {
@@ -1806,36 +1763,6 @@ final class MeetingViewModel {
                 let classified = MeetingErrorClassifier.classify(error, context: .join, isNetworkOffline: self.state.isNetworkOffline)
                 CallDiagnostics.shared.recordFailure(classified)
                 debugLog("[Meeting] Socket error \(classified.diagnosticCode): \(error.localizedDescription)")
-            }
-        }
-
-        socketManager.onReconnecting = { [weak self] _ in
-            guard let self = self else { return }
-            let eventContext = self.currentSocketEventContext()
-            Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext) else { return }
-                if !self.isIntentionalLeave {
-                    self.webcamReceiverCapacityAuthorityGeneration += 1
-                    self.webRTCClient.invalidateWebcamReceiverCapacityAuthority()
-                }
-                if !self.isIntentionalLeave {
-                    if self.state.connectionState == .joined ||
-                        self.state.isRecoveringConnection ||
-                        CallSessionCoordinator.shared.isInCall {
-                        self.state.isRecoveringConnection = true
-                    }
-                    self.state.connectionState = ConnectionState.reconnecting
-                }
-            }
-        }
-
-        socketManager.onReconnected = { [weak self] in
-            guard let self = self else { return }
-            let eventContext = self.currentSocketEventContext()
-            Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext) else { return }
-                self.state.isNetworkOffline = false
-                await self.rejoinIfPossible()
             }
         }
 
@@ -1998,6 +1925,15 @@ final class MeetingViewModel {
                       self.isCurrentSocketEvent(context, roomId: notification.roomId),
                       let attempt = context.joinAttemptId else { return }
                 self.roomRecoveryPass.renew(notification, attempt: attempt)
+            }
+        }
+
+        socketManager.onRoomAIChanged = { [weak self] next in
+            guard let self else { return }
+            let context = self.currentSocketEventContext()
+            Task { @MainActor in
+                guard self.isCurrentSocketEvent(context) else { return }
+                self.applyRoomAI(next)
             }
         }
 
@@ -2990,6 +2926,7 @@ final class MeetingViewModel {
     }
 
     private func beginConnectionRecovery() {
+        shell.aiConsent.roomConnectionLost()
         state.isRecoveringConnection = true
         state.connectionState = .reconnecting
         if recoveryStartedAt == nil {
@@ -3419,6 +3356,9 @@ final class MeetingViewModel {
                 await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                 return
             }
+            if isRecoveryJoin && shouldRejoinAfterReconnect {
+                throw MeetingActionResponseError(message: "The connection closed while rejoining.")
+            }
             if presenceJoinedAtMillis == 0.0 {
                 presenceJoinedAtMillis = Date().timeIntervalSince1970 * 1000
             }
@@ -3436,6 +3376,8 @@ final class MeetingViewModel {
                 ))
             }
             clearConnectionRecovery()
+            isRejoinInFlight = false
+            resetReconnectRetryState()
             PerformanceDiagnostics.timing("join_handle_joined_response", startedAt: startedAt)
 
             scheduleMeetingEntryReveal()
@@ -3448,8 +3390,6 @@ final class MeetingViewModel {
                 await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                 return
             }
-            isRejoinInFlight = false
-            resetReconnectRetryState()
             startActiveSpeakerPoll()
             activateCallPresence()
             await reassertLocalAudioPublishingIfNeeded(context: currentSocketEventContext())
@@ -3549,6 +3489,7 @@ final class MeetingViewModel {
             state.adminAllowedUserKeys.removeAll()
             state.adminLockedAllowedUserKeys.removeAll()
             state.adminBlockedUserKeys.removeAll()
+            forgetAccessNames()
             state.isAdminAccessListRefreshing = false
             state.webinarRole = nil
             state.isWebinarEnabled = false
@@ -5386,6 +5327,16 @@ final class MeetingViewModel {
         state.adminAllowedUserKeys = normalizedAdminAccessKeys(snapshot.allowedUserKeys)
         state.adminLockedAllowedUserKeys = normalizedAdminAccessKeys(snapshot.lockedAllowedUserKeys)
         state.adminBlockedUserKeys = normalizedAdminAccessKeys(snapshot.blockedUserKeys)
+        var names = snapshot.names ?? [:]
+        for (key, typedEmail) in typedAccessEmails {
+            names[key] = typedEmail
+        }
+        state.adminAccessNames = names
+    }
+
+    private func forgetAccessNames() {
+        typedAccessEmails.removeAll()
+        state.adminAccessNames.removeAll()
     }
 
     private func normalizedAdminAccessKeys(_ keys: [String]) -> [String] {
@@ -5882,7 +5833,7 @@ final class MeetingViewModel {
         activeAppSession.setConnection(live: live)
         activeAppSession.setReadOnly(!AppHostPresenter.canEdit(isAttendee: state.isWebinarAttendee, isHost: state.isAdmin,
                                                                isLocked: state.isAppsLocked))
-        activeAppSession.setUser(id: state.userId, name: displayNameForUser(state.userId))
+        activeAppSession.setUser(id: state.userId, name: DisplayNamePolicy.accountName(displayNameForUser(state.userId)))
         activitySession.appHost.apply(AppHostInputs.make(
             callSession: callSessionSerial,
             appId: state.isWebinarAttendee ? "" : (normalizedActiveAppId() ?? ""),
@@ -6852,7 +6803,11 @@ final class MeetingViewModel {
         self.shouldRejoinAfterReconnect = false
 
         let userPayload = user
-        let userKey = localSfuUserKey(sessionId: state.sessionId, user: userPayload)
+        let userKey = JoinIdentityPolicy.provisionalUserKey(
+            sessionId: state.sessionId,
+            currentUserKey: state.sfuUserId,
+            currentUserId: state.userId
+        )
         self.state.sfuUserId = userKey
         self.state.userId = "\(userKey)#\(state.sessionId)"
         applyLocalDisplayName(displayName)
@@ -7059,6 +7014,7 @@ final class MeetingViewModel {
         guard !isIntentionalLeave,
               !isRejoinInFlight,
               lastJoinContext != nil else { return }
+        shell.aiConsent.roomConnectionLost()
         state.isRecoveringConnection = true
 
         if recoveryStartedAt == nil {
@@ -8488,12 +8444,15 @@ final class MeetingViewModel {
             serverRestartText: state.serverRestartNotice ?? "",
 
             isRecapPosting: recapCoordinator.isPostingBeforeEnd,
+            recapFailure: recapCoordinator.endFailure,
             isOnHold: presence.phase == .onHold || presence.interruption == .held,
             isAudioPaused: presence.interruption == .otherAudio,
             pendingUserIds: pendingIds,
             pendingFirstName: state.pendingUserRows.first?.displayName ?? "",
             isScreenSharing: state.isScreenSharing,
-            liveNotes: transcriptState.liveNotes,
+            liveNotesProviders: liveNotesProviders(),
+            agreedLiveNotesProviders: AIProviderPolicy.encoded(
+                shell.aiConsent.agreedLiveNotes(startedAt: transcriptState.sessionStartedAtMillis)),
             catchUpMinutes: CatchUpPolicy.minutes(phase: transcriptState.phase,
                                                   sessionStartedAtMillis: transcriptState.sessionStartedAtMillis,
                                                   joinedAtMillis: presenceJoinedAtMillis,
@@ -8506,6 +8465,28 @@ final class MeetingViewModel {
             knockSoundOn: SettingsPreferences.knockSound(defaults: defaults),
             handSoundOn: SettingsPreferences.handSound(defaults: defaults)
         )
+    }
+
+    private func liveNotesProviders() -> String {
+        guard let captions = transcriptState.captionModelInUse, let room = shell.aiConsent.room else { return "" }
+        return AIProviderPolicy.encoded(AIProviderPolicy.liveNotes(room: room,
+                                                                   transcriptModel: captions,
+                                                                   qaModel: transcriptState.sessionQaModel))
+    }
+
+    private func applyRoomAI(_ next: RoomAIState) {
+        if shell.aiConsent.applyRoom(next) { requestStageRefresh() }
+    }
+
+    private func refreshRoomAI() async {
+        let context = currentSocketEventContext()
+        repeat {
+            if let next = try? await socketManager.getRoomAIState() {
+                if isCurrentSocketEvent(context) { applyRoomAI(next) }
+                return
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        } while isCurrentSocketEvent(context) && !shell.aiConsent.knowsRoom
     }
 
     func makeStageDetailsInputs() -> StageDetailsInputs {
@@ -8579,11 +8560,13 @@ final class MeetingViewModel {
             transcriptState.setLegacyPresentation(!NativeRouteFlags.shared.isEnabled(NativeRouteKey.call))
             openTranscriptStream()
             Task { [weak self] in await self?.transcriptService?.probeRelayAvailability() }
+            Task { [weak self] in await self?.refreshRoomAI() }
         } else if !wanted && transcriptStreamOpen {
             transcriptStreamOpen = false
             closeTranscriptStream()
         } else if wanted && recovered {
             Task { [weak self] in await self?.transcriptService?.probeRelayAvailability() }
+            Task { [weak self] in await self?.refreshRoomAI() }
         }
     }
 
@@ -8842,6 +8825,7 @@ final class MeetingViewModel {
             allowedKeys: state.adminAllowedUserKeys,
             lockedAllowedKeys: state.adminLockedAllowedUserKeys,
             blockedKeys: state.adminBlockedUserKeys,
+            accessNames: state.adminAccessNames,
             isAccessListRefreshing: state.isAdminAccessListRefreshing,
             isWebinarEnabled: state.isWebinarEnabled,
             isWebinarPublic: state.isWebinarPublicAccess,
@@ -10838,6 +10822,7 @@ final class MeetingViewModel {
         state.adminAllowedUserKeys.removeAll()
         state.adminLockedAllowedUserKeys.removeAll()
         state.adminBlockedUserKeys.removeAll()
+        forgetAccessNames()
         state.isAdminAccessListRefreshing = false
         state.webinarRole = nil
         state.isWebinarEnabled = false
@@ -10872,6 +10857,7 @@ final class MeetingViewModel {
         transcriptState.resetAll()
         recapCoordinator.reset()
         shell.transcript.reset()
+        shell.aiConsent.reset()
         state.roomId = ""
 
         resetAdaptiveVideoQualityState()
@@ -12242,6 +12228,7 @@ final class MeetingViewModel {
 
         beginChatRefreshBatch()
         defer { endChatRefreshBatch() }
+        for message in snapshot.messages { conclaveAssistant.confirmInTheRoom(answerId: message.id) }
         var existingIds = Set(state.chatMessages.map { $0.id })
         for message in snapshot.messages.map({ $0.chatMessage(taggedRoomId: snapshot.roomId) }) where !existingIds.contains(message.id) {
             let normalized = normalizedChatMessage(message)
@@ -12950,6 +12937,7 @@ final class MeetingViewModel {
                 await self.requestConclaveAssistantAnswer(
                     question: question,
                     questionMessageId: questionMessage.id,
+                    questionTimestamp: questionMessage.timestamp,
                     context: actionContext,
                     recapRequestId: recapRequestId
                 )
@@ -12963,9 +12951,18 @@ final class MeetingViewModel {
         }
     }
 
+    private func postConclaveAnswer(_ result: NativeConclaveAssistantResult) async -> Bool {
+        guard let relay = result.relay, relay.done else { return false }
+        let isInTheRoom = (try? await socketManager.postConclaveAnswer(relay)) ?? false
+        guard isInTheRoom, !result.content.isEmpty else { return false }
+        conclaveAssistant.confirmInTheRoom(answerId: relay.id)
+        return true
+    }
+
     private func requestConclaveAssistantAnswer(
         question: String,
         questionMessageId: String,
+        questionTimestamp: Date? = nil,
         context: CallActionContext,
         answerId retryAnswerId: String? = nil,
         recapRequestId: String = ""
@@ -12982,36 +12979,23 @@ final class MeetingViewModel {
         )
         conclaveAssistant.begin(answerId: answerId, question: normalizedQuestion, questionMessageId: questionMessageId)
         if retryAnswerId == nil {
-            appendConclaveAssistantPlaceholder(id: answerId, timestamp: Date(), roomId: state.roomId)
+            let timestamp = questionTimestamp?.addingTimeInterval(0.001) ?? Date()
+            appendConclaveAssistantPlaceholder(id: answerId, timestamp: timestamp, roomId: state.roomId)
         }
 
         do {
-            let authorization = try await socketManager.requestConclaveAuthorization(
-                answerId: answerId,
-                questionMessageId: questionMessageId
-            )
-            let relayToken = authorization.token?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) ?? ""
-            guard !relayToken.isEmpty else {
-                throw MeetingActionResponseError(message: authorization.error ?? "Conclave could not authorize this answer.")
-            }
-            guard isCurrentJoinedCall(context) else {
-                conclaveAssistant.remove(answerId: answerId)
-                removeOptimisticChatMessage(id: answerId)
-                return
-            }
-
             let result = try await NativeConclaveAssistantService.ask(
                 answerId: answerId,
                 question: prompt,
-                relayToken: relayToken,
                 history: history,
                 transcript: transcriptContext.transcript,
                 transcriptActive: transcriptContext.isActive,
+                consent: shell.aiConsent,
+                authorize: { try await self.authorizeConclaveAnswer(answerId, questionMessageId: questionMessageId, context: context) },
                 onEvent: { [weak self] event in
                     guard let self, self.isCurrentJoinedCall(context) else { return }
-                    if let relay = self.conclaveAssistant.handle(event, answerId: answerId) {
-                        self.socketManager.relayConclaveAnswer(relay)
-                    }
+                    let relay = self.conclaveAssistant.handle(event, answerId: answerId)
+                    if let relay, event.kind != .done { self.socketManager.relayConclaveAnswer(relay) }
                 }
             )
 
@@ -13021,8 +13005,6 @@ final class MeetingViewModel {
                 return
             }
             conclaveAssistant.finish(answerId: answerId, content: result.content)
-            recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
-                                                         failed: result.content.isEmpty)
             if result.content.isEmpty {
 
                 appendConclaveAssistantAnswer(id: answerId, content: NativeConclaveAssistantService.genericFailureMessage,
@@ -13032,9 +13014,20 @@ final class MeetingViewModel {
             } else {
                 appendConclaveAssistantAnswer(id: answerId, content: result.content, timestamp: Date(), roomId: state.roomId)
             }
+            let isPosted = await postConclaveAnswer(result)
+            if !recapRequestId.isEmpty {
+                recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0,
+                                                             failed: !isPosted)
+            }
         } catch {
 
             guard isSameCallContext(context), conclaveAssistant.hasAnswer(answerId) else { return }
+            if error is AssistantQuestionDropped {
+                conclaveAssistant.remove(answerId: answerId)
+                removeOptimisticChatMessage(id: answerId)
+                if !recapRequestId.isEmpty { recapCoordinator.reset() }
+                return
+            }
             conclaveAssistant.fail(answerId: answerId, kind: ConclaveAssistantFailurePolicy.kind(for: error))
             recapCoordinator.noteAssistantAnswerSettled(answerId: answerId, atMillis: Date().timeIntervalSince1970 * 1000.0, failed: true)
             appendConclaveAssistantAnswer(
@@ -13047,8 +13040,21 @@ final class MeetingViewModel {
         }
     }
 
+    private func authorizeConclaveAnswer(_ answerId: String, questionMessageId: String, context: CallActionContext) async throws -> String {
+        let authorization = try await socketManager.requestConclaveAuthorization(
+            answerId: answerId,
+            questionMessageId: questionMessageId
+        )
+        let relayToken = authorization.token?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines) ?? ""
+        guard !relayToken.isEmpty else {
+            throw MeetingActionResponseError(message: authorization.error ?? "Conclave could not authorize this answer.")
+        }
+        guard isCurrentJoinedCall(context) else { throw AssistantQuestionDropped() }
+        return relayToken
+    }
+
     private func nativeConclaveAssistantHistory(excluding answerId: String) -> [ConclaveAssistantHistoryItem] {
-        var excluded = conclaveAssistant.failedAnswerIds()
+        var excluded = conclaveAssistant.answerIdsKeptFromAI()
         excluded.append(answerId)
         return ConclaveAssistantHistoryPolicy.items(messages: state.chatMessages, excludedIds: excluded)
     }
@@ -15633,7 +15639,7 @@ final class MeetingViewModel {
         userKey: String,
         actionPrefix: String,
         onResult: ((HostActionResult) -> Void)? = nil,
-        operation: @escaping (String) async throws -> AdminAccessListSnapshot
+        operation: @escaping (String) async throws -> AdminAccessMutationResponse
     ) -> Bool {
         guard let normalizedKey = normalizedAdminAccessUserKey(userKey) else {
             if let onResult {
@@ -15651,9 +15657,14 @@ final class MeetingViewModel {
             defer { finishAdminAction(actionKey, token: actionToken) }
             guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
             do {
-                let access = try await operation(normalizedKey)
+                let response = try await operation(normalizedKey)
                 guard isCurrentJoinedCall(actionContext) else { onResult?(HostActionResult.interrupted); return }
-                applyAdminAccessListSnapshot(access)
+                if normalizedKey.contains("@"), let key = (response.allowed ?? response.blocked ?? []).first {
+                    typedAccessEmails[key] = normalizedKey
+                }
+                if let access = response.access {
+                    applyAdminAccessListSnapshot(access)
+                }
                 onResult?(HostActionResult.completed)
             } catch {
                 reportHostError(error, context: actionContext, onResult: onResult)

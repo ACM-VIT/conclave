@@ -187,6 +187,55 @@ struct S6CAuthRegressionTests {
         try await exerciseCookieRace(duringSession: duringSession, newerSignIn: true)
     }
 
+    @Test func theAppleCodeGoesOnceInItsHeaderAndTheAccountCookieIsKept() async throws {
+        let account = "__Secure-better-auth.account_data-" + UUID().uuidString.lowercased()
+        var sent: [URLRequest] = []
+        NativeAuthService.testAuthRequest = { request in
+            sent.append(request)
+            return NativeAuthHTTPResult(data: Data(#"{"user":{"id":"account","name":"Name"}}"#.utf8), statusCode: 200,
+                                        setCookieHeaders: [account + "=sealed; Path=/; HttpOnly; Secure"])
+        }
+        defer {
+            NativeAuthService.testAuthRequest = nil
+            for cookie in HTTPCookieStorage.shared.cookies ?? [] where cookie.name == account {
+                HTTPCookieStorage.shared.deleteCookie(cookie)
+            }
+        }
+        _ = try await NativeAuthService.signInWithSocialToken(provider: .apple, idToken: "token", authorizationCode: "one-use")
+        let withCode = sent.filter { $0.value(forHTTPHeaderField: "X-Conclave-Apple-Code") != nil }
+        #expect(withCode.count == 1)
+        let request = try #require(withCode.first)
+        #expect(request.url?.path == "/api/auth/sign-in/social")
+        #expect(request.value(forHTTPHeaderField: "X-Conclave-Apple-Code") == "one-use")
+        let body = try #require(request.httpBody.flatMap { String(data: $0, encoding: .utf8) })
+        #expect(!body.contains("one-use") && request.url?.absoluteString.contains("one-use") == false)
+        #expect((HTTPCookieStorage.shared.cookies ?? []).contains { $0.name == account && $0.value == "sealed" })
+
+        sent = []
+        _ = try await NativeAuthService.signInWithSocialToken(provider: .apple, idToken: "token")
+        _ = try await NativeAuthService.signInWithSocialToken(provider: .google, idToken: "token", authorizationCode: "one-use")
+        #expect(sent.count == 4, "sign-in goes on without a code")
+        #expect(sent.allSatisfy { $0.value(forHTTPHeaderField: "X-Conclave-Apple-Code") == nil })
+    }
+
+    @Test func aDeletionHandsBackWhatTheServerSaid() async throws {
+        func answer(_ status: Int, _ body: String) async -> (text: String, failed: Bool) {
+            NativeAuthService.testAuthRequest = { _ in NativeAuthHTTPResult(data: Data(body.utf8), statusCode: status) }
+            do {
+                return (try await NativeAuthService.deleteCurrentUser(), false)
+            } catch {
+                return (NativeAuthService.serverMessage(error), true)
+            }
+        }
+        defer { NativeAuthService.testAuthRequest = nil }
+        #expect(await answer(200, #"{"success":true,"voiceDeleted":false,"message":"Account deleted. Remove Conclave."}"#)
+            == ("Account deleted. Remove Conclave.", false))
+        #expect(await answer(503, #"{"message":"Some data may already be gone. Try again."}"#)
+            == ("Some data may already be gone. Try again.", true))
+        #expect(await answer(401, #"{"message":"Unauthorized"}"#) == ("", true), "a bare status word is not for people")
+        #expect(await answer(502, "<html>Bad gateway</html>") == ("", true), "a proxy page is not for people")
+    }
+
     private func exerciseCookieRace(duringSession: Bool, newerSignIn: Bool) async throws {
         let cookieName = "better-auth.s6c-" + UUID().uuidString.lowercased()
         let latch = S6CResponseLatch()

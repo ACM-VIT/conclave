@@ -4,7 +4,6 @@ pluginManagement {
     val pluginPath = File.createTempFile("skip-plugin-path", ".tmp")
 
     val packagePath = settings.rootDir.parentFile.absolutePath
-    val indexBuildPath = settings.rootDir.parentFile.resolve(".build/index-build").absolutePath
 
     val pinnedSkipBinDir = settings.rootDir.parentFile
         .resolve(".build/artifacts/skip/skip/skip.artifactbundle/macos")
@@ -12,10 +11,17 @@ pluginManagement {
     val isXcodeDriven = !System.getenv("BUILT_PRODUCTS_DIR").isNullOrBlank()
     val inheritedPath = "${System.getenv("PATH")}:/opt/homebrew/bin"
     val skipPluginResult = providers.exec {
+        isIgnoreExitValue = true
         commandLine(
             "/bin/sh",
             "-c",
-            "skip plugin --prebuild --package-path '${packagePath}' --plugin-ref '${pluginPath.absolutePath}' && /usr/bin/env -u SDKROOT -u SDK_NAME -u PLATFORM_NAME -u TARGET_DEVICE_PLATFORM_NAME swift build --package-path '${packagePath}' --scratch-path '${indexBuildPath}'"
+            if (isXcodeDriven) {
+                "skip plugin --prebuild --package-path '${packagePath}' --plugin-ref '${pluginPath.absolutePath}'"
+            } else {
+                "sdk=\$(xcrun --sdk iphoneos --show-sdk-path)" +
+                    " && SKIP_DYNAMIC_LIBRARIES=1 xcrun swift build --triple arm64-apple-ios --sdk \"\$sdk\" --package-path '${packagePath}'" +
+                    " && skip plugin --no-prebuild --package-path '${packagePath}' --plugin-ref '${pluginPath.absolutePath}'"
+            }
         )
         environment("PATH", if (isXcodeDriven) inheritedPath else "${pinnedSkipBinDir}:${inheritedPath}")
     }
@@ -23,12 +29,11 @@ pluginManagement {
     print(skipPluginOutput)
     val skipPluginError = skipPluginResult.standardError.asText.get()
     print(skipPluginError)
+    skipPluginResult.result.get().assertNormalExitValue()
 
     val packageRoot = settings.rootDir.parentFile
     val skipstoneSettings = packageRoot
         .resolve(".build/plugins/outputs/conclave-skip/Conclave/destination/skipstone/settings.gradle.kts")
-    val indexBuildSkipstoneSettings = packageRoot
-        .resolve(".build/index-build/plugins/outputs/conclave-skip/Conclave/destination/skipstone/settings.gradle.kts")
 
     fun xcodeSkipstoneSettings(): List<File> {
         val builtProductsBuildDir = System.getenv("BUILT_PRODUCTS_DIR")
@@ -92,35 +97,13 @@ pluginManagement {
     }
 
     if (skipstoneSettings.isFile) {
-        var settingsText = addJitPackRepository(skipstoneSettings.readText())
-
-        val dependencyProjects = mapOf(
-            "SkipUI" to "skip-ui",
-            "SkipModel" to "skip-model",
-            "SkipFoundation" to "skip-foundation",
-            "SkipLib" to "skip-lib",
-            "SkipUnit" to "skip-unit",
-            "SkipKit" to "skip-kit"
-        )
-        dependencyProjects.forEach { (moduleName, outputName) ->
-            val indexProject = settings.rootDir.parentFile
-                .resolve(".build/index-build/plugins/outputs/${outputName}/${moduleName}/destination/skipstone/${moduleName}")
-            val hasKotlinSources = indexProject
-                .resolve("src/main/kotlin")
-                .walkTopDown()
-                .any { it.isFile && it.extension == "kt" }
-            if (indexProject.isDirectory && hasKotlinSources) {
-                val projectDirPattern = Regex("""project\(":${moduleName}"\)\.projectDir = file\("[^"]*"\)""")
-                settingsText = settingsText.replace(
-                    projectDirPattern,
-                    """project(":${moduleName}").projectDir = file("${indexProject.invariantSeparatorsPath}")"""
-                )
+        val settingsText = addJitPackRepository(skipstoneSettings.readText())
+            .replace(Regex("""file\("[^"]*/\.build/index-build/plugins/outputs/[^"]*/([^"/]+)"\)""")) { match ->
+                "file(\"${match.groupValues[1]}\")"
             }
-        }
 
         writeIfChanged(skipstoneSettings, settingsText)
     }
-    patchRepositoryOnly(indexBuildSkipstoneSettings)
     xcodeSkipstoneSettings().forEach(::patchRepositoryOnly)
 
     val rootLocalProperties = settings.rootDir.resolve("local.properties")

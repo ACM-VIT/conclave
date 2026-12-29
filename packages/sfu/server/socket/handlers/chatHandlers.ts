@@ -1,6 +1,12 @@
 import { AI_GENERATION_LIMITS } from "@conclave/ai/limits";
+import {
+  agreedCompaniesSchema,
+  aiConsentRefusal,
+  type AiConsentRefusal,
+} from "@conclave/meeting-core/ai-consent";
+import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-limits";
+import { UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import jwt from "jsonwebtoken";
-import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type {
   ChatGifAttachment,
@@ -20,18 +26,18 @@ import type { ConnectionContext } from "../context.js";
 import { trackConclaveAnswerPacket } from "../conclaveRelayLifecycle.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
-import { createChatImageUploadToken } from "../../chatImages.js";
+import { createChatImageUploadToken, resolveChatImageCheck } from "../../chatImages.js";
+import { CONCLAVE_BOT_USER_ID } from "../../constants.js";
 
 const AT_DIRECT_MESSAGE_PATTERN = /^@(\S+)\s+([\s\S]+)$/;
 const DM_COMMAND_PATTERN = /^\/dm\s+(\S+)\s+([\s\S]+)$/i;
 const CONCLAVE_MENTION_PATTERN = /(^|\s)@conclave\b/i;
-const CONCLAVE_BOT_USER_ID = "conclave-assistant";
 const CONCLAVE_BOT_DISPLAY_NAME = "Conclave";
 const MAX_CONCLAVE_CONTENT_LENGTH = AI_GENERATION_LIMITS.relayContentChars;
 const MAX_CONCLAVE_REASONING_LENGTH = AI_GENERATION_LIMITS.relayReasoningChars;
-const MAX_CONCLAVE_TASKS = 32;
-const MAX_CONCLAVE_TASK_ID_LENGTH = 120;
-const MAX_CONCLAVE_TASK_QUERY_LENGTH = 600;
+const MAX_CONCLAVE_TASKS = AI_GENERATION_LIMITS.relayTasks;
+const MAX_CONCLAVE_TASK_ID_LENGTH = AI_GENERATION_LIMITS.relayTaskIdChars;
+const MAX_CONCLAVE_TASK_QUERY_LENGTH = AI_GENERATION_LIMITS.relayTaskQueryChars;
 const CONCLAVE_TASK_KINDS = new Set([
   "reasoning",
   "web_search",
@@ -52,13 +58,9 @@ const MAX_GIF_URL_LENGTH = 2048;
 const MAX_REPLY_CONTENT_LENGTH = 280;
 const MAX_REPLY_NAME_LENGTH = 120;
 const MAX_TTS_VOICE_TOKEN_LENGTH = 2048;
-const MAX_TTS_TEXT_LENGTH = 500;
 const TTS_VOICE_TOKEN_PATTERN = /^[A-Za-z0-9._~-]+$/;
 const KLIPY_MEDIA_HOSTS = new Set(["static.klipy.com"]);
 const KLIPY_PAGE_HOSTS = new Set(["klipy.com", "www.klipy.com"]);
-
-const fallbackDisplayNameFromUserId = (userId: string): string =>
-  userId.split("#")[0]?.split("@")[0] || userId;
 
 const normalizeLookupToken = (value: string): string =>
   value.trim().toLowerCase().replace(/[^a-z0-9._-]/g, "");
@@ -294,7 +296,6 @@ interface DirectMessageTargetCandidate {
   displayName: string;
   normalizedUserId: string;
   normalizedBaseUserId: string;
-  normalizedHandle: string;
   normalizedDisplayName: string;
 }
 
@@ -567,16 +568,14 @@ const resolveDirectMessageTarget = (
     if (candidateClient.isObserver) continue;
     const displayName =
       room.getDisplayNameForUser(candidateUserId) ||
-      fallbackDisplayNameFromUserId(candidateUserId);
+      UNNAMED_PARTICIPANT;
     const baseUserId = candidateUserId.split("#")[0] || candidateUserId;
-    const handle = baseUserId.split("@")[0] || baseUserId;
 
     candidates.push({
       userId: candidateUserId,
       displayName,
       normalizedUserId: normalizeLookupToken(candidateUserId),
       normalizedBaseUserId: normalizeLookupToken(baseUserId),
-      normalizedHandle: normalizeLookupToken(handle),
       normalizedDisplayName: normalizeLookupToken(displayName),
     });
   }
@@ -636,20 +635,6 @@ const resolveDirectMessageTarget = (
     };
   }
 
-  const byHandle = resolveUniqueMatch(
-    (candidate) => candidate.normalizedHandle === normalizedTargetToken,
-  );
-  if (byHandle && "error" in byHandle) return byHandle;
-  if (byHandle) {
-    if (byHandle.normalizedBaseUserId === senderBaseUserId) {
-      return { error: "You cannot private message yourself." };
-    }
-    return {
-      userId: byHandle.userId,
-      displayName: byHandle.displayName,
-    };
-  }
-
   return { error: `User "${targetToken}" not found for private message.` };
 };
 
@@ -659,10 +644,11 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
   socket.on(
     "chat:imageUploadAuthorize",
     (
-      _data: unknown,
+      data: { agreedCompanies?: unknown } | null | undefined,
       callback: (
         response:
           | { token: string; uploadUrl: string; maxBytes: number; timeoutMs: number }
+          | AiConsentRefusal
           | { error: string; code?: string },
       ) => void,
     ) => {
@@ -692,6 +678,13 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         return;
       }
 
+      const check = resolveChatImageCheck(room, config.openAi.apiKey);
+      const agreed = agreedCompaniesSchema.safeParse(data?.agreedCompanies).data ?? [];
+      const refusal = aiConsentRefusal(check.companies, agreed);
+      if (refusal) {
+        respond(callback, refusal);
+        return;
+      }
 
       const forwardedProtocol = socket.handshake.headers["x-forwarded-proto"];
       const forwardedHost = socket.handshake.headers["x-forwarded-host"];
@@ -711,10 +704,11 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           config.sfuSecret,
           room.channelId,
           sender.id,
+          agreed,
         ),
         uploadUrl: `${origin}/chat-images`,
         maxBytes: MAX_CHAT_IMAGE_BYTES,
-        timeoutMs: Math.max(30_000, resolveAiFeatureSettings({}, "images", room.aiCredentials.effectiveFeatureSettings()).timeoutMs + 15_000),
+        timeoutMs: Math.max(30_000, check.settings.timeoutMs + 15_000),
       });
     },
   );
@@ -846,9 +840,9 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
             return;
           }
           const spokenText = messageContent.slice("/tts".length).trim();
-          if (spokenText.length > MAX_TTS_TEXT_LENGTH) {
+          if (spokenText.length > TTS_MAX_TEXT_LENGTH) {
             rejectMessage(
-              `TTS messages are limited to ${MAX_TTS_TEXT_LENGTH} characters.`,
+              `TTS messages are limited to ${TTS_MAX_TEXT_LENGTH} characters.`,
             );
             return;
           }
@@ -873,8 +867,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
 
         const displayName =
           room.getDisplayNameForUser(sender.id) ||
-          sender.id.split("#")[0]?.split("@")[0] ||
-          "Anonymous";
+          UNNAMED_PARTICIPANT;
 
         const message: ChatMessage = {
           id: `${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
@@ -894,21 +887,15 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           dmTargetDisplayName: dmTarget?.displayName,
         };
 
+        room.recordChatMessage(message);
         if (dmTarget) {
           targetClient!.socket.emit("chatMessage", message);
-          Logger.info(
-            `DM in room ${room.id}: ${displayName} -> ${dmTarget.displayName} (messageId=${message.id})`,
-          );
         } else {
           socket.to(room.channelId).emit("chatMessage", message);
-          room.recordChatMessage(message);
-          Logger.info(
-            `Chat in room ${room.id}: ${displayName}: ${messageContent.substring(
-              0,
-              50,
-            )}`,
-          );
         }
+        Logger.info(
+          `${dmTarget ? "Direct message" : "Message"} ${message.id} in room ${room.id}`,
+        );
 
         respond(callback, { success: true, message });
       } catch (error) {
@@ -983,7 +970,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
             userId: sender.id,
             displayName:
               room.getDisplayNameForUser(sender.id) ||
-              fallbackDisplayNameFromUserId(sender.id),
+              UNNAMED_PARTICIPANT,
             isAdmin: sender instanceof Admin,
             room,
           }),
@@ -994,77 +981,84 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
     },
   );
 
+  const relayConclaveAnswer = (data: ConclaveAnswerData): boolean => {
+    try {
+      if (!context.currentClient || !context.currentRoom) return false;
+      if (!takeToken(socket, "conclaveAnswer", RATE_LIMITS.conclave)) return false;
+
+      const room = context.currentRoom;
+      const sender = context.currentClient;
+      if (sender.isObserver) return false;
+      if (room.isChatLocked && !(sender instanceof Admin)) return false;
+
+      const packet = normalizeConclaveAnswer(data);
+      if (!packet) return false;
+      if (
+        packet.roomId !== room.id ||
+        packet.channelId !== room.channelId ||
+        packet.requesterUserId !== sender.id ||
+        packet.expiresAt < Date.now()
+      ) {
+        return false;
+      }
+
+      const expectedSignature = signRelayPacket({
+        id: packet.id,
+        roomId: packet.roomId,
+        channelId: packet.channelId,
+        requesterUserId: packet.requesterUserId,
+        questionMessageId: packet.questionMessageId,
+        content: packet.content,
+        done: packet.done,
+        reasoning: packet.reasoning,
+        reasoningDone: packet.reasoningDone,
+        tasks: packet.tasks,
+        errored: packet.errored,
+        timestamp: packet.timestamp,
+        expiresAt: packet.expiresAt,
+      });
+      if (!safeSignatureEquals(packet.signature, expectedSignature)) return false;
+
+      const message: ChatMessage = {
+        id: packet.id,
+        userId: CONCLAVE_BOT_USER_ID,
+        displayName: CONCLAVE_BOT_DISPLAY_NAME,
+        content: packet.content,
+        timestamp: packet.timestamp,
+      };
+
+      socket.to(room.channelId).emit("conclaveMessage", {
+        ...message,
+        done: packet.done,
+        ...(packet.reasoning ? { reasoning: packet.reasoning } : {}),
+        ...(packet.reasoningDone ? { reasoningDone: true } : {}),
+        ...(packet.tasks?.length ? { tasks: packet.tasks } : {}),
+        ...(packet.errored ? { errored: true } : {}),
+      });
+      trackConclaveAnswerPacket(context.activeConclaveAnswers, packet);
+
+      if (
+        packet.done &&
+        !packet.errored &&
+        packet.content.trim() &&
+        !room
+          .getChatHistorySnapshot()
+          .some((existingMessage) => existingMessage.id === packet.id)
+      ) {
+        room.recordChatMessage(message);
+      }
+      return true;
+    } catch (error) {
+      Logger.warn(`conclaveAnswer relay failed: ${(error as Error).message}`);
+      return false;
+    }
+  };
+
   socket.on(
     "conclaveAnswer",
-    (data: ConclaveAnswerData) => {
-      try {
-        if (!context.currentClient || !context.currentRoom) return;
-        if (!takeToken(socket, "conclaveAnswer", RATE_LIMITS.conclave)) return;
-
-        const room = context.currentRoom;
-        const sender = context.currentClient;
-        if (sender.isObserver) return;
-        if (room.isChatLocked && !(sender instanceof Admin)) return;
-
-        const packet = normalizeConclaveAnswer(data);
-        if (!packet) return;
-        if (
-          packet.roomId !== room.id ||
-          packet.channelId !== room.channelId ||
-          packet.requesterUserId !== sender.id ||
-          packet.expiresAt < Date.now()
-        ) {
-          return;
-        }
-
-        const expectedSignature = signRelayPacket({
-          id: packet.id,
-          roomId: packet.roomId,
-          channelId: packet.channelId,
-          requesterUserId: packet.requesterUserId,
-          questionMessageId: packet.questionMessageId,
-          content: packet.content,
-          done: packet.done,
-          reasoning: packet.reasoning,
-          reasoningDone: packet.reasoningDone,
-          tasks: packet.tasks,
-          errored: packet.errored,
-          timestamp: packet.timestamp,
-          expiresAt: packet.expiresAt,
-        });
-        if (!safeSignatureEquals(packet.signature, expectedSignature)) return;
-
-        const message: ChatMessage = {
-          id: packet.id,
-          userId: CONCLAVE_BOT_USER_ID,
-          displayName: CONCLAVE_BOT_DISPLAY_NAME,
-          content: packet.content,
-          timestamp: packet.timestamp,
-        };
-
-        socket.to(room.channelId).emit("conclaveMessage", {
-          ...message,
-          done: packet.done,
-          ...(packet.reasoning ? { reasoning: packet.reasoning } : {}),
-          ...(packet.reasoningDone ? { reasoningDone: true } : {}),
-          ...(packet.tasks?.length ? { tasks: packet.tasks } : {}),
-          ...(packet.errored ? { errored: true } : {}),
-        });
-        trackConclaveAnswerPacket(context.activeConclaveAnswers, packet);
-
-        if (
-          packet.done &&
-          !packet.errored &&
-          packet.content.trim() &&
-          !room
-            .getChatHistorySnapshot()
-            .some((existingMessage) => existingMessage.id === packet.id)
-        ) {
-          room.recordChatMessage(message);
-        }
-      } catch (error) {
-        Logger.warn(`conclaveAnswer relay failed: ${(error as Error).message}`);
-      }
+    (data: ConclaveAnswerData, callback?: (response: { success: boolean }) => void) => {
+      const success = relayConclaveAnswer(data);
+      if (typeof callback === "function") callback({ success });
     },
   );
 };

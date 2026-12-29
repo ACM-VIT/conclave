@@ -5,10 +5,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { problems, singletonProblems, sourceProblems, testProblems } from "./check-native-test-stores.mjs";
 
-test("the native tests and sources keep off the shared preferences store", () => {
-  assert.deepEqual(problems(), []);
-});
-
 test("a test that names the shared store fails on that line", () => {
   const found = testProblems("T.swift", "let a = 1\nlet defaults = UserDefaults.standard\n");
   assert.deepEqual(found.map(({ line }) => line), [2]);

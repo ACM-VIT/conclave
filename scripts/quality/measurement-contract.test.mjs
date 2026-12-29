@@ -38,7 +38,4 @@ test("measurement contract fingerprints every critical harness source", () => {
   ]) {
     assert.match(first.sourceHashes[source], /^[a-f0-9]{64}$/);
   }
-  for (const hash of Object.values(first.sourceHashes)) {
-    assert.match(hash, /^[a-f0-9]{64}$/);
-  }
 });

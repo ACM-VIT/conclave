@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  extractRoomCode,
   generateRoomCode,
   sanitizeRoomCode,
-  sanitizeRoomCodeInput,
 } from "../src/app/lib/utils";
 
 afterEach(() => {
@@ -30,19 +28,11 @@ describe("meeting codes", () => {
     expect(generateRoomCode()).toBe("zzz-zzzz-zzz");
   });
 
-  it("keeps old three-word codes and links working", () => {
+  it("keeps old three-word codes working", () => {
     expect(sanitizeRoomCode("poppy-erica-yuki")).toBe("poppy-erica-yuki");
-    expect(extractRoomCode("https://conclave.acmvit.in/poppy-erica-yuki")).toBe(
-      "poppy-erica-yuki",
-    );
   });
 
-  it("accepts new codes typed with spaces, capitals or as a link", () => {
+  it("accepts new codes typed with spaces and capitals", () => {
     expect(sanitizeRoomCode("ABC MNOP XYZ")).toBe("abc-mnop-xyz");
-    expect(sanitizeRoomCodeInput("abc mnop")).toBe("abc-mnop");
-    expect(extractRoomCode("https://conclave.acmvit.in/abc-mnop-xyz")).toBe(
-      "abc-mnop-xyz",
-    );
-    expect(extractRoomCode(" abc-mnop-xyz ")).toBe("abc-mnop-xyz");
   });
 });

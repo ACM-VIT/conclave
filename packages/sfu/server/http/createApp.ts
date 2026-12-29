@@ -1,6 +1,10 @@
+import { drainAccountCleanup } from "../accountCleanup.js";
+import { deleteAccount } from "../controlPlane/deleteAccount.js";
+import { controlPlaneRoute, sendFailure } from "./controlPlaneReplies.js";
 import { AI_PROVIDERS, getProviderApiKey, readAiEnvironment, type AiEnvironment } from "@conclave/ai/models";
 import { isRoomAiProvider } from "@conclave/ai/room";
-import { isAiFeature, resolveAiFeatureSettings } from "@conclave/ai/room-settings";
+import { isAiFeature } from "@conclave/ai/room-settings";
+import { aiConsentRefusal, type AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import { ROOM_AI_ENV_FIELDS } from "@conclave/ai/room-server";
 import { MAX_BROWSER_GUEST_PASSES } from "@conclave/meeting-core/guest-join-claims";
 import type { MediaKind } from "mediasoup/types";
@@ -25,6 +29,8 @@ import {
   closeProducerById,
   admitWaitingGuest,
   allowUserKeys,
+  resolveUserKey,
+  resolveUserKeys,
   blockUserKey,
   emitPendingUsersSnapshot,
   ensureHost,
@@ -44,18 +50,17 @@ import {
   SUPER_ADMIN_REMOVAL_ERROR,
 } from "../admin/moderation.js";
 import { recordAdminAudit } from "../admin/adminAudit.js";
+import { announceRoomAi } from "../socket/handlers/roomAiHandlers.js";
 import { createTranscriptSpectatorToken } from "../socket/handlers/transcriptHandlers.js";
 import {
   confirmRoomLease,
-  forceCloseRoom,
   getRoomChannelId,
   readRoomBooking,
   holdsRoomLease,
-  isCurrentRoom,
-  markRoomEnded,
   ROOM_LEASE_UNCONFIRMED_ERROR,
   withSharedWriteScope,
 } from "../rooms.js";
+import { endRoomForEveryone } from "../endRoom.js";
 import { forceDrainRooms } from "../serverShutdown.js";
 import { resolveCorsOrigins } from "../cors.js";
 import { secretsMatch } from "../secret.js";
@@ -67,12 +72,14 @@ import { bookingInvites } from "../controlPlane/inviteeCommands.js";
 import { registerSchedulingRoutes } from "./schedulingRoutes.js";
 import type { SfuState } from "../state.js";
 import type { RedisPublisherHealth } from "../socket/redisPublisher.js";
-import { resolveWebinarLinkTarget } from "../webinar.js";
+import { webinarBySlug } from "../controlPlane/webinarCommands.js";
+import { attendeeRoomIdOf } from "../scheduledWebinarScheduler.js";
 import { canonicalizeClientId } from "../clientIds.js";
 import {
   consumeChatImageUploadToken,
   createChatImageReadSignature,
   detectChatImageType,
+  resolveChatImageCheck,
   sanitizeChatImageFileName,
   SUPPORTED_CHAT_IMAGE_TYPES,
   verifyChatImageReadSignature,
@@ -96,6 +103,7 @@ type ChatImageUploadLocals = {
   chatImageUpload: {
     room: Room;
     clientId: string;
+    agreedCompanies: AiConsentCompany[];
   };
 };
 
@@ -112,8 +120,6 @@ const MAX_OPERATOR_NOTICE_LENGTH = 2000;
 const MAX_OPERATOR_REASON_LENGTH = 256;
 const MAX_ID_LENGTH = 256;
 const MAX_USER_ID_LENGTH = 512;
-const MAX_USER_KEY_LENGTH = 256;
-const MAX_BULK_USER_KEYS = 100;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
 
 const DEFAULT_END_ROOM_MESSAGE =
@@ -145,10 +151,6 @@ const normalizeIdentifier = (
     return null;
   }
   return text;
-};
-
-const normalizeUserKey = (value: unknown): string | null => {
-  return normalizeIdentifier(value, MAX_USER_KEY_LENGTH);
 };
 
 const normalizeOperatorReason = (
@@ -268,31 +270,6 @@ const parseMediaTypes = (value: unknown): ProducerType[] | null | undefined => {
   return types;
 };
 
-const parseUserKeys = (value: unknown): string[] | null => {
-  if (typeof value === "string") {
-    const normalized = normalizeUserKey(value);
-    return normalized ? [normalized] : null;
-  }
-
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  if (value.length > MAX_BULK_USER_KEYS) {
-    return null;
-  }
-
-  const keys: string[] = [];
-  for (const entry of value) {
-    const normalized = normalizeUserKey(entry);
-    if (!normalized) {
-      return null;
-    }
-    keys.push(normalized);
-  }
-
-  return Array.from(new Set(keys));
-};
-
 export const createSfuApp = ({
   state,
   config = defaultConfig,
@@ -347,18 +324,6 @@ export const createSfuApp = ({
     }
 
     return lookup;
-  };
-
-  const forceCloseRoomWithSockets = (
-    io: SocketIOServer,
-    room: Room,
-    pendingSockets: Array<{ disconnect: (close?: boolean) => void }> = [],
-  ): boolean => {
-    io.in(room.channelId).disconnectSockets(true);
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.disconnect(true);
-    }
-    return forceCloseRoom(state, room);
   };
 
   const handleUserMediaControl = (
@@ -543,7 +508,11 @@ export const createSfuApp = ({
         .json({ error: "Image upload authorization was already used." });
       return;
     }
-    res.locals.chatImageUpload = { room, clientId: client.id };
+    res.locals.chatImageUpload = {
+      room,
+      clientId: client.id,
+      agreedCompanies: claims.agreedCompanies,
+    };
     next();
   };
 
@@ -558,7 +527,7 @@ export const createSfuApp = ({
       req: Request,
       res: Response<unknown, ChatImageUploadLocals>,
     ) => {
-      const { room, clientId } = res.locals.chatImageUpload;
+      const { room, clientId, agreedCompanies } = res.locals.chatImageUpload;
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
         res.status(415).json({
           error: "Choose a JPEG, PNG, GIF, WebP, or AVIF image.",
@@ -574,26 +543,30 @@ export const createSfuApp = ({
         return;
       }
 
+      const { settings, apiKey, companies } = resolveChatImageCheck(room, config.openAi.apiKey);
+      const refusal = aiConsentRefusal(companies, agreedCompanies);
+      if (refusal) {
+        res.status(403).json(refusal);
+        return;
+      }
+
       const abort = new AbortController();
       const onClose = () => { if (!res.writableEnded) abort.abort(); };
       res.on("close", onClose);
       try {
-        const imageSettings = resolveAiFeatureSettings({}, "images", room.aiCredentials.effectiveFeatureSettings());
-        const moderationApiKey =
-          config.openAi.apiKey || room.aiCredentials.get("openai");
         // Image safety is an optional AI feature. When the host has turned it
         // off, or no safety model is configured for the deployment or room,
         // uploads proceed without a safety check instead of failing. The
         // file-type, size, and capability checks above still apply. Once a
         // safety model is configured, a failed check still rejects the upload.
         const moderation =
-          imageSettings.enabled && moderationApiKey
+          companies.length > 0
             ? await moderateImage({
                 data: req.body,
                 mimeType,
-                timeoutMs: imageSettings.timeoutMs,
-                model: imageSettings.model,
-                apiKey: moderationApiKey,
+                timeoutMs: settings.timeoutMs,
+                model: settings.model,
+                apiKey,
                 signal: abort.signal,
               })
             : null;
@@ -601,7 +574,7 @@ export const createSfuApp = ({
         if (!moderation) {
           Logger.info(
             `Chat image in room ${room.id} accepted without a safety check (${
-              imageSettings.enabled
+              settings.enabled
                 ? "no image safety model is configured"
                 : "image safety is disabled in Room AI settings"
             })`,
@@ -756,7 +729,8 @@ export const createSfuApp = ({
       try {
         if (!isAiFeature(body.feature)) throw new Error("Choose an AI feature.");
         room.aiCredentials.configureFeature(body.feature, body.settings, member.id, member instanceof Admin, environment);
-        getIo?.()?.to(room.channelId).emit("ai:changed", room.aiCredentials.status(environment));
+        const io = getIo?.();
+        if (io) announceRoomAi(io, room, room.aiCredentials.status(environment));
       } catch (error) {
         res.status(403).json({error: error instanceof Error ? error.message : "Could not save AI settings."});
         return;
@@ -857,6 +831,15 @@ export const createSfuApp = ({
     });
   });
 
+  const routedRoomOf = async (req: Request, requestedClientId: string, requestedRoomId: string) => {
+    const clientId = canonicalizeClientId(requestedClientId);
+    const attendeeRoomId = req.query.joinMode === "webinar_attendee"
+      ? attendeeRoomIdOf(state, await state.controlPlane.read(webinarBySlug(requestedRoomId)), requestedRoomId, clientId)
+      : null;
+    const roomId = attendeeRoomId ?? requestedRoomId;
+    return { clientId, roomId, channelId: getRoomChannelId(clientId, roomId) };
+  };
+
   app.get("/routing/rooms/:clientId/:roomId", async (req, res) => {
     if (!requireSecret(req, res)) {
       return;
@@ -874,23 +857,8 @@ export const createSfuApp = ({
     }
 
     try {
-      const resolvedClientId = canonicalizeClientId(clientId);
-      let roomId = requestedRoomId;
-      let channelId = getRoomChannelId(resolvedClientId, roomId);
-      let assignment = await state.roomRegistry.getAssignment(channelId);
-
-      if (!assignment) {
-        const webinarTarget = resolveWebinarLinkTarget(
-          state.webinarLinks,
-          requestedRoomId,
-          resolvedClientId,
-        );
-        if (webinarTarget) {
-          roomId = webinarTarget.roomId;
-          channelId = webinarTarget.roomChannelId;
-          assignment = await state.roomRegistry.getAssignment(channelId);
-        }
-      }
+      const { roomId, channelId, clientId: resolvedClientId } = await routedRoomOf(req, clientId, requestedRoomId);
+      const assignment = await state.roomRegistry.getAssignment(channelId);
 
       const owner = assignment?.kind === "placement" ? null : assignment;
       const placement = assignment?.kind === "placement" ? assignment : null;
@@ -917,30 +885,18 @@ export const createSfuApp = ({
     }
 
     const clientId = normalizeIdentifier(req.params.clientId);
-    const roomId = normalizeIdentifier(req.params.roomId);
+    const requestedRoomId = normalizeIdentifier(req.params.roomId);
     if (!clientId) {
       res.status(400).json({ error: "Client ID is required" });
       return;
     }
-    if (!roomId) {
+    if (!requestedRoomId) {
       res.status(400).json({ error: "Room ID is required" });
       return;
     }
 
-    const resolvedClientId = canonicalizeClientId(clientId);
-    let resolvedRoomId = roomId;
-    let channelId = getRoomChannelId(resolvedClientId, resolvedRoomId);
-    const webinarTarget = resolveWebinarLinkTarget(
-      state.webinarLinks,
-      roomId,
-      resolvedClientId,
-    );
-    if (webinarTarget) {
-      resolvedRoomId = webinarTarget.roomId;
-      channelId = webinarTarget.roomChannelId;
-    }
-
     try {
+      const { roomId, channelId, clientId: resolvedClientId } = await routedRoomOf(req, clientId, requestedRoomId);
       // Draining instances keep routing established owners/placements but must
       // not become the first assignment for a new room. The deploy canary asks
       // with allowDraining: it calls a fresh build that stays out of rotation
@@ -963,14 +919,14 @@ export const createSfuApp = ({
       const result = await state.roomRegistry.reservePlacement({
         channelId,
         clientId: resolvedClientId,
-        roomId: resolvedRoomId,
+        roomId,
       });
       const assignment = result.ok ? result.placement : result.assignment;
       res.set("Cache-Control", "no-store");
       res.json({
         clientId: resolvedClientId,
-        requestedRoomId: roomId,
-        roomId: resolvedRoomId,
+        requestedRoomId,
+        roomId,
         channelId,
         registryMode: state.roomRegistry.mode,
         local: state.roomRegistry.isLocalOwner(assignment),
@@ -1388,7 +1344,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1439,7 +1395,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1460,7 +1416,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      revoked: userKeys,
+      revoked: userKeys.map(lookup.room.publicUserKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1481,7 +1437,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1519,7 +1475,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      blocked: userKeys,
+      blocked: userKeys.map(lookup.room.publicUserKey),
       rejectedPending,
       kickedUserIds: Array.from(kickedUserIds.values()),
       access: toRoomSnapshot(lookup.room).access,
@@ -1537,7 +1493,7 @@ export const createSfuApp = ({
     }
 
     const body = requestBody(req);
-    const userKeys = parseUserKeys(body.userKeys ?? body.userKey);
+    const userKeys = resolveUserKeys(lookup.room, body.userKeys ?? body.userKey);
     if (userKeys === null) {
       res.status(400).json({ error: "Invalid user key list" });
       return;
@@ -1554,7 +1510,7 @@ export const createSfuApp = ({
     res.json({
       success: true,
       roomId: lookup.room.id,
-      unblocked: userKeys,
+      unblocked: userKeys.map(lookup.room.publicUserKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1651,7 +1607,7 @@ export const createSfuApp = ({
       success: true,
       roomId: lookup.room.id,
       userId,
-      userKey,
+      userKey: lookup.room.publicUserKey(userKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1672,7 +1628,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const bodyUserKey = normalizeUserKey(requestBody(req).userKey) ?? "";
+    const bodyUserKey = resolveUserKey(lookup.room, requestBody(req).userKey) ?? "";
     const userKey = lookup.room.userKeysById.get(userId) || bodyUserKey;
     if (!userKey) {
       res.status(404).json({ error: "User identity not found" });
@@ -1684,7 +1640,7 @@ export const createSfuApp = ({
       success: true,
       roomId: lookup.room.id,
       userId,
-      userKey,
+      userKey: lookup.room.publicUserKey(userKey),
       access: toRoomSnapshot(lookup.room).access,
     });
   });
@@ -1704,7 +1660,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const userKey = normalizeUserKey(req.params.userKey);
+    const userKey = resolveUserKey(lookup.room, req.params.userKey);
     if (!userKey) {
       res.status(400).json({ error: "Pending user key is required" });
       return;
@@ -1721,7 +1677,7 @@ export const createSfuApp = ({
     }
 
     emitPendingUsersSnapshot(lookup.room);
-    res.json({ success: true, roomId: lookup.room.id, userKey });
+    res.json({ success: true, roomId: lookup.room.id, userKey: lookup.room.publicUserKey(userKey) });
   });
 
   app.post("/admin/rooms/:roomId/pending/:userKey/reject", (req, res) => {
@@ -1739,7 +1695,7 @@ export const createSfuApp = ({
       return;
     }
 
-    const userKey = normalizeUserKey(req.params.userKey);
+    const userKey = resolveUserKey(lookup.room, req.params.userKey);
     if (!userKey) {
       res.status(400).json({ error: "Pending user key is required" });
       return;
@@ -1751,7 +1707,7 @@ export const createSfuApp = ({
     }
 
     emitPendingUsersSnapshot(lookup.room);
-    res.json({ success: true, roomId: lookup.room.id, userKey });
+    res.json({ success: true, roomId: lookup.room.id, userKey: lookup.room.publicUserKey(userKey) });
   });
 
   app.post("/admin/rooms/:roomId/pending/admit-all", (req, res) => {
@@ -1867,46 +1823,13 @@ export const createSfuApp = ({
     }
 
     const room = lookup.room;
-    const roomChannelId = room.channelId;
     const body = requestBody(req);
     const delayMs = parseEndRoomDelay(body.delayMs);
-    const message = parseEndRoomMessage(body.message);
-
-    const pendingSockets = Array.from(
-      room.pendingClients.values(),
-      (pending) => pending.socket,
-    );
-
-    markRoomEnded(state, room, {
-      message,
+    endRoomForEveryone(io, state, room, {
+      message: parseEndRoomMessage(body.message),
       endedBy: "operator",
+      closeAfterMs: delayMs,
     });
-
-    io.to(roomChannelId).emit("roomEnded", {
-      roomId: room.id,
-      message,
-      endedBy: "operator",
-    });
-
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.emit("roomEnded", {
-        roomId: room.id,
-        message,
-        endedBy: "operator",
-      });
-    }
-
-    const closeNow = () => {
-      // A delayed close must not hit a newer room reopened on this channel.
-      if (!isCurrentRoom(state, room)) return;
-      forceCloseRoomWithSockets(io, room, pendingSockets);
-    };
-
-    if (delayMs > 0) {
-      setTimeout(closeNow, delayMs);
-    } else {
-      closeNow();
-    }
 
     res.json({
       success: true,
@@ -1999,6 +1922,22 @@ export const createSfuApp = ({
       });
     }
   });
+
+  app.post("/account/delete", controlPlaneRoute("delete account data", async (req, res) => {
+    if (!requireSecret(req, res)) return;
+    const email = req.header("x-user-email")?.trim().toLowerCase();
+    if (!email || email.length > 320 || !/^[^@\s]+@[^@\s]+$/.test(email)) {
+      res.status(400).json({ error: "Verified account required" });
+      return;
+    }
+    const result = await state.controlPlane.commit(deleteAccount(email));
+    if (!result.ok) {
+      sendFailure(res, result);
+      return;
+    }
+    await drainAccountCleanup(state, [result.value]);
+    res.json({ success: true });
+  }));
 
   registerScheduledWebinarRoutes(app, {
     state,

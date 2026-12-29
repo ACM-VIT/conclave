@@ -1,6 +1,5 @@
 "use client";
 
-import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import { AI_PROVIDERS, getResponseProvider, getTranscriptResponseModelConfig, type AiTextProvider } from "@conclave/ai/models";
 
 import {
@@ -15,7 +14,6 @@ import {
   ListTodo,
   Loader2,
   Lock,
-  MessageSquareText,
   Pause,
   Play,
   RefreshCw,
@@ -23,9 +21,8 @@ import {
   Settings2,
   Square,
   Tag,
-  X,
 } from "lucide-react";
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   MeetingTranscriptController,
   TranscriptQaMessage,
@@ -80,17 +77,35 @@ import { useAiModels } from "../hooks/useAiModels";
 import RoomAiSettings from "./RoomAiSettings";
 import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRoomAi";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import type { ConfirmAiUse } from "../hooks/useAiConsent";
+import type { AssistantOutcome } from "../hooks/useMeetChat";
+import { recapProblemText } from "../hooks/useMeetingRecap";
+import {
+  hasSeparateNotesProfiles,
+  liveNotesCompanies,
+  notesQuestionCompanies,
+  notesTextProfiles,
+} from "../lib/ai-consent";
+import PanelHeader, { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
+import PanelTabs from "./PanelTabs";
 
 interface TranscriptPanelProps {
   roomAi?: RoomAiController;
+  confirmAiUse: ConfirmAiUse;
   onOpenAiSettings?: () => void;
   transcript: MeetingTranscriptController;
   onClose: () => void;
   initialTab?: TranscriptTab;
-  onPostRecap?: () => boolean;
+  onPostRecap?: () => Promise<AssistantOutcome>;
 }
 
 type TranscriptTab = "transcript" | "ask" | "minutes";
+
+const TRANSCRIPT_TABS: readonly { id: TranscriptTab; label: string }[] = [
+  { id: "transcript", label: "Transcript" },
+  { id: "ask", label: "Ask" },
+  { id: "minutes", label: "Minutes" },
+];
 
 type TranscriptGroup = {
   key: string;
@@ -225,6 +240,16 @@ function MinutesStatusBar({
   );
 }
 
+const useCurrentNotes = (startedAt: number | null) => {
+  const signalRef = useRef<AbortSignal | undefined>(undefined);
+  useEffect(() => {
+    const notes = new AbortController();
+    signalRef.current = notes.signal;
+    return () => notes.abort();
+  }, [startedAt]);
+  return signalRef;
+};
+
 const START_ACCENT = "#4F9CF9";
 
 function CaptionLanguageSelect({
@@ -268,10 +293,12 @@ function CaptionLanguageSelect({
 function StartStage({
   transcript,
   roomAi,
+  confirmAiUse,
   onOpenSettings,
 }: {
   transcript: MeetingTranscriptController;
   roomAi?: RoomAiController;
+  confirmAiUse: ConfirmAiUse;
   onOpenSettings: () => void;
 }) {
   const [apiKey, setApiKey] = useState("");
@@ -323,11 +350,10 @@ function StartStage({
   const needsProviderKey = !available(provider);
   const assistantApiKey = textKeys[assistantProvider] ?? "";
   const setTextKey = (name: AiTextProvider, value: string) => setTextKeys(current => ({...current, [name]: value}));
-  const separateTextProfiles = Boolean(roomAi && (roomAi.state.features?.minutes || roomAi.state.features?.questions));
-  const textProfiles = (["minutes", "questions"] as const).map(feature => ({
-    feature, settings: resolveAiFeatureSettings({CONCLAVE_ASSISTANT_MODEL: feature === "minutes" && separateTextProfiles ? roomAi?.state.assistantModel ?? undefined : qaModel}, feature, roomAi?.state.features ?? {}),
-  }));
+  const separateTextProfiles = hasSeparateNotesProfiles(roomAi?.state);
+  const textProfiles = notesTextProfiles(qaModel, roomAi?.state);
   const requiredTextProviders = [...new Set(textProfiles.filter(({settings}) => settings.enabled).map(({settings}) => getResponseProvider(settings.model)))];
+  const currentNotesRef = useCurrentNotes(transcript.session.startedAt);
   const missingTextProviders = requiredTextProviders.filter(name => !available(name) && name !== provider);
   const needsAssistantKey = missingTextProviders.includes(assistantProvider);
   const assistantCatalog = useAiModels(roomAi, {
@@ -341,6 +367,8 @@ function StartStage({
   const hasRequiredKeys =
     (!needsProviderKey || Boolean(apiKey.trim())) &&
     missingTextProviders.every(name => Boolean(textKeys[name]?.trim()));
+  const canStartNow =
+    canSubmit && hasRequiredKeys && (!roomAi || (roomAi.connected && roomAi.ready));
   const sourceLabel = (name: typeof provider | typeof assistantProvider) =>
     transcript.globalProviderKeysAvailable[name] ||
     roomAi?.state[name].source === "deployment"
@@ -355,50 +383,63 @@ function StartStage({
   useEffect(() => {
     setApiKey("");
   }, [provider]);
+  const startNotes = async () => {
+    if (!canStartNow) return;
+    if (roomAi) {
+      const sharedKeys = {
+        ...(needsProviderKey ? { [provider]: apiKey } : {}),
+        ...Object.fromEntries(missingTextProviders.map(name => [name, textKeys[name] ?? ""])),
+      };
+      const saveTextModels = !separateTextProfiles && (qaModel !== defaultQaModel || Boolean(sharedKeys[assistantProvider]?.trim()));
+      const error = await configureRoomAiForFeature(
+        roomAi,
+        sharedKeys,
+        qaModel,
+        saveTextModels ? ["minutes", "questions"] : [],
+      );
+      if (error) {
+        setSetupError(error);
+        return;
+      }
+      const savedTranscriptModel = roomAi.state.features?.transcription?.model ?? transcript.session.transcriptModel;
+      if (savedTranscriptModel !== transcriptModel) {
+        const failure = await roomAi.configureFeature?.("transcription", {model: transcriptModel});
+        if (failure) { setSetupError(failure); return; }
+      }
+    }
+    const options = {
+      apiKey: !roomAi && needsProviderKey ? apiKey : undefined,
+      assistantApiKey:
+        !roomAi && needsAssistantKey ? assistantApiKey : undefined,
+      transcriptModel,
+      qaModel,
+      transportMode: "sfu" as const,
+      ...(transcript.supportsCaptionLanguage ? sentLanguage : {}),
+    };
+    const ok = needsTakeover
+      ? await transcript.takeover(options)
+      : await transcript.start(options);
+    if (ok) {
+      setApiKey("");
+      setTextKeys({});
+    }
+  };
+  const latestRef = useRef({ transcriptModel, qaModel, startNotes });
+  useEffect(() => {
+    latestRef.current = { transcriptModel, qaModel, startNotes };
+  });
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!canSubmit || !hasRequiredKeys || isSubmitting) return;
+    if (!canStartNow || isSubmitting) return;
     setIsSubmitting(true);
     setSetupError(null);
     try {
-      if (roomAi) {
-        const sharedKeys = {
-          ...(needsProviderKey ? { [provider]: apiKey } : {}),
-          ...Object.fromEntries(missingTextProviders.map(name => [name, textKeys[name] ?? ""])),
-        };
-        const saveTextModels = !separateTextProfiles && (qaModel !== defaultQaModel || Boolean(sharedKeys[assistantProvider]?.trim()));
-        const error = await configureRoomAiForFeature(
-          roomAi,
-          sharedKeys,
-          qaModel,
-          saveTextModels ? ["minutes", "questions"] : [],
-        );
-        if (error) {
-          setSetupError(error);
-          return;
-        }
-        const savedTranscriptModel = roomAi.state.features?.transcription?.model ?? transcript.session.transcriptModel;
-        if (savedTranscriptModel !== transcriptModel) {
-          const failure = await roomAi.configureFeature?.("transcription", {model: transcriptModel});
-          if (failure) { setSetupError(failure); return; }
-        }
-      }
-      const options = {
-        apiKey: !roomAi && needsProviderKey ? apiKey : undefined,
-        assistantApiKey:
-          !roomAi && needsAssistantKey ? assistantApiKey : undefined,
-        transcriptModel,
-        qaModel,
-        transportMode: "sfu" as const,
-        ...(transcript.supportsCaptionLanguage ? sentLanguage : {}),
-      };
-      const ok = needsTakeover
-        ? await transcript.takeover(options)
-        : await transcript.start(options);
-      if (ok) {
-        setApiKey("");
-        setTextKeys({});
-      }
+      const accepted = await confirmAiUse(
+        "liveNotes",
+        (room) => liveNotesCompanies(latestRef.current, room),
+        currentNotesRef.current,
+      );
+      if (accepted) await latestRef.current.startNotes();
     } finally {
       setIsSubmitting(false);
     }
@@ -526,7 +567,7 @@ function StartStage({
             <div className="space-y-2.5">
               <button
                 type="submit"
-                disabled={!canSubmit || !hasRequiredKeys || isSubmitting || Boolean(roomAi && (!roomAi.connected || !roomAi.ready))}
+                disabled={!canStartNow || isSubmitting}
                 className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#F95F4A] px-3 text-[13px] font-semibold text-white transition-colors hover:bg-[#ff735f] disabled:cursor-not-allowed disabled:bg-white/10 disabled:text-[#71717a]"
               >
                 {isSubmitting ? (
@@ -831,19 +872,23 @@ function AnswerActions({ content }: { content: string }) {
 
 function AskView({
   messages,
+  isWaiting,
   onAsk,
 }: {
   messages: TranscriptQaMessage[];
+  isWaiting: boolean;
   onAsk: (question: string) => boolean | Promise<boolean>;
 }) {
   const [input, setInput] = useState("");
-  const isStreaming = messages.some(
-    (message) => message.role === "assistant" && message.status === "streaming",
-  );
+  const isBusy =
+    isWaiting ||
+    messages.some(
+      (message) => message.role === "assistant" && message.status === "streaming",
+    );
 
   const sendQuestion = async (question: string) => {
     const trimmed = question.trim();
-    if (!trimmed || isStreaming) return;
+    if (!trimmed || isBusy) return;
     const ok = await onAsk(trimmed);
     if (ok) setInput("");
   };
@@ -910,8 +955,8 @@ function AskView({
           <PromptInputToolbar>
             <PromptInputTools />
             <PromptInputSubmit
-              status={isStreaming ? "submitted" : "ready"}
-              disabled={!input.trim() || isStreaming}
+              status={isBusy ? "submitted" : "ready"}
+              disabled={!input.trim() || isBusy}
               aria-label="Ask transcript"
             />
           </PromptInputToolbar>
@@ -956,17 +1001,20 @@ function MinutesView({
   onPostRecap,
 }: {
   transcript: MeetingTranscriptController;
-  onPostRecap?: () => boolean;
+  onPostRecap?: () => Promise<AssistantOutcome>;
 }) {
   const minutes = transcript.minutes;
   const hasMinutes = hasMinutesContent(minutes);
   const status = transcript.session.status;
   const isRunning = status === "live" || status === "paused";
-  const [recapPosted, setRecapPosted] = useState(false);
+  const [isPostingRecap, setIsPostingRecap] = useState(false);
+  const [recapOutcome, setRecapOutcome] = useState<AssistantOutcome | null>(null);
+  const recapPosted = recapOutcome === "posted";
+  const recapProblem = recapProblemText(recapOutcome);
 
   useEffect(() => {
     if (!recapPosted) return;
-    const timer = window.setTimeout(() => setRecapPosted(false), 5_000);
+    const timer = window.setTimeout(() => setRecapOutcome(null), 5_000);
     return () => window.clearTimeout(timer);
   }, [recapPosted]);
 
@@ -975,6 +1023,17 @@ function MinutesView({
   }
 
   const canPostRecap = Boolean(onPostRecap) && !transcript.isViewOnly;
+  const isRecapDisabled = isPostingRecap || recapPosted;
+  const handlePostRecap = async () => {
+    if (!onPostRecap || isRecapDisabled) return;
+    setIsPostingRecap(true);
+    setRecapOutcome(null);
+    try {
+      setRecapOutcome(await onPostRecap());
+    } finally {
+      setIsPostingRecap(false);
+    }
+  };
 
   return (
     <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
@@ -1017,15 +1076,10 @@ function MinutesView({
         <div className="border-t border-white/[0.06] pt-3">
           <button
             type="button"
-            disabled={recapPosted}
-            onClick={() => {
-              if (recapPosted) return;
-              if (onPostRecap?.()) {
-                setRecapPosted(true);
-              }
-            }}
+            disabled={isRecapDisabled}
+            onClick={() => void handlePostRecap()}
             className={`flex w-full items-center justify-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12.5px] font-medium transition-colors ${
-              recapPosted
+              isRecapDisabled
                 ? "border-white/[0.06] bg-white/[0.02] text-[#a1a1aa]"
                 : "border-white/10 bg-white/[0.03] text-[#fafafa] hover:bg-white/[0.07]"
             }`}
@@ -1038,12 +1092,17 @@ function MinutesView({
             ) : (
               <>
                 <Send size={13} strokeWidth={1.8} className="text-[#71717a]" />
-                Post recap to chat
+                {isPostingRecap ? "Posting recap" : "Post recap to chat"}
               </>
             )}
           </button>
-          <p className="mt-2 text-center text-[11px] leading-snug text-[#71717a]">
-            Conclave writes a short recap in the room chat for everyone.
+          <p
+            role={recapProblem ? "alert" : undefined}
+            className={`mt-2 text-center text-[11px] leading-snug ${
+              recapProblem ? "text-[#a1a1aa]" : "text-[#71717a]"
+            }`}
+          >
+            {recapProblem ?? "Conclave writes a short recap in the room chat for everyone."}
           </p>
         </div>
       ) : null}
@@ -1057,6 +1116,7 @@ export default function TranscriptPanel({
   initialTab,
   onPostRecap,
   roomAi,
+  confirmAiUse,
   onOpenAiSettings,
 }: TranscriptPanelProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1090,19 +1150,47 @@ export default function TranscriptPanel({
     transcript.canTakeover &&
     keysOutliveTakeover &&
     switchProvider === sessionProvider;
-  const tabs = useMemo<TranscriptTab[]>(
+  const tabs = useMemo(
     () =>
       transcript.isViewOnly
-        ? ["transcript", "minutes"]
-        : ["transcript", "ask", "minutes"],
+        ? TRANSCRIPT_TABS.filter((tab) => tab.id !== "ask")
+        : TRANSCRIPT_TABS,
     [transcript.isViewOnly],
   );
 
   useEffect(() => {
-    if (!tabs.includes(activeTab)) {
+    if (!tabs.some((tab) => tab.id === activeTab)) {
       setActiveTab("transcript");
     }
   }, [activeTab, tabs]);
+
+  const { ask } = transcript;
+  const sessionRef = useRef(session);
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
+  const currentNotesRef = useCurrentNotes(session.startedAt);
+  const isAskWaitingRef = useRef(false);
+  const [isAskWaiting, setIsAskWaiting] = useState(false);
+  const askAboutNotes = useCallback(
+    async (question: string) => {
+      if (isAskWaitingRef.current) return false;
+      isAskWaitingRef.current = true;
+      setIsAskWaiting(true);
+      try {
+        const accepted = await confirmAiUse(
+          "assistant",
+          (room) => notesQuestionCompanies(sessionRef.current, room),
+          currentNotesRef.current,
+        );
+        return accepted && (await ask(question));
+      } finally {
+        isAskWaitingRef.current = false;
+        setIsAskWaiting(false);
+      }
+    },
+    [ask, confirmAiUse, currentNotesRef],
+  );
 
   const handleCopy = async () => {
     if (!canExport) return;
@@ -1129,78 +1217,35 @@ export default function TranscriptPanel({
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full flex-col border-l border-white/10 bg-[#18181b] animate-panel-in sm:w-[360px]"
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
-      <div className="shrink-0 border-b border-white/10 px-4 py-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h2 className="flex items-center gap-2 text-[15px] font-semibold text-[#fafafa]">
-              Transcript
-              <span className="inline-flex shrink-0 items-center rounded-md border border-[#F95F4A]/30 bg-[#F95F4A]/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F95F4A]">
-                Beta
-              </span>
-            </h2>
-            {isRunning && session.controller ? (
-              <p className="mt-0.5 truncate text-[11.5px] text-[#a1a1aa]">
-                Hosted by {session.controller.displayName}
-                {session.keySource === "global" ? "" : ""}
-              </p>
-            ) : transcript.isViewOnly ? (
-              <p className="mt-0.5 truncate text-[11.5px] text-[#a1a1aa]">
-                View only
-              </p>
-            ) : null}
-          </div>
-          <div className="flex items-center gap-1">
-            {roomAi && !transcript.isViewOnly ? (
-              <button
-                type="button"
-                onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
-                aria-label="Room AI settings"
-                aria-expanded={settingsOpen}
-                title="Room AI settings"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] hover:bg-white/[0.06] hover:text-white"
-              >
-                <Settings2 size={16} />
-              </button>
-            ) : null}
-            <button
-              onClick={onClose}
-              aria-label="Close transcript"
-              title="Close transcript"
-              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-            >
-              <X size={18} strokeWidth={1.75} />
-            </button>
-          </div>
-        </div>
-
-        {isRunning ? (
-          <div className="mt-3 flex items-center gap-2">
-            {tabs.map((tab) => {
-              const Icon =
-                tab === "transcript"
-                  ? FileText
-                  : tab === "ask"
-                    ? MessageSquareText
-                    : ListChecks;
-              return (
-                <button
-                  key={tab}
-                  onClick={() => setActiveTab(tab)}
-                  className={[
-                    "inline-flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-[12px] font-semibold capitalize transition-colors",
-                    activeTab === tab
-                      ? "bg-white/[0.10] text-[#fafafa]"
-                      : "text-[#a1a1aa] hover:bg-white/[0.05] hover:text-[#fafafa]",
-                  ].join(" ")}
-                >
-                  <Icon size={14} strokeWidth={1.8} />
-                  {tab}
-                </button>
-              );
-            })}
-          </div>
+      <PanelHeader
+        title="Transcript"
+        note={
+          isRunning && session.controller
+            ? `Hosted by ${session.controller.displayName}`
+            : transcript.isViewOnly
+              ? "View only"
+              : "Beta"
+        }
+        onClose={onClose}
+        closeLabel="Close transcript"
+        closeTitle="Close transcript"
+      >
+        {roomAi && !transcript.isViewOnly ? (
+          <button
+            type="button"
+            aria-label="Room AI settings"
+            aria-expanded={settingsOpen}
+            title="Room AI settings"
+            onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
+            className={PANEL_ICON_BUTTON_CLASS}
+          >
+            <Settings2 size={16} />
+          </button>
         ) : null}
-      </div>
+      </PanelHeader>
+      {isRunning ? (
+        <PanelTabs tabs={tabs} active={activeTab} onChange={setActiveTab} idPrefix="transcript" />
+      ) : null}
       <PanelNoticeSlot />
 
       {settingsOpen && roomAi ? (
@@ -1339,11 +1384,20 @@ export default function TranscriptPanel({
             </div>
           </div>
 
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div
+            id={`transcript-tabpanel-${activeTab}`}
+            role="tabpanel"
+            aria-labelledby={`transcript-tab-${activeTab}`}
+            className="relative flex min-h-0 flex-1 flex-col overflow-hidden"
+          >
             {activeTab === "transcript" ? (
               <TranscriptView segments={transcript.allSegments} />
             ) : activeTab === "ask" && !transcript.isViewOnly ? (
-              <AskView messages={transcript.qaMessages} onAsk={transcript.ask} />
+              <AskView
+                messages={transcript.qaMessages}
+                isWaiting={isAskWaiting}
+                onAsk={askAboutNotes}
+              />
             ) : (
               <MinutesView transcript={transcript} onPostRecap={onPostRecap} />
             )}
@@ -1376,6 +1430,7 @@ export default function TranscriptPanel({
         <StartStage
           transcript={transcript}
           roomAi={roomAi}
+          confirmAiUse={confirmAiUse}
           onOpenSettings={() => setSettingsOpen(true)}
         />
       )}

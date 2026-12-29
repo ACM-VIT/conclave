@@ -84,6 +84,7 @@ export type RoomSnapshot = {
     allowedUserKeys: string[];
     lockedAllowedUserKeys: string[];
     blockedUserKeys: string[];
+    names: Record<string, string>;
   };
   counts: {
     participants: number;

@@ -309,8 +309,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnecting: ((Int) -> Void)?
-    var onReconnected: (() -> Void)?
     var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
@@ -325,6 +323,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -393,7 +392,6 @@ final class SocketIOManager {
     var manager: SocketManager?
     var socket: SocketIOClient?
     var isIntentionalDisconnect = false
-    var didAttemptReconnect = false
     private var activeRoomId: String?
     private var activeRoomAliases: Set<String> = []
     private var pendingRoomAliases: Set<String> = []
@@ -462,6 +460,7 @@ final class SocketIOManager {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 var didResume = false
+                var isReconnecting = false
                 var timeoutWorkItem: DispatchWorkItem?
 
                 @MainActor
@@ -507,7 +506,7 @@ final class SocketIOManager {
                     guard let self, self.socket === socket else { return }
                     self.isConnected = true
                     self.connectionError = nil
-                    self.didAttemptReconnect = false
+                    isReconnecting = false
                     self.onConnected?()
                     finish(.success(()))
                 }
@@ -515,9 +514,15 @@ final class SocketIOManager {
                 socket.on(clientEvent: .disconnect) { [weak self] data, _ in
                     guard let self, self.socket === socket else { return }
                     self.isConnected = false
-                    let reason = data.first as? String
+                    let socketReason = data.first as? String
+                    let reason = socketReason == "Got Disconnect" ? "io server disconnect" : socketReason
                     if !self.isIntentionalDisconnect {
-                        self.onDisconnected?(reason)
+                        if isReconnecting, socketReason == "Reconnect Failed" {
+                            isReconnecting = false
+                            self.onReconnectFailed?()
+                        } else {
+                            self.onDisconnected?(reason)
+                        }
                     }
                     if !didResume {
                         let suffix = reason.map { ": \($0)" } ?? ""
@@ -530,31 +535,18 @@ final class SocketIOManager {
                     let error = self.socketClientError(from: data, fallback: "Socket error")
                     self.connectionError = error
                     self.onError?(error)
+                    if isReconnecting, manager.status == .connected {
+                        isReconnecting = false
+                        self.onReconnectFailed?()
+                    }
                     finish(.failure(error))
                 }
 
-                socket.on(clientEvent: .reconnectAttempt) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    let attempt = data.first as? Int ?? 0
-                    self.didAttemptReconnect = true
-                    self.onReconnecting?(attempt)
-                }
-
-                socket.on(clientEvent: .reconnect) { [weak self] _, _ in
-                    guard let self, self.socket === socket else { return }
-                    self.didAttemptReconnect = false
-                    self.onReconnected?()
-                }
-
-                socket.on(clientEvent: .statusChange) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    guard let status = data.first as? SocketIOStatus else { return }
-                    if (status == .notConnected || status == .disconnected),
-                       self.didAttemptReconnect,
-                       !self.isIntentionalDisconnect {
-                        self.didAttemptReconnect = false
-                        self.onReconnectFailed?()
-                    }
+                socket.on(clientEvent: .reconnect) { [weak self] data, _ in
+                    guard let self, self.socket === socket, self.isConnected, !self.isIntentionalDisconnect else { return }
+                    self.isConnected = false
+                    isReconnecting = true
+                    self.onDisconnected?(data.first as? String)
                 }
 
                 socket.connect(withPayload: ["token": normalizedToken])
@@ -977,6 +969,11 @@ final class SocketIOManager {
         }
     }
 
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool {
+        let data = try await emitAllowingServerError(event: SocketEvent.conclaveAnswer, payload: packet)
+        return try JSONDecoder().decode(ConclaveAnswerResponse.self, from: data).success
+    }
+
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws {
         let request = SendReactionRequest(emoji: emoji, kind: kind, value: value, label: label)
         _ = try await emit(event: SocketEvent.sendReaction, payload: request)
@@ -1353,6 +1350,17 @@ final class SocketIOManager {
         return try JSONDecoder().decode(TranscriptTokenResponse.self, from: data)
     }
 
+    func getRoomAIState() async throws -> RoomAIState {
+        let data = try await emitAckOnly(event: RoomAIState.settingsEvent)
+        return try JSONDecoder().decode(RoomAISettingsResponse.self, from: data).state
+    }
+
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
+        guard isConnected else { throw SocketError.notConnected }
+        let data = try await emitAllowingServerError(event: ReportSubmitRequest.event, payload: request)
+        return try JSONDecoder().decode(ReportSubmitResponse.self, from: data)
+    }
+
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {
         let data = try await emitAckOnly(event: SocketEvent.transcriptSfuRelayStatus)
         return try JSONDecoder().decode(TranscriptSfuRelayStatusResponse.self, from: data)
@@ -1478,25 +1486,25 @@ final class SocketIOManager {
         return try JSONDecoder().decode(AdminAccessListsResponse.self, from: data).access
     }
 
-    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessListSnapshot {
+    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessMutationResponse {
         let request = AdminAllowUsersRequest(userKeys: userKeys, allowWhenLocked: allowWhenLocked)
         let data = try await emit(event: SocketEvent.adminAllowUsers, payload: request)
         return try decodeAdminAccessMutation(data)
     }
 
-    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessListSnapshot {
+    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessMutationResponse {
         let request = AdminBlockUsersRequest(userKeys: userKeys, kickPresent: kickPresent, reason: reason)
         let data = try await emit(event: SocketEvent.adminBlockUsers, payload: request)
         return try decodeAdminAccessMutation(data)
     }
 
-    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessListSnapshot {
+    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessMutationResponse {
         let request = AdminUserKeysRequest(userKeys: userKeys)
         let data = try await emit(event: SocketEvent.adminUnblockUsers, payload: request)
         return try decodeAdminAccessMutation(data)
     }
 
-    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessListSnapshot {
+    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessMutationResponse {
         let request = AdminRevokeAllowedUsersRequest(userKeys: userKeys, revokeLocked: revokeLocked)
         let data = try await emit(event: SocketEvent.adminRevokeAllowedUsers, payload: request)
         return try decodeAdminAccessMutation(data)
@@ -1545,15 +1553,15 @@ final class SocketIOManager {
         return try JSONDecoder().decode(RoomPolicyMutationResponse.self, from: data)
     }
 
-    private func decodeAdminAccessMutation(_ data: Data) throws -> AdminAccessListSnapshot {
+    private func decodeAdminAccessMutation(_ data: Data) throws -> AdminAccessMutationResponse {
         let response = try JSONDecoder().decode(AdminAccessMutationResponse.self, from: data)
         if response.success == false {
             throw SocketError.serverError(response.error ?? "Access list update failed.")
         }
-        guard let access = response.access else {
+        guard response.access != nil else {
             throw SocketError.serverError("Access list update did not return access state.")
         }
-        return access
+        return response
     }
 
     func emitAckOnly(event: String, timeoutSeconds: TimeInterval = 30) async throws -> Data {
@@ -2499,6 +2507,13 @@ final class SocketIOManager {
                   let notification = self.decode(RoomRecoveryPassNotification.self, from: first),
                   NativeRoomIdNormalizer.matches(notification.roomId, self.activeRoomId) else { return }
             self.onRoomRecoveryPass?(notification)
+        }
+
+        socket.on(RoomAIState.changedEvent) { [weak self] data, _ in
+            guard let self, let first = data.first,
+                  self.socket === socket,
+                  let state = self.decode(RoomAIState.self, from: first) else { return }
+            self.onRoomAIChanged?(state)
         }
 
         socket.on(SocketEvent.serverRestarting) { [weak self] data, _ in

@@ -1,10 +1,18 @@
 import type { Server as SocketIOServer } from "socket.io";
 import { Logger } from "../utilities/loggers.js";
 import { notifyAuthorityPolicy } from "./apps/authority/index.js";
+import { canonicalizeClientId } from "./clientIds.js";
 import { getRoomChannelId } from "./rooms.js";
 import type { ScheduledWebinar } from "../types.js";
 import { isConcludedWebinar, isWithinEarlyEntryWindow } from "./scheduledWebinars.js";
-import { advanceWebinars, openWebinars, webinarsByIds, type WebinarSchedule } from "./controlPlane/webinarCommands.js";
+import {
+  advanceWebinars,
+  openWebinars,
+  setWebinarInviteCode,
+  webinarsByIds,
+  type WebinarSchedule,
+} from "./controlPlane/webinarCommands.js";
+import type { CommitResult } from "./controlPlane/model.js";
 import type { Query } from "./controlPlane/tx.js";
 import type { SfuState } from "./state.js";
 import { emitWebinarAttendeeCountChanged, emitWebinarConfigChanged } from "./webinarNotifications.js";
@@ -12,8 +20,10 @@ import {
   clearWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
   normalizeHostEmail,
+  resolveWebinarLinkTarget,
   setCustomWebinarLinkSlug,
   setWebinarInviteCodeHash,
+  UNREADABLE_INVITE_CODE_HASH,
   type WebinarRoomConfig,
 } from "./webinar.js";
 
@@ -26,7 +36,7 @@ type ScheduledRoomControls = {
   maxAttendees: number;
   waitingRoomEnabled: boolean;
   qaEnabled: boolean;
-  inviteCodeHash: string | null | undefined;
+  inviteCodeHash: string | null;
   linkSlug: string;
 };
 
@@ -45,6 +55,11 @@ const appliedSchedule = new WeakMap<WebinarRoomConfig, {
 const isTerminalWebinarStatus = (status: ScheduledWebinar["status"]): boolean =>
   status === "ended" || status === "cancelled";
 
+export const hasConcludedSchedule = (webinarConfig: WebinarRoomConfig): boolean => {
+  const status = appliedSchedule.get(webinarConfig)?.controls?.status;
+  return status !== undefined && isTerminalWebinarStatus(status);
+};
+
 const applyScheduledRoomControls = (
   webinarConfig: WebinarRoomConfig,
   webinar: ScheduledWebinar,
@@ -55,7 +70,9 @@ const applyScheduledRoomControls = (
     maxAttendees: webinar.maxAttendees,
     waitingRoomEnabled: webinar.waitingRoomEnabled,
     qaEnabled: webinar.qaEnabled,
-    inviteCodeHash: webinar.requiresInviteCode ? webinar.inviteCodeHash ?? undefined : null,
+    inviteCodeHash: webinar.requiresInviteCode
+      ? webinar.inviteCodeHash || UNREADABLE_INVITE_CODE_HASH
+      : null,
     linkSlug: webinar.linkSlug,
   };
   const previous =
@@ -90,7 +107,7 @@ const applyScheduledRoomControls = (
   if (!previous || previous.qaEnabled !== next.qaEnabled) {
     webinarConfig.qaEnabled = next.qaEnabled;
   }
-  if (next.inviteCodeHash !== undefined && (!previous || previous.inviteCodeHash !== next.inviteCodeHash)) {
+  if (!previous || previous.inviteCodeHash !== next.inviteCodeHash) {
     setWebinarInviteCodeHash(webinarConfig, next.inviteCodeHash);
   }
   return { previous, next };
@@ -224,6 +241,16 @@ const readForPublication = async <T, R>(
   }
 };
 
+export const attendeeRoomIdOf = (
+  state: Pick<SfuState, "webinarLinks">,
+  webinar: ScheduledWebinar | null,
+  slug: string,
+  clientId: string,
+): string | null =>
+  webinar && canonicalizeClientId(webinar.clientId) === canonicalizeClientId(clientId)
+    ? webinar.roomId
+    : resolveWebinarLinkTarget(state.webinarLinks, slug, clientId)?.roomId ?? null;
+
 export const readWebinarScheduleForJoin = <T>(
   state: SfuState,
   query: Query<WebinarSchedule | null>,
@@ -257,6 +284,20 @@ export const refreshWebinarRoomConfig = (
   webinar: Pick<ScheduledWebinar, "id" | "clientId" | "roomId">,
   notify: WebinarConfigNotify,
 ): Promise<void> => reconcileWebinarRooms(state, new Map([[webinar.id, channelOf(webinar)]]), notify);
+
+export const saveLiveWebinarCode = async (
+  state: SfuState,
+  webinarId: string,
+  inviteCodeHash: string | null,
+  notify: WebinarConfigNotify,
+): Promise<CommitResult<ScheduledWebinar>> => {
+  const saved = await state.controlPlane.commit(setWebinarInviteCode(webinarId, inviteCodeHash));
+  if (saved.ok) {
+    const { rev, value } = saved;
+    settleWebinarRoom(state, channelOf(value), { id: webinarId, rev, value }, notify);
+  }
+  return saved;
+};
 
 export const publishDeletedWebinar = (
   state: SfuState,

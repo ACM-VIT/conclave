@@ -316,6 +316,7 @@ const makePeer = (sfu: Sfu, id: string, user: SfuAuthPayload): Peer => {
       events.push({ event, payload });
       return true;
     },
+    handshake: { address: "127.0.0.1", headers: {} },
     disconnect: () => closePeer(sfu, peer, "server namespace disconnect"),
     join: (channel: string) => {
       const members = sfu.channels.get(channel) ?? new Set<Peer>();
@@ -439,6 +440,7 @@ const boot = async (world: World): Promise<Sfu> => {
     return new Promise<void>((resolve) => world.held.push(resolve));
   };
   const recovery: RoomRecoveryStore = {
+    forgetOwner: world.durable.recovery.forgetOwner,
     read: (channelId) => {
       const held = heldAt("read", channelId);
       return held
@@ -2851,7 +2853,7 @@ describe("the room lifecycle model", () => {
       host("dana", "admit", "bob"),
       host("bob", "kick", "dana"),
     ]);
-    expect(outcome.failures.filter((failure) => !failure.includes("refused")), report(outcome)).toEqual([]);
+    expect(outcome.failures, report(outcome)).toEqual([]);
   });
 
   it("gives entry, not the host's seat, to passes on an SFU with no record of their call", async () => {

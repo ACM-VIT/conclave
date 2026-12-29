@@ -19,10 +19,10 @@ describe("the identity a client reads from its join token", () => {
     expect(readJoinTokenUserKey(token)).toBe("guest-gp_AAAAAAAAAAAAAAAAAAAAAA");
   });
 
-  it("is the account's email, as the SFU keys it", () => {
-    const token = tokenWith({ userId: "u1", email: " Alex@Example.com " });
-
-    expect(readJoinTokenUserKey(token)).toBe("alex@example.com");
+  it("is the public key of a signed-in person, never their email", () => {
+    const personKey = "person_00112233445566778899aabbccddeeff";
+    expect(readJoinTokenUserKey(tokenWith({ userId: personKey, email: "alex@example.com" }))).toBe(personKey);
+    expect(readJoinTokenUserKey(tokenWith({ userId: "alex@example.com", email: "alex@example.com" }))).toBeNull();
   });
 
   it.each(["", "not-a-token", "a.%%%.c", tokenWith({ name: "nobody" })])(

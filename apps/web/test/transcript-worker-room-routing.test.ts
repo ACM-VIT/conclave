@@ -2,24 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import { transcriptRoomObjectName } from "../transcript-worker/src/auth";
 import worker from "../transcript-worker/src/index";
 import type { Env } from "../transcript-worker/src/types";
+import { signTranscriptToken } from "./transcript-token";
 
 vi.mock("../transcript-worker/src/room", () => ({ TranscriptRoom: class {} }));
 
-const base64Url = (bytes: Uint8Array | string): string => {
-  const binary = typeof bytes === "string" ? bytes : String.fromCharCode(...Array.from(bytes));
-  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-
-const sign = async (payload: Record<string, unknown>, secret = "secret") => {
-  const input = `${base64Url(JSON.stringify({ alg: "HS256", typ: "JWT" }))}.${base64Url(JSON.stringify(payload))}`;
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(input));
-  return `${input}.${base64Url(new Uint8Array(signature))}`;
-};
-
-const token = (clientId: string, roomId = "abc-def-ghi") => sign({
-  aud: "conclave-transcript-worker",
-  exp: Math.floor(Date.now() / 1000) + 60,
+const token = (clientId: string, roomId = "abc-def-ghi") => signTranscriptToken({
   sub: "u",
   userId: "u",
   displayName: "U",

@@ -129,7 +129,7 @@ enum JoinAsyncPermissionPolicy {
 
 enum JoinInstitutionDisplayNamePolicy {
     static func sanitizedName(name: String?, email: String?) -> String {
-        let trimmedName = NativeDisplayNameNormalizer.normalize(name)
+        let trimmedName = NativeDisplayNameNormalizer.publicName(name)
         guard !trimmedName.isEmpty else { return "" }
         let normalizedEmail = (email ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard normalizedEmail.hasSuffix("@vitstudent.ac.in") else {
@@ -1860,13 +1860,10 @@ struct JoinView: View {
 
         let userId = user.id.trimmingCharacters(in: .whitespacesAndNewlines)
         let email = (user.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        let accountName = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user.name, email: user.email)
-        let fallbackName = [accountName, email, userId].first { !$0.isEmpty }
-        let payloadName = joinedDisplayName.isEmpty ? fallbackName : joinedDisplayName
         return SfuJoinUser(
             id: userId.isEmpty ? nil : userId,
             email: email.isEmpty ? nil : email,
-            name: payloadName
+            name: joinedDisplayName.isEmpty ? LobbyJoinCoordinator.accountDisplayName(user) : joinedDisplayName
         )
     }
 
@@ -1898,14 +1895,6 @@ struct JoinView: View {
         let name = JoinInstitutionDisplayNamePolicy.sanitizedName(name: user.name, email: user.email)
         if !name.isEmpty {
             return name
-        }
-        let email = trimWhitespaceAndNewlines(user.email ?? "")
-        if !email.isEmpty {
-            return email
-        }
-        let userId = trimWhitespaceAndNewlines(user.id)
-        if !userId.isEmpty {
-            return userId
         }
         return fallback
     }
@@ -2019,7 +2008,6 @@ struct JoinView: View {
         let resolvedName =
             normalizedOptional(user.name)
             ?? normalizedOptional(fallbackName)
-            ?? email?.components(separatedBy: "@").first
             ?? "User"
 
         appState.setAuthenticatedUser(AppState.User(
@@ -2146,6 +2134,7 @@ struct JoinView: View {
 
             let nonce = appleSignInRawNonce
             appleSignInRawNonce = nil
+            let authorizationCode = NativeAppleCode.text(credential.authorizationCode)
             let email = credential.email
             let fullName = credential.fullName
 
@@ -2161,6 +2150,7 @@ struct JoinView: View {
                     let user = try await NativeAuthService.signInWithSocialToken(
                         provider: .apple,
                         idToken: identityToken,
+                        authorizationCode: authorizationCode,
                         nonce: nonce,
                         userName: displayName,
                         userEmail: email
@@ -2289,7 +2279,7 @@ struct JoinView: View {
 
         Task { @MainActor in
             do {
-                try await NativeAuthService.deleteCurrentUser()
+                let message = try await NativeAuthService.deleteCurrentUser()
                 if deletingUserId == nil || appState.currentUser?.id == deletingUserId {
                     appState.clearAuthentication(signOutRemote: false)
                 }
@@ -2300,6 +2290,8 @@ struct JoinView: View {
                 displayNameInput = ""
                 guestName = ""
                 enterAuthPhase()
+                let notice = AccountDeletionPolicy.outcomeText(succeeded: true, serverMessage: message)
+                if !notice.isEmpty { showAuthError(notice) }
             } catch {
                 guard authTransitionGeneration == generation else {
                     isDeletingAccount = false

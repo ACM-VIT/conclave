@@ -1,6 +1,5 @@
 import type { MediaKind } from "mediasoup/types";
 import { Admin } from "../../../config/classes/Admin.js";
-import type { Room } from "../../../config/classes/Room.js";
 import type { ProducerType } from "../../../config/classes/Client.js";
 import type { RedirectData } from "../../../types.js";
 import { Logger } from "../../../utilities/loggers.js";
@@ -14,6 +13,8 @@ import {
   closeProducerForMediaKey,
   admitWaitingGuest,
   allowUserKeys,
+  resolveUserKey,
+  resolveUserKeys,
   applyHostGrant,
   blockUserKey,
   emitPendingUsersSnapshot,
@@ -33,17 +34,17 @@ import {
 } from "../../admin/moderation.js";
 import {
   confirmRoomLease,
-  forceCloseRoom,
   holdsRoomLease,
   isCurrentRoom,
-  markRoomEnded,
   ROOM_LEASE_UNCONFIRMED_ERROR,
   withSharedWriteScope,
 } from "../../rooms.js";
+import { endRoomForEveryone } from "../../endRoom.js";
 import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import {
   isValidHostCommand,
+  STAY_OVER_ERROR,
   WAITING_REQUEST_GONE_ERROR,
   type HostCommand,
 } from "@conclave/meeting-core/host-commands";
@@ -55,9 +56,8 @@ export const INVALID_HOST_COMMAND_ERROR = "That request was not valid.";
 const DEFAULT_END_ROOM_MESSAGE =
   "This meeting has been ended by the host.";
 const MAX_END_ROOM_DELAY_MS = 30000;
-const MAX_USER_KEY_LENGTH = 256;
+const LEAVE_ON_THEIR_OWN_MS = 400;
 const MAX_USER_ID_LENGTH = 512;
-const MAX_BULK_USER_KEYS = 100;
 const MAX_ADMIN_REASON_LENGTH = 256;
 const MAX_ADMIN_NOTICE_LENGTH = 2000;
 const MAX_ROOM_ID_LENGTH = 256;
@@ -96,21 +96,6 @@ type EndRoomAck = (payload: {
   delayMs?: number;
   error?: string;
 }) => void;
-
-const normalizeUserKey = (value: unknown): string | null => {
-  if (typeof value !== "string") {
-    return null;
-  }
-  const userKey = value.trim();
-  if (
-    !userKey ||
-    userKey.length > MAX_USER_KEY_LENGTH ||
-    CONTROL_CHARACTER_PATTERN.test(userKey)
-  ) {
-    return null;
-  }
-  return userKey;
-};
 
 const normalizeUserId = (value: unknown): string | null => {
   if (typeof value !== "string") {
@@ -250,33 +235,6 @@ const parseTypes = (value: unknown): ProducerType[] | null | undefined => {
   }
 
   return next;
-};
-
-const parseUserKeys = (value: unknown): string[] | null => {
-  if (typeof value === "string") {
-    const normalized = normalizeUserKey(value);
-    return normalized ? [normalized] : [];
-  }
-  if (!Array.isArray(value)) {
-    return null;
-  }
-  if (value.length > MAX_BULK_USER_KEYS) {
-    return null;
-  }
-
-  const userKeys: string[] = [];
-  for (const entry of value) {
-    if (typeof entry !== "string") {
-      return null;
-    }
-    const normalized = normalizeUserKey(entry);
-    if (!normalized) {
-      return null;
-    }
-    userKeys.push(normalized);
-  }
-
-  return Array.from(new Set(userKeys));
 };
 
 const parseEndRoomDelay = (value: unknown): number => {
@@ -426,7 +384,7 @@ export const registerAdminHandlers = (
     return socket.on(command, leased);
   }) as (command: HostCommand, handler: (...args: never[]) => unknown) => unknown;
 
-  onHostAction("kickUser", ({ userId: targetId }: { userId: string }, cb?: AdminAck) => {
+  onHostAction("kickUser", ({ userId: targetId, stayId }: { userId: string; stayId?: string }, cb?: AdminAck) => {
     const guard = ensureAdminRoom(context);
     if ("error" in guard) {
       respond(cb, guard);
@@ -435,6 +393,10 @@ export const registerAdminHandlers = (
     const normalizedTargetId = normalizeUserId(targetId);
     if (!normalizedTargetId) {
       respond(cb, { error: "Invalid user ID" });
+      return;
+    }
+    if (stayId !== undefined && guard.room.getClient(normalizedTargetId)?.stayId !== stayId) {
+      respond(cb, { error: STAY_OVER_ERROR });
       return;
     }
     const ownKey = guard.room.userKeysById.get(guard.adminId);
@@ -789,7 +751,7 @@ export const registerAdminHandlers = (
       hostUserId: currentRoom.getHostUserId() ?? null,
       hostUserIds: currentRoom.getAdminUserIds(),
       promotedUserId: normalizedTargetId,
-      promotedUserKey: targetUserKey,
+      promotedUserKey: currentRoom.publicUserKey(targetUserKey),
     });
   });
 
@@ -937,7 +899,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1001,7 +963,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1043,11 +1005,11 @@ export const registerAdminHandlers = (
 
       emitPendingUsersSnapshot(guard.room);
 
-      Logger.warn(`Admin ${guard.adminId} blocked ${userKeys.join(", ")} in room ${guard.room.id}; kicked ${Array.from(kickedUserIds).join(", ") || "none"}`);
+      Logger.warn(`Admin ${guard.adminId} blocked ${userKeys.map(guard.room.publicUserKey).join(", ")} in room ${guard.room.id}; kicked ${Array.from(kickedUserIds).join(", ") || "none"}`);
 
       respond(cb, {
         success: true,
-        blocked: userKeys,
+        blocked: userKeys.map(guard.room.publicUserKey),
         rejectedPending,
         kickedUserIds: Array.from(kickedUserIds.values()),
         access: toRoomSnapshot(guard.room).access,
@@ -1069,7 +1031,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1085,7 +1047,7 @@ export const registerAdminHandlers = (
 
       respond(cb, {
         success: true,
-        unblocked: userKeys,
+        unblocked: userKeys.map(guard.room.publicUserKey),
         access: toRoomSnapshot(guard.room).access,
       });
     },
@@ -1106,7 +1068,7 @@ export const registerAdminHandlers = (
         return;
       }
 
-      const userKeys = parseUserKeys(data?.userKeys);
+      const userKeys = resolveUserKeys(guard.room, data?.userKeys);
       if (userKeys === null) {
         respond(cb, { error: "Invalid user key list" });
         return;
@@ -1126,7 +1088,7 @@ export const registerAdminHandlers = (
 
       respond(cb, {
         success: true,
-        revoked: userKeys,
+        revoked: userKeys.map(guard.room.publicUserKey),
         access: toRoomSnapshot(guard.room).access,
       });
     },
@@ -1173,7 +1135,7 @@ export const registerAdminHandlers = (
       return;
     }
 
-    const normalizedTargetId = normalizeUserKey(targetId);
+    const normalizedTargetId = resolveUserKey(guard.room, targetId);
     if (!normalizedTargetId) {
       respond(cb, { error: "Invalid user ID" });
       return;
@@ -1183,7 +1145,7 @@ export const registerAdminHandlers = (
     if (!outcome.ok) {
       respond(cb, decisionRecordFull("admit"));
     } else if (outcome.admitted.length > 0) {
-      Logger.info(`Admin admitted ${outcome.admitted.join(", ")} to room ${options.roomId}`);
+      Logger.info(`Admin admitted ${outcome.admitted.map(guard.room.publicUserKey).join(", ")} to room ${options.roomId}`);
       respond(cb, { success: true });
     } else {
       respond(cb, { error: WAITING_REQUEST_GONE_ERROR });
@@ -1197,7 +1159,7 @@ export const registerAdminHandlers = (
       return;
     }
 
-    const normalizedTargetId = normalizeUserKey(targetId);
+    const normalizedTargetId = resolveUserKey(guard.room, targetId);
     if (!normalizedTargetId) {
       respond(cb, { error: "Invalid user ID" });
       return;
@@ -1211,7 +1173,7 @@ export const registerAdminHandlers = (
     const rejected = rejectWaitingGuest(guard.room, normalizedTargetId);
     if (rejected.length > 0) {
       Logger.info(
-        `Admin rejected ${rejected.join(", ")} from room ${options.roomId}`,
+        `Admin rejected ${rejected.map(guard.room.publicUserKey).join(", ")} from room ${options.roomId}`,
       );
       respond(cb, { success: true });
     } else {
@@ -1590,28 +1552,6 @@ export const registerAdminHandlers = (
     respond(cb, { success: true });
   });
 
-  const scheduleRoomClosure = (
-    endedRoom: Room,
-    pendingSockets: Array<{ disconnect: (close?: boolean) => void }> = [],
-  ) => {
-    const roomChannelId = endedRoom.channelId;
-    if (!isCurrentRoom(state, endedRoom)) {
-      // Everyone left early and the channel was reopened (or this room was
-      // already closed): the sockets in the channel now belong to a newer
-      // room, so leave them and that room alone.
-      Logger.info(`Skipping delayed close of ${roomChannelId}: room already replaced or closed`);
-      return;
-    }
-    io.in(roomChannelId).disconnectSockets(true);
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.disconnect(true);
-    }
-    const closed = forceCloseRoom(state, endedRoom);
-    if (!closed) {
-      Logger.warn(`Failed to force close room ${roomChannelId}: room not found`);
-    }
-  };
-
   const endRoom = (
     data: {
       message?: string;
@@ -1625,51 +1565,16 @@ export const registerAdminHandlers = (
       return;
     }
 
-    const message = parseEndRoomMessage(data?.message);
     const delayMs = parseEndRoomDelay(data?.delayMs);
-    const endedRoom = guard.room;
-    const roomChannelId = endedRoom.channelId;
-    const roomId = endedRoom.id;
-
-    markRoomEnded(state, endedRoom, {
-      message,
+    endRoomForEveryone(io, state, guard.room, {
+      message: parseEndRoomMessage(data?.message),
       endedBy: guard.adminId,
+      closeAfterMs: Math.max(delayMs, LEAVE_ON_THEIR_OWN_MS),
     });
-
-    io.to(roomChannelId).emit("roomEnded", {
-      roomId,
-      message,
-      endedBy: guard.adminId,
-    });
-
-    const pendingSockets = Array.from(
-      guard.room.pendingClients.values(),
-      (pending) => pending.socket,
-    );
-
-    for (const pendingSocket of pendingSockets) {
-      pendingSocket.emit("roomEnded", {
-        roomId,
-        message,
-        endedBy: guard.adminId,
-      });
-    }
-
-    // Give the roomEnded broadcast and the admin ack a moment to flush before
-    // the hard disconnect. Closing on the very next tick races the network
-    // write, and a client that loses that race sees a raw socket drop (the
-    // "connection interrupted" reconnect banner) instead of the ended screen.
-    const ROOM_END_FLUSH_GRACE_MS = 400;
-    setTimeout(
-      () => {
-        scheduleRoomClosure(endedRoom, pendingSockets);
-      },
-      Math.max(delayMs, ROOM_END_FLUSH_GRACE_MS),
-    );
 
     respond(cb, {
       success: true,
-      roomId,
+      roomId: guard.room.id,
       delayMs,
     });
   };

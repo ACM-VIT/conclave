@@ -27,6 +27,7 @@ import {
 import { LocalRoomRegistry } from "../../server/roomRegistry.js";
 import { createSfuSocketServer } from "../../server/socket/createSocketServer.js";
 import { createSfuState, type SfuState } from "../../server/state.js";
+import { seatOfAccount } from "../support/seat.js";
 
 export const CLIENT_ID = "conclave";
 export const ROOM_ID = "wire";
@@ -179,7 +180,7 @@ export const connect = async (
   if (joined.error || joined.status === "waiting") {
     throw new Error(`join failed: ${joined.error ?? joined.status}`);
   }
-  return { socket, seatId: `${who.email}#${who.session}`, frames };
+  return { socket, seatId: seatOfAccount(who.email, who.session, { clientId: CLIENT_ID, roomId: stack.room.id }), frames };
 };
 
 export const open = async <C extends AuthorityContract>(

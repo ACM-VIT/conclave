@@ -8,6 +8,7 @@ import {
   SocketClosedUnexpectedlyError,
   SocketTimeoutError,
   TimeoutError,
+  TimeoutReadError,
 } from "redis";
 import { Logger } from "../utilities/loggers.js";
 
@@ -21,6 +22,7 @@ const REDIS_TRANSIENT_ERROR_TYPES = [
   SocketClosedUnexpectedlyError,
   SocketTimeoutError,
   TimeoutError,
+  TimeoutReadError,
 ];
 
 const REDIS_TRANSIENT_ERROR_CODES = new Set([
@@ -43,7 +45,7 @@ const REDIS_TRANSIENT_ERROR_CODES = new Set([
 
 export const isRedisTransientError = (error: unknown): boolean => {
   // Redis subclasses inherit name="Error" and may have empty messages.
-  // Use their real types; TimeoutError also covers maintenance subclasses.
+  // Use their real types.
   if (REDIS_TRANSIENT_ERROR_TYPES.some((ErrorType) => error instanceof ErrorType)) {
     return true;
   }

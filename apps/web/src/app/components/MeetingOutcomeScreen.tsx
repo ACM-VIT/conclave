@@ -69,7 +69,7 @@ export default function MeetingOutcomeScreen({
             </button>
           ))}
         </div>
-        {policy.asksForRating ? (
+        {policy.asksForRating && outcome.durationMs !== null ? (
           <section
             aria-labelledby="call-rating-title"
             className="mt-8 w-full rounded-2xl border border-white/10 bg-[#18181b] px-5 pb-3 pt-4"

@@ -19,6 +19,7 @@ interface InCallNoticeCardProps {
   onDismiss?: () => void;
   dismissLabel?: string;
   compact?: boolean;
+  choices?: readonly { label: string; onSelect: () => void }[];
 }
 
 const ICON_TONE: Record<NoticeTone, string> = {
@@ -39,8 +40,10 @@ export default function InCallNoticeCard({
   onDismiss,
   dismissLabel = "Dismiss",
   compact: compactProp = false,
+  choices = [],
 }: InCallNoticeCardProps) {
   const lane = useInCallNoticeLane();
+  const showInFull = lane?.showInFull;
   const announce = lane?.announce;
   const id = useId();
   const isError = tone === "error";
@@ -53,6 +56,11 @@ export default function InCallNoticeCard({
   const face = (compact: boolean, twin: boolean) => {
     const expanded = twin ? lane?.probeExpanded : lane?.expanded;
     const showDetail = Boolean(detail) && !compact && (isError || expanded || !lane);
+    const wraps = choices.length > 0 && !compact;
+    const buttons =
+      compact && choices.length > 0 && showInFull
+        ? [{ label: "Show", onSelect: showInFull }]
+        : choices;
     return (
       <div
         data-notice-id={twin ? undefined : id}
@@ -61,17 +69,17 @@ export default function InCallNoticeCard({
       >
         <div
           data-in-call-notice={twin ? undefined : ""}
-          data-notice-content={twin ? undefined : `${content}|${action ?? ""}|${onDismiss ? "dismiss" : ""}`}
+          data-notice-content={twin ? undefined : `${content}|${action ?? ""}|${onDismiss ? "dismiss" : ""}|${choices.map(({ label }) => label).join("|")}`}
           data-tone={twin ? undefined : tone}
           role={twin || announce ? undefined : isError ? "alert" : "status"}
           aria-live={twin || announce || isError ? undefined : "polite"}
           onClick={twin ? undefined : cardAction}
-          className={`flex min-w-0 items-center gap-3 pl-4 pr-3 ${compact ? "h-[42px]" : "py-3"} ${cardAction ? "cursor-pointer" : ""}`}
+          className={`flex min-w-0 items-center gap-3 pl-4 pr-3 ${compact ? "h-[42px]" : "py-3"} ${wraps ? "flex-wrap" : ""} ${cardAction ? "cursor-pointer" : ""}`}
         >
           <span
             aria-hidden
             className={`grid h-[18px] w-[18px] shrink-0 place-items-center ${
-              showDetail ? "mt-px self-start" : "self-center"
+              showDetail || wraps ? "mt-px self-start" : "self-center"
             }`}
           >
             <Icon
@@ -80,9 +88,11 @@ export default function InCallNoticeCard({
               className={`${ICON_TONE[tone]} ${spinIcon ? "motion-safe:animate-spin" : ""}`}
             />
           </span>
-          <div className={`flex min-w-0 flex-1 flex-col justify-center ${compact ? "" : "min-h-7"}`}>
+          <div
+            className={`flex min-w-0 flex-1 flex-col justify-center ${compact ? "" : "min-h-7"} ${wraps ? "basis-[13rem]" : ""}`}
+          >
             <span
-              className={`text-[13.5px] font-medium leading-5 text-[#fafafa] ${compact ? "truncate" : "line-clamp-2"}`}
+              className={`text-[13.5px] font-medium leading-5 text-[#fafafa] ${compact ? "truncate" : wraps ? "text-pretty" : "line-clamp-2"}`}
               title={twin ? undefined : title}
             >
               {title}
@@ -111,6 +121,21 @@ export default function InCallNoticeCard({
             >
               {action}
             </button>
+          ) : null}
+          {buttons.length > 0 ? (
+            <div className="ml-auto flex shrink-0 gap-1.5">
+              {buttons.map(({ label, onSelect }) => (
+                <button
+                  key={label}
+                  type="button"
+                  tabIndex={twin ? -1 : undefined}
+                  onClick={twin ? undefined : onSelect}
+                  className={`inline-flex items-center rounded-lg bg-[#fafafa]/[0.08] px-3 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-100 hover:bg-[#fafafa]/[0.14] ${compact ? "h-7" : "h-9"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           ) : null}
           {onDismiss ? (
             <button

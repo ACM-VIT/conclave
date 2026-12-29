@@ -6,7 +6,7 @@ import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMeetState } from "../src/app/hooks/useMeetState";
 import { captureGeneration, captureHeldCanvas } from "../src/app/lib/media-captures";
-import { DEFAULT_MEDIA_QUALITY_SETTINGS } from "../src/app/lib/media-quality-settings";
+import { DEFAULT_MEDIA_QUALITY_SETTINGS, type MediaQualitySettings } from "../src/app/lib/media-quality-settings";
 import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellation";
 
 type Kind = "audio" | "video";
@@ -21,6 +21,7 @@ export class World {
   holds = new Set<Hold>();
   pending: Array<{ hold: Hold; release: () => void }> = [];
   failCaptures: Kind[] = [];
+  unpluggedDevices = new Set<string>();
   joinRefusal: string | null = null;
   produceRoundTripMs = Number(process.env.IN_CALL_PRODUCE_RTT_MS ?? 0);
   roundTripsInFlight = 0;
@@ -677,6 +678,11 @@ export const installMediaWorld = (world: World) => {
       const kinds: Kind[] = [];
       if (constraints?.audio) kinds.push("audio");
       if (constraints?.video) kinds.push("video");
+      if (kinds.some((kind) => world.unpluggedDevices.has(deviceIdOf(constraints?.[kind])))) {
+        const error = new Error("the device is not plugged in");
+        error.name = "OverconstrainedError";
+        throw error;
+      }
       const failed = kinds.find((kind) => world.failCaptures.includes(kind));
       if (failed) {
         const error = new Error(`${failed} unavailable`);
@@ -693,7 +699,7 @@ export const installMediaWorld = (world: World) => {
       { kind: "audioinput", deviceId: "mic-2", label: "Mic 2", groupId: "g2" },
       { kind: "videoinput", deviceId: "default", label: "Camera", groupId: "g3" },
       { kind: "videoinput", deviceId: "cam-2", label: "Camera 2", groupId: "g4" },
-    ]),
+    ].filter(({ deviceId }) => !world.unpluggedDevices.has(deviceId))),
     addEventListener: vi.fn((type: string, listener: () => void) => {
       if (type === "devicechange") world.deviceListeners.add(listener);
     }),
@@ -716,8 +722,12 @@ export type RigApi = {
   state: RigState;
   media: ReturnType<typeof useMeetMedia>;
   socket: ReturnType<typeof useMeetSocket>;
+  selected: Partial<Record<Kind, string>>;
+  switchDevice: (kind: Kind, deviceId: string) => Promise<void>;
   setNoiseCancellation: (enabled: boolean) => void;
   setVideoEffects: (count: number) => void;
+  setCameraSettings: (camera: MediaQualitySettings["camera"]) => void;
+  setCameraHeldBack: (isHeldBack: boolean) => void;
 };
 
 const noop = () => {};
@@ -731,7 +741,12 @@ const withDefaults = <T extends object>(supplied: T) =>
           : undefined,
   });
 
-export const createInCallRig = async (world: World, { noiseCancellation = false } = {}) => {
+export type InCallRigOptions = { noiseCancellation?: boolean; picks?: Partial<Record<Kind, string>> };
+
+export const createInCallRig = async (
+  world: World,
+  { noiseCancellation = false, picks = {} }: InCallRigOptions = {},
+) => {
   const { socket, dispatch } = createSocket(world);
   let connections = 0;
   const io = vi.fn(() => {
@@ -761,13 +776,15 @@ export const createInCallRig = async (world: World, { noiseCancellation = false 
     const state = useMeetState({ initialRoomId: "test-room", deviceIntents: refs.deviceIntents });
     const [isNoiseCancellationEnabled, setNoiseCancellation] = useState(noiseCancellation);
     const [activeVideoEffectsCount, setVideoEffects] = useState(0);
-    const [selectedAudioInputDeviceId, setSelectedAudioInputDeviceId] = useState<string | undefined>(undefined);
-    const [selectedVideoInputDeviceId, setSelectedVideoInputDeviceId] = useState<string | undefined>(undefined);
+    const [selectedAudioInputDeviceId, setSelectedAudioInputDeviceId] = useState(picks.audio);
+    const [selectedVideoInputDeviceId, setSelectedVideoInputDeviceId] = useState(picks.video);
     const ensureProducerTransportRef = useRef<(() => Promise<unknown>) | null>(null);
     const republishScreenShareRef = useRef(null);
     const getVideoPublishTrackRef = useRef(null);
     const connectionQualityRef = useRef(null);
-    const mediaQualitySettingsRef = useRef(DEFAULT_MEDIA_QUALITY_SETTINGS);
+    const [mediaQualitySettings, setMediaQualitySettings] = useState(DEFAULT_MEDIA_QUALITY_SETTINGS);
+    const mediaQualitySettingsRef = useRef(mediaQualitySettings);
+    const [isCameraHeldBack, setCameraHeldBack] = useState(false);
     const effectsActive = activeVideoEffectsCount > 0;
     const rawCamera =
       (state.localStream?.getVideoTracks().find((track) => track.readyState === "live") as unknown as FakeTrack | undefined) ?? null;
@@ -813,7 +830,8 @@ export const createInCallRig = async (world: World, { noiseCancellation = false 
         setSelectedVideoInputDeviceId,
         isNoiseCancellationEnabled,
         videoQualityRef: refs.videoQualityRef,
-        mediaQualitySettings: DEFAULT_MEDIA_QUALITY_SETTINGS,
+        mediaQualitySettings,
+        isCameraHeldBack,
         mediaQualitySettingsRef,
         webcamCodecPolicyRef: refs.webcamCodecPolicyRef,
         dataSaverMode: false,
@@ -887,7 +905,26 @@ export const createInCallRig = async (world: World, { noiseCancellation = false 
       ensureProducerTransportRef.current = socketApi.ensureProducerTransport as () => Promise<unknown>;
     }, [socketApi.ensureProducerTransport]);
 
-    rig = { refs, state, media, socket: socketApi, setNoiseCancellation, setVideoEffects };
+    rig = {
+      refs,
+      state,
+      media,
+      socket: socketApi,
+      selected: { audio: selectedAudioInputDeviceId, video: selectedVideoInputDeviceId },
+      switchDevice: (kind, deviceId) => {
+        if (kind === "audio") return media.handleAudioInputDeviceChange(deviceId);
+        setSelectedVideoInputDeviceId(deviceId);
+        return media.handleVideoInputDeviceChange(deviceId);
+      },
+      setNoiseCancellation,
+      setVideoEffects,
+      setCameraSettings: (camera) => {
+        const next = { ...mediaQualitySettingsRef.current, camera };
+        mediaQualitySettingsRef.current = next;
+        setMediaQualitySettings(next);
+      },
+      setCameraHeldBack,
+    };
     return null;
   }
 

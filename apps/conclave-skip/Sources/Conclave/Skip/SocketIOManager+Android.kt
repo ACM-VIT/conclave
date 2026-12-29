@@ -252,8 +252,6 @@ internal class SocketIOManager {
     internal var onConnected: (() -> Unit)? = null
     internal var onDisconnected: ((String?) -> Unit)? = null
     internal var onError: ((Error) -> Unit)? = null
-    internal var onReconnecting: ((Int) -> Unit)? = null
-    internal var onReconnected: (() -> Unit)? = null
     internal var onReconnectFailed: (() -> Unit)? = null
 
     internal var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Unit)? = null
@@ -268,6 +266,7 @@ internal class SocketIOManager {
     internal var onRoomEnded: ((RoomEndedNotification) -> Unit)? = null
     internal var onServerRestarting: ((ServerRestartingNotification) -> Unit)? = null
     internal var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Unit)? = null
+    internal var onRoomAIChanged: ((RoomAIState) -> Unit)? = null
     internal var onAdminNotice: ((AdminNoticeNotification) -> Unit)? = null
     internal var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Unit)? = null
     internal var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Unit)? = null
@@ -336,7 +335,6 @@ internal class SocketIOManager {
     private var manager: Manager? = null
     private var socket: Socket? = null
     private var isIntentionalDisconnect = false
-    private var didAttemptReconnect = false
     private var activeRoomId: String? = null
     private var activeRoomAliases: Set<String> = emptySet()
     private var pendingRoomAliases: Set<String> = emptySet()
@@ -384,6 +382,7 @@ internal class SocketIOManager {
             reconnectionAttempts = 8
             reconnectionDelay = 1000
             reconnectionDelayMax = 5000
+            webSocketFactory = SfuWebSocketFactory
             query = "token=${java.net.URLEncoder.encode(normalizedToken, "UTF-8")}"
             auth = mapOf("token" to normalizedToken)
         }
@@ -456,7 +455,6 @@ internal class SocketIOManager {
                         if (socketManager.socket !== currentSocket) return@Listener
                         isConnected = true
                         connectionError = null
-                        didAttemptReconnect = false
                         onConnected?.invoke()
                         if (!didResume) {
                             didResume = true
@@ -491,29 +489,19 @@ internal class SocketIOManager {
 
                     currentSocket.on(Socket.EVENT_CONNECT_ERROR, Emitter.Listener { args ->
                         if (socketManager.socket !== currentSocket) return@Listener
+                        val refusedByServer = args.firstOrNull() !is Throwable
                         val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Connection error"))
                         connectionError = error
                         onError?.invoke(error)
+                        if (didResume && refusedByServer && !isIntentionalDisconnect) {
+                            onReconnectFailed?.invoke()
+                        }
                         fail(error)
-                    })
-
-                    currentManager.on(Manager.EVENT_RECONNECT_ATTEMPT, Emitter.Listener { args ->
-                        if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        val attempt = (args.firstOrNull() as? Number)?.toInt() ?: 0
-                        didAttemptReconnect = true
-                        onReconnecting?.invoke(attempt)
-                    })
-
-                    currentManager.on(Manager.EVENT_RECONNECT, Emitter.Listener {
-                        if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        didAttemptReconnect = false
-                        onReconnected?.invoke()
                     })
 
                     currentManager.on(Manager.EVENT_RECONNECT_FAILED, Emitter.Listener {
                         if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        if (didAttemptReconnect && !isIntentionalDisconnect) {
-                            didAttemptReconnect = false
+                        if (didResume && !isIntentionalDisconnect) {
                             onReconnectFailed?.invoke()
                         }
                     })
@@ -972,6 +960,15 @@ internal class SocketIOManager {
 
     internal fun relayConclaveAnswer(packet: ConclaveAssistantRelayPacket) {
         if (!shouldEmitFireAndForget()) return
+        socket?.emit(SocketEvent.conclaveAnswer, conclaveAnswerPayload(packet))
+    }
+
+    internal suspend fun postConclaveAnswer(packet: ConclaveAssistantRelayPacket): Boolean {
+        val data = emitAllowingServerError(SocketEvent.conclaveAnswer, conclaveAnswerPayload(packet))
+        return JSONDecoder().decode(ConclaveAnswerResponse::class, from = data).success
+    }
+
+    private fun conclaveAnswerPayload(packet: ConclaveAssistantRelayPacket): JSONObject {
         val payload = JSONObject()
             .put("id", packet.id)
             .put("roomId", packet.roomId)
@@ -999,7 +996,7 @@ internal class SocketIOManager {
             payload.put("tasks", array)
         }
         if (packet.errored == true) payload.put("errored", true)
-        socket?.emit(SocketEvent.conclaveAnswer, payload)
+        return payload
     }
 
     internal suspend fun sendReaction(emoji: String?, kind: String?, value: String?, label: String?) {
@@ -1300,6 +1297,17 @@ internal class SocketIOManager {
         return decodeTranscriptTokenResponse(data)
     }
 
+    internal suspend fun getRoomAIState(): RoomAIState {
+        val data = emitAckOnly(RoomAIState.settingsEvent)
+        return JSONDecoder().decode(RoomAISettingsResponse::class, from = data).state
+    }
+
+    internal suspend fun submitReport(request: ReportSubmitRequest): ReportSubmitResponse {
+        if (!isConnected) throw ErrorException("Socket not connected")
+        val data = emitAllowingServerError(ReportSubmitRequest.event, request)
+        return JSONDecoder().decode(ReportSubmitResponse::class, from = data)
+    }
+
     internal suspend fun getTranscriptSfuRelayStatus(): TranscriptSfuRelayStatusResponse {
         val data = emitAckOnly(SocketEvent.transcriptSfuRelayStatus)
         return decodeTranscriptSfuRelayStatusResponse(data)
@@ -1553,7 +1561,7 @@ internal class SocketIOManager {
         return decodeAdminAccessListsResponse(data)
     }
 
-    internal suspend fun allowUsers(userKeys: skip.lib.Array<String>, allowWhenLocked: Boolean = true): AdminAccessListSnapshot {
+    internal suspend fun allowUsers(userKeys: skip.lib.Array<String>, allowWhenLocked: Boolean = true): AdminAccessMutationResponse {
         val payload = JSONObject()
             .put("userKeys", jsonArray(userKeys))
             .put("allowWhenLocked", allowWhenLocked)
@@ -1561,7 +1569,7 @@ internal class SocketIOManager {
         return decodeAdminAccessMutation(data)
     }
 
-    internal suspend fun blockUsers(userKeys: skip.lib.Array<String>, kickPresent: Boolean = true, reason: String? = null): AdminAccessListSnapshot {
+    internal suspend fun blockUsers(userKeys: skip.lib.Array<String>, kickPresent: Boolean = true, reason: String? = null): AdminAccessMutationResponse {
         val payload = JSONObject()
             .put("userKeys", jsonArray(userKeys))
             .put("kickPresent", kickPresent)
@@ -1574,12 +1582,12 @@ internal class SocketIOManager {
         return decodeAdminAccessMutation(data)
     }
 
-    internal suspend fun unblockUsers(userKeys: skip.lib.Array<String>): AdminAccessListSnapshot {
+    internal suspend fun unblockUsers(userKeys: skip.lib.Array<String>): AdminAccessMutationResponse {
         val data = emit(SocketEvent.adminUnblockUsers, JSONObject().put("userKeys", jsonArray(userKeys)))
         return decodeAdminAccessMutation(data)
     }
 
-    internal suspend fun revokeAllowedUsers(userKeys: skip.lib.Array<String>, revokeLocked: Boolean = true): AdminAccessListSnapshot {
+    internal suspend fun revokeAllowedUsers(userKeys: skip.lib.Array<String>, revokeLocked: Boolean = true): AdminAccessMutationResponse {
         val payload = JSONObject()
             .put("userKeys", jsonArray(userKeys))
             .put("revokeLocked", revokeLocked)
@@ -1630,12 +1638,15 @@ internal class SocketIOManager {
         return decodeRoomPolicyMutationResponse(data)
     }
 
-    private fun decodeAdminAccessMutation(data: Data): AdminAccessListSnapshot {
+    private fun decodeAdminAccessMutation(data: Data): AdminAccessMutationResponse {
         val response = decodeAdminAccessMutationResponse(data)
         if (response.success == false) {
             throw ErrorException(response.error ?: "Access list update failed.")
         }
-        return response.access ?: throw ErrorException("Access list update did not return access state.")
+        if (response.access == null) {
+            throw ErrorException("Access list update did not return access state.")
+        }
+        return response
     }
 
     private fun jsonArray(values: skip.lib.Array<String>): JSONArray {
@@ -3192,7 +3203,8 @@ internal class SocketIOManager {
         return AdminAccessListSnapshot(
             allowedUserKeys = stringArrayField(obj, "allowedUserKeys") ?: skip.lib.Array(),
             lockedAllowedUserKeys = stringArrayField(obj, "lockedAllowedUserKeys") ?: skip.lib.Array(),
-            blockedUserKeys = stringArrayField(obj, "blockedUserKeys") ?: skip.lib.Array()
+            blockedUserKeys = stringArrayField(obj, "blockedUserKeys") ?: skip.lib.Array(),
+            names = stringMapField(obj, "names")
         )
     }
 
@@ -3770,6 +3782,12 @@ internal class SocketIOManager {
             val notification = decode<RoomRecoveryPassNotification>(args.firstOrNull()) ?: return@Listener
             if (!NativeRoomIdNormalizer.matches(notification.roomId, activeRoomId)) return@Listener
             onRoomRecoveryPass?.invoke(notification)
+        })
+
+        socket.on(RoomAIState.changedEvent, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val state = decode<RoomAIState>(args.firstOrNull()) ?: return@Listener
+            onRoomAIChanged?.invoke(state)
         })
 
         socket.on(SocketEvent.serverRestarting, Emitter.Listener { args ->

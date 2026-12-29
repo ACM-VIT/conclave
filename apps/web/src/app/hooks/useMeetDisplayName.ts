@@ -32,11 +32,7 @@ const getDisplayNameFallback = (
   targetUserId: string,
   localUserId: string,
 ): string => {
-  const stableKey = targetUserId.split("#")[0] || targetUserId;
-  if (stableKey.startsWith("guest-")) {
-    return targetUserId === localUserId ? "You" : "Guest";
-  }
-  return formatDisplayName(targetUserId);
+  return targetUserId === localUserId ? "You" : formatDisplayName(targetUserId);
 };
 
 export function useMeetDisplayName({
@@ -55,13 +51,10 @@ export function useMeetDisplayName({
     message: string;
   } | null>(null);
   const [isDisplayNameUpdating, setIsDisplayNameUpdating] = useState(false);
-  const preferredLocalDisplayName = useMemo(() => {
-    const sanitizedName = user?.name
-      ? sanitizeInstitutionDisplayName(user.name, user.email)
-      : "";
-    if (sanitizedName) return sanitizedName;
-    return user?.email?.trim() || "";
-  }, [user?.name, user?.email]);
+  const preferredLocalDisplayName = useMemo(
+    () => (user?.name ? sanitizeInstitutionDisplayName(user.name, user.email) : ""),
+    [user?.name, user?.email],
+  );
   const localIdFallbackName = useMemo(
     () => getDisplayNameFallback(userId, userId),
     [userId],

@@ -9,8 +9,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnecting: ((Int) -> Void)?
-    var onReconnected: (() -> Void)?
     var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
@@ -25,6 +23,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -96,10 +95,20 @@ final class SocketIOManager {
     var testProducers: [ProducerInfo] = []
 
     var testSendChatError: Error?
+    var testSendChatResponse: ChatMessage?
 
     var testLastSendSuppressedEmbeds = false
     var testChatReactionError: Error?
     var testChatReactionResult: [ChatMessageReaction]?
+    var testReports: [ReportSubmitRequest] = []
+    var testReportAnswer = ReportSubmitResponse.sent
+    var testTranscriptToken: TranscriptTokenResponse?
+    var testRoomAI: (@MainActor () async throws -> RoomAIState)?
+    var testConclaveAuthorization: (@MainActor () async throws -> ConclaveAuthorizeResponse)?
+    var testRelayedAnswers: [ConclaveAssistantRelayPacket] = []
+    var testPostedAnswers: [ConclaveAssistantRelayPacket] = []
+    var testAnswerIsPosted: @MainActor () async throws -> Bool = { true }
+    var testRelayTokens: [String] = []
 
     func connect(sfuURL: String, token: String) async throws {
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
@@ -182,6 +191,7 @@ final class SocketIOManager {
     func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false) async throws -> ChatMessage {
         if let error = testSendChatError { throw error }
         testLastSendSuppressedEmbeds = suppressEmbeds
+        if let response = testSendChatResponse { return response }
         return ChatMessage(userId: "local", displayName: "You", content: content, gif: gif, image: image, replyTo: replyTo,
                            suppressEmbeds: suppressEmbeds)
     }
@@ -194,9 +204,14 @@ final class SocketIOManager {
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse {
+        if let testConclaveAuthorization { return try await testConclaveAuthorization() }
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
-    func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { }
+    func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { testRelayedAnswers.append(packet) }
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool {
+        testPostedAnswers.append(packet)
+        return try await testAnswerIsPosted()
+    }
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws { }
     func setHandRaised(_ raised: Bool) async throws { try await testCallGate?("setHandRaised(\(raised))") }
     func updateDisplayName(_ name: String) async throws { }
@@ -363,7 +378,7 @@ final class SocketIOManager {
         GameActionResponse(success: true, gameId: nil, error: nil)
     }
     func getTranscriptToken() async throws -> TranscriptTokenResponse {
-        TranscriptTokenResponse(
+        testTranscriptToken ?? TranscriptTokenResponse(
             roomId: "",
             workerUrl: "",
             token: "",
@@ -371,11 +386,20 @@ final class SocketIOManager {
             capabilities: TranscriptTokenCapabilities(start: false, takeover: false, stop: false, ask: false, relayAudio: false)
         )
     }
+    func getRoomAIState() async throws -> RoomAIState {
+        if let testRoomAI { return try await testRoomAI() }
+        return RoomAIState(assistantModel: nil, features: nil)
+    }
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
+        testReports.append(request)
+        return testReportAnswer
+    }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {
         TranscriptSfuRelayStatusResponse(mode: "sfu", status: "unsupported", available: false, reason: nil, updatedAt: 0)
     }
     func startTranscriptSfuRelay(relayStartToken: String) async throws -> TranscriptSfuRelayStartResponse {
-        TranscriptSfuRelayStartResponse(mode: "sfu", success: false, status: "unsupported", reason: nil, updatedAt: 0)
+        testRelayTokens.append(relayStartToken)
+        return TranscriptSfuRelayStartResponse(mode: "sfu", success: false, status: "unsupported", reason: nil, updatedAt: 0)
     }
     func stopTranscriptSfuRelay() async throws -> TranscriptSfuRelayStopResponse {
         TranscriptSfuRelayStopResponse(success: true)
@@ -431,19 +455,26 @@ final class SocketIOManager {
     func getAdminParticipants() async throws -> [AdminRoomParticipantSnapshot] { [] }
     func getAdminPendingUsers() async throws -> [PendingUserSnapshot] { [] }
     func getAccessLists() async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [])
+        Self.accessLists()
     }
-    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: userKeys, lockedAllowedUserKeys: allowWhenLocked ? userKeys : [], blockedUserKeys: [])
+    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists(allowed: userKeys, lockedAllowed: allowWhenLocked ? userKeys : []), allowed: userKeys)
     }
-    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: userKeys)
+    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists(blocked: userKeys), blocked: userKeys)
     }
-    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [])
+    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists())
     }
-    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessListSnapshot {
-        AdminAccessListSnapshot(allowedUserKeys: [], lockedAllowedUserKeys: [], blockedUserKeys: [])
+    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessMutationResponse {
+        Self.accessMutation(Self.accessLists())
+    }
+    private static func accessLists(allowed: [String] = [], lockedAllowed: [String] = [], blocked: [String] = []) -> AdminAccessListSnapshot {
+        AdminAccessListSnapshot(allowedUserKeys: allowed, lockedAllowedUserKeys: lockedAllowed, blockedUserKeys: blocked, names: nil)
+    }
+    private static func accessMutation(_ access: AdminAccessListSnapshot, allowed: [String]? = nil, blocked: [String]? = nil) -> AdminAccessMutationResponse {
+        AdminAccessMutationResponse(success: true, error: nil, access: access, allowed: allowed, admitted: nil, blocked: blocked,
+                                    unblocked: nil, revoked: nil, rejectedPending: nil, kickedUserIds: nil)
     }
     func broadcastAdminNotice(message: String, level: AdminNoticeLevel) async throws -> AdminNoticeResponse {
         AdminNoticeResponse(success: true, error: nil)

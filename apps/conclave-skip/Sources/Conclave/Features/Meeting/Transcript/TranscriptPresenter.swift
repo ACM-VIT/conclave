@@ -367,12 +367,15 @@ final class TranscriptPresenter {
 
     private(set) var announcement: TranscriptAnnouncement? = nil
 
+    private(set) var askReturns = 0
+
     private(set) var feedbackState = MeetingShellFeedbackState(session: 0, token: FeedbackToken.baseline)
 
     let feed = TranscriptFeed()
     let ask = AskThread()
     let minutes = MinutesModel()
     let drafts = TranscriptDrafts()
+    @ObservationIgnored let aiConsent: AIConsentPresenter
 
     @ObservationIgnored var onCommand: ((TranscriptCommand) -> Bool)? = nil
     @ObservationIgnored var now: () -> Double = { Date().timeIntervalSince1970 * 1000.0 }
@@ -395,7 +398,9 @@ final class TranscriptPresenter {
     @ObservationIgnored private var nextAnnouncementId = 0
     @ObservationIgnored private var askTimer: Task<Void, Never>? = nil
 
-    init() {}
+    init(aiConsent: AIConsentPresenter) {
+        self.aiConsent = aiConsent
+    }
 
     var hasAskTimer: Bool { askTimer != nil }
 
@@ -453,6 +458,7 @@ final class TranscriptPresenter {
 
     func panelDidClose() {
         isPanelOpen = false
+        aiConsent.hostDidClose(AIConsentHost.transcript)
         drafts.clearKeys()
         if stopPhase == StopPhase.confirming {
             stopPhase = StopPhase.idle
@@ -466,12 +472,23 @@ final class TranscriptPresenter {
     }
 
     @discardableResult
-    func start(options: TranscriptStartOptions) -> Bool {
-        let current = snapshot
-        guard current.offersStart else { return false }
-        let kind = current.startKind == TranscriptStartKind.takeover ? TranscriptCommandKind.takeover : TranscriptCommandKind.start
-        let accepted = dispatch(TranscriptCommand.make(kind, options: options))
-        if accepted { drafts.clearKeys() }
+    func start(options: TranscriptStartOptions, started: @escaping () -> Void = {}) -> Bool {
+        guard snapshot.offersStart else { return false }
+        let kind = snapshot.startKind
+        guard aiConsent.allowsLiveNotes(options: options, host: AIConsentHost.transcript, proceed: { [weak self] in
+            guard let self, self.snapshot.offersStart, self.snapshot.startKind == kind else { return }
+            _ = self.dispatchStart(kind, options: options, started: started)
+        }) else { return false }
+        return dispatchStart(kind, options: options, started: started)
+    }
+
+    private func dispatchStart(_ kind: TranscriptStartKind, options: TranscriptStartOptions, started: () -> Void) -> Bool {
+        let command = kind == TranscriptStartKind.takeover ? TranscriptCommandKind.takeover : TranscriptCommandKind.start
+        let accepted = dispatch(TranscriptCommand.make(command, options: options))
+        if accepted {
+            drafts.clearKeys()
+            started()
+        }
         refresh()
         return accepted
     }
@@ -516,19 +533,43 @@ final class TranscriptPresenter {
 
     @discardableResult
     func askQuestion(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
-        guard AskRowPolicy.canSend(trimmed, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link) else { return false }
-        let accepted = dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: trimmed))
-        if accepted { drafts.ask = "" }
-        return accepted
+        guard canSend(text) else { return false }
+        let session = inputs.callSession
+        let giveBack: () -> Void = { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            guard self.drafts.ask.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty else { return }
+            self.drafts.ask = text
+            self.askReturns += 1
+        }
+        let isAllowed = aiConsent.allowsTranscriptQuestion(qaModel: questionModel, host: AIConsentHost.transcript, proceed: { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            if !self.canSend(text) || !self.dispatchQuestion(text) { giveBack() }
+        }, refused: giveBack)
+        guard !isAllowed || dispatchQuestion(text) else { return false }
+        drafts.ask = ""
+        return true
+    }
+
+    private var questionModel: String { state?.sessionQaModel ?? TranscriptConfiguration.defaultAssistantModel }
+
+    private func canSend(_ question: String) -> Bool {
+        AskRowPolicy.canSend(question, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link)
+    }
+
+    private func dispatchQuestion(_ text: String) -> Bool {
+        dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)))
     }
 
     @discardableResult
     func retryAsk(rowId: String) -> Bool {
         let row = ask.row(rowId)
         guard AskRowPolicy.offersRetry(row.state), !row.question.isEmpty else { return false }
-        guard AskRowPolicy.canSend(row.question, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link) else { return false }
-        let accepted = dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: row.question))
+        guard canSend(row.question) else { return false }
+        guard aiConsent.allowsTranscriptQuestion(qaModel: questionModel, host: AIConsentHost.transcript, key: "retry:" + rowId,
+                                                 proceed: { [weak self] in
+            _ = self?.retryAsk(rowId: rowId)
+        }) else { return false }
+        let accepted = dispatchQuestion(row.question)
         if accepted { ask.hide(rowId) }
         return accepted
     }
@@ -547,6 +588,9 @@ final class TranscriptPresenter {
     @discardableResult
     func postRecapToChat() -> Bool {
         guard snapshot.offersRecapToChat, snapshot.recap != RecapPhase.posting else { return false }
+        guard aiConsent.allowsAssistant(host: AIConsentHost.transcript, key: AIConsentPresenter.recapKey, proceed: { [weak self] in
+            _ = self?.postRecapToChat()
+        }) else { return false }
         return dispatch(TranscriptCommand.make(TranscriptCommandKind.postRecap))
     }
 

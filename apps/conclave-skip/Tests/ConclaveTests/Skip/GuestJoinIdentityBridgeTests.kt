@@ -16,7 +16,7 @@ class GuestJoinIdentityBridgeTests {
     @Test fun aGuestGoesByItsSessionIdUntilATokenNamesIt() {
         assertEquals(
             "guest-native-session",
-            GuestJoinIdentityPolicy.provisionalUserKey(
+            JoinIdentityPolicy.provisionalUserKey(
                 sessionId = sessionId, currentUserKey = null, currentUserId = "5F0B6C1E-0000-4000-8000-000000000000",
             ),
         )
@@ -25,7 +25,7 @@ class GuestJoinIdentityBridgeTests {
     @Test fun aGuestKeepsTheKeyATokenNamedForThisSession() {
         assertEquals(
             issuedUserKey,
-            GuestJoinIdentityPolicy.provisionalUserKey(
+            JoinIdentityPolicy.provisionalUserKey(
                 sessionId = sessionId, currentUserKey = issuedUserKey, currentUserId = issuedUserId,
             ),
         )
@@ -34,16 +34,26 @@ class GuestJoinIdentityBridgeTests {
     @Test fun aKeyIssuedForAnotherSessionIsNotCarriedOver() {
         assertEquals(
             "guest-next-session",
-            GuestJoinIdentityPolicy.provisionalUserKey(
+            JoinIdentityPolicy.provisionalUserKey(
                 sessionId = "next-session", currentUserKey = issuedUserKey, currentUserId = issuedUserId,
             ),
         )
     }
 
-    @Test fun anAccountKeyIsNeverTakenForAGuestKey() {
+    @Test fun aSignedInPersonKeepsTheKeyATokenNamedForThisSession() {
+        val key = "person_0123456789abcdef0123456789abcdef"
+        assertEquals(
+            key,
+            JoinIdentityPolicy.provisionalUserKey(
+                sessionId = sessionId, currentUserKey = key, currentUserId = "$key#$sessionId",
+            ),
+        )
+    }
+
+    @Test fun anEmailIsNeverTakenForAnIssuedKey() {
         assertEquals(
             "guest-native-session",
-            GuestJoinIdentityPolicy.provisionalUserKey(
+            JoinIdentityPolicy.provisionalUserKey(
                 sessionId = sessionId, currentUserKey = "alex@example.com", currentUserId = "alex@example.com#native-session",
             ),
         )

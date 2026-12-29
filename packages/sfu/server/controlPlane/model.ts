@@ -106,7 +106,25 @@ export type CalendarTask = {
   updatedAt: number;
 };
 
+export type CalendarEventToDelete = { id: string; awaitingCreate: boolean };
+
+export type CalendarToEnd = { connection: SchedulingCalendarConnection; events: CalendarEventToDelete[] };
+
+export type DeletionAction =
+  | { kind: "ownership"; email: string; tenants: string[] }
+  | { kind: "cancellation"; meetingId: string; recipient: string; startAt: number; timeZone: string }
+  | { kind: "calendars"; calendars: CalendarToEnd[] };
+
+export type DeletionTask = {
+  id: string;
+  action: DeletionAction;
+  lease: string | null;
+  attempts: number;
+  nextAttemptAt: number;
+};
+
 export type EntityMap = DataMap & {
+  deletionTask: DeletionTask;
   legacyCopy: LegacyCopy;
   legacyImport: LegacyImportState;
   removal: Removal;
@@ -116,7 +134,7 @@ export type EntityMap = DataMap & {
 
 export type Kind = keyof EntityMap;
 
-export const KINDS: readonly Kind[] = [...DATA_KINDS, "legacyCopy", "legacyImport", "removal", "calendarTask", "inviteeState"];
+export const KINDS: readonly Kind[] = [...DATA_KINDS, "legacyCopy", "legacyImport", "removal", "calendarTask", "inviteeState", "deletionTask"];
 
 export type UniqueIndex =
   | "profileUser"

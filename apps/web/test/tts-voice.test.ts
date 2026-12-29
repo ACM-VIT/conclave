@@ -31,6 +31,7 @@ describe("cloned TTS voice tokens", () => {
       voiceId: "provider-voice-123",
       voiceName: "Alice · Conclave",
       ownerId: "user-123",
+      agreedCompanies: ["elevenlabs"],
     });
 
     expect(token).not.toContain("provider-voice-123");
@@ -40,6 +41,7 @@ describe("cloned TTS voice tokens", () => {
       voiceId: "provider-voice-123",
       voiceName: "Alice · Conclave",
       ownerId: "user-123",
+      agreedCompanies: ["elevenlabs"],
     });
   });
 
@@ -48,6 +50,7 @@ describe("cloned TTS voice tokens", () => {
       voiceId: "provider-voice-123",
       voiceName: "Alice · Conclave",
       ownerId: "user-123",
+      agreedCompanies: ["elevenlabs"],
     });
     const parts = token.split(".");
     const ciphertext = parts[3];

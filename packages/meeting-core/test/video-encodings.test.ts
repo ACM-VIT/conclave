@@ -96,7 +96,7 @@ describe("buildWebcamSimulcastEncodings", () => {
             {
               rid: "r0",
               scaleResolutionDownBy: 2,
-              bitrateRatio: 0.333,
+              bitrateRatio: 0.333333,
               minBitrate: 1,
               maxFramerate: 15,
             },
@@ -106,9 +106,7 @@ describe("buildWebcamSimulcastEncodings", () => {
       bitrates,
     });
     const [layer] = fractional.buildWebcamSimulcastEncodings("low");
-    // 200_000 * 0.333 = 66_600 (already integer here) — assert it's an integer.
-    expect(Number.isInteger(layer.maxBitrate)).toBe(true);
-    expect(layer.maxBitrate).toBe(66_600);
+    expect(layer.maxBitrate).toBe(66_666);
   });
 });
 

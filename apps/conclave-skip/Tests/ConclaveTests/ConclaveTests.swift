@@ -1451,7 +1451,7 @@ final class ConclaveTests: XCTestCase {
         )
         let fallback = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "   ",
             minPlayers: 2,
             maxPlayers: 2,
@@ -1483,7 +1483,7 @@ final class ConclaveTests: XCTestCase {
         )
         let wordle = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "Word puzzle",
             minPlayers: 2,
             maxPlayers: 8,
@@ -1506,7 +1506,7 @@ final class ConclaveTests: XCTestCase {
         )
 
         XCTAssertEqual(GameVotePresentationPolicy.leader(in: vote)?.id, "wordle")
-        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Wordle")
+        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Letters")
         XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(noVotes), "Start leader")
         XCTAssertTrue(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 0, total: 2, hasHostActions: false))
         XCTAssertFalse(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 1, total: 2, hasHostActions: false))
@@ -1624,6 +1624,31 @@ final class ConclaveTests: XCTestCase {
     func testNativeDisplayNameNormalizerMatchesWebWhitespaceBehavior() throws {
         XCTAssertEqual(NativeDisplayNameNormalizer.normalize("  Alex   Native \n User  "), "Alex Native User")
         XCTAssertEqual(NativeDisplayNameNormalizer.normalize("\n\t"), "")
+    }
+
+    func testNativeDisplayNameNormalizerFindsEmailAddresses() throws {
+        for name in ["alex@example.com", "Alex alex@example.co.uk", "\tme <alex+x@example.com>", "a@b@example.com"] {
+            XCTAssertTrue(NativeDisplayNameNormalizer.holdsEmailAddress(name), name)
+        }
+        for name in ["", "DJ @ home", "Sam@Acme", "@alex.b", "alex@.", "a.b c", "Dr. Who"] {
+            XCTAssertFalse(NativeDisplayNameNormalizer.holdsEmailAddress(name), name)
+        }
+        XCTAssertFalse(NativeDisplayNameNormalizer.holdsEmailAddress(nil))
+    }
+
+    func testAccountNamesThatAreEmailAddressesNeverReachTheJoinPayload() throws {
+        let long = "someone.with.a.very.long.name.indeed@example.com"
+        for name in [nil, "", "person@example.com", long] as [String?] {
+            let user = AppState.User(id: "auth-user-123", name: name, email: "person@example.com", provider: AppState.AuthProvider.google)
+            XCTAssertEqual(JoinView.sfuJoinUserPayload(currentUser: user, displayName: "").name, "Participant")
+            XCTAssertEqual(LobbyJoinCoordinator.sfuUser(currentUser: user, displayName: "").name, "Participant")
+            XCTAssertEqual(LobbyJoinCoordinator.accountDisplayName(user), "Participant")
+        }
+    }
+
+    func testASeatWithNoNameIsAParticipantNeverItsKey() throws {
+        XCTAssertEqual(MeetingState.fallbackDisplayName(for: "person_0123456789abcdef0123456789abcdef#tab"), "Participant")
+        XCTAssertEqual(MeetingState.fallbackDisplayName(for: "guest-gp_AAAA.tab#tab"), "Guest")
     }
 
     func testNativeDisplayNameNormalizerMatchesSfuLengthLimit() throws {
@@ -1960,9 +1985,9 @@ final class ConclaveTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(usablePreviewHeight, 72)
     }
 
-    func testSfuJoinInfoDerivesStableNativeIdentityFromTokenClaims() throws {
+    func testSfuJoinInfoTakesTheAccountIdentityTheServerIssued() throws {
         let token = try makeUnsignedJWT(payload: [
-            "userId": "provider-user-id",
+            "userId": "person_0123456789abcdef0123456789abcdef",
             "email": "Nikhil.Rao@Example.COM",
             "sessionId": "native-session"
         ])
@@ -1970,8 +1995,15 @@ final class ConclaveTests: XCTestCase {
 
         let identity = try XCTUnwrap(joinInfo.localIdentity(sessionId: "fallback-session"))
 
-        XCTAssertEqual(identity.userKey, "nikhil.rao@example.com")
-        XCTAssertEqual(identity.userId, "nikhil.rao@example.com#native-session")
+        XCTAssertEqual(identity.userKey, "person_0123456789abcdef0123456789abcdef")
+        XCTAssertEqual(identity.userId, "person_0123456789abcdef0123456789abcdef#native-session")
+    }
+
+    func testSfuJoinInfoRejectsAnEmailAsTheIdentity() throws {
+        let token = try makeUnsignedJWT(payload: ["userId": "alex@example.com", "sessionId": "native-session"])
+        let joinInfo = SfuJoinInfo(token: token, sfuUrl: "ws://127.0.0.1:3031", iceServers: nil)
+
+        XCTAssertNil(joinInfo.localIdentity(sessionId: "native-session"))
     }
 
     func testSfuJoinInfoKeepsGuestIdentitySessionScoped() throws {
@@ -8414,11 +8446,18 @@ final class ConclaveTests: XCTestCase {
             ""
         ].joined(separator: "\n")
 
-        let result = try NativeConclaveAssistantService.parseAssistantStream(body: body)
+        let result = try assistantResult(of: body)
 
         XCTAssertEqual(result.content, "Final native answer.")
         XCTAssertEqual(result.relay?.id, "answer-1")
         XCTAssertEqual(result.relay?.signature, "signed-packet")
+    }
+
+    private func assistantResult(of body: String) throws -> NativeConclaveAssistantResult {
+        let parser = NativeConclaveAssistantStreamParser()
+        let collector = NativeConclaveAssistantStreamCollector()
+        for event in parser.append(body) + parser.finish() { collector.apply(event) }
+        return try collector.result()
     }
 
     func testNativeConclaveAssistantStreamSurfacesServerError() throws {
@@ -8428,7 +8467,7 @@ final class ConclaveTests: XCTestCase {
         ])
         let body = "data: \(String(data: errorData, encoding: .utf8)!)\n\n"
 
-        XCTAssertThrowsError(try NativeConclaveAssistantService.parseAssistantStream(body: body)) { error in
+        XCTAssertThrowsError(try assistantResult(of: body)) { error in
             XCTAssertEqual(error.localizedDescription, "Enter an OpenAI API key to use Conclave AI.")
         }
     }

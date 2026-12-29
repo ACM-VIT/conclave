@@ -96,7 +96,7 @@ export function shouldExpectStartupConsumerGenerationReset({
   );
 }
 
-export function assessConsumerGenerationReset({
+export function assessStartupConsumerReplacement({
   codecScenario,
   receiverCount,
   expectedProducerId,

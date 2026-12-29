@@ -3,7 +3,7 @@ import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, test as nodeTest } from "node:test";
@@ -11,6 +11,7 @@ import { promisify } from "node:util";
 import { provideFlock } from "../test-support/host-tools.mjs";
 
 const run = promisify(execFile);
+const tmpdir = () => (process.platform === "darwin" ? "/private/tmp" : os.tmpdir());
 // The restore refuses a state dir whose parent its group can write, so the
 // dirs the cases make get the same modes whatever the runner's umask.
 process.umask(0o022);

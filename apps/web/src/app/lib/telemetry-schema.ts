@@ -107,6 +107,9 @@ export const FIRST_PARTY_SCRIPTS: ReadonlySet<string> = new Set([
   "/noise-suppressor/0.3.5/rnnoise-worklet.js",
   "/noise-suppressor/0.4.0/rnnoise-worklet.js",
   "/noise-suppressor/0.4.1/rnnoise-worklet.js",
+  "/noise-suppressor/0.4.2/rnnoise-worklet.js",
+  "/mediapipe/tasks-vision/1.5.0/wasm/vision_wasm_internal.js",
+  "/mediapipe/tasks-vision/1.5.0/wasm/vision_wasm_module_internal.js",
   ...["0.10.35", "1.0.1", "1.1.0"].flatMap((version) =>
     ["vision_wasm_internal.js", "vision_wasm_module_internal.js", "vision_wasm_nosimd_internal.js"].map(
       (file) => `/mediapipe/tasks-vision/${version}/wasm/${file}`,
@@ -257,7 +260,6 @@ export const TELEMETRY_EVENTS = {
   meet_stale_consumer_recovered: staleConsumer,
   meet_stale_consumer_recovery_failed: staleConsumer.extend({ failureReason: STALE_CONSUMER_FAILURE }),
   meet_admin_notice_received: z.object({ level: z.enum(["info", "warning", "error"]) }),
-  meet_audio_consumer_auto_resumed: z.object({ pausedForMs: ms.nullable() }),
   meet_participant_connection_state: z.object({
     state: z.enum(["reconnecting", "reconnected"]),
     downtimeMs: ms.optional(),
@@ -357,6 +359,7 @@ const SDK_PROPERTIES = {
   $lib: z.literal("web"),
   $lib_version: z.string().regex(/^\d{1,4}\.\d{1,4}\.\d{1,6}$/),
   $process_person_profile: z.literal(false),
+  $geoip_disable: z.literal(true),
   $browser: z.enum(BROWSERS),
   $browser_version: z.number().min(0).max(10_000),
   $browser_language: z.enum(LANGUAGES),

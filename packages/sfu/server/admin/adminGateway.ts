@@ -1,4 +1,5 @@
 import { runDetached } from "../runDetached.js";
+import { publicName, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { guardSocketListeners } from "../socket/guardListeners.js";
 import type { Server as SocketIOServer } from "socket.io";
@@ -96,7 +97,7 @@ export type RoomOccupancy = {
   pendingCount: number;
 };
 
-type TokenCheck = { ok: true; subject: string } | { ok: false };
+type TokenCheck = { ok: boolean };
 
 export const verifyAdminSocketToken = (
   token: unknown,
@@ -118,14 +119,8 @@ export const verifyAdminSocketToken = (
   try {
     const payload = JSON.parse(
       Buffer.from(payloadPart, "base64url").toString("utf8"),
-    ) as { sub?: unknown; exp?: unknown };
-    if (typeof payload.exp !== "number" || payload.exp < Date.now()) {
-      return { ok: false };
-    }
-    return {
-      ok: true,
-      subject: typeof payload.sub === "string" ? payload.sub : "operator",
-    };
+    ) as { exp?: unknown };
+    return { ok: typeof payload.exp === "number" && payload.exp >= Date.now() };
   } catch {
     return { ok: false };
   }
@@ -283,7 +278,6 @@ export const registerAdminGateway = (
       next(new Error("Unauthorized"));
       return;
     }
-    (socket.data as { subject?: string }).subject = check.subject;
     next();
   });
 
@@ -334,7 +328,7 @@ export const registerAdminGateway = (
         status: meeting.status,
         startAt: meeting.scheduledStartAt,
         endAt: meeting.scheduledEndAt,
-        host: meeting.hostName || meeting.hostEmail,
+        host: publicName(meeting.hostName) || "Host",
       });
     }
     for (const webinar of [...webinars].sort((a, b) => a.scheduledStartAt - b.scheduledStartAt)) {
@@ -348,7 +342,7 @@ export const registerAdminGateway = (
         status: webinar.status,
         startAt: webinar.scheduledStartAt,
         endAt: webinar.scheduledEndAt,
-        host: webinar.hostName || webinar.hostEmail,
+        host: publicName(webinar.hostName) || "Host",
       });
     }
     const relevance = (item: AdminScheduledItem): number => {
@@ -377,7 +371,7 @@ export const registerAdminGateway = (
     for (const room of state.rooms.values()) {
       const users = new Map<string, string>();
       for (const client of room.clients.values()) {
-        users.set(client.id, room.getDisplayNameForUser(client.id) || client.id);
+        users.set(client.id, room.getDisplayNameForUser(client.id) || UNNAMED_PARTICIPANT);
       }
       occupancy.set(room.channelId, {
         roomId: room.id,
@@ -599,11 +593,7 @@ export const registerAdminGateway = (
 
   nsp.on("connection", (socket) => {
     guardSocketListeners(socket);
-    Logger.info(
-      `[AdminGateway] operator connected: ${String(
-        (socket.data as { subject?: string }).subject,
-      )}`,
-    );
+    Logger.info(`[AdminGateway] operator connected: ${socket.id}`);
     socket.emit("admin:hello", {
       instanceId,
       version,
@@ -696,10 +686,14 @@ export const registerAdminGateway = (
         for (const room of state.rooms.values()) {
           for (const client of room.clients.values()) {
             const displayName =
-              room.getDisplayNameForUser(client.id) || client.id;
-            const userKey = room.userKeysById.get(client.id) ?? null;
-            const haystack = `${displayName}\n${client.id}\n${userKey ?? ""}`.toLowerCase();
-            if (!haystack.includes(query)) continue;
+              room.getDisplayNameForUser(client.id) || UNNAMED_PARTICIPANT;
+            const userKey = client.id.split("#")[0];
+            if (
+              !`${displayName}\n${client.id}`.toLowerCase().includes(query) &&
+              room.userKeysById.get(client.id) !== query
+            ) {
+              continue;
+            }
             matches.push({
               channelId: room.channelId,
               roomId: room.id,
@@ -713,17 +707,21 @@ export const registerAdminGateway = (
           // The waiting room is where "where is X stuck?" usually resolves.
           for (const pending of room.pendingClients.values()) {
             if (matches.length >= FIND_MATCH_LIMIT) break;
-            const displayName = pending.displayName || pending.userKey;
-            const haystack =
-              `${displayName}\n${pending.userId}\n${pending.userKey}`.toLowerCase();
-            if (!haystack.includes(query)) continue;
+            const displayName = pending.displayName || UNNAMED_PARTICIPANT;
+            const userKey = room.publicUserKey(pending.userKey);
+            if (
+              !`${displayName}\n${pending.userId}`.toLowerCase().includes(query) &&
+              pending.userKey !== query
+            ) {
+              continue;
+            }
             matches.push({
               channelId: room.channelId,
               roomId: room.id,
               clientId: room.clientId,
               userId: pending.userId,
               displayName,
-              userKey: pending.userKey,
+              userKey,
               waiting: true,
             });
           }

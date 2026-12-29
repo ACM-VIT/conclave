@@ -24,7 +24,7 @@ enum WebinarLandingProductionHooks {
         }
         let displayName = request.isGuest
             ? request.displayName
-            : LobbyJoinCoordinator.accountDisplayName(appState.currentUser, fallback: request.displayName)
+            : LobbyJoinCoordinator.accountDisplayName(appState.currentUser)
 
         viewModel.state.webinarTitle = request.title
         viewModel.joinRoom(

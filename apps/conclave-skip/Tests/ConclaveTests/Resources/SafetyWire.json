@@ -1,0 +1,187 @@
+{
+  "companies": [
+    "sarvam",
+    "openai",
+    "anthropic",
+    "cloudflare",
+    "typesafe",
+    "elevenlabs"
+  ],
+  "agreedLists": [
+    [],
+    [
+      "sarvam"
+    ],
+    [
+      "openai"
+    ],
+    [
+      "anthropic"
+    ],
+    [
+      "cloudflare"
+    ],
+    [
+      "typesafe"
+    ],
+    [
+      "elevenlabs"
+    ],
+    [
+      "sarvam",
+      "openai",
+      "anthropic",
+      "cloudflare",
+      "typesafe",
+      "elevenlabs"
+    ]
+  ],
+  "assistantRefusal": {
+    "code": "ai_consent_required",
+    "companies": [
+      "anthropic",
+      "sarvam"
+    ]
+  },
+  "notesRefusals": [
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "session.start",
+      "requestId": "request-1",
+      "notesStartedAt": null
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "session.takeover",
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "session.resume",
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "minutes.refresh",
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
+    }
+  ],
+  "unreadableRefusals": [
+    {
+      "code": "ai_consent_required",
+      "companies": [],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": [
+        "somebody-new"
+      ],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "code": "ai_consent_required",
+      "companies": "sarvam",
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "code": "something_else",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "code": "ai_consent_required",
+      "type": "consent.required",
+      "request": "qa.ask",
+      "requestId": "request-1",
+      "notesStartedAt": 1766500000000
+    }
+  ],
+  "notesAccepted": {
+    "type": "consent.accepted",
+    "companies": [
+      "anthropic",
+      "sarvam"
+    ],
+    "notesStartedAt": 1766500000000
+  },
+  "unreadableAcceptances": [
+    {
+      "type": "consent.accepted",
+      "companies": [
+        "anthropic",
+        "sarvam"
+      ],
+      "notesStartedAt": null
+    },
+    {
+      "type": "consent.accepted",
+      "companies": [],
+      "notesStartedAt": 1766500000000
+    },
+    {
+      "type": "consent.accepted",
+      "companies": [
+        "somebody-new"
+      ],
+      "notesStartedAt": 1766500000000
+    }
+  ],
+  "reportSent": {
+    "ok": true
+  },
+  "reportFailed": {
+    "error": "Couldn't send the report."
+  },
+  "reportLimited": {
+    "error": "Too many reports right now.",
+    "retryAfterMs": 90001
+  }
+}

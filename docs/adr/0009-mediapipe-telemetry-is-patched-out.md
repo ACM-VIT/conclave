@@ -9,11 +9,13 @@ The vendored `@mediapipe/tasks-vision` bundle that powers background effects shi
 
 ## Decision
 
-The privacy check runs a negative control that restores the upstream initialization, and intercepts every reporting request before it leaves Chrome, so the check proves it can see the traffic it forbids. The patch and the check address the logger by its minified names in `@mediapipe/tasks-vision` 1.2.3.
+The privacy check runs real segmentation with both the unmodified and patched bundles. Chrome intercepts reporting requests before they leave the page. The upstream bundles must attempt to report and the patched bundles must stay silent.
+
+pnpm applies the same patch to package aliases. The check uses `pnpm patch --offline --ignore-existing` to extract the installed version from the local store. A temporary copy of the lockfile under `node_modules/.pnpm` keeps pnpm's patch state separate from the developer's workspace.
 
 ## Consequences
 
-- A MediaPipe upgrade must re-derive the minified names in the patch and the check. An issue tracks removing that coupling.
+- A MediaPipe upgrade can change the minified names in the patch without requiring a change to the check.
 
 ## Alternatives considered
 

@@ -1,4 +1,5 @@
 import { scoreLevel, type DecisionAnswer, type DecisionQuestion } from "@conclave/ai/decisions";
+import { aiConsentCompanySchema, type AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import type { CompiledAnswer, CompiledPrompt, LongShotTier } from "./longShotBank.js";
 
 export const JUDGE_CORRECT_THRESHOLD = 0.75;
@@ -35,6 +36,7 @@ export type JudgedMove = {
   promptIndex: number;
   prompt: string;
   turn: number;
+  company: AiConsentCompany | null;
   verdict: JudgeVerdict;
 };
 
@@ -196,7 +198,8 @@ export const decodeJudgedMove = (value: unknown): JudgedMove | null => {
   if (typeof promptIndex !== "number" || !Number.isInteger(promptIndex) || promptIndex < 0) return null;
   if (typeof turn !== "number" || !Number.isInteger(turn) || turn < 0) return null;
   if (typeof prompt !== "string" || !prompt) return null;
-  const bound = { key, text, promptIndex, prompt, turn };
+  const company = aiConsentCompanySchema.nullable().catch(null).parse(value.judge.company);
+  const bound = { key, text, promptIndex, prompt, turn, company };
   switch (verdict.kind) {
     case "accept":
       return JUDGED_TIERS.includes(verdict.tier as Exclude<LongShotTier, "pearl">) && isConfidence(verdict.confidence)

@@ -10,8 +10,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnecting: ((Int) -> Void)?
-    var onReconnected: (() -> Void)?
     var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
@@ -26,6 +24,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -164,6 +163,7 @@ final class SocketIOManager {
     func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization { fatalError() }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse { fatalError() }
     func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { fatalError() }
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool { fatalError() }
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws { fatalError() }
     func setHandRaised(_ raised: Bool) async throws { fatalError() }
     func updateDisplayName(_ name: String) async throws { fatalError() }
@@ -237,6 +237,8 @@ final class SocketIOManager {
     func castGameVote(gameId: String) async throws -> GameActionResponse { fatalError() }
     func cancelGameVote() async throws -> GameActionResponse { fatalError() }
     func getTranscriptToken() async throws -> TranscriptTokenResponse { fatalError() }
+    func getRoomAIState() async throws -> RoomAIState { fatalError() }
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse { fatalError() }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse { fatalError() }
     func startTranscriptSfuRelay(relayStartToken: String) async throws -> TranscriptSfuRelayStartResponse { fatalError() }
     func stopTranscriptSfuRelay() async throws -> TranscriptSfuRelayStopResponse { fatalError() }
@@ -260,10 +262,10 @@ final class SocketIOManager {
     func getAdminParticipants() async throws -> [AdminRoomParticipantSnapshot] { fatalError() }
     func getAdminPendingUsers() async throws -> [PendingUserSnapshot] { fatalError() }
     func getAccessLists() async throws -> AdminAccessListSnapshot { fatalError() }
-    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessListSnapshot { fatalError() }
-    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessListSnapshot { fatalError() }
-    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessListSnapshot { fatalError() }
-    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessListSnapshot { fatalError() }
+    func allowUsers(_ userKeys: [String], allowWhenLocked: Bool = true) async throws -> AdminAccessMutationResponse { fatalError() }
+    func blockUsers(_ userKeys: [String], kickPresent: Bool = true, reason: String? = nil) async throws -> AdminAccessMutationResponse { fatalError() }
+    func unblockUsers(_ userKeys: [String]) async throws -> AdminAccessMutationResponse { fatalError() }
+    func revokeAllowedUsers(_ userKeys: [String], revokeLocked: Bool = true) async throws -> AdminAccessMutationResponse { fatalError() }
     func broadcastAdminNotice(message: String, level: AdminNoticeLevel) async throws -> AdminNoticeResponse { fatalError() }
     func endRoom(message: String?, delayMs: Int?) async throws -> AdminEndRoomResponse { fatalError() }
     func closeRoom(message: String?, delayMs: Int?) async throws -> AdminEndRoomResponse { fatalError() }

@@ -5,7 +5,6 @@ import type * as Y from "yjs";
 export type AppUser = {
   id: string;
   name?: string | null;
-  email?: string | null;
 };
 
 export type AppsState = {
