@@ -599,6 +599,9 @@ importers:
       '@typescript/native':
         specifier: npm:typescript@^7.1.2
         version: typescript@7.1.2
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
@@ -626,6 +629,9 @@ importers:
       react-dom:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
+      typescript:
+        specifier: npm:@typescript/typescript6@^6.0.2
+        version: '@typescript/typescript6@6.0.2'
 
 packages:
 

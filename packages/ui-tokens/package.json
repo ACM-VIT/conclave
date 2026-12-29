@@ -11,13 +11,17 @@
     "./web": "./src/web/index.ts",
     "./tokens.css": "./src/tokens.css"
   },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
   "devDependencies": {
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "facehash": "^0.1.0",
     "lucide-react": "^1.94.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "typescript": "npm:@typescript/typescript6@^6.0.2"
   },
   "peerDependencies": {
     "facehash": "*",

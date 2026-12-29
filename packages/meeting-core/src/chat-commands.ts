@@ -135,7 +135,7 @@ export function getHelpText(): string {
   return `Commands: ${items}`;
 }
 
-export const TTS_MAX_TEXT_LENGTH = 500;
+export { TTS_MAX_TEXT_LENGTH } from "./chat-limits";
 
 const TTS_CONTENT_PREFIX = "TTS: ";
 

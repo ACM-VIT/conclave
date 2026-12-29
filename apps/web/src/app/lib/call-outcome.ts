@@ -26,7 +26,7 @@ export interface CallOutcome {
   roomId: string;
   detail: string | null;
   rejoinMedia: RejoinMedia | null;
-  durationMs: number;
+  durationMs: number | null;
 }
 
 interface CallOutcomePolicy {
