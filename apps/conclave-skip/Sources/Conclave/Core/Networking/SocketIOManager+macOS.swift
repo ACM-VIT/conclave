@@ -106,6 +106,8 @@ final class SocketIOManager {
     var testTranscriptToken: TranscriptTokenResponse?
     var testRoomAI: (@MainActor () async throws -> RoomAIState)?
     var testAck: (@MainActor (String, Data) async throws -> Data)?
+    var testGameCatalog: [GameCatalogEntry] = []
+    var testGameState = GameStateResponse(active: false, publicState: nil, view: nil, vote: nil)
     var testConclaveAuthorization: (@MainActor () async throws -> ConclaveAuthorizeResponse)?
     var testRelayedAnswers: [ConclaveAssistantRelayPacket] = []
     var testPostedAnswers: [ConclaveAssistantRelayPacket] = []
@@ -360,19 +362,22 @@ final class SocketIOManager {
     }
     func sendAppYjsUpdate(appId: String, update: Data) { }
     func sendAppAwareness(appId: String, awarenessUpdate: Data, clientId: Int? = nil) { }
-    func getGameCatalog() async throws -> [GameCatalogEntry] { [] }
+    func getGameCatalog() async throws -> [GameCatalogEntry] { testGameCatalog }
     func getGameState() async throws -> GameStateResponse {
-        GameStateResponse(active: false, publicState: nil, view: nil, vote: nil)
+        try await testCallGate?("getGameState")
+        return testGameState
     }
     func startGame(gameId: String, options: [String: GameConfigValue]?, agreed: [AICompany]) async throws -> GameActionResponse {
         guard let testAck else { return GameActionResponse(success: true, gameId: gameId, error: nil) }
         let request = GameStartRequest(gameId: gameId, options: options, agreedCompanies: agreed)
         let data = try await testAck("game:start", JSONEncoder().encode(request))
+        try await testCallGate?("startGame")
         try AIConsentRefusal.check(data)
         return try JSONDecoder().decode(GameActionResponse.self, from: data)
     }
     func endGame() async throws -> GameActionResponse {
-        GameActionResponse(success: true, gameId: nil, error: nil)
+        try await testCallGate?("endGame")
+        return GameActionResponse(success: true, gameId: nil, error: nil)
     }
     func joinGame() async throws -> GameActionResponse {
         GameActionResponse(success: true, gameId: nil, error: nil)

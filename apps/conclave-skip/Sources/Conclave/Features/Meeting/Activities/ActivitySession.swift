@@ -55,6 +55,27 @@ final class ActivitySession {
         answersConsent.apply(inputs, closesPanel: closesPanel)
     }
 
+    func gameStartWithdrawn(isRematch: Bool) {
+        if isRematch { games.rematchFailed() } else { activities.startWithdrawn() }
+    }
+
+    func gameCommandFailed(_ command: ActivitiesCommandKind?, isRematch: Bool, serverText: String) {
+        if isRematch { games.rematchFailed() }
+        guard let command else { return }
+        activities.commandFailed(command, serverText: serverText)
+        if command == ActivitiesCommandKind.endGame { games.endFailed(serverText: serverText) }
+    }
+
+    func gameCommandLost(_ command: ActivitiesCommandKind?, isRematch: Bool) {
+        if isRematch {
+            games.rematchFailed()
+            return
+        }
+        guard let command else { return }
+        if activities.isWaiting(for: command) { activities.commandFailed(command, serverText: "") }
+        if command == ActivitiesCommandKind.endGame && games.chrome.endPending { games.endFailed(serverText: "") }
+    }
+
     func applyActivities(_ inputs: ActivitiesInputs) {
         activities.apply(inputs)
     }
