@@ -2852,7 +2852,7 @@ describe("the room lifecycle model", () => {
       host("dana", "admit", "bob"),
       host("bob", "kick", "dana"),
     ]);
-    expect(outcome.failures.filter((failure) => !failure.includes("refused")), report(outcome)).toEqual([]);
+    expect(outcome.failures, report(outcome)).toEqual([]);
   });
 
   it("gives entry, not the host's seat, to passes on an SFU with no record of their call", async () => {

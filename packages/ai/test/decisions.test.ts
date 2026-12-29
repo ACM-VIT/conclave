@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   DecisionError,
-  formatCloudflareCredential,
   parseCloudflareCredential,
   readDecisionCredentials,
   runDecisionBatches,
@@ -47,7 +46,6 @@ describe("decision credentials", () => {
     expect(parseCloudflareCredential("short:token")).toBeNull();
     expect(parseCloudflareCredential("abc123def456:")).toBeNull();
     expect(parseCloudflareCredential("no-separator")).toBeNull();
-    expect(formatCloudflareCredential({ accountId: "abc123def456", token: "t" })).toBe("abc123def456:t");
   });
 
   it("reads deployment credentials and validates provider keys", () => {

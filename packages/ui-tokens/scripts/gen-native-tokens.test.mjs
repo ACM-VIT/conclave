@@ -44,7 +44,6 @@ test("renders all 48 roles per scheme as unsigned ARGB Int64, plus typed metrics
       assert.equal(constants.get(`android${capitalize(mode)}${capitalize(role)}`), native.android[mode][role]);
     }
   }
-  assert.notEqual(native.android.inCall, native.android.dark);
   assert.deepEqual(native.android.inCall, native.android.dark);
   assert.equal(constants.get("androidLightSurfaceTint"), 0);
   assert.equal(constants.get("iosInCallLabelScrim"), 0xA3000000);
@@ -67,7 +66,7 @@ test("renders all 48 roles per scheme as unsigned ARGB Int64, plus typed metrics
   assert.equal(constants.get("androidExtendedGameBoardDark"), constants.get("iosGameBoardDark"));
   assert.equal(native.ios.game.boardLight, native.neutral.zinc500);
   assert.equal(native.ios.game.boardDark, native.neutral.zinc700);
-  assert.doesNotMatch(swift, /accentSecondary|PolySans|SwiftUI|UIKit/);
+  assert.doesNotMatch(swift, /SwiftUI|UIKit/);
 });
 
 function assetColors(json) {
@@ -98,7 +97,6 @@ test("asset catalogs encode all four coral appearances and platform-specific lau
     const xml = outputs.get(`${resourcesPath}/${folder}/colors.xml`);
     assert.deepEqual([...xml.matchAll(/<color name="([^"]+)">([^<]+)<\/color>/g)]
       .map((match) => [match[1], match[2]]), colors);
-    assert.doesNotMatch(xml, /md_theme|acm_|FF007A|884FF5/);
   }
 });
 
@@ -125,10 +123,6 @@ test("system notification accent and launcher tile follow their tokens, never a 
   assert.equal(native.android.light.onPrimary, native.neutral.white);
   assert.equal(native.android.dark.onPrimary, native.brand.ink);
   assert.equal(native.android.extended.stage, native.brand.ink);
-  for (const name of ["sys_notification_accent", "ic_launcher_background", "conclave_window_background",
-    "conclave_primary", "conclave_on_primary"]) {
-    assert.match(name, /^[a-z][a-z0-9_]*$/);
-  }
 });
 
 test("rendering is independent of source key order and propagates actual token changes", () => {

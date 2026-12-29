@@ -12,7 +12,7 @@ Two timing rules have to hold for every module, so they live in the runtime rath
 ## Decision
 
 - Canonical game state lives only on the SFU. Moves are validated on the server, and a module rejects an illegal move by throwing `GameMoveError`.
-- `GameSession` is transport-agnostic. It applies moves, ticks and produces projections, and the handler layer decides delivery. Game modules are pure with respect to their state, and async work happens only in the content loader and move-preparation hooks.
+- `GameSession` is transport-agnostic. It applies moves, ticks and produces projections, and the handler layer decides delivery. Game modules are pure with respect to their state, and async work happens only in the content loader, the move-preparation hook and background work ([ADR 0060](0060-the-chess-bot-thinks-in-a-worker.md)).
 - Each client receives projections: `publicView` is broadcast to the room, and `playerView` is emitted privately to one player's own socket. That private emit is the hidden-information boundary, so a player only ever receives their own view.
 - Spectators (room members without a seat) receive a read-only projection only when the module sets `spectatable`. A module whose view would leak a secret turns it off: Imposter draws roles from the final lobby roster and its crew view carries the secret word, so it supports neither spectating nor mid-game seating.
 - Every game snapshot carries the caller's canonical server id as `selfId`. Clients use it to find themselves in players, scoreboards and tiles, because the server can normalize identity (lowercased email, token session id) in ways a locally rebuilt id misses.

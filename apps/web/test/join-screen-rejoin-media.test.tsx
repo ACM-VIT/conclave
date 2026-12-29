@@ -230,7 +230,6 @@ it.each(["effects panel", "main controls"])(
     expect(getUserMedia).toHaveBeenCalledExactlyOnceWith({ audio: expect.anything() });
 
     let scope: ParentNode = container;
-    const turnOn = surface === "effects panel" ? "Turn on camera to preview" : "Turn on camera";
     if (surface === "effects panel") {
       await click("Backgrounds and effects");
       await act(async () => vi.dynamicImportSettled());
@@ -238,12 +237,12 @@ it.each(["effects panel", "main controls"])(
       if (!panel) throw new Error("Backgrounds and effects did not open");
       scope = panel;
     }
-    await click(turnOn, scope);
+    await click("Turn on camera", scope);
     await click("Turn off camera", scope);
     const stale = capture("audio");
     await act(async () => mic.resolve(stale));
 
-    expect(button(turnOn, scope)).toBeDefined();
+    expect(button("Turn on camera", scope)).toBeDefined();
     expect(button("Turn on microphone")).toBeDefined();
     expect(stale.getAudioTracks()[0].readyState).toBe("ended");
     expect(getUserMedia).toHaveBeenCalledTimes(2);

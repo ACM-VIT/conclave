@@ -222,7 +222,6 @@ export {
   DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
   LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
   normalizeRealtimeTranscriptModel,
-  TRANSCRIPT_QA_MODELS,
   TRANSCRIPT_TRANSCRIPTION_MODELS,
 } from "./transcript-models";
 export type {
@@ -407,6 +406,7 @@ export interface WebinarConfigSnapshot {
   maxAttendees: number;
   attendeeCount: number;
   requiresInviteCode: boolean;
+  inviteCodeVersion?: string;
   linkSlug?: string | null;
   feedMode: "active-speaker";
   qaEnabled?: boolean;
@@ -481,6 +481,7 @@ export interface WebinarDemotedNotification {
 
 export interface MeetingConfigSnapshot {
   requiresInviteCode: boolean;
+  inviteCodeVersion?: string;
 }
 
 export interface MeetingUpdateRequest {
