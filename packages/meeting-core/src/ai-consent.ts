@@ -13,6 +13,9 @@ export const AI_CONSENT_COMPANIES = [
 export const aiConsentCompanySchema = z.enum(AI_CONSENT_COMPANIES);
 export type AiConsentCompany = z.infer<typeof aiConsentCompanySchema>;
 
+export const VOICE_ASSISTANT_COMPANIES: AiConsentCompany[] = ["openai"];
+export const OWN_VOICE_COMPANIES: AiConsentCompany[] = ["elevenlabs"];
+
 export const agreedCompaniesSchema = z
   .array(aiConsentCompanySchema)
   .max(AI_CONSENT_COMPANIES.length);

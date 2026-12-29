@@ -7,6 +7,7 @@ import type { RoomAiState } from "@conclave/ai/room";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import {
   agreedCompaniesSchema,
+  VOICE_ASSISTANT_COMPANIES,
   type AiConsentCompany as ConsentCompany,
 } from "@conclave/meeting-core/ai-consent";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
@@ -177,7 +178,6 @@ export const aiConsentCopy = (
 export const liveNotesNoticeText = (companies: readonly ConsentCompany[]): string =>
   `Live notes are on. What you say is sent to ${companyNames(companies)} to write captions and notes.`;
 
-export const VOICE_ASSISTANT_COMPANIES: ConsentCompany[] = ["openai"];
 export const voiceAssistantNoticeText = `The voice assistant is on. What you say, your name, the chat and live notes are sent to ${companyNames(VOICE_ASSISTANT_COMPANIES)}.`;
 
 const CONSENT_STORAGE_KEY = "conclave:ai-consent";

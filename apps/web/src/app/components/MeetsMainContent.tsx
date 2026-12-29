@@ -138,10 +138,8 @@ import {
 } from "../lib/video-effects";
 import type { MeetViewSettings } from "../lib/meet-view";
 import type { MediaQualitySettings } from "../lib/media-quality-settings";
-import type {
-  ClonedTtsVoice,
-  TtsSystemVoiceOption,
-} from "../hooks/useMeetTts";
+import type { TtsSystemVoiceOption } from "../hooks/useMeetTts";
+import type { OwnVoice } from "../lib/own-voice";
 import { getRenderableParticipantVideoStream } from "../lib/participant-media";
 import { prewarmVideoEffectsAssetsDeferred } from "../lib/video-effects-lazy";
 import ReconnectInviteCodeForm from "./ReconnectInviteCodeForm";
@@ -227,9 +225,10 @@ interface MeetsMainContentProps {
   ttsSystemVoices?: TtsSystemVoiceOption[];
   selectedTtsSystemVoiceUri?: string | null;
   onTtsSystemVoiceChange?: (voiceUri: string | null) => void;
-  clonedTtsVoice?: ClonedTtsVoice | null;
-  onClonedTtsVoiceChange?: (voice: ClonedTtsVoice) => void;
+  clonedTtsVoice?: OwnVoice | null;
+  onClonedTtsVoiceChange?: (voice: OwnVoice) => void;
   onClonedTtsVoiceClear?: () => void;
+  onAllowOwnVoice?: () => Promise<OwnVoice | null>;
   canCloneTtsVoice?: boolean;
   ttsVoiceOwnerName?: string;
   selectedVideoInputDeviceId?: string;
@@ -523,6 +522,7 @@ export default function MeetsMainContent({
   clonedTtsVoice,
   onClonedTtsVoiceChange,
   onClonedTtsVoiceClear,
+  onAllowOwnVoice,
   canCloneTtsVoice,
   ttsVoiceOwnerName,
   selectedVideoInputDeviceId,
@@ -3150,6 +3150,7 @@ export default function MeetsMainContent({
                 clonedTtsVoice,
                 onClonedTtsVoiceChange,
                 onClonedTtsVoiceClear,
+                onAllowOwnVoice,
                 canCloneTtsVoice,
                 ttsVoiceOwnerName,
                 selectedVideoInputDeviceId,

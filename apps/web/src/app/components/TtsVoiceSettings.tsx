@@ -14,10 +14,10 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { color } from "@conclave/ui-tokens";
-import type {
-  ClonedTtsVoice,
-  TtsSystemVoiceOption,
-} from "../hooks/useMeetTts";
+import { OWN_VOICE_COMPANIES } from "@conclave/meeting-core/ai-consent";
+import type { TtsSystemVoiceOption } from "../hooks/useMeetTts";
+import { companyNames } from "../lib/ai-consent";
+import { mayUseOwnVoice, ownVoiceSchema, type OwnVoice } from "../lib/own-voice";
 
 const MIN_RECORDING_SECONDS = 60;
 const MAX_RECORDING_SECONDS = 120;
@@ -178,9 +178,10 @@ interface TtsVoiceSettingsProps {
   systemVoices: TtsSystemVoiceOption[];
   selectedSystemVoiceUri?: string | null;
   onSystemVoiceChange?: (voiceUri: string | null) => void;
-  clonedVoice?: ClonedTtsVoice | null;
-  onClonedVoiceChange?: (voice: ClonedTtsVoice) => void;
+  clonedVoice?: OwnVoice | null;
+  onClonedVoiceChange?: (voice: OwnVoice) => void;
   onClonedVoiceClear?: () => void;
+  onAllowOwnVoice?: () => Promise<OwnVoice | null>;
   getRecordingStream: () => MediaStream | null;
   canCloneVoice: boolean;
   ownerName: string;
@@ -195,6 +196,7 @@ export default function TtsVoiceSettings({
   clonedVoice,
   onClonedVoiceChange,
   onClonedVoiceClear,
+  onAllowOwnVoice,
   getRecordingStream,
   canCloneVoice,
   ownerName,
@@ -446,6 +448,7 @@ export default function TtsVoiceSettings({
     formData.append("durationSeconds", review.durationSeconds.toFixed(2));
     formData.append("consent", "true");
     formData.append("name", ownerName);
+    for (const company of OWN_VOICE_COMPANIES) formData.append("agreedCompanies", company);
 
     try {
       const response = await fetch("/api/tts/voices", {
@@ -455,9 +458,9 @@ export default function TtsVoiceSettings({
       if (!response.ok) {
         throw new Error(await readError(response, "Could not create your voice."));
       }
-      const body = (await response.json()) as { token?: string; name?: string };
-      if (!body.token || !body.name) throw new Error("Voice creation was incomplete.");
-      onClonedVoiceChange?.({ token: body.token, name: body.name });
+      const voice = ownVoiceSchema.safeParse(await response.json()).data;
+      if (!voice) throw new Error("Voice creation was incomplete.");
+      onClonedVoiceChange?.(voice);
       if (mountedRef.current) {
         discardReview();
         setPhase("idle");
@@ -506,6 +509,15 @@ export default function TtsVoiceSettings({
       );
     }
   }, [clonedVoice, onClonedVoiceClear, phase, stopClonePreview]);
+
+  const allowVoice = useCallback(async () => {
+    setError(null);
+    try {
+      await onAllowOwnVoice?.();
+    } catch (allowError) {
+      if (mountedRef.current && allowError instanceof Error) setError(allowError.message);
+    }
+  }, [onAllowOwnVoice]);
 
   const toggleClonePreview = useCallback(async () => {
     if (!clonedVoice) return;
@@ -677,6 +689,8 @@ export default function TtsVoiceSettings({
     (elapsedSeconds / MAX_RECORDING_SECONDS) * 100,
   );
 
+  const isVoiceAllowed = Boolean(clonedVoice && mayUseOwnVoice(clonedVoice));
+
   const outlinePill =
     "inline-flex items-center justify-center gap-2 rounded-full border px-4 py-2 text-[12.5px] font-medium transition-colors duration-[120ms] hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-40";
 
@@ -692,9 +706,11 @@ export default function TtsVoiceSettings({
               <p className="text-[12px]" style={{ color: color.textMuted }}>
                 Your voice
               </p>
-              <span className="inline-flex items-center gap-1 text-[12px] text-[#32d583]">
-                <Check size={12} strokeWidth={1.75} /> Ready
-              </span>
+              {isVoiceAllowed ? (
+                <span className="inline-flex items-center gap-1 text-[12px] text-[#32d583]">
+                  <Check size={12} strokeWidth={1.75} /> Ready
+                </span>
+              ) : null}
             </div>
             <p className="mt-1 truncate text-[13px]" style={{ color: color.text }}>
               {clonedVoice.name}
@@ -703,7 +719,7 @@ export default function TtsVoiceSettings({
               <button
                 type="button"
                 data-testid="tts-clone-preview"
-                onClick={() => void toggleClonePreview()}
+                onClick={() => void (isVoiceAllowed ? toggleClonePreview() : allowVoice())}
                 disabled={phase !== "idle"}
                 className={`${outlinePill} flex-1`}
                 style={{ borderColor: color.borderStrong, color: color.text }}
@@ -723,7 +739,9 @@ export default function TtsVoiceSettings({
                   ? "Stop"
                   : clonePreviewPhase === "loading"
                     ? "Preparing"
-                    : "Hear my voice"}
+                    : isVoiceAllowed
+                      ? "Hear my voice"
+                      : "Use my voice"}
               </button>
               <button
                 type="button"
@@ -745,7 +763,9 @@ export default function TtsVoiceSettings({
               className="mt-1.5 text-[12px] leading-snug"
               style={{ color: color.textFaint }}
             >
-              Plays for everyone when you send /tts in chat.
+              {isVoiceAllowed
+                ? "Plays for everyone when you send /tts in chat."
+                : "Messages use the standard voice for now."}
             </p>
           </>
         ) : !canCloneVoice ? (
@@ -809,8 +829,8 @@ export default function TtsVoiceSettings({
                 className="mt-0.5 h-3.5 w-3.5 accent-[#F95F4A]"
               />
               <span>
-                This is my voice. I consent to creating a clone of it and
-                understand meeting participants may hear it.
+                This is my voice. {companyNames(OWN_VOICE_COMPANIES)} may copy it and
+                read my messages aloud with it.
               </span>
             </label>
 

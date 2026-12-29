@@ -2,6 +2,7 @@
 
 import { useSharedVoiceStart, type VoiceKey } from "./hooks/useSharedVoiceStart";
 
+import { VOICE_ASSISTANT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
@@ -73,6 +74,8 @@ import { useMeetSocket, type RemoteCallEnding } from "./hooks/useMeetSocket";
 import { useMeetState } from "./hooks/useMeetState";
 import { useRoomAi, type RoomAiController } from "./hooks/useRoomAi";
 import { useMeetTts } from "./hooks/useMeetTts";
+import { useOwnVoice } from "./hooks/useOwnVoice";
+import { mayUseOwnVoice } from "./lib/own-voice";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
 import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
@@ -85,7 +88,6 @@ import {
   companiesInUse,
   liveNotesNoticeText,
   selectedNotesCompanies,
-  VOICE_ASSISTANT_COMPANIES,
   voiceAssistantNoticeText,
 } from "./lib/ai-consent";
 import { messagesFromShownSenders } from "./lib/hidden-senders";
@@ -1155,11 +1157,16 @@ export default function MeetsClient({
     clonedVoice,
     saveClonedVoice,
     clearClonedVoice,
-    outgoingTtsVoiceToken,
   } = useMeetTts({
     getRoomAi,
     meetVolume,
     audioOutputDeviceId: selectedAudioOutputDeviceId,
+  });
+  const { allowOwnVoice, getOutgoingVoiceToken } = useOwnVoice({
+    voice: clonedVoice,
+    saveVoice: saveClonedVoice,
+    confirmAiUse,
+    agreedCompanies,
   });
   const effectiveActiveSpeakerId = ttsSpeakerId ?? activeSpeakerId;
 
@@ -1248,7 +1255,7 @@ export default function MeetsClient({
     onSetHandRaised: handleSetHandRaisedCommand,
     onLeaveRoom: handleLeaveCommand,
     onTtsMessage: handleTtsMessage,
-    outgoingTtsVoiceToken,
+    getOutgoingVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
     confirmAiUse,
@@ -2732,7 +2739,7 @@ export default function MeetsClient({
   const voiceAssistantNotice = useVoiceAssistantNotice(participants, voiceAgent.seatSession);
 
   const confirmVoiceAssistant = useCallback(
-    (signal: AbortSignal) => confirmAiUse("voiceAssistant", () => VOICE_ASSISTANT_COMPANIES, signal),
+    (signal: AbortSignal) => confirmAiUse("voiceAssistant", VOICE_ASSISTANT_COMPANIES, signal),
     [confirmAiUse],
   );
   const onVoiceReady = useCallback((key: VoiceKey | null) => {
@@ -3622,6 +3629,7 @@ export default function MeetsClient({
         clonedTtsVoice={clonedVoice}
         onClonedTtsVoiceChange={saveClonedVoice}
         onClonedTtsVoiceClear={clearClonedVoice}
+        onAllowOwnVoice={allowOwnVoice}
         canCloneTtsVoice={Boolean(currentUser?.id && currentUser?.email)}
         ttsVoiceOwnerName={
           normalizedCurrentUserName || displayNameInput || "My voice"
@@ -3703,7 +3711,7 @@ export default function MeetsClient({
         activeTtsMessageId={activeTtsMessageId}
         onReplayTtsMessage={handleReplayTtsMessage}
         onStopTts={stopTts}
-        hasClonedTtsVoice={Boolean(clonedVoice)}
+        hasClonedTtsVoice={clonedVoice !== null && mayUseOwnVoice(clonedVoice)}
         assistantApiKeyPrompt={assistantApiKeyPrompt}
         onSubmitAssistantApiKey={submitAssistantApiKey}
         onCancelAssistantApiKey={cancelAssistantApiKeyPrompt}

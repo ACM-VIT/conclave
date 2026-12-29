@@ -26,7 +26,7 @@ type OpenAiConsentRequest = AiConsentRequest & {
 
 export type ConfirmAiUse = (
   use: AiUse,
-  companiesInUse: (room: RoomAiState) => ConsentCompany[],
+  companies: readonly ConsentCompany[] | ((room: RoomAiState) => ConsentCompany[]),
   signal?: AbortSignal,
 ) => Promise<boolean>;
 
@@ -113,9 +113,10 @@ export function useAiConsent(
   );
 
   const confirmAiUse = useCallback<ConfirmAiUse>(
-    async (use, companiesInUse, signal) => {
+    async (use, companies, signal) => {
+      if (typeof companies !== "function") return confirmCompanies(use, companies, signal);
       const room = await loadRoomAi();
-      return room !== null && confirmCompanies(use, companiesInUse(room), signal);
+      return room !== null && confirmCompanies(use, companies(room), signal);
     },
     [confirmCompanies, loadRoomAi],
   );

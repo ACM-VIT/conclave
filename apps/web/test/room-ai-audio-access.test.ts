@@ -51,7 +51,7 @@ afterEach(() => {
 describe("room audio settings authorization", () => {
   it("preserves the deployment speech model when the room has no explicit model override", async () => {
     vi.stubEnv("ELEVENLABS_TTS_MODEL", "eleven_turbo_v2_5");
-    const voiceToken = await createVoiceToken({voiceId: "deployment-voice", voiceName: "Fixture", ownerId: "user"});
+    const voiceToken = await createVoiceToken({voiceId: "deployment-voice", voiceName: "Fixture", ownerId: "user", agreedCompanies: ["elevenlabs"]});
     const fetcher = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => String(url).includes("/internal/ai/credentials") ? Response.json({CONCLAVE_AI_SETTINGS: JSON.stringify({speech: {enabled: true}})}) : new Response(new Uint8Array([1,2,3])));
     vi.stubGlobal("fetch", fetcher);
     const response = await speech(request({token: voiceToken, text: "Deployment model fixture", roomAiToken: access("speech")}));
@@ -145,6 +145,7 @@ describe("room audio settings authorization", () => {
       voiceId: "voice-fixture",
       voiceName: "Fixture",
       ownerId: "user",
+      agreedCompanies: ["elevenlabs"],
     });
     const calls: { url: string; init?: RequestInit }[] = [];
     let member = true;

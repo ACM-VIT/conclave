@@ -1,0 +1,133 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import type { Socket } from "socket.io-client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AiConsentDialog from "../src/app/components/AiConsentDialog";
+import { useAiConsent } from "../src/app/hooks/useAiConsent";
+import { useMeetChat } from "../src/app/hooks/useMeetChat";
+import { CLONED_VOICE_STORAGE_KEY, useMeetTts } from "../src/app/hooks/useMeetTts";
+import { useOwnVoice } from "../src/app/hooks/useOwnVoice";
+
+const agreed = { token: "new-token", name: "Hana", agreedCompanies: ["elevenlabs"] };
+const send = vi.fn();
+const socket = {
+  connected: true,
+  on: () => {},
+  off: () => {},
+  timeout: () => ({ emit: (event: string, message: object) => send(event, message) }),
+  emit: (event: string, message: object) => send(event, message),
+} as unknown as Socket;
+
+let container: HTMLDivElement;
+let root: Root;
+let chat!: ReturnType<typeof useMeetChat>;
+let voice!: ReturnType<typeof useOwnVoice>;
+const agree = vi.fn<(body: object) => Response>();
+
+function Call() {
+  const consent = useAiConsent(true, async () => null);
+  const tts = useMeetTts();
+  voice = useOwnVoice({ voice: tts.clonedVoice, saveVoice: tts.saveClonedVoice, ...consent });
+  chat = useMeetChat({
+    socketRef: { current: socket },
+    roomId: "room",
+    isInMeeting: true,
+    getOutgoingVoiceToken: voice.getOutgoingVoiceToken,
+    ...consent,
+  });
+  return <AiConsentDialog request={consent.request} answer={consent.answer} />;
+}
+const open = async (stored: object) => {
+  window.localStorage.setItem(CLONED_VOICE_STORAGE_KEY, JSON.stringify(stored));
+  await act(async () => root.render(<Call />));
+};
+const sheet = () => container.querySelector('[role="dialog"]');
+const press = (label: string) =>
+  act(async () =>
+    [...sheet()!.querySelectorAll("button")].find((button) => button.textContent === label)!.click(),
+  );
+const say = (text: string) => act(async () => void chat.sendChat(text));
+const sent = () => send.mock.calls.filter(([event]) => event === "sendChat").map(([, message]) => message);
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  window.localStorage.clear();
+  send.mockReset();
+  agree.mockReset().mockImplementation(() => Response.json(agreed));
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    expect(url).toBe("/api/tts/voices/agree");
+    return agree(JSON.parse(String(init.body)));
+  });
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+describe("a message read with the person's own voice", () => {
+  it("goes out at once with a voice whose owner agreed", async () => {
+    await open({ ...agreed, token: "token" });
+    await say("/tts hello");
+    expect(sheet()).toBeNull();
+    expect(sent()).toEqual([{ content: "/tts hello", ttsVoiceToken: "token" }]);
+  });
+
+  it("waits for the owner of an older voice to agree, once", async () => {
+    await open({ token: "old-token", name: "Hana" });
+    await say("/tts hello");
+    expect(sheet()?.textContent).toContain(
+      "ElevenLabs gets your text and reads it aloud with your voice.",
+    );
+    expect(sent()).toEqual([]);
+    await press("Continue");
+    expect(agree).toHaveBeenCalledExactlyOnceWith({
+      token: "old-token",
+      agreedCompanies: ["elevenlabs"],
+    });
+    expect(sent()).toEqual([{ content: "/tts hello", ttsVoiceToken: "new-token" }]);
+
+    await say("/tts again");
+    expect(sheet()).toBeNull();
+    expect(sent()[1]).toEqual({ content: "/tts again", ttsVoiceToken: "new-token" });
+  });
+
+  it("goes out without the voice after a no, and does not ask again until the owner wants it", async () => {
+    await open({ token: "old-token", name: "Hana" });
+    await say("/tts hello");
+    await press("Use Standard Voice");
+    await say("/tts again");
+    expect(sheet()).toBeNull();
+    expect(sent()).toEqual([{ content: "/tts hello" }, { content: "/tts again" }]);
+    expect(agree).not.toHaveBeenCalled();
+
+    await act(async () => void voice.allowOwnVoice());
+    await press("Continue");
+    await say("/tts mine");
+    expect(sent()[2]).toEqual({ content: "/tts mine", ttsVoiceToken: "new-token" });
+  });
+
+  it("still goes out, with the standard voice, when the yes cannot be saved", async () => {
+    agree.mockImplementation(() => Response.json({ error: "down" }, { status: 500 }));
+    await open({ token: "old-token", name: "Hana" });
+    await say("/tts hello");
+    await press("Continue");
+    expect(sent()).toEqual([{ content: "/tts hello" }]);
+
+    agree.mockImplementation(() => Response.json(agreed));
+    await say("/tts again");
+    expect(sheet()).toBeNull();
+    expect(sent()[1]).toEqual({ content: "/tts again", ttsVoiceToken: "new-token" });
+  });
+
+  it("asks nothing for an ordinary message", async () => {
+    await open({ token: "old-token", name: "Hana" });
+    await say("hello");
+    expect(sheet()).toBeNull();
+    expect(sent()).toEqual([{ content: "hello" }]);
+  });
+});
