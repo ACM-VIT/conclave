@@ -6,6 +6,8 @@ import PanelHeader from "./PanelHeader";
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
 
+const openDialogs: HTMLElement[] = [];
+
 const isRadio = (element: Element): element is HTMLInputElement =>
   element instanceof HTMLInputElement && element.type === "radio";
 
@@ -57,15 +59,18 @@ export default function MeetingDialog({
   }, []);
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    openDialogs.push(dialog);
     const onKeyDown = (event: KeyboardEvent) => {
+      if (openDialogs.at(-1) !== dialog) return;
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopImmediatePropagation();
         onCloseRef.current();
         return;
       }
-      const dialog = dialogRef.current;
-      if (event.key !== "Tab" || !dialog) return;
+      if (event.key !== "Tab") return;
       const tabStops = tabStopsIn(dialog);
       const first = tabStops[0];
       const last = tabStops[tabStops.length - 1];
@@ -81,7 +86,10 @@ export default function MeetingDialog({
       }
     };
     window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown, true);
+      openDialogs.splice(openDialogs.indexOf(dialog), 1);
+    };
   }, []);
 
   return (

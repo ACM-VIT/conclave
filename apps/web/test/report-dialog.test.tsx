@@ -3,6 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { ReportAck, ReportRequest } from "@conclave/meeting-core/report";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import AiConsentDialog from "../src/app/components/AiConsentDialog";
 import PersonSafetyProvider, { usePersonSafety } from "../src/app/components/PersonSafety";
 import { useHiddenSenders } from "../src/app/hooks/useHiddenSenders";
 import type { ReportSubject } from "../src/app/lib/report";
@@ -177,5 +178,46 @@ describe("the report dialog", () => {
     window.removeEventListener("keydown", behind);
     expect(dialog()).toBeNull();
     expect(behind).not.toHaveBeenCalled();
+  });
+
+  it("leaves the keys to an AI question that opens on top, and gets them back after it", async () => {
+    const answer = vi.fn();
+    const show = (isAsking: boolean) =>
+      act(async () =>
+        root.render(
+          <>
+            <Harness roomId="room-1" />
+            <AiConsentDialog
+              request={isAsking ? { use: "assistant", companies: ["openai"] } : null}
+              answer={answer}
+            />
+          </>,
+        ),
+      );
+    const pressKey = (key: string) =>
+      act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key, cancelable: true }));
+      });
+    const titles = () => [...host.querySelectorAll("h2")].map((title) => title.textContent);
+    await show(false);
+    await open(sam);
+    await show(true);
+    expect(titles()).toEqual(["Report Sam", "Ask Conclave AI?"]);
+
+    button("Continue")?.focus();
+    const consent = host.querySelectorAll("[role=dialog]")[1]!;
+    await pressKey("Tab");
+    expect(document.activeElement).toBe(consent.querySelector("button[aria-label=Close]"));
+    const onward = consent.querySelectorAll("button")[1]!;
+    onward.focus();
+    await pressKey("Tab");
+    expect(document.activeElement).toBe(onward);
+
+    await pressKey("Escape");
+    expect(answer).toHaveBeenCalledExactlyOnceWith(false);
+    expect(titles()).toContain("Report Sam");
+    await show(false);
+    await pressKey("Escape");
+    expect(titles()).toEqual([]);
   });
 });
