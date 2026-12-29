@@ -970,7 +970,7 @@ final class ChatPresenter {
             canCopyLink: !firstLink.isEmpty,
             canRetry: message.delivery == ChatDelivery.failed && message.isRetryable,
             canDelete: message.delivery == ChatDelivery.failed,
-            canReport: !message.isOwn && !serverId.isEmpty && (message.isAssistant ? assistantDone : !message.senderId.isEmpty),
+            canReport: !message.isOwn && !serverId.isEmpty && (message.isAssistant ? assistantDone && message.assistant?.isPrivate != true : !message.senderId.isEmpty),
             canPlayVoice: VoiceMessagePolicy.canPlay(kind: kind, voiceEnabled: inputs.voiceEnabled, text: body),
             isAtReactionCap: chips.count >= ChatReactionRules.maxDistinctPerMessage,
             canHideSender: !message.isOwn && !message.isAssistant && !message.senderId.isEmpty && kind != ChatRowKind.action,

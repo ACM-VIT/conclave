@@ -281,6 +281,14 @@ struct CHT7AssistantRowTests {
         #expect(Set(store.answerIdsKeptFromAI()) == ["private", "writing", "failed"])
     }
 
+    @Test func anAnswerTheRoomNeverGotCannotBeReported() {
+        func canReport(_ input: ChatAssistantInput) -> Bool {
+            Self.presenter([Self.answer("Remove people from the participants list.", input: input)]).rows.entry(for: "ans").row.canReport
+        }
+        #expect(canReport(ChatAssistantInput.make(isDone: true, isAsker: true)))
+        #expect(!canReport(ChatAssistantInput.make(isDone: true, isAsker: true, isPrivate: true)), "the server has no such message")
+    }
+
     @Test func deltasRewriteOneEntryAndNeverTheTimeline() {
         let chat = Self.presenter([Self.answer("", input: ChatAssistantInput.make(isAsker: true))])
         #expect(chat.rows.entry(for: "ans").assistant?.state == .thinking)

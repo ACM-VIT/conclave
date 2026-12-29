@@ -218,7 +218,7 @@ final class ConclaveAssistantStore {
         guard let answer = answers[messageId] else { return nil }
         return ChatAssistantInput(reasoning: answer.reasoning, reasoningDone: answer.reasoningDone, tasks: answer.tasks,
                                   isDone: answer.isDone, errorKind: answer.errorKind, isAsker: answer.isAsker,
-                                  thoughtSeconds: answer.thoughtSeconds)
+                                  isPrivate: answer.isPrivate, thoughtSeconds: answer.thoughtSeconds)
     }
 
     func content(forMessageId messageId: String, messageContent: String) -> String {
