@@ -225,9 +225,51 @@ describe("a speaker in a call", () => {
     expect(batch).toMatchObject({
       success: true,
       results: [
-        { success: true, consumerId, paused: true, priority: 100 },
+        { success: true, consumerId, paused: false, priority: 100 },
         { success: true, consumerId, paused: true, priority: 100 },
       ],
+    });
+  });
+
+  it("is silent for a listener whose pause follows a resume that also sets a priority", async () => {
+    const call = await startCall();
+    const listener = await call.listen(call.join("ana"));
+    const { consumerId } = listener;
+
+    const answers = await Promise.all([
+      listener.ask("setConsumerPreferences", { consumerId, priority: 180, paused: false }),
+      listener.ask("setConsumerPreferences", { consumerId, paused: true }),
+    ]);
+    call.speak();
+    await listener.ask("resumeConsumer", { consumerId });
+    const words = call.speak();
+
+    await vi.waitFor(() => expect(listener.heard).toEqual(words));
+    expect(answers).toEqual([
+      expect.objectContaining({ paused: false, priority: 180 }),
+      expect.objectContaining({ paused: true, priority: 180 }),
+    ]);
+  });
+
+  it.each([
+    { name: "before", updates: [{ priority: 999 }, { paused: false }], refused: 0 },
+    { name: "after", updates: [{ paused: false }, { priority: 999 }], refused: 1 },
+  ])("is heard again when a batch holds a refused update $name the resume", async ({ updates, refused }) => {
+    const call = await startCall();
+    const listener = await call.listen(call.join("ana"));
+    const { consumerId } = listener;
+    await listener.ask("setConsumerPreferences", { consumerId, paused: true });
+
+    const batch = await listener.ask("setConsumerPreferencesBatch", {
+      updates: updates.map((update) => ({ consumerId, ...update })),
+    });
+    const words = call.speak();
+
+    await vi.waitFor(() => expect(listener.heard).toEqual(words));
+    expect(batch).toMatchObject({
+      results: updates.map((_, index) =>
+        index === refused ? { error: "Invalid consumer priority" } : { success: true, paused: false },
+      ),
     });
   });
 
@@ -248,5 +290,24 @@ describe("a speaker in a call", () => {
       expect(received.length).toBeGreaterThan(3);
     });
     expect(new Set(received)).toEqual(new Set(["frame small"]));
+  });
+
+  it("is seen on the large layer when a viewer shrinks and pauses the picture, then takes it back", async () => {
+    const call = await startCall();
+    const viewer = await call.listen(call.join("ana"));
+    const { camera, film } = await call.turnOnCamera();
+    const { consumerId, received } = await call.receive(viewer, camera);
+    for (let shot = 0; shot < 3; shot += 1) film();
+
+    const answers = await Promise.all([
+      viewer.ask("setConsumerPreferences", { consumerId, preferredLayers: { spatialLayer: 0 }, priority: 8, paused: true }),
+      viewer.ask("setConsumerPreferences", { consumerId, preferredLayers: { spatialLayer: 1 }, priority: 180, paused: false }),
+    ]);
+
+    expect(answers[1]).toMatchObject({ paused: false, priority: 180, preferredLayers: { spatialLayer: 1 } });
+    await vi.waitFor(() => {
+      film();
+      expect(received).toContain("frame large");
+    });
   });
 });

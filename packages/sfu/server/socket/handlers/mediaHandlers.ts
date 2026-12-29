@@ -281,6 +281,22 @@ const assertCurrentConsumerGeneration = (
   }
 };
 
+const lastConsumerControl = new WeakMap<Consumer, Promise<unknown>>();
+
+const afterEarlierControls = <T>(
+  consumer: Consumer,
+  control: () => Promise<T>,
+): Promise<T> => {
+  const result = (lastConsumerControl.get(consumer) ?? Promise.resolve()).then(
+    control,
+  );
+  lastConsumerControl.set(
+    consumer,
+    result.catch(() => undefined),
+  );
+  return result;
+};
+
 const lastConsumerScore = new WeakMap<
   Consumer,
   { socket: Client["socket"]; signature: string }
@@ -354,11 +370,6 @@ const applyConsumerPreferences = async (
   const { consumer } = target;
   assertCurrentConsumerGeneration(target);
 
-  if (options.paused === true) {
-    await consumer.pause();
-    assertCurrentConsumerGeneration(target);
-  }
-
   if (options.preferredLayers) {
     if (isLayerCapableConsumer(consumer)) {
       try {
@@ -389,9 +400,13 @@ const applyConsumerPreferences = async (
     assertCurrentConsumerGeneration(target);
   }
 
-  if (options.paused === false) {
+  if (options.paused !== undefined) {
     assertCurrentConsumerGeneration(target);
-    await consumer.resume();
+    if (options.paused) {
+      await consumer.pause();
+    } else {
+      await consumer.resume();
+    }
     assertCurrentConsumerGeneration(target);
   }
 
@@ -469,13 +484,16 @@ const applyConsumerPreferencesData = async (
   }
 
   try {
-    await applyConsumerPreferences({ room, client: currentClient, consumer }, {
-      preferredLayers: requestedLayers.value,
-      priority: requestedPriority.value,
-      paused:
-        typeof data?.paused === "boolean" ? data.paused : undefined,
-      requestKeyFrame: data?.requestKeyFrame === true,
-      explicitLayers: requestedLayers.value !== undefined,
+    return await afterEarlierControls(consumer, async () => {
+      await applyConsumerPreferences({ room, client: currentClient, consumer }, {
+        preferredLayers: requestedLayers.value,
+        priority: requestedPriority.value,
+        paused:
+          typeof data?.paused === "boolean" ? data.paused : undefined,
+        requestKeyFrame: data?.requestKeyFrame === true,
+        explicitLayers: requestedLayers.value !== undefined,
+      });
+      return buildSetConsumerPreferencesResponse(consumer);
     });
   } catch (error) {
     if (error instanceof ConsumerGenerationDisplacedError) {
@@ -483,12 +501,6 @@ const applyConsumerPreferencesData = async (
     }
     throw error;
   }
-
-  if (!isCurrentConsumerGeneration(currentClient, consumer)) {
-    return { error: "Consumer generation displaced", consumerId };
-  }
-
-  return buildSetConsumerPreferencesResponse(consumer);
 };
 
 export const registerMediaHandlers = (context: ConnectionContext): void => {
@@ -1269,18 +1281,20 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
         });
 
         try {
-          await applyConsumerPreferences(telemetryTarget, {
-            preferredLayers:
-              requestedLayers.value ??
-              getDefaultConsumerLayers(room, currentClient, consumer, producerInfo),
-            priority:
-              requestedPriority.value ??
-              getDefaultConsumerPriority(consumer, producerInfo),
-            // Initial consume-time layer preferences are startup hints. If a
-            // browser/producer cannot expose layers, keep the consumer alive and let
-            // the later explicit setConsumerPreferences path report/fallback.
-            explicitLayers: false,
-          });
+          await afterEarlierControls(consumer, () =>
+            applyConsumerPreferences(telemetryTarget, {
+              preferredLayers:
+                requestedLayers.value ??
+                getDefaultConsumerLayers(room, currentClient, consumer, producerInfo),
+              priority:
+                requestedPriority.value ??
+                getDefaultConsumerPriority(consumer, producerInfo),
+              // Initial consume-time layer preferences are startup hints. If a
+              // browser/producer cannot expose layers, keep the consumer alive and let
+              // the later explicit setConsumerPreferences path report/fallback.
+              explicitLayers: false,
+            }),
+          );
         } catch (error) {
           try {
             consumer.close();
@@ -1545,50 +1559,44 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        const wasPaused = consumer.paused;
-        await consumer.resume();
-
-        if (!isCurrentConsumerGeneration(currentClient, consumer)) {
-          respond(callback, {
-            error: "Consumer generation displaced",
-            code: "displaced",
-          });
-          return;
-        }
-
-        if (
-          shouldExplicitlyRequestConsumerKeyFrame({
-            kind: consumer.kind,
-            wasPaused,
-            requested: data.requestKeyFrame === true,
-          })
-        ) {
-          try {
-            await consumer.requestKeyFrame();
-          } catch (error) {
-            const errorMessage =
-              error instanceof Error ? error.message : String(error);
-            Logger.debug(
-              `Skipped keyframe request for stale consumer ${consumer.id}: ${errorMessage}`,
-            );
+        const target = { room, client: currentClient, consumer };
+        await afterEarlierControls(consumer, async () => {
+          assertCurrentConsumerGeneration(target);
+          const wasPaused = consumer.paused;
+          if (wasPaused) {
+            await consumer.resume();
           }
-        }
+          assertCurrentConsumerGeneration(target);
 
-        if (!isCurrentConsumerGeneration(currentClient, consumer)) {
-          respond(callback, {
-            error: "Consumer generation displaced",
-            code: "displaced",
-          });
-          return;
-        }
+          if (
+            shouldExplicitlyRequestConsumerKeyFrame({
+              kind: consumer.kind,
+              wasPaused,
+              requested: data.requestKeyFrame === true,
+            })
+          ) {
+            try {
+              await consumer.requestKeyFrame();
+            } catch (error) {
+              const errorMessage =
+                error instanceof Error ? error.message : String(error);
+              Logger.debug(
+                `Skipped keyframe request for stale consumer ${consumer.id}: ${errorMessage}`,
+              );
+            }
+          }
+          assertCurrentConsumerGeneration(target);
 
-        emitConsumerTelemetry(
-          { room, client: currentClient, consumer },
-          wasPaused ? "resume" : "preferences",
-        );
+          emitConsumerTelemetry(target, wasPaused ? "resume" : "preferences");
+        });
         respond(callback, { success: true });
       } catch (error) {
-        respond(callback, { error: (error as Error).message });
+        respond(callback, {
+          error: (error as Error).message,
+          ...(error instanceof ConsumerGenerationDisplacedError
+            ? { code: "displaced" }
+            : {}),
+        });
       }
     },
   );
@@ -1769,34 +1777,18 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        const updatesByConsumer = new Map<string | number, {
-          update: SetConsumerPreferencesData;
-          indexes: number[];
-        }>();
-        for (const [index, update] of updates.entries()) {
-          const consumerIdOrIndex = normalizeMediaId(update?.consumerId) ?? index;
-          const earlier = updatesByConsumer.get(consumerIdOrIndex);
-          updatesByConsumer.set(consumerIdOrIndex, {
-            update: { ...earlier?.update, ...update },
-            indexes: [...(earlier?.indexes ?? []), index],
-          });
-        }
-
-        const results: SetConsumerPreferencesBatchResponse["results"] = [];
-        await Promise.all(
-          Array.from(updatesByConsumer.values(), async ({ update, indexes }) => {
-            const result = await applyConsumerPreferencesData(room, currentClient, update)
-              .catch((error: Error) => ({
+        const results = await Promise.all(
+          updates.map((update) =>
+            applyConsumerPreferencesData(room, currentClient, update).catch(
+              (error: Error) => ({
                 error: error.message,
                 consumerId:
                   typeof update?.consumerId === "string"
                     ? update.consumerId
                     : undefined,
-              }));
-            for (const index of indexes) {
-              results[index] = result;
-            }
-          }),
+              }),
+            ),
+          ),
         );
 
         respond(callback, {

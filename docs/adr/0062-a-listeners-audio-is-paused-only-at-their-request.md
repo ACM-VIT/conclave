@@ -11,26 +11,29 @@ Two pieces of server code can pause a consumer: `consume`, which never does it f
 
 - mediasoup changes `consumer.paused` only when the worker answers. `resumeConsumer` read it while a pause was on its way, saw a running consumer and sent nothing. The pause then landed.
 - `setConsumerPreferences` waited for its layers and priority before it sent the pause, so a resume that arrived later could go out first. In a batch each pause also waited for every item before it.
+- Two overlapping `setConsumerPreferences` for one consumer mixed their steps, so an older resume, layer or priority could land after a newer one.
 
 ## Decision
 
-- `resumeConsumer` always sends the resume. The worker handles requests in order, so it undoes any pause sent before it.
-- A pause is sent as soon as its request is handled, before layers and priority. A resume still goes last, so video starts on the right layer.
-- A batch combines the updates for each normalized consumer ID, later values over earlier ones, before starting updates for different consumers together. This keeps an earlier resume in the batch from undoing the final pause. The acknowledgement has one result per input position, with repeated IDs sharing the combined update's result.
+- Requests that control one consumer run one after the other, in the order they arrived: the setup in `consume`, `setConsumerPreferences`, every batch entry and `resumeConsumer`. The last one decides. A request that fails does not hold up the next one.
+- Different consumers do not wait for each other, also inside a batch.
+- Every batch entry has its own result, so a refused entry does not undo another entry for the same consumer.
 - There is no sweep. The other paths make new consumers through `consume`, so their audio starts unpaused: a reconnect, a replaced seat, a move to another server and a rebuilt transport. An ICE restart leaves the consumers as they were.
 
 ## Consequences
 
 - A listener's audio no longer depends on a timer, and no code has to guess whether a pause was meant.
 - New server code that pauses an audio consumer for its own reasons must also resume it.
-- A resume of a consumer that already runs costs one worker request.
+- A request waits for the worker to answer the earlier ones for the same consumer.
 
 ## Alternatives considered
 
 - **Keep the sweep as a safety net:** rejected. It hid the race for up to 20 seconds of silence, and missed it when the pause also set a priority.
 - **Track the wanted state next to `consumer.paused`:** rejected. The order of the requests already says it.
+- **Send the pause first and always send the resume:** rejected. It settled a pause against a resume, but layers and priorities of overlapping requests still mixed.
+- **Combine the entries of a batch for one consumer:** rejected. One refused entry made the others fail with it.
 
 ## Code
 
-- `packages/sfu/server/socket/handlers/mediaHandlers.ts`: `applyConsumerPreferences`, `resumeConsumer`
+- `packages/sfu/server/socket/handlers/mediaHandlers.ts`: `afterEarlierControls`
 - `packages/sfu/test/everyone-hears-the-speaker.test.ts`
