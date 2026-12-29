@@ -15,10 +15,9 @@ export type StrokeElement = {
   rotation?: number;
 };
 
-export type ShapeElement = {
+type ShapeBase = {
   id: string;
   type: "shape";
-  shape: "rect" | "ellipse" | "line" | "arrow";
   x: number;
   y: number;
   width: number;
@@ -28,6 +27,16 @@ export type ShapeElement = {
   strokeWidth: number;
   rotation?: number;
 };
+
+export type ArrowElement = ShapeBase & {
+  shape: "arrow";
+  startTargetId?: string;
+  endTargetId?: string;
+};
+
+export type ShapeElement =
+  | (ShapeBase & { shape: "rect" | "ellipse" | "line" })
+  | ArrowElement;
 
 export type TextElement = {
   id: string;
