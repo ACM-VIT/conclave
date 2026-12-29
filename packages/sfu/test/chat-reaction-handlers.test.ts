@@ -68,7 +68,7 @@ const makeHarness = (
     pendingRoomChannelId: null,
     pendingUserKey: null,
     currentUserKey: null,
-    activeConclaveAnswers: new Map(),
+    unfinishedConclaveAnswers: new Map(),
     adminListenersBound: false,
   } as unknown as ConnectionContext;
 

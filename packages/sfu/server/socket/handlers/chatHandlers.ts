@@ -1035,7 +1035,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         ...(packet.tasks?.length ? { tasks: packet.tasks } : {}),
         ...(packet.errored ? { errored: true } : {}),
       });
-      trackConclaveAnswerPacket(context.activeConclaveAnswers, packet);
+      trackConclaveAnswerPacket(context.unfinishedConclaveAnswers, packet);
 
       if (
         packet.done &&

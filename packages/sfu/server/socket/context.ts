@@ -2,7 +2,7 @@ import type { Socket, Server as SocketIOServer } from "socket.io";
 import type { Room } from "../../config/classes/Room.js";
 import type { Client } from "../../config/classes/Client.js";
 import type { SfuState } from "../state.js";
-import type { ActiveConclaveAnswers } from "./conclaveRelayLifecycle.js";
+import type { UnfinishedConclaveAnswers } from "./conclaveRelayLifecycle.js";
 
 export type ConnectionContext = {
   io: SocketIOServer;
@@ -18,7 +18,7 @@ export type ConnectionContext = {
   // older one still waiting when a newer one arrives answers and does
   // nothing.
   joinAttempts: number;
-  activeConclaveAnswers: ActiveConclaveAnswers;
+  unfinishedConclaveAnswers: UnfinishedConclaveAnswers;
   adminListenersBound: boolean;
 };
 
@@ -68,7 +68,7 @@ export const createConnectionContext = (
     pendingUserKey: null,
     currentUserKey: null,
     joinAttempts: 0,
-    activeConclaveAnswers: new Map(),
+    unfinishedConclaveAnswers: new Map(),
     adminListenersBound: false,
   };
 };
