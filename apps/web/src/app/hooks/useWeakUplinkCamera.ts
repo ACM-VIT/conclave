@@ -31,7 +31,7 @@ export function useWeakUplinkCamera({
 }: UseWeakUplinkCameraOptions): void {
   const stateRef = useRef(INITIAL_WEAK_UPLINK_CAMERA);
   const reportsRef = useRef({ transport: null as Transport | null, marks: NO_UPLINK_REPORTS });
-  const isCallOver = connectionState === "disconnected" || connectionState === "error";
+  const isCallOver = connectionState === "disconnected";
   const isJoined = connectionState === "joined";
 
   useEffect(() => {

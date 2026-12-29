@@ -257,6 +257,22 @@ describe("the camera on an upload too weak for speech", () => {
     expect(call.othersCannotSee()).toBe(false);
   });
 
+  it("stays held back while failed reconnect attempts are retried", async () => {
+    await pausedCall();
+    const states: ConnectionState[] = ["reconnecting", "connecting", "error", "reconnecting"];
+    for (const connectionState of states) {
+      await call.set({ connectionState });
+      expect(call.othersCannotSee()).toBe(true);
+    }
+    call.replaceCamera("camera-2");
+    call.rebuildTransport();
+    await call.set({ connectionState: "joined" });
+    await call.pass(1);
+
+    expect(call.camera().paused).toBe(true);
+    expect(call.othersCannotSee()).toBe(true);
+  });
+
   it("does not judge a new connection by the estimate of the last one", async () => {
     call = await mountCall();
     await call.pass(10);
