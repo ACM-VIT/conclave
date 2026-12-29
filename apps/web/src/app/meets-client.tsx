@@ -1156,20 +1156,21 @@ export default function MeetsClient({
   const getAssistantContextRef = useRef(() => assistantContextRef.current);
   const getPeopleInCall = useCallback(
     () =>
-      Array.from(participants.values())
-        .filter(
-          (participant) =>
-            participant.userId !== userId &&
-            !participant.isLeaving &&
-            !isSystemUserId(participant.userId),
-        )
-        .map((participant) => ({
-          userId: participant.userId,
-          name: resolveDisplayName(participant.userId),
-          isHost:
-            participant.userId === hostUserId ||
-            hostUserIds.includes(participant.userId),
-        })),
+      Array.from(participants.values()).flatMap((participant) =>
+        participant.stayId &&
+        participant.userId !== userId &&
+        !participant.isLeaving &&
+        !isSystemUserId(participant.userId)
+          ? {
+              userId: participant.userId,
+              stayId: participant.stayId,
+              name: resolveDisplayName(participant.userId),
+              isHost:
+                participant.userId === hostUserId ||
+                hostUserIds.includes(participant.userId),
+            }
+          : [],
+      ),
     [hostUserId, hostUserIds, participants, resolveDisplayName, userId],
   );
 

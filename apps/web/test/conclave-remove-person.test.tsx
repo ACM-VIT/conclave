@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { STAY_OVER_ERROR } from "@conclave/meeting-core/host-commands";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { Socket } from "socket.io-client";
@@ -11,18 +12,19 @@ import {
 } from "../src/app/lib/conclave-assistant";
 import { peopleCalled, type PersonInCall } from "../src/app/lib/remove-person";
 
-const person = (userId: string, name: string, isHost = false): PersonInCall => ({
-  userId,
-  name,
-  isHost,
-});
+const person = (
+  userId: string,
+  name: string,
+  isHost = false,
+  stayId = `first stay of ${userId}`,
+): PersonInCall => ({ userId, stayId, name, isHost });
 
 let container: HTMLDivElement;
 let root: Root;
 let chat: ReturnType<typeof useMeetChat>;
 let people: PersonInCall[];
 let isHost: boolean;
-let removals: string[];
+let removals: { userId: string; stayId?: string }[];
 let answerRemoval: (answer: (response: unknown) => void) => void;
 let requests: string[];
 
@@ -33,11 +35,11 @@ const socketRef = {
       return {
         emit: (
           event: string,
-          data: { userId: string },
+          data: { userId: string; stayId?: string },
           done: (error: null, response: unknown) => void,
         ) => {
           if (event !== "kickUser") return;
-          removals.push(data.userId);
+          removals.push(data);
           answerRemoval((response) => done(null, response));
         },
       };
@@ -128,7 +130,7 @@ describe("the card that removes someone", () => {
       button("Remove")!.click();
       button("Remove")!.click();
     });
-    expect(removals).toEqual(["sam#1"]);
+    expect(removals).toEqual([{ userId: "sam#1", stayId: "first stay of sam#1" }]);
     expect(container.textContent).toContain("Removed Sam Smith.");
     expect(button("Remove")).toBeUndefined();
   });
@@ -142,7 +144,7 @@ describe("the card that removes someone", () => {
 
     await act(async () => choices[1].click());
     await press("Remove");
-    expect(removals).toEqual(["sam#2"]);
+    expect(removals).toMatchObject([{ userId: "sam#2" }]);
   });
 
   it("says so when nobody else has that name", async () => {
@@ -161,13 +163,6 @@ describe("the card that removes someone", () => {
   });
 
   it.each([
-    {
-      change: "that Sam left and another Sam is here",
-      apply: () => {
-        people = [person("sam#2", "Sam")];
-      },
-      line: "Sam left since you asked. Nobody was removed.",
-    },
     {
       change: "that Sam became a host",
       apply: () => {
@@ -192,20 +187,20 @@ describe("the card that removes someone", () => {
     expect(container.textContent).toContain(line);
   });
 
-  it("does nothing when that Sam left and came back with the same seat before the press", async () => {
+  it.each([
+    { change: "that Sam came back", now: [person("sam#1", "Sam", false, "second stay")] },
+    { change: "another Sam is here", now: [person("sam#2", "Sam")] },
+    { change: "the host’s browser has not heard", now: [person("sam#1", "Sam")] },
+  ])("asks for the Sam it was shown for, who left, when $change", async ({ now }) => {
     people = [person("sam#1", "Sam")];
     await hostAsksToRemove("Sam");
-    people = [];
+    people = now;
     await render();
-    people = [person("sam#1", "Sam")];
-    await render();
+    answerRemoval = (answer) => answer({ error: STAY_OVER_ERROR });
     await press("Remove");
-    expect(removals).toEqual([]);
-    expect(container.textContent).toContain("Sam left since you asked. Nobody was removed.");
-
-    await hostAsksToRemove("Sam");
-    await press("Remove");
-    expect(removals).toEqual(["sam#1"]);
+    expect(removals).toEqual([{ userId: "sam#1", stayId: "first stay of sam#1" }]);
+    expect(container.textContent).toContain("Couldn’t remove Sam. They left since you asked.");
+    expect(button("Remove")).toBeUndefined();
   });
 
   it("shows no unfinished step beside the card or the result", async () => {
@@ -264,8 +259,7 @@ describe("what the next question tells the AI about a removal", () => {
     {
       outcome: "left since you asked",
       settle: async () => {
-        people = [];
-        await render();
+        answerRemoval = (answer) => answer({ error: STAY_OVER_ERROR });
         await press("Remove");
       },
     },

@@ -4,6 +4,7 @@ import { formatDisplayName } from "./utils";
 
 export interface PersonInCall {
   userId: string;
+  stayId: string;
   name: string;
   isHost: boolean;
 }
@@ -42,16 +43,17 @@ export const whyNotRemovable = (
   isHost: boolean,
 ): string | null => {
   if (!isHost) return "You’re not a host any more. Nobody was removed.";
-  const now = people.find(({ userId }) => userId === person.userId);
-  if (!now) return `${person.name} left since you asked. Nobody was removed.`;
-  if (now.isHost && !person.isHost)
+  const isHostNow = people.some(
+    ({ userId, isHost }) => userId === person.userId && isHost,
+  );
+  if (isHostNow && !person.isHost)
     return `${person.name} is a host now. Nobody was removed.`;
   return null;
 };
 
 export const removeFromCall = (
   socket: Socket | null,
-  userId: string,
+  { userId, stayId }: PersonInCall,
 ): Promise<string | null> => {
   if (!socket?.connected) return Promise.resolve("You’re offline.");
   return new Promise((resolve) => {
@@ -59,7 +61,7 @@ export const removeFromCall = (
       .timeout(REMOVE_ACK_TIMEOUT_MS)
       .emit(
         "kickUser",
-        { userId },
+        { userId, stayId },
         (timeoutError: Error | null, response: unknown) => {
           resolve(
             timeoutError

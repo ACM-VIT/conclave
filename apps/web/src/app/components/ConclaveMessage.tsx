@@ -189,7 +189,9 @@ function ConclaveMessage({
         >
           {hasReasoning ? (
             <Reasoning
-              className={visibleTasks.length > 0 || hasAnswer ? "mb-2.5" : ""}
+              className={
+                visibleTasks.length > 0 || hasAnswer || removal ? "mb-2.5" : ""
+              }
               isStreaming={reasoningStreaming}
               open={reasoningOpen}
               onOpenChange={setReasoningOpen}
