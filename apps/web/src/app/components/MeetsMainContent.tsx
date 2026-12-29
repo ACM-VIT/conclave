@@ -211,6 +211,7 @@ interface MeetsMainContentProps {
   onDevCameraStreamChange?: (stream: MediaStream | null) => void;
   onPrejoinMediaCommit?: (handoff: PrejoinMediaHandoff) => void;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   isMuted: boolean;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
@@ -507,6 +508,7 @@ export default function MeetsMainContent({
   onDevCameraStreamChange,
   onPrejoinMediaCommit,
   isCameraOff,
+  isCameraHeldBack = false,
   isMuted,
   isHandRaised,
   participants,
@@ -2770,6 +2772,7 @@ export default function MeetsMainContent({
           leaveAction={isWatchActive ? watchLeaveAction : undefined}
           localStream={localStream}
           isCameraOff={isCameraOff}
+          isCameraHeldBack={isCameraHeldBack}
           isMuted={isMuted}
           isHandRaised={isHandRaised}
           participants={participants}
@@ -2798,6 +2801,7 @@ export default function MeetsMainContent({
           stageId="shared-browser"
           localStream={localStream}
           isCameraOff={isCameraOff}
+          isCameraHeldBack={isCameraHeldBack}
           isMuted={isMuted}
           isHandRaised={isHandRaised}
           participants={participants}
@@ -2831,6 +2835,7 @@ export default function MeetsMainContent({
 
           localStream={effectiveLocalStream}
           isCameraOff={effectiveIsCameraOff}
+          isCameraHeldBack={isCameraHeldBack}
           isMuted={isMuted}
           isHandRaised={isHandRaised}
           participants={participants}

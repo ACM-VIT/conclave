@@ -15,6 +15,8 @@ import {
   getSustainedReceiveEmergencyLoss,
   hasBrowserMediaEmergencyEvidence,
   hasReceiveContinuityRisk,
+  RECEIVE_EMERGENCY_MIN_SAMPLES,
+  unsettledUntilLossIsMeasured,
   updateRollingPacketLoss,
   type NetworkQuality,
   type PacketLossWindowSample,
@@ -76,6 +78,7 @@ interface UseConnectionQualityOptions {
 }
 
 const DEFAULT_INTERVAL_MS = 2000;
+const RECEIVER_REPORT_MAX_AGE_MS = 5_000;
 
 const RTT_FAIR_MS = 250;
 const RTT_POOR_MS = 500;
@@ -305,9 +308,11 @@ function readReport(report: RTCStatsReport): ReportSignals {
   const outboundMedia = createEmptyMediaCounterSample(timestampMs);
   const inboundMedia = createEmptyMediaCounterSample(timestampMs);
   const codecMimeTypes = new Map<string, string>();
+  let readAt = 0;
 
   report.forEach((raw) => {
     const stat = raw as unknown as Record<string, unknown>;
+    readAt = Math.max(readAt, num(stat, "timestamp") ?? 0);
     if (stat.type !== "codec") return;
     const id = typeof stat.id === "string" ? stat.id : null;
     const mimeType = typeof stat.mimeType === "string" ? stat.mimeType : null;
@@ -385,23 +390,25 @@ function readReport(report: RTCStatsReport): ReportSignals {
         );
       }
     } else if (type === "remote-inbound-rtp") {
+      const lost = num(stat, "packetsLost");
+      const received = num(stat, "packetsReceived");
+      if (lost != null) remotePacketsLost += Math.max(0, lost);
+      if (received != null) {
+        remotePacketsReceived += Math.max(0, received);
+      }
+      const reportedAt = num(stat, "timestamp") ?? readAt;
+      if (readAt - reportedAt > RECEIVER_REPORT_MAX_AGE_MS) return;
       const rtt = num(stat, "roundTripTime");
       if (rtt != null) {
         rttMs = maxNullable(rttMs, rtt * 1000);
       }
       const jitter = num(stat, "jitter");
-      const lost = num(stat, "packetsLost");
-      const received = num(stat, "packetsReceived");
       const fractionLost = normalizeFractionLost(num(stat, "fractionLost"));
       if (jitter != null) {
         const jitterWeight =
           received != null && received > 0 ? Math.max(1, received) : 1;
         remoteInboundJitterWeightedMs += jitter * 1000 * jitterWeight;
         remoteInboundJitterWeight += jitterWeight;
-      }
-      if (lost != null) remotePacketsLost += Math.max(0, lost);
-      if (received != null) {
-        remotePacketsReceived += Math.max(0, received);
       }
       remoteInboundLossFraction = maxNullable(
         remoteInboundLossFraction,
@@ -761,13 +768,8 @@ const applyBrowserQualityHint = (
   observed: ConnectionQuality,
   browserNetwork: BrowserNetworkSnapshot,
 ): ConnectionQuality => {
-  const browserHint = browserNetwork.quality;
-  if (browserHint === "unknown") return observed;
-  if (observed === "unknown") return browserHint;
-  if (browserNetwork.emergency || browserNetwork.saveData === true) {
-    return worstQuality(observed, browserHint);
-  }
-  return observed;
+  if (browserNetwork.saveData === true) return "poor";
+  return observed === "unknown" ? browserNetwork.quality : observed;
 };
 
 export function useConnectionQuality({
@@ -833,11 +835,8 @@ export function useConnectionQuality({
 
       if (transportEntries.length === 0) {
         if (!cancelled && pollAuthority.isCurrent(pollGeneration)) {
-          const browserMediaEmergency = hasBrowserMediaEmergencyEvidence({
-            effectiveType: browserNetwork.effectiveType,
-            saveData: browserNetwork.saveData,
-            downlinkMbps: browserNetwork.downlinkMbps,
-          });
+          const browserMediaEmergency =
+            hasBrowserMediaEmergencyEvidence(browserNetwork);
           prevPublishLossRef.current = null;
           prevReceiveLossRef.current = null;
           receiveLossWindowRef.current = [];
@@ -1044,15 +1043,15 @@ export function useConnectionQuality({
         observedReceiveQuality,
         browserNetwork,
       );
-      const publishAdaptationQuality = getPublishAdaptationQuality({
-        publishQuality,
+      const observedPublishAdaptationQuality = getPublishAdaptationQuality({
+        publishQuality: observedPublishQuality,
         packetLoss: publishLoss,
         jitterMs: publish.jitterMs,
         availableOutgoingBitrate: publish.availableBitrate,
         bandwidthLimited: publishMediaStats.video.bandwidthLimited,
       });
-      const receiveAdaptationQuality = getReceiveAdaptationQuality({
-        receiveQuality,
+      const observedReceiveAdaptationQuality = getReceiveAdaptationQuality({
+        receiveQuality: observedReceiveQuality,
         packetLoss: receiveLoss,
         jitterMs: receive.jitterMs,
         availableIncomingBitrate: receive.availableBitrate,
@@ -1061,13 +1060,14 @@ export function useConnectionQuality({
         rttMs: receive.rttMs,
         rollingLoss: receiveLoss,
       });
-      const browserMediaEmergency = hasBrowserMediaEmergencyEvidence({
-        effectiveType: browserNetwork.effectiveType,
-        saveData: browserNetwork.saveData,
-        downlinkMbps: browserNetwork.downlinkMbps,
-      });
       const publishEmergencyMode =
-        browserMediaEmergency ||
+        hasBrowserMediaEmergencyEvidence(
+          browserNetwork,
+          unsettledUntilLossIsMeasured(
+            observedPublishQuality,
+            publishLoss !== null,
+          ),
+        ) ||
         deriveDirectionalEmergencyMode({
           rttMs: null,
           packetLoss: publishLoss,
@@ -1080,7 +1080,13 @@ export function useConnectionQuality({
           bandwidthLimited: publishMediaStats.video.bandwidthLimited,
         });
       const receiveEmergencyMode =
-        browserMediaEmergency ||
+        hasBrowserMediaEmergencyEvidence(
+          browserNetwork,
+          unsettledUntilLossIsMeasured(
+            observedReceiveQuality,
+            receiveLossSnapshot.sampleCount >= RECEIVE_EMERGENCY_MIN_SAMPLES,
+          ),
+        ) ||
         deriveDirectionalEmergencyMode({
           rttMs: null,
           packetLoss: getSustainedReceiveEmergencyLoss(receiveLossSnapshot),
@@ -1090,17 +1096,27 @@ export function useConnectionQuality({
           emergencyBitrate: INCOMING_BW_EMERGENCY_BPS,
         });
 
+      const observedQuality = worstQuality(
+        observedPublishQuality,
+        observedReceiveQuality,
+      );
       setStats({
-        quality: worstQuality(publishQuality, receiveQuality),
+        quality: applyBrowserQualityHint(observedQuality, browserNetwork),
         publishQuality,
-        publishAdaptationQuality,
+        publishAdaptationQuality: applyBrowserQualityHint(
+          observedPublishAdaptationQuality,
+          browserNetwork,
+        ),
         receiveQuality,
-        receiveAdaptationQuality,
+        receiveAdaptationQuality: applyBrowserQualityHint(
+          observedReceiveAdaptationQuality,
+          browserNetwork,
+        ),
         receiveContinuityRisk,
         rtcPublishQuality: observedPublishQuality,
         rtcReceiveQuality: observedReceiveQuality,
         emergencyMode:
-          browserNetwork.emergency ||
+          (observedQuality === "unknown" && browserNetwork.emergency) ||
           observedPublishTransportEmergencyMode ||
           observedReceiveTransportEmergencyMode,
         publishEmergencyMode,

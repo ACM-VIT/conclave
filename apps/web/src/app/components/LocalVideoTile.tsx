@@ -6,6 +6,7 @@ import { Avatar } from "@conclave/ui-tokens/web";
 import { useElementSize } from "../hooks/useElementSize";
 import { computeTileChrome } from "../lib/tile-chrome";
 import GameTileOverlay from "./games/GameTileOverlay";
+import HeldBackCameraNotice from "./HeldBackCameraNotice";
 import TileNameplate from "./TileNameplate";
 
 type LocalVideoTileTracking = {
@@ -16,6 +17,7 @@ type LocalVideoTileTracking = {
 function LocalVideoTile({
   stream,
   isCameraOff,
+  isCameraHeldBack = false,
   isMuted,
   isHandRaised,
   isMirrorCamera,
@@ -30,6 +32,7 @@ function LocalVideoTile({
 }: {
   stream: MediaStream | null;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   isMuted: boolean;
   isHandRaised: boolean;
   isMirrorCamera: boolean;
@@ -124,6 +127,9 @@ function LocalVideoTile({
             />
           </div>
         </div>
+      ) : null}
+      {isCameraHeldBack && !isCameraOff ? (
+        <HeldBackCameraNotice dense={dense} />
       ) : null}
       {isHandRaised ? (
         <div
