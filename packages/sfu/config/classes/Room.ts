@@ -6,6 +6,11 @@ import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identi
 import type { WebcamTopLayerDemand } from "@conclave/meeting-core/webcam-top-layer-demand";
 import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
+import {
+  ReportEvidence,
+  type RecordedMessage,
+  type SeatedPerson,
+} from "./ReportEvidence.js";
 import { RoomAiCredentials } from "../../server/roomAiCredentials.js";
 import { RoomApps } from "../../server/roomApps.js";
 import { newInviteCodeVersion } from "../../server/inviteCodeVersion.js";
@@ -332,6 +337,7 @@ export class Room {
   public displayNamesByKey: Map<string, string> = new Map();
   public handRaisedByUserId: Set<string> = new Set();
   private recentChatMessages: ChatMessage[] = [];
+  private readonly reportEvidence = new ReportEvidence();
   readonly aiCredentials = new RoomAiCredentials();
   private chatImageAssets: Map<string, RoomChatImageAsset> = new Map();
   private chatImageExpiryTimers: Map<string, NodeJS.Timeout> = new Map();
@@ -1827,6 +1833,8 @@ export class Room {
       }
       this.pendingDisconnects.delete(clientId);
     }
+    const departing = this.personAtSeat(clientId);
+    if (departing) this.reportEvidence.recordDeparture(departing);
     if (client) {
       if (this.gameGeneration?.requestedBy === clientId) {
         this.gameGeneration.controller.abort();
@@ -2234,6 +2242,10 @@ export class Room {
   // are intentionally excluded: they are only ever delivered to the sender and
   // target, so they must not be replayed to other participants on join.
   recordChatMessage(message: ChatMessage): void {
+    this.reportEvidence.recordMessage(
+      message,
+      (userId) => this.userKeysById.get(userId) ?? userId,
+    );
     if (message.isDirect) {
       return;
     }
@@ -2248,6 +2260,27 @@ export class Room {
 
   getChatHistorySnapshot(): ChatMessage[] {
     return this.recentChatMessages.slice();
+  }
+
+  personAtSeat(userId: string): SeatedPerson | null {
+    const userKey = this.userKeysById.get(userId);
+    if (!userKey || !this.clients.has(userId)) return null;
+    return {
+      userId,
+      userKey,
+      displayName: this.displayNamesByKey.get(userKey) ?? userKey,
+    };
+  }
+
+  personForReport(userId: string): SeatedPerson | null {
+    return this.personAtSeat(userId) ?? this.reportEvidence.departed(userId);
+  }
+
+  messageForReport(
+    messageId: string,
+    reporterKey: string,
+  ): RecordedMessage | null {
+    return this.reportEvidence.messageSeenBy(messageId, reporterKey);
   }
 
   /**
@@ -3683,6 +3716,7 @@ export class Room {
     this.guestRecords.clear();
     this.guestIdentitiesToRelease.clear();
     this.admissions.clear();
+    this.reportEvidence.clear();
     this.shownRowByGuest.clear();
     this.lobbyGuestsToRefresh.clear();
     this.lobbyOutcomes.clear();

@@ -352,7 +352,7 @@ describe("wordle team modes", () => {
       vi.setSystemTime(roundDeadline + 1);
       expect(s.applyMove(first, "guess", { word: "AALII" })).toEqual({
         ok: false,
-        error: "Wordle is not accepting guesses right now",
+        error: "Letters is not accepting guesses right now",
         changed: true,
       });
       expect(s.getPublicState(roundDeadline + 1).phase).toBe("results");
