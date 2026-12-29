@@ -15,6 +15,7 @@ import {
   clearWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
   hashWebinarInviteCode,
+  holdWebinarLinkSlug,
   rotateWebinarLinkSlug,
   setCustomWebinarLinkSlug,
   setWebinarInviteCodeHash,
@@ -25,7 +26,7 @@ import type { Room } from "../../../config/classes/Room.js";
 import { forgetLostSeat, type ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
-import { getRoomChannelId, saveRoomRunning } from "../../rooms.js";
+import { getRoomChannelId, noteRoomRunning, saveRoomRunning } from "../../rooms.js";
 import { notifyRoomConfig, saveLiveWebinarCode } from "../../scheduledWebinarScheduler.js";
 import { STORE_UNAVAILABLE_MESSAGE } from "../../http/controlPlaneReplies.js";
 import { Logger } from "../../../utilities/loggers.js";
@@ -100,17 +101,15 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
       );
       return saved?.ok ? null : saved?.message ?? STORE_UNAVAILABLE_MESSAGE;
     }
-    const before = {
-      inviteCodeHash: webinarConfig.inviteCodeHash,
-      inviteCodeVersion: webinarConfig.inviteCodeVersion,
-    };
-    if (!setWebinarInviteCodeHash(webinarConfig, inviteCodeHash)) return null;
-    if (await saveRoomRunning(state, room)) {
-      notify(room.channelId);
-      return null;
+    if (!(await saveRoomRunning(state, room, { webinarInviteCodeHash: inviteCodeHash }))) {
+      return STORE_UNAVAILABLE_MESSAGE;
     }
-    if (webinarConfig.inviteCodeHash === inviteCodeHash) Object.assign(webinarConfig, before);
-    return STORE_UNAVAILABLE_MESSAGE;
+    if (webinarConfig.scheduledWebinarId) return saveCode(room, inviteCodeHash);
+    if (setWebinarInviteCodeHash(webinarConfig, inviteCodeHash)) {
+      noteRoomRunning(state, room);
+      notify(room.channelId);
+    }
+    return null;
   };
 
   socket.on(
@@ -146,6 +145,7 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
         return;
       }
 
+      let releaseLinkSlug: (() => void) | undefined;
       try {
         const update = { ...(data ?? {}) };
         if (Object.prototype.hasOwnProperty.call(update, "inviteCode")) {
@@ -187,6 +187,14 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
           channelId: room.channelId,
         });
         if (update.inviteCode !== undefined) {
+          if (requestedLinkSlug) {
+            releaseLinkSlug = holdWebinarLinkSlug({
+              webinarConfig: getOrCreateWebinarRoomConfig(state.webinarConfigs, room.channelId),
+              webinarLinks: state.webinarLinks,
+              room,
+              slug: requestedLinkSlug,
+            });
+          }
           const error = await saveCode(
             room,
             update.inviteCode ? hashWebinarInviteCode(update.inviteCode) : null,
@@ -266,6 +274,8 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
         });
       } catch (error) {
         respond(callback, { error: (error as Error).message });
+      } finally {
+        releaseLinkSlug?.();
       }
     },
   );

@@ -223,6 +223,21 @@ export const assertWebinarUpdateFits = (options: {
   if (linkSlug) freeWebinarLinkSlug(webinarLinks, channelId, linkSlug);
 };
 
+export const holdWebinarLinkSlug = (options: {
+  webinarConfig: Pick<WebinarRoomConfig, "linkSlug">;
+  webinarLinks: Map<string, WebinarLinkTarget>;
+  room: Pick<Room, "channelId" | "id" | "clientId">;
+  slug: string;
+}): (() => void) => {
+  const { webinarConfig, webinarLinks, room } = options;
+  const slug = freeWebinarLinkSlug(webinarLinks, room.channelId, options.slug);
+  upsertWebinarLinkTarget(webinarLinks, slug, room);
+  const held = webinarLinks.get(slug);
+  return () => {
+    if (webinarConfig.linkSlug !== slug && webinarLinks.get(slug) === held) webinarLinks.delete(slug);
+  };
+};
+
 export const setCustomWebinarLinkSlug = (options: {
   webinarConfig: WebinarRoomConfig;
   webinarLinks: Map<string, WebinarLinkTarget>;

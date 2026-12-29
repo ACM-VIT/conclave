@@ -36,6 +36,30 @@ const editSchedule = async (stores: Durable, id: string, patch: Parameters<typeo
   if (!saved.ok) throw new Error(saved.message);
 };
 
+const holdable = () => {
+  let gate: { opened: Promise<unknown>; reached: () => void } | null = null;
+  return {
+    through: async <T>(write: () => Promise<T>): Promise<T> => {
+      const held = gate;
+      held?.reached();
+      await held?.opened;
+      return write();
+    },
+    hold: () => {
+      let open!: () => void;
+      let fail!: (reason: Error) => void;
+      let reached!: () => void;
+      const waiting = new Promise<void>((resolve) => (reached = resolve));
+      const opened = new Promise<void>((resolve, reject) => {
+        open = () => ((gate = null), resolve());
+        fail = (reason) => ((gate = null), reject(reason));
+      });
+      gate = { opened, reached };
+      return { waiting, open, fail };
+    },
+  };
+};
+
 const twoSfus = async (stores: Durable = durable()) => ({
   stores,
   first: await startSfu(stores),
@@ -171,6 +195,88 @@ describe("a webinar whose code cannot be read", () => {
 
     expect(await answers(sfu, linkSlug, "Eve", [LIVE, CODE])).toMatchObject([WRONG_CODE, WATCHING]);
     expect(await stores.schedule.read(webinarById(id))).toMatchObject({ requiresInviteCode: true });
+  });
+});
+
+describe("while the code of an unscheduled webinar is being saved", () => {
+  const slowToSave = async () => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    const recovery: Durable["recovery"] = {
+      ...stores.recovery,
+      write: (...record) => through(() => stores.recovery.write(...record)),
+    };
+    const sfu = await startSfu({ ...stores, recovery });
+    const host = await hostOf(sfu, ROOM);
+    return { stores, sfu, host, hold };
+  };
+
+  it("asks for the old one until the save is through", async () => {
+    const { sfu, host, hold } = await slowToSave();
+    await host.ask("webinar:updateConfig", { enabled: true, inviteCode: CODE });
+    const { slug } = await host.ask("webinar:generateLink");
+    const save = hold();
+    const answer = host.tell("webinar:updateConfig", { inviteCode: null });
+    await save.waiting;
+
+    expect(await answers(sfu, slug, "Eve", [undefined])).toEqual([NEEDS_CODE]);
+    save.fail(new Error("the disk is full"));
+    expect(await answer).toEqual({ error: "Couldn't save, try again." });
+    expect(await answers(sfu, slug, "Eve", [undefined])).toEqual([NEEDS_CODE]);
+  });
+
+  it("is not lost to another change to the call made in between", async () => {
+    const { stores, sfu, host, hold } = await slowToSave();
+    await host.ask("webinar:updateConfig", { enabled: true });
+    const save = hold();
+    const answer = host.ask("webinar:updateConfig", { inviteCode: LIVE });
+    await save.waiting;
+    sfu.state.rooms.get(`conclave:${ROOM}`)!.grantHost("max@example.test", "promoted");
+    save.open();
+    await answer;
+
+    const second = await startSfu(stores);
+    const next = await hostOf(second, ROOM);
+    expect(await next.ask("webinar:getConfig")).toMatchObject({ requiresInviteCode: true });
+  });
+});
+
+describe("a link asked for together with a new code", () => {
+  const slowSchedule = async () => {
+    const stores = durable();
+    const { through, hold } = holdable();
+    const schedule: ControlPlaneStore = {
+      ...stores.schedule,
+      commit: (command) => through(() => stores.schedule.commit(command)),
+    };
+    const sfu = await startSfu({ ...stores, schedule });
+    const { roomId } = await scheduled(stores);
+    const host = await hostOf(sfu, roomId);
+    const { who, sessionId } = account("Max");
+    const other = await sit(sfu, who, { roomId: "def-mnop-xyz", sessionId, opens: true });
+    await other.join();
+    return { host, other, save: hold() };
+  };
+  const TAKEN = { error: "This webinar link code is already in use." };
+
+  it("cannot be taken by another webinar while the code is being saved", async () => {
+    const { host, other, save } = await slowSchedule();
+    const answer = host.tell("webinar:updateConfig", { inviteCode: LIVE, linkSlug: "keynote" });
+    await save.waiting;
+
+    expect(await other.tell("webinar:updateConfig", { linkSlug: "keynote" })).toEqual(TAKEN);
+    save.open();
+    expect(await answer).toMatchObject({ config: { requiresInviteCode: true, linkSlug: "keynote" } });
+  });
+
+  it("is free again when the code could not be saved", async () => {
+    const { host, other, save } = await slowSchedule();
+    const answer = host.tell("webinar:updateConfig", { inviteCode: LIVE, linkSlug: "keynote" });
+    await save.waiting;
+    save.fail(new Error("the store is down"));
+
+    expect(await answer).toEqual({ error: "Couldn't save, try again." });
+    expect(await other.ask("webinar:updateConfig", { linkSlug: "keynote" })).toMatchObject({ config: { linkSlug: "keynote" } });
   });
 });
 

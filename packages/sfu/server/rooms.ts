@@ -16,7 +16,7 @@ import { roomBooking, roomInviteeDecision, updateRoomInvitation, type RoomBookin
 import { meetingByRoomCode } from "./controlPlane/meetingCommands.js";
 import { cleanupRoomBrowser } from "./socket/handlers/sharedBrowserHandlers.js";
 import type { DeferredRoomWrites, SfuState } from "./state.js";
-import type { RecalledRoom } from "./roomRecoveryLedger.js";
+import type { RecalledRoom, RoomRecoverySnapshot } from "./roomRecoveryLedger.js";
 import { holdsRoomLease, type LeasedRoom } from "./roomLease.js";
 import { clearWebinarLinkSlug, setWebinarInviteCodeHash } from "./webinar.js";
 import {
@@ -442,9 +442,13 @@ export const noteMeetingOver = (
   );
 };
 
-export const saveRoomRunning = (state: SfuState, room: Room): Promise<boolean> => {
+export const saveRoomRunning = (
+  state: SfuState,
+  room: Room,
+  staged: Partial<Pick<RoomRecoverySnapshot, "webinarInviteCodeHash">> = {},
+): Promise<boolean> => {
   if (!room.recordsItsCall) return Promise.resolve(true);
-  const record = state.roomRecovery.runningRecord(room);
+  const record = { ...state.roomRecovery.runningRecord(room), ...staged };
   return writeSharedRoomState(state, room, "its recovery record", (generation) =>
     state.roomRecovery.saveRecord(room, record, generation),
   );

@@ -13,7 +13,7 @@ Nothing limited wrong codes either. Hosts pick short codes, and a guess cost one
 
 The code of a scheduled webinar lives in its schedule, wherever the host set it. Host controls commits it there first and changes the room only once that is saved, so the later of two changes wins by revision. Every attendee join reads the schedule and applies it to the room before the code is checked, also on a link the host replaced.
 
-An unscheduled webinar has no schedule, so its code goes in the room's recovery record (ADR 0027), as the same HMAC, and comes back with the call. Webinar mode and the link do not come back: the old link lets nobody in until the host turns the webinar on again.
+An unscheduled webinar has no schedule, so its code goes in the room's recovery record (ADR 0027), as the same HMAC, and comes back with the call. The room keeps its old code until that record is saved, and then saves once more, since another change to the call may have written the old code in between. Webinar mode and the link do not come back: the old link lets nobody in until the host turns the webinar on again.
 
 A schedule that says it has a code but holds none that can be read gets a code nothing matches, so nobody comes in until the host sets a new one.
 
@@ -22,7 +22,7 @@ Wrong codes are counted per webinar on the SFU that has the room. A person, by a
 ## Consequences
 
 - A code set live holds for the rest of the webinar, on every server, and shows in the schedule.
-- The host is told when a code cannot be saved, in the schedule or in the recovery record, and the old one stays. A change that also holds something not valid, such as a taken link, changes nothing.
+- The host is told when a code cannot be saved, in the schedule or in the recovery record, and the old one stays. A change that also holds something not valid, such as a taken link, changes nothing. A new link in the same change is held for the webinar while its code is being saved, so no other webinar can take it.
 - A guest on the same network as someone guessing hard can be told to wait. Signing in gets past that, because an account only has its own budget. Other networks notice nothing.
 - The network is the peer's address, or the last address in `X-Forwarded-For` when the peer is this machine. The proxy in front of the SFU has to add the address it saw, which Caddy does. Without it all guests share one budget.
 - An IPv6 network is its first 64 bits, since one household can use any address in them.
@@ -40,7 +40,8 @@ Wrong codes are counted per webinar on the SFU that has the room. A person, by a
 
 - `packages/sfu/server/scheduledWebinarScheduler.ts`: `saveLiveWebinarCode`, `applyScheduledRoomControls`
 - `packages/sfu/server/controlPlane/webinarCommands.ts`: `setWebinarInviteCode`
-- `packages/sfu/server/webinar.ts`: `UNREADABLE_INVITE_CODE_HASH`, `unscheduledCodeOf`
+- `packages/sfu/server/socket/handlers/webinarHandlers.ts`: `saveCode`
+- `packages/sfu/server/webinar.ts`: `UNREADABLE_INVITE_CODE_HASH`, `unscheduledCodeOf`, `holdWebinarLinkSlug`
 - `packages/sfu/server/webinarCodeGuesses.ts`: `createWebinarCodeGuesses`, `networkOf`
 - `packages/sfu/server/apps/authority/rate.ts`: `RateBuckets`
 - `packages/sfu/test/webinar-code-kept.test.ts`, `packages/sfu/test/webinar-code-guesses.test.ts`

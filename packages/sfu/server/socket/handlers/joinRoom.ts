@@ -1015,10 +1015,17 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             !isGuestUserKey(userKey) ||
             roomGuestProof !== undefined ||
             (guestProof !== undefined && room.guestProofOf(userKey) === guestProof);
+          const recordableLink = guestLink?.recordable ? guestLink : undefined;
+          const canFollowFormerSeats = !guestLink || guestLink.recordable;
+          const reclaimsOwnSeat =
+            existingClient?.isWebinarAttendee ||
+            staleSameIdentitySeats.some(
+              (seat) => seat.isWebinarAttendee && (!seat.isFormerSeat || canFollowFormerSeats),
+            );
           const isAlreadyLetIn =
             provesWhoTheyAre &&
-            (reclaimingWebinarSeat ||
-              (room.isWebinarDemotedUserKey(userKey, roomGuestProof, guestLink?.recordable ? guestLink : undefined) &&
+            (reclaimsOwnSeat ||
+              (room.isWebinarDemotedUserKey(userKey, roomGuestProof, recordableLink) &&
                 !room.needsReadmission(userKey, guestProof, guestLink)));
 
           if (inviteCodeHash && !isAlreadyLetIn) {

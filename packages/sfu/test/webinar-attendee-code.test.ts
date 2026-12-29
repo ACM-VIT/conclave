@@ -134,6 +134,10 @@ describe("coming back without the code", () => {
     }
     const oneTooMany = alsoShowing(pass(MAX_BROWSER_GUEST_PASSES), pass(0));
 
+    const lastWatching = pass(MAX_BROWSER_GUEST_PASSES - 1);
+    const inTheSameTab = { ...alsoShowing(oneTooMany, lastWatching), sessionId: lastWatching.sessionId };
+
+    expect((await watchAs(sfu, slug, inTheSameTab)).answer).toEqual(NEEDS_CODE);
     expect((await watchAs(sfu, slug, oneTooMany)).answer).toEqual(NEEDS_CODE);
     expect((await watchAs(sfu, slug, oneTooMany, CODE)).answer).toMatchObject(WATCHING);
   });
