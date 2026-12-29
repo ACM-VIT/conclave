@@ -9,7 +9,7 @@ import { arch, cpus, platform, release, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { evaluate, waitForEvaluation } from "./cdp.mjs";
 import { compareQualityMatrices } from "./comparison.mjs";
-import { assessConsumerGenerationReset } from "./consumer-generation-reset.mjs";
+import { assessStartupConsumerReplacement } from "./consumer-generation-reset.mjs";
 import {
   buildArmSamplerExpression,
   buildBeginSamplerExpression,
@@ -2199,7 +2199,7 @@ const runProfile = async (profile, repetition) => {
       receiverCount,
       receiverConsumer: mediaPathStability.assessment?.consumer ?? null,
     });
-    measurement.consumerGenerationReset = assessConsumerGenerationReset({
+    measurement.consumerGenerationReset = assessStartupConsumerReplacement({
       codecScenario,
       receiverCount,
       expectedProducerId,
