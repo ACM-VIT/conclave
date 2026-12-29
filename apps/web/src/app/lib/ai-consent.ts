@@ -249,26 +249,30 @@ export const saveToldCompanies = (
 };
 
 const GAME_ANSWERS_STORAGE_KEY = "conclave:game-answers";
+const GAME_ANSWERS_KEPT_GAMES = 20;
 const gameAnswersChoiceSchema = z.object({
   instanceId: z.string(),
   answers: z.partialRecord(aiConsentCompanySchema, z.boolean()),
 });
+const gameAnswersChoicesSchema = z.array(gameAnswersChoiceSchema).catch([]);
 export type GameAnswersChoice = z.infer<typeof gameAnswersChoiceSchema>;
 
-export const readGameAnswersChoice = (): GameAnswersChoice | null => {
+export const readGameAnswersChoices = (): GameAnswersChoice[] => {
   try {
-    const stored: unknown = JSON.parse(
-      window.sessionStorage.getItem(GAME_ANSWERS_STORAGE_KEY) ?? "null",
+    return gameAnswersChoicesSchema.parse(
+      JSON.parse(window.sessionStorage.getItem(GAME_ANSWERS_STORAGE_KEY) ?? "null"),
     );
-    return gameAnswersChoiceSchema.safeParse(stored).data ?? null;
   } catch {
-    return null;
+    return [];
   }
 };
 
-export const saveGameAnswersChoice = (choice: GameAnswersChoice): void => {
+export const saveGameAnswersChoices = (choices: readonly GameAnswersChoice[]): void => {
   try {
-    window.sessionStorage.setItem(GAME_ANSWERS_STORAGE_KEY, JSON.stringify(choice));
+    window.sessionStorage.setItem(
+      GAME_ANSWERS_STORAGE_KEY,
+      JSON.stringify(choices.slice(-GAME_ANSWERS_KEPT_GAMES)),
+    );
   } catch {}
 };
 

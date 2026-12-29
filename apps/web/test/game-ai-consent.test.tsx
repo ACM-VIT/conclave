@@ -262,6 +262,21 @@ describe("a player of a game that AI judges", () => {
     expect(await answer("cloudberry")).toMatchObject({ agreedCompanies: ["cloudflare"] });
   });
 
+  it("keeps Play Without in one game after the same answer in another", async () => {
+    await enter();
+    await play("lobby");
+    await press("Play Without");
+    await play("lobby", { instanceId: "game-2" });
+    await press("Play Without");
+    saveAiConsent("gameAnswers", ["cloudflare"]);
+
+    await play("lobby");
+    expect(sheet()).toBeNull();
+    await play("prompt");
+    expect(container.textContent).toContain(LISTED_ONLY);
+    expect(await answer("cloudberry")).toMatchObject({ agreedCompanies: [] });
+  });
+
   it.each(["ready", "prompt", "fuse"])(
     "has no question on the screen in %s, not even an open one, and is asked at the next break",
     async (phase) => {
