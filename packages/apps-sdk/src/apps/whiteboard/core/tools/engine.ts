@@ -1,7 +1,7 @@
-import type { Point, WhiteboardElement } from "../model/types";
+import type { ArrowElement, Point, WhiteboardElement } from "../model/types";
 import { createId, addElement, updateElement, removeElement, getPageElements } from "../doc/index";
 import { hitTestElement, translateElement } from "../model/geometry";
-import { snapArrow } from "./arrowSnap";
+import { isArrow, isAttachedArrow, placeArrow, pullArrow, snapArrow } from "./arrowSnap";
 import type * as Y from "yjs";
 
 export type ToolKind =
@@ -65,6 +65,7 @@ export class ToolEngine {
   private dragStart: Point | null = null;
   private lastPoint: Point | null = null;
   private selectedId: string | null = null;
+  private grabbedArrow: ArrowElement | null = null;
 
   constructor(doc: Y.Doc, pageId: string, tool: ToolKind, settings: ToolSettings) {
     this.doc = doc;
@@ -91,6 +92,7 @@ export class ToolEngine {
 
   setPage(pageId: string) {
     this.pageId = pageId;
+    this.grabbedArrow = null;
     this.activeElementId = null;
     this.dragStart = null;
     this.lastPoint = null;
@@ -215,11 +217,8 @@ export class ToolEngine {
     if (this.tool === "select") {
       const elements = getPageElements(this.doc, this.pageId);
       const hit = [...elements].reverse().find((element) => hitTestElement(element, point));
-      if (hit) {
-        this.selectedId = hit.id;
-      } else {
-        this.selectedId = null;
-      }
+      this.selectedId = hit?.id ?? null;
+      this.grabbedArrow = hit && isAttachedArrow(hit) ? hit : null;
       return;
     }
   }
@@ -256,19 +255,18 @@ export class ToolEngine {
       const elements = getPageElements(this.doc, this.pageId);
       const element = elements.find((item) => item.id === this.activeElementId);
       if (!element || element.type !== "shape") return;
-      let start: Point = this.dragStart;
-      let end: Point = point;
-      if (element.shape === "arrow") {
-        const others = elements.filter((item) => item.id !== element.id);
-        ({ start, end } = snapArrow(this.dragStart, point, others));
-      }
-      const next = {
-        ...element,
-        x: start.x,
-        y: start.y,
-        width: end.x - start.x,
-        height: end.y - start.y,
-      };
+      const next = isArrow(element)
+        ? placeArrow(
+            element,
+            snapArrow(this.dragStart, point, elements, { excludeIds: [element.id] }),
+          )
+        : {
+            ...element,
+            x: this.dragStart.x,
+            y: this.dragStart.y,
+            width: point.x - this.dragStart.x,
+            height: point.y - this.dragStart.y,
+          };
       updateElement(this.doc, this.pageId, next);
       this.lastPoint = point;
       return;
@@ -286,7 +284,10 @@ export class ToolEngine {
       const dx = point.x - this.lastPoint.x;
       const dy = point.y - this.lastPoint.y;
       if (dx === 0 && dy === 0) return;
-      const next = translateElement(element, dx, dy);
+      const next = this.grabbedArrow
+        ? pullArrow(this.grabbedArrow, this.dragStart, point)
+        : translateElement(element, dx, dy);
+      if (next === this.grabbedArrow && isAttachedArrow(element)) return;
       updateElement(this.doc, this.pageId, next);
       this.lastPoint = point;
       return;
@@ -318,6 +319,7 @@ export class ToolEngine {
     }
     this.dragStart = null;
     this.lastPoint = null;
+    this.grabbedArrow = null;
     this.activeElementId = null;
   }
 

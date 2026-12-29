@@ -8,4 +8,7 @@ export const AI_GENERATION_LIMITS = {
   gameAckTimeoutMs: 1_815_000,
   relayContentChars: 512_000,
   relayReasoningChars: 128_000,
+  relayTasks: 32,
+  relayTaskIdChars: 120,
+  relayTaskQueryChars: 600,
 } as const;

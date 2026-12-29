@@ -1,4 +1,4 @@
-import { getBoundsForElement, type Bounds } from "../model/geometry";
+import { getBoundsForElement, rotateAround, type Bounds } from "../model/geometry";
 import type { WhiteboardElement } from "../model/types";
 
 export type ResizeHandle = "nw" | "ne" | "sw" | "se";
@@ -38,19 +38,6 @@ export const getResizedBounds = (
   const x = Math.max(point.x, left + minWidth);
   const y = Math.max(point.y, top + minHeight);
   return { x: left, y: top, width: x - left, height: y - top };
-};
-
-export const rotateAround = (
-  point: { x: number; y: number },
-  center: { x: number; y: number },
-  rotation: number
-) => {
-  const dx = point.x - center.x;
-  const dy = point.y - center.y;
-  return {
-    x: center.x + dx * Math.cos(rotation) - dy * Math.sin(rotation),
-    y: center.y + dx * Math.sin(rotation) + dy * Math.cos(rotation),
-  };
 };
 
 const boundsCenter = (bounds: Bounds) => ({

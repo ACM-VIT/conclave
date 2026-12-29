@@ -3,7 +3,7 @@ import {
   AI_PROVIDERS,
   getProviderApiKey,
   isProviderApiKey,
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   getResponseProvider,
   isResponseModel,
   type AiEnvironment,
@@ -140,7 +140,7 @@ export class RoomAiCredentials {
       isTextProvider(provider) &&
       !getProviderApiKey(env, provider)
     ) {
-      this.#assistantModel = AI_RESPONSE_MODELS.find(
+      this.#assistantModel = CURRENT_RESPONSE_MODELS.find(
         (model) => model.provider === provider,
       )!.id;
     }
