@@ -76,6 +76,7 @@ interface UseConnectionQualityOptions {
 }
 
 const DEFAULT_INTERVAL_MS = 2000;
+const RECEIVER_REPORT_MAX_AGE_MS = 5_000;
 
 const RTT_FAIR_MS = 250;
 const RTT_POOR_MS = 500;
@@ -305,9 +306,11 @@ function readReport(report: RTCStatsReport): ReportSignals {
   const outboundMedia = createEmptyMediaCounterSample(timestampMs);
   const inboundMedia = createEmptyMediaCounterSample(timestampMs);
   const codecMimeTypes = new Map<string, string>();
+  let readAt = 0;
 
   report.forEach((raw) => {
     const stat = raw as unknown as Record<string, unknown>;
+    readAt = Math.max(readAt, num(stat, "timestamp") ?? 0);
     if (stat.type !== "codec") return;
     const id = typeof stat.id === "string" ? stat.id : null;
     const mimeType = typeof stat.mimeType === "string" ? stat.mimeType : null;
@@ -385,23 +388,25 @@ function readReport(report: RTCStatsReport): ReportSignals {
         );
       }
     } else if (type === "remote-inbound-rtp") {
+      const lost = num(stat, "packetsLost");
+      const received = num(stat, "packetsReceived");
+      if (lost != null) remotePacketsLost += Math.max(0, lost);
+      if (received != null) {
+        remotePacketsReceived += Math.max(0, received);
+      }
+      const reportedAt = num(stat, "timestamp") ?? readAt;
+      if (readAt - reportedAt > RECEIVER_REPORT_MAX_AGE_MS) return;
       const rtt = num(stat, "roundTripTime");
       if (rtt != null) {
         rttMs = maxNullable(rttMs, rtt * 1000);
       }
       const jitter = num(stat, "jitter");
-      const lost = num(stat, "packetsLost");
-      const received = num(stat, "packetsReceived");
       const fractionLost = normalizeFractionLost(num(stat, "fractionLost"));
       if (jitter != null) {
         const jitterWeight =
           received != null && received > 0 ? Math.max(1, received) : 1;
         remoteInboundJitterWeightedMs += jitter * 1000 * jitterWeight;
         remoteInboundJitterWeight += jitterWeight;
-      }
-      if (lost != null) remotePacketsLost += Math.max(0, lost);
-      if (received != null) {
-        remotePacketsReceived += Math.max(0, received);
       }
       remoteInboundLossFraction = maxNullable(
         remoteInboundLossFraction,

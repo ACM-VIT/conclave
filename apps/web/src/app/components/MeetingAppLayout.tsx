@@ -32,6 +32,7 @@ interface MeetingAppLayoutProps {
   fullStageBelowLarge?: boolean;
   localStream: MediaStream | null;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   isMuted: boolean;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
@@ -69,6 +70,7 @@ function MeetingAppLayout({
   fullStageBelowLarge = false,
   localStream,
   isCameraOff,
+  isCameraHeldBack = false,
   isMuted,
   isHandRaised,
   participants,
@@ -233,6 +235,7 @@ function MeetingAppLayout({
                   <LocalVideoTile
                     stream={localStream}
                     isCameraOff={isCameraOff}
+                    isCameraHeldBack={isCameraHeldBack}
                     isMuted={isMuted}
                     isHandRaised={isHandRaised}
                     isMirrorCamera={isMirrorCamera}

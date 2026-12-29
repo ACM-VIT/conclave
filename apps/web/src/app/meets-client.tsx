@@ -74,6 +74,7 @@ import { useMeetState } from "./hooks/useMeetState";
 import { useRoomAi, type RoomAiController } from "./hooks/useRoomAi";
 import { useMeetTts } from "./hooks/useMeetTts";
 import { useWebcamReceiverCapacityProof } from "./hooks/useWebcamReceiverCapacityProof";
+import { useWeakUplinkCamera } from "./hooks/useWeakUplinkCamera";
 import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
@@ -1295,6 +1296,7 @@ export default function MeetsClient({
   const isParticipantCameraActivationBlocked =
     !isAdminFlag && !isParticipantVideoAllowed;
 
+  const [isCameraHeldBack, setIsCameraHeldBack] = useState(false);
   const {
     showPermissionHint,
     screenShareControlState,
@@ -1323,6 +1325,7 @@ export default function MeetsClient({
     isMuted,
     setIsMuted,
     isCameraOff,
+    isCameraHeldBack,
     setIsCameraOff,
     cameraDisabled: viewSettings.audioOnlyMode,
     microphoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
@@ -3025,6 +3028,7 @@ export default function MeetsClient({
       activeSpeakerId: effectiveActiveSpeakerId,
       currentUserId: userId,
       isCameraOff,
+      isCameraHeldBack,
       isMuted,
       isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
       isCameraEnableDisabled: isParticipantCameraActivationBlocked,
@@ -3106,6 +3110,14 @@ export default function MeetsClient({
     roomId,
     socket: refs.socketRef.current,
     videoProducerRef: refs.videoProducerRef,
+  });
+  useWeakUplinkCamera({
+    connectionState,
+    isCameraOff,
+    producerTransportRef: refs.producerTransportRef,
+    videoProducerRef: refs.videoProducerRef,
+    onPause: socket.forgetCameraDelivery,
+    onHeldBackChange: setIsCameraHeldBack,
   });
   const soleReceiverCapacityProof = selectActiveWebcamReceiverCapacityProof(
     webcamReceiverCapacityProofCache,
@@ -3204,6 +3216,7 @@ export default function MeetsClient({
     receiverCapacityProofCache: webcamReceiverCapacityProofCache,
     roomId,
     isCameraOff,
+    isCameraHeldBack,
     participantCount,
     audioProducerRef: refs.audioProducerRef,
     videoProducerRef: refs.videoProducerRef,
@@ -3587,6 +3600,7 @@ export default function MeetsClient({
         onDevCameraStreamChange={setDevCameraStream}
         onPrejoinMediaCommit={handlePrejoinMediaCommit}
         isCameraOff={isCameraOff}
+        isCameraHeldBack={isCameraHeldBack}
         isMuted={isMuted}
         isHandRaised={isHandRaised}
         participants={participants}

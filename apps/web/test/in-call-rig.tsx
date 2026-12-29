@@ -6,7 +6,7 @@ import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMeetState } from "../src/app/hooks/useMeetState";
 import { captureGeneration, captureHeldCanvas } from "../src/app/lib/media-captures";
-import { DEFAULT_MEDIA_QUALITY_SETTINGS } from "../src/app/lib/media-quality-settings";
+import { DEFAULT_MEDIA_QUALITY_SETTINGS, type MediaQualitySettings } from "../src/app/lib/media-quality-settings";
 import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellation";
 
 type Kind = "audio" | "video";
@@ -726,6 +726,8 @@ export type RigApi = {
   switchDevice: (kind: Kind, deviceId: string) => Promise<void>;
   setNoiseCancellation: (enabled: boolean) => void;
   setVideoEffects: (count: number) => void;
+  setCameraSettings: (camera: MediaQualitySettings["camera"]) => void;
+  setCameraHeldBack: (isHeldBack: boolean) => void;
 };
 
 const noop = () => {};
@@ -780,7 +782,9 @@ export const createInCallRig = async (
     const republishScreenShareRef = useRef(null);
     const getVideoPublishTrackRef = useRef(null);
     const connectionQualityRef = useRef(null);
-    const mediaQualitySettingsRef = useRef(DEFAULT_MEDIA_QUALITY_SETTINGS);
+    const [mediaQualitySettings, setMediaQualitySettings] = useState(DEFAULT_MEDIA_QUALITY_SETTINGS);
+    const mediaQualitySettingsRef = useRef(mediaQualitySettings);
+    const [isCameraHeldBack, setCameraHeldBack] = useState(false);
     const effectsActive = activeVideoEffectsCount > 0;
     const rawCamera =
       (state.localStream?.getVideoTracks().find((track) => track.readyState === "live") as unknown as FakeTrack | undefined) ?? null;
@@ -826,7 +830,8 @@ export const createInCallRig = async (
         setSelectedVideoInputDeviceId,
         isNoiseCancellationEnabled,
         videoQualityRef: refs.videoQualityRef,
-        mediaQualitySettings: DEFAULT_MEDIA_QUALITY_SETTINGS,
+        mediaQualitySettings,
+        isCameraHeldBack,
         mediaQualitySettingsRef,
         webcamCodecPolicyRef: refs.webcamCodecPolicyRef,
         dataSaverMode: false,
@@ -913,6 +918,12 @@ export const createInCallRig = async (
       },
       setNoiseCancellation,
       setVideoEffects,
+      setCameraSettings: (camera) => {
+        const next = { ...mediaQualitySettingsRef.current, camera };
+        mediaQualitySettingsRef.current = next;
+        setMediaQualitySettings(next);
+      },
+      setCameraHeldBack,
     };
     return null;
   }
