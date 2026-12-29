@@ -468,7 +468,7 @@ struct PPL3AdmissionsHandsTests {
     @Test func knockBannerStaysQuietWhileParticipantsIsCurrentAndDisablesItsAdmit() {
         let noticeInputs = StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: me, pendingUserIds: ["p-lee", "p-sam"])
         func knock(_ panel: String, pending: Bool = false) -> MeetingNotice? {
-            MeetingNoticePolicy.bannerCandidates(noticeInputs, hostNotice: nil, liveNotesEpisode: 0, currentPanel: panel,
+            MeetingNoticePolicy.bannerCandidates(noticeInputs, hostNotice: nil, currentPanel: panel,
                                                  platform: NoticePlatform.ios, knockPending: pending)
                 .first { $0.kind == NoticeKind.knock }
         }

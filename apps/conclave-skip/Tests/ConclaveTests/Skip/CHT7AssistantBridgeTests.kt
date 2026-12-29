@@ -50,7 +50,7 @@ class CHT7AssistantBridgeTests {
         assistant = AssistantAvailability.available)
 
     private fun presenter(messages: List<ChatMessageInput>): ChatPresenter {
-        val chat = ChatPresenter()
+        val chat = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
         chat.now = { base + 600_000.0 }
         chat.apply(inputs(messages), ChatInputChange.messages)
         return chat
@@ -173,6 +173,33 @@ class CHT7AssistantBridgeTests {
         chat.apply(inputs(listOf(answer("Launch moved. Details", ChatAssistantInput.make(isDone = true)))), ChatInputChange.assistant)
         assertEquals("assistantAnswered", chat.announcement?.kind)
         assertEquals("Launch moved.", chat.announcement?.text)
+    }
+
+    @Test
+    fun anAnswerCanBeReportedOnlyOnceTheServerHasIt() {
+        val store = store(Clock())
+        store.begin(answerId = "ans", question = "Roadmap?", questionMessageId = "q-1")
+        assertNotNull(store.handle(event(NativeConclaveAssistantStreamEventKind.done, relay = packet("Budget first.", true)), "ans"))
+        fun canReport() = presenter(listOf(answer(store.content("ans", ""), store.input("ans")))).rows.entry("ans").row.canReport
+        assertFalse(canReport())
+        assertEquals(listOf("ans"), store.answerIdsKeptFromAI().toList())
+        store.confirmInTheRoom(answerId = "ans")
+        assertTrue(canReport())
+        assertEquals(emptyList<String>(), store.answerIdsKeptFromAI().toList())
+    }
+
+    @Test
+    fun aQuestionAfterAFailedAnswerLeavesThatAnswerOut() {
+        val store = store(Clock())
+        store.begin(answerId = "a", question = "Roadmap?", questionMessageId = "q-1")
+        store.fail(answerId = "a", kind = AssistantErrorKind.generic)
+        val excluded = store.answerIdsKeptFromAI()
+        excluded.append("b")
+        val messages = listOf("q-1" to "Roadmap?", "a" to "No answer.", "b" to "Next answer.").map { (id, text) ->
+            ChatMessage(id = id, userId = local, displayName = "Jordan Lee", content = text, timestamp = skip.foundation.Date())
+        }
+        val history = ConclaveAssistantHistoryPolicy.items(messages = skip.lib.Array(messages), excludedIds = excluded)
+        assertEquals(listOf("Roadmap?"), history.toList().map { it.content })
     }
 
     @Test

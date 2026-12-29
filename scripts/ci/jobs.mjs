@@ -140,6 +140,7 @@ export const jobs = {
       { dir: ".", script: "check:native-test-stores" },
       { dir: ".", script: "test:native-test-stores" },
       { dir: ".", script: "check:native-game-fixtures" },
+      { dir: ".", script: "check:native-safety-fixture" },
       { dir: ".", script: "check:join-deadlines" },
       { dir: ".", script: "check:json-store-fixtures" },
       { dir: ".", script: "check:docker-context" },

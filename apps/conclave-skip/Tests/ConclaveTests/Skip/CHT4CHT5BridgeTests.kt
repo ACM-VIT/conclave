@@ -32,7 +32,7 @@ class CHT4CHT5BridgeTests {
             attachment = attachment)
 
     private fun presenter(attachment: ChatAttachmentState = ChatAttachmentState.none, log: MutableList<ChatCommandRequest>): ChatPresenter {
-        val chat = ChatPresenter()
+        val chat = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
         chat.now = { base + 600_000.0 }
         chat.apply(inputs(attachment), ChatInputChange.messages)
         chat.onCommand = { log.add(it) }
@@ -169,7 +169,7 @@ class CHT4CHT5BridgeTests {
     @Test
     fun webLinksFallBackToTheConfirmationWithoutACustomTabsActivity() {
         val context: Context = RuntimeEnvironment.getApplication()
-        val actions = ChatRowActions(ChatPresenter(), context)
+        val actions = ChatRowActions(ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make())), context)
         assertFalse(ChatLinkLauncher.openInCustomTab(context, "https://docs.example.com/agenda"))
         actions.openLink("https://docs.example.com/agenda")
         assertEquals("https://docs.example.com/agenda", actions.pendingExternalUrl)

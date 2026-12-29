@@ -18,13 +18,13 @@ struct STG5NoticePolicyTests {
     private func host(pending: [String] = [], count: Int = 4, isOffline: Bool = false, isCaptivePortal: Bool = false,
                       isOnHold: Bool = false, isAudioOnly: Bool = false, quality: ConnectionQuality = .good,
                       isRecovering: Bool = false, attempt: Int = 0, inFlight: Bool = false, snapshot: Bool = true,
-                      isHost: Bool = true, isAttendee: Bool = false, catchUp: Int = 0, liveNotes: LiveNotesState = .off,
+                      isHost: Bool = true, isAttendee: Bool = false, catchUp: Int = 0, liveNotes: String = "",
                       knockSound: Bool = false, handSound: Bool = false) -> StageNoticeInputs {
         StageNoticeInputs.make(callSession: 1, isAttendee: isAttendee, isHost: isHost, localUserId: "you", participantCount: count,
                                hasInitialPresenceSnapshot: snapshot, isOffline: isOffline, isCaptivePortal: isCaptivePortal,
                                isRecovering: isRecovering, reconnectAttempt: attempt, reconnectAttemptLimit: 5,
                                isRecoveryAttemptInFlight: inFlight, isOnHold: isOnHold, pendingUserIds: pending,
-                               pendingFirstName: pending.isEmpty ? "" : "Sam", liveNotes: liveNotes, catchUpMinutes: catchUp,
+                               pendingFirstName: pending.isEmpty ? "" : "Sam", liveNotesProviders: liveNotes, catchUpMinutes: catchUp,
                                isAudioOnly: isAudioOnly, connectionQuality: quality, knockSoundOn: knockSound,
                                handSoundOn: handSound)
     }
@@ -44,27 +44,27 @@ struct STG5NoticePolicyTests {
         return stage
     }
 
-    @Test func theBannerTableHasSeventeenRowsInPriorityOrder() {
+    @Test func theBannerTableIsInPriorityOrderWithoutTheNotice() {
         let notice = MeetingNoticePolicy.hostNoticeBanner(serial: 1, text: "Hi", level: "info", senderId: "r1", senderName: "Avery",
                                                           expiresAtMillis: 0)
         let first = StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", isOffline: true, isCaptivePortal: true,
                                            isRecovering: true, reconnectAttempt: 2, hasServerRestartNotice: true,
                                            isRecapPosting: true, isOnHold: true, pendingUserIds: ["w1"], pendingFirstName: "Sam",
                                            isScreenSharing: true, shareIssue: MeetingNoticePolicy.shareIssueRestoreFailed,
-                                           shareIssueSerial: 1, liveNotes: .live, catchUpMinutes: 3, isAudioOnly: true,
+                                           shareIssueSerial: 1, liveNotesProviders: "Sarvam", catchUpMinutes: 3, isAudioOnly: true,
                                            connectionQuality: .emergency, cameraPermissionRevoked: true,
                                            microphonePermissionRevoked: true, showsNotificationsPrime: true)
-        let android = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, liveNotesEpisode: 1, currentPanel: "",
+        let android = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, currentPanel: "",
                                                            platform: NoticePlatform.android)
         #expect(android.map(\.kind) == [NoticeKind.captivePortal, NoticeKind.reconnecting, NoticeKind.serverRestart,
-                                         NoticeKind.recapPosting, NoticeKind.onHold, NoticeKind.knock, NoticeKind.sharing,
-                                         NoticeKind.shareRestoreFailed, NoticeKind.hostNotice, NoticeKind.liveNotesStarted,
+                                         NoticeKind.recapPosting, NoticeKind.onHold, NoticeKind.knock,
+                                         NoticeKind.sharing, NoticeKind.shareRestoreFailed, NoticeKind.hostNotice,
                                          NoticeKind.catchUp, NoticeKind.audioOnly, NoticeKind.permission, NoticeKind.permission,
                                          NoticeKind.notificationsOff])
         let second = StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", isOffline: true, isAudioPaused: true,
                                             shareIssue: MeetingNoticePolicy.shareIssueNotSending, shareIssueSerial: 2,
                                             connectionQuality: .emergency)
-        let ios = MeetingNoticePolicy.bannerCandidates(second, hostNotice: nil, liveNotesEpisode: 0, currentPanel: "",
+        let ios = MeetingNoticePolicy.bannerCandidates(second, hostNotice: nil, currentPanel: "",
                                                        platform: NoticePlatform.ios)
         #expect(ios.map(\.kind) == [NoticeKind.offline, NoticeKind.audioPaused, NoticeKind.shareNotSending,
                                      NoticeKind.veryPoorConnection])
@@ -73,12 +73,12 @@ struct STG5NoticePolicyTests {
             priorities.insert(candidate.priority)
             #expect(candidate.lane == .banner && candidate.expiresAtMillis == 0)
         }
-        #expect(priorities == Set(1...17))
+        #expect(priorities == Set(1...16))
         for list in [android, ios] {
             #expect(list.map(\.priority) == list.map(\.priority).sorted())
         }
 
-        let iosAll = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, liveNotesEpisode: 1, currentPanel: "",
+        let iosAll = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, currentPanel: "",
                                                           platform: NoticePlatform.ios)
         #expect(iosAll.first?.kind == NoticeKind.offline)
         #expect(!iosAll.map(\.kind).contains(NoticeKind.captivePortal) && !iosAll.map(\.kind).contains(NoticeKind.notificationsOff))
@@ -222,7 +222,7 @@ struct STG5NoticePolicyTests {
         #expect(center.banner?.count == 0 && center.banner?.actions.isEmpty == true)
 
         let quiet = StageNoticeInputs.make(callSession: 1, isRecovering: true, isResumingFromBackground: true)
-        #expect(MeetingNoticePolicy.bannerCandidates(quiet, hostNotice: nil, liveNotesEpisode: 0, currentPanel: "",
+        #expect(MeetingNoticePolicy.bannerCandidates(quiet, hostNotice: nil, currentPanel: "",
                                                      platform: NoticePlatform.ios).isEmpty)
     }
 
@@ -230,13 +230,17 @@ struct STG5NoticePolicyTests {
         let banners: [StageFixtureState: String] = [
             .knock1: NoticeKind.knock, .offline: NoticeKind.offline, .serverRestart: NoticeKind.serverRestart,
             .onHold: NoticeKind.onHold, .audioPaused: NoticeKind.audioPaused, .shareStalled: NoticeKind.shareNotSending,
-            .hostNotice: NoticeKind.hostNotice, .hostNoticeLong: NoticeKind.hostNotice, .liveNotes: NoticeKind.liveNotesStarted,
-            .catchUp: NoticeKind.liveNotesStarted, .veryPoor: NoticeKind.veryPoorConnection,
+            .hostNotice: NoticeKind.hostNotice, .hostNoticeLong: NoticeKind.hostNotice,
+            .catchUp: NoticeKind.catchUp, .veryPoor: NoticeKind.veryPoorConnection,
             .permissionMicrophone: NoticeKind.permission,
         ]
         for (state, kind) in banners {
             #expect(StageFixtureSession(state: state).stage.banner?.kind == kind, "\(state.rawValue)")
         }
+        for state in [StageFixtureState.liveNotes, .catchUp] {
+            #expect(StageFixtureSession(state: state).stage.aiNotice?.kind == NoticeKind.liveNotesStarted, "\(state.rawValue)")
+        }
+        #expect(StageFixtureSession(state: .liveNotes).stage.banner == nil)
         let toasts: [StageFixtureState: String] = [
             .toastJoins: NoticeKind.joined, .toastHand: NoticeKind.handRaised, .toastFailure: NoticeKind.actionFailed,
             .toastChat: NoticeKind.chatPreview, .toastRoute: NoticeKind.routeChanged,
@@ -354,9 +358,9 @@ struct STG5NoticePolicyTests {
 
     @Test func attendeesSeeOnlyRecoveryBannersAndTheirHandResults() {
         let center = MeetingNoticeCenter()
-        _ = center.applyState(host(pending: ["w1"], isRecovering: true, isHost: false, isAttendee: true, liveNotes: .live), nowMillis: 0)
+        _ = center.applyState(host(pending: ["w1"], isRecovering: true, isHost: false, isAttendee: true, liveNotes: "Sarvam"), nowMillis: 0)
         #expect(center.banner?.kind == NoticeKind.reconnecting)
-        _ = center.applyState(host(pending: ["w1"], isHost: false, isAttendee: true, liveNotes: .live), nowMillis: 5_000)
+        _ = center.applyState(host(pending: ["w1"], isHost: false, isAttendee: true, liveNotes: "Sarvam"), nowMillis: 5_000)
         #expect(center.banner == nil)
         _ = center.post(join("a", "Avery"), nowMillis: 10_000)
         _ = center.post(StageEvent.make(kind: StageEventKind.chatPreview, userId: "r1", name: "Avery", messageId: "m1"), nowMillis: 10_001)

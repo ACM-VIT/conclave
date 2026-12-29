@@ -595,7 +595,9 @@ enum StageFixtureScript {
                                hasServerRestartNotice: hasServerRestartNotice, isOnHold: isOnHold, isAudioPaused: isAudioPaused,
                                pendingUserIds: pendingUserIds, pendingFirstName: pendingFirstName,
                                isScreenSharing: isScreenSharing, shareIssue: shareIssue,
-                               shareIssueSerial: shareIssue.isEmpty ? 0 : 1, liveNotes: liveNotes,
+                               shareIssueSerial: shareIssue.isEmpty ? 0 : 1,
+                               liveNotesProviders: AIProviderPolicy.encoded(
+                                   liveNotes == LiveNotesState.live ? [AIProviderPolicy.sarvam, AIProviderPolicy.anthropic] : []),
                                catchUpMinutes: catchUpMinutes, isAudioOnly: isAudioOnly, connectionQuality: connectionQuality,
                                microphonePermissionRevoked: microphonePermissionRevoked,
                                showsNotificationsPrime: showsNotificationsPrime)
@@ -902,6 +904,7 @@ final class StageFixtureSession {
         self.pattern = pattern
         self.forceScreenReader = forceScreenReader
         let owner = MeetingShellPresenter(defaults: IsolatedDefaults.make())
+        owner.aiConsent.applyRoom(AIConsentFixtures.room)
         shell = owner
         let stagePresenter = StagePresenter(shell: owner)
         stage = stagePresenter

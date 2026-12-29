@@ -325,6 +325,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -977,6 +978,11 @@ final class SocketIOManager {
         }
     }
 
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool {
+        let data = try await emitAllowingServerError(event: SocketEvent.conclaveAnswer, payload: packet)
+        return try JSONDecoder().decode(ConclaveAnswerResponse.self, from: data).success
+    }
+
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws {
         let request = SendReactionRequest(emoji: emoji, kind: kind, value: value, label: label)
         _ = try await emit(event: SocketEvent.sendReaction, payload: request)
@@ -1351,6 +1357,17 @@ final class SocketIOManager {
     func getTranscriptToken() async throws -> TranscriptTokenResponse {
         let data = try await emitAckOnly(event: SocketEvent.transcriptGetToken)
         return try JSONDecoder().decode(TranscriptTokenResponse.self, from: data)
+    }
+
+    func getRoomAIState() async throws -> RoomAIState {
+        let data = try await emitAckOnly(event: RoomAIState.settingsEvent)
+        return try JSONDecoder().decode(RoomAISettingsResponse.self, from: data).state
+    }
+
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
+        guard isConnected else { throw SocketError.notConnected }
+        let data = try await emitAllowingServerError(event: ReportSubmitRequest.event, payload: request)
+        return try JSONDecoder().decode(ReportSubmitResponse.self, from: data)
     }
 
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {
@@ -2499,6 +2516,13 @@ final class SocketIOManager {
                   let notification = self.decode(RoomRecoveryPassNotification.self, from: first),
                   NativeRoomIdNormalizer.matches(notification.roomId, self.activeRoomId) else { return }
             self.onRoomRecoveryPass?(notification)
+        }
+
+        socket.on(RoomAIState.changedEvent) { [weak self] data, _ in
+            guard let self, let first = data.first,
+                  self.socket === socket,
+                  let state = self.decode(RoomAIState.self, from: first) else { return }
+            self.onRoomAIChanged?(state)
         }
 
         socket.on(SocketEvent.serverRestarting) { [weak self] data, _ in

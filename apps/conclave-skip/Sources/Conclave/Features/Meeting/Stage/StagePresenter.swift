@@ -16,6 +16,7 @@ final class StagePresenter {
     private(set) var pipTarget: PipTargetChoice = PipTargetChoice.none
 
     private(set) var banner: MeetingNotice? = nil
+    private(set) var aiNotice: MeetingNotice? = nil
     private(set) var toast: MeetingNotice? = nil
     private(set) var queuedToasts: Int = 0
 
@@ -913,6 +914,7 @@ final class StagePresenter {
     func performNoticeAction(noticeId: String, actionId: String) {
         var target: MeetingNotice? = nil
         if let shown = banner, shown.id == noticeId { target = shown }
+        if let shown = aiNotice, shown.id == noticeId { target = shown }
         if let shown = toast, shown.id == noticeId { target = shown }
         guard let notice = target, notice.hasAction(actionId) else { return }
         switch actionId {
@@ -947,6 +949,10 @@ final class StagePresenter {
             openActivities(destination: PanelDestination.activitiesVote, targetId: "")
         case NoticeAction.stopSharing:
             shell.toggleScreenShare()
+        case NoticeAction.acknowledge:
+            notices.dismiss(id: notice.id, nowMillis: now())
+        case NoticeAction.leave:
+            _ = shell.leave()
         case NoticeAction.notNow:
             notices.dismiss(id: notice.id, nowMillis: now())
             if notice.kind == NoticeKind.notificationsOff {
@@ -999,7 +1005,7 @@ final class StagePresenter {
     func noticesReadout() -> String {
         let shownBanner = banner?.kind ?? "none"
         let shownToast = toast?.kind ?? "none"
-        return "banner=" + shownBanner + " toast=" + shownToast + " queued=" + String(queuedToasts) + " dropped="
+        return "banner=" + shownBanner + " ai=" + (aiNotice?.detail ?? "none") + " toast=" + shownToast + " queued=" + String(queuedToasts) + " dropped="
             + String(notices.droppedToasts) + " suspended=" + (notices.isToastLaneSuspended ? "1" : "0") + " chimes="
             + String(sounds.playCount)
     }
@@ -1026,7 +1032,7 @@ final class StagePresenter {
                 break
             }
         }
-        if notice.kind == NoticeKind.endFailed {
+        if notice.kind == NoticeKind.endFailed || notice.kind == NoticeKind.recapFailed {
 
             shell.requestEndForEveryone(from: MeetingConfirmationInvoker.call)
             return
@@ -1046,6 +1052,8 @@ final class StagePresenter {
     private func publishNotices() {
         let nextBanner = notices.banner
         if nextBanner != banner { banner = nextBanner }
+        let nextAINotice = notices.aiNotice
+        if nextAINotice != aiNotice { aiNotice = nextAINotice }
         let nextToast = notices.toast
         if nextToast != toast { toast = nextToast }
         let waiting = notices.queue.count

@@ -75,6 +75,7 @@ struct AccountSnapshot: Equatable {
     let guestName: String
     let outcome: AccountOutcomeKind
     let outcomeId: Int
+    let outcomeText: String
 
     var isBusy: Bool { !pendingProvider.isEmpty || isSigningOut || isDeleting }
 
@@ -84,7 +85,8 @@ struct AccountSnapshot: Equatable {
                                          providersState: ProvidersState.loading, offersApple: false, offersGoogle: false,
                                          showsAppleFootnote: false, pendingProvider: "", isSigningOut: false,
                                          isDeleting: false, errorKind: AccountErrorKind.none, context: AccountContext.none,
-                                         guestName: "", outcome: AccountOutcomeKind.none, outcomeId: 0)
+                                         guestName: "", outcome: AccountOutcomeKind.none, outcomeId: 0,
+                                         outcomeText: "")
 
     func revised(_ next: Int) -> AccountSnapshot {
         AccountSnapshot(revision: next, isSignedIn: isSignedIn, name: name, email: email, avatarSeed: avatarSeed,
@@ -92,7 +94,7 @@ struct AccountSnapshot: Equatable {
                         offersGoogle: offersGoogle, showsAppleFootnote: showsAppleFootnote,
                         pendingProvider: pendingProvider, isSigningOut: isSigningOut, isDeleting: isDeleting,
                         errorKind: errorKind, context: context, guestName: guestName, outcome: outcome,
-                        outcomeId: outcomeId)
+                        outcomeId: outcomeId, outcomeText: outcomeText)
     }
 }
 
@@ -148,6 +150,7 @@ struct AccountRequest: Equatable {
     let kind: AccountRequestKind
     let generation: Int
     let identityToken: String
+    let authorizationCode: String
     let nonce: String
     let fullName: String
     let email: String
@@ -157,13 +160,15 @@ struct AccountRequest: Equatable {
         kind: AccountRequestKind,
         generation: Int = 0,
         identityToken: String = "",
+        authorizationCode: String = "",
         nonce: String = "",
         fullName: String = "",
         email: String = "",
         guestName: String = ""
     ) -> AccountRequest {
-        AccountRequest(kind: kind, generation: generation, identityToken: identityToken, nonce: nonce,
-                       fullName: fullName, email: email, guestName: guestName)
+        AccountRequest(kind: kind, generation: generation, identityToken: identityToken,
+                       authorizationCode: authorizationCode, nonce: nonce, fullName: fullName, email: email,
+                       guestName: guestName)
     }
 }
 
@@ -208,6 +213,15 @@ enum AccountContextPolicy {
         if signInRequired { return AccountContext.signInRequired }
         if expired { return AccountContext.sessionExpired }
         return AccountContext.none
+    }
+}
+
+enum AccountDeletionPolicy {
+    static let plainSuccess = "Account deleted."
+
+    static func outcomeText(succeeded: Bool, serverMessage: String) -> String {
+        let text = serverMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        return succeeded && text == plainSuccess ? "" : text
     }
 }
 

@@ -22,6 +22,8 @@ final class ChatPresenter {
 
     private(set) var announcement: ChatAnnouncement? = nil
 
+    private(set) var returnedMessage: ChatReturnedMessage? = nil
+
     @ObservationIgnored private let rowStore = ChatRowStore()
 
     var timeline: ChatTimelineSnapshot {
@@ -36,6 +38,10 @@ final class ChatPresenter {
     @ObservationIgnored let drafts = ChatDraftStore()
 
     @ObservationIgnored let embeds = ChatEmbedStore()
+
+    @ObservationIgnored let report = ReportPresenter()
+
+    @ObservationIgnored let aiConsent: AIConsentPresenter
 
     @ObservationIgnored var onCommand: ((ChatCommandRequest) -> Void)? = nil
 
@@ -122,9 +128,16 @@ final class ChatPresenter {
     static let initialGateLineStatus = DelayedStatus(phase: DelayedStatusPhase.shown, value: ChatSendGate.notJoined.rawValue,
                                                      deadline: 0.0)
 
-    init() {
+    init(aiConsent: AIConsentPresenter) {
+        self.aiConsent = aiConsent
         embeds.onResolved = { [weak self] _ in
             self?.embedDidResolve()
+        }
+        report.isSenderHidden = { [weak self] userId in
+            self?.isSenderHidden(userId) ?? false
+        }
+        report.hideSender = { [weak self] userId in
+            self?.hideSender(userId: userId)
         }
     }
 
@@ -247,6 +260,7 @@ final class ChatPresenter {
         slowTasks = [:]
         slowRowIds = [:]
         rowStore.reset()
+        report.reset()
         drafts.reset()
         embeds.reset()
         embedURLCache = [:]
@@ -257,6 +271,7 @@ final class ChatPresenter {
         hiddenSenderNames = [:]
         hiddenSenderTimes = [:]
         replyRowId = ""
+        returnedMessage = nil
         privateToUserId = ""
         voiceModeOn = false
         inlineNotice = ChatFailure.none
@@ -333,9 +348,11 @@ final class ChatPresenter {
         let suppress = photoFileURL.isEmpty && ChatComposerPolicy.suppressesEmbeds(draft: trimmed, dismissedURL: url)
         flushDeferredRows()
         let reply = replyTarget
-        onCommand?(ChatCommandRequest.make(ChatCommandKind.send, rowId: reply?.id ?? "", messageId: reply?.serverId ?? "",
-                                           text: route.wireText, emoji: route.kind.rawValue, userId: implicitTarget,
-                                           fileURL: photoFileURL, flag: suppress))
+        let request = ChatCommandRequest.make(ChatCommandKind.send, rowId: reply?.id ?? "", messageId: reply?.serverId ?? "",
+                                              text: route.wireText, emoji: route.kind.rawValue, userId: implicitTarget,
+                                              fileURL: photoFileURL, flag: suppress)
+        let goesOut = route.kind != ChatRouteKind.assistant || allowsQuestion(request, text: text)
+        if goesOut { onCommand?(request) }
         if route.kind != ChatRouteKind.command {
             replyRowId = ""
 
@@ -347,7 +364,34 @@ final class ChatPresenter {
         }
         inlineNotice = ChatFailure.none
         publishComposer()
-        return ChatSendResult.dispatched
+        return goesOut ? ChatSendResult.dispatched : ChatSendResult.held
+    }
+
+    private func allowsQuestion(_ request: ChatCommandRequest, text: String) -> Bool {
+        let session = inputs.callSession
+        let draftKey = composer.draftKey
+        let giveBack: () -> Void = { [weak self] in
+            guard let self, self.inputs.callSession == session, self.returnedMessage == nil else { return }
+            self.returnedMessage = ChatReturnedMessage(draftKey: draftKey, text: text, replyRowId: request.rowId)
+        }
+        return aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            if self.inputs.gate == ChatSendGate.allowed { self.onCommand?(request) } else { giveBack() }
+        }, refused: giveBack)
+    }
+
+    func takeReturnedMessage(draft: String, key: String) -> String {
+        guard let message = returnedMessage else { return "" }
+        returnedMessage = nil
+        guard message.draftKey == key else {
+            if drafts.text(for: message.draftKey).isEmpty { drafts.setText(message.text, for: message.draftKey) }
+            return ""
+        }
+        let isFree = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && replyRowId.isEmpty
+            && composer.attachment.phase == ChatAttachmentPhase.none
+        guard isFree else { return "" }
+        if !message.replyRowId.isEmpty { beginReply(rowId: message.replyRowId) }
+        return message.text
     }
 
     func sendGif(_ gif: ChatGifAttachment) {
@@ -516,6 +560,9 @@ final class ChatPresenter {
     func retryAssistant(rowId: String) {
         let entry = rows.entry(for: rowId)
         guard let model = entry.assistant, model.canRetry else { return }
+        guard aiConsent.allowsAssistant(host: AIConsentHost.chat, key: "retry:" + rowId, proceed: { [weak self] in
+            self?.retryAssistant(rowId: rowId)
+        }) else { return }
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAssistant, rowId: rowId, messageId: entry.row.serverId))
     }
 
@@ -540,25 +587,25 @@ final class ChatPresenter {
 
     func hideSender(userId: String) {
         guard !userId.isEmpty, !isLocal(userId), userId != ConclaveAssistantChatIdentity.userId else { return }
-        if hiddenSenderIds.contains(userId) { return }
+        if isSenderHidden(userId) { return }
         hiddenSenderIds.append(userId)
-        hiddenSenderNames[userId] = displayName(userId)
+        hiddenSenderNames[userId] = senderName(userId)
         hiddenSenderTimes[userId] = now()
-        if privateToUserId == userId { privateToUserId = "" }
+        if isSenderHidden(privateToUserId) { privateToUserId = "" }
         onCommand?(ChatCommandRequest.make(ChatCommandKind.hideSender, userId: userId))
         rebuildRows(previousRowIds: currentTimeline.rowIds)
         publishComposer()
     }
 
     func showSender(userId: String) {
-        guard hiddenSenderIds.contains(userId) else { return }
+        guard let hiddenId = hiddenSenderId(for: userId) else { return }
         var kept: [String] = []
         for id in hiddenSenderIds {
-            if id != userId { kept.append(id) }
+            if id != hiddenId { kept.append(id) }
         }
         hiddenSenderIds = kept
-        hiddenSenderNames.removeValue(forKey: userId)
-        hiddenSenderTimes.removeValue(forKey: userId)
+        hiddenSenderNames.removeValue(forKey: hiddenId)
+        hiddenSenderTimes.removeValue(forKey: hiddenId)
         onCommand?(ChatCommandRequest.make(ChatCommandKind.showSender, userId: userId))
 
         suppressesNewRowTracking = true
@@ -566,8 +613,23 @@ final class ChatPresenter {
         suppressesNewRowTracking = false
     }
 
+    func reportMessage(rowId: String) {
+        let row = rows.entry(for: rowId).row
+        guard row.canReport else { return }
+        let target = row.kind == ChatRowKind.assistant
+            ? ReportTarget.assistantMessage(messageId: row.serverId, name: row.senderName)
+            : ReportTarget.message(messageId: row.serverId, senderId: row.senderId, senderName: row.senderName)
+        report.present(target, host: ReportHost.chat)
+    }
+
     func isSenderHidden(_ userId: String) -> Bool {
-        hiddenSenderIds.contains(userId)
+        hiddenSenderId(for: userId) != nil
+    }
+
+    private func hiddenSenderId(for userId: String) -> String? {
+        if hiddenSenderIds.isEmpty { return nil }
+        let person = ChatComposerPolicy.baseUserId(userId)
+        return hiddenSenderIds.first(where: { ChatComposerPolicy.baseUserId($0) == person })
     }
 
     func copyText(rowId: String) -> String {
@@ -603,7 +665,7 @@ final class ChatPresenter {
         for message in inputs.messages {
             let rowId = rowIdFor(message)
             if message.isOwn && !message.isAssistant { continue }
-            if hiddenSenderIds.contains(message.senderId) { continue }
+            if isSenderHidden(message.senderId) { continue }
             if known.contains(rowId) || closedSeenRowIds.contains(rowId) { continue }
             closedSeenRowIds.insert(rowId)
             if message.isHistory || message.isOwn { continue }
@@ -646,7 +708,7 @@ final class ChatPresenter {
         var messageIndex = 0
         while messageIndex < messages.count {
             let message = messages[messageIndex]
-            let hidden = !message.isOwn && hiddenSenderIds.contains(message.senderId)
+            let hidden = !message.isOwn && isSenderHidden(message.senderId)
             if !hidden {
                 items.append(ChatTimelineItem(source: 0, index: messageIndex, timestampMillis: message.timestampMillis, sequence: sequence))
             }
@@ -908,7 +970,7 @@ final class ChatPresenter {
             canCopyLink: !firstLink.isEmpty,
             canRetry: message.delivery == ChatDelivery.failed && message.isRetryable,
             canDelete: message.delivery == ChatDelivery.failed,
-            canReport: false,
+            canReport: !message.isOwn && !serverId.isEmpty && (message.isAssistant ? assistantDone && message.assistant?.isPrivate != true : !message.senderId.isEmpty),
             canPlayVoice: VoiceMessagePolicy.canPlay(kind: kind, voiceEnabled: inputs.voiceEnabled, text: body),
             isAtReactionCap: chips.count >= ChatReactionRules.maxDistinctPerMessage,
             canHideSender: !message.isOwn && !message.isAssistant && !message.senderId.isEmpty && kind != ChatRowKind.action,
@@ -1379,6 +1441,13 @@ final class ChatPresenter {
             if entry.userId == userId { return entry.isPresent }
         }
         return false
+    }
+
+    private func senderName(_ userId: String) -> String {
+        for message in inputs.messages {
+            if message.senderId == userId && !message.senderName.isEmpty { return message.senderName }
+        }
+        return displayName(userId)
     }
 
     private func displayName(_ userId: String) -> String {

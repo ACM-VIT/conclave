@@ -126,9 +126,23 @@ struct CHT3MessageActionsTests {
         #expect(chat.hiddenSenderIds.isEmpty)
     }
 
-    @Test func reportStaysHiddenUntilTheWp10Backend() throws {
-        let chat = ChatPoliciesTests.presenter(ChatPoliciesTests.inputs([ChatPoliciesTests.peer("s-1", "hi", at: 0)]))
-        #expect(!ChatPoliciesTests.row(chat, "s-1").canReport)
+    @Test func aHiddenPersonStaysHiddenWhenTheyJoinAgain() {
+        let before = "person_a1#w1", again = "person_a1#w9", other = "person_b2#w1"
+        var messages = [
+            ChatPoliciesTests.peer("s-1", "one", at: 0, from: before, name: "Avery Lee"),
+            ChatPoliciesTests.peer("s-2", "two", at: 1000, from: other, name: "Sam Rivera"),
+        ]
+        let chat = ChatPoliciesTests.presenter(ChatPoliciesTests.inputs(messages))
+        chat.hideSender(userId: before)
+        #expect(ChatPoliciesTests.row(chat, "hidden:" + before).noticeArgument == "Avery Lee", "an ID is not a name")
+        messages.append(ChatPoliciesTests.peer("s-3", "three", at: 2000, from: again, name: "Avery Lee", history: false))
+        chat.apply(ChatPoliciesTests.inputs(messages), change: .messages)
+        #expect(chat.isSenderHidden(again) && !chat.isSenderHidden(other))
+        #expect(!chat.timeline.rowIds.contains("s-3") && chat.pendingUnreadCount == 0)
+        chat.hideSender(userId: again)
+        #expect(chat.hiddenSenderIds == [before])
+        chat.showSender(userId: again)
+        #expect(chat.timeline.rowIds == ["s-1", "s-2", "s-3"])
     }
 
 }

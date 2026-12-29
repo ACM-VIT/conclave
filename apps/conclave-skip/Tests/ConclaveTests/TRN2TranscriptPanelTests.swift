@@ -398,7 +398,7 @@ struct TRN2TranscriptPanelTests {
         #expect(host.leave.offersRecap && host.leave.endPhase == .idle)
     }
 
-    @Test func postRecapAndEndPostsThenEndsOnTheAnswerOrAtThirtySeconds() {
+    @Test func postRecapAndEndEndsOnTheAnswerAndNotAtThirtySeconds() {
         let host = CTL2LeaveEndTests.Harness(CTL2LeaveEndTests.joined(isAdmin: true))
         let recap = RecapCoordinator()
         let clock = Clock()
@@ -445,8 +445,17 @@ struct TRN2TranscriptPanelTests {
         capped.expireIfDue()
         #expect(ended == 0)
         capClock.millis += 1_000
+        let late = capped.requestedAnswerId
         capped.expireIfDue()
-        #expect(ended == 1 && !capped.isPostingBeforeEnd)
+        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed && capped.endFailure == 1)
+        capped.noteAssistantAnswerSettled(answerId: late, atMillis: capClock.millis + 1, failed: false)
+        #expect(ended == 0, "a recap that comes after the host was told it failed ends nothing")
+        #expect(capped.postAndEnd() && capped.endFailure == 0)
+        capped.noteAssistantAnswerSettled(answerId: capped.requestedAnswerId, atMillis: capClock.millis + 1, failed: true)
+        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed && capped.endFailure == 2)
+        #expect(capped.postAndEnd())
+        capped.noteAssistantAnswerSettled(answerId: capped.requestedAnswerId, atMillis: capClock.millis + 1, failed: false)
+        #expect(ended == 1 && capped.phase == .posted)
 
         let now = RecapCoordinator()
         var nowEnded = 0
@@ -458,18 +467,26 @@ struct TRN2TranscriptPanelTests {
         #expect(nowEnded == 1)
         let refused = RecapCoordinator()
         refused.sendRecap = { _ in false }
-        #expect(!refused.postAndEnd() && refused.phase == .failed)
+        #expect(!refused.postAndEnd() && refused.phase == .failed && refused.endFailure == 1)
+        #expect(!refused.postToChat() && refused.endFailure == 0, "only a recap before the end keeps a call open")
     }
 
-    @Test func aRecapTheCoreCannotSendEndsAtOnceAndEndNowNeedsPosting() {
+    @Test func aRecapTheCoreCannotSendLeavesTheCallOpenAndEndNowNeedsPosting() throws {
         let host = CTL2LeaveEndTests.Harness(CTL2LeaveEndTests.joined(isAdmin: true))
         host.controls.onRecap = { _ in false }
         host.controls.applyRecap(RecapControlsState(offersRecap: true, isPostingBeforeEnd: false))
         _ = host.controls.selectLeaveMenuItem(LeaveControlPolicy.endItemId)
         let id = host.leave.confirmationId
-        #expect(host.controls.confirmEndForEveryone(id: id, postRecap: true) == .dispatched)
-        #expect(host.endCommands == 1 && host.leave.endPhase == .ending)
+        #expect(host.controls.confirmEndForEveryone(id: id, postRecap: true) == .ignored)
+        #expect(host.endCommands == 0 && host.leave.endPhase == .idle && host.leave.offersRecap)
         #expect(host.controls.endNowDuringRecap() == .ignored)
+        host.stage.applyNotices(StageNoticeInputs.make(callSession: 1, isHost: true, recapFailure: 1))
+        let banner = try #require(host.stage.banner)
+        #expect(banner.kind == NoticeKind.recapFailed && banner.isDismissible)
+        host.stage.performNoticeAction(noticeId: banner.id, actionId: NoticeAction.retry)
+        #expect(host.leave.confirmationId != 0 && host.leave.offersRecap, "both ways to end are offered again")
+        #expect(host.controls.confirmEndForEveryone(id: host.leave.confirmationId, postRecap: false) == .dispatched)
+        #expect(host.endCommands == 1 && host.leave.endPhase == .ending)
 
         let plain = CTL2LeaveEndTests.Harness(CTL2LeaveEndTests.joined(isAdmin: true))
         plain.controls.onRecap = { _ in Issue.record("no recap without the offer"); return true }

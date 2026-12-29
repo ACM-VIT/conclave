@@ -104,13 +104,14 @@ struct ChatAssistantInput: Equatable {
     let errorKind: AssistantErrorKind
 
     let isAsker: Bool
+    let isPrivate: Bool
     let thoughtSeconds: Int
 
     static func make(reasoning: String = "", reasoningDone: Bool = false, tasks: [AssistantTask] = [], isDone: Bool = false,
-                     errorKind: AssistantErrorKind = AssistantErrorKind.none, isAsker: Bool = false,
+                     errorKind: AssistantErrorKind = AssistantErrorKind.none, isAsker: Bool = false, isPrivate: Bool = false,
                      thoughtSeconds: Int = 0) -> ChatAssistantInput {
         ChatAssistantInput(reasoning: reasoning, reasoningDone: reasoningDone, tasks: tasks, isDone: isDone, errorKind: errorKind,
-                           isAsker: isAsker, thoughtSeconds: thoughtSeconds)
+                           isAsker: isAsker, isPrivate: isPrivate, thoughtSeconds: thoughtSeconds)
     }
 }
 
