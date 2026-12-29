@@ -205,6 +205,32 @@ describe("a speaker in a call", () => {
     await vi.waitFor(() => expect(listener.heard).toEqual(words));
   });
 
+  it("is silent when the last preference in a batch pauses the same listener", async () => {
+    const call = await startCall();
+    const listener = await call.listen(call.join("ana"));
+    const { consumerId } = listener;
+
+    const batch = await listener.ask("setConsumerPreferencesBatch", {
+      updates: [
+        { consumerId, priority: 100, paused: false },
+        { consumerId: ` ${consumerId} `, paused: true },
+      ],
+    });
+    call.speak();
+    const resumed = await listener.ask("resumeConsumer", { consumerId });
+    expect(resumed).toMatchObject({ success: true });
+    const words = call.speak();
+
+    await vi.waitFor(() => expect(listener.heard).toEqual(words));
+    expect(batch).toMatchObject({
+      success: true,
+      results: [
+        { success: true, consumerId, paused: true },
+        { success: true, consumerId, paused: true },
+      ],
+    });
+  });
+
   it("is seen again, on the layer asked for, when a resume overtakes a pause that picks one", async () => {
     const call = await startCall();
     const viewer = await call.listen(call.join("ana"));
