@@ -209,6 +209,7 @@ describe("a speaker moved to the audience, once another SFU recovers the room", 
   it.each([
     { kind: "an account", viewer: () => account("Ben") },
     { kind: "a guest", viewer: (room: string) => guestWithPass("Ben", room) },
+    { kind: "a guest who names their own key", viewer: () => ({ ...guestNamed("Ben"), claims: { guestProof: "pass-of-Ben" } }) },
   ])("is still not asked for the code until the host removes them ($kind)", async ({ viewer }) => {
     const stores = durable();
     const [first, second] = [await startSfu(stores), await startSfu(stores)];
@@ -232,6 +233,28 @@ describe("a speaker moved to the audience, once another SFU recovers the room", 
     const third = await startSfu(stores);
     await hostOf(third, roomId);
     expect((await watchAs(third, linkSlug, viewer(linkSlug))).answer).toEqual(NEEDS_CODE);
+  });
+
+  it("is asked under every pass of their browser once the host removes them under one", async () => {
+    const stores = durable();
+    const [first, second] = [await startSfu(stores), await startSfu(stores)];
+    const { roomId, linkSlug } = await scheduled(stores, { inviteCode: CODE });
+    const before = await hostOf(first, roomId);
+    const [onePass, otherPass] = [guestWithPass("Ben", linkSlug), guestWithPass("Ben-again", linkSlug)];
+    const guestWas = [{ userKey: onePass.claims?.userId, guestProof: onePass.claims?.guestProof }];
+    await moveToAudience(
+      before,
+      await speakerOnStage(first, before, roomId, linkSlug, (room) => guestWithPass("Ben", room), CODE),
+    );
+    const withBoth = { ...otherPass, claims: { ...otherPass.claims, guestWas } };
+    expect((await watchAs(first, linkSlug, withBoth)).answer).toMatchObject(WATCHING);
+
+    const host = await hostOf(second, roomId);
+    expect((await watchAs(second, linkSlug, otherPass)).answer).toMatchObject(WATCHING);
+    await host.ask("kickUser", { userId: viewerIn(second, roomId).id });
+
+    expect((await watchAs(second, linkSlug, onePass)).answer).toEqual(NEEDS_CODE);
+    expect((await watchAs(second, linkSlug, otherPass)).answer).toEqual(NEEDS_CODE);
   });
 
   it("is asked for the code in the next meeting there", async () => {

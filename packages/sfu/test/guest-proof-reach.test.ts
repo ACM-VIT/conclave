@@ -182,13 +182,14 @@ describe("how far a guest's proof reaches", () => {
       adminUserKeys: [ROOM_TAB],
       coHostUserKeys: [],
       readmissionRequiredUserKeys: [OTHER_ROOM_TAB],
-      guestPasses: { [ROOM_TAB]: [PASS], [OTHER_ROOM_TAB]: ["proof-other"] },
-      webinarDemotedPrincipals: ["pass:proof-speaker"],
+      guestPasses: { [ROOM_TAB]: [PASS], [OTHER_ROOM_TAB]: ["proof-other"], [OLD_APP]: ["proof-speaker"] },
+      webinarDemotedPrincipals: [["pass:proof-speaker", `key:${OLD_APP}`]],
       claimableUntil: Date.now() + 60_000,
       passGenerations: null,
     });
-    expect(room.boundGuestIdentityCount).toBe(2);
-    expect(room.webinarDemotedPrincipals()).toEqual(["pass:proof-speaker"]);
+    await endOfTurn();
+    expect(room.boundGuestIdentityCount).toBe(3);
+    expect(room.webinarDemotedPrincipals()).toEqual([["pass:proof-speaker", `key:${OLD_APP}`]]);
     room.endLostCall();
     await endOfTurn();
     expect(room.boundGuestIdentityCount).toBe(0);
