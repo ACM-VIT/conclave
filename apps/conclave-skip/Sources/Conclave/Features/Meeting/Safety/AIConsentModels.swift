@@ -14,12 +14,23 @@ struct RoomAIFeatures: Codable, Equatable {
     let transcription: RoomAIFeature?
 }
 
+struct RoomAIKey: Codable, Equatable {
+    let source: String?
+}
+
 struct RoomAIState: Codable, Equatable {
     static let settingsEvent = "ai:settings"
     static let changedEvent = "ai:changed"
 
     let assistantModel: String?
     let features: RoomAIFeatures?
+    var openai: RoomAIKey? = nil
+    var sarvam: RoomAIKey? = nil
+
+    func hasKey(_ provider: TranscriptProvider) -> Bool {
+        let key = provider == TranscriptProvider.sarvam ? sarvam : openai
+        return key?.source != nil
+    }
 }
 
 struct RoomAISettingsResponse: Codable, Equatable {
@@ -77,6 +88,12 @@ enum AIProviderPolicy {
 
     static func liveNotes(room: RoomAIState, transcriptModel: String, qaModel: String) -> [String] {
         var result = [transcriptionProvider(model: transcriptModel)]
+        append(notesText(room: room, qaModel: qaModel), to: &result)
+        return result
+    }
+
+    static func notesText(room: RoomAIState, qaModel: String) -> [String] {
+        var result: [String] = []
         if room.features?.minutes?.isEnabled ?? true { append(minutes(room: room, qaModel: qaModel), to: &result) }
         if room.features?.questions?.isEnabled ?? true { append(questions(room: room, qaModel: qaModel), to: &result) }
         return result

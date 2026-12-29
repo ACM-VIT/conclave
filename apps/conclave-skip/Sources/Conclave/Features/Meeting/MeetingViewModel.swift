@@ -1452,11 +1452,10 @@ final class MeetingViewModel {
     }
 
     func makeTranscriptInputs() -> TranscriptInputs {
-        let sfu = state.sfuUserId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return TranscriptInputs.make(
+        TranscriptInputs.make(
             callSession: callSessionSerial,
             roomId: state.roomId,
-            localUserId: sfu.isEmpty ? state.userId : sfu,
+            localUserId: state.userId,
             isAttendee: state.isWebinarAttendee,
             canPostToChat: RecapPolicy.canPostToChat(isChatLocked: state.isChatLocked, isHost: state.isAdmin,
                                                      isAttendee: state.isWebinarAttendee,
