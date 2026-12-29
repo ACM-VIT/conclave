@@ -35,6 +35,13 @@ Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It
 
 "Post recap and end" ends the call only when the finished recap is in the chat. If the recap cannot be sent, is refused, fails, is not confirmed or takes longer than 30 seconds, the call stays open. A banner says so until the host closes it, and its Retry opens the question about ending again, with and without a recap. A recap that arrives after that ends nothing. `RecapCoordinator` holds the 30 seconds while a consent sheet is open and gives the recap all of them after the answer. A no drops the recap and the call goes on.
 
+**Game topics, Long Shot answers, pictures and the voice assistant** follow [ADR 0068](0068-every-ai-use-asks-first-and-the-server-checks.md). They use the same store, queue and sheet, and each has its own kept yes. Four things differ on the phone:
+
+- For a topic and a picture only the server knows the company. `whenAgreed` sends the request with the companies the person already agreed to, asks for the ones the refusal names, and sends the request again. A question that the app closes itself, because somebody else started a game or the clock runs, finishes as `neverAsked`. It is not a no, and the person can be asked again.
+- The phone uploads a picture as soon as it is picked, so the refusal comes before anybody pressed Send. The composer then shows the picture as ready and keeps the companies in `asksAbout`. The question opens on Send, a yes uploads the picture and sends it with the caption of that tap, and Cancel leaves both where they are.
+- A host who starts Long Shot is also a player. Their question about answers waits until the Activities panel has closed, because iOS cannot show a sheet over a panel that is going away.
+- The voice assistant's notice has a place of its own, like the one for live notes. `AIConsentStore` keeps the sessions this person was told about, so joining again does not repeat it. The phone does not list the assistant among the people, so the notice is the only sign of it.
+
 ## Consequences
 
 - A room can change models during a meeting and the next prompt or notice is still correct.
@@ -69,5 +76,9 @@ Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `postConclaveAnswer`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/SocketIOManager.swift`, `apps/conclave-skip/Sources/Conclave/Skip/SocketIOManager+Android.kt`: `postConclaveAnswer`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/MeetingNoticePolicy.swift`: `aiNotice`, `toldProviders`
-- `packages/meeting-core/scripts/gen-safety-fixture.mjs`
-- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `AISendGateTests.swift`, `AIHeldMessageTests.swift`, `AIConsentWireTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/AIConsentPresenter.swift`: `whenAgreed`, `ask`, `withdraw`, `answersCompanies`, `playWithout`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Safety/GameAnswersConsent.swift`: `openQuestion`, `panelsChanged`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ChatPresenter.swift`: `askAboutPhoto`, `sendAgreedPhoto`
+- `apps/conclave-skip/Sources/Conclave/Core/Models/VoiceAssistantSeat.swift`
+- `packages/meeting-core/scripts/gen-safety-fixture.mjs`, `packages/sfu/scripts/capture-long-shot-fixtures.ts`
+- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `AISendGateTests.swift`, `AIHeldMessageTests.swift`, `AIConsentWireTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`, `AIConsentGamesTests.swift`, `AIConsentImageTests.swift`, `VoiceAssistantNoticeTests.swift`, `Skip/AIConsentUsesBridgeTests.kt`
