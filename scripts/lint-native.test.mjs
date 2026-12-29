@@ -66,6 +66,36 @@ test("labels that hide nothing pass", () => {
   assert.deepEqual(rules(source), []);
 });
 
+test("a local name covers a label only inside its own scope", () => {
+  const reads = [
+    "func a(id value: Int) { rows.forEach { id in use(id) }; use(id) }",
+    "func b(id value: Int) { rows.forEach { (id: Int, _) in use(id) }; use(id) }",
+    "func c(id value: Int) { for id in rows { use(id) }; use(id) }",
+    "func d(id value: Int) { if let id = other { use(id) } else { use(id) } }",
+    "func e(id value: Int) { do { let id = 1; use(id) }; use(id) }",
+    "func f(id value: Int) { func inner(id: Int) { use(id) }; use(id) }",
+    "func g(id value: Int) { use(id); let id = 1; use(id) }",
+    "func h(id value: Int) { run { [id] in use(id) } }",
+    "func i(id value: Int) { let id = id; use(id) }",
+    "func j(id value: Int) { switch kind { case .one(let id): use(id); case .two: use(id) } }",
+    "func k(id value: Int) { run { for row in rows { use(id) } } }",
+  ];
+  for (const source of reads) assert.deepEqual(rules(source), ["1:label-hides-property"], source);
+});
+
+test("a local name under a label passes in its own scope", () => {
+  const source = [
+    "func a(item value: Int) { use(value); for item in [1] { use(item) } }",
+    "func b(item value: Int) { rows.map { item in item + 1 } }",
+    "func c(item value: Int) { guard let item = next() else { return }; use(item) }",
+    "func d(item value: Int) { if let item = next(), item > 0 { use(item) } }",
+    "func e(item value: Int) { switch kind { case .one(let item) where item > 0: use(item)\n default: break } }",
+    "func f(item value: Int) { let (item, other) = pair; use(item, other) }",
+    "func g(completion callback: () -> Void) { animate {} completion: { callback() } }",
+  ].join("\n");
+  assert.deepEqual(rules(source), []);
+});
+
 test("text inside strings and comments never fails a transpile rule", () => {
   const source = [
     'let a = "Character.isLetter is unavailable"',
