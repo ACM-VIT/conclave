@@ -330,7 +330,14 @@ class SafetyBridgeTests {
         val notes = Notes()
         val worker = notes.sockets[0]
         val transcript = TranscriptPresenter(aiConsent = notes.consent)
+        notes.state.setRelay(RelayAvailability.available)
         transcript.bind(state = notes.state)
+        transcript.onCommand = { command ->
+            notes.service.startTranscription(options = command.options)
+            true
+        }
+        fun start() = transcript.start(options = TranscriptKeyPolicy.options(picked = TranscriptProvider.openAI, assistantModel = "gpt-5.6-terra",
+            keys = transcript.snapshot.keys, providerKey = "", assistantKey = ""))
         fun key(source: Any) = JSONObject().put("source", source)
         fun ready() = TranscriptKeyPolicy.hasRequiredKeys(picked = TranscriptProvider.openAI, keys = transcript.snapshot.keys,
             providerKey = "", assistantKey = "")
@@ -348,11 +355,19 @@ class SafetyBridgeTests {
         notes.wire.push("ai:changed", JSONObject().put("openai", key("deployment")).put("sarvam", key(JSONObject.NULL)))
         assertEquals(KeyCoverage.covered, transcript.snapshot.coverage)
         assertTrue(ready())
+        start()
+        notes.yes()
+        assertEquals(listOf("session.start"), worker.sent)
 
         session("live")
         session("idle")
         assertEquals(LiveNotesPhase.ended, transcript.snapshot.phase)
         assertTrue(ready())
+        assertTrue(start())
+        assertEquals(listOf("session.start", "session.start"), worker.sent)
+        assertTrue("no key goes along", worker.messages.none { it.has("apiKey") || it.has("assistantApiKey") })
+        session("live")
+        session("idle")
 
         notes.wire.push("ai:changed", room(captions = "saaras:v3").put("sarvam", key("room")).put("openai", key(JSONObject.NULL)))
         assertEquals("the room's caption model decides", KeyCoverage.sarvamNeedsOpenAI, transcript.snapshot.coverage)

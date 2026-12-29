@@ -46,6 +46,11 @@ struct RoomKeysTests {
         workerHidesItsKeys(rig, status: "live")
         workerHidesItsKeys(rig, status: "idle")
         #expect(transcript.snapshot.phase == .ended && transcript.snapshot.offersStart && isReady(transcript))
+        #expect(transcript.start(options: TranscriptKeyPolicy.options(picked: .openAI, assistantModel: "gpt-5.6-terra",
+                                                                      keys: transcript.snapshot.keys, providerKey: "", assistantKey: "")))
+        #expect(rig.worker.sent.filter { $0 == "session.start" }.count == 2)
+        let again = try #require(rig.worker.messages.last { $0["type"] as? String == "session.start" })
+        #expect(again["apiKey"] == nil && again["assistantApiKey"] == nil && again["requestId"] as? String != start["requestId"] as? String)
     }
 
     @Test func aRoomWithoutAKeyAsksForOneUntilAHostSharesTheirs() async throws {
