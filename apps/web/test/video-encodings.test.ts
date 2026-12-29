@@ -5,7 +5,7 @@ import {
 } from "../src/app/lib/video-encodings";
 
 describe("web webcam video encodings", () => {
-  it("matches the native standard simulcast bitrate and frame-rate ladder", () => {
+  it("keeps the standard ladder and leaves the top layer frame rate to the capture", () => {
     expect(buildWebcamSimulcastEncodings("standard")).toEqual([
       {
         rid: "q",
@@ -25,7 +25,7 @@ describe("web webcam video encodings", () => {
         rid: "f",
         scaleResolutionDownBy: 1,
         maxBitrate: 1_650_000,
-        maxFramerate: 30,
+        maxFramerate: 120,
         scalabilityMode: "L1T1",
       },
     ]);

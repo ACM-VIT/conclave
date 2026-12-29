@@ -7,9 +7,10 @@ import {
 } from "node:fs";
 import { arch, cpus, platform, release, totalmem } from "node:os";
 import { basename, join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { evaluate, waitForEvaluation } from "./cdp.mjs";
 import { compareQualityMatrices } from "./comparison.mjs";
-import { assessConsumerGenerationReset } from "./consumer-generation-reset.mjs";
+import { assessStartupConsumerReplacement } from "./consumer-generation-reset.mjs";
 import {
   buildArmSamplerExpression,
   buildBeginSamplerExpression,
@@ -89,14 +90,17 @@ import {
   attemptEmergencySilentBrowserCleanup,
   closeSilentBrowser,
   createTrustedQualityFixtureBootstrap,
+  installSilentBrowserGuards,
   launchSilentBrowser,
   navigateSilentBrowserPage,
+  retainSilentBrowserCleanupAuthority,
 } from "./silent-browser-contract.mjs";
 import { closeBrowsersWithLifecycleEvidence } from "./silent-browser-evidence.mjs";
 import { detectNextWebRuntime } from "./web-runtime.mjs";
 
-const sleep = (milliseconds) =>
-  new Promise((resolvePromise) => setTimeout(resolvePromise, milliseconds));
+const shutdown = new AbortController();
+const { signal } = shutdown;
+const sleep = (milliseconds) => delay(milliseconds, undefined, { signal });
 
 const MEASUREMENT_WINDOW_MAX_BOUNDARY_SKEW_MS = 150;
 
@@ -421,7 +425,9 @@ const launchBrowser = async ({
   const consoleEvents = [];
   let session = null;
   try {
+    signal.throwIfAborted();
     session = await launchSilentBrowser({
+      signal,
       chromePath,
       label,
       windowSize: "1440,900",
@@ -491,6 +497,7 @@ const launchBrowser = async ({
       await cdp.send("Page.addScriptToEvaluateOnNewDocument", { source });
     }
     const navigationSafety = await navigateSilentBrowserPage(session, {
+      signal,
       url,
       label,
     });
@@ -604,6 +611,7 @@ const clickButton = async (cdp, label) =>
       return { ok: true };
     })()`,
     20_000,
+    signal,
   );
 
 const admitViewer = async (publisher, name) =>
@@ -612,6 +620,7 @@ const admitViewer = async (publisher, name) =>
     `admit ${name}`,
     ADMIT_ONE_KNOCK_EXPRESSION,
     20_000,
+    signal,
   );
 
 const waitForPassiveReceiver = async (browser) => {
@@ -626,6 +635,7 @@ const waitForPassiveReceiver = async (browser) => {
       };
     })()`,
     60_000,
+    signal,
   );
   await waitForEvaluation(
     browser.cdp,
@@ -650,6 +660,7 @@ const waitForPassiveReceiver = async (browser) => {
       };
     })()`,
     60_000,
+    signal,
   );
 };
 
@@ -1227,6 +1238,7 @@ const runProfile = async (profile, repetition) => {
         path: location.pathname,
       }))()`,
       30_000,
+      signal,
     );
     await waitForEvaluation(
       publisher.cdp,
@@ -1236,6 +1248,7 @@ const runProfile = async (profile, repetition) => {
         return { ok: debug?.connectionState === "joined", state: debug?.connectionState };
       })()`,
       60_000,
+      signal,
     );
     await clickButton(publisher.cdp, "Turn on camera");
     await waitForEvaluation(
@@ -1251,6 +1264,7 @@ const runProfile = async (profile, repetition) => {
         };
       })()`,
       45_000,
+      signal,
     );
     const initialPublisherCodecEvidence =
       await waitForPublisherOutboundEvidence(publisher, { timeoutMs: 15_000 });
@@ -1350,6 +1364,7 @@ const runProfile = async (profile, repetition) => {
         };
       })()`,
       60_000,
+      signal,
     );
 
     for (const passiveReceiver of extraViewers) {
@@ -1582,6 +1597,7 @@ const runProfile = async (profile, repetition) => {
             `${endpoint} product network-policy observation`,
             expression,
             1_500,
+            signal,
           ),
       });
     }
@@ -2199,7 +2215,7 @@ const runProfile = async (profile, repetition) => {
       receiverCount,
       receiverConsumer: mediaPathStability.assessment?.consumer ?? null,
     });
-    measurement.consumerGenerationReset = assessConsumerGenerationReset({
+    measurement.consumerGenerationReset = assessStartupConsumerReplacement({
       codecScenario,
       receiverCount,
       expectedProducerId,
@@ -2534,6 +2550,7 @@ const runProfile = async (profile, repetition) => {
     }
     return result;
   } catch (error) {
+    if (signal.aborted) throw error;
     if (error?.profileResultWritten === true) {
       emit("profile_failure", {
         profile: profile.name,
@@ -2593,7 +2610,7 @@ const runProfile = async (profile, repetition) => {
 };
 
 const run = async () => {
-  const response = await fetch(baseUrl);
+  const response = await fetch(baseUrl, { signal });
   if (!response.ok) {
     throw new Error(`Web app is not reachable at ${baseUrl}`);
   }
@@ -2605,6 +2622,7 @@ const run = async () => {
   const results = [];
   for (const profileName of profileNames) {
     for (let repetition = 1; repetition <= repetitions; repetition += 1) {
+      signal.throwIfAborted();
       results.push(
         await runProfile(
           getVideoQualityProfile(profileName, codecScenario),
@@ -2613,6 +2631,7 @@ const run = async () => {
       );
     }
   }
+  signal.throwIfAborted();
   const repeatability = summarizeRepeatability(results);
   const repeatabilityHardwareValid = repeatability.every(
     (entry) => entry.runs <= 1 || entry.hardwareConsistent === true,
@@ -2737,54 +2756,28 @@ const run = async () => {
   }
 };
 
-const exitAfterStdoutFlush = (code) => {
-  process.stdout.write("", () => process.exit(code));
-};
-
-let retainedFatalCleanupAuthority = null;
-const retainFatalCleanupAuthority = () => {
-  if (!retainedFatalCleanupAuthority) {
-    retainedFatalCleanupAuthority = setInterval(() => {}, 60_000);
-  }
-};
-
-const handleFatalRunError = async (error) => {
-  emit("fatal", { error: error.message, stack: error.stack, outputRoot });
-  let cleanupOutcome = null;
-  try {
-    cleanupOutcome = await attemptEmergencySilentBrowserCleanup();
-  } catch (cleanupError) {
+installSilentBrowserGuards(shutdown);
+try {
+  await run();
+} catch (error) {
+  if (!signal.aborted) {
     process.exitCode = 1;
-    retainFatalCleanupAuthority();
-    emit("fatal_cleanup_unproven", {
-      error:
-        cleanupError instanceof Error
-          ? cleanupError.message
-          : String(cleanupError),
-    });
-    return;
+    shutdown.abort();
+    emit("fatal", { error: error.message, stack: error.stack, outputRoot });
+    try {
+      const outcome = await attemptEmergencySilentBrowserCleanup();
+      if (!outcome.safeToExit) {
+        retainSilentBrowserCleanupAuthority();
+        emit("fatal_cleanup_unproven", {
+          attempts: outcome.attempts,
+          error: outcome.lastError?.message ?? "process death is unproven",
+        });
+      }
+    } catch (cleanupError) {
+      retainSilentBrowserCleanupAuthority();
+      emit("fatal_cleanup_unproven", {
+        error: cleanupError instanceof Error ? cleanupError.message : String(cleanupError),
+      });
+    }
   }
-  if (cleanupOutcome.safeToExit !== true) {
-    process.exitCode = 1;
-    retainFatalCleanupAuthority();
-    emit("fatal_cleanup_unproven", {
-      attempts: cleanupOutcome.attempts,
-      error: cleanupOutcome.lastError?.message ?? "process death is unproven",
-    });
-    return;
-  }
-  exitAfterStdoutFlush(1);
-};
-
-run().then(
-  () => exitAfterStdoutFlush(process.exitCode ?? 0),
-  (error) => {
-    void handleFatalRunError(error).catch((cleanupError) => {
-      process.exitCode = 1;
-      retainFatalCleanupAuthority();
-      process.stderr.write(
-        `[quality-harness] fatal cleanup failed without an exit proof: ${cleanupError instanceof Error ? cleanupError.message : String(cleanupError)}\n`,
-      );
-    });
-  },
-);
+}
