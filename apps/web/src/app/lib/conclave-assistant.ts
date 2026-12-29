@@ -1,8 +1,5 @@
 import type { ChatMessage, TranscriptSegment } from "./types";
-import {
-  DEFAULT_TRANSCRIPT_QA_MODEL,
-  TRANSCRIPT_QA_MODELS,
-} from "@conclave/meeting-core/transcript-models";
+import { DEFAULT_TRANSCRIPT_QA_MODEL } from "@conclave/meeting-core/transcript-models";
 
 import { isResponseModel } from "@conclave/ai/models";
 import {
@@ -23,7 +20,6 @@ export type ConclaveAssistantStatus =
 type ConclaveAssistantPartStatus = "streaming" | "done";
 
 export const CONCLAVE_ASSISTANT_GLOBAL_MODEL = DEFAULT_TRANSCRIPT_QA_MODEL;
-export const CONCLAVE_ASSISTANT_BYOK_MODELS = TRANSCRIPT_QA_MODELS;
 
 export type ConclaveAssistantModel = string;
 
