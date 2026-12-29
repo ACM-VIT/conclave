@@ -81,4 +81,4 @@ Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Chat/ChatPresenter.swift`: `askAboutPhoto`, `sendAgreedPhoto`
 - `apps/conclave-skip/Sources/Conclave/Core/Models/VoiceAssistantSeat.swift`
 - `packages/meeting-core/scripts/gen-safety-fixture.mjs`, `packages/sfu/scripts/capture-long-shot-fixtures.ts`
-- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `AISendGateTests.swift`, `AIHeldMessageTests.swift`, `AIConsentWireTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`, `AIConsentGamesTests.swift`, `AIConsentImageTests.swift`, `VoiceAssistantNoticeTests.swift`, `Skip/AIConsentUsesBridgeTests.kt`
+- `apps/conclave-skip/Tests/ConclaveTests/AIConsentTests.swift`, `AISendGateTests.swift`, `AIHeldMessageTests.swift`, `AIConsentWireTests.swift`, `LiveNotesNoticeTests.swift`, `LiveNotesToldCompaniesTests.swift`, `AIConsentGamesTests.swift`, `AIConsentImageTests.swift`, `VoiceAssistantNoticeTests.swift`, `apps/conclave-skip/Tests/ConclaveTests/Skip/AIConsentUsesBridgeTests.kt`
