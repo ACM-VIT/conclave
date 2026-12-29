@@ -9,7 +9,7 @@ import type {
     LaunchBrowserResult,
     NavigateOptions,
 } from "./types.js";
-import { observePageExpression } from "./pageObserver.js";
+import pageObserver from "./pageObserver.generated.json" with { type: "json" };
 import { defaultConfig } from "./types.js";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 
@@ -141,6 +141,8 @@ export const validateAgentNavigationUrl = (value: string): URL => {
 };
 
 const SEARCH_FORM_LANDMARK_SELECTOR = "search, [role='search']";
+
+const AGENT_OBSERVATION_SCRIPT = `${pageObserver}(${JSON.stringify(SEARCH_FORM_LANDMARK_SELECTOR)})`;
 
 const agentNavigationLinkScript = (selector: string): string => `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
@@ -585,9 +587,7 @@ export class KitesurfManager implements BrowserManager {
 
     async observeForAgent(roomId: string): Promise<BrowserAgentObservation> {
         return this.withPage(roomId, async (page) => {
-            const observation = await page.evaluate(
-                observePageExpression(SEARCH_FORM_LANDMARK_SELECTOR),
-            );
+            const observation = await page.evaluate(AGENT_OBSERVATION_SCRIPT);
             return observation as BrowserAgentObservation;
         });
     }

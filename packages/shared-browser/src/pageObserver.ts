@@ -8,7 +8,7 @@ type Control = HTMLElement & {
 
 type AgentState = { ids: WeakMap<Element, string>; nextId: number };
 
-const observePage = (searchFormSelector: string): BrowserAgentObservation => {
+export const observePage = (searchFormSelector: string): BrowserAgentObservation => {
     const MAX_TEXT_LENGTH = 12000;
     const MAX_ELEMENTS = 120;
     const interactiveSelector = [
@@ -30,7 +30,7 @@ const observePage = (searchFormSelector: string): BrowserAgentObservation => {
     const clean = (value: string | null | undefined, max = 180) =>
         value?.replace(/\s+/g, " ").trim().slice(0, max) || undefined;
     const stateKey = Symbol.for("@conclave/shared-browser/agent-elements");
-    const pageState = globalThis as unknown as Record<symbol, AgentState | undefined>;
+    const pageState = globalThis as typeof globalThis & { [stateKey]?: AgentState };
     let agentState = pageState[stateKey];
     if (!agentState || !(agentState.ids instanceof WeakMap)) {
         agentState = { ids: new WeakMap(), nextId: 1 };
@@ -61,7 +61,7 @@ const observePage = (searchFormSelector: string): BrowserAgentObservation => {
                 ),
                 href: clean(element.href, 500),
                 inputType: clean(element.type, 40),
-                formMethod: clean(form?.method, 16),
+                formMethod: clean(form?.method?.toLowerCase(), 16),
                 isSearchForm: Boolean(form?.closest(searchFormSelector)),
             };
         });
@@ -73,8 +73,3 @@ const observePage = (searchFormSelector: string): BrowserAgentObservation => {
         elements,
     };
 };
-
-export const observePageExpression = (searchFormSelector: string): string => `(() => {
-    const __name = (value) => value;
-    return (${observePage.toString()})(${JSON.stringify(searchFormSelector)});
-})()`;

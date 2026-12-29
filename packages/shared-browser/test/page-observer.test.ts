@@ -1,23 +1,31 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { build } from "esbuild";
 import puppeteer from "puppeteer-core";
 import { KitesurfManager } from "../src/KitesurfManager.js";
 import { chromePath, skipWithoutChrome } from "./support/chrome.js";
 import { listenHttp } from "./support/docker.js";
 
-const openInRoom = async (t: TestContext, body: string) => {
+const openInRoom = async (t: TestContext, body: string, Manager = KitesurfManager) => {
     const site = createServer((_req, res) => {
         res.writeHead(200, { "content-type": "text/html" });
         res.end(`<!doctype html><title>Library</title>${body}`);
     });
     const url = `http://127.0.0.1:${await listenHttp(site)}/`;
+    t.after(() => {
+        site.closeAllConnections();
+        site.close();
+    });
     const chrome = await puppeteer.launch({
         executablePath: chromePath,
         headless: true,
         args: ["--no-sandbox", "--mute-audio"],
     });
-    const manager = new KitesurfManager(
+    t.after(() => chrome.close());
+    const manager = new Manager(
         {
             cloudflareAccountId: "account-1",
             cloudflareApiToken: "secret-token",
@@ -31,12 +39,7 @@ const openInRoom = async (t: TestContext, body: string) => {
             ),
         () => puppeteer.connect({ browserWSEndpoint: chrome.wsEndpoint() }),
     );
-    t.after(async () => {
-        await manager.shutdown();
-        await chrome.close();
-        site.closeAllConnections();
-        site.close();
-    });
+    t.after(() => manager.shutdown());
     const page = await chrome.newPage();
     await page.goto(url);
     const launched = await manager.launchBrowser({ roomId: "room", url });
@@ -74,4 +77,28 @@ test("the agent sees the text and the visible controls of a real page", { skip: 
         [["e4", "New"], ["e1", undefined], ["e2", "Sign in"], ["e3", "Opening hours"]],
     );
     assert.equal(await page.$eval('[data-conclave-agent-id="e3"]', (element) => element.textContent), "Opening hours");
+});
+
+test("the observer still tracks controls when the server bundle renames helpers", { skip: skipWithoutChrome }, async (t) => {
+    const dir = await mkdtemp(join(import.meta.dirname, ".observer-"));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const outfile = join(dir, "manager.mjs");
+    await build({
+        entryPoints: [join(import.meta.dirname, "../src/KitesurfManager.ts")],
+        outfile,
+        platform: "node",
+        format: "esm",
+        bundle: true,
+        external: ["puppeteer-core"],
+        keepNames: true,
+        minifyIdentifiers: true,
+    });
+    const bundled = await import(outfile);
+    const { page, observe } = await openInRoom(t, `<button>First</button><button>Second</button>`, bundled.KitesurfManager);
+    await observe();
+    await page.evaluate(() => document.querySelector("button")?.remove());
+    assert.equal((await observe()).elements[0].id, "e2");
+
+    await page.reload();
+    assert.deepEqual((await observe()).elements.map(({ id }) => id), ["e1", "e2"]);
 });
