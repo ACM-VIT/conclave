@@ -154,14 +154,16 @@ describe("the report dialog", () => {
       await act(async () => window.dispatchEvent(event));
       return event.defaultPrevented;
     };
-    expect(await tabFrom(radio("other"), true)).toBe(true);
+    const close = host.querySelector<HTMLElement>("button[aria-label=Close]");
+    expect(await tabFrom(close, true)).toBe(true);
     expect(document.activeElement).toBe(button("Cancel"));
 
     await choose("hate");
-    expect(await tabFrom(radio("hate"), true)).toBe(true);
+    expect(await tabFrom(close, true)).toBe(true);
     expect(document.activeElement).toBe(button("Send Report"));
     expect(await tabFrom(button("Send Report"), false)).toBe(true);
-    expect(document.activeElement).toBe(radio("hate"));
+    expect(document.activeElement).toBe(close);
+    expect(await tabFrom(radio("hate"), true)).toBe(false);
     expect(await tabFrom(radio("hate"), false)).toBe(false);
   });
 

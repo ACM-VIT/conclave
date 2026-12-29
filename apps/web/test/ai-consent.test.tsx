@@ -141,7 +141,10 @@ describe("asking before speech or text goes to a company", () => {
     expect(sheet()?.textContent).toContain(
       "Live notes send everyone's speech to Sarvam and Anthropic to write captions, notes and minutes. Everyone in the meeting is told.",
     );
-    expect([...(sheet()?.querySelectorAll("button") ?? [])].map((button) => button.textContent)).toEqual([
+    expect(
+      [...(sheet()?.querySelectorAll("button") ?? [])].map((button) => button.textContent || button.getAttribute("aria-label")),
+    ).toEqual([
+      "Close",
       "Cancel",
       "Start Live Notes",
     ]);
@@ -179,6 +182,10 @@ describe("asking before speech or text goes to a company", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
     expect(closed).toHaveBeenCalledWith(false);
+
+    const crossed = await ask("liveNotes", () => ["openai"]);
+    await act(async () => sheet()?.querySelector<HTMLElement>("button[aria-label=Close]")?.click());
+    expect(crossed).toHaveBeenCalledWith(false);
 
     await ask("liveNotes", () => ["openai"]);
     expect(sheet()).not.toBeNull();

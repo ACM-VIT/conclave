@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import PanelHeader from "./PanelHeader";
 
 const FOCUSABLE =
   "a[href], button:not(:disabled), input:not(:disabled), textarea:not(:disabled)";
@@ -98,24 +99,21 @@ export default function MeetingDialog({
         aria-labelledby={titleId}
         aria-describedby={description ? descriptionId : undefined}
         tabIndex={-1}
-        className="max-h-full w-full max-w-[420px] overflow-y-auto rounded-2xl border border-white/10 bg-[#18181b] p-5 text-[#fafafa] outline-none"
+        className="flex max-h-full w-full max-w-[420px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#18181b] text-[#fafafa] outline-none"
       >
-        <h2
-          id={titleId}
-          className="text-[16px] font-semibold leading-snug [overflow-wrap:anywhere]"
-        >
-          {title}
-        </h2>
-        {description ? (
-          <div
-            id={descriptionId}
-            className="mt-2 text-[14px] leading-relaxed text-[#fafafa]/75 [overflow-wrap:anywhere]"
-          >
-            {description}
-          </div>
-        ) : null}
-        {children}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">{footer}</div>
+        <PanelHeader title={title} titleId={titleId} onClose={onClose} closeLabel="Close" />
+        <div className="min-h-0 overflow-y-auto px-4 pb-4">
+          {description ? (
+            <div
+              id={descriptionId}
+              className="text-[14px] leading-relaxed text-[#fafafa]/75 [overflow-wrap:anywhere]"
+            >
+              {description}
+            </div>
+          ) : null}
+          {children}
+          <div className="mt-4 grid grid-cols-2 gap-2">{footer}</div>
+        </div>
       </div>
     </div>
   );

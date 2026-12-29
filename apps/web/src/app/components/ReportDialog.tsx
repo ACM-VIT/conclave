@@ -88,13 +88,13 @@ export default function ReportDialog({
             {onHideMessages ? (
               <button
                 type="button"
-                className={dialogSecondaryButtonClass}
+                className={`col-span-2 ${dialogSecondaryButtonClass}`}
                 onClick={() => {
                   onHideMessages();
                   onClose();
                 }}
               >
-                <span className="max-w-[16rem] truncate">
+                <span className="min-w-0 truncate">
                   Hide Messages from {subject.name}
                 </span>
               </button>
@@ -102,7 +102,7 @@ export default function ReportDialog({
             <button
               ref={doneRef}
               type="button"
-              className={dialogPrimaryButtonClass}
+              className={`col-span-2 ${dialogPrimaryButtonClass}`}
               onClick={onClose}
             >
               Done
@@ -141,13 +141,13 @@ export default function ReportDialog({
         </>
       }
     >
-      <form id={formId} onSubmit={(event) => void send(event)} className="mt-3">
+      <form id={formId} onSubmit={(event) => void send(event)}>
         <fieldset disabled={isSending} className="m-0 border-0 p-0">
           <legend className="sr-only">Reason</legend>
           {REPORT_REASONS.map((option) => (
             <label
               key={option}
-              className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2 text-[14px] text-[#fafafa] hover:bg-white/[0.04]"
+              className="-mx-2 flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-2 text-[14px] text-[#fafafa] hover:bg-white/[0.04]"
             >
               <input
                 type="radio"
@@ -163,7 +163,7 @@ export default function ReportDialog({
         </fieldset>
         <label
           htmlFor={detailsId}
-          className="mt-3 block px-2 text-[13px] font-medium text-[#fafafa]"
+          className="mt-3 block text-[13px] font-medium text-[#fafafa]"
         >
           Add details{" "}
           <span className="font-normal text-[#a1a1aa]">(optional)</span>
@@ -178,27 +178,29 @@ export default function ReportDialog({
           aria-describedby={`${detailsId}-note`}
           className="mt-1.5 block w-full resize-none rounded-xl border border-white/10 bg-black/40 px-3 py-2.5 text-[16px] leading-relaxed text-[#fafafa] outline-none focus:border-white/35 sm:text-[14px]"
         />
-        <p
-          id={`${detailsId}-note`}
-          className="mt-2 px-2 text-[12.5px] leading-relaxed text-[#a1a1aa] [overflow-wrap:anywhere]"
-        >
-          {reportDisclosure(subject)}
-        </p>
-        <div role="alert" className="px-2">
-          {failure ? (
-            <p className="mt-3 text-[13px] leading-relaxed text-[#fca5a5]">
-              {failure.retryAfterMs === undefined
-                ? "Couldn't send the report. Email "
-                : `Too many reports right now. Try again in ${waitText(failure.retryAfterMs)}, or email `}
-              <a
-                href={`mailto:${REPORT_CONTACT_EMAIL}`}
-                className="font-medium text-[#fafafa] underline underline-offset-2"
-              >
-                {REPORT_CONTACT_EMAIL}
-              </a>
-              {failure.retryAfterMs === undefined ? " instead." : "."}
-            </p>
-          ) : null}
+        <div className="mt-2 grid text-[12.5px] leading-relaxed text-[#a1a1aa] *:[grid-area:1/1]">
+          <p
+            id={`${detailsId}-note`}
+            className={`[overflow-wrap:anywhere] ${failure ? "invisible" : ""}`}
+          >
+            {reportDisclosure(subject)}
+          </p>
+          <div role="alert" className="text-[#fca5a5]">
+            {failure ? (
+              <p>
+                {failure.retryAfterMs === undefined
+                  ? "Couldn't send the report. Email "
+                  : `Too many reports right now. Try again in ${waitText(failure.retryAfterMs)}, or email `}
+                <a
+                  href={`mailto:${REPORT_CONTACT_EMAIL}`}
+                  className="font-medium text-[#fafafa] underline underline-offset-2"
+                >
+                  {REPORT_CONTACT_EMAIL}
+                </a>
+                {failure.retryAfterMs === undefined ? " instead." : "."}
+              </p>
+            ) : null}
+          </div>
         </div>
       </form>
     </MeetingDialog>
