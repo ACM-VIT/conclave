@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import { Logger } from "../../utilities/loggers.js";
 import { createRng, createSeed } from "./rng.js";
 import {
@@ -25,8 +27,10 @@ type RunningTask = {
 };
 
 export class GameSession {
+  readonly instanceId = randomUUID();
   readonly module: GameModule;
   readonly hostId: string;
+  private readonly topicCompanies: readonly AiConsentCompany[] | null;
   private players: GamePlayer[];
   private activePlayers: GamePlayer[];
   private reconnectingIds = new Set<string>();
@@ -49,6 +53,7 @@ export class GameSession {
     hostId: string;
     config?: GameConfig;
     content?: unknown | null;
+    topicCompanies?: readonly AiConsentCompany[] | null;
     seed?: number;
   }) {
     this.module = options.module;
@@ -59,6 +64,7 @@ export class GameSession {
     this.hostId = options.hostId;
     this.config = options.config ?? {};
     this.content = options.content ?? null;
+    this.topicCompanies = options.topicCompanies ?? null;
     this.rng = createRng(options.seed ?? createSeed());
     this.commit(this.module.setup(this.context()));
   }
@@ -86,6 +92,10 @@ export class GameSession {
         task.result = { value: null };
       },
     );
+  }
+
+  topicMayGoTo(company: AiConsentCompany): boolean {
+    return this.topicCompanies?.includes(company) ?? true;
   }
 
   get gameId(): string {
@@ -212,6 +222,7 @@ export class GameSession {
     payload: unknown,
     options: {
       decide: GameDecider | null;
+      company?: AiConsentCompany | null;
       signal: AbortSignal;
       receivedAt?: number;
       onError?: (error: unknown) => void;
@@ -237,6 +248,7 @@ export class GameSession {
           config: this.config,
           now,
           decide: options.decide,
+          company: options.company ?? null,
           signal: options.signal,
           cache: this.prepareCache,
           isAdmin: (id: string) => this.adminIds.has(id),
@@ -324,7 +336,7 @@ export class GameSession {
     return true;
   }
 
-  getPublicState(now: number = Date.now()): GamePublicState {
+  getPublicState(now: number = Date.now()): Omit<GamePublicState, "instanceId"> {
     const ctx = this.context(now);
     const lateJoinPhases = this.getLateJoinPhases(now);
     return {

@@ -3,6 +3,7 @@ import {
   getProviderApiKey,
   getResponseProvider,
   type AiEnvironment,
+  type AiTextProvider,
   readAiEnvironment,
 } from "@conclave/ai/models";
 import {
@@ -110,6 +111,27 @@ export const cleanGeneratedStringArray = (
   return strings;
 };
 
+const resolveGameContentAi = (aiEnvironment?: AiEnvironment) => {
+  const base = aiEnvironment ?? readAiEnvironment(process.env);
+  const env = {...base, CONCLAVE_AI_SETTINGS: JSON.stringify(roomAiFeatureDefaults(base))};
+  const settings = resolveAiFeatureSettings({ ...env, CONCLAVE_ASSISTANT_MODEL: env.CONCLAVE_ASSISTANT_MODEL || sfuConfig.gameAi.model }, "games");
+  const company = getResponseProvider(settings.model);
+  const apiKey =
+    getProviderApiKey(env, company) ||
+    (company === getResponseProvider(sfuConfig.gameAi.model) ? sfuConfig.gameAi.apiKey : "");
+  const disabled = /^(0|false)$/i.test(process.env.SFU_GAME_AI_ENABLED || "");
+  const isEnabled = !disabled && sfuConfig.gameAi.enabled && settings.enabled;
+  return { env, settings, company, apiKey, isEnabled };
+};
+
+export const gameContentCompany = (
+  gameConfig: GameConfig,
+  aiEnvironment?: AiEnvironment,
+): AiTextProvider | null => {
+  const { company, apiKey, isEnabled } = resolveGameContentAi(aiEnvironment);
+  return gameContentTopic(gameConfig) && isEnabled && apiKey ? company : null;
+};
+
 export const generateStructuredGameContent = async <T>({
   signal,
   aiEnvironment,
@@ -122,17 +144,9 @@ export const generateStructuredGameContent = async <T>({
   parse,
 }: GeneratedContentRequest<T>): Promise<T | null> => {
   const cleanTopic = sanitizeTopic(topic);
-  const base = aiEnvironment ?? readAiEnvironment(process.env);
-  const env = {...base, CONCLAVE_AI_SETTINGS: JSON.stringify(roomAiFeatureDefaults(base))};
-  const settings = resolveAiFeatureSettings({ ...env, CONCLAVE_ASSISTANT_MODEL: env.CONCLAVE_ASSISTANT_MODEL || sfuConfig.gameAi.model }, "games");
+  const { env, settings, company, apiKey, isEnabled } = resolveGameContentAi(aiEnvironment);
   const model = settings.model;
-  const apiKey =
-    getProviderApiKey(env, getResponseProvider(model)) ||
-    (getResponseProvider(model) === getResponseProvider(sfuConfig.gameAi.model)
-      ? sfuConfig.gameAi.apiKey
-      : "");
-  const disabled = /^(0|false)$/i.test(process.env.SFU_GAME_AI_ENABLED || "");
-  if (!cleanTopic || disabled || !sfuConfig.gameAi.enabled || !settings.enabled) return null;
+  if (!cleanTopic || !isEnabled) return null;
   if (!apiKey) {
     if (env.OPENAI_API_KEY || env.ANTHROPIC_API_KEY)
       throw new GameContentGenerationError(
@@ -200,7 +214,7 @@ export const generateStructuredGameContent = async <T>({
     if (error instanceof GameContentGenerationError) throw error;
     const diagnostic = describeAiError(
       error,
-      getResponseProvider(model),
+      company,
       apiKey,
     );
     Logger.warn(`[Games AI] ${gameName} generation failed`, {
