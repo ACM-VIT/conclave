@@ -1694,9 +1694,7 @@ final class MeetingViewModel {
                 self.state.isNetworkOffline = false
 
                 if self.shouldRejoinAfterReconnect && !self.isIntentionalLeave {
-                    self.beginConnectionRecovery()
-
-                    Task { await self.rejoinIfPossible() }
+                    await self.rejoinIfPossible()
                     return
                 }
                 if self.activeJoinAttemptId != nil && !self.isIntentionalLeave {
@@ -1765,37 +1763,6 @@ final class MeetingViewModel {
                 let classified = MeetingErrorClassifier.classify(error, context: .join, isNetworkOffline: self.state.isNetworkOffline)
                 CallDiagnostics.shared.recordFailure(classified)
                 debugLog("[Meeting] Socket error \(classified.diagnosticCode): \(error.localizedDescription)")
-            }
-        }
-
-        socketManager.onReconnecting = { [weak self] _ in
-            guard let self = self else { return }
-            let eventContext = self.currentSocketEventContext()
-            Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext) else { return }
-                if !self.isIntentionalLeave {
-                    self.webcamReceiverCapacityAuthorityGeneration += 1
-                    self.webRTCClient.invalidateWebcamReceiverCapacityAuthority()
-                }
-                if !self.isIntentionalLeave {
-                    self.shell.aiConsent.roomConnectionLost()
-                    if self.state.connectionState == .joined ||
-                        self.state.isRecoveringConnection ||
-                        CallSessionCoordinator.shared.isInCall {
-                        self.state.isRecoveringConnection = true
-                    }
-                    self.state.connectionState = ConnectionState.reconnecting
-                }
-            }
-        }
-
-        socketManager.onReconnected = { [weak self] in
-            guard let self = self else { return }
-            let eventContext = self.currentSocketEventContext()
-            Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext) else { return }
-                self.state.isNetworkOffline = false
-                await self.rejoinIfPossible()
             }
         }
 
@@ -3389,6 +3356,9 @@ final class MeetingViewModel {
                 await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                 return
             }
+            if isRecoveryJoin && shouldRejoinAfterReconnect {
+                throw MeetingActionResponseError(message: "The connection closed while rejoining.")
+            }
             if presenceJoinedAtMillis == 0.0 {
                 presenceJoinedAtMillis = Date().timeIntervalSince1970 * 1000
             }
@@ -3406,6 +3376,8 @@ final class MeetingViewModel {
                 ))
             }
             clearConnectionRecovery()
+            isRejoinInFlight = false
+            resetReconnectRetryState()
             PerformanceDiagnostics.timing("join_handle_joined_response", startedAt: startedAt)
 
             scheduleMeetingEntryReveal()
@@ -3418,8 +3390,6 @@ final class MeetingViewModel {
                 await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                 return
             }
-            isRejoinInFlight = false
-            resetReconnectRetryState()
             startActiveSpeakerPoll()
             activateCallPresence()
             await reassertLocalAudioPublishingIfNeeded(context: currentSocketEventContext())
@@ -7044,6 +7014,7 @@ final class MeetingViewModel {
         guard !isIntentionalLeave,
               !isRejoinInFlight,
               lastJoinContext != nil else { return }
+        shell.aiConsent.roomConnectionLost()
         state.isRecoveringConnection = true
 
         if recoveryStartedAt == nil {

@@ -123,6 +123,9 @@ final class AISendRig {
         viewModel.state.displayName = "Me"
         viewModel.state.roomId = "room-a"
         viewModel.state.connectionState = .joined
+        viewModel.lastJoinContext = MeetingViewModel.JoinContext(
+            roomId: "room-a", displayName: "Me", socketDisplayName: nil, isHost: false, joinMode: .meeting,
+            meetingInviteCode: nil, webinarInviteCode: nil, clientId: "acme", allowRoomCreation: false, user: nil)
     }
 
     func connect() async throws {

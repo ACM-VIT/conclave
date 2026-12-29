@@ -12,7 +12,8 @@ struct CHT7AssistantRowTests {
 
     #if os(macOS)
     @Test func aPhoneWithASlowClockShowsTheQuestionBeforeItsAnswer() async throws {
-        let viewModel = isolatedViewModel()
+        let viewModel = isolatedViewModel(defaults: AIConsentFixtures.acceptedDefaults())
+        viewModel.shell.aiConsent.applyRoom(AIConsentFixtures.room)
         viewModel.testDetachHostNetworkMonitor()
         viewModel.state.roomId = "room"
         viewModel.state.connectionState = .joined
@@ -27,18 +28,17 @@ struct CHT7AssistantRowTests {
         viewModel.socketManager.testSendChatResponse = question
 
         viewModel.sendChatMessage(question.content)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while !viewModel.state.chatMessages.contains(where: {
-            $0.userId == ConclaveAssistantChatIdentity.userId && !$0.content.isEmpty
-        }), ContinuousClock.now < deadline {
-            await Task.yield()
-        }
+        #expect(await settle {
+            viewModel.state.chatMessages.contains {
+                $0.userId == ConclaveAssistantChatIdentity.userId && !$0.content.isEmpty
+            }
+        })
 
         let sent = try #require(viewModel.state.chatMessages.first { $0.id == question.id })
         let answer = try #require(viewModel.state.chatMessages.first {
             $0.userId == ConclaveAssistantChatIdentity.userId && !$0.content.isEmpty
         })
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
         chat.apply(viewModel.makeChatInputs(), change: .messages)
         let questionIndex = try #require(chat.timeline.rowIds.firstIndex(of: sent.clientId ?? sent.id))
         let answerIndex = try #require(chat.timeline.rowIds.firstIndex(of: answer.id))

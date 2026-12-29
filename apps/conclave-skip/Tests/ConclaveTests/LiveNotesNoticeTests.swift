@@ -145,7 +145,7 @@ struct LiveNotesNoticeTests {
         rig.worker.onClosed?("gone")
         rig.viewModel.transcriptState.recordFailedAttempts(TranscriptPhasePolicy.maxFailedAttempts)
         #expect(rig.viewModel.transcriptState.phase == .unavailable && companies(rig) == "Sarvam,OpenAI")
-        rig.viewModel.socketManager.onReconnecting?(1)
+        rig.viewModel.socketManager.onDisconnected?("transport close")
         #expect(await settle { rig.viewModel.state.connectionState == .reconnecting })
         #expect(companies(rig) == "Sarvam,OpenAI")
         try await rig.connect()
