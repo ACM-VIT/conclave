@@ -11,13 +11,9 @@ import { useOwnVoice } from "../src/app/hooks/useOwnVoice";
 
 const agreed = { token: "new-token", name: "Hana", agreedCompanies: ["elevenlabs"] };
 const send = vi.fn();
-const socket = {
-  connected: true,
-  on: () => {},
-  off: () => {},
-  timeout: () => ({ emit: (event: string, message: object) => send(event, message) }),
-  emit: (event: string, message: object) => send(event, message),
-} as unknown as Socket;
+const connect = (emit: (event: string, message: object) => void) =>
+  ({ connected: true, on: () => {}, off: () => {}, timeout: () => ({ emit }), emit }) as unknown as Socket;
+const socketRef = { current: connect(send) };
 
 let container: HTMLDivElement;
 let root: Root;
@@ -30,7 +26,7 @@ function Call({ inMeeting = true }: { inMeeting?: boolean }) {
   const tts = useMeetTts();
   voice = useOwnVoice({ voice: tts.clonedVoice, saveVoice: tts.saveClonedVoice, ...consent });
   chat = useMeetChat({
-    socketRef: { current: socket },
+    socketRef,
     roomId: "room",
     isInMeeting: true,
     getOutgoingVoiceToken: voice.getOutgoingVoiceToken,
@@ -54,6 +50,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   window.localStorage.clear();
   send.mockReset();
+  socketRef.current = connect(send);
   agree.mockReset().mockImplementation(() => Response.json(agreed));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     expect(url).toBe("/api/tts/voices/agree");
@@ -132,6 +129,20 @@ describe("a message read with the person's own voice", () => {
     await say("/tts again");
     expect(sheet()).toBeNull();
     expect(sent()[1]).toEqual({ content: "/tts again", ttsVoiceToken: "new-token" });
+  });
+
+  it("goes out on the new connection when the meeting reconnected during the question", async () => {
+    await open({ token: "old-token", name: "Hana" });
+    await say("/tts hello");
+    const sendAgain = vi.fn();
+    socketRef.current = connect(sendAgain);
+    await press("Continue");
+    expect(sent()).toEqual([]);
+    expect(sendAgain).toHaveBeenCalledWith(
+      "sendChat",
+      { content: "/tts hello", ttsVoiceToken: "new-token" },
+      expect.any(Function),
+    );
   });
 
   it("asks nothing for an ordinary message", async () => {
