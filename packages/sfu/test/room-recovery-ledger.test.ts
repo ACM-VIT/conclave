@@ -30,7 +30,8 @@ const room = {
   usersNeedingReadmission: ["guest-removed"],
   recoveryPassesVoidUntil: null,
   guestPassesFor: () => ({ "guest-removed": ["proof-of-pass", "proof-of-linked-pass"] }),
-  webinarDemotedPrincipals: () => ["key:speaker@example.com", "pass:proof-of-speaker"],
+  webinarDemotedPrincipals: () => [["key:speaker@example.com"], ["pass:proof-of-speaker", "pass:proof-of-linked-speaker"]],
+  webinarDemotedUserKeys: ["speaker@example.com"],
   earlierPassGenerations: [],
 };
 
@@ -112,7 +113,7 @@ describe("what the SFU remembers about a room across a restart", () => {
         coHostUserKeys: ["guest-cohost"],
         readmissionRequiredUserKeys: ["guest-removed"],
         guestPasses: { "guest-removed": ["proof-of-pass", "proof-of-linked-pass"] },
-        webinarDemotedPrincipals: ["key:speaker@example.com", "pass:proof-of-speaker"],
+        webinarDemotedPrincipals: [["key:speaker@example.com"], ["pass:proof-of-speaker", "pass:proof-of-linked-speaker"]],
         webinarInviteCodeHash: null,
         claimableUntil: Date.now() + 7 * MINUTE_MS,
         passGenerations: null,

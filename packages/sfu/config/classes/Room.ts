@@ -424,12 +424,6 @@ export class Room {
    * gates (webinar room guard, lock, waiting room, invite code, guest policy)
    * without host re-approval.
    */
-  /**
-   * Identities the host moved back to the audience. While webinar mode is on,
-   * these may not re-enter as participants — a demoted client that ignores
-   * the demote signal cannot simply rejoin the panel.
-   */
-  private webinarDemotedUserKeys: Set<string> = new Set();
   // People a host removed, or whose admission a host took back. Nothing but
   // a host letting them in again gets them past the lock: not an invite, not
   // proof they were here before.
@@ -1105,6 +1099,10 @@ export class Room {
 
   private reportPassesOfRecordedGuests(passes: Iterable<string>): void {
     for (const pass of passes) {
+      if (this.admissions.refuses([`pass:${pass}`], "stageDemotion")) {
+        this.onRecoverableChange?.();
+        return;
+      }
       for (const userKey of this.userKeysByGuestProof.get(pass) ?? []) {
         if (this.hostReasonsByKey.has(userKey) || this.readmissionRequiredUserKeys.has(userKey)) {
           this.onRecoverableChange?.();
@@ -2182,23 +2180,36 @@ export class Room {
     this.onRecoverableChange?.();
   }
 
-  webinarDemotedPrincipals(): string[] {
-    const demoted = new Set<string>();
+  webinarDemotedPrincipals(): string[][] {
+    const seen = new Set<string>();
+    const demoted: string[][] = [];
     for (const principal of this.admissions.refusedPrincipals("stageDemotion")) {
+      if (seen.has(principal)) continue;
       const principals = principal.startsWith("pass:")
         ? this.principalsOfJoin("", "removal", principal.slice("pass:".length)).filter((other) => other !== "key:")
         : this.principalsOfJoin(principal.slice("key:".length), "removal", undefined);
-      if (!this.admissions.refuses(principals, "stageDemotion")) continue;
-      for (const one of principals) demoted.add(one);
+      for (const one of principals) seen.add(one);
+      if (this.admissions.refuses(principals, "stageDemotion")) demoted.push(principals);
     }
-    return [...demoted];
+    return demoted;
   }
 
-  private restoreWebinarDemotions(principals: readonly string[]): void {
-    for (const principal of principals) {
-      if (principal.startsWith("pass:")) this.recordGuestPass(principal.slice("pass:".length));
+  get webinarDemotedUserKeys(): string[] {
+    return this.webinarDemotedPrincipals()
+      .flat()
+      .filter((principal) => principal.startsWith("key:"))
+      .map((principal) => principal.slice("key:".length));
+  }
+
+  private restoreWebinarDemotions(demoted: ReadonlyArray<readonly string[]>): void {
+    for (const principals of demoted) {
+      this.restoreGuestLink(
+        principals
+          .filter((principal) => principal.startsWith("pass:"))
+          .map((principal) => principal.slice("pass:".length)),
+      );
+      this.admissions.revoke(principals, ["stageDemotion"], this.tick());
     }
-    this.admissions.revoke(principals, ["stageDemotion"], this.tick());
   }
 
   /**
@@ -3949,6 +3960,7 @@ export class Room {
       ...this.hostReasonsByKey.keys(),
       ...this.readmissionRequiredUserKeys,
       ...this.blockedUsers,
+      ...this.webinarDemotedUserKeys,
     ];
     this.primaryHostUserKey = null;
     this.hostReasonsByKey.clear();
@@ -4217,12 +4229,19 @@ export class Room {
       const [first] = passes;
       if (first === undefined) continue;
       this.bindGuestProof(userKey, first);
-      const record = this.guestRecords.get(first);
-      if (!record) continue;
-      for (const pass of passes) {
-        record.passes.add(pass);
-        this.guestRecords.set(pass, record);
-      }
+      this.restoreGuestLink(passes);
+    }
+  }
+
+  private restoreGuestLink(passes: readonly string[]): void {
+    const [first] = passes;
+    if (first === undefined) return;
+    this.recordGuestPass(first);
+    const record = this.guestRecords.get(first);
+    if (!record) return;
+    for (const pass of passes) {
+      record.passes.add(pass);
+      this.guestRecords.set(pass, record);
     }
   }
 

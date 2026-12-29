@@ -53,7 +53,7 @@ export type RoomRecoveryRecord = {
   temporaryHostUserKey: string | null;
   coHostUserKeys: string[];
   guestPasses: Record<string, string[]>;
-  webinarDemotedPrincipals: string[];
+  webinarDemotedPrincipals: string[][];
   webinarInviteCodeHash: string | null;
   generation?: number;
   passGeneration?: number;
@@ -94,7 +94,7 @@ export type LostRoom = {
   coHostUserKeys: string[];
   readmissionRequiredUserKeys: string[];
   guestPasses: Record<string, string[]>;
-  webinarDemotedPrincipals: string[];
+  webinarDemotedPrincipals: string[][];
   webinarInviteCodeHash: string | null;
   // After this no pass from the lost call can still be good, so the room is
   // anyone's to open again.
@@ -125,6 +125,7 @@ type LedgerRoom = Pick<
   | "hostReasons"
   | "guestPassesFor"
   | "webinarDemotedPrincipals"
+  | "webinarDemotedUserKeys"
   | "earlierPassGenerations"
 > & { ownershipGeneration?: number | null };
 
@@ -157,6 +158,9 @@ export type RoomRecoveryLedger = {
 
 const isStringList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const isListOfStringLists = (value: unknown): value is string[][] =>
+  Array.isArray(value) && value.every(isStringList);
 
 const isStringListRecord = (value: unknown): value is Record<string, string[]> =>
   Boolean(value) &&
@@ -207,7 +211,7 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
   if (!isStringList(readmissionRequiredUserKeys)) return null;
   if (coHostUserKeys !== undefined && !isStringList(coHostUserKeys)) return null;
   if (!isStringListRecord(guestPasses)) return null;
-  if (!isStringList(webinarDemotedPrincipals)) return null;
+  if (!isListOfStringLists(webinarDemotedPrincipals)) return null;
   if (webinarInviteCodeHash !== null && typeof webinarInviteCodeHash !== "string") return null;
   return {
     liveAt,
@@ -254,7 +258,7 @@ const withoutOwner = (record: RoomRecoveryRecord, email: string): RoomRecoveryRe
   coHostUserKeys: record.coHostUserKeys.filter((key) => key !== email),
   readmissionRequiredUserKeys: record.readmissionRequiredUserKeys.filter((key) => key !== email),
   guestPasses: Object.fromEntries(Object.entries(record.guestPasses).filter(([key]) => key !== email)),
-  webinarDemotedPrincipals: record.webinarDemotedPrincipals.filter((principal) => principal !== `key:${email}`),
+  webinarDemotedPrincipals: record.webinarDemotedPrincipals.filter((principals) => !principals.includes(`key:${email}`)),
 });
 
 const writeIfFollowing =
@@ -428,6 +432,7 @@ export const createRoomRecoveryLedger = (
         guestPasses: room.guestPassesFor([
           ...room.adminUserKeys,
           ...room.usersNeedingReadmission,
+          ...room.webinarDemotedUserKeys,
         ]),
         webinarDemotedPrincipals: room.webinarDemotedPrincipals(),
         webinarInviteCodeHash: webinarInviteCodeHashOf(room.channelId),

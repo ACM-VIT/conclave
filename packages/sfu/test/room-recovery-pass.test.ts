@@ -109,6 +109,7 @@ describe("the generations a lost call's passes were signed under", () => {
     recoveryPassesVoidUntil: null,
     guestPassesFor: () => ({}),
     webinarDemotedPrincipals: () => [],
+    webinarDemotedUserKeys: [],
     ownershipGeneration,
     earlierPassGenerations,
   });
