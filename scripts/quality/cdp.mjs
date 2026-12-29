@@ -1,3 +1,5 @@
+import { setTimeout as delay } from "node:timers/promises";
+
 export class CdpClient {
   constructor(webSocketUrl) {
     this.webSocketUrl = webSocketUrl;
@@ -103,6 +105,7 @@ export async function waitForEvaluation(
   label,
   expression,
   timeoutMs = 30_000,
+  signal,
 ) {
   const startedAt = Date.now();
   let lastValue = null;
@@ -114,7 +117,7 @@ export async function waitForEvaluation(
     } catch (error) {
       lastError = error;
     }
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await delay(250, undefined, { signal });
   }
   throw new Error(
     `Timed out waiting for ${label}: ${JSON.stringify(lastValue)}${

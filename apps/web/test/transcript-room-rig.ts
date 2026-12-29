@@ -1,4 +1,5 @@
 import { vi, type Mock } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type { Env, Viewer } from "../transcript-worker/src/types";
 import { clicksPcm, noisePcm, pcmBase64, silencePcm, voicedPcm } from "./transcript-audio-fixtures";
@@ -164,7 +165,12 @@ export async function transcriptRoomRig(
   } as unknown as Viewer;
   room.viewers.set(viewer.socket, viewer);
   let model = transcriptModel;
-  const session = () => ({ transcriptModel: model, qaModel: "gpt-6.1-sol", transportMode: "sfu" });
+  const session = () => ({
+    transcriptModel: model,
+    qaModel: "gpt-6.1-sol",
+    transportMode: "sfu",
+    agreedCompanies: AI_CONSENT_COMPANIES,
+  });
   const start = (language?: string) =>
     room.startSession(viewer, { ...session(), type: "session.start", language });
   const switchTo = (language?: string | null) =>

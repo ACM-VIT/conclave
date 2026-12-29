@@ -5,12 +5,14 @@ import { useSharedVoiceStart } from "./hooks/useSharedVoiceStart";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
+import { NotebookText } from "lucide-react";
 import { isDevicePublishing, retryFailedMediaDevices } from "./lib/media-retry";
 import { fillEmptySlots } from "./lib/media-acquisition";
 import { deviceClaims } from "./lib/device-claim";
 import { publishIntent } from "./lib/device-intent";
 import { HOTKEYS } from "./lib/hotkeys";
 import type { Socket } from "socket.io-client";
+import type { ReportRequest } from "@conclave/meeting-core/report";
 import { SFU_EVENTS } from "@conclave/meeting-core/sfu-events";
 import type { RoomInfo } from "@/lib/sfu-types";
 import { useSession } from "@/lib/auth-client";
@@ -33,6 +35,9 @@ import MeetsMainContent from "./components/MeetsMainContent";
 import MeetsWaitingScreen from "./components/MeetsWaitingScreen";
 import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
+import AiConsentDialog from "./components/AiConsentDialog";
+import InCallNoticeCard from "./components/InCallNoticeCard";
+import PersonSafetyProvider from "./components/PersonSafety";
 import {
   reconnectEndedCall,
   type CallOutcome,
@@ -74,6 +79,16 @@ import { useWebcamTopLayerDemand } from "./hooks/useWebcamTopLayerDemand";
 import { selectActiveWebcamReceiverCapacityProof } from "./lib/webcam-receiver-capacity-proof";
 import { useMeetingTranscript } from "./hooks/useMeetingTranscript";
 import { MeetVolumeProvider } from "./hooks/useMeetVolume";
+import { useAiConsent } from "./hooks/useAiConsent";
+import { useHiddenSenders } from "./hooks/useHiddenSenders";
+import { useLiveNotesNotice } from "./hooks/useLiveNotesNotice";
+import {
+  companiesInUse,
+  liveNotesNoticeText,
+  selectedNotesCompanies,
+} from "./lib/ai-consent";
+import { messagesFromShownSenders } from "./lib/hidden-senders";
+import { submitReport } from "./lib/report";
 import {
   useBandwidthHeavyPreloadDeferred,
 } from "./hooks/useBandwidthHeavyPreloadDeferred";
@@ -1115,8 +1130,17 @@ export default function MeetsClient({
     reactionAssets,
   });
 
+  const isInMeeting = connectionState !== "disconnected";
   const roomAiRef = useRef<RoomAiController | null>(null);
   const getRoomAi = useCallback(() => roomAiRef.current, []);
+  const loadRoomAi = useCallback(async () => roomAiRef.current?.whenReady() ?? null, []);
+  const {
+    request: aiConsentRequest,
+    answer: answerAiConsent,
+    confirmAiUse,
+    agreedCompanies,
+    agreeAfterRefusal,
+  } = useAiConsent(isInMeeting, loadRoomAi);
   const {
     ttsSpeakerId,
     activeTtsMessageId,
@@ -1149,6 +1173,8 @@ export default function MeetsClient({
     },
     [replayTts],
   );
+
+  const hiddenSenders = useHiddenSenders(roomId);
 
   const assistantContextRef = useRef<ConclaveAssistantContext>({
     transcript: "",
@@ -1187,6 +1213,7 @@ export default function MeetsClient({
     setChatInput,
     toggleChat,
     sendChat,
+    askAssistant,
     sendChatGif,
     sendChatImage,
     isChatOpenRef,
@@ -1200,6 +1227,8 @@ export default function MeetsClient({
     resolveAssistantToolApproval,
   } = useMeetChat({
     socketRef: refs.socketRef,
+    roomId,
+    isInMeeting,
     currentUserId: userId,
     currentUserDisplayName:
       displayNameInput ||
@@ -1220,8 +1249,25 @@ export default function MeetsClient({
     outgoingTtsVoiceToken,
     isTtsDisabled,
     getAssistantContext: getAssistantContextRef.current,
+    confirmAiUse,
+    agreedCompanies,
+    agreeAfterRefusal,
     getPeopleInCall,
   });
+
+  const shownChatMessages = useMemo(
+    () => messagesFromShownSenders(hiddenSenders.hiddenSenders, chatMessages),
+    [chatMessages, hiddenSenders.hiddenSenders],
+  );
+  const shownChatOverlayMessages = useMemo(
+    () =>
+      messagesFromShownSenders(hiddenSenders.hiddenSenders, chatOverlayMessages),
+    [chatOverlayMessages, hiddenSenders.hiddenSenders],
+  );
+  const submitMeetingReport = useCallback(
+    (request: ReportRequest) => submitReport(refs.socketRef.current, request),
+    [refs.socketRef],
+  );
 
   const handlePreferredVideoPublishTrackRejected = useCallback(
     (track: MediaStreamTrack, reason: string) => {
@@ -2515,6 +2561,7 @@ export default function MeetsClient({
       setChatOverlayMessages,
       setUnreadCount,
       isChatOpenRef,
+      isSenderHidden: hiddenSenders.isSenderHidden,
     },
     onTtsMessage: handleTtsMessage,
     prewarm,
@@ -2604,6 +2651,8 @@ export default function MeetsClient({
     getTranscriptSfuRelayStatus: socket.getTranscriptSfuRelayStatus,
     startTranscriptSfuRelay: socket.startTranscriptSfuRelay,
     stopTranscriptSfuRelay: socket.stopTranscriptSfuRelay,
+    agreedCompanies,
+    agreeAfterRefusal,
   });
 
   const transcriptActive = transcript.isLive || transcript.isPaused;
@@ -2637,6 +2686,18 @@ export default function MeetsClient({
 
   const roomAi = useRoomAi(appsSocket, connectionState === "joined" && !isWebinarAttendee, userId, canModerateMeeting, roomId);
   useEffect(() => { roomAiRef.current = roomAi; }, [roomAi]);
+  const areNotesKnown = transcript.isSessionKnown && roomAi.ready;
+  const liveNotesNotice = useLiveNotesNotice({
+    roomId,
+    hasLeft: connectionState === "disconnected",
+    session: transcript.session,
+    companies: areNotesKnown ? companiesInUse(transcript.session, roomAi.state) : null,
+    selectedCompanies: areNotesKnown
+      ? selectedNotesCompanies(transcript.session, roomAi.state)
+      : null,
+    onOwnChange: roomAi.onOwnChange,
+    agreedNotes: transcript.agreedNotes,
+  });
   const voiceAgent = useVoiceAgentParticipant({
     roomAi,
     hostSocketRef: refs.socketRef,
@@ -3302,7 +3363,13 @@ export default function MeetsClient({
               meetVolume={meetVolume}
               setMeetVolume={setMeetVolume}
             >
-              {content}
+              <PersonSafetyProvider
+                senders={hiddenSenders}
+                submitReport={submitMeetingReport}
+              >
+                {content}
+              </PersonSafetyProvider>
+              <AiConsentDialog request={aiConsentRequest} answer={answerAiConsent} />
             </MeetVolumeProvider>
           </AuthorityProvider>
         </GameProvider>
@@ -3584,13 +3651,27 @@ export default function MeetsClient({
         isParticipantsOpen={isParticipantsOpen}
         setIsParticipantsOpen={setIsParticipantsOpen}
         pendingUsers={pendingUsers}
-        chatMessages={chatMessages}
+        chatMessages={shownChatMessages}
         chatInput={chatInput}
         setChatInput={setChatInput}
         sendChat={sendChat}
+        askAssistant={askAssistant}
+        confirmAiUse={confirmAiUse}
+        liveNotesNotice={
+          liveNotesNotice.isShown ? (
+            <InCallNoticeCard
+              icon={NotebookText}
+              title={liveNotesNoticeText(liveNotesNotice.companies)}
+              choices={[
+                { label: "OK", onSelect: liveNotesNotice.accept },
+                { label: "Leave", onSelect: leaveRoom },
+              ]}
+            />
+          ) : null
+        }
         sendChatGif={sendChatGif}
         sendChatImage={sendChatImage}
-        chatOverlayMessages={chatOverlayMessages}
+        chatOverlayMessages={shownChatOverlayMessages}
         setChatOverlayMessages={setChatOverlayMessages}
         replyTarget={replyTarget}
         onReplyToMessage={startReply}

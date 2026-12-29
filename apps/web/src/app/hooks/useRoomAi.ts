@@ -15,6 +15,7 @@ import {
   type RoomAiProvider,
   type RoomAiState,
 } from "@conclave/ai/room";
+import type { RoomAiChange } from "../lib/ai-consent";
 import { ServerError } from "../lib/server-error";
 
 export function parseRoomAiState(value: unknown): RoomAiState | null {
@@ -43,9 +44,13 @@ export function parseRoomAiState(value: unknown): RoomAiState | null {
   return state;
 }
 
+const SETTINGS_WAIT_MS = 10_000;
+
 export type RoomAiController = {
   state: RoomAiState;
   ready: boolean;
+  whenReady: () => Promise<RoomAiState | null>;
+  onOwnChange: (listener: (change: RoomAiChange) => void) => () => void;
   connected: boolean;
   currentUserId: string;
   isAdmin: boolean;
@@ -104,11 +109,20 @@ export function useRoomAi(
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
   const epoch = useRef(0);
+  const loadedRef = useRef<RoomAiState | null>(null);
+  const waitingRef = useRef(new Set<(state: RoomAiState | null) => void>());
+  const ownChangeListenersRef = useRef(new Set<(change: RoomAiChange) => void>());
+  const load = useCallback((next: RoomAiState | null) => {
+    loadedRef.current = next;
+    setState(next ?? emptyRoomAiState());
+    setReady(next !== null);
+    if (next) for (const settle of waitingRef.current) settle(next);
+  }, []);
   useEffect(() => {
     ++epoch.current;
+    for (const settle of waitingRef.current) settle(null);
     let active = true;
-    setState(emptyRoomAiState());
-    setReady(false);
+    load(null);
     setConnected(Boolean(joined && socket?.connected));
     if (!socket || !joined) return;
     const refresh = () => {
@@ -122,31 +136,27 @@ export function useRoomAi(
             if (
               !active ||
               epoch.current !== generation ||
-              !socket.connected ||
-              error
+              !socket.connected
             )
               return;
-            const next = parseRoomAiState(result?.state);
-            if (next) {
-              setState(next);
-              setReady(true);
+            if (error) {
+              refresh();
+              return;
             }
+            const next = parseRoomAiState(result?.state);
+            if (next) load(next);
           },
         );
     };
     const changed = (value: unknown) => {
       if (!active || !socket.connected) return;
       const next = parseRoomAiState(value);
-      if (next) {
-        setState(next);
-        setReady(true);
-      }
+      if (next) load(next);
     };
     const disconnected = () => {
       ++epoch.current;
       setConnected(false);
-      setReady(false);
-      setState(emptyRoomAiState());
+      load(null);
     };
     const reconnected = () => setConnected(true);
     socket.on("connect", reconnected);
@@ -160,7 +170,27 @@ export function useRoomAi(
       socket.off("disconnect", disconnected);
       socket.off("ai:changed", changed);
     };
-  }, [socket, joined, currentUserId, roomId]);
+  }, [socket, joined, currentUserId, roomId, load]);
+
+  const whenReady = useCallback(async () => {
+    if (loadedRef.current) return loadedRef.current;
+    const waiting = waitingRef.current;
+    return new Promise<RoomAiState | null>((resolve) => {
+      const settle = (loaded: RoomAiState | null) => {
+        clearTimeout(timer);
+        waiting.delete(settle);
+        resolve(loaded);
+      };
+      const timer = setTimeout(() => settle(null), SETTINGS_WAIT_MS);
+      waiting.add(settle);
+    });
+  }, []);
+
+  const onOwnChange = useCallback((listener: (change: RoomAiChange) => void) => {
+    const listeners = ownChangeListenersRef.current;
+    listeners.add(listener);
+    return () => void listeners.delete(listener);
+  }, []);
 
   const saveConfiguration = useCallback(
     async (data: Record<string, unknown>): Promise<string | null> => {
@@ -191,14 +221,17 @@ export function useRoomAi(
               resolve(result?.error || "Room AI settings could not be saved.");
               return;
             }
-            setState(next);
-            setReady(true);
+            const before = loadedRef.current;
+            if (before) {
+              for (const listener of ownChangeListenersRef.current) listener({ before, after: next });
+            }
+            load(next);
             resolve(null);
           },
         );
       });
     },
-    [socket, joined, roomId],
+    [socket, joined, roomId, load],
   );
   const configure = useCallback((provider: RoomAiProvider, apiKey: string | null | undefined, model?: string | null) => saveConfiguration({provider, ...(apiKey === null ? {remove: true} : apiKey !== undefined ? {apiKey} : {}), ...(model !== undefined ? {model} : {})}), [saveConfiguration]);
   const configureFeature = useCallback((feature: AiFeature, settings: Partial<AiFeatureSettings>) => saveConfiguration({feature, settings}), [saveConfiguration]);
@@ -259,6 +292,8 @@ export function useRoomAi(
   return {
     state,
     ready,
+    whenReady,
+    onOwnChange,
     connected,
     currentUserId,
     isAdmin,
