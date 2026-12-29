@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  assessConsumerGenerationReset,
+  assessStartupConsumerReplacement,
   shouldExpectStartupConsumerGenerationReset,
 } from "./consumer-generation-reset.mjs";
 
@@ -65,7 +65,7 @@ test("top-layer multi-receiver VP8 requires one audited visible reset", () => {
     shouldExpectStartupConsumerGenerationReset(validInput()),
     true,
   );
-  const assessment = assessConsumerGenerationReset(validInput());
+  const assessment = assessStartupConsumerReplacement(validInput());
   assert.equal(assessment.valid, true);
   assert.equal(assessment.passed, true);
   assert.equal(assessment.visibleInterruptionMs, 96);
@@ -102,7 +102,7 @@ test("legacy or missing evidence invalidates the harness", () => {
       frameContinuity: { ...input.startup.frameContinuity },
     };
     mutate(input);
-    const assessment = assessConsumerGenerationReset(input);
+    const assessment = assessStartupConsumerReplacement(input);
     assert.equal(assessment.valid, false);
     assert.ok(assessment.harnessFailures.length > 0);
   }
@@ -175,7 +175,7 @@ test("missing, duplicate, slow, or unbound resets fail product gates", () => {
       },
     };
     mutate(input);
-    const assessment = assessConsumerGenerationReset(input);
+    const assessment = assessStartupConsumerReplacement(input);
     assert.equal(assessment.passed, false, name);
     assert.ok(
       assessment.productFailures.length > 0 ||
@@ -202,7 +202,7 @@ test("single-layer, modern, and lower-layer paths reject unexpected replacement"
       shouldExpectStartupConsumerGenerationReset(input),
       false,
     );
-    const assessment = assessConsumerGenerationReset(input);
+    const assessment = assessStartupConsumerReplacement(input);
     assert.equal(assessment.passed, false);
     assert.match(
       assessment.productFailures.join("\n"),
@@ -225,14 +225,14 @@ test("an authoritative empty audit passes when no reset is appropriate", () => {
       },
     },
   };
-  const assessment = assessConsumerGenerationReset(input);
+  const assessment = assessStartupConsumerReplacement(input);
   assert.equal(assessment.expected, false);
   assert.equal(assessment.valid, true);
   assert.equal(assessment.passed, true);
 });
 
 test("true-single startup may expose its required producer handoff without calling it a planned reset", () => {
-  const assessment = assessConsumerGenerationReset({
+  const assessment = assessStartupConsumerReplacement({
     ...validInput(),
     receiverCount: 1,
     publisherTopologyMode: "single-receiver",
@@ -339,7 +339,7 @@ test("the true-single exception cannot mask reset churn or unbound transitions",
       },
     };
     mutate(input);
-    const assessment = assessConsumerGenerationReset(input);
+    const assessment = assessStartupConsumerReplacement(input);
     assert.equal(assessment.passed, false);
     assert.ok(assessment.productFailures.length > 0);
   }
@@ -357,7 +357,7 @@ test("failed and cancelled replacement attempts fail a non-expected lower-layer 
           ? "replacement-not-playable"
           : "consumer-generation-changed",
     };
-    const assessment = assessConsumerGenerationReset({
+    const assessment = assessStartupConsumerReplacement({
       ...validInput(),
       receiverConsumer: {
         ...receiverConsumer,
@@ -393,7 +393,7 @@ test("a lower-layer adaptive path preserves a failed wait audit without forcing 
     observedSpatialLayer: 1,
     failureReason: "high-layer-convergence-timeout",
   };
-  const assessment = assessConsumerGenerationReset({
+  const assessment = assessStartupConsumerReplacement({
     ...validInput(),
     receiverConsumer: {
       ...receiverConsumer,

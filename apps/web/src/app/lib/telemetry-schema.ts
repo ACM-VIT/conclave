@@ -42,7 +42,7 @@ export const chunkPathForm = z
   .regex(/^\/_next\/static\/[A-Za-z0-9_./-]+\.js$/)
   .refine((path) => !path.split("/").some((segment) => segment === "." || segment === ".."));
 
-export const STATIC_PAGES = ["schedule", "sfu-admin", "privacy", "delete-account", "sign-in"] as const;
+export const STATIC_PAGES = ["schedule", "sfu-admin", "privacy", "delete-account", "sign-in", "support"] as const;
 /** Every path a URL is sent as: the route it belongs to, never the room code or slug. */
 export const ROUTES = [
   "/",
@@ -260,7 +260,6 @@ export const TELEMETRY_EVENTS = {
   meet_stale_consumer_recovered: staleConsumer,
   meet_stale_consumer_recovery_failed: staleConsumer.extend({ failureReason: STALE_CONSUMER_FAILURE }),
   meet_admin_notice_received: z.object({ level: z.enum(["info", "warning", "error"]) }),
-  meet_audio_consumer_auto_resumed: z.object({ pausedForMs: ms.nullable() }),
   meet_participant_connection_state: z.object({
     state: z.enum(["reconnecting", "reconnected"]),
     downtimeMs: ms.optional(),

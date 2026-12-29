@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import TranscriptPanel from "../src/app/components/TranscriptPanel";
 import type { MeetingTranscriptController } from "../src/app/hooks/useMeetingTranscript";
 import type { RoomAiController } from "../src/app/hooks/useRoomAi";
@@ -10,6 +11,8 @@ import { createEmptyTranscriptMinutes } from "../src/app/lib/transcript-reducer"
 import type { TranscriptSessionState } from "../src/app/lib/types";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type { Env, PersistedSnapshot, Viewer } from "../transcript-worker/src/types";
+
+const agree = async () => true;
 
 const { lookup } = vi.hoisted(() => ({ lookup: vi.fn() }));
 vi.mock("@conclave/ai/room-server", async (original) => ({
@@ -123,7 +126,14 @@ async function notesWorker(env: Partial<Env>, snapshot?: PersistedSnapshot) {
     using(provider);
     const fields = typeof request === "object" ? request : { language: request };
     const message = JSON.parse(
-      JSON.stringify({ type, transcriptModel: MODELS[provider], qaModel: "gpt-6.1-sol", transportMode: "sfu", ...fields }),
+      JSON.stringify({
+        type,
+        transcriptModel: MODELS[provider],
+        qaModel: "gpt-6.1-sol",
+        transportMode: "sfu",
+        agreedCompanies: AI_CONSENT_COMPANIES,
+        ...fields,
+      }),
     );
     return room.startSession(viewer, message);
   };
@@ -166,6 +176,7 @@ const controllerFor = (
 const roomUsing = (provider: Provider) =>
   ({
     ready: true,
+    connected: true,
     state: { features: { transcription: { model: MODELS[provider] } } },
   }) as unknown as RoomAiController;
 
@@ -201,7 +212,7 @@ describe("resuming notes, the language the setup shows is the language used", ()
     const transcript = controllerFor(session, worker.room.captionLanguageDefaults());
 
     await act(async () =>
-      root.render(<TranscriptPanel transcript={transcript} roomAi={roomUsing(to)} onClose={() => {}} />),
+      root.render(<TranscriptPanel confirmAiUse={agree} transcript={transcript} roomAi={roomUsing(to)} onClose={() => {}} />),
     );
     const shown = shownLanguage();
     await act(async () => {
@@ -253,7 +264,7 @@ describe("whatever the environment did since, resuming sends exactly what the se
     const transcript = controllerFor({ ...resumed, status: "takeover_needed" } as TranscriptSessionState, defaults);
 
     await act(async () =>
-      root.render(<TranscriptPanel transcript={transcript} roomAi={roomUsing(to)} onClose={() => {}} />),
+      root.render(<TranscriptPanel confirmAiUse={agree} transcript={transcript} roomAi={roomUsing(to)} onClose={() => {}} />),
     );
     if (action === "default") await choose("");
     if (action === "listed") await choose(anyOf(PICKS[to].filter(Boolean) as string[], random));
@@ -286,7 +297,7 @@ describe("whatever the environment did since, resuming sends exactly what the se
       worker.room.captionLanguageDefaults(),
     );
     await act(async () =>
-      root.render(<TranscriptPanel transcript={transcript} roomAi={roomUsing("openai")} onClose={() => {}} />),
+      root.render(<TranscriptPanel confirmAiUse={agree} transcript={transcript} roomAi={roomUsing("openai")} onClose={() => {}} />),
     );
     await choose("");
     expect(shownLanguage()).toBe("Chinese");
@@ -308,7 +319,7 @@ describe("whatever the environment did since, resuming sends exactly what the se
       worker.room.captionLanguageDefaults(),
     );
     await act(async () =>
-      root.render(<TranscriptPanel transcript={transcript} roomAi={roomUsing("sarvam")} onClose={() => {}} />),
+      root.render(<TranscriptPanel confirmAiUse={agree} transcript={transcript} roomAi={roomUsing("sarvam")} onClose={() => {}} />),
     );
     expect(shownLanguage()).toBe("Odia");
     await act(async () => {
@@ -329,7 +340,7 @@ describe("whatever the environment did since, resuming sends exactly what the se
       worker.room.captionLanguageDefaults(),
     );
     await act(async () =>
-      root.render(<TranscriptPanel transcript={transcript} roomAi={roomUsing("sarvam")} onClose={() => {}} />),
+      root.render(<TranscriptPanel confirmAiUse={agree} transcript={transcript} roomAi={roomUsing("sarvam")} onClose={() => {}} />),
     );
     expect(shownLanguage()).toBe("Tamil");
     await act(async () => {
@@ -387,7 +398,7 @@ describe("a snapshot from any earlier build resumes with the code it was sent", 
     expect(restarted.room.session?.status).toBe("takeover_needed");
     const transcript = controllerFor(restarted.room.session!, restarted.room.captionLanguageDefaults());
     await act(async () =>
-      root.render(<TranscriptPanel transcript={transcript} roomAi={roomUsing("sarvam")} onClose={() => {}} />),
+      root.render(<TranscriptPanel confirmAiUse={agree} transcript={transcript} roomAi={roomUsing("sarvam")} onClose={() => {}} />),
     );
     const shown = shownLanguage();
     await act(async () => {

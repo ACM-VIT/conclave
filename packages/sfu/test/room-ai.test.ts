@@ -48,6 +48,24 @@ function fixture() {
 }
 
 describe("room AI credentials", () => {
+  it.each([
+    ["a feature's model", {feature: "transcription", settings: {model: "saaras:v3"}}],
+    ["a key", {provider: "anthropic", apiKey: "sk-ant-notes"}],
+  ])("answers the person who saved %s before it tells the room", (_, change) => {
+    const {socket, room, member} = fixture();
+    Object.setPrototypeOf(member, Admin.prototype);
+    const heard: string[] = [];
+    registerRoomAiHandlers({
+      socket,
+      currentRoom: room,
+      currentClient: member,
+      io: {to: () => ({emit: (event: string) => heard.push(event)})},
+    } as unknown as ConnectionContext);
+    const handlers = Object.fromEntries(socket.on.mock.calls) as Record<string, (...args: unknown[]) => void>;
+    handlers["ai:configure"]({roomId: "room", ...change}, (result: object) => heard.push(...Object.keys(result)));
+    expect(heard).toEqual(["state", "ai:changed"]);
+  });
+
   it("preserves a Chat model saved before the first Notes key contribution", () => {
     const {socket, room, member} = fixture();
     room.aiCredentials.configureFeature("assistant", {model: "gpt-6.1-sol"}, "host", true);

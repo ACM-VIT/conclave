@@ -8,6 +8,7 @@ import { playConclaveLock } from "../lib/conclaveSound";
 import ConclaveLottie from "./ConclaveLottie";
 import { BrandCaption, BrandMessage } from "./ConclaveBrandScreen";
 import { BRAND_BTN_GHOST, BRAND_BTN_PRIMARY } from "./brandScreenStyles";
+import TermsLine from "./TermsLine";
 import { describeEnterError } from "../lib/meeting-enter-error";
 
 export type MeetingEnterAction = "new" | "join";
@@ -118,13 +119,16 @@ export default function MeetingEnterOverlay({
                           {dismissLabel}
                         </button>
                         {onStartNewMeeting ? (
-                          <button
-                            type="button"
-                            onClick={onStartNewMeeting}
-                            className={BRAND_BTN_GHOST}
-                          >
-                            Start a new meeting instead
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={onStartNewMeeting}
+                              className={BRAND_BTN_GHOST}
+                            >
+                              Start a new meeting instead
+                            </button>
+                            <TermsLine action="starting" />
+                          </>
                         ) : null}
                       </>
                     }

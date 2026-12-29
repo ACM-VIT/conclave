@@ -35,6 +35,7 @@ export type Sent = {
   error?: string;
   hostUserId: string;
   hostUserIds: string[];
+  id: string;
   isDirect?: boolean;
   kickedUserIds: string[];
   matches: unknown[];

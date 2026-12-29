@@ -1106,6 +1106,7 @@ interface UseMeetSocketOptions {
     setChatOverlayMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
     setUnreadCount: React.Dispatch<React.SetStateAction<number>>;
     isChatOpenRef: React.MutableRefObject<boolean>;
+    isSenderHidden: (userId: string) => boolean;
   };
   onTtsMessage?: (payload: {
     userId: string;
@@ -8644,31 +8645,6 @@ export function useMeetSocket({
             );
 
             onLive(
-              "consumerAutoResumed",
-              (notification: {
-                roomId?: string;
-                consumerId?: string;
-                producerId?: string;
-                pausedForMs?: number;
-              }) => {
-                if (!isRoomEvent(notification?.roomId)) return;
-                const producerId = notification?.producerId;
-                if (typeof producerId !== "string" || !producerId) return;
-                console.warn(
-                  "[Meets] Server auto-resumed a stuck audio consumer:",
-                  notification,
-                );
-                mutedConsumerSinceRef.current.delete(producerId);
-                telemetry.capture("meet_audio_consumer_auto_resumed", {
-                  pausedForMs:
-                    typeof notification.pausedForMs === "number"
-                      ? Math.round(notification.pausedForMs)
-                      : null,
-                });
-              },
-            );
-
-            onLive(
               "hostChanged",
               ({
                 roomId: eventRoomId,
@@ -9360,6 +9336,7 @@ export function useMeetSocket({
               const { message: normalized, ttsText } =
                 normalizeChatMessage(message);
               chat.setChatMessages((prev) => [...prev, normalized]);
+              if (chat.isSenderHidden(normalized.userId)) return;
               if (normalized.userId !== userId) {
                 chat.setChatOverlayMessages((prev) => [...prev, normalized]);
                 setTimeout(() => {

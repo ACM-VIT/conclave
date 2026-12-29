@@ -30,7 +30,7 @@ export function startPublisherCodecObserver({
     senderEncodingSignature: publisherSenderEncodingSignature(
       binding?.parameters,
     ),
-    observerStartedAtEpochMs: measurementWindow?.startedAtEpochMs,
+    sampleExtractionOriginEpochMs: measurementWindow?.startedAtEpochMs,
     measurementWindowId: measurementWindow?.id,
     allowTrackReplacement,
     allowEncodingParameterChanges,
