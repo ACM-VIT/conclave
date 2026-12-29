@@ -41,7 +41,7 @@ Whether speech goes out, and to whom, is read from `captionModelInUse` alone. It
 - A new model family needs a rule in `AIProviderPolicy`, or the app names the wrong company.
 - If the room settings cannot be loaded, this phone sends nothing to an AI company, and the notice waits too.
 - A new message to an AI company needs its own check in the service that sends it, and it has to carry the list.
-- The wire format has one source, `packages/meeting-core/src/ai-consent.ts`. The app decodes and sends what `gen-safety-fixture.mjs` writes from it, so a change there fails the native tests once the file is generated again.
+- The wire format has one source, `packages/meeting-core/src/ai-consent.ts`. The app decodes and sends what `gen-safety-fixture.mjs` writes from it, so a change there fails `check:native-safety-fixture`, which is part of `pnpm check`, until the file is generated again and the native tests agree with it.
 - Webinar attendees do not get the notice, because they cannot speak.
 
 ## Alternatives considered
