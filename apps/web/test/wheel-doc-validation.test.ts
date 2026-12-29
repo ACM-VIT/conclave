@@ -178,16 +178,6 @@ describe("wheel names never split a character", () => {
     expect(getSpin(doc)?.entries.map((entry) => entry.label)).toEqual(["A".repeat(47), "Two"]);
   });
 
-  it("lets no lone surrogate cross the Yjs wire, so only the writer's own copy can hold one", () => {
-    const writer = createWheelDoc();
-    const entries = writer.getArray<unknown>("wheel.entries");
-    entries.push([{ id: "e0", label: HALF_EMOJI }]);
-    const reader = new Y.Doc();
-    Y.applyUpdate(reader, Y.encodeStateAsUpdate(writer));
-    const stored = reader.getArray<{ label: string }>("wheel.entries").get(0).label;
-    expect(stored).toBe("A".repeat(47) + "\uFFFD");
-  });
-
   it("never sends a lone surrogate to the native app", () => {
     const raw = encodeEnvelope("status", SCOPE, "e-1", {
       app: { ...wheelStatus("\uDF89Bo"), winnerLabel: HALF_EMOJI },

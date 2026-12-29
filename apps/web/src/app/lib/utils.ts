@@ -550,6 +550,9 @@ function classifyMediaFailure(error: unknown): MediaFailureKind | null {
   return null;
 }
 
+export const isMissingDeviceError = (error: unknown): boolean =>
+  classifyMediaFailure(error) === "missing";
+
 const isConnectionFailure = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
   return message.includes("Connection") || message.includes("socket");

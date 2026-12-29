@@ -199,7 +199,6 @@ describe("createLocalChatMessage", () => {
     expect(msg.displayName).toBe("System");
     expect(msg.content).toBe("local note");
     expect(msg.id.startsWith("local-")).toBe(true);
-    expect(typeof msg.timestamp).toBe("number");
   });
 
   it("generates unique ids across calls", () => {

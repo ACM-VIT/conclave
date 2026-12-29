@@ -1,3 +1,4 @@
+import type { Device } from "./device-intent";
 import { isCaptureReleased } from "./media-captures";
 import type { MediaDeviceFailures } from "./utils";
 
@@ -5,12 +6,14 @@ interface AcquireLocalTracksOptions {
   audio: boolean;
   video: boolean;
   request: (audio: boolean, video: boolean) => Promise<MediaStream>;
+  stillWanted: (device: Device) => boolean;
 }
 
 export async function acquireLocalTracks({
   audio,
   video,
   request,
+  stillWanted,
 }: AcquireLocalTracksOptions): Promise<{ streams: MediaStream[]; failures: MediaDeviceFailures }> {
   const streams: MediaStream[] = [];
   const failures: MediaDeviceFailures = {};
@@ -30,7 +33,7 @@ export async function acquireLocalTracks({
     }
   }
   try {
-    streams.push(await request(true, false));
+    if (stillWanted("audio")) streams.push(await request(true, false));
   } catch (error) {
     failures.microphone = error;
     if (isCaptureReleased(error)) {
@@ -39,7 +42,7 @@ export async function acquireLocalTracks({
     }
   }
   try {
-    streams.push(await request(false, true));
+    if (stillWanted("video")) streams.push(await request(false, true));
   } catch (error) {
     failures.camera = error;
   }
