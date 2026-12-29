@@ -9,7 +9,7 @@ Chrome's Network Information API can keep its last HTTP network estimate after W
 
 ## Decision
 
-Use WebRTC quality and emergency signals for each direction once that direction has measurements. Use the browser estimate before those measurements arrive. Keep `saveData` as a user preference during the call. Keep the browser estimate available for decisions about HTTP loads.
+Use WebRTC quality and emergency signals for each direction once that direction has measurements. Use the browser estimate before those measurements arrive. In a joined call, a camera settings change uses the requested camera quality and the live publish profile. Keep `saveData` as a user preference during the call. Keep the browser estimate available for decisions about HTTP loads.
 
 For browsers that support the Network Information API, a visible camera with a good consumer score can probe a higher layer once receive stats are available and the call has no receive continuity risk. The probe keeps its existing time limits and data saver check. The original browser support boundary preserves the probe behavior on browsers without the API.
 

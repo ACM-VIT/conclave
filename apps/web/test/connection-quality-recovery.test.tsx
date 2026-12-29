@@ -3,13 +3,16 @@ import { act, type MutableRefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { useConnectionQuality } from "../src/app/hooks/useConnectionQuality";
-import type { Transport } from "../src/app/lib/types";
+import { useMeetMediaSettings } from "../src/app/hooks/useMeetMediaSettings";
+import { MEDIA_QUALITY_SETTINGS_STORAGE_KEY } from "../src/app/lib/media-quality-settings";
+import type { Transport, VideoQuality } from "../src/app/lib/types";
 
 let root: Root | undefined;
 
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;
+  window.localStorage.removeItem(MEDIA_QUALITY_SETTINGS_STORAGE_KEY);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -129,4 +132,37 @@ it("keeps WebRTC-driven adaptation when the browser has no network hint", async 
     await call.sample(recovered);
   }
   expect(call.quality()).toBe("good/normal good/normal");
+});
+
+it("does not apply a stale startup hint to camera settings changed in a call", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("navigator", { connection: { ...browserHint } });
+  const videoQualityRef: MutableRefObject<VideoQuality> = { current: "standard" };
+  const host = document.createElement("div");
+  root = createRoot(host);
+
+  function CameraSettings({ prejoin }: { prejoin: boolean }) {
+    const { videoQuality, setMediaQualitySettings } = useMeetMediaSettings({
+      videoQualityRef,
+      allowNetworkAutoDowngrade: prejoin,
+    });
+    return (
+      <button
+        onClick={() =>
+          setMediaQualitySettings((settings) => ({
+            ...settings,
+            camera: { ...settings.camera, preset: "high-definition" },
+          }))
+        }
+      >
+        {videoQuality}
+      </button>
+    );
+  }
+
+  await act(async () => root?.render(<CameraSettings prejoin />));
+  expect(host.textContent).toBe("low");
+  await act(async () => root?.render(<CameraSettings prejoin={false} />));
+  await act(async () => host.querySelector("button")?.click());
+  expect(host.textContent).toBe("standard");
 });
