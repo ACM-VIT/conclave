@@ -75,6 +75,7 @@ import {
   deferWebinarRoomNotice,
   notifyRoomConfig,
   readWebinarScheduleForJoin,
+  refreshWebinarRoomConfig,
   takeDeferredWebinarRoomNotice,
 } from "../../scheduledWebinarScheduler.js";
 import { bookingInvites } from "../../controlPlane/inviteeCommands.js";
@@ -378,8 +379,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
               const result = resolveScheduledWebinarAttendeeEntry(schedule?.value ?? null, clientId);
               return {
                 result,
-                publish: isLatestJoin() && socket.connected && result.kind === "open" &&
-                  resolveWebinarLinkTarget(state.webinarLinks, requestedRoomId, clientId)?.roomId !== result.webinar?.roomId,
+                publish: isLatestJoin() && socket.connected && result.kind === "open",
               };
             },
           );
@@ -389,6 +389,14 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             return;
           }
           scheduledWebinarForAttendee = scheduledEntry.webinar;
+          const linked = scheduledWebinarForAttendee
+            ? null
+            : resolveWebinarLinkTarget(state.webinarLinks, requestedRoomId, clientId);
+          const linkedWebinarId = linked && state.webinarConfigs.get(linked.roomChannelId)?.scheduledWebinarId;
+          if (linkedWebinarId) {
+            await refreshWebinarRoomConfig(state, { ...linked, id: linkedWebinarId }, deferWebinarNotice);
+            if (overtaken() || !socket.connected) return;
+          }
           const attendeeRoomId = attendeeRoomIdOf(
             state,
             scheduledWebinarForAttendee,

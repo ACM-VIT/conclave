@@ -13,6 +13,7 @@ import {
 import {
   clearWebinarLinkSlug,
   getOrCreateWebinarRoomConfig,
+  hashWebinarInviteCode,
   rotateWebinarLinkSlug,
   setCustomWebinarLinkSlug,
   updateWebinarRoomConfig,
@@ -22,6 +23,9 @@ import { forgetLostSeat, type ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
 import { getRoomChannelId } from "../../rooms.js";
+import { notifyRoomConfig, saveLiveWebinarCode } from "../../scheduledWebinarScheduler.js";
+import { STORE_UNAVAILABLE_MESSAGE } from "../../http/controlPlaneReplies.js";
+import { Logger } from "../../../utilities/loggers.js";
 import { webinarBySlug } from "../../controlPlane/webinarCommands.js";
 
 const MAX_INVITE_CODE_LENGTH = 256;
@@ -144,6 +148,28 @@ export const registerWebinarHandlers = (context: ConnectionContext): void => {
           return;
         }
         const room = seat.room;
+        const scheduledWebinarId = state.webinarConfigs.get(room.channelId)?.scheduledWebinarId;
+        if (scheduledWebinarId && update.inviteCode !== undefined) {
+          const saved = await saveLiveWebinarCode(
+            state,
+            scheduledWebinarId,
+            update.inviteCode ? hashWebinarInviteCode(update.inviteCode) : null,
+            notifyRoomConfig(state, () => io),
+          ).catch((error: unknown) => {
+            Logger.error(`[Webinar] Could not save the code of ${scheduledWebinarId}`, error);
+            return null;
+          });
+          if (!saved?.ok) {
+            respond(callback, { error: saved?.message ?? STORE_UNAVAILABLE_MESSAGE });
+            return;
+          }
+          delete update.inviteCode;
+          const after = stillAdminOf(context, room);
+          if ("error" in after) {
+            respond(callback, after);
+            return;
+          }
+        }
         const webinarConfig = getOrCreateWebinarRoomConfig(
           state.webinarConfigs,
           room.channelId,

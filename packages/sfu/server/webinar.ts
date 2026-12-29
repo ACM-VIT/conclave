@@ -113,6 +113,8 @@ const normalizeInviteCode = (value: unknown): string => {
   return normalized;
 };
 
+export const UNREADABLE_INVITE_CODE_HASH = "unreadable";
+
 export const hashWebinarInviteCode = (inviteCode: string): string =>
   hashInviteCode(inviteCode);
 
