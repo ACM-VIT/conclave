@@ -43,7 +43,7 @@ const socketRef = {
             done(null, {
               success: true,
               message: {
-                id: "question",
+                id: `question: ${data.content}`,
                 content: data.content,
                 userId: "me",
                 displayName: "Me",

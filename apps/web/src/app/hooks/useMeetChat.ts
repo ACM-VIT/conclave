@@ -632,7 +632,7 @@ export function useMeetChat({
       const history: ConclaveAssistantHistoryItem[] = messagesForAi(
         chatMessagesRef.current,
       )
-        .filter((message) => !message.gif && !message.image)
+        .filter(({ id, gif, image }) => id !== questionMessageId && !gif && !image)
         .map((message) => ({
           name: message.displayName,
           isAssistant:
