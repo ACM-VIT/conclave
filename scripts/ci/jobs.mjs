@@ -97,7 +97,7 @@ export const jobs = {
     budgetSeconds: 300,
     budgetFrom: "run",
     tmpInMemory: true,
-    tasks: [{ dir: ".", script: "test:backup" }],
+    tasks: [{ dir: ".", script: "test:backup" }, { dir: ".", script: "test:sfu-images" }],
   },
   "test-sfu-app-model": {
     budgetSeconds: 110,

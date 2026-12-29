@@ -15,7 +15,7 @@ import {
 import { roomBooking, roomInviteeDecision, updateRoomInvitation, type RoomBooking } from "./controlPlane/inviteeCommands.js";
 import { meetingByRoomCode } from "./controlPlane/meetingCommands.js";
 import { cleanupRoomBrowser } from "./socket/handlers/sharedBrowserHandlers.js";
-import type { DeferredRoomWrites, EndedRoom, SfuState } from "./state.js";
+import type { DeferredRoomWrites, SfuState } from "./state.js";
 import type { RecalledRoom } from "./roomRecoveryLedger.js";
 import { holdsRoomLease, type LeasedRoom } from "./roomLease.js";
 import { clearWebinarLinkSlug, setWebinarInviteCodeHash } from "./webinar.js";
@@ -70,11 +70,6 @@ const noteRoomLeaseConfirmed = (state: SfuState, room: Room): void => {
   }
 };
 
-export const getEndedRoom = (
-  state: SfuState,
-  channelId: string,
-): EndedRoom | null => state.endedRooms.get(channelId) ?? null;
-
 const getRoomWorkerLoads = (state: SfuState): Map<number, WorkerLoad> => {
   const loads = new Map<number, WorkerLoad>();
   for (const [pid, pendingRooms] of state.workerRoomReservations) {
@@ -95,39 +90,6 @@ const getRoomWorkerLoads = (state: SfuState): Map<number, WorkerLoad> => {
   }
 
   return loads;
-};
-
-export const markRoomEnded = (
-  state: SfuState,
-  room: Pick<
-    Room,
-    | "id"
-    | "clientId"
-    | "channelId"
-    | "markEnded"
-    | "incarnationId"
-    | "takesOverRecordOf"
-    | "ownerEmail"
-  >,
-  options: {
-    message: string;
-    endedBy: string;
-  },
-): EndedRoom => {
-  const endedRoom: EndedRoom = {
-    roomId: room.id,
-    clientId: room.clientId,
-    message: options.message,
-    endedAt: Date.now(),
-    endedBy: options.endedBy,
-  };
-
-  state.endedRooms.set(room.channelId, endedRoom);
-  // Ended from this moment, not from when the room closes: it may stay open
-  // up to half a minute to say goodbye, and must not renew passes meanwhile.
-  room.markEnded();
-  noteMeetingOver(state, room);
-  return endedRoom;
 };
 
 /**
@@ -457,7 +419,7 @@ const fenceRoomBooking = async (
   return (await state.controlPlane.commit(updateRoomInvitation(meeting, { kind: "fence", generation, held }))).ok;
 };
 
-const noteMeetingOver = (
+export const noteMeetingOver = (
   state: SfuState,
   room: Pick<
     Room,
@@ -540,8 +502,14 @@ const makeRouter = async (worker: Worker, channelId: string): Promise<Router> =>
   throw new RoomOpeningError(channelId, "its router was not made in time");
 };
 
-export const clearEndedRoom = (state: SfuState, channelId: string): boolean =>
-  state.endedRooms.delete(channelId);
+export const reconcileRoomEnding = async (state: SfuState, channelId: string): Promise<void> => {
+  if (state.rooms.has(channelId) || !state.roomEndings.forRoom(channelId)) return;
+  const generation = await withDeadline(
+    state.roomRecovery.recall(channelId).then((record) => record.ranGeneration),
+    null,
+  );
+  state.roomEndings.supersedeRoom(channelId, generation);
+};
 
 export const getOrCreateRoom = async (
   state: SfuState,
@@ -621,7 +589,7 @@ export const getOrCreateRoomWithOrigin = async (
   state: SfuState,
   requestedClientId: string,
   roomId: string,
-  options: { createdBy?: string | null } = {},
+  options: { createdBy?: string | null; beforeCreate?: () => void } = {},
 ): Promise<{ room: Room; created: boolean; recalled: RecalledRoom | null; booking: RoomBooking | null }> => {
   const clientId = canonicalizeClientId(requestedClientId);
   const channelId = getRoomChannelId(clientId, roomId);
@@ -630,6 +598,7 @@ export const getOrCreateRoomWithOrigin = async (
     return { room: existing, created: false, recalled: null, booking: null };
   }
 
+  options.beforeCreate?.();
   const pendingCreation = state.roomCreations.get(channelId);
   if (pendingCreation) {
     return { room: await pendingCreation, created: false, recalled: null, booking: null };
@@ -748,6 +717,7 @@ export const getOrCreateRoomWithOrigin = async (
       }
       bindScheduledInvitations(state, createdRoom, booking);
       recordRecoverableChanges(state, createdRoom);
+      state.roomEndings.clearRoom(channelId);
       state.rooms.set(channelId, createdRoom);
       Logger.success(`Created room: ${roomId} (${clientId})`);
       return createdRoom;
@@ -806,11 +776,15 @@ const cleanupRoomState = (state: SfuState, room: Room): boolean => {
     }
   }
 
+  const endedWaiters = room.hasEnded
+    ? Array.from(room.pendingClients.values(), ({ socket }) => socket)
+    : [];
   room.close();
   state.transcriptRelays.stopRoom(room.channelId);
   state.rooms.delete(channelId);
   getUnconfirmedRoomLeases(state).delete(channelId);
   releaseRoomLease(state, channelId);
+  for (const socket of endedWaiters) socket.disconnect(true);
   runDetached("Closing the room's shared browser", () => cleanupRoomBrowser(channelId));
   return true;
 };
@@ -818,6 +792,7 @@ const cleanupRoomState = (state: SfuState, room: Room): boolean => {
 const handOffRoomState = (state: SfuState, room: Room): boolean => {
   if (!isCurrentRoom(state, room)) return false;
   room.beginHandOff();
+  if (room.hasEnded) return cleanupRoomState(state, room);
   const seated = new Set(
     [...state.rooms.values()].flatMap((live) => [...live.clients.values()].map((client) => client.socket)),
   );
@@ -866,7 +841,6 @@ export const cleanupRoom = (state: SfuState, room: Room): boolean => {
     noteMeetingOver(state, room);
   }
   if (!cleanupRoomState(state, room)) return false;
-  // Those knocking on a meeting a host ended were told so, and are let go.
   if (!room.hasEnded) {
     waitForNextMeeting(state, room, waiting, retryAt);
   }

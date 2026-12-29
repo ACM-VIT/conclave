@@ -44,13 +44,16 @@ export type Sent = {
   producerId: string;
   queue: Array<{ userId: string }>;
   requiresInviteCode: boolean;
+  roomEnded?: { roomId: string; message: string; endedBy: string };
   roomRecoveryPass: string;
   slug: string;
   state: Record<string, unknown>;
   status: string;
+  stayId: string;
   success?: boolean;
   token: string;
   userId: string;
+  users: Array<{ userId: string; stayId: string }>;
   displayName: string;
 };
 

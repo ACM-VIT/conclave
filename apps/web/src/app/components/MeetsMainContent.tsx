@@ -72,7 +72,7 @@ import type {
 import {
   CONCLAVE_ASSISTANT_USER_ID,
   type AssistantChatMessage,
-  type AssistantToolApprovalDecision,
+  type AssistantCardAnswer,
   type ConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import type {
@@ -286,7 +286,7 @@ interface MeetsMainContentProps {
   onCancelAssistantApiKey: () => void;
   onAssistantToolApproval: (
     answerId: string,
-    decision: AssistantToolApprovalDecision,
+    decision: AssistantCardAnswer,
   ) => void;
   socket: Socket | null;
   setPendingUsers: Dispatch<SetStateAction<Map<string, string>>>;

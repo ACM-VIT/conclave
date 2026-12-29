@@ -4,6 +4,7 @@ import { Room } from "../config/classes/Room.js";
 import type { NextMeetingLobby } from "./nextMeetingLobby.js";
 import { unscheduledCodeOf, type WebinarLinkTarget, type WebinarRoomConfig } from "./webinar.js";
 import { createWebinarCodeGuesses, type WebinarCodeGuesses } from "./webinarCodeGuesses.js";
+import { RoomEndings, WebinarLinks } from "./roomEndings.js";
 import { createMemoryBackend } from "./controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "./controlPlane/store.js";
 import type { LeasedRoom } from "./roomLease.js";
@@ -31,14 +32,6 @@ import {
 } from "./apps/authority/index.js";
 import { planWorkers, type WorkerPlan } from "../utilities/workerPlan.js";
 
-export type EndedRoom = {
-  roomId: string;
-  clientId: string;
-  message: string;
-  endedAt: number;
-  endedBy: string;
-};
-
 export type DeferredRoomWrites = {
   room: LeasedRoom;
   writes: Array<{ label: string; commit: () => Promise<boolean>; settle: (landed: boolean) => void }>;
@@ -53,7 +46,7 @@ export type SfuState = {
   // next meeting at the code shows them to its hosts.
   nextMeetingLobbies: Map<string, NextMeetingLobby>;
   workerRoomReservations: Map<number, number>;
-  endedRooms: Map<string, EndedRoom>;
+  roomEndings: RoomEndings;
   webinarConfigs: Map<string, WebinarRoomConfig>;
   webinarPublicationEpoch: number;
   webinarLinks: Map<string, WebinarLinkTarget>;
@@ -91,16 +84,17 @@ export const createSfuState = (options?: {
   const workerPlan = planWorkers(config.workerSettings);
   const persistenceFence = createPersistenceFence();
   const webinarConfigs: SfuState["webinarConfigs"] = new Map();
+  const roomEndings = new RoomEndings();
   return {
     workers: [],
     rooms: new Map(),
     roomCreations: new Map(),
     nextMeetingLobbies: new Map(),
     workerRoomReservations: new Map(),
-    endedRooms: new Map(),
+    roomEndings,
     webinarConfigs,
     webinarPublicationEpoch: 0,
-    webinarLinks: new Map(),
+    webinarLinks: new WebinarLinks(roomEndings),
     webinarCodeGuesses: createWebinarCodeGuesses(),
     controlPlane: fenceControlPlane(options?.controlPlane ?? controlPlaneStore(createMemoryBackend()), persistenceFence),
     persistenceFence,
