@@ -222,7 +222,6 @@ export {
   DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
   LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
   normalizeRealtimeTranscriptModel,
-  TRANSCRIPT_QA_MODELS,
   TRANSCRIPT_TRANSCRIPTION_MODELS,
 } from "./transcript-models";
 export type {
