@@ -8,13 +8,13 @@ import { useWeakUplinkCamera } from "../src/app/hooks/useWeakUplinkCamera";
 type Link = {
   estimateKbps: number | null;
   rttMs: number;
-  speechLoss: number;
+  speechResends: number;
   reporting: boolean;
 };
 
-const OPEN: Link = { estimateKbps: 3_000, rttMs: 20, speechLoss: 0, reporting: true };
-const STARVED: Link = { estimateKbps: 30, rttMs: 1_200, speechLoss: 0.4, reporting: true };
-const STARVED_WITHOUT_CAMERA: Link = { ...STARVED, rttMs: 700, speechLoss: 0.05 };
+const OPEN: Link = { estimateKbps: 3_000, rttMs: 20, speechResends: 0, reporting: true };
+const STARVED: Link = { estimateKbps: 30, rttMs: 1_200, speechResends: 45, reporting: true };
+const STARVED_WITHOUT_CAMERA: Link = { ...STARVED, rttMs: 700, speechResends: 3 };
 
 const fakeCamera = (id: string) => {
   const camera = {
@@ -36,11 +36,13 @@ const mountCall = async (start: Link = OPEN) => {
   let withoutCamera = start;
   let responses = 0;
   let reportAt = 0;
+  let resends = 0;
   const transport = {
     closed: false,
     getStats: async () => {
       const link = videoProducerRef.current?.paused ? withoutCamera : withCamera;
       responses += 1;
+      resends += link.speechResends;
       if (link.reporting) reportAt = Date.now();
       return new Map<string, object>([
         [
@@ -61,8 +63,16 @@ const mountCall = async (start: Link = OPEN) => {
             type: "remote-inbound-rtp",
             kind: "audio",
             timestamp: reportAt,
-            fractionLost: link.speechLoss,
-            roundTripTime: link.rttMs / 1000,
+            roundTripTime: link.reporting ? link.rttMs / 1000 : 9,
+          },
+        ],
+        [
+          "sent-speech",
+          {
+            type: "outbound-rtp",
+            kind: "audio",
+            timestamp: Date.now(),
+            retransmittedPacketsSent: resends,
           },
         ],
         [
@@ -182,10 +192,11 @@ describe("the camera on an upload too weak for speech", () => {
   });
 
   it.each<[string, Link]>([
-    ["speech still arrives", { ...STARVED, rttMs: 60, speechLoss: 0.01 }],
-    ["there is room and only speech is lost", { ...STARVED, estimateKbps: 600 }],
+    ["speech still arrives", { ...STARVED, rttMs: 60, speechResends: 1 }],
+    ["there is room and speech is still lost", { ...STARVED, estimateKbps: 600 }],
     ["the browser gives no estimate", { ...STARVED, estimateKbps: null }],
-    ["the reports of lost speech are old", { ...STARVED, rttMs: 20, reporting: false }],
+    ["the only bad report is an old one", { ...OPEN, estimateKbps: 40, reporting: false }],
+    ["a few lost speech packets are sent again", { ...STARVED, rttMs: 60, speechResends: 10 }],
   ])("keeps sending when %s", async (_name, link) => {
     call = await mountCall();
     await call.pass(10);
@@ -203,6 +214,27 @@ describe("the camera on an upload too weak for speech", () => {
     await call.pass(60);
 
     expect(call.onPause).not.toHaveBeenCalled();
+  });
+
+  it("gets used to a link that became slower during the call", async () => {
+    call = await mountCall();
+    await call.pass(10);
+    call.become({ ...OPEN, rttMs: 450 });
+    await call.pass(240);
+    call.become({ ...OPEN, estimateKbps: 50, rttMs: 520 });
+    await call.pass(60);
+
+    expect(call.onPause).not.toHaveBeenCalled();
+  });
+
+  it("pauses again when only the round trip shows that the camera does harm", async () => {
+    await pausedCall();
+    await call.pass(1);
+    const slowed = { ...OPEN, estimateKbps: 45, rttMs: 800 };
+    call.become(slowed, { ...slowed, rttMs: 100 });
+    await call.secondsUntil(() => !call.camera().paused, 10);
+
+    expect(await call.secondsUntil(() => call.camera().paused, 5)).toBe(1);
   });
 
   it("comes back for good within 10 s of the link recovering", async () => {
@@ -259,13 +291,26 @@ describe("the camera on an upload too weak for speech", () => {
 
   it.each<[string, Partial<Link>]>([
     ["a much longer round trip", { rttMs: 620 }],
-    ["steady loss of speech packets", { speechLoss: 0.14 }],
+    ["steady loss of speech packets", { speechResends: 8 }],
   ])("settles on a link that keeps little room and %s", async (_name, change) => {
     await pausedCall();
     await call.pass(20);
     call.become({ ...OPEN, estimateKbps: 50, ...change });
 
     expect(await call.lastPausedSecond(120)).toBeLessThanOrEqual(10);
+    expect(call.othersCannotSee()).toBe(false);
+  });
+
+  it("does not take speech that keeps breaking up for normal", async () => {
+    await pausedCall();
+    call.become({ ...STARVED_WITHOUT_CAMERA, speechResends: 45 });
+    for (let second = 0; second < 120; second += 1) {
+      await call.pass(1);
+      expect(call.othersCannotSee()).toBe(true);
+    }
+    call.become({ ...OPEN, estimateKbps: 45 });
+
+    expect(await call.lastPausedSecond(60)).toBeLessThanOrEqual(10);
     expect(call.othersCannotSee()).toBe(false);
   });
 
