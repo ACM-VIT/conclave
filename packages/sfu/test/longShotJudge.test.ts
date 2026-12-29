@@ -11,6 +11,7 @@ import {
   verdictFromAnswers,
 } from "../server/games/longShotJudge.js";
 import type { GameDecider, GameDecisionRequest, GamePlayer } from "../server/games/types.js";
+import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 
 const players: GamePlayer[] = [
   { id: "host", name: "Host" },
@@ -102,10 +103,12 @@ const submit = async (
   playerId: string,
   text: string,
   decide: GameDecider | null,
+  company?: AiConsentCompany,
 ) => {
   const receivedAt = Date.now();
   const prepared = await session.prepareMove(playerId, "answer", { text }, {
     decide,
+    company,
     signal: new AbortController().signal,
     receivedAt,
   });
@@ -174,6 +177,17 @@ describe("long shot judge plan", () => {
 });
 
 describe("long shot with an answer judge", () => {
+  it("uses the new judge's verdict for the same answer after the company changes", async () => {
+    const session = classicSession();
+    const cloudflare = fakeDecider({ correct: 0.25 });
+    const openai = fakeDecider();
+    expect(await submit(session, "host", offList, cloudflare, "cloudflare")).toEqual({ ok: true });
+    expect(me(session, "host").answer).toBeNull();
+    expect(await submit(session, "p2", offList, openai, "openai")).toEqual({ ok: true });
+    expect(me(session, "p2").answer).toMatchObject({ text: offList });
+    expect(openai).toHaveBeenCalledOnce();
+  });
+
   it("accepts a correct off-list answer at the judged tier and scores it", async () => {
     const session = classicSession();
     const decide = fakeDecider({ level: 3 });
