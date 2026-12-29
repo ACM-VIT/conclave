@@ -563,17 +563,13 @@ private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: Transcr
 
 @Composable
 private fun TranscriptRestartBar(presenter: TranscriptPresenter, page: TranscriptPageState) {
-    fun start() {
-        val options = presenter.restartOptions ?: return
-        presenter.start(options = options, started = { page.clearKeys() })
-    }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ConclaveButton(
             title = conclaveString("trn_start"),
             role = ConclaveButtonRole.Primary,
             identifier = "transcript.status.start",
-            enabled = presenter.restartOptions != null,
-            onClick = { start() },
+            enabled = presenter.canRestart,
+            onClick = { presenter.restart(started = { page.clearKeys() }) },
         )
     }
 }

@@ -441,8 +441,8 @@ private struct TranscriptPanelRestartBar: View {
 
     var body: some View {
         ConclaveFloatingActionButton(title: TranscriptCopy.startButton(TranscriptStartKind.start),
-                                     isEnabled: transcript.restartOptions != nil, identifier: "transcript.status.start") {
-            if let options = transcript.restartOptions { transcript.start(options: options) }
+                                     isEnabled: transcript.canRestart, identifier: "transcript.status.start") {
+            transcript.restart()
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, CGFloat(DesignTokens.space16))

@@ -387,6 +387,7 @@ final class TranscriptPresenter {
     @ObservationIgnored private(set) var copyCount = 0
     @ObservationIgnored private(set) var isPanelOpen = false
     @ObservationIgnored private var stopPhase = StopPhase.idle
+    @ObservationIgnored private var restartAsksForKey = false
     @ObservationIgnored private var stopPending = false
     @ObservationIgnored private var lastPhase = LiveNotesPhase.loading
     @ObservationIgnored private var lastRecap = RecapPhase.idle
@@ -459,8 +460,9 @@ final class TranscriptPresenter {
         isPanelOpen = false
         aiConsent.hostDidClose(AIConsentHost.transcript)
         drafts.clearKeys()
-        if stopPhase == StopPhase.confirming {
-            stopPhase = StopPhase.idle
+        if stopPhase == StopPhase.confirming || restartAsksForKey {
+            if stopPhase == StopPhase.confirming { stopPhase = StopPhase.idle }
+            restartAsksForKey = false
             refresh()
         }
     }
@@ -476,6 +478,18 @@ final class TranscriptPresenter {
                                                          typed: drafts.typedKeys)
         guard TranscriptKeyPolicy.hasRequiredKeys(picked: picked, keys: keys, typed: drafts.typedKeys) else { return nil }
         return TranscriptKeyPolicy.options(picked: picked, assistantModel: drafts.assistantModel, keys: keys, typed: drafts.typedKeys)
+    }
+
+    var canRestart: Bool { snapshot.offersStart && snapshot.keys.isKnown }
+
+    func restart(started: @escaping () -> Void = {}) {
+        if !canRestart { return }
+        if let options = restartOptions {
+            start(options: options, started: started)
+            return
+        }
+        restartAsksForKey = true
+        refresh()
     }
 
     @discardableResult
@@ -717,6 +731,7 @@ final class TranscriptPresenter {
         drafts.reset()
         stopPhase = StopPhase.idle
         stopPending = false
+        restartAsksForKey = false
         lastRecap = RecapPhase.idle
         failedTokenSession = -1
         askTimer?.cancel()
@@ -748,7 +763,11 @@ final class TranscriptPresenter {
                                        room: aiConsent.room,
                                        qaModel: TranscriptConfiguration.normalizedAssistantModel(state.sessionQaModel))
         let coverage = TranscriptKeyPolicy.coverage(picked: provider, keys: keys)
-        let body = TranscriptViewPolicy.body(phase: phase, relay: state.relay, hasContent: state.hasContent)
+        let offersStart = TranscriptViewPolicy.offersStart(phase: phase, canStart: state.canStart, canTakeover: state.canTakeover,
+                                                           relay: state.relay)
+        let isRestarting = phase == LiveNotesPhase.starting || (phase == LiveNotesPhase.ended && offersStart)
+        if !isRestarting { restartAsksForKey = false }
+        let body = TranscriptViewPolicy.body(phase: phase, relay: state.relay, hasContent: state.hasContent && !restartAsksForKey)
         let tabs = TranscriptViewPolicy.tabs(body: body, phase: phase, canAsk: state.canAsk, hasQuestions: !ask.isEmpty)
         let status = TranscriptViewPolicy.status(phase: phase, link: link)
         let isViewOnly = TranscriptViewPolicy.isViewOnly(capabilitiesKnown: state.capabilitiesKnown, canStart: state.canStart,
@@ -777,8 +796,7 @@ final class TranscriptPresenter {
             host: TranscriptViewPolicy.host(phase: phase, controllerName: state.controllerName ?? "",
                                             controllerUserId: state.controllerUserId, localUserId: inputs.localUserId),
             startKind: startKind, blurb: TranscriptViewPolicy.blurb(kind: startKind, coverage: coverage, isViewOnly: isViewOnly),
-            offersStart: TranscriptViewPolicy.offersStart(phase: phase, canStart: state.canStart, canTakeover: state.canTakeover,
-                                                          relay: state.relay),
+            offersStart: offersStart,
             controlsDisabled: TranscriptViewPolicy.controlsDisabled(status: status, stop: stopPhase))
         if candidate != snapshot {
             snapshot = candidate.withRevision(snapshot.revision + 1)
