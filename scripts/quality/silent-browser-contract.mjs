@@ -1093,17 +1093,19 @@ export const createSilentBrowserSessionFacade = (
     },
   });
 
-const fetchJson = async (url, label, timeoutMs) => {
+const fetchJson = async (url, label, timeoutMs, signal) => {
   const startedAt = Date.now();
   let lastError = null;
   while (Date.now() - startedAt < timeoutMs) {
     try {
-      const response = await fetch(url);
+      const response = await fetch(url, { signal });
       if (response.ok) return response.json();
+      await response.body?.cancel();
       lastError = new Error(`${response.status} ${response.statusText}`);
     } catch (error) {
       lastError = error;
     }
+    signal?.throwIfAborted();
     await sleep(50);
   }
   throw new Error(
@@ -2127,7 +2129,7 @@ export async function verifySilentBrowserPage(
 
 export async function navigateSilentBrowserPage(
   session,
-  { url, label = session?.label ?? "page", timeoutMs = 30_000 } = {},
+  { url, label = session?.label ?? "page", timeoutMs = 30_000, signal } = {},
 ) {
   const resources = sessionInternals.get(session);
   if (!resources?.pageCdp || !activeSessions.has(session)) {
@@ -2160,6 +2162,7 @@ export async function navigateSilentBrowserPage(
   const startedAt = Date.now();
   let lastError = null;
   while (Date.now() - startedAt < resolvedTimeoutMs) {
+    signal?.throwIfAborted();
     try {
       const frameTree = await resources.pageCdp.send("Page.getFrameTree");
       const mainFrame = frameTree?.frameTree?.frame;
@@ -2525,7 +2528,7 @@ const signalExitCode = (signal) =>
         ? 131
         : 143;
 
-const retainCleanupAuthority = () => {
+export const retainSilentBrowserCleanupAuthority = () => {
   if (cleanupAuthorityHold) return;
   cleanupAuthorityHold = setInterval(() => {}, 60_000);
 };
@@ -2536,11 +2539,13 @@ const releaseCleanupAuthority = () => {
   cleanupAuthorityHold = null;
 };
 
-const cleanupForSignal = async (signal) => {
+const cleanupForSignal = async (signal, shutdown) => {
   if (signalCleanupPromise) return signalCleanupPromise;
   signalCleanupPromise = (async () => {
-    const outcome = await attemptEmergencySilentBrowserCleanup();
     const exitCode = signalExitCode(signal);
+    process.exitCode = exitCode;
+    shutdown?.abort();
+    const outcome = await attemptEmergencySilentBrowserCleanup();
     if (outcome.lastError) {
       process.stderr.write(
         `[silent-browser] cleanup warning after ${outcome.attempts} attempt(s): ${outcome.lastError.message}\n`,
@@ -2548,10 +2553,10 @@ const cleanupForSignal = async (signal) => {
     }
     if (outcome.safeToExit) {
       releaseCleanupAuthority();
-      process.exit(exitCode);
+      if (!shutdown) process.exit(exitCode);
+      return;
     }
-    process.exitCode = exitCode;
-    retainCleanupAuthority();
+    retainSilentBrowserCleanupAuthority();
     process.stderr.write(
       "[silent-browser] refusing to exit: Chrome process death is unproven; cleanup authority is retained. Send the signal again to retry.\n",
     );
@@ -2561,20 +2566,22 @@ const cleanupForSignal = async (signal) => {
   return signalCleanupPromise;
 };
 
-const cleanupForFatalError = async (kind, reason) => {
+const cleanupForFatalError = async (kind, reason, shutdown) => {
   if (fatalCleanupPromise) return fatalCleanupPromise;
   const error = reason instanceof Error ? reason : new Error(String(reason));
   fatalCleanupPromise = (async () => {
+    process.exitCode = 1;
+    shutdown?.abort();
     process.stderr.write(
       `[silent-browser] ${kind}: ${error.stack ?? error.message}\n`,
     );
     const outcome = await attemptEmergencySilentBrowserCleanup();
     if (outcome.safeToExit) {
       releaseCleanupAuthority();
-      process.exit(1);
+      if (!shutdown) process.exit(1);
+      return;
     }
-    process.exitCode = 1;
-    retainCleanupAuthority();
+    retainSilentBrowserCleanupAuthority();
     process.stderr.write(
       "[silent-browser] refusing fatal exit: Chrome process death is unproven; cleanup authority is retained. Send SIGTERM again to retry.\n",
     );
@@ -2599,14 +2606,14 @@ const killUnprovenChromeOnProcessExit = () => {
   }
 };
 
-const installSignalGuards = () => {
+export const installSilentBrowserGuards = (shutdown) => {
   if (signalGuardsInstalled) return;
   signalGuardsInstalled = true;
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT"]) {
     process.on(signal, () => {
-      void cleanupForSignal(signal).catch((error) => {
+      void cleanupForSignal(signal, shutdown).catch((error) => {
         process.exitCode = signalExitCode(signal);
-        retainCleanupAuthority();
+        retainSilentBrowserCleanupAuthority();
         process.stderr.write(
           `[silent-browser] signal cleanup failed without a process-death proof: ${error instanceof Error ? error.message : String(error)}\n`,
         );
@@ -2614,10 +2621,10 @@ const installSignalGuards = () => {
     });
   }
   process.on("uncaughtException", (error, origin) => {
-    void cleanupForFatalError(`uncaught exception (${origin})`, error);
+    void cleanupForFatalError(`uncaught exception (${origin})`, error, shutdown);
   });
   process.on("unhandledRejection", (reason) => {
-    void cleanupForFatalError("unhandled rejection", reason);
+    void cleanupForFatalError("unhandled rejection", reason, shutdown);
   });
   process.on("exit", killUnprovenChromeOnProcessExit);
 };
@@ -2632,6 +2639,7 @@ export async function launchSilentBrowser({
   trustedPreSafetyBootstraps = [],
   timeoutMs = 30_000,
   spawnImpl = spawn,
+  signal,
 } = {}) {
   if (typeof chromePath !== "string" || !chromePath) {
     throw new TypeError("chromePath is required");
@@ -2704,7 +2712,7 @@ export async function launchSilentBrowser({
   });
   sessionInternals.set(session, resources);
   activeSessions.add(session);
-  installSignalGuards();
+  installSilentBrowserGuards();
   let chrome = null;
   let plan = null;
   let browserCdp = null;
@@ -2760,6 +2768,7 @@ export async function launchSilentBrowser({
       `http://127.0.0.1:${port}/json/list`,
       `${label} owned page target`,
       resolvedTimeoutMs,
+      signal,
     );
     const pages = targets.filter((target) => target.type === "page");
     if (pages.length !== 1 || pages[0]?.url !== "about:blank") {
