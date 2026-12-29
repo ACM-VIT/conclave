@@ -3,6 +3,7 @@ import type { Room } from "../../config/classes/Room.js";
 import type { Client } from "../../config/classes/Client.js";
 import type { SfuState } from "../state.js";
 import type { UnfinishedConclaveAnswers } from "./conclaveRelayLifecycle.js";
+import type { SfuSocket } from "./socketData.js";
 
 export type ConnectionContext = {
   io: SocketIOServer;
@@ -22,17 +23,15 @@ export type ConnectionContext = {
   adminListenersBound: boolean;
 };
 
-type SocketContextData = { context?: ConnectionContext };
-
 export const getSocketContext = (
-  socket: Socket,
-): ConnectionContext | undefined => (socket.data as SocketContextData | undefined)?.context;
+  socket: SfuSocket,
+): ConnectionContext | undefined => (socket.data as SfuSocket["data"] | undefined)?.connectionContext;
 
 export const setSocketContext = (
-  socket: Socket,
+  socket: SfuSocket,
   context: ConnectionContext,
 ): void => {
-  (socket.data as SocketContextData).context = context;
+  socket.data.connectionContext = context;
 };
 
 export const forgetLostSeat = (context: ConnectionContext): void => {
