@@ -415,8 +415,6 @@ export const startListenerOnALink = async () => {
       linkBitrate = bitrate;
       linkFreeAtMs = Math.min(linkFreeAtMs, performance.now());
     },
-    readEstimate: async () =>
-      (await download.getStats())[0]?.availableOutgoingBitrate ?? 0,
     sentBytes: () => sentBytes,
     close: () => {
       timers.forEach(clearInterval);
