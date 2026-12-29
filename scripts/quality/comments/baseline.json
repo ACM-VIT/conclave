@@ -1,5 +1,5 @@
 {
-  "apps/conclave-skip/Android/app/build.gradle.kts": 2,
+  "apps/conclave-skip/Android/app/build.gradle.kts": 1,
   "apps/conclave-skip/Sources/Conclave/Core/Diagnostics/CrashCapture+iOS.swift": 2,
   "apps/conclave-skip/Sources/Conclave/Core/Diagnostics/CrashReportUploader.swift": 2,
   "apps/conclave-skip/Sources/Conclave/Core/Diagnostics/CrashReporting.swift": 56,

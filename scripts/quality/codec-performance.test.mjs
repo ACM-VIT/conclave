@@ -287,7 +287,7 @@ test("extracts only the exact producer-bound sender and its encode authority", (
       codecMimeType: "video/VP9",
       expectedEncodingCount: 1,
       senderEncodingSignature: publisherSenderEncodingSignature(parameters),
-      observerStartedAtEpochMs: 10_000,
+      sampleExtractionOriginEpochMs: 10_000,
       measurementWindowId: measurementWindow.id,
     },
   );

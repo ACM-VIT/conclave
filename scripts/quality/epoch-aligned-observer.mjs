@@ -38,7 +38,7 @@ const normalizeWindow = (value) => {
 export function buildAlignedWindowObservationTargets({
   measurementWindow,
   observationIntervalMs = 500,
-  terminalLeadMs = 50,
+  terminalLeadMs: inWindowTerminalLeadMs = 50,
 } = {}) {
   const id =
     typeof measurementWindow?.id === "string"
@@ -72,13 +72,13 @@ export function buildAlignedWindowObservationTargets({
     durationMs,
   };
   if (
-    !Number.isInteger(terminalLeadMs) ||
-    terminalLeadMs < 0 ||
-    terminalLeadMs >= 100
+    !Number.isInteger(inWindowTerminalLeadMs) ||
+    inWindowTerminalLeadMs < 0 ||
+    inWindowTerminalLeadMs >= 100
   ) {
     throw new RangeError("terminal lead must be an integer from 0 through 99ms");
   }
-  const terminalAtEpochMs = window.endedAtEpochMs - terminalLeadMs;
+  const terminalAtEpochMs = window.endedAtEpochMs - inWindowTerminalLeadMs;
   const targets = [];
   for (
     let scheduledAtEpochMs = window.startedAtEpochMs;
@@ -133,7 +133,7 @@ export function startEpochAlignedObserver({
   measurementWindow,
   observe,
   observationIntervalMs = ALIGNED_OBSERVATION_INTERVAL_MS,
-  terminalLeadMs = ALIGNED_TERMINAL_LEAD_MS,
+  terminalLeadMs: inWindowTerminalLeadMs = ALIGNED_TERMINAL_LEAD_MS,
   maximumTickLatenessMs = MAXIMUM_ALIGNED_TICK_LATENESS_MS,
   maximumSampleDurationMs = MAXIMUM_ALIGNED_SAMPLE_DURATION_MS,
   now = Date.now,
@@ -155,7 +155,7 @@ export function startEpochAlignedObserver({
   const targets = buildAlignedWindowObservationTargets({
     measurementWindow: window,
     observationIntervalMs,
-    terminalLeadMs,
+    terminalLeadMs: inWindowTerminalLeadMs,
   });
   const armedAtEpochMs = now();
   const observations = [];
@@ -200,7 +200,7 @@ export function startEpochAlignedObserver({
       measurementWindow: window,
       measurementWindowId: window.id,
       observationIntervalMs,
-      terminalLeadMs,
+      terminalLeadMs: inWindowTerminalLeadMs,
       armedAtEpochMs,
       observerStartedAtEpochMs,
       observerStoppedAtEpochMs,
