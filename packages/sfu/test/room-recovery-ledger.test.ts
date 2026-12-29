@@ -30,6 +30,8 @@ const room = {
   usersNeedingReadmission: ["guest-removed"],
   recoveryPassesVoidUntil: null,
   guestPassesFor: () => ({ "guest-removed": ["proof-of-pass", "proof-of-linked-pass"] }),
+  webinarDemotedPrincipals: () => [["key:speaker@example.com"], ["pass:proof-of-speaker", "pass:proof-of-linked-speaker"]],
+  webinarDemotedUserKeys: ["speaker@example.com"],
   earlierPassGenerations: [],
 };
 
@@ -101,7 +103,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(recalled.lost?.hostUserKey).toBe("host@example.com");
   });
 
-  it("knows a room it lost, who hosted it and who had been put out of it, with the passes of each guest", async () => {
+  it("knows a room it lost, who hosted it, who had been put out of it and who had been moved to the audience", async () => {
     sfu().noteRunning(room);
 
     expect(await sfu().recall(CHANNEL)).toEqual({
@@ -111,6 +113,7 @@ describe("what the SFU remembers about a room across a restart", () => {
         coHostUserKeys: ["guest-cohost"],
         readmissionRequiredUserKeys: ["guest-removed"],
         guestPasses: { "guest-removed": ["proof-of-pass", "proof-of-linked-pass"] },
+        webinarDemotedPrincipals: [["key:speaker@example.com"], ["pass:proof-of-speaker", "pass:proof-of-linked-speaker"]],
         claimableUntil: Date.now() + 7 * MINUTE_MS,
         passGenerations: null,
       },
