@@ -1,10 +1,15 @@
 package conclave.module
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -15,6 +20,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -25,6 +31,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun LobbyStatusRows(premeeting: PremeetingPresenter, routeId: Int) {
@@ -81,28 +88,30 @@ internal fun LobbyStatusRow(
         )
         else -> null
     }
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val stacked = LocalDensity.current.fontScale > 1.3f || maxWidth < 320.dp
-        ListItem(
-            headlineContent = {
-                Text(line, style = MaterialTheme.typography.bodyMedium,
+    BoxWithConstraints(modifier.fillMaxWidth().padding(horizontal = ConclaveBrandMetrics.margin)) {
+        val stacked = LocalDensity.current.fontScale > 1.3f || maxWidth < 280.dp
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(LobbyStatusRowUi.identifier(model.kind)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(22.dp))
+            Column(Modifier.weight(1f)) {
+                Text(line, style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp), color = scheme.onSurfaceVariant,
                     modifier = if (announces) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
-            },
-            leadingContent = { Icon(icon, contentDescription = null) },
-            supportingContent = if (action != null && stacked) { { LobbyStatusAction(action) } } else null,
-            trailingContent = if (action != null && !stacked) { { LobbyStatusAction(action) } } else null,
-            colors = ListItemDefaults.colors(containerColor = scheme.surface, headlineColor = scheme.onSurfaceVariant),
-            modifier = Modifier.testTag(LobbyStatusRowUi.identifier(model.kind)),
-        )
+                if (action != null && stacked) LobbyStatusAction(action, Modifier.offset(x = (-12).dp))
+            }
+            if (action != null && !stacked) LobbyStatusAction(action, Modifier.offset(x = 12.dp))
+        }
     }
 }
 
 @Composable
-private fun LobbyStatusAction(action: LobbyStatusActionUi) {
+private fun LobbyStatusAction(action: LobbyStatusActionUi, modifier: Modifier) {
     val label = action.clickLabel
     TextButton(
         onClick = action.onClick,
-        modifier = Modifier.testTag(action.identifier)
+        modifier = modifier.testTag(action.identifier)
             .then(if (label != null) Modifier.semantics { onClick(label = label) { action.onClick(); true } } else Modifier),
     ) { Text(action.title) }
 }

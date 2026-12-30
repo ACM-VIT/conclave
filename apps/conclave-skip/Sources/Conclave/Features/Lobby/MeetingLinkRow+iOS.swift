@@ -12,28 +12,21 @@ struct MeetingLinkRow: View {
 
     var body: some View {
         let link = premeeting.lobbyLink
-        LobbyGroupedRow {
+        Group {
             if let link, link.canShare, !link.meetingLink.isEmpty {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(ConclaveStrings.text("Meeting Link"))
-                            .font(.footnote)
-                            .foregroundStyle(HostingTheme.secondaryText)
-                        Text(MeetingLinkBuilder.displayText(link.meetingLink))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                    }
-                    .accessibilityElement(children: .combine)
-                    Spacer(minLength: 8)
+                LobbyDetailRow(title: ConclaveStrings.text("Link"), value: MeetingLinkBuilder.displayText(link.meetingLink),
+                               truncation: .tail) {
                     Button {
                         copy(link.meetingLink)
                     } label: {
                         Image(systemName: copied ? ConclaveSymbols.checkmark : ConclaveSymbols.docOnDoc)
-                            .frame(minWidth: 44, minHeight: 44)
+                            .foregroundStyle(HostingTheme.secondaryText)
+                            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                            .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.borderless)
-                    .tint(HostingTheme.coralText)
+                    .padding(.horizontal, -10)
                     .accessibilityLabel(copied ? ConclaveStrings.text("Copied") : ConclaveStrings.text("Copy Link"))
                     .accessibilityIdentifier("lobby.link.copy")
                     .conclaveGestureFeedback(.linkCopied, trigger: copyCount)
@@ -74,6 +67,8 @@ struct MeetingShareLinkButton: View {
                       message: Text(ConclaveStrings.text("Join me in this Conclave meeting.")),
                       preview: SharePreview(link.roomLabel)) {
                 Image(systemName: ConclaveSymbols.squareAndArrowUp)
+                    .fontWeight(.regular)
+                    .frame(width: ConclaveButtonMetrics.minimumHeight, height: ConclaveButtonMetrics.minimumHeight, alignment: .trailing)
             }
             .accessibilityLabel(ConclaveStrings.text("Share Invite"))
             .accessibilityIdentifier("lobby.share")
