@@ -66,7 +66,7 @@ function SharedBrowserStage({
     let isFirst = true;
     const tellSize = () => {
       const { clientWidth: width, clientHeight: height } = stage;
-      if (width > 0 && height > 0) link.resize(pageSizeForStage({ width, height }, window.devicePixelRatio));
+      if (width > 0 && height > 0) link.resize(pageSizeForStage({ width, height }));
     };
     const observer = new ResizeObserver(() => {
       clearTimeout(timer);

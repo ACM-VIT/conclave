@@ -37,6 +37,7 @@ export type PageNews =
   | { type: "ready" }
   | { type: "drawn"; id: number; isDrawn: boolean }
   | { type: "shown" }
+  | { type: "lost" }
   | { type: "failed" }
   | ({ type: "resize" } & SharedBrowserPageSize)
   | { type: "tapped" }
