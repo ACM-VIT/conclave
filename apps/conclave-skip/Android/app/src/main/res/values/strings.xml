@@ -2202,11 +2202,8 @@
     <string name="trn_status_stopping">Stopping</string>
     <string name="trn_status_reconnecting">Reconnecting</string>
     <string name="trn_status_ended">Ended</string>
-    <string name="trn_pause">Pause</string>
-    <string name="trn_resume">Resume</string>
     <string name="trn_pause_live_notes">Pause live notes</string>
     <string name="trn_resume_live_notes">Resume live notes</string>
-    <string name="trn_stop">Stop</string>
     <string name="trn_stop_title">Stop live notes for everyone?</string>
     <string name="trn_stop_message">The transcript and minutes so far stay available to export.</string>
     <string name="trn_stop_confirm">Stop live notes</string>
