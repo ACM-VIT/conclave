@@ -1,0 +1,115 @@
+{
+  "id": "account_circle.fill1",
+  "source_revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
+  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/account_circle/materialsymbolsrounded/account_circle_fill1_24px.svg",
+  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/account_circle/materialsymbolsrounded/account_circle_fill1_24px.svg",
+  "http_status": 200,
+  "headers": [
+    [
+      "Connection",
+      "close"
+    ],
+    [
+      "Content-Length",
+      "545"
+    ],
+    [
+      "Cache-Control",
+      "max-age=300"
+    ],
+    [
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    ],
+    [
+      "Content-Type",
+      "image/svg+xml"
+    ],
+    [
+      "ETag",
+      "\"3644306303c62857055b7ad9d3b333f685410a3ca7d071bf6a1c22bf106a5618\""
+    ],
+    [
+      "Strict-Transport-Security",
+      "max-age=31536000"
+    ],
+    [
+      "X-Content-Type-Options",
+      "nosniff"
+    ],
+    [
+      "X-Frame-Options",
+      "deny"
+    ],
+    [
+      "X-XSS-Protection",
+      "1; mode=block"
+    ],
+    [
+      "X-GitHub-Request-Id",
+      "BA7A:38C809:8D9CB:B80B3:6B34A94D"
+    ],
+    [
+      "x-github-edge-region",
+      "uaenorth"
+    ],
+    [
+      "Accept-Ranges",
+      "bytes"
+    ],
+    [
+      "Date",
+      "Wed, 30 Dec 2026 06:56:10 GMT"
+    ],
+    [
+      "Via",
+      "1.1 varnish"
+    ],
+    [
+      "X-Served-By",
+      "cache-dxb1470030-DXB"
+    ],
+    [
+      "X-Cache",
+      "HIT"
+    ],
+    [
+      "X-Cache-Hits",
+      "0"
+    ],
+    [
+      "X-Timer",
+      "S1798613771.568643,VS0,VE283"
+    ],
+    [
+      "Vary",
+      "Authorization,Accept-Encoding"
+    ],
+    [
+      "Access-Control-Allow-Origin",
+      "*"
+    ],
+    [
+      "Cross-Origin-Resource-Policy",
+      "cross-origin"
+    ],
+    [
+      "X-Fastly-Request-ID",
+      "5556ee1ed98612aa3b2aaf63bf407b68f2d8a77d"
+    ],
+    [
+      "Expires",
+      "Wed, 30 Dec 2026 07:01:10 GMT"
+    ],
+    [
+      "Source-Age",
+      "0"
+    ]
+  ],
+  "started_at": "2026-12-30T06:56:10.503821+00:00",
+  "completed_at": "2026-12-30T06:56:10.924931+00:00",
+  "sha256": "003993f2f5df4a81c57b2e64b215207917e8968467309a5ba78143c481e87bc9",
+  "bytes": 545,
+  "body_file": "assets/symbols/web/account_circle/materialsymbolsrounded/account_circle_fill1_24px.svg",
+  "historical_status": "fresh_pinned_acquisition"
+}

@@ -100,8 +100,6 @@ struct MicReplayIntegrationTests {
         #expect(call.viewModel.state.isMuted)
         audio.status = MicTestAudioStatus.recorded
         #expect(await settle { audio.plays == 1 && settings.audio.micPhase == .replaying })
-        settings.setTestGain(1.7)
-        #expect(audio.gain == 1.7)
         let enables = call.calls.count("setAudioEnabled(true)")
         audio.status = MicTestAudioStatus.idle
         #expect(await settle { audio.stops == 1 })
@@ -255,11 +253,9 @@ private final class FakeMicTestAudio: MicTestAudioDriver {
     var records = 0
     var plays = 0
     var stops = 0
-    var gain = 1.0
 
     func record(noiseSuppression: Bool) { records += 1; status = MicTestAudioStatus.recording }
     func play() { plays += 1; status = MicTestAudioStatus.playing }
-    func setGain(_ gain: Double) { self.gain = gain }
     func stop() { stops += 1; status = MicTestAudioStatus.idle }
 }
 #endif

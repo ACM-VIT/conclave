@@ -120,10 +120,9 @@ class PPL2PPL4BridgeTests {
     @Test fun hostControlsItemsFollowTheSpecOrder() {
         val (quiet, _) = hostPeople()
         val keys = hostListItems(quiet.host.snapshot).map { it.key }
-        assertEquals(listOf("h:everyone", "b:muteAll", "b:camerasOff", "h:access", "p:lockMeeting", "p:allowGuests", "inviteCode",
-            "accessList", "h:media", "p:allowUnmute", "p:allowVideo", "f:media", "h:chat", "p:allowChat",
-            "p:directMessages", "p:photos", "p:readAloud", "p:reactions", "h:notice", "notice", "f:notice", "h:webinar",
-            "p:webinarMode", "f:webinar", "end"), keys)
+        assertEquals(listOf("h:access", "p:lockMeeting", "p:blockGuests", "inviteCode", "accessList", "h:peopleCan", "p:allowUnmute",
+            "p:allowVideo", "p:allowChat", "p:directMessages", "p:photos", "p:readAloud", "p:reactions", "d:webinar", "webinar",
+            "d:actions", "b:muteAll", "b:camerasOff", "notice", "d:end", "end"), keys)
         val (busy, _) = hostPeople(sharing = true, hand = true)
         val busyKeys = hostListItems(busy.host.snapshot).map { it.key }
         assertTrue(busyKeys.contains("b:stopAllShares"))
@@ -135,11 +134,11 @@ class PPL2PPL4BridgeTests {
 
     @Test fun accessListItemsFollowTheSpecOrder() {
         val empty = accessListItems(HostAccessSummary.empty).map { it.key }
-        assertEquals(listOf("field", "buttons", "footer", "h:allowed", "e:allowed", "h:blocked", "e:blocked"), empty)
+        assertEquals(listOf("field", "buttons", "h:allowed", "e:allowed", "h:blocked", "e:blocked"), empty)
         val filled = HostAccessSummary(requiresCode = false, allowedCount = 1, lockedAllowedCount = 0, blockedCount = 1,
             isRefreshing = false, allowed = skip.lib.Array(listOf("ana@x.org")), lockedAllowed = skip.lib.Array(listOf<String>()),
             blocked = skip.lib.Array(listOf("spam@x.org")), names = skip.lib.dictionaryOf())
-        assertEquals(listOf("field", "buttons", "footer", "h:allowed", "a:ana@x.org", "h:blocked", "b:spam@x.org"),
+        assertEquals(listOf("field", "buttons", "h:allowed", "a:ana@x.org", "h:blocked", "b:spam@x.org"),
             accessListItems(filled).map { it.key })
         val loading = HostAccessSummary(requiresCode = false, allowedCount = 0, lockedAllowedCount = 0, blockedCount = 0,
             isRefreshing = true, allowed = skip.lib.Array(listOf<String>()), lockedAllowed = skip.lib.Array(listOf<String>()),

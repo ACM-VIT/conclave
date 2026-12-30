@@ -89,11 +89,15 @@ struct AIConsentTests {
 
     @Test func liveNotesStartOnlyAfterTheAnswerForGuestsToo() throws {
         let gate = consent()
-        gate.applyRoom(try room(#"{"features":{"minutes":{"model":"claude-opus-5-5"},"questions":{"model":"claude-opus-5-5"}}}"#))
-        let driver = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: gate))
+        let keys = RoomAIPresenter()
+        let state = try room(#"{"features":{"transcription":{"model":"saaras:v3"},"minutes":{"model":"claude-opus-5-5"},"# +
+            #""questions":{"model":"claude-opus-5-5"}},"sarvam":{"source":"room"},"anthropic":{"source":"room"}}"#)
+        keys.applyRoom(state)
+        gate.applyRoom(state)
+        let driver = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: gate, roomAI: keys))
         let transcript = driver.presenter
         #expect(transcript.snapshot.offersStart)
-        #expect(!transcript.start(options: options(sarvam, gpt)))
+        #expect(!transcript.start())
         #expect(transcript.callLog.isEmpty)
         let prompt = try #require(gate.prompt(on: .transcript))
         #expect(prompt.providers == ["Sarvam", "Anthropic"])

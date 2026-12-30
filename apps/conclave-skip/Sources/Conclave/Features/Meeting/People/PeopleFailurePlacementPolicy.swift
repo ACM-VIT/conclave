@@ -109,7 +109,7 @@ enum PeopleFailureCopy {
         case .generateLink, .rotateLink: return link
         case .bringOnStage: return invite
         case .cancelStageInvite: return cancelInvite
-        case .setMaxAttendees, .setAttendeeCode, .clearAttendeeCode, .setLinkSlug, .clearLinkSlug: return webinar
+        case .setMaxAttendees, .setAttendeeCode, .clearAttendeeCode, .setLinkSlug: return webinar
         case .qaSubmit: return qaSend
         case .qaUpvote, .qaModerate: return qaModerate
         case .admit: return admit

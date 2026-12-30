@@ -2,16 +2,9 @@
 import SwiftUI
 import UIKit
 
-enum WebinarSettingsText {
-    static func watching(count: Int, max: Int) -> String {
-        ConclaveStrings.format("Watching Count %lld %lld", count, max)
-    }
-}
-
 struct WebinarSettingsPage<Route: Hashable>: View {
     let people: PeoplePresenter
     let link: (PeopleRoute) -> Route
-    @Environment(\.dismiss) private var dismiss
     @State private var didAppear = false
     @State private var capacityText = ""
     @State private var showsCapacityError = false
@@ -37,78 +30,28 @@ struct WebinarSettingsPage<Route: Hashable>: View {
                 }
             }
             Section {
-                LabeledContent(ConclaveStrings.text("Watching")) {
-                    WebinarWatchingValue(host: host, max: webinar.maxAttendees)
+                HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarMode)
+                if webinar.enabled {
+                    HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarPublic)
+                    HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarLocked)
+                    HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarQa)
+                    maxAttendeesRow(pending: snapshot.isFieldPending(HostFieldID.capacity), blocked: blocked)
                 }
-                .accessibilityIdentifier("webinar.watching")
-                HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarPublic)
-                HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarLocked)
-                HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarQa)
-                maxAttendeesRow(pending: snapshot.isFieldPending(HostFieldID.capacity), blocked: blocked)
-                NavigationLink(value: link(PeopleRoute.attendeeCode)) {
-                    LabeledContent(ConclaveStrings.text("Attendee Code"),
-                                   value: HostText.inviteCodeValue(requiresCode: webinar.requiresCode, knownCode: people.host.knownAttendeeCode))
-                }
-                .accessibilityIdentifier("webinar.attendeeCode")
-            } header: {
-                Text(ConclaveStrings.text("Attendees"))
-            } footer: {
-                Text(ConclaveStrings.text("Public access lets people watch from the webinar link. Lock attendees stops new attendees from joining. Attendee Q&A lets attendees ask questions."))
             }
-            Section {
-                if !webinar.linkURL.isEmpty {
-
-                    Text(webinar.linkURL)
-                        .textSelection(.enabled)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .foregroundStyle(HostingTheme.secondaryText)
-                        .accessibilityIdentifier("webinar.link")
-                }
-                shareRow(webinar: webinar, blocked: blocked)
-                Button {
-                    copyLink()
-                } label: {
-                    HStack(spacing: 8) {
-                        Label(showsCopied ? ConclaveStrings.text("Copied") : ConclaveStrings.text("Copy Link"),
-                              systemImage: showsCopied ? ConclaveSymbols.checkmark : ConclaveSymbols.docOnDoc)
-                        Spacer(minLength: 0)
-                        if webinar.linkPhase == WebinarLinkPhase.generating && webinar.linkURL.isEmpty {
-                            ProgressView().accessibilityHidden(true)
-                        }
+            if webinar.enabled {
+                linkSection(webinar: webinar, blocked: blocked)
+                Section {
+                    NavigationLink(value: link(PeopleRoute.attendeeCode)) {
+                        LabeledContent(ConclaveStrings.text("Attendee Code"),
+                                       value: HostText.onOff(webinar.requiresCode))
                     }
+                    .accessibilityIdentifier("webinar.attendeeCode")
                 }
-
-                .disabled(webinar.linkURL.isEmpty && blocked)
-                .conclaveGestureFeedback(.linkCopied, trigger: copyFeedback)
-                .accessibilityIdentifier("webinar.copy")
-                NavigationLink(value: link(PeopleRoute.customLink)) {
-                    LabeledContent(ConclaveStrings.text("Custom Link"), value: webinar.linkSlug)
-                }
-                .accessibilityIdentifier("webinar.customLink")
-                VStack(alignment: .leading, spacing: 6) {
-                    Button(role: .destructive) {
-                        host.requestRotateLink()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text(ConclaveStrings.text("Rotate Link\u{2026}"))
-                            Spacer(minLength: 0)
-                            if webinar.linkPhase == WebinarLinkPhase.rotating { ProgressView().accessibilityHidden(true) }
-                        }
-                    }
-                    .disabled(blocked || webinar.linkPhase == WebinarLinkPhase.rotating)
-                    .modifier(HostRowConfirmation(people: people, kinds: [PeopleConfirmationKind.rotateWebinarLink]))
-                    .accessibilityIdentifier("webinar.rotate")
-                    HostInlineFailureLine(people: people, sourceKey: HostFieldID.customLink)
-                }
-            } header: {
-                Text(ConclaveStrings.text("Webinar Link"))
-            } footer: {
-                Text(ConclaveStrings.text("Share this link with people who should watch. Rotating it stops the old link from working."))
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(ConclaveStrings.text("Webinar Settings"))
+        .tint(HostingTheme.coralText)
+        .navigationTitle(ConclaveStrings.text("Webinar"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
 
@@ -124,7 +67,6 @@ struct WebinarSettingsPage<Route: Hashable>: View {
 
             if !host.drafts.seededFromServer {
                 host.drafts.capacity = String(webinar.maxAttendees)
-                host.drafts.slug = webinar.linkSlug
                 host.drafts.seededFromServer = true
             }
             capacityText = host.drafts.capacity
@@ -148,9 +90,6 @@ struct WebinarSettingsPage<Route: Hashable>: View {
             copyFeedback += 1
             AccessibilityNotification.Announcement(ConclaveStrings.text("New link copied.")).post()
         }
-        .onChange(of: host.isWebinarSettingsReachable) { _, reachable in
-            if !reachable { dismiss() }
-        }
         .task(id: copiedToken) {
             guard copiedToken > 0 else { return }
             try? await Task.sleep(for: .seconds(2))
@@ -159,10 +98,71 @@ struct WebinarSettingsPage<Route: Hashable>: View {
         .accessibilityIdentifier("host.page.webinar")
     }
 
+    private func linkSection(webinar: WebinarSettingsModel, blocked: Bool) -> some View {
+        Section {
+            if let url = URL(string: webinar.linkURL), !webinar.linkURL.isEmpty {
+                ShareLink(item: url) { Text(ConclaveStrings.text("Share Link")) }
+                .accessibilityIdentifier("webinar.share")
+                Button(showsCopied ? ConclaveStrings.text("Copied") : ConclaveStrings.text("Copy Link")) { copyLink() }
+                .conclaveGestureFeedback(.linkCopied, trigger: copyFeedback)
+                .accessibilityIdentifier("webinar.copy")
+                NavigationLink(value: link(PeopleRoute.customLink)) {
+                    LabeledContent(ConclaveStrings.text("Link Ending"), value: webinar.linkSlug)
+                }
+                .accessibilityIdentifier("webinar.customLink")
+                replaceRow(webinar: webinar, blocked: blocked)
+            } else {
+                getLinkRow(webinar: webinar, blocked: blocked)
+            }
+        } header: {
+            Text(ConclaveStrings.text("Attendee Link"))
+        }
+    }
+
+    private func getLinkRow(webinar: WebinarSettingsModel, blocked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                Task { _ = await people.host.ensureWebinarLink() }
+            } label: {
+                HStack(spacing: 8) {
+                    Text(ConclaveStrings.text("Get Link"))
+                    Spacer(minLength: 0)
+                    if webinar.linkPhase == WebinarLinkPhase.generating { ProgressView().accessibilityHidden(true) }
+                }
+            }
+            .disabled(blocked || webinar.linkPhase == WebinarLinkPhase.generating)
+            .accessibilityIdentifier("webinar.share.generate")
+            if webinar.linkPhase == WebinarLinkPhase.failed {
+                Text(ConclaveStrings.text("That didn\u{2019}t work. Try again."))
+                    .font(.footnote)
+                    .foregroundStyle(Color(uiColor: .systemRed))
+                    .accessibilityIdentifier("webinar.link.failed")
+            }
+        }
+    }
+
+    private func replaceRow(webinar: WebinarSettingsModel, blocked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button(role: .destructive) {
+                people.host.requestRotateLink()
+            } label: {
+                HStack(spacing: 8) {
+                    Text(ConclaveStrings.text("Replace Link\u{2026}")).foregroundStyle(Color(uiColor: .systemRed))
+                    Spacer(minLength: 0)
+                    if webinar.linkPhase == WebinarLinkPhase.rotating { ProgressView().accessibilityHidden(true) }
+                }
+            }
+            .disabled(blocked || webinar.linkPhase == WebinarLinkPhase.rotating)
+            .modifier(HostRowConfirmation(people: people, kinds: [PeopleConfirmationKind.rotateWebinarLink]))
+            .accessibilityIdentifier("webinar.rotate")
+            HostInlineFailureLine(people: people, sourceKey: HostFieldID.customLink)
+        }
+    }
+
     private func maxAttendeesRow(pending: Bool, blocked: Bool) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Stepper(onIncrement: { stepCapacity(by: 10) }, onDecrement: { stepCapacity(by: -10) }) {
-                LabeledContent(ConclaveStrings.text("Max Attendees")) {
+                LabeledContent {
                     HStack(spacing: 8) {
                         if pending { ProgressView().accessibilityHidden(true) }
                         TextField(ConclaveStrings.text("Max Attendees"), text: $capacityText)
@@ -174,6 +174,9 @@ struct WebinarSettingsPage<Route: Hashable>: View {
                             .accessibilityLabel(ConclaveStrings.text("Max Attendees"))
                             .accessibilityIdentifier("webinar.capacity.field")
                     }
+                } label: {
+                    Text(ConclaveStrings.text("Max Attendees"))
+                    WebinarHereNow(host: people.host)
                 }
             }
             .disabled(blocked || pending)
@@ -207,35 +210,6 @@ struct WebinarSettingsPage<Route: Hashable>: View {
         people.host.setMaxAttendees(value)
     }
 
-    @ViewBuilder
-    private func shareRow(webinar: WebinarSettingsModel, blocked: Bool) -> some View {
-        if let url = URL(string: webinar.linkURL), !webinar.linkURL.isEmpty {
-            ShareLink(item: url) {
-                Label(ConclaveStrings.text("Share Webinar Link"), systemImage: ConclaveSymbols.squareAndArrowUp)
-            }
-            .accessibilityIdentifier("webinar.share")
-        } else {
-            Button {
-                Task { _ = await people.host.ensureWebinarLink() }
-            } label: {
-                HStack(spacing: 8) {
-                    Label(webinar.linkPhase == WebinarLinkPhase.generating ? ConclaveStrings.text("Generating\u{2026}")
-                          : ConclaveStrings.text("Share Webinar Link"), systemImage: ConclaveSymbols.squareAndArrowUp)
-                    Spacer(minLength: 0)
-                    if webinar.linkPhase == WebinarLinkPhase.generating { ProgressView().accessibilityHidden(true) }
-                }
-            }
-            .disabled(blocked || webinar.linkPhase == WebinarLinkPhase.generating)
-            .accessibilityIdentifier("webinar.share.generate")
-            if webinar.linkPhase == WebinarLinkPhase.failed {
-                Text(ConclaveStrings.text("Webinar link unavailable."))
-                    .font(.footnote)
-                    .foregroundStyle(Color(uiColor: .systemRed))
-                    .accessibilityIdentifier("webinar.link.failed")
-            }
-        }
-    }
-
     private func copyLink() {
         let host = people.host
         Task {
@@ -249,13 +223,13 @@ struct WebinarSettingsPage<Route: Hashable>: View {
     }
 }
 
-private struct WebinarWatchingValue: View {
+private struct WebinarHereNow: View {
     let host: HostControlsPresenter
-    let max: Int
 
     var body: some View {
-        Text(WebinarSettingsText.watching(count: host.attendeeCount, max: max))
+        Text(ConclaveStrings.format("%lld here now", host.attendeeCount))
             .monospacedDigit()
+            .accessibilityIdentifier("webinar.watching")
     }
 }
 
@@ -274,11 +248,7 @@ struct AttendeeCodePage: View {
                 tag: "webinar.attendeeCode", pageTag: "host.page.attendeeCode", title: ConclaveStrings.text("Attendee Code"),
                 requiresCode: snapshot.webinar.requiresCode, knownCode: known,
                 saving: snapshot.isFieldPending(HostFieldID.attendeeCode), fieldID: HostFieldID.attendeeCode,
-                introTitle: ConclaveStrings.text("Ask Attendees for a Code"),
-                introBody: ConclaveStrings.text("Attendees need this code to watch, even with the webinar link."),
-                onTitle: ConclaveStrings.text("Attendee Code Is On"),
-                turnOn: ConclaveStrings.text("Turn On Attendee Code"),
-                turnOff: ConclaveStrings.text("Turn Off Attendee Code\u{2026}"),
+                consequence: ConclaveStrings.text("Attendees can\u{2019}t watch without this code."),
                 confirmation: PeopleConfirmationKind.clearAttendeeCode,
                 shareText: link.isEmpty ? ConclaveStrings.format("Conclave attendee code: %@", known)
                     : ConclaveStrings.format("Watch my Conclave webinar: %@\nAttendee code: %@", link, known)),
@@ -306,47 +276,44 @@ struct CustomLinkPage: View {
         let blocked = snapshot.blockedReason != MeetingBlockedReason.none.rawValue
         Form {
             Section {
-                TextField(ConclaveStrings.text("custom-link"), text: $draft)
+                TextField(ConclaveStrings.text("Link Ending"), text: $draft)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.asciiCapable)
                     .submitLabel(.done)
                     .onSubmit { save() }
                     .disabled(saving || blocked)
-                    .accessibilityLabel(ConclaveStrings.text("Custom Link"))
+                    .accessibilityLabel(ConclaveStrings.text("Link Ending"))
                     .accessibilityIdentifier("webinar.customLink.field")
                 HostInlineFailureLine(people: people, sourceKey: HostFieldID.customLink)
             } footer: {
-                Text(ConclaveStrings.text("Use 3 to 32 lowercase letters, numbers or hyphens."))
+                switch WebinarSettingsPolicy.slugNote(draft, current: snapshot.webinar.linkSlug) {
+                case .none: EmptyView()
+                case .endsCurrentLink: Text(ConclaveStrings.text("The current link will stop working."))
+                case .tooShort: Text(ConclaveStrings.text("Use 3 or more letters, numbers or hyphens."))
+                }
             }
             Section {
                 Button {
                     save()
                 } label: {
                     HStack(spacing: 8) {
-                        Text(ConclaveStrings.text("Save Link"))
+                        Text(ConclaveStrings.text("Save"))
                         Spacer(minLength: 0)
                         if saving { ProgressView().accessibilityHidden(true) }
                     }
                 }
-                .disabled(!WebinarSettingsPolicy.canSaveSlug(draft, isPending: saving, isBlocked: blocked))
+                .disabled(!WebinarSettingsPolicy.canSaveSlug(draft, current: snapshot.webinar.linkSlug, isPending: saving, isBlocked: blocked))
                 .accessibilityIdentifier("webinar.customLink.save")
-                if !snapshot.webinar.linkSlug.isEmpty {
-                    Button(ConclaveStrings.text("Clear Link"), role: .destructive) {
-                        host.clearLinkSlug()
-                    }
-                    .disabled(saving || blocked)
-                    .accessibilityIdentifier("webinar.customLink.clear")
-                }
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(ConclaveStrings.text("Custom Link"))
+        .navigationTitle(ConclaveStrings.text("Link Ending"))
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             if !didSeed {
                 didSeed = true
-                draft = host.drafts.slug.isEmpty ? snapshot.webinar.linkSlug : host.drafts.slug
+                draft = snapshot.webinar.linkSlug
             }
         }
         .onChange(of: draft) { _, value in

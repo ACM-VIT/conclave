@@ -6,34 +6,46 @@ enum HostText {
         guard let id else { return ConclaveStrings.text("Host Controls") }
         switch id {
         case .lockMeeting: return ConclaveStrings.text("Lock Meeting")
-        case .allowGuests: return ConclaveStrings.text("Allow Guests")
+        case .blockGuests: return ConclaveStrings.text("Block Guests")
         case .allowUnmute: return ConclaveStrings.text("Allow Participants to Unmute")
         case .allowVideo: return ConclaveStrings.text("Allow Participants to Turn On Video")
         case .allowChat: return ConclaveStrings.text("Allow Chat")
-        case .directMessages: return ConclaveStrings.text("Private Messages")
-        case .photos: return ConclaveStrings.text("Photos in Chat")
-        case .readAloud: return ConclaveStrings.text("Voice Messages")
-        case .reactions: return ConclaveStrings.text("Reactions")
+        case .directMessages: return ConclaveStrings.text("Allow Private Messages")
+        case .photos: return ConclaveStrings.text("Allow Images")
+        case .readAloud: return ConclaveStrings.text("Allow Voice Messages")
+        case .reactions: return ConclaveStrings.text("Allow Reactions")
         case .webinarMode: return ConclaveStrings.text("Webinar Mode")
         case .webinarPublic: return ConclaveStrings.text("Public Access")
-        case .webinarLocked: return ConclaveStrings.text("Lock Attendees")
+        case .webinarLocked: return ConclaveStrings.text("Stop New Attendees")
         case .webinarQa: return ConclaveStrings.text("Attendee Q&A")
         }
     }
 
-    static func policyDetail(_ id: HostPolicyID) -> String? {
+    static func policyRow(_ id: HostPolicyID) -> String {
         switch id {
-        case .lockMeeting: return ConclaveStrings.text("New people wait until a host lets them in")
-        case .allowGuests: return ConclaveStrings.text("People who aren\u{2019}t signed in can join")
-        default: return nil
+        case .allowUnmute: return ConclaveStrings.text("Unmute")
+        case .allowVideo: return ConclaveStrings.text("Turn On Video")
+        case .allowChat: return ConclaveStrings.text("Chat")
+        case .directMessages: return ConclaveStrings.text("Message Privately")
+        case .photos: return ConclaveStrings.text("Send Images")
+        case .readAloud: return ConclaveStrings.text("Have Messages Read Aloud")
+        case .reactions: return ConclaveStrings.text("React")
+        default: return policyTitle(id)
         }
     }
 
-    static func inviteCodeValue(requiresCode: Bool, knownCode: String) -> String {
-        switch HostInviteCodePolicy.status(requiresCode: requiresCode, knownCode: knownCode) {
-        case .off: return ConclaveStrings.text("Off")
-        case .onKnown: return knownCode
-        case .onUnknown: return ConclaveStrings.text("On")
+    static func policySymbol(_ id: HostPolicyID, isOn: Bool) -> String? {
+        switch id {
+        case .lockMeeting: return isOn ? ConclaveSymbols.lockFill : ConclaveSymbols.lockOpen
+        case .blockGuests: return ConclaveSymbols.personFillXmark
+        case .allowUnmute: return ConclaveSymbols.mic
+        case .allowVideo: return ConclaveSymbols.video
+        case .allowChat: return ConclaveSymbols.message
+        case .directMessages: return ConclaveSymbols.personCropCircle
+        case .photos: return ConclaveSymbols.photo
+        case .readAloud: return ConclaveSymbols.speakerWave2
+        case .reactions: return ConclaveSymbols.faceSmiling
+        case .webinarMode, .webinarPublic, .webinarLocked, .webinarQa: return nil
         }
     }
 
@@ -51,6 +63,15 @@ enum HostText {
         case .camerasOff: return ConclaveStrings.text("Turn Off Everyone\u{2019}s Camera\u{2026}")
         case .stopAllShares: return ConclaveStrings.text("Stop All Screen Shares\u{2026}")
         case .lowerAllHands: return ConclaveStrings.text("Lower All Hands")
+        }
+    }
+
+    static func bulkSymbol(_ bulk: HostBulkID) -> String {
+        switch bulk {
+        case .muteAll: return ConclaveSymbols.micSlash
+        case .camerasOff: return ConclaveSymbols.videoSlash
+        case .stopAllShares: return ConclaveSymbols.rectangleOnRectangleSlash
+        case .lowerAllHands: return ConclaveSymbols.handRaisedSlash
         }
     }
 
@@ -86,18 +107,7 @@ struct HostPolicyToggleRow: View {
             Toggle(isOn: Binding(get: { people.host.snapshot.policy(policy)?.shownOn ?? false },
                                  set: { people.host.setPolicy(policy, on: $0) })) {
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(HostText.policyTitle(policy))
-                        if let reason = HostText.reason(row?.reason ?? PeopleActionReason.none) {
-                            Text(reason)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        } else if let detail = HostText.policyDetail(policy) {
-                            Text(detail)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    ConclaveRowLabel(title: HostText.policyRow(policy), symbol: HostText.policySymbol(policy, isOn: row?.shownOn ?? false))
                     Spacer(minLength: 0)
                     if pending {
                         ProgressView()
@@ -106,6 +116,7 @@ struct HostPolicyToggleRow: View {
                 }
             }
             .disabled(!(row?.isEnabled ?? false))
+            .accessibilityLabel(HostText.policyTitle(policy))
             .accessibilityValue(pending ? ConclaveStrings.text("Updating") : "")
             .accessibilityIdentifier("host.policy." + policy.rawValue)
             HostInlineFailureLine(people: people, sourceKey: policy.rawValue)
@@ -150,14 +161,7 @@ struct HostBulkRowView: View {
                 people.host.requestBulk(row.bulk)
             } label: {
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(HostText.bulkTitle(row))
-                        if let reason = HostText.reason(row.reason) {
-                            Text(reason)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
+                    ConclaveRowLabel(title: HostText.bulkTitle(row), symbol: HostText.bulkSymbol(row.bulk))
                     Spacer(minLength: 0)
                     if row.isPending {
                         ProgressView()

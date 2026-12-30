@@ -1,28 +1,23 @@
 package conclave.module
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.paneTitle
@@ -54,7 +49,7 @@ internal fun LayoutPage(
                 ConclaveText(title, line = "layout.title", style = MaterialTheme.typography.titleLarge,
                     modifier = Modifier.testTag("panel.title").semantics { heading() })
             }
-            LayoutList(layout, PaddingValues(bottom = 16.dp), MaterialTheme.colorScheme.surfaceContainerLow)
+            LayoutList(layout, PaddingValues(bottom = 16.dp))
         }
         return
     }
@@ -70,14 +65,14 @@ internal fun LayoutPage(
         miniTileVideo = miniTileVideo,
         contentMode = InCallPageContent.lazyList,
     ) { reservation ->
-        LayoutList(layout, reservation, MaterialTheme.colorScheme.surface)
+        LayoutList(layout, reservation)
     }
 }
 
 internal data class LayoutRadioOption(val id: String, val title: String, val detail: String?, val enabled: Boolean)
 
 @Composable
-internal fun LayoutList(layout: LayoutPanelPresenter, contentPadding: PaddingValues, containerColor: Color) {
+internal fun LayoutList(layout: LayoutPanelPresenter, contentPadding: PaddingValues) {
     val snapshot = layout.snapshot
     val haptics = rememberConclaveHaptics()
     val pinnedDetail = conclaveString("lay_auto_pinned")
@@ -106,112 +101,87 @@ internal fun LayoutList(layout: LayoutPanelPresenter, contentPadding: PaddingVal
     val selfViewTitle = conclaveString("lay_self_view")
     val positionTitle = conclaveString("lay_position")
     LazyColumn(Modifier.fillMaxSize().testTag("layout.list"), contentPadding = contentPadding) {
-        item(key = "modes") {
-            LayoutRadioRows(modes, snapshot.mode, "layout.mode", containerColor) { id ->
-                if (layout.setViewMode(id) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
+        groupedRows {
+            row("modes", "radios") {
+                LayoutRadioRows(modes, snapshot.mode, "layout.mode") { id ->
+                    if (layout.setViewMode(id) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
+                }
+            }
+            row("maxTiles", "slider") { LayoutMaxTilesItem(layout, snapshot.maxTiles, snapshot.phoneCap) }
+        }
+        item("footers", "footer") {
+            Column {
+                GroupedRowFooter(onlyYou, "layout.footer.onlyYou")
+                if (phoneCap != null) GroupedRowFooter(phoneCap, "layout.footer.phoneCap")
+                GroupedRowFooter(speakingPinned, "layout.footer.speaking")
             }
         }
-        item(key = "maxTiles") {
-            LayoutMaxTilesItem(layout, snapshot.maxTiles, snapshot.phoneCap, containerColor)
-        }
-        item(key = "footers") {
-            Column {
-                ConclaveSectionFooter(onlyYou, "layout.footer.onlyYou")
-                if (phoneCap != null) ConclaveSectionFooter(phoneCap, "layout.footer.phoneCap")
-                ConclaveSectionFooter(speakingPinned, "layout.footer.speaking")
+        groupedRows {
+            row("hideVideoOff", "switch") {
+                GroupedSwitchRow(conclaveString("lay_hide_video_off"), snapshot.hideTilesWithoutVideo, "layout.hideVideoOff") { on ->
+                    layout.setHideTilesWithoutVideo(on)
+                }
             }
         }
-        item(key = "hideVideoOff") {
-            LayoutSwitchItem(conclaveString("lay_hide_video_off"), null, snapshot.hideTilesWithoutVideo, "layout.hideVideoOff",
-                containerColor) { on -> layout.setHideTilesWithoutVideo(on) }
-        }
-        item(key = "selfView") {
-            Column {
-                ConclaveSectionHeader(selfViewTitle, "layout.selfView.header")
-                LayoutRadioRows(selfModes, snapshot.selfMode, "layout.selfMode", containerColor) { id ->
+        item("h:selfView", "header") { GroupedRowHeader(selfViewTitle, "layout.selfView.header") }
+        groupedRows {
+            row("selfView", "radios") {
+                LayoutRadioRows(selfModes, snapshot.selfMode, "layout.selfMode") { id ->
                     if (layout.setSelfViewMode(id) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
                 }
             }
         }
         if (snapshot.showsPosition) {
-            item(key = "position") {
-                Column {
-                    ConclaveSectionHeader(positionTitle, "layout.position.header")
-                    LayoutRadioRows(corners, snapshot.selfCorner, "layout.position", containerColor) { id ->
+            item("h:position", "header") { GroupedRowHeader(positionTitle, "layout.position.header") }
+            groupedRows {
+                row("position", "radios") {
+                    LayoutRadioRows(corners, snapshot.selfCorner, "layout.position") { id ->
                         if (layout.setSelfViewCorner(id) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
                     }
                 }
             }
         }
-        item(key = "audioOnly") {
-            LayoutSwitchItem(conclaveString("lay_audio_only"), conclaveString("lay_audio_only_detail"), snapshot.isAudioOnly,
-                "layout.audioOnly", containerColor) { on -> layout.setAudioOnly(on) }
+        item("gap", "gap") { GroupedRowGap() }
+        groupedRows {
+            row("audioOnly", "switch") {
+                GroupedSwitchRow(conclaveString("lay_audio_only"), snapshot.isAudioOnly, "layout.audioOnly",
+                    note = conclaveString("lay_audio_only_detail")) { on -> layout.setAudioOnly(on) }
+            }
         }
     }
 }
 
 @Composable
-private fun LayoutRadioRows(
-    options: List<LayoutRadioOption>, selectedId: String, identifier: String, containerColor: Color, onSelect: (String) -> Unit,
-) {
-    Column(Modifier.fillMaxWidth().testTag(identifier).selectableGroup()) {
+private fun LayoutRadioRows(options: List<LayoutRadioOption>, selectedId: String, identifier: String, onSelect: (String) -> Unit) {
+    GroupedRowStack(Modifier.testTag(identifier).selectableGroup()) {
         for (option in options) {
-            val selected = option.id == selectedId
-            val detail = option.detail
-            ListItem(
-                headlineContent = { ConclaveText(option.title, line = "$identifier.${option.id}") },
-                supportingContent = if (detail == null) null else {
-                    { ConclaveText(detail, line = "$identifier.${option.id}.detail") }
-                },
-                leadingContent = { RadioButton(selected = selected, onClick = null, enabled = option.enabled) },
-                colors = ListItemDefaults.colors(containerColor = containerColor),
-                modifier = Modifier.heightIn(min = 56.dp).testTag("$identifier.${option.id}")
-                    .selectable(selected = selected, enabled = option.enabled, role = Role.RadioButton) { onSelect(option.id) },
-            )
+            GroupedRadioRow(option.title, option.id == selectedId, "$identifier.${option.id}", option.detail, option.enabled) { onSelect(option.id) }
         }
     }
 }
 
 @Composable
-private fun LayoutMaxTilesItem(layout: LayoutPanelPresenter, stored: Int, phoneCap: Int, containerColor: Color) {
+private fun LayoutMaxTilesItem(layout: LayoutPanelPresenter, stored: Int, phoneCap: Int) {
     val value = LayoutPanelPolicy.shownTiles(stored, phoneCap = phoneCap)
     val upper = LayoutPanelPolicy.tileUpperBound(phoneCap = phoneCap)
     val title = conclaveString("lay_max_tiles")
-    val tabular = rememberTabular(MaterialTheme.typography.bodyLarge)
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "layout.maxTiles.title") },
-        trailingContent = {
-            ConclaveText(String.format(Locale.getDefault(), "%d", value), line = "layout.maxTiles.value", style = tabular)
-        },
-        supportingContent = {
-            Slider(
-                value = value.toFloat(),
-                onValueChange = { raw ->
-                    val next = raw.roundToInt()
-                    if (next != value) layout.setMaxTiles(next)
-                },
-                valueRange = LayoutPanelPolicy.minimumTiles.toFloat()..upper.toFloat(),
-                steps = LayoutPanelPolicy.stepCount(phoneCap = phoneCap),
-                modifier = Modifier.testTag("layout.maxTiles.slider").semantics { contentDescription = title },
-            )
-        },
-        colors = ListItemDefaults.colors(containerColor = containerColor),
-        modifier = Modifier.testTag("layout.maxTiles"),
-    )
-}
-
-@Composable
-private fun LayoutSwitchItem(
-    title: String, detail: String?, checked: Boolean, identifier: String, containerColor: Color, onChange: (Boolean) -> Unit,
-) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        supportingContent = if (detail == null) null else { { ConclaveText(detail, line = "$identifier.detail") } },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        colors = ListItemDefaults.colors(containerColor = containerColor),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
-            .conclaveSwitch(value = checked, onValueChange = onChange),
-    )
+    GroupedRow(Modifier.testTag("layout.maxTiles")) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ConclaveText(title, line = "layout.maxTiles.title", style = groupedRowTitleStyle, modifier = Modifier.weight(1f))
+            ConclaveText(String.format(Locale.getDefault(), "%d", value), line = "layout.maxTiles.value",
+                style = rememberTabular(groupedRowTitleStyle))
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { raw ->
+                val next = raw.roundToInt()
+                if (next != value) layout.setMaxTiles(next)
+            },
+            valueRange = LayoutPanelPolicy.minimumTiles.toFloat()..upper.toFloat(),
+            steps = LayoutPanelPolicy.stepCount(phoneCap = phoneCap),
+            modifier = Modifier.testTag("layout.maxTiles.slider").semantics { contentDescription = title },
+        )
+    }
 }
 
 internal object LayoutCopy {

@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 ac3a76c14849016d429d859b3b46f3e9f46202e6ace39d3b5f7908550b85f301.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 6cdf5cbc7a1ab556e0a0c5a138f3bea314caf85b67ef04cc72c2452a1310e998; generator SHA256 ae97e25307496a6e26299f7d19835cf4cb2d14157963f0f2a28b179b2e828030.
 package conclave.module
 
 import androidx.compose.ui.graphics.Color

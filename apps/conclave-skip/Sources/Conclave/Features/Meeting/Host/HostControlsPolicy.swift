@@ -20,7 +20,7 @@ enum HostControlsPolicy {
     static func isOn(_ id: HostPolicyID, inputs: HostControlsInputs) -> Bool {
         switch id {
         case .lockMeeting: return inputs.isRoomLocked
-        case .allowGuests: return !inputs.isNoGuests
+        case .blockGuests: return inputs.isNoGuests
         case .allowUnmute: return inputs.isParticipantUnmuteAllowed
         case .allowVideo: return inputs.isParticipantVideoAllowed
         case .allowChat: return !inputs.isChatLocked

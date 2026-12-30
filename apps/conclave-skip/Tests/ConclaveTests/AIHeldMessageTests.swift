@@ -176,18 +176,24 @@ struct AIHeldMessageTests {
         }
     }
 
-    @Test func aStartIsFixedAtTheTapWithItsModelsAndKeys() throws {
+    @Test func aStartNeverGoesToACompanyThePersonDidNotAgreeTo() throws {
         let gate = AIConsentPresenter(defaults: IsolatedDefaults.make())
-        gate.applyRoom(AIConsentFixtures.room)
-        let transcript = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: gate)).presenter
+        let keys = RoomAIPresenter()
+        let openAI = try AISendRig.room()
+        gate.applyRoom(openAI)
+        keys.applyRoom(openAI)
+        let transcript = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: gate, roomAI: keys)).presenter
         var started: [TranscriptStartOptions] = []
         transcript.onCommand = { started.append($0.options); return true }
-        let options = TranscriptStartOptions(apiKey: "first", transcriptModel: "saaras:v3", qaModel: "claude-opus-5-5")
-        var cleared = 0
-        #expect(!transcript.start(options: options, started: { cleared += 1 }) && cleared == 0)
-        transcript.drafts.typedKeys = TranscriptTypedKeys(openAI: "second", sarvam: "")
+        #expect(!transcript.start() && started.isEmpty)
+        let asked = try #require(gate.prompt(on: .transcript))
+        let sarvam = try AISendRig.room(captions: AISendRig.sarvam)
+        keys.applyRoom(sarvam)
+        gate.applyRoom(sarvam)
+        gate.accept(id: asked.id)
+        #expect(started.isEmpty, "the yes was for the company on the sheet")
         gate.accept(id: try #require(gate.prompt(on: .transcript)).id)
-        #expect(started == [options] && cleared == 1 && transcript.drafts.typedKeys == .none)
+        #expect(started.map(\.transcriptModel) == [AISendRig.sarvam])
     }
 
     @Test func aStartDoesNotTurnIntoATakeoverWhileThePersonReads() throws {
@@ -195,7 +201,7 @@ struct AIHeldMessageTests {
         gate.applyRoom(AIConsentFixtures.room)
         let driver = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: gate))
         driver.presenter.onCommand = { _ in Issue.record("the person asked for a start"); return true }
-        _ = driver.presenter.start(options: TranscriptStartOptions())
+        _ = driver.presenter.start()
         driver.state.applyServerSession(status: "takeover_needed")
         #expect(driver.presenter.snapshot.startKind == .takeover && driver.presenter.snapshot.offersStart)
         gate.accept(id: try #require(gate.prompt(on: .transcript)).id)

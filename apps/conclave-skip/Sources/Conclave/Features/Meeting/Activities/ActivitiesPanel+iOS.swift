@@ -23,6 +23,7 @@ struct ActivitiesPanel: View {
                 .navigationDestination(for: ActivitiesPage.self) { page in
                     ActivitiesPageView(page: page, session: session)
                         .navigationBarTitleDisplayMode(.inline)
+                        .panelPageBackground()
                 }
         }
 

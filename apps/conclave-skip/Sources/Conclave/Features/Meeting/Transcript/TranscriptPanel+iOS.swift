@@ -80,6 +80,7 @@ private struct TranscriptPanelContent: View {
                 Text(TranscriptCopy.stopMessage)
             }
             .modifier(TranscriptPanelAnnouncer(transcript: transcript))
+            .modifier(AIKeySheetHost(roomAI: transcript.roomAI, host: .transcript))
             .modifier(AIConsentSheetHost(consent: transcript.aiConsent, host: .transcript))
             .onDisappear { copyTask?.cancel() }
     }
@@ -259,151 +260,52 @@ struct TranscriptPanelExportItem: Transferable {
 private struct TranscriptPanelStartCard: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
-    @State private var provider = TranscriptProvider.openAI
-    @State private var assistantModel = TranscriptConfiguration.defaultAssistantModel
-    @State private var typedKeys = TranscriptTypedKeys.none
-    @State private var optionsExpanded = false
-    @State private var didSeed = false
 
     var body: some View {
         if TranscriptViewPolicy.showsStartBar(body: snapshot.body, offersStart: snapshot.offersStart) {
-            form.conclaveFloatingActionBar { startBar }
+            card.conclaveFloatingActionBar {
+                TranscriptPanelStartBar(transcript: transcript, kind: snapshot.startKind, identifier: "transcript.start")
+            }
         } else {
-            form
+            card
         }
     }
 
-    private var coverage: KeyCoverage {
-        TranscriptKeyPolicy.coverage(picked: provider, keys: snapshot.keys)
-    }
-
-    private var shownProvider: Binding<TranscriptProvider> {
-        Binding(get: { snapshot.keys.provider(picked: provider) }, set: { provider = $0 })
-    }
-
-    private func typedKey(_ company: TranscriptProvider) -> Binding<String> {
-        Binding(get: { typedKeys.key(company) }, set: { typedKeys = typedKeys.typing($0, provider: company) })
-    }
-
-    private var form: some View {
+    private var card: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(TranscriptCopy.startTitle(snapshot.startKind))
                         .font(.title2.weight(.semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(TranscriptCopy.blurb(TranscriptViewPolicy.blurb(kind: snapshot.startKind, coverage: coverage,
-                                                                         isViewOnly: snapshot.isViewOnly)))
-                        .font(.subheadline)
-                        .foregroundStyle(HostingTheme.secondaryText)
+                    if snapshot.blurb != TranscriptBlurb.none {
+                        Text(TranscriptCopy.blurb(snapshot.blurb))
+                            .font(.subheadline)
+                            .foregroundStyle(HostingTheme.secondaryText)
+                    }
                     if snapshot.isViewOnly { TranscriptPanelTag(title: TranscriptCopy.viewOnly) }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("transcript.startCard.header")
-                if snapshot.offersStart {
-                    VStack(alignment: .leading, spacing: 16) {
-                        Picker(TranscriptCopy.provider, selection: shownProvider) {
-                            ForEach(TranscriptConfiguration.providers) { option in
-                                Text(TranscriptCopy.providerName(option)).tag(option)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .disabled(snapshot.keys.roomPicksProvider)
-                        .accessibilityIdentifier("transcript.options.provider")
-                        if TranscriptKeyPolicy.needsProviderKey(picked: provider, keys: snapshot.keys) {
-                            let company = snapshot.keys.provider(picked: provider)
-                            SecureField(TranscriptCopy.providerKey(company), text: typedKey(company))
-                                .textContentType(.password)
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                                .textFieldStyle(.roundedBorder)
-                                .controlSize(.large)
-                                .frame(minHeight: 44)
-                                .accessibilityIdentifier("transcript.options.providerKey")
-                        }
-                        if TranscriptKeyPolicy.needsAssistantKey(picked: provider, keys: snapshot.keys) {
-                            SecureField(TranscriptCopy.assistantKey, text: typedKey(.openAI))
-                                .textContentType(.password)
-                                .autocorrectionDisabled()
-                                .textInputAutocapitalization(.never)
-                                .textFieldStyle(.roundedBorder)
-                                .controlSize(.large)
-                                .frame(minHeight: 44)
-                                .accessibilityIdentifier("transcript.options.assistantKey")
-                        }
-                        TranscriptPanelCoverageLine(coverage: coverage)
-                            .font(.caption)
-                            .foregroundStyle(HostingTheme.secondaryText)
-                        DisclosureGroup(TranscriptCopy.options, isExpanded: $optionsExpanded) {
-                            Picker(TranscriptCopy.assistant, selection: $assistantModel) {
-                                ForEach(TranscriptConfiguration.assistantModels) { model in
-                                    Text(verbatim: model.label).tag(model.id)
-                                }
-                            }
-                            .pickerStyle(.menu)
-                            .padding(.top, 8)
-                            .accessibilityIdentifier("transcript.options.assistant")
-                        }
-                        .font(.subheadline)
-                        .accessibilityIdentifier("transcript.options")
-                    }
-                }
                 TranscriptPanelIssueBanner(transcript: transcript, snapshot: snapshot, insets: 0)
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .onAppear(perform: seed)
-        .onChange(of: provider) { _, value in transcript.drafts.provider = value }
-        .onChange(of: assistantModel) { _, value in transcript.drafts.assistantModel = value }
-        .onChange(of: typedKeys) { _, value in transcript.drafts.typedKeys = value }
-        .onChange(of: optionsExpanded) { _, value in transcript.drafts.optionsExpanded = value }
         .accessibilityIdentifier("transcript.startCard")
-    }
-
-    private var startBar: some View {
-        let ready = TranscriptKeyPolicy.hasRequiredKeys(picked: provider, keys: snapshot.keys, typed: typedKeys)
-        return ConclaveFloatingActionButton(title: TranscriptCopy.startButton(snapshot.startKind), isEnabled: ready,
-                                            identifier: "transcript.start", action: start)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, CGFloat(DesignTokens.space16))
-        .padding(.vertical, CGFloat(DesignTokens.space8))
-    }
-
-    private func start() {
-        let options = TranscriptKeyPolicy.options(picked: provider, assistantModel: assistantModel, keys: snapshot.keys,
-                                                  typed: typedKeys)
-        transcript.start(options: options, started: { typedKeys = TranscriptTypedKeys.none })
-    }
-
-    private func seed() {
-        if didSeed { return }
-        didSeed = true
-        let drafts = transcript.drafts
-        provider = drafts.provider
-        assistantModel = drafts.assistantModel
-        typedKeys = drafts.typedKeys
-        optionsExpanded = drafts.optionsExpanded
     }
 }
 
-private struct TranscriptPanelCoverageLine: View {
-    let coverage: KeyCoverage
+private struct TranscriptPanelStartBar: View {
+    let transcript: TranscriptPresenter
+    let kind: TranscriptStartKind
+    let identifier: String
 
     var body: some View {
-        HStack(spacing: CGFloat(DesignTokens.space8)) {
-            if coverage == KeyCoverage.unknown {
-                ProgressView()
-                    .controlSize(.small)
-            } else {
-                Image(systemName: coverage == KeyCoverage.covered ? ConclaveSymbols.checkmark : ConclaveSymbols.infoCircle)
-                    .accessibilityHidden(true)
-            }
-            Text(TranscriptCopy.coverage(coverage))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("transcript.coverage")
+        ConclaveFloatingActionButton(title: TranscriptCopy.startButton(kind), identifier: identifier) { transcript.start() }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, CGFloat(DesignTokens.space16))
+            .padding(.vertical, CGFloat(DesignTokens.space8))
     }
 }
 
@@ -431,22 +333,8 @@ private struct TranscriptPanelSession: View {
                 TranscriptPanelTopBar(transcript: transcript, snapshot: snapshot, subtitle: subtitle)
             }
             .conclaveFloatingActionBar(isVisible: snapshot.status == TranscriptStatusKind.ended && snapshot.offersStart) {
-                TranscriptPanelRestartBar(transcript: transcript)
+                TranscriptPanelStartBar(transcript: transcript, kind: TranscriptStartKind.start, identifier: "transcript.status.start")
             }
-    }
-}
-
-private struct TranscriptPanelRestartBar: View {
-    let transcript: TranscriptPresenter
-
-    var body: some View {
-        ConclaveFloatingActionButton(title: TranscriptCopy.startButton(TranscriptStartKind.start),
-                                     isEnabled: transcript.canRestart, identifier: "transcript.status.start") {
-            transcript.restart()
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, CGFloat(DesignTokens.space16))
-        .padding(.vertical, CGFloat(DesignTokens.space8))
     }
 }
 
