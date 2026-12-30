@@ -53,6 +53,10 @@ struct ConclaveBanner: View {
         self.identifier = identifier
     }
 
+    private var radius: CGFloat {
+        surface == .inCall ? ConclaveBannerMetrics.radius : CGFloat(DesignTokens.radiusCard)
+    }
+
     private var isStatic: Bool { actions.isEmpty && onDismiss == nil }
 
     var body: some View {
@@ -92,9 +96,9 @@ struct ConclaveBanner: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(fill, in: RoundedRectangle(cornerRadius: ConclaveBannerMetrics.radius))
+        .background(fill, in: RoundedRectangle(cornerRadius: radius))
         .overlay {
-            RoundedRectangle(cornerRadius: ConclaveBannerMetrics.radius).strokeBorder(border, lineWidth: 1)
+            RoundedRectangle(cornerRadius: radius).strokeBorder(border, lineWidth: 1)
         }
         .accessibilityElement(children: isStatic ? .combine : .contain)
         .accessibilityIdentifier(identifier)
@@ -111,15 +115,15 @@ struct ConclaveBanner: View {
     }
 
     private var textColor: Color {
-        surface == .inCall ? HostingTheme.token(DesignTokens.iosInCallText) : .primary
+        surface == .inCall ? HostingTheme.token(DesignTokens.iosInCallText) : HostingTheme.text
     }
 
     private var fill: Color {
-        surface == .inCall ? HostingTheme.token(DesignTokens.iosInCallSurfaceRaised) : Color(uiColor: .secondarySystemGroupedBackground)
+        surface == .inCall ? HostingTheme.token(DesignTokens.iosInCallSurfaceRaised) : HostingTheme.card
     }
 
     private var border: Color {
-        guard surface == .inCall else { return Color(uiColor: .separator) }
+        guard surface == .inCall else { return HostingTheme.line }
         return HostingTheme.inCallBorder
     }
 

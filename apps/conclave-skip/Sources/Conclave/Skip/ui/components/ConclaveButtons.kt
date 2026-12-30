@@ -1,10 +1,16 @@
 package conclave.module
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -18,6 +24,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,9 +35,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 internal fun interface ConclaveTextReporter {
     fun report(line: String, hasVisualOverflow: Boolean)
@@ -54,7 +64,13 @@ internal enum class ConclaveButtonRole { Primary, Tonal, Text, Destructive }
 internal fun ConclaveButton(
     title: String, role: ConclaveButtonRole, identifier: String, onClick: () -> Unit,
     modifier: Modifier = Modifier, enabled: Boolean = true, pending: Boolean = false, maxLines: Int = Int.MAX_VALUE,
+    icon: ImageVector? = null,
 ) {
+    if (!LocalConclaveInCall.current && (role == ConclaveButtonRole.Primary || role == ConclaveButtonRole.Tonal)) {
+        ConclaveBrandButton(title, isMain = role == ConclaveButtonRole.Primary, identifier = identifier, onClick = onClick,
+            modifier = modifier, enabled = enabled, pending = pending, maxLines = maxLines, icon = icon)
+        return
+    }
     val inProgress = conclaveString("ds_in_progress")
     val buttonModifier = modifier.heightIn(min = 48.dp).testTag(identifier)
         .semantics { if (pending) stateDescription = inProgress }
@@ -70,6 +86,72 @@ internal fun ConclaveButton(
         ConclaveButtonRole.Text -> TextButton(onClick = onClick, modifier = buttonModifier, enabled = active) { content() }
         ConclaveButtonRole.Destructive -> TextButton(onClick = onClick, modifier = buttonModifier, enabled = active,
             colors = ButtonDefaults.textButtonColors(contentColor = scheme.error)) { content() }
+    }
+}
+
+internal object ConclaveBrandButtonMetrics {
+    val height = 54.dp
+    val compactHeight = 48.dp
+    val edgeLight = 1.5.dp
+    val edgeDark = 1.dp
+}
+
+@Composable
+internal fun ConclaveBrandButton(
+    title: String, isMain: Boolean, identifier: String, onClick: () -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, pending: Boolean = false, maxLines: Int = Int.MAX_VALUE, icon: ImageVector? = null,
+    compact: Boolean = false,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val ext = LocalConclaveExtendedColors.current
+    val inProgress = conclaveString("ds_in_progress")
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val ready = enabled || pending
+    val fill = when {
+        !isMain -> if (pressed) scheme.surfaceVariant else ext.secondButtonFill
+        !ready -> scheme.surfaceVariant
+        pressed -> Color(DesignTokens.iosAppCoralFillPressed)
+        else -> scheme.primaryContainer
+    }
+    val ink = when {
+        !ready -> scheme.onSurfaceVariant
+        isMain -> scheme.onPrimaryContainer
+        else -> scheme.onSurface
+    }
+    val edge = if (isMain) null else BorderStroke(
+        if (conclaveUsesDarkAppearance()) ConclaveBrandButtonMetrics.edgeDark else ConclaveBrandButtonMetrics.edgeLight,
+        if (ready) ext.secondButtonEdge else scheme.outlineVariant,
+    )
+    Button(
+        onClick = onClick,
+        enabled = enabled && !pending,
+        shape = RoundedCornerShape(DesignTokens.radiusButton.dp),
+        colors = ButtonDefaults.buttonColors(containerColor = fill, contentColor = ink, disabledContainerColor = fill,
+            disabledContentColor = ink),
+        border = edge,
+        elevation = null,
+        interactionSource = interactions,
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier.then(if (compact) Modifier else Modifier.fillMaxWidth())
+            .heightIn(min = if (compact) ConclaveBrandButtonMetrics.compactHeight else ConclaveBrandButtonMetrics.height)
+            .testTag(identifier).semantics { if (pending) stateDescription = inProgress },
+    ) {
+        if (pending) {
+            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = ink, strokeWidth = 2.dp)
+            Spacer(Modifier.width(8.dp))
+        } else if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        ConclaveText(
+            title, line = "$identifier.title", textAlign = TextAlign.Center, maxLines = maxLines,
+            style = MaterialTheme.typography.bodyLarge.copy(
+                fontSize = if (compact) 15.sp else 17.sp,
+                letterSpacing = 0.sp,
+                fontWeight = if (isMain) FontWeight.Bold else FontWeight.SemiBold,
+            ),
+        )
     }
 }
 

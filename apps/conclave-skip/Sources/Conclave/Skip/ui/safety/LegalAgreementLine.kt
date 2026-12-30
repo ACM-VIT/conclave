@@ -14,6 +14,7 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.sp
 
 internal fun legalAgreementText(text: String, terms: String, privacy: String, linkStyle: SpanStyle, onLink: (String) -> Unit): AnnotatedString =
     buildAnnotatedString {
@@ -30,11 +31,11 @@ internal fun LegalAgreementLine(agreement: LegalAgreement, modifier: Modifier = 
     val text = conclaveString(if (agreement == LegalAgreement.starting) "saf_agree_starting" else "saf_agree_joining")
     val terms = conclaveString("saf_terms")
     val privacy = conclaveString("saf_privacy_policy")
-    val linked = remember(text, terms, privacy, scheme.primary) {
-        legalAgreementText(text, terms, privacy, SpanStyle(color = scheme.primary, textDecoration = TextDecoration.Underline)) { url ->
+    val linked = remember(text, terms, privacy, scheme.onSurfaceVariant) {
+        legalAgreementText(text, terms, privacy, SpanStyle(color = scheme.onSurfaceVariant, textDecoration = TextDecoration.Underline)) { url ->
             NativeExternalHandoff.openWebLink(url)
         }
     }
-    Text(linked, style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant, textAlign = textAlign,
+    Text(linked, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp), color = scheme.onSurfaceVariant, textAlign = textAlign,
         modifier = modifier.fillMaxWidth().testTag("legal.agreement"))
 }

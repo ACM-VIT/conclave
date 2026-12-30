@@ -8,8 +8,8 @@ struct LegalAgreementLine: View {
     var body: some View {
         Text(line)
             .font(.footnote)
-            .foregroundStyle(HostingTheme.floatingBarSecondaryText)
-            .tint(HostingTheme.coralText)
+            .foregroundStyle(HostingTheme.secondaryText)
+            .tint(HostingTheme.secondaryText)
             .multilineTextAlignment(isLeading ? .leading : .center)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: isLeading ? .leading : .center)

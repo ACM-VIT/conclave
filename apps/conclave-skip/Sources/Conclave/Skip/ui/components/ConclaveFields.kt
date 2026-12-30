@@ -33,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.SegmentedButton
@@ -80,12 +81,22 @@ import java.util.Locale
 
 internal enum class ConclaveTextFieldKind { Name, Code, Text }
 
+internal val conclaveFieldShape = RoundedCornerShape(DesignTokens.radiusCard.dp)
+
+@Composable
+internal fun conclaveFieldColors(): TextFieldColors {
+    val fill = MaterialTheme.colorScheme.surfaceContainerLow
+    return OutlinedTextFieldDefaults.colors(focusedContainerColor = fill, unfocusedContainerColor = fill, disabledContainerColor = fill,
+        errorContainerColor = fill)
+}
+
 @Composable
 internal fun ConclaveTextField(
     label: String, value: String, onValueChange: (String) -> Unit, kind: ConclaveTextFieldKind, identifier: String,
     modifier: Modifier = Modifier, error: String? = null, enabled: Boolean = true, onSubmit: () -> Unit = {},
 ) {
     val dismissKeyboard = rememberKeyboardDismissal()
+    val inCall = LocalConclaveInCall.current
     val options = when (kind) {
         ConclaveTextFieldKind.Name -> KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done)
         ConclaveTextFieldKind.Code -> KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
@@ -102,6 +113,8 @@ internal fun ConclaveTextField(
             { ConclaveText(error, line = "$identifier.error") }
         },
         isError = error != null,
+        shape = if (inCall) OutlinedTextFieldDefaults.shape else conclaveFieldShape,
+        colors = if (inCall) OutlinedTextFieldDefaults.colors() else conclaveFieldColors(),
         keyboardOptions = options,
         keyboardActions = KeyboardActions(onDone = { dismissKeyboard(); onSubmit() }, onGo = { dismissKeyboard(); onSubmit() }),
         singleLine = true,
