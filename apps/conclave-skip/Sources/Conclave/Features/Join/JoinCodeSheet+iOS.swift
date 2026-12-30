@@ -14,6 +14,7 @@ struct JoinCodeSheet: View {
     @State private var detent: PresentationDetent = .medium
     @FocusState private var isFocused: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isValid: Bool {
@@ -33,7 +34,7 @@ struct JoinCodeSheet: View {
     }
 
     private var confirmsInForm: Bool {
-        dynamicTypeSize.isAccessibilitySize
+        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
     }
 
     private var inputBinding: Binding<String> {
@@ -114,6 +115,7 @@ struct JoinCodeSheet: View {
 
 private struct JoinSheetHeader: View {
     let onCancel: () -> Void
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
@@ -132,7 +134,7 @@ private struct JoinSheetHeader: View {
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.horizontal, 20)
-        .padding(.top, 24)
+        .padding(.top, verticalSizeClass == .compact ? 8 : 24)
         .background(HostingTheme.background.ignoresSafeArea())
     }
 }

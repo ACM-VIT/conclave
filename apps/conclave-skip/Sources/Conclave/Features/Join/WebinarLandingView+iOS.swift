@@ -9,15 +9,16 @@ struct WebinarLandingView: View {
 
     var body: some View {
         let snapshot = premeeting.webinar?.routeId == route.id ? premeeting.webinar : nil
-        let isJoining = WebinarLandingPolicy.isJoining(snapshot?.status ?? .loading)
+        let status = snapshot?.status ?? .loading
+        let isJoining = WebinarLandingPolicy.isJoining(status)
         WebinarLandingContent(snapshot: snapshot, premeeting: premeeting)
             .safeAreaInset(edge: .top, spacing: 0) {
-                ConclaveTopBar {
-                    if !isJoining {
+                if WebinarLandingPolicy.showsTopBar(status) {
+                    ConclaveTopBar {
                         ConclaveBackButton { dismiss() }
+                    } trailing: {
+                        EmptyView()
                     }
-                } trailing: {
-                    EmptyView()
                 }
             }
             .background(HostingTheme.background.ignoresSafeArea())

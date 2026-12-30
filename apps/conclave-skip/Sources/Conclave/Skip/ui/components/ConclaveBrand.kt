@@ -7,6 +7,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +49,7 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -61,6 +63,7 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -181,6 +184,7 @@ internal fun ConclaveSignInButton(identifier: String, onClick: () -> Unit, modif
             fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.clip(CircleShape).background(if (pressed) scheme.surfaceVariant else scheme.background)
                 .border(1.dp, scheme.outlineVariant, CircleShape).padding(horizontal = 16.dp, vertical = 8.dp),
         )
@@ -194,8 +198,8 @@ internal fun ConclaveFullScreenStatus(
 ) {
     val scheme = MaterialTheme.colorScheme
     BoxWithConstraints(
-        modifier.fillMaxSize().background(scheme.background).windowInsetsPadding(WindowInsets.safeDrawing)
-            .semantics { paneTitle = title },
+        modifier.fillMaxSize().background(scheme.background).pointerInput(Unit) { detectTapGestures { } }
+            .windowInsetsPadding(WindowInsets.safeDrawing).semantics { paneTitle = title },
     ) {
         val visible = maxHeight
         val isWide = maxHeight < 480.dp && maxWidth >= 560.dp

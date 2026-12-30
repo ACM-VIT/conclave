@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
@@ -98,7 +100,8 @@ internal fun LobbyScreen(premeeting: PremeetingPresenter, key: PremeetingKey.Lob
     PermissionPrimingResumeEffect(premeeting, routeId)
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LobbyForm(premeeting, key, cache, status, onBack,
-            Modifier.then(if (showsWaiting) Modifier.clearAndSetSemantics { } else Modifier))
+            Modifier.focusProperties { onEnter = { if (showsWaiting) cancelFocusChange() } }.focusGroup()
+                .then(if (showsWaiting) Modifier.clearAndSetSemantics { } else Modifier))
         AnimatedVisibility(visible = showsWaiting, enter = fadeIn(ConclaveMotion.crossFade()), exit = fadeOut(ConclaveMotion.crossFade())) {
             if (status != null) LobbyWaiting(premeeting, status, isActive = showsWaiting)
         }
@@ -299,7 +302,7 @@ private fun LobbyHeading(premeeting: PremeetingPresenter, key: PremeetingKey.Lob
         verticalArrangement = Arrangement.spacedBy(12.dp),
         itemVerticalAlignment = Alignment.Top,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Column(Modifier.padding(end = 12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(title, style = conclaveHeadingStyle(23), modifier = Modifier.semantics { heading() }.testTag("lobby.title"))
             if (subtitle.isNotEmpty()) {
                 Text(subtitle, style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp), color = scheme.onSurfaceVariant,

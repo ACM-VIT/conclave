@@ -68,9 +68,9 @@ internal fun WebinarLandingScreen(premeeting: PremeetingPresenter, key: Premeeti
     val snackbarHostState = remember { SnackbarHostState() }
     Scaffold(
         topBar = {
-            ConclaveTopBar(leading = {
-                if (!joining) ConclaveBackButton(toCall = false, onClick = onBack, identifier = "webinar.back")
-            })
+            if (WebinarLandingPolicy.showsTopBar(snapshot?.status ?: WebinarLandingStatus.loading)) {
+                ConclaveTopBar(leading = { ConclaveBackButton(toCall = false, onClick = onBack, identifier = "webinar.back") })
+            }
         },
         bottomBar = { WebinarPrimaryBar(premeeting, routeId) },
         snackbarHost = { SnackbarHost(snackbarHostState) },

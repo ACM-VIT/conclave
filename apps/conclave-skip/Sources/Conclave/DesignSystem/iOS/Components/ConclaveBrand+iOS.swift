@@ -28,6 +28,7 @@ struct ConclaveCameraMark: View {
             .scaledToFit()
             .frame(maxWidth: ConclaveBrandArt.cameraWidth)
             .offset(x: ConclaveBrandArt.cameraOffset)
+            .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -47,6 +48,7 @@ struct ConclaveLockup: View {
                 }
             }
             .frame(maxWidth: CGFloat(ConclaveLockupGeometry.shownWidth))
+            .environment(\.layoutDirection, .leftToRight)
             .accessibilityHidden(true)
     }
 

@@ -106,6 +106,15 @@ enum WebinarLandingPolicy {
 
     static let defaultEventMillis: Double = 3600000.0
 
+    static func showsTopBar(_ status: WebinarLandingStatus) -> Bool {
+        switch status {
+        case .loading, .early, .openNow, .failed:
+            return true
+        case .joining, .almostThere, .waitingForHost, .locked, .full, .unavailable, .ended, .cancelled:
+            return false
+        }
+    }
+
     static func opensAtMillis(_ answer: WebinarLookupAnswer) -> Double {
         guard answer.startsAtMillis > 0.0 else { return 0.0 }
         return answer.startsAtMillis - Double(max(0, answer.earlyEntryMinutes)) * minuteMillis

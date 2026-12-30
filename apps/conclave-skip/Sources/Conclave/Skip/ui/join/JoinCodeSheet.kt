@@ -29,6 +29,7 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
@@ -77,6 +78,7 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
     val rejoinIdentity = remember(rejoinSeed) { ConclaveAvatarIdentity.fromSeed(rejoinSeed) }
     val isValid = EntryPolicies.isValidJoinInput(text)
     val compactHeight = LocalConfiguration.current.screenHeightDp < 480
+    val lightBars = !conclaveUsesDarkAppearance()
 
     DisposableEffect(premeeting) {
         onDispose { premeeting.joinSheetDidDismiss() }
@@ -106,6 +108,7 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
         sheetState = sheetState,
         containerColor = MaterialTheme.colorScheme.background,
         contentColor = MaterialTheme.colorScheme.onBackground,
+        properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = lightBars, isAppearanceLightNavigationBars = lightBars),
         modifier = Modifier.testTag("join.sheet"),
     ) {
         Column(
