@@ -66,6 +66,19 @@ struct RoomAITests {
         #expect(RoomAIPolicy.models(.transcription, in: Self.room([.openai, .sarvam])).map(\.label) == ["OpenAI", "Sarvam"])
     }
 
+    @Test func eachUseNamesTheModelOrCompanyThatDoesTheWork() {
+        let openAI = Self.room([.openai])
+        #expect(RoomAIPolicy.workers(.assistant, in: openAI) == "GPT-6.1 Sol")
+        #expect(RoomAIPolicy.workers(.notes, in: openAI) == "OpenAI, GPT-6.1 Sol")
+        #expect(RoomAIPolicy.workers(.voice, in: openAI) == "OpenAI")
+        #expect(RoomAIPolicy.workers(.games, in: openAI) == "GPT-6 Luna")
+        let claude = RoomAIFeatures(minutes: RoomAIFeature(model: "claude-sonnet-5-5", enabled: nil),
+                                    games: RoomAIFeature(model: "gpt-9-next", enabled: false))
+        let mixed = Self.room([.sarvam, .anthropic], features: claude)
+        #expect(RoomAIPolicy.workers(.notes, in: mixed) == "Sarvam, Claude Sonnet 5.5")
+        #expect(RoomAIPolicy.workers(.games, in: mixed) == "gpt-9-next", "a model this app does not know shows its own name")
+    }
+
     @Test func pastingAKeyPicksItsCompany() {
         let editor = RoomAIKeyEditor(choices: [.openai, .sarvam])
         #expect(editor.provider == .openai && !editor.canSubmit)

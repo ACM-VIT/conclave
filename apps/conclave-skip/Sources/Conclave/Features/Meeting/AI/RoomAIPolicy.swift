@@ -230,6 +230,19 @@ enum RoomAIPolicy {
         }
         return result
     }
+
+    static func workers(_ use: RoomAIUse, in state: RoomAIState) -> String {
+        if use == RoomAIUse.voice { return provider(RoomAIFeatureID.voice, in: state).label }
+        var names: [String] = []
+        if use == RoomAIUse.notes { names.append(modelLabel(RoomAIFeatureID.transcription, in: state)) }
+        if let writing = use.writingFeatures.first { names.append(modelLabel(writing, in: state)) }
+        return names.joined(separator: ", ")
+    }
+
+    private static func modelLabel(_ feature: RoomAIFeatureID, in state: RoomAIState) -> String {
+        let current = model(feature, in: state)
+        return models(feature, in: state).first(where: { $0.id == current })?.label ?? current
+    }
 }
 
 enum RoomAIKeyProblem: String, CaseIterable, Equatable {

@@ -13,10 +13,10 @@ internal object AICopy {
     }
 
     fun useIcon(use: RoomAIUse): ImageVector = when (use) {
-        RoomAIUse.assistant -> ConclaveIcons.AutoAwesomeFill0
-        RoomAIUse.notes -> ConclaveIcons.DescriptionFill0
+        RoomAIUse.assistant -> ConclaveIcons.AutoAwesomeFill1
+        RoomAIUse.notes -> ConclaveIcons.DescriptionFill1
         RoomAIUse.voice -> ConclaveIcons.GraphicEqFill0
-        RoomAIUse.games -> ConclaveIcons.SportsEsportsFill0
+        RoomAIUse.games -> ConclaveIcons.SportsEsportsFill1
     }
 
     fun statusName(status: RoomAIUseStatus): String = when (status) {

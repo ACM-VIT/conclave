@@ -1,5 +1,7 @@
 package conclave.module
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -7,28 +9,25 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -39,9 +38,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,24 +64,86 @@ private fun roomAITask(work: suspend () -> Unit) {
 }
 
 @Composable
-internal fun AIProvidersPage(roomAI: RoomAIPresenter, reservation: PaddingValues, onPush: (String) -> Unit) {
-    val scheme = MaterialTheme.colorScheme
+internal fun AIProvidersPage(roomAI: RoomAIPresenter, reservation: PaddingValues, snackbar: SnackbarHostState, onPush: (String) -> Unit) {
     LazyColumn(Modifier.fillMaxSize().testTag("ai.providers"), contentPadding = reservation) {
-        items(RoomAIUse.allCases.toList(), key = { "use:${it.rawValue}" }, contentType = { "use" }) { use ->
-            SettingsNavItem(conclaveString(AICopy.useName(use)), conclaveString(AICopy.statusName(roomAI.status(use))),
-                "ai.use.${use.rawValue}", icon = AICopy.useIcon(use)) {
-                onPush(SettingsRoutePolicy.aiUseRoute(use).rawValue)
+        groupedRows {
+            for (use in RoomAIUse.allCases) {
+                row("use:${use.rawValue}", "use") {
+                    AIUseRow(roomAI, use, onOpen = { onPush(SettingsRoutePolicy.aiUseRoute(use).rawValue) })
+                }
             }
         }
-        item("h:keys", "header") { ConclaveSectionHeader(title = conclaveString("ai_keys"), identifier = "ai.keys") }
-        items(RoomAIProvider.allCases.toList(), key = { "provider:${it.rawValue}" }, contentType = { "provider" }) { provider ->
-            val status = roomAI.keyStatus(provider)
-            SettingsNavItem(provider.label, conclaveString(AICopy.keyName(status)), "ai.provider.${provider.rawValue}",
-                valueColor = if (status == RoomAIKeyStatus.missing) scheme.primary else Color.Unspecified) {
-                onPush(SettingsRoutePolicy.aiProviderRoute(provider).rawValue)
+        item("h:keys", "header") { GroupedRowHeader(title = conclaveString("ai_keys"), identifier = "ai.keys") }
+        groupedRows {
+            for (provider in RoomAIProvider.allCases) {
+                row("provider:${provider.rawValue}", "provider") {
+                    AIKeyRow(provider, roomAI.keyStatus(provider), onOpen = { onPush(SettingsRoutePolicy.aiProviderRoute(provider).rawValue) })
+                }
             }
         }
     }
+    AIFailureSnackbar(roomAI, snackbar)
+}
+
+@Composable
+private fun AIUseRow(roomAI: RoomAIPresenter, use: RoomAIUse, onOpen: () -> Unit) {
+    val status = roomAI.status(use)
+    val title = conclaveString(AICopy.useName(use))
+    val identifier = "ai.use.${use.rawValue}"
+    if (status == RoomAIUseStatus.needsKey || !roomAI.canChange(use)) {
+        GroupedActionRow(title, identifier, onOpen, value = conclaveString(AICopy.statusName(status)), icon = AICopy.useIcon(use))
+        return
+    }
+    val on = status == RoomAIUseStatus.on
+    val pending = roomAI.pending == use.rawValue
+    var asked by remember { mutableStateOf(on) }
+    GroupedSplitSwitchRow(title, RoomAIPolicy.workers(use, roomAI.state(use)), checked = if (pending) asked else on, identifier = identifier,
+        icon = AICopy.useIcon(use), onClick = onOpen, enabled = roomAI.pending.isEmpty(), pending = pending) { next ->
+        asked = next
+        roomAITask { roomAI.setEnabled(use, on = next) }
+    }
+}
+
+@Composable
+private fun AIFailureSnackbar(roomAI: RoomAIPresenter, snackbar: SnackbarHostState) {
+    val pending = roomAI.pending
+    val unsaved = conclaveString("ai_not_saved")
+    var asked by remember { mutableStateOf("") }
+    LaunchedEffect(pending) {
+        if (pending.isNotEmpty()) {
+            asked = pending
+        } else if (asked.isNotEmpty() && roomAI.failure == asked) {
+            asked = ""
+            snackbar.showSnackbar(roomAI.failureText.ifEmpty { unsaved })
+        }
+    }
+}
+
+@Composable
+internal fun AICompanyLogo(provider: RoomAIProvider) {
+    val context = LocalContext.current
+    val id = remember(context, provider) { conclaveDrawableId(context, "company_${provider.rawValue}") }
+    if (id != 0) Image(painterResource(id), contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(11.dp)))
+}
+
+@Composable
+private fun AIKeyRow(provider: RoomAIProvider, status: RoomAIKeyStatus, onOpen: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val identifier = "ai.provider.${provider.rawValue}"
+    val missing = status == RoomAIKeyStatus.missing
+    GroupedRow(
+        Modifier.testTag(identifier).clickable(role = Role.Button, onClick = onOpen),
+        leading = { AICompanyLogo(provider) },
+        trailing = {
+            if (missing) {
+                ConclaveText(conclaveString(AICopy.keyName(status)), line = "$identifier.value", color = scheme.surface,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.background(scheme.onSurface, CircleShape).padding(horizontal = 18.dp, vertical = 8.dp))
+            } else {
+                Icon(ConclaveIcons.CheckFill0, contentDescription = null, tint = scheme.onSurface)
+            }
+        },
+    ) { GroupedRowText(provider.label, identifier, if (missing) null else conclaveString(AICopy.keyName(status))) }
 }
 
 @Composable
@@ -98,21 +161,24 @@ internal fun AIUsePage(roomAI: RoomAIPresenter, use: RoomAIUse, reservation: Pad
     val pending = roomAI.pending == use.rawValue
     val writing = use.writingFeatures.toList()
     LazyColumn(Modifier.fillMaxSize().testTag("ai.page.${use.rawValue}"), contentPadding = reservation) {
-        item("enabled", "switch") {
-            if (canChange) {
-                AIEnabledItem(on, pending) { next -> roomAITask { roomAI.setEnabled(use, on = next) } }
-            } else {
-                ConclaveValueRow(conclaveString(AICopy.useName(use)), conclaveString(AICopy.statusName(status)), "ai.enabled")
+        groupedRows {
+            row("enabled", "switch") {
+                if (canChange) {
+                    AIEnabledItem(on, pending) { next -> roomAITask { roomAI.setEnabled(use, on = next) } }
+                } else {
+                    GroupedValueRow(conclaveString(AICopy.useName(use)), conclaveString(AICopy.statusName(status)), "ai.enabled")
+                }
             }
-        }
-        if (on && use == RoomAIUse.notes) {
-            item("listens", "nav") {
-                AIModelItem(roomAI, use, conclaveString("ai_listens_with"), listOf(RoomAIFeatureID.transcription), canChange, pending)
+            if (on && use == RoomAIUse.notes) {
+                row("listens", "nav") {
+                    AIModelItem(roomAI, use, conclaveString("ai_listens_with"), listOf(RoomAIFeatureID.transcription), canChange, pending)
+                }
             }
-        }
-        if (on && writing.isNotEmpty()) {
-            item("writes", "nav") {
-                AIModelItem(roomAI, use, conclaveString(if (use == RoomAIUse.notes) "ai_writes_with" else "ai_model"), writing, canChange, pending)
+            if (on && writing.isNotEmpty()) {
+                row("writes", "nav") {
+                    AIModelItem(roomAI, use, conclaveString(if (use == RoomAIUse.notes) "ai_writes_with" else "ai_model"), writing, canChange,
+                        pending)
+                }
             }
         }
         if (roomAI.failure == use.rawValue) item("failure", "footer") { AIFailureText(roomAI) }
@@ -121,23 +187,18 @@ internal fun AIUsePage(roomAI: RoomAIPresenter, use: RoomAIUse, reservation: Pad
 
 @Composable
 private fun AIEnabledItem(on: Boolean, pending: Boolean, onChange: (Boolean) -> Unit) {
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("ai_on_for_everyone"), line = "ai.enabled.title") },
-        trailingContent = {
-            if (pending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            else Switch(checked = on, onCheckedChange = null)
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag("ai.enabled")
-            .conclaveSwitch(value = on, enabled = !pending, onValueChange = onChange),
-    )
+    var asked by remember { mutableStateOf(on) }
+    GroupedSwitchRow(conclaveString("ai_on_for_everyone"), if (pending) asked else on, "ai.enabled", pending = pending) { next ->
+        asked = next
+        onChange(next)
+    }
 }
 
 @Composable
 private fun AIFailureText(roomAI: RoomAIPresenter) {
     ConclaveText(roomAI.failureText.ifEmpty { conclaveString("ai_not_saved") }, line = "ai.failure",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("ai.failure")
+        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp).testTag("ai.failure")
             .semantics { liveRegion = LiveRegionMode.Polite })
 }
 
@@ -152,10 +213,10 @@ private fun AIModelItem(
     val identifier = "ai.model.${first.rawValue}"
     val value = options.firstOrNull { it.value == current }?.title ?: current
     if (!canChange) {
-        ConclaveValueRow(title, value, identifier)
+        GroupedValueRow(title, value, identifier)
         return
     }
-    SettingsNavItem(title, value, identifier, enabled = !pending) { choosing = true }
+    GroupedActionRow(title, identifier, onClick = { if (!pending) choosing = true }, value = value)
     if (choosing) {
         SettingsChoiceDialog(title, options, current, "$identifier.dialog", onSelect = { model ->
             choosing = false
@@ -174,23 +235,18 @@ internal fun AIProviderPage(roomAI: RoomAIPresenter, provider: RoomAIProvider, r
         }
         return
     }
-    val scheme = MaterialTheme.colorScheme
     val pending = roomAI.pending == provider.rawValue
     var confirms by remember { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().testTag("ai.page.${provider.rawValue}"), contentPadding = reservation) {
-        item("purpose", "header") { ConclaveSectionHeader(title = conclaveString(AICopy.purposeName(provider)), identifier = "ai.purpose") }
-        item("key", "value") {
-            ConclaveValueRow(title = conclaveString("ai_key"), value = conclaveString(AICopy.keyName(status)), identifier = "ai.key")
+        item("purpose", "header") {
+            GroupedRowHeader(title = conclaveString(AICopy.purposeName(provider)), identifier = "ai.purpose", opensPage = true)
         }
-        if (roomAI.canRemoveKey(provider)) {
-            item("remove", "action") {
-                ListItem(
-                    headlineContent = { ConclaveText(conclaveString("ai_remove_key"), line = "ai.key.remove.title", color = scheme.error) },
-                    trailingContent = if (pending) { { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } } else null,
-                    colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                    modifier = Modifier.heightIn(min = 56.dp).testTag("ai.key.remove")
-                        .clickable(enabled = !pending, role = Role.Button) { confirms = true },
-                )
+        groupedRows {
+            row("key", "value") { GroupedValueRow(conclaveString("ai_key"), conclaveString(AICopy.keyName(status)), "ai.key") }
+            if (roomAI.canRemoveKey(provider)) {
+                row("remove", "action") {
+                    GroupedActionRow(conclaveString("ai_remove_key"), "ai.key.remove", { confirms = true }, pending = pending, isDestructive = true)
+                }
             }
         }
         if (roomAI.failure == provider.rawValue) item("failure", "footer") { AIFailureText(roomAI) }
