@@ -188,7 +188,7 @@ private fun StageSurface(
             AIConsentSheetHost(shell.aiConsent, AIConsentHost.panel)
             StageChrome(shell, stage, chrome, forceScreenReader, onMinimize, onRoute)
 
-            NoticeLanes(stage, forceScreenReader, installsSound = !renderers.usesProbes)
+            NoticeLanes(stage, chrome, forceScreenReader, installsSound = !renderers.usesProbes)
         }
         NoticeLaneSuspension(stage, coverage)
         StageAnnouncementRegion(stage)
