@@ -85,6 +85,20 @@ struct RoomAITests {
         #expect(presenter.catalogs.isEmpty)
     }
 
+    @Test func aReplacedKeyThatLooksTheSameStillAsksForItsModelsAgain() async {
+        let room = Self.room([.openai], owner: "bob")
+        let presenter = Self.presenter(room, isHost: true)
+        let old = [RoomAICatalog(provider: "openai", source: "live", models: [RoomAICatalogModel(id: "gpt-6-luna", label: "GPT-6 Luna")])]
+        let seen = presenter.roomChanges
+        presenter.loadCatalogs = {
+            await MainActor.run { presenter.applyRoom(room) }
+            return old
+        }
+        await presenter.refreshModels()
+        #expect(presenter.roomChanges != seen, "the page asks again")
+        #expect(presenter.catalogs.isEmpty, "the answer for the earlier key is dropped")
+    }
+
     @Test func eachUseNamesTheModelOrCompanyThatDoesTheWork() {
         let openAI = Self.room([.openai])
         #expect(RoomAIPolicy.workers(.assistant, in: openAI) == "GPT-6.1 Sol")

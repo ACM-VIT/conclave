@@ -88,7 +88,7 @@ struct AIUsePage: View {
         }
         .formStyle(.grouped)
         .accessibilityIdentifier("ai.page." + use.rawValue)
-        .task(id: roomAI.writingKeys) { await roomAI.refreshModels() }
+        .task(id: roomAI.roomChanges) { await roomAI.refreshModels() }
     }
 }
 

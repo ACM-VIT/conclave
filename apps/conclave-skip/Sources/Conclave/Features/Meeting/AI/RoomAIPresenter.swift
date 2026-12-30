@@ -198,6 +198,7 @@ final class RoomAIPresenter {
     private(set) var failure = ""
     private(set) var failureText = ""
     private(set) var catalogs: [RoomAICatalog] = []
+    private(set) var roomChanges = 0
 
     @ObservationIgnored var loadCatalogs: (() async -> [RoomAICatalog])? = nil
     @ObservationIgnored var perform: ((RoomAICommand) async -> RoomAIConfigureResponse)? = nil
@@ -215,6 +216,7 @@ final class RoomAIPresenter {
     func applyRoom(_ next: RoomAIState) {
         if state != next { state = next }
         if !isKnown { isKnown = true }
+        roomChanges += 1
         followOpenRequest()
     }
 
@@ -253,20 +255,11 @@ final class RoomAIPresenter {
         RoomAIPolicy.models(feature, in: state, userId: inputs.userId, isHost: inputs.isHost, catalogs: catalogs)
     }
 
-    var writingKeys: String {
-        var parts = [String(inputs.callSession)]
-        for provider in [RoomAIProvider.openai, RoomAIProvider.anthropic] {
-            let key = provider.key(in: state)
-            parts.append((key?.source ?? "") + "/" + (key?.ownerId ?? "") + "/" + (key?.model ?? ""))
-        }
-        return parts.joined(separator: " ")
-    }
-
     func refreshModels() async {
         guard let loadCatalogs else { return }
-        let keys = writingKeys
+        let changes = roomChanges
         let next = await loadCatalogs()
-        if keys == writingKeys && next != catalogs { catalogs = next }
+        if changes == roomChanges && next != catalogs { catalogs = next }
     }
 
     func showsSettings(_ use: RoomAIUse) -> Bool {
@@ -439,6 +432,7 @@ final class RoomAIPresenter {
         isKnown = false
         notesKeys = []
         catalogs = []
+        roomChanges += 1
         abandonRequest()
         editors = [:]
         pending = ""
