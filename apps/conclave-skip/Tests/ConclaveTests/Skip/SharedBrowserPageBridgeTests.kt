@@ -132,7 +132,7 @@ class SharedBrowserPageBridgeTests {
         assertEquals(BrowserPageCommand.setAccess(SharedBrowserAccess.everyone), commands.last())
         presenter.apply(inputs(sharing = true, page = page(access = SharedBrowserAccess.sharer)))
         assertTrue(presenter.model.canUse && presenter.open("example.org"))
-        assertEquals(BrowserPageCommand.navigate("https://example.org"), commands.last())
+        assertEquals(BrowserPageCommand.navigate("https://example.org", browser = 1), commands.last())
         assertEquals("example.org", presenter.model.site)
     }
 
@@ -155,7 +155,9 @@ class SharedBrowserPageBridgeTests {
         presenter.showCursors("[[7,640,480,1,0]]")
         assertEquals(640, orders.last().getJSONArray("cursors").getJSONArray(0).getInt(1))
         presenter.cut()
-        presenter.copyAnswered("a \"word\"", isCut = true)
+        presenter.copyAnswered("from an earlier browser", isCut = true, browser = 0)
+        assertTrue(orders.none { it.getString("type") == "cut" })
+        presenter.copyAnswered("a \"word\"", isCut = true, browser = 1)
         assertEquals("a \"word\"", orders.last { it.getString("type") == "cut" }.getString("text"))
     }
 
