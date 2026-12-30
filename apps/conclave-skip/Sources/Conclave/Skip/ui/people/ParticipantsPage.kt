@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
@@ -242,7 +243,7 @@ private fun PeopleRoot(people: PeoplePresenter, reservation: PaddingValues, onOp
 }
 
 @Composable
-private fun PeopleItem(
+private fun LazyItemScope.PeopleItem(
     people: PeoplePresenter, snapshot: PeopleSnapshot, item: PeopleListItem, query: String, searching: Boolean, opensPage: Boolean,
     queueCount: Int, onOpenHostControls: () -> Unit,
 ) {
@@ -266,7 +267,8 @@ private fun PeopleItem(
         PeopleItemKind.Footer -> GroupedRowFooter(text = conclaveString(peopleFooterName(item.rowKey)),
             identifier = "people.section.${item.sectionId}.footer")
         PeopleItemKind.Empty -> ConclaveEmptyStatus(title = conclaveString("ds_no_results"),
-            body = conclaveString("ppl_no_match", query), icon = ConclaveIcons.SearchFill0, identifier = "people.search.empty")
+            body = conclaveString("ppl_no_match", query), icon = ConclaveIcons.SearchFill0, identifier = "people.search.empty",
+            modifier = Modifier.fillParentMaxHeight())
         PeopleItemKind.Attendee -> WebinarAttendeeRow(people, item.rowKey, item.sectionId, sectionQueue)
         PeopleItemKind.Watching -> WebinarWatchingRow(people)
         PeopleItemKind.AttendeesFooter -> WebinarAttendeesFooter(people, snapshot)
