@@ -408,6 +408,25 @@ test("Left and Right stop at the edge of the text, or go on to what is next to i
     }
 });
 
+test("Left and Right leave a part of the text that has the focus itself", { skip: skipWithoutChrome }, async (t) => {
+    const { page, press } = await openShared(t, `<div contenteditable="true">one <span tabindex="0">שלום</span> two</div>`);
+    for (const [from, key, keyCode, to] of [
+        [4, "ArrowRight", 39, 9],
+        [7, "ArrowLeft", 37, 3],
+    ] as const) {
+        await putRichCursor(page, from);
+        await page.evaluate(() => {
+            const selection = getSelection() as Selection;
+            const { focusNode, focusOffset } = selection;
+            (document.querySelector("span") as HTMLElement).focus();
+            selection.collapse(focusNode, focusOffset);
+        });
+        assert.equal(await page.evaluate(() => document.activeElement?.tagName), "SPAN");
+        press(key, keyCode);
+        await becomes(async () => String(await richCursor(page)()), String(to));
+    }
+});
+
 test("a space that hangs past the edge does not make a row of its own", { skip: skipWithoutChrome }, async (t) => {
     const { url, page, press } = await openShared(
         t,

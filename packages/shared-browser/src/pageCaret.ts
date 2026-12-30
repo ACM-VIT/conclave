@@ -199,6 +199,12 @@ const inField = (event: KeyboardEvent, field: Field): void => {
     });
 };
 
+const editingHost = (element: HTMLElement): HTMLElement => {
+    let host = element;
+    while (host.parentElement?.isContentEditable) host = host.parentElement;
+    return host;
+};
+
 const watch = (editor: HTMLElement, selection: Selection): (() => boolean) => {
     const { textContent } = editor;
     const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
@@ -280,7 +286,7 @@ addEventListener(
         if (isField(target)) inField(event, target);
         else if (target instanceof HTMLElement && target.isContentEditable) {
             const selection = getSelection();
-            if (selection) inRichText(event, target, selection);
+            if (selection) inRichText(event, editingHost(target), selection);
         }
     },
     true,
