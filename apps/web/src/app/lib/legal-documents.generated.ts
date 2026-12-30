@@ -9,7 +9,7 @@ export const LEGAL_DOCUMENTS = {
         "lines": [
           [
             {
-              "text": "Effective 23 December 2026"
+              "text": "Effective 30 December 2026"
             }
           ]
         ]
@@ -153,7 +153,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "Chat and photos."
             },
             {
-              "text": " Messages and photos pass through our server. While a meeting is open, our server keeps the last 100 public messages so people who join later can see them. Private messages are not shown to people who join later."
+              "text": " Messages and photos pass through our server. While a meeting is open, our server keeps the last 100 public messages so people who join later can see them. Private messages are not shown to people who join later. For reports, our server also remembers the last 500 messages, including private ones, and who was in the meeting. It forgets them when the meeting closes."
             }
           ]
         ]
@@ -195,7 +195,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "On your device."
             },
             {
-              "text": " The app keeps your settings and a list of up to 20 recent meetings."
+              "text": " The app keeps your settings and a list of up to 20 recent meetings. The website also keeps a random ID in a cookie for up to a year after your last visit. We use it to count errors and call problems."
             }
           ]
         ]
@@ -281,7 +281,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "Sarvam"
             },
             {
-              "text": " to make captions. The written text can then go to "
+              "text": " to make captions. The written text, with the speakers' names, can then go to "
             },
             {
               "bold": true,
@@ -352,7 +352,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "Anthropic"
             },
             {
-              "text": ". Only public chat goes to Conclave AI with a question, never private messages. Everyone in the meeting can see the answer. Conclave AI can also search the web. If you ask it to report a problem and approve the text, it posts that text and your name on GitHub, where anyone may be able to read it."
+              "text": ". Only public chat goes to Conclave AI with a question, never private messages. Everyone in the meeting can see the answer. Conclave AI can also search the web. If a host asks it to use the shared browser, what is on that page goes to the same company. If you ask it to report a problem and approve the text, it posts that text and your name on GitHub, where anyone may be able to read it."
             }
           ]
         ]
@@ -366,7 +366,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "AI voice helper."
             },
             {
-              "text": " A host using the website can add an AI voice helper to the meeting. While it is there, the speech of whoever is talking and the names of the people in the meeting go to "
+              "text": " A host using the website can add an AI voice helper to the meeting. While it is there, the speech of whoever is talking, the names of the people in the meeting, recent public chat and live notes go to "
             },
             {
               "bold": true,
@@ -422,7 +422,28 @@ export const LEGAL_DOCUMENTS = {
               "text": "Anthropic"
             },
             {
-              "text": " to write questions. In some games, typed answers go to an AI service to be judged."
+              "text": " to write questions. In some games, typed answers go to "
+            },
+            {
+              "bold": true,
+              "text": "Cloudflare"
+            },
+            {
+              "text": ", "
+            },
+            {
+              "bold": true,
+              "text": "OpenAI"
+            },
+            {
+              "text": " or "
+            },
+            {
+              "bold": true,
+              "text": "TypeSafe"
+            },
+            {
+              "text": " to be judged. The same company may check the questions AI wrote."
             }
           ]
         ]
@@ -465,7 +486,7 @@ export const LEGAL_DOCUMENTS = {
         "lines": [
           [
             {
-              "text": "AI features, including live notes, can run on keys Conclave provides or on keys a person in the meeting (often the host) adds in provider management."
+              "text": "AI features, including live notes, can run on keys Conclave provides or on keys a person in the meeting (often the host) adds in the Room AI settings."
             }
           ]
         ]
@@ -493,7 +514,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "When you use your own keys."
             },
             {
-              "text": " People can set up their own keys in provider management. With your own key, your agreement with that AI company decides how it handles your data, including how long it keeps it and whether it trains on it. If someone else in the meeting supplied the key, their agreement applies instead, and we do not control what they can see in their AI account or what the AI company does with your speech or text. The live notes notice names the AI company, not whose key is used, so ask the person who turned on live notes if you want to know."
+              "text": " People can set up their own keys in the Room AI settings. Our server forgets your key when the meeting closes. With your own key, your agreement with that AI company decides how it handles your data, including how long it keeps it and whether it trains on it. If someone else in the meeting supplied the key, their agreement applies instead, and we do not control what they can see in their AI account or what the AI company does with your speech or text. The live notes notice names the AI company, not whose key is used, so ask the person who turned on live notes if you want to know."
             }
           ]
         ]
@@ -601,7 +622,7 @@ export const LEGAL_DOCUMENTS = {
             ],
             [
               {
-                "text": "Web traffic, live notes audio, scheduling emails, some calls and (when used) the shared browser"
+                "text": "Web traffic, live notes audio, scheduling and report emails, some calls, some game answers and (when used) the shared browser"
               }
             ],
             [
@@ -664,6 +685,23 @@ export const LEGAL_DOCUMENTS = {
           [
             [
               {
+                "text": "TypeSafe"
+              }
+            ],
+            [
+              {
+                "text": "Typed game answers and game questions"
+              }
+            ],
+            [
+              {
+                "text": "A game uses TypeSafe"
+              }
+            ]
+          ],
+          [
+            [
+              {
                 "text": "ElevenLabs"
               }
             ],
@@ -709,6 +747,23 @@ export const LEGAL_DOCUMENTS = {
             [
               {
                 "text": "You search for or watch a video"
+              }
+            ]
+          ],
+          [
+            [
+              {
+                "text": "GitHub"
+              }
+            ],
+            [
+              {
+                "text": "The text you approve and your name"
+              }
+            ],
+            [
+              {
+                "text": "You ask Conclave AI to report a problem"
               }
             ]
           ],
@@ -780,7 +835,7 @@ export const LEGAL_DOCUMENTS = {
         "lines": [
           [
             {
-              "text": "When someone posts a link in chat, our server opens the page to make a preview. The pictures in the preview load from the other website, so that website can see your IP address."
+              "text": "When someone posts a link in chat, our server opens the page to make a preview. Our server also gets the pictures, so the other website does not see your IP address. For a YouTube link, the picture loads from YouTube, which can see it."
             }
           ]
         ]
@@ -868,7 +923,7 @@ export const LEGAL_DOCUMENTS = {
               "href": "mailto:conclave@acmvit.in"
             },
             {
-              "text": ". It includes the time, the meeting code, the names and account details of both people (which can include an ID and, for signed-in people, an email address), whether each person is a guest, the reason you chose and anything you add. If you report a message, we also get its text or the kind of attachment (not the image itself)."
+              "text": ". It includes the time, the meeting code, the names and account details of both people (which can include an ID and, for signed-in people, an email address), whether each person is a guest, the reason you chose and anything you add. If you report a message, we also get when it was sent, who it was sent to, and its text or the kind of attachment (not the image itself)."
             }
           ]
         ]
@@ -1122,6 +1177,11 @@ export const LEGAL_DOCUMENTS = {
           ],
           [
             {
+              "text": "Meetings other people host keep your name and email address if they invited you. Email us if you want those removed."
+            }
+          ],
+          [
+            {
               "text": "Copies other people saved from a meeting (such as screenshots, screen recordings, chat copies or saved live notes) stay on their devices."
             }
           ],
@@ -1132,7 +1192,7 @@ export const LEGAL_DOCUMENTS = {
           ],
           [
             {
-              "text": "To end sign-in access at Google or Apple too, remove Conclave in your Google or Apple account settings."
+              "text": "To end sign-in access at Google too, remove Conclave in your Google account settings. We end it at Apple for you, and tell you if we could not."
             }
           ],
           [
@@ -1218,7 +1278,7 @@ export const LEGAL_DOCUMENTS = {
         "lines": [
           [
             {
-              "text": "Effective 23 December 2026"
+              "text": "Effective 30 December 2026"
             }
           ]
         ]
@@ -1353,7 +1413,7 @@ export const LEGAL_DOCUMENTS = {
           [
             [
               {
-                "text": "Your own AI key in provider management"
+                "text": "Your own AI key in the Room AI settings"
               }
             ],
             [
@@ -1617,7 +1677,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "Your own keys and self-hosting."
             },
             {
-              "text": " People can set up their own keys in provider management. With your own key, your agreement with that AI company decides how your data is used, and you pay its charges. Better still, you can host Conclave yourself on your own infrastructure. Keep in mind that self-hosted Conclave still sends data to an AI company if it is set up to use one."
+              "text": " People can set up their own keys in the Room AI settings. With your own key, your agreement with that AI company decides how your data is used, and you pay its charges. Better still, you can host Conclave yourself on your own infrastructure. Keep in mind that self-hosted Conclave still sends data to an AI company if it is set up to use one."
             }
           ]
         ]
@@ -2257,6 +2317,16 @@ export const LEGAL_DOCUMENTS = {
           ],
           [
             {
+              "text": "Past bookings in Google Calendar, yours and the other person's."
+            }
+          ],
+          [
+            {
+              "text": "A meeting you are in. It goes on until people leave."
+            }
+          ],
+          [
+            {
               "text": "Copies other people saved from a meeting, and emails already sent."
             }
           ],
@@ -2346,7 +2416,7 @@ export const LEGAL_DOCUMENTS = {
         "lines": [
           [
             {
-              "text": "To end sign-in access at Google or Apple too:"
+              "text": "To end sign-in access too:"
             }
           ]
         ]
@@ -2370,7 +2440,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "Apple:"
             },
             {
-              "text": " on your iPhone, open Settings, tap your name, then Sign in with Apple, and remove Conclave."
+              "text": " we do this for you. If we tell you we could not, open Settings on your iPhone, tap your name, then Sign-In & Security, then Sign in with Apple, and remove Conclave."
             }
           ]
         ]

@@ -23,12 +23,12 @@ const PAGES = [
   {
     route: "privacy",
     render: PrivacyPage,
-    approvedSha256: "9b4201fabcbb8d10d2d08843db85253f4a2d7cde0a0bdb08e72bb83f98b99395",
+    approvedSha256: "21811d7a0ed7478536de1cf1c065fa127ef82bd62663e16543f626ee50e694c0",
   },
   {
     route: "terms",
     render: TermsPage,
-    approvedSha256: "60d817f19ce0d1fa6f3b92ce485d33b01027026993c5a56795717936e8a788c5",
+    approvedSha256: "7cba19e7489db539034fac9f68b4474c257c9a5ec721d59a79391d4f4b116d57",
   },
   {
     route: "support",
@@ -38,7 +38,7 @@ const PAGES = [
   {
     route: "delete-account",
     render: DeleteAccountPage,
-    approvedSha256: "860d0e25bf9af7d8ad5d67541ffaab1d8f053ec4ada4b7783807eb225ed58568",
+    approvedSha256: "7ef30f1c5e5fb6604d9d5cd44f77c5e5c474a25d4a89b3668cdf8754384ece58",
   },
 ] as const;
 

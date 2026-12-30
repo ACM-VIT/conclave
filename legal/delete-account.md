@@ -16,6 +16,8 @@ You can delete your Conclave account on this page at any time, or in the app und
 - Server logs, for 30 days.
 - Reports and support emails, for 1 year.
 - Meetings other people host, with your name and email address if they invited you. Email us if you want those removed.
+- Past bookings in Google Calendar, yours and the other person's.
+- A meeting you are in. It goes on until people leave.
 - Copies other people saved from a meeting, and emails already sent.
 - Your sign-in on other devices, until you sign out on each one.
 - Settings and recent meetings on your device, until you clear website data or remove the app.
@@ -34,10 +36,10 @@ If something goes wrong, stay signed in and try again. Some things may already b
 
 You can sign in again with the same account, but your meetings, booking pages and bookings do not come back.
 
-To end sign-in access at Google or Apple too:
+To end sign-in access too:
 
 - **Google:** open your Google account, find the apps connected to it, and remove Conclave.
-- **Apple:** on your iPhone, open Settings, tap your name, then Sign in with Apple, and remove Conclave.
+- **Apple:** we do this for you. If we tell you we could not, open Settings on your iPhone, tap your name, then Sign-In & Security, then Sign in with Apple, and remove Conclave.
 
 ## If you cannot sign in
 

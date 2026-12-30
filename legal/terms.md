@@ -22,7 +22,7 @@ The MIT License covers the Conclave software. These terms cover only the service
 | --- | --- | --- |
 | Conclave hosted by ACM-VIT | ACM-VIT | These terms and our Privacy Policy |
 | Conclave hosted by someone else | That person or group | Their own terms and privacy policy |
-| Your own AI key in provider management | You and that AI company | Your agreement with that AI company |
+| Your own AI key in the Room AI settings | You and that AI company | Your agreement with that AI company |
 
 ## Who can use Conclave
 
@@ -70,7 +70,7 @@ Anyone who turns on live notes (not only the host) must tell everyone in the mee
 
 **Keys Conclave provides.** When a feature runs on a key Conclave provides, the AI company may choose to use what it receives to train its models, and we do not control that.
 
-**Your own keys and self-hosting.** People can set up their own keys in provider management. With your own key, your agreement with that AI company decides how your data is used, and you pay its charges. Better still, you can host Conclave yourself on your own infrastructure. Keep in mind that self-hosted Conclave still sends data to an AI company if it is set up to use one.
+**Your own keys and self-hosting.** People can set up their own keys in the Room AI settings. With your own key, your agreement with that AI company decides how your data is used, and you pay its charges. Better still, you can host Conclave yourself on your own infrastructure. Keep in mind that self-hosted Conclave still sends data to an AI company if it is set up to use one.
 
 ## Your content
 
