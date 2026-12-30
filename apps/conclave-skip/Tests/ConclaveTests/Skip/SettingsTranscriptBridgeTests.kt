@@ -188,8 +188,12 @@ class SettingsTranscriptBridgeTests {
         assertEquals(SettingsItemKind.Header, root.first().kind)
         assertTrue(root.none { it.kind == SettingsItemKind.Divider })
         val notifications = settingsListItems(host.sections(SettingsRoute.notifications).toList())
-        assertEquals(listOf(SettingsItemKind.Row, SettingsItemKind.Divider, SettingsItemKind.Row, SettingsItemKind.Divider,
-            SettingsItemKind.Row, SettingsItemKind.Row), notifications.map { it.kind })
-        for (items in listOf(root, notifications)) assertEquals(items.size, items.map { it.key }.toSet().size)
+        assertTrue(notifications.all { it.kind == SettingsItemKind.Row })
+        val general = settingsListItems(host.sections(SettingsRoute.general).toList())
+        val divider = general.indexOfFirst { it.kind == SettingsItemKind.Divider }
+        assertEquals(1, general.count { it.kind == SettingsItemKind.Divider })
+        assertEquals(SettingsRowID.captionStyle, general[divider - 1].row)
+        assertEquals(SettingsRowID.crashReports, general[divider + 1].row)
+        for (items in listOf(root, notifications, general)) assertEquals(items.size, items.map { it.key }.toSet().size)
     }
 }
