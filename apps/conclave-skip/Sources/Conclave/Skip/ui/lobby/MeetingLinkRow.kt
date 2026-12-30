@@ -1,19 +1,14 @@
 package conclave.module
 
 import android.os.Build
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -31,29 +26,28 @@ internal fun MeetingLinkRow(premeeting: PremeetingPresenter, snackbarHostState: 
         return
     }
     val url = link.meetingLink
-    ListItem(
-        overlineContent = { Text(conclaveString("pm_meeting_link")) },
-        headlineContent = {
-            Text(MeetingLinkBuilder.displayText(url), maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
-        },
-        trailingContent = {
-            IconButton(
-                onClick = {
-                    ClipboardHelper.copyToClipboard(text = url, label = clipLabel)
-                    haptics.gesture(FeedbackKind.linkCopied)
-                    if (lobbyShowsCopySnackbar()) {
-                        scope.launch { snackbarHostState.showSnackbar(copiedMessage) }
-                    }
-                },
-                modifier = Modifier.testTag("lobby.link.copy"),
-            ) {
-                Icon(ConclaveIcons.ContentCopyFill0, contentDescription = conclaveString("pm_copy_link"),
-                    tint = scheme.onSurfaceVariant)
-            }
-        },
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.padding(horizontal = 0.dp).testTag("lobby.link"),
-    )
+    ConclaveCardDivider()
+    LobbyDetailRow(
+        title = conclaveString("pm_link"),
+        value = MeetingLinkBuilder.displayText(url),
+        maxLines = 1,
+        endPadding = 4.dp,
+        modifier = Modifier.testTag("lobby.link"),
+    ) {
+        IconButton(
+            onClick = {
+                ClipboardHelper.copyToClipboard(text = url, label = clipLabel)
+                haptics.gesture(FeedbackKind.linkCopied)
+                if (lobbyShowsCopySnackbar()) {
+                    scope.launch { snackbarHostState.showSnackbar(copiedMessage) }
+                }
+            },
+            modifier = Modifier.testTag("lobby.link.copy"),
+        ) {
+            Icon(ConclaveIcons.ContentCopyFill0, contentDescription = conclaveString("pm_copy_link"),
+                tint = scheme.onSurfaceVariant)
+        }
+    }
 }
 
 @Composable

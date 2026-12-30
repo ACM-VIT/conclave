@@ -101,6 +101,17 @@ enum LobbyStatusPolicy {
         }
     }
 
+    static func showsWaitingScreen(wasShown: Bool, mode: LobbyMode) -> Bool {
+        switch mode {
+        case .waiting:
+            return true
+        case .connecting:
+            return wasShown
+        case .editing, .failed:
+            return false
+        }
+    }
+
     static func announcesLine(_ kind: LobbyStatusLineKind) -> Bool {
         switch kind {
         case .offline, .stillConnecting, .updateRequired, .signInRequired, .roomNotFound, .failedServerText,

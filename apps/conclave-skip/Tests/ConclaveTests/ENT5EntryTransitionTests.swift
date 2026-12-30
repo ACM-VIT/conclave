@@ -31,6 +31,24 @@ struct ENT5EntryTransitionTests {
                               currentRoomId: Self.room, isNetworkOffline: offline, serverRestartText: restart)
     }
 
+    @Test func theFullScreenWaitStaysUpUntilTheCallOrTheLobbyTakesOver() {
+        let presenter = presenter()
+        var shown = false
+        func step(_ inputs: PremeetingInputs) -> Bool {
+            presenter.apply(inputs)
+            if let mode = presenter.lobbyStatus?.mode {
+                shown = LobbyStatusPolicy.showsWaitingScreen(wasShown: shown, mode: mode)
+            }
+            return shown
+        }
+        #expect(!step(entering()), "joining keeps the lobby and its camera on screen")
+        #expect(step(waiting()), "asking to join takes the whole screen")
+        #expect(step(waiting(offline: true)), "a lost connection does not bring the lobby back")
+        #expect(step(entering()), "being let in goes straight to the call")
+        #expect(!LobbyStatusPolicy.showsWaitingScreen(wasShown: true, mode: .failed), "a failed join shows the lobby and its error")
+        #expect(!LobbyStatusPolicy.showsWaitingScreen(wasShown: true, mode: .editing))
+    }
+
     @Test func waitingKindsFollowTheS10Table() {
         #expect(WaitingKindPolicy.classify(waitingMessage: "", isNetworkOffline: false, serverRestartText: "", isReconnecting: false) == .standard)
         #expect(WaitingKindPolicy.classify(waitingMessage: "This meeting is locked. Waiting for the host to let you in.",

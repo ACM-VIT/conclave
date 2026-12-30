@@ -44,7 +44,6 @@ test("renders all 48 roles per scheme as unsigned ARGB Int64, plus typed metrics
       assert.equal(constants.get(`android${capitalize(mode)}${capitalize(role)}`), native.android[mode][role]);
     }
   }
-  assert.deepEqual(native.android.inCall, native.android.dark);
   assert.equal(constants.get("androidLightSurfaceTint"), 0);
   assert.equal(constants.get("iosInCallLabelScrim"), 0xA3000000);
   assert.equal(constants.get("iosInCallTextSecondary"), 0xBDFAFAFA);
@@ -80,18 +79,18 @@ function assetColors(json) {
 test("asset catalogs encode all four coral appearances and platform-specific launch colors", () => {
   const outputs = renderNativeTokens();
   assert.deepEqual(assetColors(outputs.get(`${assetsPath}/AccentColor.colorset/Contents.json`)), [
-    { appearances: [], rgb: "B94333", alpha: 1 },
+    { appearances: [], rgb: "B93A28", alpha: 1 },
     { appearances: [{ appearance: "luminosity", value: "dark" }], rgb: "FF7D66", alpha: 1 },
     { appearances: [{ appearance: "contrast", value: "high" }], rgb: "9E3024", alpha: 1 },
     { appearances: [{ appearance: "luminosity", value: "dark" }, { appearance: "contrast", value: "high" }], rgb: "FF8C75", alpha: 1 },
   ]);
-  assert.deepEqual(assetColors(outputs.get(`${assetsPath}/LaunchBackground.colorset/Contents.json`)).map((color) => color.rgb), ["F2F2F7", "000000"]);
+  assert.deepEqual(assetColors(outputs.get(`${assetsPath}/LaunchBackground.colorset/Contents.json`)).map((color) => color.rgb), ["F7F6F1", "0A0A0B"]);
   const expected = {
-    values: [["conclave_window_background", "#FFFFFFFF"], ["sys_notification_accent", "#FFB94333"],
-      ["conclave_primary", "#FFB94333"], ["conclave_on_primary", "#FFFFFFFF"],
+    values: [["conclave_window_background", "#FFF7F6F1"], ["sys_notification_accent", "#FFB93A28"],
+      ["conclave_primary", "#FFB93A28"], ["conclave_on_primary", "#FFFFFFFF"],
       ["ic_launcher_background", "#FF0A0A0B"]],
-    "values-night": [["conclave_window_background", "#FF0A0A0B"], ["sys_notification_accent", "#FFFF7D66"],
-      ["conclave_primary", "#FFFF7D66"], ["conclave_on_primary", "#FF0A0A0B"]],
+    "values-night": [["conclave_window_background", "#FF0A0A0B"], ["sys_notification_accent", "#FFF95F4A"],
+      ["conclave_primary", "#FFF95F4A"], ["conclave_on_primary", "#FF0A0A0B"]],
   };
   for (const [folder, colors] of Object.entries(expected)) {
     const xml = outputs.get(`${resourcesPath}/${folder}/colors.xml`);
@@ -119,10 +118,85 @@ test("system notification accent and launcher tile follow their tokens, never a 
   assert.match(day, /<color name="ic_launcher_background">#FF708090<\/color>/);
   assert.doesNotMatch(night, /ic_launcher_background/);
   assert.equal(native.android.light.primary, native.brand.coralDeep);
-  assert.equal(native.android.dark.primary, native.brand.coralBright);
+  assert.equal(native.android.dark.primary, native.brand.coral);
   assert.equal(native.android.light.onPrimary, native.neutral.white);
   assert.equal(native.android.dark.onPrimary, native.brand.ink);
   assert.equal(native.android.extended.stage, native.brand.ink);
+});
+
+test("the app palette changes with light and dark while calls keep their own dark colours", () => {
+  const { light, dark, inCall } = native.android;
+  assert.deepEqual([light.background, light.surfaceContainerLow, light.onSurface, light.primary],
+    [0xFFF7F6F1, 0xFFFFFFFF, 0xFF141416, 0xFFB93A28]);
+  assert.deepEqual([dark.background, dark.surfaceContainerLow, dark.onSurface, dark.primary],
+    [0xFF0A0A0B, 0xFF161618, 0xFFFAFAFA, 0xFFF95F4A]);
+  assert.deepEqual([light.outlineVariant, dark.outlineVariant], [0x1A000000, 0x1AFFFFFF]);
+  assert.deepEqual([light.primaryContainer, light.onPrimaryContainer, dark.primaryContainer, dark.onPrimaryContainer],
+    [0xFFF95F4A, 0xFFFFFFFF, 0xFFF95F4A, 0xFFFFFFFF]);
+  assert.deepEqual([inCall.primary, inCall.onPrimaryContainer, inCall.inversePrimary, inCall.surfaceContainerLow,
+    inCall.surfaceContainerHigh, inCall.surfaceContainerHighest, inCall.onSurfaceVariant, inCall.outlineVariant,
+    inCall.secondaryContainer], [0xFFFF7D66, 0xFF0A0A0B, 0xFFB94333, 0xFF131316, 0xFF232327, 0xFF2E2E33, 0xFFA1A1AA,
+    0xFF3F3F46, 0xFF3F3F46]);
+  assert.deepEqual([native.ios.inCall.coralText, native.ios.inCall.onCoral], [0xFFFF7D66, 0xFF0A0A0B]);
+});
+
+function channels(argb) {
+  return [(argb >>> 16) & 255, (argb >>> 8) & 255, argb & 255];
+}
+
+function over(argb, background) {
+  const alpha = (argb >>> 24) / 255;
+  return channels(argb).map((value, i) => value * alpha + channels(background)[i] * (1 - alpha));
+}
+
+function luminance(rgb) {
+  const [r, g, b] = rgb.map((value) => value / 255)
+    .map((value) => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(foreground, background) {
+  const [a, b] = [luminance(over(foreground, background)), luminance(channels(background))].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}
+
+test("every app text colour is readable on every surface it sits on", () => {
+  const app = native.ios.app;
+  for (const mode of ["Light", "Dark"]) {
+    const surfaces = ["background", "card", "raised", "control"].map((name) => [name, app[`${name}${mode}`]]);
+    for (const [surface, background] of surfaces) {
+      for (const text of [`text${mode}`, `textSecondary${mode}`, `textSecondary${mode}HighContrast`,
+        `coralText${mode}`, `coralText${mode}HighContrast`]) {
+        const ratio = contrast(app[text], background);
+        assert.ok(ratio >= 4.5, `${text} on ${surface}${mode} is ${ratio.toFixed(2)}`);
+      }
+    }
+    for (const [text, minimum] of [[`textSecondary${mode}HighContrast`, 7], [`line${mode}HighContrast`, 3]]) {
+      const ratio = contrast(app[text], app[`background${mode}`]);
+      assert.ok(ratio >= minimum, `${text} is ${ratio.toFixed(2)}`);
+    }
+    assert.ok(contrast(app[`text${mode}`], app[`secondButtonFill${mode}`]) >= 7);
+  }
+  for (const mode of ["light", "dark"]) {
+    const scheme = native.android[mode];
+    for (const [text, surface] of [["onPrimary", "primary"], ["onSecondary", "secondary"],
+      ["onSecondaryContainer", "secondaryContainer"], ["onError", "error"], ["onErrorContainer", "errorContainer"],
+      ["inverseOnSurface", "inverseSurface"], ["error", "background"], ["error", "surfaceContainerLow"],
+      ...["primary", "onSurface", "onSurfaceVariant"].flatMap((text) => ["background", "surface",
+        "surfaceContainerLowest", "surfaceContainerLow", "surfaceContainer", "surfaceContainerHigh",
+        "surfaceContainerHighest"].map((surface) => [text, surface]))]) {
+      const ratio = contrast(scheme[text], scheme[surface]);
+      assert.ok(ratio >= 4.5, `android ${mode} ${text} on ${surface} is ${ratio.toFixed(2)}`);
+    }
+  }
+});
+
+test("white on the main button passes only as large bold text, and fully with increased contrast", () => {
+  const app = native.ios.app;
+  assert.ok(contrast(app.onCoral, app.coralFill) >= 3);
+  assert.ok(contrast(app.onCoral, app.coralFill) < 4.5);
+  assert.ok(contrast(app.onCoral, app.coralFillPressed) > contrast(app.onCoral, app.coralFill));
+  assert.ok(contrast(app.onCoral, app.coralFillHighContrast) >= 7);
 });
 
 test("rendering is independent of source key order and propagates actual token changes", () => {

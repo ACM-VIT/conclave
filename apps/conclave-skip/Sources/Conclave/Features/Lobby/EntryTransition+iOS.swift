@@ -7,6 +7,7 @@ final class EntryTransitionAnchorStore {
 
     private(set) var recordCount = 0
     private(set) var lastConsumedFrame = CGRect.zero
+    var isCovered = false
 
     func record(routeId: Int, frame: CGRect) {
         self.routeId = routeId
@@ -15,7 +16,7 @@ final class EntryTransitionAnchorStore {
     }
 
     func frame(forRoute lobbyRouteId: Int) -> CGRect? {
-        guard EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: routeId, lobbyRouteId: lobbyRouteId,
+        guard !isCovered, EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: routeId, lobbyRouteId: lobbyRouteId,
                                                       width: Double(frame.width), height: Double(frame.height)) else {
             return nil
         }
@@ -138,7 +139,7 @@ private struct EntryExpansionShape: View {
             let from = start.offsetBy(dx: -container.minX, dy: -container.minY)
             let to = CGRect(origin: .zero, size: proxy.size)
             let rect = expanded ? to : from
-            RoundedRectangle(cornerRadius: expanded ? 0 : CGFloat(DesignTokens.radiusTile), style: .continuous)
+            RoundedRectangle(cornerRadius: expanded ? 0 : CGFloat(DesignTokens.radiusPreview), style: .continuous)
                 .fill(HostingTheme.token(DesignTokens.iosInCallStage))
                 .frame(width: rect.width, height: rect.height)
                 .position(x: rect.midX, y: rect.midY)

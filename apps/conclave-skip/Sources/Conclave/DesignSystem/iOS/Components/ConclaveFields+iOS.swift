@@ -31,7 +31,7 @@ struct ConclaveTextField: View {
     }
 
     var body: some View {
-        TextField(prompt, text: $text)
+        TextField(text: $text, prompt: Text(prompt).foregroundStyle(HostingTheme.secondaryText)) { Text(prompt) }
             .textContentType(contentType)
             .keyboardType(kind == .code ? .URL : .default)
             .textInputAutocapitalization(capitalization)

@@ -38,6 +38,8 @@ internal class EntryTransitionAnchors {
     var recordCount: Int = 0
         private set
 
+    var isCovered: Boolean = false
+
     fun record(routeId: Int, bounds: Rect) {
         this.routeId = routeId
         this.bounds = bounds
@@ -45,6 +47,7 @@ internal class EntryTransitionAnchors {
     }
 
     fun bounds(forRoute: Int): Rect? {
+        if (isCovered) return null
         val usable = EntryTransitionPolicy.isUsableCardFrame(recordedRouteId = routeId, lobbyRouteId = forRoute,
             width = bounds.width.toDouble(), height = bounds.height.toDouble())
         return if (usable) bounds else null
@@ -75,7 +78,7 @@ internal fun EntryExpansionLayer(start: Rect, hostOrigin: Offset, onFinished: ()
     val progress = remember(start) { Animatable(0f) }
     val alpha = remember(start) { Animatable(1f) }
     val finish by rememberUpdatedState(onFinished)
-    val radiusPx = with(LocalDensity.current) { DesignTokens.radiusTile.dp.toPx() }
+    val radiusPx = with(LocalDensity.current) { DesignTokens.radiusPreview.dp.toPx() }
     val color = Color(DesignTokens.androidExtendedStage)
     LaunchedEffect(start) {
         val dissolve = launch {

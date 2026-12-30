@@ -11,10 +11,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
@@ -57,6 +59,7 @@ internal fun ConclaveBanner(
 ) {
     val scheme = MaterialTheme.colorScheme
 
+    val onCallSurface = inCall || LocalConclaveInCall.current
     val ext = if (inCall) ConclaveExtendedColorsDark else LocalConclaveExtendedColors.current
     val border = if (inCall) ext.border else scheme.outlineVariant
     val glyph = when (kind) {
@@ -67,19 +70,26 @@ internal fun ConclaveBanner(
     }
     Surface(
         modifier = modifier.fillMaxWidth().testTag(identifier),
-        shape = RoundedCornerShape(DesignTokens.radiusMedium.dp),
-        color = scheme.surfaceContainerHigh,
+        shape = RoundedCornerShape((if (onCallSurface) DesignTokens.radiusMedium else DesignTokens.radiusCard).dp),
+        color = if (onCallSurface) scheme.surfaceContainerHigh else scheme.surfaceContainerLow,
         contentColor = scheme.onSurface,
         border = BorderStroke(1.dp, border),
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            BannerGlyph(kind, glyph)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConclaveText(text, line = "$identifier.text", style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
-
-                    modifier = Modifier.semantics(mergeDescendants = true) { if (announces) liveRegion = if (isAssertive) LiveRegionMode.Assertive else LiveRegionMode.Polite })
+        val firstLine = Modifier.heightIn(min = if (onCallSurface) 0.dp else 48.dp)
+        val edges = if (onCallSurface) {
+            PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+        } else {
+            PaddingValues(start = 16.dp, top = 4.dp, end = if (onDismiss == null) 16.dp else 4.dp, bottom = 4.dp)
+        }
+        Row(Modifier.padding(edges), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(firstLine, contentAlignment = Alignment.Center) { BannerGlyph(kind, glyph) }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (onCallSurface) 8.dp else 0.dp)) {
+                Box(firstLine, contentAlignment = Alignment.CenterStart) {
+                    ConclaveText(text, line = "$identifier.text", style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
+                        modifier = Modifier.semantics(mergeDescendants = true) { if (announces) liveRegion = if (isAssertive) LiveRegionMode.Assertive else LiveRegionMode.Polite })
+                }
                 if (actions.isNotEmpty()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.offset(x = if (onCallSurface) 0.dp else (-12).dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (action in actions) {
                             TextButton(onClick = action.onClick, enabled = action.enabled,
                                 modifier = Modifier.heightIn(min = 48.dp).testTag(action.identifier).semantics {

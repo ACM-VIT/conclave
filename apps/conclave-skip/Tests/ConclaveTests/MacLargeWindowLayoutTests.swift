@@ -43,11 +43,18 @@ struct MacLargeWindowLayoutTests {
         #expect(!PremeetingLayoutPolicy.usesCenteredLayout(width: 694, horizontalRegular: true, verticalRegular: true))
     }
 
-    @Test func homeContentStaysInAReadableColumn() {
-        let wide = PremeetingLayoutPolicy.sideMargin(width: 1980, maxContentWidth: PremeetingLayoutPolicy.homeContentMaxWidth)
-        #expect(1980 - wide * 2 == PremeetingLayoutPolicy.homeContentMaxWidth)
-        #expect(PremeetingLayoutPolicy.sideMargin(width: 600, maxContentWidth: PremeetingLayoutPolicy.homeContentMaxWidth)
-                == PremeetingLayoutPolicy.minimumMargin)
+    @Test func homeButtonsSitSideBySideOnlyWhenBothLabelsFit() {
+        #expect(!PremeetingLayoutPolicy.pairsHomeActions(width: 320))
+        #expect(!PremeetingLayoutPolicy.pairsHomeActions(width: 440))
+        #expect(PremeetingLayoutPolicy.pairsHomeActions(width: 667))
+        #expect(PremeetingLayoutPolicy.pairsHomeActions(width: 1032))
+    }
+
+    @Test func theCentredLogoStepsAsideInsteadOfSittingUnderANotice() {
+        #expect(PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 560, noticeHeight: 0, markHeight: 183))
+        #expect(PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 560, noticeHeight: 120, markHeight: 183))
+        #expect(!PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 560, noticeHeight: 200, markHeight: 183))
+        #expect(!PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 160, noticeHeight: 0, markHeight: 183))
     }
 
     @Test func lobbyPreviewAndSettingsShareOneBoundedComposition() {
