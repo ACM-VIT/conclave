@@ -7,11 +7,17 @@ import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -28,7 +34,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.max
 import skip.ui.UIApplication
 
 private object NoticeLaneDefaults {
@@ -36,6 +44,7 @@ private object NoticeLaneDefaults {
     const val TOAST_GAP_DP = 8
     const val MAX_TOAST_WIDTH_DP = 560
     const val MAX_BANNER_LANE_DP = 584
+    const val MIN_BANNER_WIDTH_DP = 320
 }
 
 private class RetainedNotice {
@@ -43,7 +52,10 @@ private class RetainedNotice {
 }
 
 @Composable
-internal fun NoticeLanes(stage: StagePresenter, forceScreenReader: Boolean, installsSound: Boolean, modifier: Modifier = Modifier) {
+internal fun NoticeLanes(
+    stage: StagePresenter, chrome: StageChromeVisibilityState, forceScreenReader: Boolean, installsSound: Boolean,
+    modifier: Modifier = Modifier,
+) {
     DisposableEffect(stage, installsSound) {
         stage.setNoticePlatform(NoticePlatform.android)
         if (installsSound) {
@@ -53,17 +65,53 @@ internal fun NoticeLanes(stage: StagePresenter, forceScreenReader: Boolean, inst
             if (installsSound) stage.sounds.output = null
         }
     }
+    val geometry = stage.noticeGeometry
+    val aboveToasts = (geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP).dp
     Box(modifier.fillMaxSize()) {
-        NoticeBanners(stage, Modifier.align(Alignment.TopCenter))
-        NoticeBottomLanes(stage)
+        when (geometry.bannerPlace) {
+            NoticeBannerPlace.stageTop -> {
+                NoticeBanners(stage, geometry.bannerTop.dp, aboveToasts, Modifier.align(Alignment.TopCenter))
+                NoticeBottomLanes(stage, aboveToasts)
+            }
+            NoticeBannerPlace.topBar -> {
+                TopBarGap(chrome, stage.chrome) {
+                    NoticeBanners(stage, (geometry.bannerTop - StageCanvasMetrics.TOP_RESERVE_DP).dp, aboveToasts)
+                }
+                NoticeBottomLanes(stage, aboveToasts)
+            }
+            NoticeBannerPlace.tileStrip -> {
+                val density = LocalDensity.current
+                val bannerBottom = geometry.bannerBottom.dp
+                var bannerHeight by remember { mutableStateOf(0.dp) }
+                NoticeBottomLanes(stage, if (bannerHeight == 0.dp) aboveToasts else
+                    max(aboveToasts, bannerBottom + bannerHeight + NoticeLaneDefaults.TOAST_GAP_DP.dp))
+                NoticeBanners(stage, geometry.bannerTop.dp, bannerBottom, Modifier.align(Alignment.BottomCenter),
+                    Modifier.onSizeChanged { bannerHeight = with(density) { it.height.toDp() } })
+            }
+        }
     }
 }
 
 @Composable
-private fun NoticeBanners(stage: StagePresenter, modifier: Modifier = Modifier) {
-    val geometry = stage.noticeGeometry
+private fun TopBarGap(chrome: StageChromeVisibilityState, bar: StageChromeSnapshot, content: @Composable () -> Unit) {
+    val button = ConclaveChromeMetrics.HEIGHT_DP.dp
+    val gap = DesignTokens.space8.dp
+    val edge = DesignTokens.space12.dp
+    val buttonsBeforeLast = listOf(bar.nowPlaying != null, bar.canFlipCamera).count { it }
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            .padding(start = edge + button + gap, end = edge + button + (gap + button) * buttonsBeforeLast),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val besideName = maxWidth - chrome.capsuleWidth >= NoticeLaneDefaults.MIN_BANNER_WIDTH_DP.dp
+        Box(Modifier.padding(start = if (besideName) chrome.capsuleWidth else 0.dp)) { content() }
+    }
+}
+
+@Composable
+private fun NoticeBanners(stage: StagePresenter, top: Dp, bottom: Dp, modifier: Modifier = Modifier, measured: Modifier = Modifier) {
     Column(modifier.widthIn(max = NoticeLaneDefaults.MAX_BANNER_LANE_DP.dp)
-        .padding(top = geometry.bannerTop.dp, bottom = (geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP).dp)
+        .padding(top = top, bottom = bottom).then(measured)
         .verticalScroll(rememberScrollState())) {
         NoticeBannerLane(stage, stage.aiNotice, "stage.aiNotice")
         NoticeBannerLane(stage, stage.assistantNotice, "stage.assistantNotice")
@@ -126,15 +174,15 @@ private fun NoticeBanner(stage: StagePresenter, notice: MeetingNotice) {
         isAssertive = notice.announcement == NoticeAnnouncement.assertiveOnce,
         modifier = modifier,
         allowsSwipe = !notice.needsAnswer,
+        actionsBeside = stage.noticeGeometry.bannerPlace == NoticeBannerPlace.topBar,
     )
 }
 
 @Composable
-private fun NoticeBottomLanes(stage: StagePresenter) {
+private fun NoticeBottomLanes(stage: StagePresenter, bottom: Dp) {
     val geometry = stage.noticeGeometry
     Column(
-        Modifier.fillMaxSize().padding(start = geometry.toastLeading.dp, end = geometry.toastTrailing.dp,
-            bottom = (geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP).dp),
+        Modifier.fillMaxSize().padding(start = geometry.toastLeading.dp, end = geometry.toastTrailing.dp, bottom = bottom),
         verticalArrangement = Arrangement.spacedBy(NoticeLaneDefaults.TOAST_GAP_DP.dp, Alignment.Bottom),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

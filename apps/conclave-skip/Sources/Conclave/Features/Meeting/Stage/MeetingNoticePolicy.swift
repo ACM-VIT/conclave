@@ -313,13 +313,20 @@ enum StageNoticeAnnouncementKind {
     static let reconnected = "reconnected"
 }
 
+enum NoticeBannerPlace: Equatable {
+    case stageTop, tileStrip, topBar
+}
+
 struct NoticeLaneGeometry: Equatable {
+    let bannerPlace: NoticeBannerPlace
     let bannerTop: Double
+    let bannerBottom: Double
     let toastBottom: Double
     let toastLeading: Double
     let toastTrailing: Double
 
-    static let zero = NoticeLaneGeometry(bannerTop: 0, toastBottom: 0, toastLeading: 0, toastTrailing: 0)
+    static let zero = NoticeLaneGeometry(bannerPlace: .stageTop, bannerTop: 0, bannerBottom: 0, toastBottom: 0,
+                                         toastLeading: 0, toastTrailing: 0)
 }
 
 enum NoticeLaneGeometryPolicy {
@@ -344,8 +351,21 @@ enum NoticeLaneGeometryPolicy {
                 }
             }
         }
-        return NoticeLaneGeometry(bannerTop: viewport.insetTop, toastBottom: viewport.insetBottom,
-                                  toastLeading: leading, toastTrailing: trailing)
+        return NoticeLaneGeometry(bannerPlace: bannerPlace(viewport: viewport, slots: slots), bannerTop: viewport.insetTop,
+                                  bannerBottom: viewport.insetBottom + StageLayoutPolicy.padding(viewport),
+                                  toastBottom: viewport.insetBottom, toastLeading: leading, toastTrailing: trailing)
+    }
+
+    static func bannerPlace(viewport: StageViewport, slots: [StageSlot]) -> NoticeBannerPlace {
+        var hasActivity = false
+        var hasTiles = false
+        for slot in slots {
+            if slot.role == .activity { hasActivity = true }
+            if slot.role == .rail { hasTiles = true }
+        }
+        if !hasActivity { return .stageTop }
+        if !SpotlightRailPolicy.isStrip(viewport) { return .topBar }
+        return hasTiles ? .tileStrip : .stageTop
     }
 }
 
