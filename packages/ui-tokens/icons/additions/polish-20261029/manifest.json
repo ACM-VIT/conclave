@@ -12,8 +12,6 @@
     "assets/symbols/web/arrow_downward/materialsymbolsrounded/arrow_downward_24px.svg": "f434d017632890936ecce60902286240b82682e18cebba6ec7a6aff2f93308ac",
     "assets/symbols/web/arrow_upward/materialsymbolsrounded/arrow_upward_24px.svg": "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5",
     "assets/symbols/web/arrow_upward/materialsymbolsrounded/arrow_upward_fill1_24px.svg": "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5",
-    "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_24px.svg": "1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796",
-    "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_fill1_24px.svg": "74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47",
     "assets/symbols/web/backspace/materialsymbolsrounded/backspace_24px.svg": "94907e1155db6b6b29fbd05429ee6de52f145540937aba5e4561912fcfb727bf",
     "assets/symbols/web/bug_report/materialsymbolsrounded/bug_report_fill1_24px.svg": "6d2842401fa761e4b3c6e0845f67057a8d9a462b8f59e91556d7c9c8accae6f5",
     "assets/symbols/web/call/materialsymbolsrounded/call_fill1_24px.svg": "799229c2538fa32f883fd41afff038016cf0cbeed0ed84da4b6bc1a5653d3464",
@@ -36,6 +34,7 @@
     "assets/symbols/web/edit/materialsymbolsrounded/edit_fill1_24px.svg": "0d34fb12d4ab2a21189183a6549c0ed419a35ee7a6c404ce1e76f47975d2339f",
     "assets/symbols/web/emoji_events/materialsymbolsrounded/emoji_events_fill1_24px.svg": "94c10298797bf21bbd15d35cfa2f8dbba78cbd793bd77367261c8a0ed094b911",
     "assets/symbols/web/expand_more/materialsymbolsrounded/expand_more_24px.svg": "be3caefbe027b3fd65e88c363b86cc7af9f4bc71fa7c5187fcb02b0e40988a3d",
+    "assets/symbols/web/familiar_face_and_zone/materialsymbolsrounded/familiar_face_and_zone_24px.svg": "93e5a12633548b15a3488cbf32d86b2b80d475696811042ac4c0f55df40e8062",
     "assets/symbols/web/fit_screen/materialsymbolsrounded/fit_screen_24px.svg": "6b35e4299997666c0daf1817a3f39d854fcb5d015435e18fda19b9962b2a8ae0",
     "assets/symbols/web/flip/materialsymbolsrounded/flip_fill1_24px.svg": "999789fb2faa0c13d8a96062af2eb5a234c68bbfa239b82740fb8ce2c3455aaa",
     "assets/symbols/web/gavel/materialsymbolsrounded/gavel_fill1_24px.svg": "c9d9c2ee043fc3ecb6b85c236dfe92191d809d67d30b2e58624e73383a820049",
@@ -76,6 +75,8 @@
     "assets/symbols/web/settings/materialsymbolsrounded/settings_fill1_24px.svg": "349d48c9515c5cc92bfd22fc5cab61a6d9b90e680825edfa5f77e15f4b2265ef",
     "assets/symbols/web/shield_person/materialsymbolsrounded/shield_person_fill1_24px.svg": "c9fb1485332bb1ba9cf3b5582997223062207ef5da9294406b48b227c2bf0524",
     "assets/symbols/web/smart_display/materialsymbolsrounded/smart_display_24px.svg": "67842cb205e9f4d4aae3a626f1af282f3c33b6ea6a3a2587a77b029ea55e6e5c",
+    "assets/symbols/web/smart_toy/materialsymbolsrounded/smart_toy_24px.svg": "08b3cc2473ed4074c91d121a8473ee538037306d95611d7d47904a08d1b98310",
+    "assets/symbols/web/smart_toy/materialsymbolsrounded/smart_toy_fill1_24px.svg": "414d102870d8aca06da5406bc7cf9f600244addb3c9231d8b30fd94cdd25802d",
     "assets/symbols/web/sports_esports/materialsymbolsrounded/sports_esports_fill1_24px.svg": "ac20652b182bf7f5b45b2979a42381f487c291d94f04772f876f93b2d3e9d868",
     "assets/symbols/web/stop/materialsymbolsrounded/stop_fill1_24px.svg": "461106881100fa958bb90b2e1aae721e71f9f88b7de0b926c712b2c9c536c7a5",
     "assets/symbols/web/subtitles/materialsymbolsrounded/subtitles_fill1_24px.svg": "69cdefd049ef7de6598497dea77b15e57787319b9d8c52a1af58c4e7c4d5d5e5",
@@ -92,7 +93,7 @@
     "assets/symbols/web/wifi/materialsymbolsrounded/wifi_24px.svg": "f7c825d97360b22a97e7b5636fbf68ef08fab3de679811553d3eb07590163488",
     "assets/symbols/web/wifi_off/materialsymbolsrounded/wifi_off_24px.svg": "dbeddf5cbfcaaaa541b3a9399ac52a7b4117c2fd1b6463b6dfb32847dddb56cf",
     "evidence/name_availability.plist": "67d30d40b0d0b4b72fbd94ee8e5b49332b087e7a5c905b5654dd8e0a30a42ef6",
-    "evidence/sf-availability.json": "bcb6c795787fca5fe5b819fe3c1e97822ca1b269a0b668078c8de2af856dd8d4",
+    "evidence/sf-availability.json": "e8e3f845bc59f900821f4b68d375753a53edc7c95add78d9442d8d256b1439a3",
     "http/account_circle.fill0.json": "f3dccb124ceb9c9a092e06a77ed1076e0e5769387b0bb30031a7183c1f48e97d",
     "http/account_circle.fill1.json": "434953b0211009c92a5abc303ef3d95ba041ad5d7917e0c2e9b5d7bfff24f9f0",
     "http/add.fill0.json": "29ae121c67979e7ccac4d1d1d5d2fe96ad0168c1af29a65a0b36c41f60341dc8",
@@ -100,8 +101,6 @@
     "http/arrow_downward.fill0.json": "5ae0e82495e3e0ffaad575e04980cd22ed9eeb96592fbb115b45a163376f8c40",
     "http/arrow_upward.fill0.json": "44196899e9fe65ccc6a095f9e20bc96735c18e0d1962d0a1240522cfb6687449",
     "http/arrow_upward.fill1.json": "24a56d7c979886c4c6b73f7ff4e4c97af8977f7f16f65c4b59702f11de79e7ff",
-    "http/auto_awesome.fill0.json": "e91b57a2de0f4821881f5f8478b173eb7ab11791eab22dc067cc3bd0998b7c30",
-    "http/auto_awesome.fill1.json": "34dda32dd487bb62c49f7b0b5d09ef3baf87eaaa5a9bd05951decb0bbb2704a7",
     "http/backspace.fill0.json": "9364dfef25b99faefb56156b4caccec276332ce3d03500dec83b901080784e1a",
     "http/bug_report.fill1.json": "8ca5414cc0d48085f9ab8cb975256d270ad4d075c5b7e585e5c912fa61f468f9",
     "http/call.fill1.json": "228ca39dc6f786119e8ba8629c429ad14b458063198c56913a1d55415dd903ee",
@@ -124,6 +123,7 @@
     "http/edit.fill1.json": "a5ebaad945de4f4aae92f8c5dd84d3396eabe3cc6e359b4bbfc5306fefe255e0",
     "http/emoji_events.fill1.json": "0aa00515a703d7e4b59b9fb48e017de1cb89eb75e77458d0f64b0638cf3fc3b6",
     "http/expand_more.fill0.json": "1f1bab896836f2e9064f71e99926a0eb8991e4ea7d9a5ee5189779493d102bd3",
+    "http/familiar_face_and_zone.fill0.json": "a34884097a55f28ee38b971ae543f9cc6a532cd94291113de8f04fe024685936",
     "http/fit_screen.fill0.json": "383fbee7be8339b1dbeb074b6d73120b2f26fa2b1582b2580a16abc9acc25e72",
     "http/flip.fill1.json": "d101a1820fdb3ad3a1038817a1b08e20b971f2c46871d15a8320ee31d1b03b6e",
     "http/gavel.fill1.json": "2e06522663c0dc2c757e2d7b3c888786c56095a382cc6f1bbf54b2e26fa8ccf5",
@@ -164,6 +164,8 @@
     "http/settings.fill1.json": "ddd41809ed903e77df82ccb8b4038c3177efbea81ecead5a01541079dafd782e",
     "http/shield_person.fill1.json": "92f4cd91b67013f9404653db08948ff081a2d7135a8cae4b60e0e4505d52f213",
     "http/smart_display.fill0.json": "0c1fc328a4a35c0cd2f349565637f95fd4ffe8c42224f6fc7aa639faea9862a4",
+    "http/smart_toy.fill0.json": "5c9a4894347daead3bfddec1b5f9f9164d54aff34729fdaff6b35b4cb239f73c",
+    "http/smart_toy.fill1.json": "4f088f35c6f9529f5a3d06d40575c473fef8d13e2e6696a3105fd12b197a5305",
     "http/sports_esports.fill1.json": "f5434c358605f2d6042bb7a87be5d7f47dd7d8e95be871b9f1e4e264772ea48d",
     "http/stop.fill1.json": "f8120c4f09d060f13c8eb7e40692e5b92ba7235ab77d5cabc48a18b491a39f9d",
     "http/subtitles.fill1.json": "22fdd1e9373b6fc2abd9ab1fec0264f1960fff37554230425fefd00c4877e52f",
@@ -186,7 +188,7 @@
     "P03": "USB and hearing aid use iOS cable.connector and ear.badge.waveform. Android-only drag indicator uses iOS line.3.horizontal as an explicit portable fallback. Requested xmark.bubble is absent from the Apple catalog; dismiss_question explicitly uses iOS13 xmark.circle. Optional labelled whiteboard/browser/Q&A controls remain text-only."
   },
   "history": {
-    "fresh_pinned_acquisitions": 86,
+    "fresh_pinned_acquisitions": 87,
     "historical_exact_matches": 0
   },
   "artwork": [
@@ -234,15 +236,6 @@
       "kotlin_property": "ArrowUpwardFill1",
       "local_path": "assets/symbols/web/arrow_upward/materialsymbolsrounded/arrow_upward_fill1_24px.svg",
       "sha256": "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5"
-    },
-    {
-      "id": "auto_awesome.fill0",
-      "name": "auto_awesome",
-      "fill": 0,
-      "autoMirror": false,
-      "kotlin_property": "AutoAwesomeFill0",
-      "local_path": "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_24px.svg",
-      "sha256": "1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796"
     },
     {
       "id": "backspace.fill0",
@@ -632,15 +625,6 @@
       "sha256": "62300695b3e149d7f61f74721bea9e36876158c88248eb3fda6c80a2891b889d"
     },
     {
-      "id": "auto_awesome.fill1",
-      "name": "auto_awesome",
-      "fill": 1,
-      "autoMirror": false,
-      "kotlin_property": "AutoAwesomeFill1",
-      "local_path": "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_fill1_24px.svg",
-      "sha256": "74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47"
-    },
-    {
       "id": "do_not_touch.fill1",
       "name": "do_not_touch",
       "fill": 1,
@@ -963,6 +947,33 @@
       "kotlin_property": "HeadphonesFill1",
       "local_path": "assets/symbols/web/headphones/materialsymbolsrounded/headphones_fill1_24px.svg",
       "sha256": "295c9e92c51e0d7fe1129e2a9184b83f274817a90226911d1f256bac9f039386"
+    },
+    {
+      "id": "familiar_face_and_zone.fill0",
+      "name": "familiar_face_and_zone",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "FamiliarFaceAndZoneFill0",
+      "local_path": "assets/symbols/web/familiar_face_and_zone/materialsymbolsrounded/familiar_face_and_zone_24px.svg",
+      "sha256": "93e5a12633548b15a3488cbf32d86b2b80d475696811042ac4c0f55df40e8062"
+    },
+    {
+      "id": "smart_toy.fill0",
+      "name": "smart_toy",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "SmartToyFill0",
+      "local_path": "assets/symbols/web/smart_toy/materialsymbolsrounded/smart_toy_24px.svg",
+      "sha256": "08b3cc2473ed4074c91d121a8473ee538037306d95611d7d47904a08d1b98310"
+    },
+    {
+      "id": "smart_toy.fill1",
+      "name": "smart_toy",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "SmartToyFill1",
+      "local_path": "assets/symbols/web/smart_toy/materialsymbolsrounded/smart_toy_fill1_24px.svg",
+      "sha256": "414d102870d8aca06da5406bc7cf9f600244addb3c9231d8b30fd94cdd25802d"
     }
   ],
   "concepts": [
@@ -1403,7 +1414,7 @@
       "id": "effects",
       "concept": "Effects",
       "canonical_sf_cell": "camera.filters",
-      "canonical_material_cell": "auto_awesome",
+      "canonical_material_cell": "familiar_face_and_zone",
       "canonical_label_cell": "Effects",
       "sf_symbols": [
         {
@@ -1415,7 +1426,7 @@
       "bindings": [
         {
           "state": "action",
-          "artwork": "auto_awesome.fill0",
+          "artwork": "familiar_face_and_zone.fill0",
           "fill_basis": "recommendation",
           "decision_id": "P01",
           "references": [
@@ -1927,12 +1938,12 @@
     {
       "id": "assistant",
       "concept": "Assistant",
-      "canonical_sf_cell": "sparkles",
-      "canonical_material_cell": "auto_awesome",
+      "canonical_sf_cell": "bubble.left.and.text.bubble.right",
+      "canonical_material_cell": "smart_toy",
       "canonical_label_cell": "Assistant",
       "sf_symbols": [
         {
-          "name": "sparkles",
+          "name": "bubble.left.and.text.bubble.right",
           "context": "Requested canonical artwork; localized owner supplies semantics."
         }
       ],
@@ -1940,7 +1951,7 @@
       "bindings": [
         {
           "state": "decorative_mark",
-          "artwork": "auto_awesome.fill0",
+          "artwork": "smart_toy.fill0",
           "fill_basis": "recommendation",
           "decision_id": "P01",
           "references": [
@@ -1955,7 +1966,7 @@
         },
         {
           "state": "settings_row",
-          "artwork": "auto_awesome.fill1",
+          "artwork": "smart_toy.fill1",
           "fill_basis": "recommendation",
           "decision_id": "P01",
           "references": [
@@ -3028,6 +3039,10 @@
         {
           "name": "doc.text.fill",
           "context": "Requested canonical artwork; localized owner supplies semantics."
+        },
+        {
+          "name": "doc.text",
+          "context": "Outline artwork for menus and buttons that write notes."
         }
       ],
       "ios_system": [],
@@ -3809,6 +3824,7 @@
     "arrowshape.turn.up.left",
     "bell",
     "bell.and.waves.left.and.right.fill",
+    "bubble.left.and.text.bubble.right",
     "building.columns.fill",
     "cable.connector",
     "camera.filters",
@@ -3822,6 +3838,7 @@
     "delete.backward",
     "doc.on.clipboard",
     "doc.on.doc.fill",
+    "doc.text",
     "doc.text.fill",
     "dot.radiowaves.left.and.right",
     "ear.badge.waveform",
@@ -3863,7 +3880,6 @@
     "rectangle.3.group",
     "rectangle.portrait.and.arrow.right",
     "slider.horizontal.3",
-    "sparkles",
     "speaker.slash.fill",
     "speaker.wave.2",
     "speaker.wave.2.fill",

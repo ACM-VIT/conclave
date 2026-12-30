@@ -20,7 +20,7 @@ class NativeIconContractTests {
     @Test fun realCatalogIsLazyThreadSafeAndStructurallyComplete() {
 
         val baseline = ConclaveIcons.initializedCount()
-        assertEquals(140, NativeIconCatalog.artwork.size)
+        assertEquals(141, NativeIconCatalog.artwork.size)
         assertEquals(157, NativeIconCatalog.bindings.size)
         assertEquals(baseline, ConclaveIcons.initializedCount())
         assertEquals(setOf("arrow_back.fill0", "send.fill1", "backspace.fill0", "reply.fill0"), NativeIconCatalog.artwork.filter { it.mirrors }.map { it.id }.toSet())
@@ -38,8 +38,8 @@ class NativeIconContractTests {
                 assertEquals(a.id, first.name)
             }
         } finally { pool.shutdown() }
-        assertEquals(140, ConclaveIcons.initializedCount())
-        assertEquals(140, NativeIconCatalog.artwork.map { it.id }.toSet().size)
+        assertEquals(141, ConclaveIcons.initializedCount())
+        assertEquals(141, NativeIconCatalog.artwork.map { it.id }.toSet().size)
         assertEquals(157, NativeIconCatalog.bindings.map { it.id }.toSet().size)
         val bindings = NativeIconCatalog.bindings.associateBy { it.id }
         assertSame(bindings.getValue("admit.action").vector(), bindings.getValue("copy_link.copied").vector())
@@ -60,8 +60,8 @@ class NativeIconContractTests {
         assertSame(ConclaveIcons.StopFill1, VoiceIcons.stop)
         assertSame(ConclaveIcons.RecordVoiceOverFill0, VoiceIcons.voiceMessage)
         assertSame(ConclaveIcons.BackspaceFill0, WordleIcons.backspace)
-        assertSame(ConclaveIcons.AutoAwesomeFill0, bindings.getValue("assistant.decorative_mark").vector())
-        assertSame(ConclaveIcons.AutoAwesomeFill0, bindings.getValue("effects.action").vector())
+        assertSame(ConclaveIcons.SmartToyFill0, bindings.getValue("assistant.decorative_mark").vector())
+        assertSame(ConclaveIcons.FamiliarFaceAndZoneFill0, bindings.getValue("effects.action").vector())
         assertSame(ConclaveIcons.ArrowUpwardFill0, bindings.getValue("upvote.unselected").vector())
         assertSame(ConclaveIcons.ArrowUpwardFill1, bindings.getValue("upvote.selected").vector())
     }
@@ -120,14 +120,14 @@ class NativeIconContractTests {
         val cases = iconRasterCases(IconRasterPlan.Artwork)
         assertEquals(ICON_RASTER_MAX_CASES, cases.size)
         val primary = cases.filter { it.repetition == "primary" }
-        assertEquals(1120, primary.size)
+        assertEquals(1128, primary.size)
         assertTrue(primary.all { it.direction == LayoutDirection.Ltr })
-        assertEquals(140, primary.filter { it.pixels == 72 }.size)
+        assertEquals(141, primary.filter { it.pixels == 72 }.size)
         assertEquals(32, cases.count { it.repetition == "cycle-rtl" && it.direction == LayoutDirection.Rtl && it.artwork.mirrors })
         assertEquals(32, cases.count { it.repetition == "cycle-before" && it.direction == LayoutDirection.Ltr })
         assertEquals(32, cases.count { it.repetition == "cycle-after" && it.direction == LayoutDirection.Ltr })
         val controls = cases.filter { it.repetition == "nonmirror-control" }
-        assertEquals(136, controls.count { !it.artwork.mirrors && it.pixels == 72 && it.direction == LayoutDirection.Rtl })
+        assertEquals(137, controls.count { !it.artwork.mirrors && it.pixels == 72 && it.direction == LayoutDirection.Rtl })
         assertTrue(controls.any { it.artwork.id == "check.fill0" })
         assertTrue(cases.all { it.pixels in 18..ICON_RASTER_MAX_PIXELS })
         assertEquals(cases.indices.toList(), cases.map { it.ordinal })

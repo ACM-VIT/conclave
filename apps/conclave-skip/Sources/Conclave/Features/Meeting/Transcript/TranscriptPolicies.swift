@@ -29,16 +29,8 @@ enum TranscriptStatusKind: String, CaseIterable, Equatable {
     case none, starting, live, paused, stopping, reconnecting, ended
 }
 
-enum TranscriptHostKind: String, CaseIterable, Equatable {
-    case none, you, named, following
-}
-
 enum TranscriptStartKind: String, CaseIterable, Equatable {
     case start, takeover
-}
-
-enum TranscriptBlurb: String, CaseIterable, Equatable {
-    case none, turnOn, viewOnly
 }
 
 enum AskRowState: String, CaseIterable, Equatable {
@@ -50,7 +42,7 @@ enum MinutesSection: String, CaseIterable, Equatable {
 }
 
 enum MinutesEmptyKind: String, CaseIterable, Equatable {
-    case none, buildAsYouTalk, cooking
+    case none, notYet, writing
 }
 
 enum MinutesStatusKind: String, CaseIterable, Equatable {
@@ -111,13 +103,8 @@ enum TranscriptViewPolicy {
         }
     }
 
-    static func host(phase: LiveNotesPhase, controllerName: String, controllerUserId: String, localUserId: String) -> TranscriptHostKind {
-        let running = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live || phase == LiveNotesPhase.paused
-            || phase == LiveNotesPhase.stopping
-        if !running { return TranscriptHostKind.none }
-        if !controllerUserId.isEmpty && controllerUserId == localUserId { return TranscriptHostKind.you }
-        if !controllerName.isEmpty { return TranscriptHostKind.named }
-        return TranscriptHostKind.following
+    static func titleStatus(_ status: TranscriptStatusKind) -> TranscriptStatusKind {
+        status == TranscriptStatusKind.live ? TranscriptStatusKind.none : status
     }
 
     static func canStop(isAllowed: Bool, phase: LiveNotesPhase) -> Bool {
@@ -137,11 +124,6 @@ enum TranscriptViewPolicy {
         phase == LiveNotesPhase.takeoverNeeded ? TranscriptStartKind.takeover : TranscriptStartKind.start
     }
 
-    static func blurb(kind: TranscriptStartKind, isViewOnly: Bool) -> TranscriptBlurb {
-        if isViewOnly { return TranscriptBlurb.viewOnly }
-        return kind == TranscriptStartKind.start ? TranscriptBlurb.turnOn : TranscriptBlurb.none
-    }
-
     static func offersStart(phase: LiveNotesPhase, canStart: Bool, canTakeover: Bool, relay: RelayAvailability) -> Bool {
         if phase == LiveNotesPhase.takeoverNeeded {
             return canTakeover && relay != RelayAvailability.unavailable
@@ -155,6 +137,15 @@ enum TranscriptViewPolicy {
 
     static func showsAskComposer(tab: TranscriptTab, canAsk: Bool, phase: LiveNotesPhase) -> Bool {
         tab == TranscriptTab.ask && canAsk && phase != LiveNotesPhase.ended
+    }
+
+    static func aboutTabs(isViewOnly: Bool, canAsk: Bool) -> [TranscriptTab] {
+        if isViewOnly && !canAsk { return [TranscriptTab.transcript, TranscriptTab.minutes] }
+        return [TranscriptTab.transcript, TranscriptTab.ask, TranscriptTab.minutes]
+    }
+
+    static func waitsForHost(body: TranscriptBody, isViewOnly: Bool) -> Bool {
+        body == TranscriptBody.startCard && isViewOnly
     }
 
     static func showsStartBar(body: TranscriptBody, offersStart: Bool) -> Bool {
@@ -273,17 +264,13 @@ enum MinutesAgePolicy {
 enum MinutesPolicy {
     static func emptyKind(phase: LiveNotesPhase, hasContent: Bool) -> MinutesEmptyKind {
         if hasContent { return MinutesEmptyKind.none }
-        let running = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live || phase == LiveNotesPhase.paused
-        return running ? MinutesEmptyKind.cooking : MinutesEmptyKind.buildAsYouTalk
+        let writing = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live
+        return writing ? MinutesEmptyKind.writing : MinutesEmptyKind.notYet
     }
 
     static func statusKind(updating: Bool, updatedAtMillis: Double) -> MinutesStatusKind {
         if updating { return MinutesStatusKind.updating }
         return updatedAtMillis > 0 ? MinutesStatusKind.updated : MinutesStatusKind.automatic
-    }
-
-    static func showsStatusText(_ kind: MinutesStatusKind, hasContent: Bool) -> Bool {
-        kind != MinutesStatusKind.automatic || hasContent
     }
 
     static func canRefresh(canAsk: Bool, phase: LiveNotesPhase) -> Bool {

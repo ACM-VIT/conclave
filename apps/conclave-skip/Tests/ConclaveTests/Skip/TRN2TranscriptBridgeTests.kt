@@ -75,12 +75,9 @@ class TRN2TranscriptBridgeTests {
         assertFalse(viewOnly.offersStart)
         val controller = fixture(TranscriptFixtureState.liveController).presenter.snapshot
         assertEquals(TranscriptStatusKind.live, controller.status)
-        assertEquals(TranscriptHostKind.you, controller.host)
         assertTrue(controller.canStop && controller.canPause)
         assertEquals(listOf(TranscriptTab.transcript, TranscriptTab.ask, TranscriptTab.minutes), controller.tabs.toList())
-        val follower = fixture(TranscriptFixtureState.liveFollower).presenter.snapshot
-        assertEquals(TranscriptHostKind.named, follower.host)
-        assertFalse(follower.canStop)
+        assertFalse(fixture(TranscriptFixtureState.liveFollower).presenter.snapshot.canStop)
         assertEquals(TranscriptStatusKind.reconnecting, fixture(TranscriptFixtureState.reconnecting).presenter.snapshot.status)
         assertEquals(TranscriptBody.unavailable, fixture(TranscriptFixtureState.unavailable).presenter.snapshot.body)
         val ended = fixture(TranscriptFixtureState.ended).presenter.snapshot
@@ -196,15 +193,13 @@ class TRN2TranscriptBridgeTests {
     fun everyCopyNameIsDeclared() {
         val context = RuntimeEnvironment.getApplication()
         val names = mutableListOf<String>()
-        for (tab in TranscriptTab.allCases) names.add(TranscriptCopy.tab(tab))
-        for (kind in TranscriptStartKind.allCases) { names.add(TranscriptCopy.startTitle(kind)); names.add(TranscriptCopy.startButton(kind)) }
-        for (blurb in TranscriptBlurb.allCases) TranscriptCopy.blurb(blurb)?.let { names.add(it) }
+        for (tab in TranscriptTab.allCases) { names.add(TranscriptCopy.tab(tab)); names.add(TranscriptCopy.about(tab)) }
+        for (kind in TranscriptStartKind.allCases) names.add(TranscriptCopy.startButton(kind))
         for (status in TranscriptStatusKind.allCases) TranscriptCopy.status(status)?.let { names.add(it) }
-        for (host in TranscriptHostKind.allCases) TranscriptCopy.host(host)?.let { names.add(it) }
         for (issue in TranscriptIssue.allCases) TranscriptCopy.issue(issue)?.let { names.add(it) }
         for (state in AskRowState.allCases) TranscriptCopy.askState(state)?.let { names.add(it) }
         for (section in MinutesSection.allCases) names.add(TranscriptCopy.section(section))
-        for (kind in MinutesEmptyKind.allCases) { TranscriptCopy.emptyTitle(kind)?.let { names.add(it) }; TranscriptCopy.emptyBody(kind)?.let { names.add(it) } }
+        for (kind in MinutesEmptyKind.allCases) TranscriptCopy.emptyTitle(kind)?.let { names.add(it) }
         for (kind in MinutesStatusKind.allCases) TranscriptCopy.minutesStatus(kind)?.let { names.add(it) }
         for (kind in MinutesAgeKind.allCases) names.add(TranscriptCopy.minutesAge(kind))
         for (phase in RecapPhase.allCases) TranscriptCopy.recapValue(phase)?.let { names.add(it) }

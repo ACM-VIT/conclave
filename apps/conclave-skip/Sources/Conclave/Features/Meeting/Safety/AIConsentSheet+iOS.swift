@@ -33,8 +33,7 @@ private struct AIConsentSheet: View {
                     .foregroundStyle(HostingTheme.secondaryText)
                     .accessibilityIdentifier("aiConsent.message")
                 VStack(spacing: CGFloat(DesignTokens.space8)) {
-                    ConclaveFloatingActionButton(title: AIConsentCopy.confirm(prompt.kind), fillsWidth: true,
-                                                 identifier: "aiConsent.accept") {
+                    ConclaveButton(AIConsentCopy.confirm(prompt.kind), fillsWidth: true, identifier: "aiConsent.accept") {
                         consent.accept(id: prompt.id)
                     }
                     .frame(maxWidth: .infinity)

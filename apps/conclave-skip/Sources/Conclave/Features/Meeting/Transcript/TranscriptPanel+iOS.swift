@@ -37,21 +37,17 @@ private struct TranscriptPanelContent: View {
 
     var body: some View {
         let snapshot = transcript.snapshot
-        let subtitle = snapshot.body == TranscriptBody.content
-            ? TranscriptCopy.statusLine(snapshot.status, host: snapshot.host, name: snapshot.controllerName, showsCopied: showsCopied)
-            : ""
-        TranscriptPanelBody(transcript: transcript, snapshot: snapshot, subtitle: subtitle)
-            .modifier(TranscriptPanelSubtitle(text: subtitle))
+        TranscriptPanelBody(transcript: transcript, snapshot: snapshot)
             .toolbar {
-                if snapshot.body == TranscriptBody.content && snapshot.canPause {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        TranscriptPanelPauseButton(transcript: transcript, snapshot: snapshot)
-                    }
+                if #available(iOS 26.0, *) {
+                    titleNote(snapshot).sharedBackgroundVisibility(.hidden)
+                } else {
+                    titleNote(snapshot)
                 }
                 if TranscriptViewPolicy.menuEnabled(hasContent: snapshot.hasContent, canStop: snapshot.canStop,
                                                     offersRecap: snapshot.offersRecapToChat) {
                     ToolbarItem(placement: .topBarTrailing) {
-                        TranscriptPanelMenu(transcript: transcript, snapshot: snapshot, onCopy: copy)
+                        TranscriptPanelMenu(transcript: transcript, snapshot: snapshot, showsCopied: showsCopied, onCopy: copy)
                     }
                 }
             }
@@ -85,6 +81,13 @@ private struct TranscriptPanelContent: View {
             .onDisappear { copyTask?.cancel() }
     }
 
+    private func titleNote(_ snapshot: TranscriptSnapshot) -> ToolbarItem<(), TranscriptPanelTitleNote> {
+        ToolbarItem(placement: .topBarLeading) {
+            TranscriptPanelTitleNote(status: snapshot.body == TranscriptBody.content
+                ? TranscriptViewPolicy.titleStatus(snapshot.status) : TranscriptStatusKind.none)
+        }
+    }
+
     private func copy() {
         copyTask?.cancel()
         let callSession = transcript.inputs.callSession
@@ -102,52 +105,33 @@ private struct TranscriptPanelContent: View {
 
 }
 
+private struct TranscriptPanelTitleNote: View {
+    let status: TranscriptStatusKind
+
+    var body: some View {
+        if status != TranscriptStatusKind.none {
+            Text(TranscriptCopy.status(status))
+                .font(.subheadline)
+                .foregroundStyle(HostingTheme.secondaryText)
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                .fixedSize()
+                .accessibilityShowsLargeContentViewer()
+                .padding(.leading, CGFloat(DesignTokens.space8))
+                .accessibilityIdentifier("transcript.status")
+        }
+    }
+}
+
 enum TranscriptPanelPlatform {
     static var usesScrollGeometry: Bool {
         if #available(iOS 18.0, *) { return true }
         return false
-    }
-
-    static var usesNavigationSubtitle: Bool {
-        if #available(iOS 26.0, *) { return true }
-        return false
-    }
-}
-
-private struct TranscriptPanelSubtitle: ViewModifier {
-    let text: String
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *), !text.isEmpty {
-            content.navigationSubtitle(text)
-        } else {
-            content
-        }
-    }
-}
-
-private struct TranscriptPanelPauseButton: View {
-    let transcript: TranscriptPresenter
-    let snapshot: TranscriptSnapshot
-
-    var body: some View {
-        let paused = snapshot.phase == LiveNotesPhase.paused
-        Button {
-            if paused { transcript.resume() } else { transcript.pause() }
-        } label: {
-            Label(paused ? TranscriptCopy.resumeNotes : TranscriptCopy.pauseNotes,
-                  systemImage: paused ? ConclaveSymbols.playFill : ConclaveSymbols.pauseFill)
-        }
-        .disabled(snapshot.controlsDisabled)
-        .accessibilityIdentifier("transcript.status.pause")
     }
 }
 
 private struct TranscriptPanelBody: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
-    let subtitle: String
 
     var body: some View {
         switch snapshot.body {
@@ -166,7 +150,7 @@ private struct TranscriptPanelBody: View {
         case .startCard:
             TranscriptPanelStartCard(transcript: transcript, snapshot: snapshot)
         case .content:
-            TranscriptPanelSession(transcript: transcript, snapshot: snapshot, subtitle: subtitle)
+            TranscriptPanelSession(transcript: transcript, snapshot: snapshot)
         }
     }
 }
@@ -174,10 +158,22 @@ private struct TranscriptPanelBody: View {
 private struct TranscriptPanelMenu: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
+    let showsCopied: Bool
     let onCopy: () -> Void
 
     var body: some View {
         Menu {
+            if snapshot.canPause {
+                let paused = snapshot.phase == LiveNotesPhase.paused
+                Button {
+                    if paused { transcript.resume() } else { transcript.pause() }
+                } label: {
+                    Label(paused ? TranscriptCopy.resumeNotes : TranscriptCopy.pauseNotes,
+                          systemImage: paused ? ConclaveSymbols.playFill : ConclaveSymbols.pauseFill)
+                }
+                .disabled(snapshot.controlsDisabled)
+                .accessibilityIdentifier("transcript.menu.pause")
+            }
             if snapshot.hasContent {
                 ShareLink(item: TranscriptPanelExportItem(presenter: transcript),
                           preview: SharePreview(TranscriptCopy.shareTitle)) {
@@ -191,7 +187,7 @@ private struct TranscriptPanelMenu: View {
             }
             if snapshot.offersRecapToChat {
                 Button { transcript.postRecapToChat() } label: {
-                    Label(TranscriptCopy.postRecap, systemImage: ConclaveSymbols.sparkles)
+                    Label(TranscriptCopy.postRecap, systemImage: ConclaveSymbols.docText)
                 }
                     .disabled(snapshot.recap == RecapPhase.posting)
                     .accessibilityIdentifier("transcript.menu.recap")
@@ -211,7 +207,7 @@ private struct TranscriptPanelMenu: View {
             }
             #endif
         } label: {
-            Image(systemName: ConclaveSymbols.ellipsis)
+            Image(systemName: showsCopied ? ConclaveSymbols.checkmark : ConclaveSymbols.ellipsis)
                 .accessibilityLabel(TranscriptCopy.moreActions)
         }
         .disabled(!TranscriptViewPolicy.menuEnabled(hasContent: snapshot.hasContent, canStop: snapshot.canStop,
@@ -266,33 +262,63 @@ private struct TranscriptPanelStartCard: View {
             card.conclaveFloatingActionBar {
                 TranscriptPanelStartBar(transcript: transcript, kind: snapshot.startKind, identifier: "transcript.start")
             }
+        } else if TranscriptViewPolicy.waitsForHost(body: snapshot.body, isViewOnly: snapshot.isViewOnly) {
+            card.conclaveFloatingActionBar { TranscriptPanelWaitingBar() }
         } else {
             card
         }
     }
 
     private var card: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(TranscriptCopy.startTitle(snapshot.startKind))
-                        .font(.title2.weight(.semibold))
-                        .accessibilityAddTraits(.isHeader)
-                    if snapshot.blurb != TranscriptBlurb.none {
-                        Text(TranscriptCopy.blurb(snapshot.blurb))
-                            .font(.subheadline)
-                            .foregroundStyle(HostingTheme.secondaryText)
-                    }
-                    if snapshot.isViewOnly { TranscriptPanelTag(title: TranscriptCopy.viewOnly) }
+        List {
+            if snapshot.issue != TranscriptIssue.none {
+                Section {
+                    TranscriptPanelIssueBanner(transcript: transcript, snapshot: snapshot, insets: 0)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("transcript.startCard.header")
-                TranscriptPanelIssueBanner(transcript: transcript, snapshot: snapshot, insets: 0)
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            Section {
+                ForEach(TranscriptViewPolicy.aboutTabs(isViewOnly: snapshot.isViewOnly, canAsk: snapshot.canAsk), id: \.self) { tab in
+                    TranscriptPanelAboutRow(title: TranscriptCopy.tab(tab), detail: TranscriptCopy.about(tab), symbol: symbol(tab))
+                        .accessibilityIdentifier("transcript.about." + tab.rawValue)
+                }
+            }
+            .listRowBackground(HostingTheme.token(DesignTokens.iosInCallSurfaceRaised))
         }
+        .listStyle(.insetGrouped)
         .accessibilityIdentifier("transcript.startCard")
+    }
+
+    private func symbol(_ tab: TranscriptTab) -> String {
+        switch tab {
+        case .transcript: return ConclaveSymbols.captionsBubble
+        case .ask: return ConclaveSymbols.questionmarkBubble
+        case .minutes: return ConclaveSymbols.docText
+        }
+    }
+}
+
+private struct TranscriptPanelAboutRow: View {
+    let title: String
+    let detail: String
+    let symbol: String
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(HostingTheme.secondaryText)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: symbol)
+                .foregroundStyle(Color.primary)
+        }
+        .padding(.vertical, CGFloat(DesignTokens.space4))
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -302,35 +328,33 @@ private struct TranscriptPanelStartBar: View {
     let identifier: String
 
     var body: some View {
-        ConclaveFloatingActionButton(title: TranscriptCopy.startButton(kind), identifier: identifier) { transcript.start() }
+        ConclaveButton(TranscriptCopy.startButton(kind), fillsWidth: true, identifier: identifier) { transcript.start() }
             .frame(maxWidth: .infinity)
             .padding(.horizontal, CGFloat(DesignTokens.space16))
             .padding(.vertical, CGFloat(DesignTokens.space8))
     }
 }
 
-private struct TranscriptPanelTag: View {
-    let title: String
-
+private struct TranscriptPanelWaitingBar: View {
     var body: some View {
-        Text(title)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(Color.primary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        Text(TranscriptCopy.waitingForHost)
+            .foregroundStyle(HostingTheme.secondaryText)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, minHeight: 50)
+            .padding(.horizontal, CGFloat(DesignTokens.space16))
+            .padding(.vertical, CGFloat(DesignTokens.space8))
+            .accessibilityIdentifier("transcript.viewOnly")
     }
 }
 
 private struct TranscriptPanelSession: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
-    let subtitle: String
 
     var body: some View {
         TranscriptPanelTabContent(transcript: transcript, snapshot: snapshot)
             .conclaveTopBar {
-                TranscriptPanelTopBar(transcript: transcript, snapshot: snapshot, subtitle: subtitle)
+                TranscriptPanelTopBar(transcript: transcript, snapshot: snapshot)
             }
             .conclaveFloatingActionBar(isVisible: snapshot.status == TranscriptStatusKind.ended && snapshot.offersStart) {
                 TranscriptPanelStartBar(transcript: transcript, kind: TranscriptStartKind.start, identifier: "transcript.status.start")
@@ -345,7 +369,7 @@ private struct TranscriptPanelTabContent: View {
     var body: some View {
         switch transcript.tab {
         case .transcript:
-            TranscriptPanelFeedList(feed: transcript.feed)
+            TranscriptPanelFeedList(feed: transcript.feed, isListening: snapshot.status == TranscriptStatusKind.live)
         case .ask:
             TranscriptPanelAskView(transcript: transcript, snapshot: snapshot)
         case .minutes:
@@ -357,7 +381,6 @@ private struct TranscriptPanelTabContent: View {
 private struct TranscriptPanelTopBar: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
-    let subtitle: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -366,15 +389,6 @@ private struct TranscriptPanelTopBar: View {
                                    selection: Binding(get: { transcript.tab.rawValue },
                                                       set: { raw in transcript.select(TranscriptTab(rawValue: raw) ?? TranscriptTab.transcript) }),
                                    identifier: "transcript.tabs")
-            }
-            if !TranscriptPanelPlatform.usesNavigationSubtitle && !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.footnote)
-                    .foregroundStyle(HostingTheme.secondaryText)
-                    .lineLimit(2)
-                    .padding(.horizontal, CGFloat(DesignTokens.space16))
-                    .padding(.bottom, CGFloat(DesignTokens.space8))
-                    .accessibilityIdentifier("transcript.status")
             }
             TranscriptPanelIssueBanner(transcript: transcript, snapshot: snapshot)
             Divider()
@@ -433,18 +447,15 @@ private struct TranscriptPanelFollowKey: Equatable {
 
 private struct TranscriptPanelFeedList: View {
     let feed: TranscriptFeed
+    let isListening: Bool
     @State private var isAtLatest = true
     @State private var sentinel = TranscriptPanelBottomSentinel()
 
     var body: some View {
         let ids = feed.rowIds
         if ids.isEmpty {
-            ScrollView {
-                TranscriptPanelNote(title: TranscriptCopy.listeningTitle, message: TranscriptCopy.listeningBody)
-                    .padding(.horizontal, CGFloat(DesignTokens.space16))
-                    .padding(.top, CGFloat(DesignTokens.space8))
-            }
-            .accessibilityIdentifier("transcript.listening")
+            TranscriptPanelEmpty(title: isListening ? TranscriptCopy.listeningTitle : TranscriptCopy.noWordsTitle,
+                                 message: TranscriptCopy.listeningBody, identifier: "transcript.listening")
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -585,43 +596,65 @@ private struct TranscriptPanelRowView: View {
         let _ = TranscriptDiagnostics.counters?.bump("transcript.row." + row.id + ".recompose")
         #endif
         if row.isPauseMarker {
-            HStack(spacing: CGFloat(DesignTokens.space8)) {
-                Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
-                Text(TranscriptCopy.resumedAt(row.startMillis))
-                    .font(.caption)
-                    .foregroundStyle(HostingTheme.secondaryText)
-                    .layoutPriority(1)
-                Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
-            }
-            .padding(.vertical, CGFloat(DesignTokens.space12))
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("transcript.row." + row.id)
+            TranscriptPanelMarker(title: TranscriptCopy.resumedAt(row.startMillis), identifier: "transcript.row." + row.id)
         } else {
             let name = TranscriptCopy.speaker(row.speakerName, isYou: row.isYou)
             let time = TranscriptCopy.clock(row.startMillis)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: CGFloat(DesignTokens.space8)) {
-                    Text(name)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                    Text(time)
-                        .font(.caption)
-                        .foregroundStyle(HostingTheme.secondaryText)
-                        .monospacedDigit()
-                        .layoutPriority(1)
-                    Spacer(minLength: 0)
+            HStack(alignment: .top, spacing: CGFloat(DesignTokens.space12)) {
+                if row.isContinuation {
+                    Color.clear.frame(width: TranscriptPanelRowView.avatarDiameter, height: 1)
+                } else {
+                    ConclaveAvatar(identity: ConclaveAvatarIdentity.make(name: row.speakerName, id: row.speakerUserId), size: .lobby,
+                                   diameter: TranscriptPanelRowView.avatarDiameter)
+                        .padding(.top, 2)
                 }
-                Text(row.text)
-                    .font(.body)
-                    .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 2) {
+                    if !row.isContinuation {
+                        HStack(alignment: .firstTextBaseline, spacing: CGFloat(DesignTokens.space8)) {
+                            Text(name)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            Text(time)
+                                .font(.caption)
+                                .foregroundStyle(HostingTheme.secondaryText)
+                                .monospacedDigit()
+                                .layoutPriority(1)
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    Text(row.text)
+                        .font(.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.vertical, CGFloat(DesignTokens.space8))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, row.isContinuation ? CGFloat(DesignTokens.space8) : CGFloat(DesignTokens.space16))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name + ", " + time + ", " + row.text)
             .accessibilityValue(row.isFinal ? "" : TranscriptCopy.stillSpeaking)
             .accessibilityIdentifier("transcript.row." + row.id)
         }
+    }
+
+    private static let avatarDiameter: CGFloat = 32
+}
+
+private struct TranscriptPanelMarker: View {
+    let title: String
+    let identifier: String
+
+    var body: some View {
+        HStack(spacing: CGFloat(DesignTokens.space8)) {
+            Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(HostingTheme.secondaryText)
+                .layoutPriority(1)
+            Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
+        }
+        .padding(.top, CGFloat(DesignTokens.space16))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -636,12 +669,12 @@ private struct TranscriptPanelAskView: View {
         let showsComposer = TranscriptViewPolicy.showsAskComposer(tab: TranscriptTab.ask, canAsk: snapshot.canAsk, phase: snapshot.phase)
         Group {
             if showsComposer {
-                TranscriptPanelAskList(transcript: transcript, onSuggestion: suggest)
+                TranscriptPanelAskList(transcript: transcript)
                     .conclaveComposerBar {
                         TranscriptPanelAskComposer(transcript: transcript, snapshot: snapshot, draft: $draft, focused: $focused)
                     }
             } else {
-                TranscriptPanelAskList(transcript: transcript, onSuggestion: suggest)
+                TranscriptPanelAskList(transcript: transcript)
             }
         }
         .onAppear {
@@ -653,16 +686,10 @@ private struct TranscriptPanelAskView: View {
         .onChange(of: draft) { _, value in transcript.drafts.ask = value }
         .onChange(of: transcript.askReturns) { draft = transcript.drafts.ask }
     }
-
-    private func suggest(_ text: String) {
-        draft = text
-        focused = true
-    }
 }
 
 private struct TranscriptPanelAskList: View {
     let transcript: TranscriptPresenter
-    let onSuggestion: (String) -> Void
     @State private var isAtLatest = true
     @State private var sentinel = TranscriptPanelBottomSentinel()
 
@@ -670,7 +697,8 @@ private struct TranscriptPanelAskList: View {
         let thread = transcript.ask
         let ids = thread.rowIds
         if ids.isEmpty {
-            TranscriptPanelAskEmpty(onSuggestion: onSuggestion)
+            TranscriptPanelEmpty(title: TranscriptCopy.askEmptyTitle, message: TranscriptCopy.askEmptyBody,
+                                 identifier: "transcript.ask.empty")
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
@@ -713,66 +741,81 @@ private struct TranscriptPanelAskList: View {
     }
 }
 
-private struct TranscriptPanelAskEmpty: View {
-    let onSuggestion: (String) -> Void
+private struct TranscriptPanelEmpty: View {
+    let title: String
+    let message: String
+    let identifier: String
+    var isWorking = false
 
     var body: some View {
-        let suggestions = TranscriptCopy.askSuggestions
-        ScrollView {
-            VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space16)) {
-                TranscriptPanelNote(title: TranscriptCopy.askEmptyTitle, message: TranscriptCopy.askEmptyBody)
-                VStack(alignment: .leading, spacing: 0) {
-                    Divider()
-                    ForEach(suggestions, id: \.self) { suggestion in
-                        Button { onSuggestion(suggestion) } label: {
-                            HStack(spacing: CGFloat(DesignTokens.space12)) {
-                                Text(suggestion)
-                                    .font(.body)
-                                    .foregroundStyle(Color.primary)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                Spacer(minLength: CGFloat(DesignTokens.space8))
-                                Image(systemName: ConclaveSymbols.arrowUp)
-                                    .font(.footnote.weight(.semibold))
-                                    .foregroundStyle(HostingTheme.secondaryText)
-                                    .accessibilityHidden(true)
-                            }
-                            .padding(.vertical, CGFloat(DesignTokens.space12))
-                            .frame(minHeight: 48)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("transcript.ask.suggestion")
-                        Divider()
-                    }
+        GeometryReader { area in
+            ScrollView {
+                VStack(spacing: CGFloat(DesignTokens.space4)) {
+                    Text(title)
+                        .font(.headline)
+                        .modifier(TranscriptPanelWorkingPulse(isActive: isWorking))
+                        .accessibilityAddTraits(.isHeader)
+                    Text(message)
+                        .font(.subheadline)
+                        .foregroundStyle(HostingTheme.secondaryText)
                 }
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, CGFloat(DesignTokens.space32))
+                .accessibilityElement(children: .combine)
+                .frame(maxWidth: .infinity, minHeight: area.size.height)
             }
-            .padding(.horizontal, CGFloat(DesignTokens.space16))
-            .padding(.top, CGFloat(DesignTokens.space8))
-            .padding(.bottom, CGFloat(DesignTokens.space16))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
         }
-        .scrollDismissesKeyboard(.interactively)
-        .accessibilityIdentifier("transcript.ask.empty")
+        .accessibilityIdentifier(identifier)
     }
 }
 
-private struct TranscriptPanelNote: View {
-    let title: String
-    let message: String
+private struct TranscriptPanelWorkingPulse: ViewModifier {
+    let isActive: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isActive && !reduceMotion {
+            content.phaseAnimator([1.0, 0.45]) { view, opacity in
+                view.opacity(opacity)
+            } animation: { _ in
+                .easeInOut(duration: 1)
+            }
+        } else {
+            content
+        }
+    }
+}
+
+private struct TranscriptPanelAskSuggestions: View {
+    let isEnabled: Bool
+    let onSuggestion: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space4)) {
-            Text(title)
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text(message)
-                .font(.subheadline)
-                .foregroundStyle(HostingTheme.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+        ScrollView(.horizontal) {
+            HStack(spacing: CGFloat(DesignTokens.space8)) {
+                ForEach(TranscriptCopy.askSuggestions, id: \.self) { suggestion in
+                    Button { onSuggestion(suggestion) } label: {
+                        Text(suggestion)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(isEnabled ? Color.primary : HostingTheme.secondaryText)
+                            .padding(.horizontal, CGFloat(DesignTokens.space16))
+                            .frame(minHeight: 44)
+                            .background(HostingTheme.token(DesignTokens.iosInCallSurfaceRaised), in: Capsule())
+                            .overlay { Capsule().strokeBorder(Color(uiColor: .separator), lineWidth: 1) }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isEnabled)
+                    .accessibilityIdentifier("transcript.ask.suggestion")
+                }
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
     }
 }
 
@@ -804,7 +847,7 @@ private struct TranscriptPanelAskRow: View {
         VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space12)) {
             HStack {
                 Spacer(minLength: 48)
-                ConclaveChatBubble(tone: .peer, identifier: "transcript.ask." + row.id + ".question") {
+                ConclaveChatBubble(tone: .own, identifier: "transcript.ask." + row.id + ".question") {
                     Text(row.question)
                         .font(.body)
                         .fixedSize(horizontal: false, vertical: true)
@@ -832,7 +875,7 @@ private struct TranscriptPanelAskRow: View {
             .accessibilityIdentifier("transcript.ask." + row.id + ".answer")
         case .streaming, .done:
             AssistantMarkdownView(blocks: row.blocks, identifier: "transcript.ask." + row.id + ".markdown")
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel(TranscriptCopy.conclaveAnswered)
                 .accessibilityIdentifier("transcript.ask." + row.id + ".answer")
                 .contextMenu {
@@ -860,12 +903,18 @@ private struct TranscriptPanelAskRow: View {
                 .font(.subheadline)
                 .foregroundStyle(HostingTheme.secondaryText)
                 if AskRowPolicy.offersRetry(row.state, phase: phase) {
-                    Button(TranscriptCopy.tryAgain, action: onRetry)
-                        .font(.subheadline.weight(.semibold))
-                        .buttonStyle(.borderless)
-                        .tint(HostingTheme.coralText)
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("transcript.ask." + row.id + ".retry")
+                    Button(action: onRetry) {
+                        Label {
+                            Text(TranscriptCopy.tryAgain).fontWeight(.semibold)
+                        } icon: {
+                            Image(systemName: ConclaveSymbols.exclamationmarkCircleFill).hidden()
+                        }
+                    }
+                    .font(.subheadline)
+                    .buttonStyle(.borderless)
+                    .tint(HostingTheme.coralText)
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("transcript.ask." + row.id + ".retry")
                 }
             }
             .accessibilityIdentifier("transcript.ask." + row.id + ".answer")
@@ -882,7 +931,9 @@ private struct TranscriptPanelAskComposer: View {
     var body: some View {
         let canSend = AskRowPolicy.canSend(draft, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link)
         ConclaveComposerStack(identifier: "transcript.ask.composer") {
-            ConclaveComposerStatusLine(text: TranscriptCopy.askPrivate, identifier: "transcript.ask.private")
+            if transcript.ask.isEmpty {
+                TranscriptPanelAskSuggestions(isEnabled: canSuggest, onSuggestion: { transcript.askSuggestion($0) })
+            }
         } field: {
             ConclaveComposerField(identifier: "transcript.ask.composer.cluster") {
                 TextField(TranscriptCopy.askPlaceholder, text: $draft, axis: .vertical)
@@ -900,6 +951,10 @@ private struct TranscriptPanelAskComposer: View {
         }
     }
 
+    private var canSuggest: Bool {
+        AskRowPolicy.canSend(TranscriptCopy.askSend, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link)
+    }
+
     private func send() {
         if transcript.askQuestion(draft) { draft = "" }
     }
@@ -908,89 +963,132 @@ private struct TranscriptPanelAskComposer: View {
 private struct TranscriptPanelMinutesList: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
+    @State private var closed: Set<String> = []
 
     var body: some View {
         let minutes = transcript.minutes
         let empty = MinutesPolicy.emptyKind(phase: snapshot.phase, hasContent: minutes.hasContent)
-        let showsRecap = snapshot.offersRecapToChat || snapshot.recap != RecapPhase.idle
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                TranscriptPanelMinutesStatus(transcript: transcript, updating: snapshot.minutesUpdating,
-                                             updatedAtMillis: snapshot.minutesUpdatedAtMillis, hasContent: minutes.hasContent,
-                                             canRefresh: snapshot.canRefreshMinutes)
-                if empty != MinutesEmptyKind.none {
-                    TranscriptPanelNote(title: TranscriptCopy.emptyTitle(empty), message: TranscriptCopy.emptyBody(empty))
-                        .padding(.top, CGFloat(DesignTokens.space8))
-                        .accessibilityIdentifier("transcript.minutes.empty")
-                }
-                if !minutes.summary.isEmpty {
-                    TranscriptPanelMinutesHeading(title: TranscriptCopy.section(MinutesSection.summary))
-                    Text(minutes.summary)
-                        .font(.body)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("transcript.minutes.summary")
-                }
-                ForEach(minutes.sections) { section in
-                    TranscriptPanelMinutesHeading(title: TranscriptCopy.section(section.section))
-                    ForEach(section.entries) { entry in
-                        TranscriptPanelMinutesEntryRow(entry: entry)
+        if empty != MinutesEmptyKind.none {
+            TranscriptPanelEmpty(title: TranscriptCopy.emptyTitle(empty), message: TranscriptCopy.minutesEmptyBody,
+                                 identifier: "transcript.minutes.empty", isWorking: empty == MinutesEmptyKind.writing)
+        } else {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    TranscriptPanelMinutesStatus(
+                        transcript: transcript,
+                        kind: MinutesPolicy.statusKind(updating: snapshot.minutesUpdating, updatedAtMillis: snapshot.minutesUpdatedAtMillis),
+                        updatedAtMillis: snapshot.minutesUpdatedAtMillis, canRefresh: snapshot.canRefreshMinutes)
+                    if !minutes.summary.isEmpty {
+                        TranscriptPanelMinutesSummary(text: minutes.summary)
+                    }
+                    ForEach(minutes.sections) { section in
+                        let isOpen = !closed.contains(section.id)
+                        TranscriptPanelMinutesHeader(section: section, isOpen: isOpen) {
+                            if isOpen { closed.insert(section.id) } else { closed.remove(section.id) }
+                        }
+                        if isOpen {
+                            ForEach(section.entries) { entry in
+                                TranscriptPanelMinutesEntryRow(entry: entry)
+                            }
+                        }
+                    }
+                    if snapshot.offersRecapToChat || snapshot.recap != RecapPhase.idle {
+                        TranscriptPanelRecap(transcript: transcript, recap: snapshot.recap, offersRecap: snapshot.offersRecapToChat)
                     }
                 }
-                if showsRecap {
-                    TranscriptPanelRecapBlock(transcript: transcript, recap: snapshot.recap, offersRecap: snapshot.offersRecapToChat)
-                }
+                .padding(.horizontal, CGFloat(DesignTokens.space16))
+                .padding(.bottom, CGFloat(DesignTokens.space16))
             }
-            .padding(.horizontal, CGFloat(DesignTokens.space16))
-            .padding(.top, CGFloat(DesignTokens.space4))
-            .padding(.bottom, CGFloat(DesignTokens.space24))
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier("transcript.minutes")
         }
-        .accessibilityIdentifier("transcript.minutes")
     }
 }
 
-private struct TranscriptPanelMinutesHeading: View {
-    let title: String
+private struct TranscriptPanelMinutesSummary: View {
+    let text: String
 
     var body: some View {
-        Text(title)
-            .font(.headline)
-            .padding(.top, CGFloat(DesignTokens.space20))
-            .padding(.bottom, CGFloat(DesignTokens.space4))
-            .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space8)) {
+            Text(TranscriptCopy.section(MinutesSection.summary))
+                .font(.subheadline.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            Text(text)
+                .font(.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("transcript.minutes.summary")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(CGFloat(DesignTokens.space16))
+        .modifier(TranscriptPanelMinutesSurface(radius: DesignTokens.radiusCard))
+        .padding(.bottom, CGFloat(DesignTokens.space12))
+    }
+}
+
+private struct TranscriptPanelMinutesSurface: ViewModifier {
+    let radius: Double
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: CGFloat(radius), style: .continuous)
+        content
+            .background(HostingTheme.token(DesignTokens.iosInCallSurfaceRaised), in: shape)
+            .overlay { shape.strokeBorder(Color(uiColor: .separator), lineWidth: 1) }
+    }
+}
+
+private struct TranscriptPanelMinutesHeader: View {
+    let section: MinutesSectionModel
+    let isOpen: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Button(action: onToggle) {
+            HStack(spacing: CGFloat(DesignTokens.space8)) {
+                Text(TranscriptCopy.section(section.section))
+                    .font(.headline)
+                    .foregroundStyle(Color.primary)
+                Spacer(minLength: CGFloat(DesignTokens.space8))
+                Text(section.entries.count, format: .number)
+                    .font(.subheadline)
+                    .foregroundStyle(HostingTheme.secondaryText)
+                Image(systemName: ConclaveSymbols.chevronDown)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(HostingTheme.secondaryText)
+                    .rotationEffect(.degrees(isOpen ? 180 : 0))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityValue(TranscriptCopy.sectionState(isOpen: isOpen))
+        .accessibilityIdentifier("transcript.minutes.header." + section.id)
     }
 }
 
 private struct TranscriptPanelMinutesStatus: View {
     let transcript: TranscriptPresenter
-    let updating: Bool
+    let kind: MinutesStatusKind
     let updatedAtMillis: Double
-    let hasContent: Bool
     let canRefresh: Bool
 
     var body: some View {
-        let kind = MinutesPolicy.statusKind(updating: updating, updatedAtMillis: updatedAtMillis)
-        if MinutesPolicy.showsStatusText(kind, hasContent: hasContent) || canRefresh {
-            row(kind)
-        }
-    }
-
-    private func row(_ kind: MinutesStatusKind) -> some View {
         HStack(spacing: CGFloat(DesignTokens.space8)) {
-            if MinutesPolicy.showsStatusText(kind, hasContent: hasContent) {
-                status(kind)
-            }
+            status
             Spacer(minLength: CGFloat(DesignTokens.space8))
-            if canRefresh {
+            if kind == MinutesStatusKind.updating {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 44, height: 44)
+            } else if canRefresh {
                 Button { transcript.refreshMinutes() } label: {
-                    Label(TranscriptCopy.refresh, systemImage: ConclaveSymbols.arrowClockwise)
-                        .font(.footnote.weight(.semibold))
-                        .frame(minHeight: 44)
+                    Image(systemName: ConclaveSymbols.arrowClockwise)
+                        .font(.subheadline)
+                        .foregroundStyle(HostingTheme.secondaryText)
+                        .frame(width: 44, height: 44, alignment: .trailing)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .tint(HostingTheme.coralText)
-                .disabled(updating)
                 .accessibilityLabel(TranscriptCopy.refreshMinutes)
                 .accessibilityIdentifier("transcript.minutes.refresh")
             }
@@ -998,11 +1096,8 @@ private struct TranscriptPanelMinutesStatus: View {
         .frame(minHeight: 44)
     }
 
-    private func status(_ kind: MinutesStatusKind) -> some View {
-        HStack(spacing: CGFloat(DesignTokens.space8)) {
-            if kind == MinutesStatusKind.updating {
-                ProgressView().controlSize(.small)
-            }
+    private var status: some View {
+        Group {
             if kind == MinutesStatusKind.updated {
                 TimelineView(.periodic(from: Date(), by: MinutesAgePolicy.tickMillis / 1000.0)) { context in
                     Text(TranscriptCopy.minutesStatus(kind, updatedAtMillis: updatedAtMillis,
@@ -1019,55 +1114,27 @@ private struct TranscriptPanelMinutesStatus: View {
     }
 }
 
-private struct TranscriptPanelRecapBlock: View {
+private struct TranscriptPanelRecap: View {
     let transcript: TranscriptPresenter
     let recap: RecapPhase
     let offersRecap: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space8)) {
-            Divider()
-                .padding(.bottom, CGFloat(DesignTokens.space16))
-            Button {
-                transcript.postRecapToChat()
-            } label: {
-                HStack(spacing: CGFloat(DesignTokens.space8)) {
-                    if recap == RecapPhase.posting {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: recap == RecapPhase.posted ? ConclaveSymbols.checkmark : ConclaveSymbols.sparkles)
-                            .accessibilityHidden(true)
-                    }
-                    Text(TranscriptCopy.postRecap)
-                }
-                .frame(minHeight: 32)
+        let isPosting = recap == RecapPhase.posting
+        VStack(spacing: CGFloat(DesignTokens.space8)) {
+            Button { transcript.postRecapToChat() } label: {
+                ConclaveBrandButtonLabel(title: TranscriptCopy.postRecap, systemImage: "", isPending: isPosting, lineLimit: nil)
             }
-            .buttonStyle(.bordered)
-            .tint(Color.primary)
-            .disabled(!offersRecap || recap == RecapPhase.posting)
+            .buttonStyle(ConclaveBrandButtonStyle(isMain: false, isPending: isPosting))
+            .disabled(!offersRecap || isPosting)
             .accessibilityValue(TranscriptCopy.recapValue(recap))
             .accessibilityIdentifier("transcript.minutes.recap")
-            if recap == RecapPhase.failed {
-                HStack(spacing: CGFloat(DesignTokens.space8)) {
-                    Text(TranscriptCopy.recapValue(RecapPhase.failed))
-                        .font(.footnote)
-                        .foregroundStyle(Color(uiColor: .systemRed))
-                    Button(TranscriptCopy.tryAgain) { transcript.postRecapToChat() }
-                        .font(.footnote.weight(.semibold))
-                        .buttonStyle(.borderless)
-                        .tint(HostingTheme.coralText)
-                        .frame(minHeight: 44)
-                        .disabled(!offersRecap)
-                        .accessibilityIdentifier("transcript.minutes.recap.retry")
-                }
-            } else {
-                Text(recap == RecapPhase.posted ? TranscriptCopy.recapValue(RecapPhase.posted) : TranscriptCopy.recapDetail)
-                    .font(.footnote)
-                    .foregroundStyle(HostingTheme.secondaryText)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            Text(recap == RecapPhase.idle ? TranscriptCopy.recapDetail : TranscriptCopy.recapValue(recap))
+                .font(.footnote)
+                .foregroundStyle(recap == RecapPhase.failed ? Color(uiColor: .systemRed) : HostingTheme.secondaryText)
+                .multilineTextAlignment(.center)
         }
-        .padding(.top, CGFloat(DesignTokens.space24))
+        .padding(.top, CGFloat(DesignTokens.space20))
     }
 }
 
@@ -1075,28 +1142,42 @@ private struct TranscriptPanelMinutesEntryRow: View {
     let entry: MinutesEntryModel
 
     var body: some View {
-        let detail = TranscriptCopy.entryDetail(owner: entry.owner, due: entry.due)
-        HStack(alignment: .firstTextBaseline, spacing: CGFloat(DesignTokens.space8)) {
-            Text(verbatim: "\u{2022}")
-                .font(.body)
-                .foregroundStyle(HostingTheme.secondaryText)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
+        HStack(spacing: CGFloat(DesignTokens.space16)) {
+            Rectangle()
+                .fill(Color(uiColor: .separator))
+                .frame(width: 2)
+            VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space8)) {
                 Text(entry.text)
                     .font(.body)
                     .fixedSize(horizontal: false, vertical: true)
-                if !detail.isEmpty {
-                    Text(detail)
-                        .font(.footnote)
-                        .foregroundStyle(HostingTheme.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
+                if !entry.owner.isEmpty || !entry.due.isEmpty {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: CGFloat(DesignTokens.space8)) { tags }
+                        VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space8)) { tags }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(TranscriptCopy.entryDetail(owner: entry.owner, due: entry.due))
                 }
             }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, CGFloat(DesignTokens.space4))
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("transcript.minutes.entry." + entry.id)
+    }
+
+    @ViewBuilder
+    private var tags: some View {
+        if !entry.owner.isEmpty { tag(entry.owner) }
+        if !entry.due.isEmpty { tag(entry.due) }
+    }
+
+    private func tag(_ text: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .modifier(TranscriptPanelMinutesSurface(radius: DesignTokens.radiusSmall))
     }
 }
 

@@ -141,9 +141,9 @@ private struct ReportSendRow: View {
     let report: ReportPresenter
 
     var body: some View {
-        ConclaveFloatingActionButton(title: ConclaveStrings.text("Send Report"),
-                                     isEnabled: report.canSend || report.phase == ReportPhase.sending,
-                                     isPending: report.phase == ReportPhase.sending, identifier: "report.send") {
+        ConclaveButton(ConclaveStrings.text("Send Report"),
+                       isEnabled: report.canSend || report.phase == ReportPhase.sending,
+                       isPending: report.phase == ReportPhase.sending, fillsWidth: true, identifier: "report.send") {
             report.send()
         }
         .frame(maxWidth: .infinity)

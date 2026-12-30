@@ -50,7 +50,6 @@ struct TranscriptSnapshot: Equatable {
     let canPause: Bool
     let canAsk: Bool
     let isViewOnly: Bool
-    let controllerName: String
 
     let provider: String
     let assistantModel: String
@@ -70,31 +69,29 @@ struct TranscriptSnapshot: Equatable {
     let relay: RelayAvailability
     let body: TranscriptBody
     let status: TranscriptStatusKind
-    let host: TranscriptHostKind
     let startKind: TranscriptStartKind
-    let blurb: TranscriptBlurb
     let offersStart: Bool
     let controlsDisabled: Bool
 
     static let initial = TranscriptSnapshot(
         revision: 0, phase: LiveNotesPhase.loading, link: TranscriptLink.reconnecting, reconnectAttempt: 0,
         issue: TranscriptIssue.none, issueServerText: "", canStart: false, canTakeover: false, canStop: false, canPause: false,
-        canAsk: false, isViewOnly: false, controllerName: "", provider: TranscriptProvider.openAI.rawValue,
+        canAsk: false, isViewOnly: false, provider: TranscriptProvider.openAI.rawValue,
         assistantModel: TranscriptConfiguration.defaultAssistantModel, stop: StopPhase.idle, tabs: [],
         hasContent: false, minutesUpdatedAtMillis: 0.0, minutesUpdating: false, canRefreshMinutes: false,
         offersRecapToChat: false, recap: RecapPhase.idle, catchUpMinutes: 0, relay: RelayAvailability.unknown,
-        body: TranscriptBody.loading, status: TranscriptStatusKind.none, host: TranscriptHostKind.none,
-        startKind: TranscriptStartKind.start, blurb: TranscriptBlurb.turnOn, offersStart: false, controlsDisabled: false)
+        body: TranscriptBody.loading, status: TranscriptStatusKind.none,
+        startKind: TranscriptStartKind.start, offersStart: false, controlsDisabled: false)
 
     func withRevision(_ next: Int) -> TranscriptSnapshot {
         TranscriptSnapshot(
             revision: next, phase: phase, link: link, reconnectAttempt: reconnectAttempt, issue: issue,
             issueServerText: issueServerText, canStart: canStart, canTakeover: canTakeover, canStop: canStop, canPause: canPause,
-            canAsk: canAsk, isViewOnly: isViewOnly, controllerName: controllerName, provider: provider,
+            canAsk: canAsk, isViewOnly: isViewOnly, provider: provider,
             assistantModel: assistantModel, stop: stop, tabs: tabs, hasContent: hasContent, minutesUpdatedAtMillis: minutesUpdatedAtMillis,
             minutesUpdating: minutesUpdating, canRefreshMinutes: canRefreshMinutes, offersRecapToChat: offersRecapToChat,
-            recap: recap, catchUpMinutes: catchUpMinutes, relay: relay, body: body, status: status, host: host,
-            startKind: startKind, blurb: blurb, offersStart: offersStart, controlsDisabled: controlsDisabled)
+            recap: recap, catchUpMinutes: catchUpMinutes, relay: relay, body: body, status: status,
+            startKind: startKind, offersStart: offersStart, controlsDisabled: controlsDisabled)
     }
 
     var providerKind: TranscriptProvider { TranscriptProvider(rawValue: provider) ?? TranscriptProvider.openAI }
@@ -525,6 +522,18 @@ final class TranscriptPresenter {
         return true
     }
 
+    @discardableResult
+    func askSuggestion(_ text: String) -> Bool {
+        guard ask.isEmpty, canSend(text) else { return false }
+        let session = inputs.callSession
+        guard aiConsent.allowsTranscriptQuestion(qaModel: questionModel, host: AIConsentHost.transcript,
+                                                 key: AIConsentPresenter.suggestionKey, proceed: { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            self.askSuggestion(text)
+        }) else { return false }
+        return dispatchQuestion(text)
+    }
+
     private var questionModel: String { state?.sessionQaModel ?? TranscriptConfiguration.defaultAssistantModel }
 
     private func canSend(_ question: String) -> Bool {
@@ -728,7 +737,7 @@ final class TranscriptPresenter {
         let candidate = TranscriptSnapshot(
             revision: snapshot.revision, phase: phase, link: link, reconnectAttempt: state.failedAttempts, issue: issue,
             issueServerText: state.issueServerText, canStart: state.canStart, canTakeover: state.canTakeover, canStop: canStop,
-            canPause: canPause, canAsk: state.canAsk, isViewOnly: isViewOnly, controllerName: state.controllerName ?? "",
+            canPause: canPause, canAsk: state.canAsk, isViewOnly: isViewOnly,
             provider: provider.rawValue, assistantModel: state.sessionQaModel, stop: stopPhase, tabs: tabs,
             hasContent: state.hasContent, minutesUpdatedAtMillis: state.minutes.updatedAt, minutesUpdating: minutesUpdating,
             canRefreshMinutes: MinutesPolicy.canRefresh(canAsk: state.canAsk, phase: phase),
@@ -737,10 +746,7 @@ final class TranscriptPresenter {
             catchUpMinutes: CatchUpPolicy.minutes(phase: phase, sessionStartedAtMillis: state.sessionStartedAtMillis,
                                                   joinedAtMillis: inputs.joinedAtMillis, isAttendee: inputs.isAttendee),
             relay: state.relay, body: body, status: status,
-            host: TranscriptViewPolicy.host(phase: phase, controllerName: state.controllerName ?? "",
-                                            controllerUserId: state.controllerUserId, localUserId: inputs.localUserId),
-            startKind: startKind, blurb: TranscriptViewPolicy.blurb(kind: startKind, isViewOnly: isViewOnly),
-            offersStart: offersStart,
+            startKind: startKind, offersStart: offersStart,
             controlsDisabled: TranscriptViewPolicy.controlsDisabled(status: status, stop: stopPhase))
         if candidate != snapshot {
             snapshot = candidate.withRevision(snapshot.revision + 1)

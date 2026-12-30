@@ -66,6 +66,8 @@ fun StageFixtureRoot(stateName: String, patternName: String? = null, forceScreen
 @Composable
 private fun StageFixtureControls(session: StageFixtureSession, modifier: Modifier) {
     var expanded by remember { mutableStateOf(true) }
+    var hidden by remember { mutableStateOf(false) }
+    if (hidden) return
     var refresh by remember { mutableIntStateOf(0) }
     val ext = LocalConclaveExtendedColors.current
     Column(
@@ -73,6 +75,7 @@ private fun StageFixtureControls(session: StageFixtureSession, modifier: Modifie
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         FixtureButton("Fixture", "stage.fixture.toggle") { expanded = !expanded }
+        if (expanded) FixtureButton("Hide", "stage.fixture.hide") { hidden = true }
         if (expanded) {
             FixtureButton("Magic Tap", "stage.fixture.magicTap") { session.magicTap(); refresh++ }
             FixtureButton("Speakers", "stage.fixture.speakers") { session.runSpeakerScript(); refresh++ }

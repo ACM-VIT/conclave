@@ -74,6 +74,11 @@
       "ios": "16.0"
     },
     {
+      "name": "bubble.left.and.text.bubble.right",
+      "year": "2023",
+      "ios": "17.0"
+    },
+    {
       "name": "building.columns.fill",
       "year": "2020",
       "ios": "14.0"
@@ -135,6 +140,11 @@
     },
     {
       "name": "doc.on.doc.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "doc.text",
       "year": "2019",
       "ios": "13.0"
     },
@@ -340,11 +350,6 @@
     },
     {
       "name": "slider.horizontal.3",
-      "year": "2019",
-      "ios": "13.0"
-    },
-    {
-      "name": "sparkles",
       "year": "2019",
       "ios": "13.0"
     },

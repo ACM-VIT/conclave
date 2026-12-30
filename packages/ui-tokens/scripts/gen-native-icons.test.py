@@ -348,9 +348,9 @@ class ValidationAndDrift(unittest.TestCase):
         self.assertEqual(merged['sf_literals'][:50], base['sf_literals'])
         self.assertEqual(g.digest(g.canonical(base['vendor_files'])), g.VENDOR_SEAL_SHA)
         ext = json.loads((g.ROOT / g.ADDITIONS / 'manifest.json').read_bytes())
-        self.assertEqual(ext['history'], {'fresh_pinned_acquisitions': 86, 'historical_exact_matches': 0})
+        self.assertEqual(ext['history'], {'fresh_pinned_acquisitions': 87, 'historical_exact_matches': 0})
         self.assertEqual(len(ext['concepts']), 84)
-        self.assertEqual(len(ext['sf_literals']), 83)
+        self.assertEqual(len(ext['sf_literals']), 84)
         self.assertNotIn('xmark.bubble', merged['sf_literals'])
 
     def test_addition_receipts_axes_and_semantics_fail_closed_after_resealing(self):
@@ -361,7 +361,7 @@ class ValidationAndDrift(unittest.TestCase):
             'wrong pin': lambda m: m.update(source_revision='0' * 40),
             'wrong license': lambda m: m.update(license_sha256='0' * 64),
             'wrong axes evidence': lambda m: m.update(axis_evidence='unverified.json'),
-            'wrong implicit geometry identity': lambda m: next(a for a in m['artwork'] if a['id'] == 'auto_awesome.fill0').update(sha256='0' * 64),
+            'wrong artwork identity': lambda m: m['artwork'][0].update(sha256='0' * 64),
             'duplicate base artwork': lambda m: m['artwork'][0].update(id='check.fill0'),
             'extra receipt': lambda m: m['files'].update({'http/extra.json': '0' * 64}),
             'changed mirroring': lambda m: m['artwork'][0].update(autoMirror=True),
@@ -389,22 +389,6 @@ class ValidationAndDrift(unittest.TestCase):
                 return read(p)
             with self.subTest(name=name), patch.object(Path, 'read_bytes', fake), self.assertRaises(g.IconError):
                 g.generate(g.ROOT)
-
-    def test_implicit_viewport_is_scoped_and_scaled_without_geometry_substitution(self):
-        m, _ = g.validate(g.ROOT)
-        a = next(a for a in m['artwork'] if a['id'] == 'auto_awesome.fill0')
-        raw = (g.ROOT / g.ADDITIONS / a['local_path']).read_bytes()
-        with self.assertRaises(g.IconError):
-            g.svg_path(raw, a['id'])
-        self.assertEqual(g.digest(raw), g.ADDITIVE_24PX[a['id']])
-        ops = g.artwork_ops(g.ROOT, a)
-        self.assertEqual(ops[:2], [('M', F(760), F(332)), ('Q', F(755), F(332), F(18738, 25), F(329))])
-        self.assertEqual(ops[-2:], [('M', F(360), F(480)), ('Z',)])
-        self.assertTrue(all(0 <= v <= 960 for op in ops for v in op[1:]))
-        filled = next(a for a in m['artwork'] if a['id'] == 'auto_awesome.fill1')
-        filled_ops = g.artwork_ops(g.ROOT, filled)
-        self.assertTrue(all(0 <= v <= 960 for op in filled_ops for v in op[1:]))
-        self.assertGreater(max(v for op in filled_ops for v in op[1:]), 800)
 
     def test_extension_origin_receipt_rejects_redirects_and_wrong_commit(self):
         read = Path.read_bytes
@@ -539,24 +523,24 @@ class ValidationAndDrift(unittest.TestCase):
         self.assertEqual(a, b)
         report = json.loads(a[g.REPORT])
         self.assertEqual(report['base_counts'], g.COUNTS)
-        self.assertEqual(report['counts'], {'concepts': 120, 'material_names': 106, 'artwork': 140, 'bindings': 157, 'sf_literals': 128})
-        self.assertEqual(len(report['assets']), 140)
+        self.assertEqual(report['counts'], {'concepts': 120, 'material_names': 107, 'artwork': 141, 'bindings': 157, 'sf_literals': 129})
+        self.assertEqual(len(report['assets']), 141)
         self.assertTrue(all(F(x['maximum_float32_error']) == 0 for x in report['assets'][:54]))
         self.assertTrue(all(F(x['maximum_float32_error']) <= F(1, 51200) for x in report['assets']))
         vectors = a[g.ANDROID / 'ConclaveIcons.kt'].decode()
-        self.assertEqual(vectors.count('lazy(LazyThreadSafetyMode.SYNCHRONIZED)'), 140)
-        self.assertEqual(vectors.count('internal val '), 140)
+        self.assertEqual(vectors.count('lazy(LazyThreadSafetyMode.SYNCHRONIZED)'), 141)
+        self.assertEqual(vectors.count('internal val '), 141)
         self.assertEqual(vectors.count('autoMirror = true'), 4)
-        self.assertEqual(len(re.findall(r'// [a-z_]+\.fill[01]; input SHA256 [0-9a-f]{64}\.', vectors)), 140)
+        self.assertEqual(len(re.findall(r'// [a-z_]+\.fill[01]; input SHA256 [0-9a-f]{64}\.', vectors)), 141)
         self.assertIn('Material Symbols by Google', vectors)
         self.assertIn('PathFillType.NonZero', vectors)
         self.assertNotIn('EvenOdd', vectors)
         self.assertNotRegex(vectors, r'\bmapOf\b|\barrayOf\b|\binit \{|PathParser|addPathNodes|\bparse\w*\(')
         catalog = a[g.ANDROID / 'NativeIconCatalog.kt'].decode()
         self.assertEqual(catalog.count('NativeIconBinding('), 157)
-        self.assertEqual(catalog.count('NativeIconArtwork('), 140)
+        self.assertEqual(catalog.count('NativeIconArtwork('), 141)
         symbols = a[g.IOS / 'ConclaveSymbols.swift'].decode()
-        self.assertEqual(symbols.count('static let '), 128)
+        self.assertEqual(symbols.count('static let '), 129)
         self.assertIn('#if os(iOS) && !SKIP', symbols)
         self.assertNotRegex(symbols, r'\bcase\b|func |\.fill"\s*\+')
         rows = a[g.IOS / 'NativeSymbolCatalog.swift'].decode()

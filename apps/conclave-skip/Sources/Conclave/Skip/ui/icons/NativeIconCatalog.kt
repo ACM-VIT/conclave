@@ -1,10 +1,10 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 6cdf5cbc7a1ab556e0a0c5a138f3bea314caf85b67ef04cc72c2452a1310e998; generator SHA256 ae97e25307496a6e26299f7d19835cf4cb2d14157963f0f2a28b179b2e828030.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 6c20ec503a79f9d2a18871028721082e9f7fc975e97f56684a3078799118f967; generator SHA256 3146f30b6908b982749f109c64e30ce58b157a827348ac2678a486e18a48e74f.
 package conclave.module
 
 internal object NativeIconCatalog {
-    const val vectorSourceSHA256 = "d747d4d7992301aab640b69191096b4091217c15119729c5e4a64aa0fe9fb62a"
-    const val manifestSHA256 = "6cdf5cbc7a1ab556e0a0c5a138f3bea314caf85b67ef04cc72c2452a1310e998"
-    const val generatorSHA256 = "ae97e25307496a6e26299f7d19835cf4cb2d14157963f0f2a28b179b2e828030"
+    const val vectorSourceSHA256 = "b396fd0ad422e29b74ffd8724a9e74bbfb839736b7a02a1f400a3ba7f7df0d5f"
+    const val manifestSHA256 = "6c20ec503a79f9d2a18871028721082e9f7fc975e97f56684a3078799118f967"
+    const val generatorSHA256 = "3146f30b6908b982749f109c64e30ce58b157a827348ac2678a486e18a48e74f"
     val artwork: List<NativeIconArtwork> = listOf(
         NativeIconArtwork("add_reaction.fill0", "AddReactionFill0", "22f2f8040a258b8a34daaa0287686bf1fa67699de5cab2fd71fe32c60ef5d96e", false) { ConclaveIcons.AddReactionFill0 },
         NativeIconArtwork("apps.fill0", "AppsFill0", "c11e79be76394ee701595f8978628e80d6cc11a2af408596548a706b04331cb4", false) { ConclaveIcons.AppsFill0 },
@@ -65,7 +65,6 @@ internal object NativeIconCatalog {
         NativeIconArtwork("arrow_downward.fill0", "ArrowDownwardFill0", "f434d017632890936ecce60902286240b82682e18cebba6ec7a6aff2f93308ac", false) { ConclaveIcons.ArrowDownwardFill0 },
         NativeIconArtwork("arrow_upward.fill0", "ArrowUpwardFill0", "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5", false) { ConclaveIcons.ArrowUpwardFill0 },
         NativeIconArtwork("arrow_upward.fill1", "ArrowUpwardFill1", "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5", false) { ConclaveIcons.ArrowUpwardFill1 },
-        NativeIconArtwork("auto_awesome.fill0", "AutoAwesomeFill0", "1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796", false) { ConclaveIcons.AutoAwesomeFill0 },
         NativeIconArtwork("backspace.fill0", "BackspaceFill0", "94907e1155db6b6b29fbd05429ee6de52f145540937aba5e4561912fcfb727bf", true) { ConclaveIcons.BackspaceFill0 },
         NativeIconArtwork("campaign.fill0", "CampaignFill0", "118ecbf427bc48f199c6adf34747d195b13ba73a6e7173461ed3306026ea8512", false) { ConclaveIcons.CampaignFill0 },
         NativeIconArtwork("check_circle.fill1", "CheckCircleFill1", "d13fdbc7bbbcf696b792411c8cb5a74915b95d4bb6d4c62f5b09c70d7ade6052", false) { ConclaveIcons.CheckCircleFill1 },
@@ -109,7 +108,6 @@ internal object NativeIconCatalog {
         NativeIconArtwork("shield_person.fill1", "ShieldPersonFill1", "c9fb1485332bb1ba9cf3b5582997223062207ef5da9294406b48b227c2bf0524", false) { ConclaveIcons.ShieldPersonFill1 },
         NativeIconArtwork("info.fill1", "InfoFill1", "c57db3e00e7235905dfb943ecc5b564148f82ed807284597418f9d8744b0f569", false) { ConclaveIcons.InfoFill1 },
         NativeIconArtwork("volume_up.fill1", "VolumeUpFill1", "62300695b3e149d7f61f74721bea9e36876158c88248eb3fda6c80a2891b889d", false) { ConclaveIcons.VolumeUpFill1 },
-        NativeIconArtwork("auto_awesome.fill1", "AutoAwesomeFill1", "74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47", false) { ConclaveIcons.AutoAwesomeFill1 },
         NativeIconArtwork("do_not_touch.fill1", "DoNotTouchFill1", "d5471efa0f3d6c866cc1227574e7c9f18f776f37f0cfe26d40732152be5b494c", false) { ConclaveIcons.DoNotTouchFill1 },
         NativeIconArtwork("edit.fill1", "EditFill1", "0d34fb12d4ab2a21189183a6549c0ed419a35ee7a6c404ce1e76f47975d2339f", false) { ConclaveIcons.EditFill1 },
         NativeIconArtwork("notifications.fill1", "NotificationsFill1", "d6a01ce75c567d75c1dc41f30b41fb7239a86a793aa8c3bdad15aa1025c07acb", false) { ConclaveIcons.NotificationsFill1 },
@@ -146,6 +144,9 @@ internal object NativeIconCatalog {
         NativeIconArtwork("quiz.fill1", "QuizFill1", "d2d3efce3d6f455cfbf42607c036188cacb575b5f252f713eeeb0e4072421b9b", false) { ConclaveIcons.QuizFill1 },
         NativeIconArtwork("phone_in_talk.fill1", "PhoneInTalkFill1", "1869bca5c38184f75db49558a1b282f8e8a014795d38f077f21aacdd27ea0912", false) { ConclaveIcons.PhoneInTalkFill1 },
         NativeIconArtwork("headphones.fill1", "HeadphonesFill1", "295c9e92c51e0d7fe1129e2a9184b83f274817a90226911d1f256bac9f039386", false) { ConclaveIcons.HeadphonesFill1 },
+        NativeIconArtwork("familiar_face_and_zone.fill0", "FamiliarFaceAndZoneFill0", "93e5a12633548b15a3488cbf32d86b2b80d475696811042ac4c0f55df40e8062", false) { ConclaveIcons.FamiliarFaceAndZoneFill0 },
+        NativeIconArtwork("smart_toy.fill0", "SmartToyFill0", "08b3cc2473ed4074c91d121a8473ee538037306d95611d7d47904a08d1b98310", false) { ConclaveIcons.SmartToyFill0 },
+        NativeIconArtwork("smart_toy.fill1", "SmartToyFill1", "414d102870d8aca06da5406bc7cf9f600244addb3c9231d8b30fd94cdd25802d", false) { ConclaveIcons.SmartToyFill1 },
     )
     val bindings: List<NativeIconBinding> = listOf(
         NativeIconBinding("microphone.on", "Microphone: on", "switch", "Microphone", "On", "requirement", null) { ConclaveIcons.MicFill1 },
@@ -221,7 +222,7 @@ internal object NativeIconCatalog {
         NativeIconBinding("layout.action", "Layout: action", "button", "Layout", null, "recommendation", "P01") { ConclaveIcons.ViewQuiltFill0 },
         NativeIconBinding("host_controls_item.action", "Host controls item: action", "button", "Host controls item", null, "recommendation", "P01") { ConclaveIcons.ShieldPersonFill0 },
         NativeIconBinding("host_controls_item.settings_row", "Host controls item: settings row", "button", "Host controls item", null, "recommendation", "P01") { ConclaveIcons.ShieldPersonFill1 },
-        NativeIconBinding("effects.action", "Effects: action", "button", "Effects", null, "recommendation", "P01") { ConclaveIcons.AutoAwesomeFill0 },
+        NativeIconBinding("effects.action", "Effects: action", "button", "Effects", null, "recommendation", "P01") { ConclaveIcons.FamiliarFaceAndZoneFill0 },
         NativeIconBinding("meeting_info.action", "Meeting info: action", "button", "Meeting info", null, "recommendation", "P01") { ConclaveIcons.InfoFill0 },
         NativeIconBinding("meeting_info.settings_row", "Meeting info: settings row", "button", "Meeting info", null, "recommendation", "P01") { ConclaveIcons.InfoFill1 },
         NativeIconBinding("speaker_route.action", "Speaker route: action", "button", "Speaker route", null, "recommendation", "P01") { ConclaveIcons.VolumeUpFill0 },
@@ -240,8 +241,8 @@ internal object NativeIconCatalog {
         NativeIconBinding("expand.action", "Expand: action", "button", "Expand", null, "recommendation", "P01") { ConclaveIcons.ExpandMoreFill0 },
         NativeIconBinding("play.action", "Play: action", "button", "Play", null, "recommendation", "P01") { ConclaveIcons.PlayArrowFill1 },
         NativeIconBinding("stop.action", "Stop: action", "button", "Stop", null, "recommendation", "P01") { ConclaveIcons.StopFill1 },
-        NativeIconBinding("assistant.decorative_mark", "Assistant: decorative mark", "decorative", null, null, "recommendation", "P01") { ConclaveIcons.AutoAwesomeFill0 },
-        NativeIconBinding("assistant.settings_row", "Assistant: settings row", "button", "Assistant", null, "recommendation", "P01") { ConclaveIcons.AutoAwesomeFill1 },
+        NativeIconBinding("assistant.decorative_mark", "Assistant: decorative mark", "decorative", null, null, "recommendation", "P01") { ConclaveIcons.SmartToyFill0 },
+        NativeIconBinding("assistant.settings_row", "Assistant: settings row", "button", "Assistant", null, "recommendation", "P01") { ConclaveIcons.SmartToyFill1 },
         NativeIconBinding("upvote.unselected", "Upvote: unselected", "button", "Upvote", null, "recommendation", "P01") { ConclaveIcons.ArrowUpwardFill0 },
         NativeIconBinding("upvote.selected", "Upvote: selected", "button", "Upvote", "Selected", "recommendation", "P01") { ConclaveIcons.ArrowUpwardFill1 },
         NativeIconBinding("lower_hand.action", "Lower hand: action", "button", "Lower hand", null, "recommendation", "P01") { ConclaveIcons.DoNotTouchFill0 },

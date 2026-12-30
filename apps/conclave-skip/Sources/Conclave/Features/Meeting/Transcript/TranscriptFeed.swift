@@ -12,6 +12,7 @@ struct TranscriptFeedGroup: Equatable {
     let isFinal: Bool
 
     let count: Int
+    let isContinuation: Bool
 }
 
 struct TranscriptFeedChange: Equatable {
@@ -68,6 +69,7 @@ struct TranscriptFeedChange: Equatable {
 final class TranscriptFeedEngine {
 
     static let groupGapMillis = 90_000.0
+    static let paragraphLength = 240
 
     private(set) var segments: [TranscriptSegmentModel] = []
     private(set) var groups: [TranscriptFeedGroup] = []
@@ -251,6 +253,14 @@ final class TranscriptFeedEngine {
         starts[groupIndex] + groups[groupIndex].count
     }
 
+    private func turnEnd(_ groupIndex: Int) -> Int {
+        var last = groupIndex
+        while last + 1 < groups.count && groups[last + 1].isContinuation {
+            last += 1
+        }
+        return last
+    }
+
     private func insertNew(_ segment: TranscriptSegmentModel) -> TranscriptFeedChange {
         let position = TranscriptFeedEngine.insertionIndex(of: segment, in: segments)
         if groups.isEmpty {
@@ -260,7 +270,7 @@ final class TranscriptFeedEngine {
         }
         let oldCount = segments.count
         let first = groupIndex(containing: max(position - 1, 0))
-        let last = groupIndex(containing: min(position, oldCount - 1))
+        let last = turnEnd(groupIndex(containing: min(position, oldCount - 1)))
         let windowStart = starts[first]
         let windowEnd = groupEnd(last)
         segments.insert(segment, at: position)
@@ -271,7 +281,7 @@ final class TranscriptFeedEngine {
     private func removeAt(_ position: Int) -> TranscriptFeedChange {
         let oldCount = segments.count
         let first = groupIndex(containing: max(position - 1, 0))
-        let last = groupIndex(containing: min(position + 1, oldCount - 1))
+        let last = turnEnd(groupIndex(containing: min(position + 1, oldCount - 1)))
         let windowStart = starts[first]
         let windowEnd = groupEnd(last)
         segments.remove(at: position)
@@ -281,7 +291,7 @@ final class TranscriptFeedEngine {
 
     private func regroupInPlace(_ position: Int) -> TranscriptFeedChange {
         let first = groupIndex(containing: max(position - 1, 0))
-        let last = groupIndex(containing: min(position + 1, segments.count - 1))
+        let last = turnEnd(groupIndex(containing: min(position + 1, segments.count - 1)))
         let windowStart = starts[first]
         let windowEnd = groupEnd(last)
         let fresh = buildGroups(from: windowStart, to: windowEnd)
@@ -298,7 +308,8 @@ final class TranscriptFeedEngine {
             var previous = first
             var count = 1
             var next = index + 1
-            while next < high && TranscriptFeedEngine.continues(previous: previous, next: segments[next]) {
+            while next < high && text.count < TranscriptFeedEngine.paragraphLength
+                && TranscriptFeedEngine.continues(previous: previous, next: segments[next]) {
                 let segment = segments[next]
                 let trimmed = segment.text.trimmingCharacters(in: CharacterSet.whitespaces)
                 if !trimmed.isEmpty {
@@ -311,7 +322,9 @@ final class TranscriptFeedEngine {
             }
             result.append(TranscriptFeedGroup(id: TranscriptFeedEngine.groupId(first), speakerUserId: first.speakerUserId,
                                               speakerName: first.speakerDisplayName, firstStartMs: first.startMs,
-                                              lastStartMs: previous.startMs, text: text, isFinal: isFinal, count: count))
+                                              lastStartMs: previous.startMs, text: text, isFinal: isFinal, count: count,
+                                              isContinuation: index > 0
+                                                && TranscriptFeedEngine.continues(previous: segments[index - 1], next: first)))
             index = next
         }
         return result
@@ -409,6 +422,7 @@ final class TranscriptRowModel {
     private(set) var startMillis: Double = 0.0
     private(set) var text: String = ""
     private(set) var isFinal: Bool = true
+    private(set) var isContinuation: Bool = false
 
     init(id: String, isPauseMarker: Bool) {
         self.id = id
@@ -416,7 +430,8 @@ final class TranscriptRowModel {
     }
 
     @discardableResult
-    func update(speakerName: String, speakerUserId: String, isYou: Bool, startMillis: Double, text: String, isFinal: Bool) -> Bool {
+    func update(speakerName: String, speakerUserId: String, isYou: Bool, startMillis: Double, text: String, isFinal: Bool,
+                isContinuation: Bool = false) -> Bool {
         var changed = false
         if self.speakerName != speakerName {
             self.speakerName = speakerName
@@ -440,6 +455,10 @@ final class TranscriptRowModel {
         }
         if self.isFinal != isFinal {
             self.isFinal = isFinal
+            changed = true
+        }
+        if self.isContinuation != isContinuation {
+            self.isContinuation = isContinuation
             changed = true
         }
         if changed { revision += 1 }
@@ -543,7 +562,7 @@ final class TranscriptFeed {
         guard let model = rows[group.id] else { return }
         if model.update(speakerName: group.speakerName, speakerUserId: group.speakerUserId,
                         isYou: !localUserId.isEmpty && group.speakerUserId == localUserId, startMillis: group.firstStartMs,
-                        text: group.text, isFinal: group.isFinal) {
+                        text: group.text, isFinal: group.isFinal, isContinuation: group.isContinuation) {
             patchCount += 1
         }
     }
@@ -566,7 +585,7 @@ final class TranscriptFeed {
             let model = rows[group.id] ?? TranscriptRowModel(id: group.id, isPauseMarker: false)
             if model.update(speakerName: group.speakerName, speakerUserId: group.speakerUserId,
                             isYou: !localUserId.isEmpty && group.speakerUserId == localUserId, startMillis: group.firstStartMs,
-                            text: group.text, isFinal: group.isFinal) {
+                            text: group.text, isFinal: group.isFinal, isContinuation: group.isContinuation) {
                 patchCount += 1
             }
             next[group.id] = model

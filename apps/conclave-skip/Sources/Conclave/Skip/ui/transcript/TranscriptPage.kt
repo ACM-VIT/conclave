@@ -1,19 +1,15 @@
 package conclave.module
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -21,7 +17,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -34,9 +29,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -82,8 +77,8 @@ internal fun TranscriptPage(
     val recapFailed = conclaveString("trn_recap_failed")
     val tryAgain = conclaveString("ds_try_again")
     val showsStartBar = TranscriptViewPolicy.showsStartBar(body = snapshot.body, offersStart = snapshot.offersStart)
+    val waitsForHost = TranscriptViewPolicy.waitsForHost(body = snapshot.body, isViewOnly = snapshot.isViewOnly)
     val showsRestart = snapshot.body == TranscriptBody.content && snapshot.status == TranscriptStatusKind.ended && snapshot.offersStart
-    val subtitle = if (snapshot.body == TranscriptBody.content) transcriptStatusLine(snapshot) else null
     val showsAskComposer = snapshot.body == TranscriptBody.content &&
         TranscriptViewPolicy.showsAskComposer(tab = tab, canAsk = snapshot.canAsk, phase = snapshot.phase)
 
@@ -97,13 +92,14 @@ internal fun TranscriptPage(
             if (result == SnackbarResult.ActionPerformed) presenter.postRecapToChat()
         }
     }
+    val titleStatus = if (snapshot.body == TranscriptBody.content) TranscriptViewPolicy.titleStatus(snapshot.status) else TranscriptStatusKind.none
+    val titleNote = TranscriptCopy.status(titleStatus)?.let { conclaveString(it) } ?: ""
     InCallPage(
         title = conclaveString("trn_title"),
+        note = titleNote,
         variant = variant,
-        subtitle = subtitle,
-        subtitleIdentifier = "transcript.status",
         appearance = appearance,
-        hasComposer = showsAskComposer || showsStartBar || showsRestart,
+        hasComposer = showsAskComposer || showsStartBar || waitsForHost || showsRestart,
         miniTile = miniTile,
         onClose = { panels.dismiss(cancelPending = true) },
         onMounted = onMounted,
@@ -114,15 +110,16 @@ internal fun TranscriptPage(
                 TranscriptAskComposer(presenter, snapshot, page)
             } else if (showsStartBar) {
                 TranscriptStartBar(presenter, snapshot.startKind, "transcript.start")
+            } else if (waitsForHost) {
+                TranscriptWaitingBar()
             } else if (showsRestart) {
                 TranscriptStartBar(presenter, TranscriptStartKind.start, "transcript.status.start")
             }
         },
-        composerOverlaysContent = showsStartBar,
+        miniTileAtBottom = true,
         contentMode = InCallPageContent.lazyList,
         snackbarHost = { SnackbarHost(snackbars) },
         actions = {
-            if (snapshot.body == TranscriptBody.content && snapshot.canPause) TranscriptPauseAction(presenter, snapshot)
             TranscriptOverflowMenu(presenter, snapshot, page,
                 onExport = {
                     val file = TranscriptExport.build(context, presenter)
@@ -154,20 +151,17 @@ internal fun TranscriptPage(
                         title = conclaveString("trn_relay_unavailable_title"), body = conclaveString("trn_relay_unavailable_body"),
                         icon = ConclaveIcons.ClosedCaptionFill0, identifier = "transcript.relayUnavailable",
                         modifier = Modifier.fillMaxSize().padding(reservation))
-                    TranscriptBody.startCard -> TranscriptStartCard(presenter, snapshot, reservation)
+                    TranscriptBody.startCard -> TranscriptStartPage(presenter, snapshot, reservation)
                     TranscriptBody.content -> {
                         TranscriptSessionHeader(presenter, snapshot, tab)
                         when (tab) {
-                            TranscriptTab.transcript -> TranscriptFeedList(presenter.feed, reservation)
-                            TranscriptTab.ask -> TranscriptAskList(presenter, page, reservation)
+                            TranscriptTab.transcript -> TranscriptFeedList(presenter.feed,
+                                isListening = snapshot.status == TranscriptStatusKind.live, reservation = reservation)
+                            TranscriptTab.ask -> TranscriptAskList(presenter, reservation)
                             TranscriptTab.minutes -> TranscriptMinutesList(presenter, snapshot, reservation)
                         }
                     }
                 }
-            }
-            if (showsStartBar) {
-                ConclaveFloatingActionScrim(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(reservation.calculateBottomPadding()),
-                    bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             }
             TranscriptAnnouncementRegion(presenter)
             if (snapshot.body == TranscriptBody.content && tab == TranscriptTab.transcript && rememberSystemAccessibility().touchExploration) {
@@ -210,6 +204,19 @@ private fun TranscriptOverflowMenu(
             Icon(ConclaveIcons.MoreVertFill0, contentDescription = conclaveString("trn_more_actions"), tint = scheme.onSurfaceVariant)
         }
         ConclaveDropdownMenu(expanded = page.menuOpen, onDismissRequest = { page.menuOpen = false }, identifier = "transcript.menu") {
+            if (snapshot.canPause) {
+                val paused = snapshot.phase == LiveNotesPhase.paused
+                ConclaveMenuItem(
+                    title = conclaveString(if (paused) "trn_resume_live_notes" else "trn_pause_live_notes"),
+                    identifier = "transcript.menu.pause",
+                    onClick = {
+                        page.menuOpen = false
+                        if (paused) presenter.resume() else presenter.pause()
+                    },
+                    leadingIcon = if (paused) ConclaveIcons.PlayArrowFill1 else ConclaveIcons.PauseFill1,
+                    enabled = !snapshot.controlsDisabled,
+                )
+            }
             if (snapshot.hasContent) {
                 ConclaveMenuItem(
                     title = conclaveString("trn_export"),
@@ -238,7 +245,7 @@ private fun TranscriptOverflowMenu(
                         page.menuOpen = false
                         presenter.postRecapToChat()
                     },
-                    leadingIcon = ConclaveIcons.AutoAwesomeFill0,
+                    leadingIcon = ConclaveIcons.DescriptionFill0,
                     enabled = snapshot.recap != RecapPhase.posting,
                 )
             }
@@ -259,33 +266,6 @@ private fun TranscriptOverflowMenu(
             if (fixtures) TranscriptFixtureMenuItems(onRun = { page.menuOpen = false })
         }
     }
-}
-
-@Composable
-private fun TranscriptPauseAction(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot) {
-    val paused = snapshot.phase == LiveNotesPhase.paused
-    IconButton(
-        onClick = { if (paused) presenter.resume() else presenter.pause() },
-        enabled = !snapshot.controlsDisabled,
-        modifier = Modifier.testTag("transcript.status.pause"),
-    ) {
-        Icon(if (paused) ConclaveIcons.PlayArrowFill1 else ConclaveIcons.PauseFill1,
-            contentDescription = conclaveString(if (paused) "trn_resume_live_notes" else "trn_pause_live_notes"))
-    }
-}
-
-@Composable
-private fun transcriptStatusLine(snapshot: TranscriptSnapshot): String? {
-    val statusName = TranscriptCopy.status(snapshot.status)
-    val hostName = TranscriptCopy.host(snapshot.host)
-    val lead = if (statusName != null) conclaveString(statusName) else ""
-    val detail = when {
-        hostName == null -> ""
-        snapshot.host == TranscriptHostKind.named -> conclaveString(hostName, snapshot.controllerName)
-        else -> conclaveString(hostName)
-    }
-    val line = listOf(lead, detail).filter { it.isNotEmpty() }.joinToString(" \u00B7 ")
-    return line.ifEmpty { null }
 }
 
 @Composable
@@ -335,39 +315,26 @@ private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: Tran
     )
 }
 
-@Composable
-private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, reservation: PaddingValues) {
-    val scheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("transcript.startCard"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp + reservation.calculateTopPadding(),
-            bottom = 16.dp + reservation.calculateBottomPadding()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item(key = "header", contentType = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConclaveText(conclaveString(TranscriptCopy.startTitle(snapshot.startKind)), line = "transcript.startTitle",
-                    style = typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                TranscriptCopy.blurb(snapshot.blurb)?.let {
-                    ConclaveText(conclaveString(it), line = "transcript.blurb", style = typography.bodyMedium, color = scheme.onSurfaceVariant)
-                }
-                if (snapshot.isViewOnly) TranscriptTag(conclaveString("trn_view_only"), "transcript.viewOnly")
-            }
-        }
-        if (snapshot.issue != TranscriptIssue.none) {
-            item(key = "issue", contentType = "banner") { TranscriptIssueBanner(presenter, snapshot, insets = 0.dp) }
-        }
-    }
+private fun transcriptTabIcon(tab: TranscriptTab): ImageVector = when (tab) {
+    TranscriptTab.transcript -> ConclaveIcons.ClosedCaptionFill0
+    TranscriptTab.ask -> ConclaveIcons.QuizFill0
+    TranscriptTab.minutes -> ConclaveIcons.DescriptionFill0
 }
 
 @Composable
-private fun TranscriptTag(text: String, identifier: String) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(color = scheme.surfaceContainerHighest, contentColor = scheme.onSurfaceVariant, shape = CircleShape,
-        modifier = Modifier.testTag(identifier)) {
-        ConclaveText(text, line = identifier, style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+private fun TranscriptStartPage(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, reservation: PaddingValues) {
+    LazyColumn(modifier = Modifier.fillMaxSize().testTag("transcript.startCard"), contentPadding = reservation) {
+        if (snapshot.issue != TranscriptIssue.none) {
+            item(key = "issue", contentType = "banner") { TranscriptIssueBanner(presenter, snapshot) }
+        }
+        groupedRows {
+            for (tab in TranscriptViewPolicy.aboutTabs(isViewOnly = snapshot.isViewOnly, canAsk = snapshot.canAsk)) {
+                row(tab.rawValue, "about") {
+                    GroupedValueRow(conclaveString(TranscriptCopy.tab(tab)), conclaveString(TranscriptCopy.about(tab)),
+                        "transcript.about.${tab.rawValue}", transcriptTabIcon(tab))
+                }
+            }
+        }
     }
 }
 
@@ -375,11 +342,20 @@ private fun TranscriptTag(text: String, identifier: String) {
 private fun TranscriptStartBar(presenter: TranscriptPresenter, kind: TranscriptStartKind, identifier: String) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ConclaveButton(
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
             title = conclaveString(TranscriptCopy.startButton(kind)),
             role = ConclaveButtonRole.Primary,
             identifier = identifier,
             onClick = { presenter.start() },
         )
+    }
+}
+
+@Composable
+private fun TranscriptWaitingBar() {
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        ConclaveText(conclaveString("trn_waiting_for_host"), line = "transcript.viewOnly",
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

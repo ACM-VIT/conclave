@@ -1146,9 +1146,6 @@
     "Best bluffer" : {
       "extractionState" : "manual"
     },
-    "Beta" : {
-      "extractionState" : "manual"
-    },
     "Bishop" : {
       "extractionState" : "manual"
     },
@@ -1360,9 +1357,6 @@
       "extractionState" : "manual"
     },
     "Captions will appear here." : {
-      "extractionState" : "manual"
-    },
-    "Capture the conversation" : {
       "extractionState" : "manual"
     },
     "Catch Up Minutes %lld" : {
@@ -1811,6 +1805,9 @@
     "Collaborative whiteboard" : {
       "extractionState" : "manual"
     },
+    "Collapsed" : {
+      "extractionState" : "manual"
+    },
     "Commands" : {
       "extractionState" : "manual"
     },
@@ -1897,9 +1894,6 @@
     "Continue" : {
       "extractionState" : "manual"
     },
-    "Continue the transcript" : {
-      "extractionState" : "manual"
-    },
     "Continue with Google" : {
       "extractionState" : "manual"
     },
@@ -1913,9 +1907,6 @@
       "extractionState" : "manual"
     },
     "Controls" : {
-      "extractionState" : "manual"
-    },
-    "Cooking Up Minutes" : {
       "extractionState" : "manual"
     },
     "Copied" : {
@@ -2468,6 +2459,9 @@
     "Exit Voice Message" : {
       "extractionState" : "manual"
     },
+    "Expanded" : {
+      "extractionState" : "manual"
+    },
     "Export Diagnostics" : {
       "extractionState" : "manual"
     },
@@ -2559,9 +2553,6 @@
       "extractionState" : "manual"
     },
     "Get a key" : {
-      "extractionState" : "manual"
-    },
-    "Get answers drawn from everything that’s been said so far." : {
       "extractionState" : "manual"
     },
     "GIF" : {
@@ -2716,9 +2707,6 @@
       "extractionState" : "manual"
     },
     "Hosted by the organizer" : {
-      "extractionState" : "manual"
-    },
-    "Hosted by you" : {
       "extractionState" : "manual"
     },
     "Hosts" : {
@@ -3181,7 +3169,7 @@
     "Listen Back" : {
       "extractionState" : "manual"
     },
-    "Listening for the Room" : {
+    "Listening" : {
       "extractionState" : "manual"
     },
     "Listens with %@" : {
@@ -3230,9 +3218,6 @@
       "extractionState" : "manual"
     },
     "Live notes stopped" : {
-      "extractionState" : "manual"
-    },
-    "Live transcript, answers, and meeting notes." : {
       "extractionState" : "manual"
     },
     "Live, App" : {
@@ -3668,9 +3653,6 @@
     "Minutes" : {
       "extractionState" : "manual"
     },
-    "Minutes Build as You Talk" : {
-      "extractionState" : "manual"
-    },
     "Minutes build automatically" : {
       "extractionState" : "manual"
     },
@@ -3863,6 +3845,9 @@
     "No Microphone or Camera Access" : {
       "extractionState" : "manual"
     },
+    "No Minutes Yet" : {
+      "extractionState" : "manual"
+    },
     "No Questions Yet" : {
       "extractionState" : "manual"
     },
@@ -3915,6 +3900,9 @@
       "extractionState" : "manual"
     },
     "No votes yet." : {
+      "extractionState" : "manual"
+    },
+    "No Words Yet" : {
       "extractionState" : "manual"
     },
     "Nobody made it in time" : {
@@ -4042,10 +4030,10 @@
     "Only visible to you" : {
       "extractionState" : "manual"
     },
-    "Only you see this layout." : {
+    "Only you see the answers." : {
       "extractionState" : "manual"
     },
-    "Only you see your questions and answers." : {
+    "Only you see this layout." : {
       "extractionState" : "manual"
     },
     "Only you will hear it" : {
@@ -5676,7 +5664,10 @@
     "The transcript and minutes so far stay available to export." : {
       "extractionState" : "manual"
     },
-    "The transcript will appear when the host starts it." : {
+    "They fill in as people talk." : {
+      "extractionState" : "manual"
+    },
+    "Waiting for the host to start notes" : {
       "extractionState" : "manual"
     },
     "The truth" : {
@@ -5839,9 +5830,6 @@
       "extractionState" : "manual"
     },
     "Topics" : {
-      "extractionState" : "manual"
-    },
-    "Topics, decisions, action items, and open questions fill in on their own." : {
       "extractionState" : "manual"
     },
     "Transcribe the room, ask it questions, and get minutes as the meeting happens." : {
@@ -6307,9 +6295,6 @@
     "Website" : {
       "extractionState" : "manual"
     },
-    "We’ll lay out topics, decisions, and action items once there’s enough of the conversation to summarize." : {
-      "extractionState" : "manual"
-    },
     "We’ll notify you when you’re let in." : {
       "extractionState" : "manual"
     },
@@ -6689,6 +6674,9 @@
         }
       }
     },
+    "Words appear here as people speak." : {
+      "extractionState" : "manual"
+    },
     "Working" : {
       "extractionState" : "manual"
     },
@@ -6705,6 +6693,9 @@
       "extractionState" : "manual"
     },
     "Writes with %@" : {
+      "extractionState" : "manual"
+    },
+    "Writing Minutes" : {
       "extractionState" : "manual"
     },
     "Yawn" : {
@@ -7493,6 +7484,15 @@
       "extractionState" : "manual"
     },
     "Zoom Out" : {
+      "extractionState" : "manual"
+    },
+    "Who said what, as they speak" : {
+      "extractionState" : "manual"
+    },
+    "Answers from the meeting so far" : {
+      "extractionState" : "manual"
+    },
+    "Summary, decisions, and action items" : {
       "extractionState" : "manual"
     }
   },

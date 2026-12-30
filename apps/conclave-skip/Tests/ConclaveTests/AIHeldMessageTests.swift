@@ -176,6 +176,26 @@ struct AIHeldMessageTests {
         }
     }
 
+    @Test func aSuggestedQuestionIsAskedOnceAndLeavesTheComposerAlone() throws {
+        for draft in ["", "And who"] {
+            let gate = AIConsentPresenter(defaults: IsolatedDefaults.make())
+            gate.applyRoom(AIConsentFixtures.room)
+            let transcript = TranscriptFixtureDriver(fixture: .liveController, presenter: TranscriptPresenter(aiConsent: gate)).presenter
+            var asked: [String] = []
+            transcript.onCommand = { asked.append($0.text); return true }
+            transcript.drafts.ask = draft
+            transcript.askSuggestion("Summarize the discussion")
+            gate.cancel(id: try #require(gate.prompt(on: .transcript)).id)
+            #expect(asked.isEmpty && transcript.drafts.ask == draft && transcript.askReturns == 0)
+            transcript.askSuggestion("Summarize the discussion")
+            transcript.askSuggestion("Summarize the discussion")
+            transcript.askSuggestion("What are the action items?")
+            gate.accept(id: try #require(gate.prompt(on: .transcript)).id)
+            #expect(asked == ["What are the action items?"] && gate.prompt(on: .transcript) == nil)
+            #expect(transcript.drafts.ask == draft && transcript.askReturns == 0)
+        }
+    }
+
     @Test func aStartNeverGoesToACompanyThePersonDidNotAgreeTo() throws {
         let gate = AIConsentPresenter(defaults: IsolatedDefaults.make())
         let keys = RoomAIPresenter()

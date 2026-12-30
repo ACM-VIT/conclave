@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 enum AssistantSymbols {
-    static let assistant = ConclaveSymbols.sparkles
+    static let assistant = ConclaveSymbols.bubbleLeftAndTextBubbleRight
     static let taskDone = ConclaveSymbols.checkmark
     static let error = ConclaveSymbols.exclamationmarkOctagonFill
 }

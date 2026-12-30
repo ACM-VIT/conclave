@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 6cdf5cbc7a1ab556e0a0c5a138f3bea314caf85b67ef04cc72c2452a1310e998; generator SHA256 ae97e25307496a6e26299f7d19835cf4cb2d14157963f0f2a28b179b2e828030.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 6c20ec503a79f9d2a18871028721082e9f7fc975e97f56684a3078799118f967; generator SHA256 3146f30b6908b982749f109c64e30ce58b157a827348ac2678a486e18a48e74f.
 #if DEBUG && os(iOS) && !SKIP
 enum NativeSymbolCatalog {
     static let rows: [NativeSymbolSpecimen] = [
@@ -84,7 +84,7 @@ enum NativeSymbolCatalog {
         NativeSymbolSpecimen(id: "expand.chevron.down", caption: "Expand", detail: "chevron.down: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.chevronDown),
         NativeSymbolSpecimen(id: "play.play.fill", caption: "Play", detail: "play.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.playFill),
         NativeSymbolSpecimen(id: "stop.stop.fill", caption: "Stop", detail: "stop.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.stopFill),
-        NativeSymbolSpecimen(id: "assistant.sparkles", caption: "Assistant", detail: "sparkles: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.sparkles),
+        NativeSymbolSpecimen(id: "assistant.bubble.left.and.text.bubble.right", caption: "Assistant", detail: "bubble.left.and.text.bubble.right: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.bubbleLeftAndTextBubbleRight),
         NativeSymbolSpecimen(id: "upvote.arrow.up", caption: "Upvote", detail: "arrow.up: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.arrowUp),
         NativeSymbolSpecimen(id: "lower_hand.hand.raised.slash", caption: "Lower hand", detail: "hand.raised.slash: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.handRaisedSlash),
         NativeSymbolSpecimen(id: "webinar.dot.radiowaves.left.and.right", caption: "Webinar", detail: "dot.radiowaves.left.and.right: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.dotRadiowavesLeftAndRight),
@@ -116,6 +116,7 @@ enum NativeSymbolCatalog {
         NativeSymbolSpecimen(id: "reactions_item.face.smiling.inverse", caption: "Reactions item", detail: "face.smiling.inverse: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.faceSmilingInverse),
         NativeSymbolSpecimen(id: "images_item.photo.fill", caption: "Images item", detail: "photo.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.photoFill),
         NativeSymbolSpecimen(id: "live_notes_item.doc.text.fill", caption: "Live notes item", detail: "doc.text.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.docTextFill),
+        NativeSymbolSpecimen(id: "live_notes_item.doc.text", caption: "Live notes item", detail: "doc.text: Outline artwork for menus and buttons that write notes.", symbol: ConclaveSymbols.docText),
         NativeSymbolSpecimen(id: "games_item.gamecontroller.fill", caption: "Games item", detail: "gamecontroller.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.gamecontrollerFill),
         NativeSymbolSpecimen(id: "public_item.globe", caption: "Public item", detail: "globe: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.globe),
         NativeSymbolSpecimen(id: "noise_suppression.waveform.badge.minus", caption: "Noise suppression", detail: "waveform.badge.minus: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.waveformBadgeMinus),
