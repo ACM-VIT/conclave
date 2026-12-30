@@ -56,14 +56,8 @@ internal object TranscriptCopy {
 
     fun emptyTitle(kind: MinutesEmptyKind): String? = when (kind) {
         MinutesEmptyKind.none -> null
-        MinutesEmptyKind.buildAsYouTalk -> "trn_minutes_empty_title"
-        MinutesEmptyKind.cooking -> "trn_minutes_cooking_title"
-    }
-
-    fun emptyBody(kind: MinutesEmptyKind): String? = when (kind) {
-        MinutesEmptyKind.none -> null
-        MinutesEmptyKind.buildAsYouTalk -> "trn_minutes_empty_body"
-        MinutesEmptyKind.cooking -> "trn_minutes_cooking_body"
+        MinutesEmptyKind.notYet -> "trn_minutes_empty_title"
+        MinutesEmptyKind.writing -> "trn_minutes_writing_title"
     }
 
     fun minutesStatus(kind: MinutesStatusKind): String? = when (kind) {
@@ -102,15 +96,15 @@ internal object TranscriptCopy {
         "trn_about_transcript", "trn_about_ask", "trn_about_minutes", "trn_waiting_for_host", "trn_start", "trn_resume_notes", "trn_starting",
         "trn_status_live", "trn_status_paused", "trn_status_stopping", "trn_status_reconnecting", "trn_status_ended",
         "trn_pause", "trn_resume", "trn_stop", "trn_stop_title",
-        "trn_stop_message", "trn_stop_confirm", "trn_listening_title", "trn_listening_body", "trn_resumed_at", "trn_speaker",
+        "trn_stop_message", "trn_stop_confirm", "trn_no_words_title", "trn_listening_title", "trn_listening_body", "trn_resumed_at", "trn_speaker",
         "trn_you", "trn_still_speaking", "trn_ask_empty_title", "trn_ask_empty_body", "trn_ask_suggest_decisions",
-        "trn_ask_suggest_summary", "trn_ask_suggest_actions", "trn_ask_placeholder", "trn_ask_send", "trn_ask_private",
+        "trn_ask_suggest_summary", "trn_ask_suggest_actions", "trn_ask_placeholder", "trn_ask_send",
         "trn_thinking", "trn_copy_answer", "trn_ask_error", "trn_ask_not_sent", "trn_ask_timed_out", "trn_you_asked",
         "trn_conclave_answered", "trn_answer_ready", "trn_minutes_updating", "trn_minutes_updated_now", "trn_minutes_updated_min",
         "trn_minutes_updated_hr", "trn_minutes_auto", "trn_pause_live_notes", "trn_resume_live_notes",
         "trn_refresh_minutes", "trn_post_recap_detail", "trn_section_summary", "trn_section_topics", "trn_section_decisions",
         "trn_section_action_items", "trn_section_open_questions", "trn_section_follow_ups", "trn_owner", "trn_due",
-        "trn_minutes_empty_title", "trn_minutes_empty_body", "trn_minutes_cooking_title", "trn_minutes_cooking_body",
+        "trn_section_open", "trn_section_closed", "trn_minutes_empty_title", "trn_minutes_empty_body", "trn_minutes_writing_title",
         "trn_recap_posting", "trn_recap_posted_value", "trn_recap_posted", "trn_recap_failed", "trn_recap_posting_announce",
         "trn_issue_permission", "trn_issue_reconnecting", "trn_issue_relay", "trn_issue_stop_failed", "trn_share_subject",
         "trn_copied", "trn_export_title", "trn_export_transcript", "trn_unavailable_title", "trn_unavailable_body",

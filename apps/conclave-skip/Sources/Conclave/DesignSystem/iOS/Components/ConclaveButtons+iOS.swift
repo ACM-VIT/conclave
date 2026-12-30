@@ -88,7 +88,7 @@ struct ConclaveButton: View {
     }
 }
 
-private struct ConclaveBrandButtonLabel: View {
+struct ConclaveBrandButtonLabel: View {
     let title: String
     let systemImage: String
     let isPending: Bool

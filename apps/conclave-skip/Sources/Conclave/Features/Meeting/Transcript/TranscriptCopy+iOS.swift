@@ -76,8 +76,9 @@ enum TranscriptCopy {
     static var relayUnavailableTitle: String { ConclaveStrings.text("Live Notes Aren\u{2019}t Available") }
     static var relayUnavailableBody: String { ConclaveStrings.text("Live notes aren\u{2019}t available in this meeting.") }
 
-    static var listeningTitle: String { ConclaveStrings.text("Listening for the Room") }
-    static var listeningBody: String { ConclaveStrings.text("As people speak, their words appear here live, captioned for everyone.") }
+    static var listeningTitle: String { ConclaveStrings.text("Listening") }
+    static var listeningBody: String { ConclaveStrings.text("Words appear here as people speak.") }
+    static var noWordsTitle: String { ConclaveStrings.text("No Words Yet") }
     static var jumpToLatest: String { ConclaveStrings.text("Jump to Latest") }
     static var stillSpeaking: String { ConclaveStrings.text("Still speaking") }
 
@@ -96,14 +97,13 @@ enum TranscriptCopy {
     }
 
     static var askEmptyTitle: String { ConclaveStrings.text("Ask the Meeting") }
-    static var askEmptyBody: String { ConclaveStrings.text("Get answers drawn from everything that\u{2019}s been said so far.") }
+    static var askEmptyBody: String { ConclaveStrings.text("Only you see the answers.") }
     static var askSuggestions: [String] {
-        [ConclaveStrings.text("What decisions have we made?"), ConclaveStrings.text("Summarize the discussion"),
+        [ConclaveStrings.text("Summarize the discussion"), ConclaveStrings.text("What decisions have we made?"),
          ConclaveStrings.text("What are the action items?")]
     }
     static var askPlaceholder: String { ConclaveStrings.text("Ask about the meeting") }
     static var askSend: String { ConclaveStrings.text("Ask") }
-    static var askPrivate: String { ConclaveStrings.text("Only you see your questions and answers.") }
     static var thinking: String { ConclaveStrings.text("Thinking") }
     static var copyAnswer: String { ConclaveStrings.text("Copy Answer") }
     static var youAsked: String { ConclaveStrings.text("You asked") }
@@ -133,18 +133,15 @@ enum TranscriptCopy {
     static func emptyTitle(_ kind: MinutesEmptyKind) -> String {
         switch kind {
         case .none: return ""
-        case .buildAsYouTalk: return ConclaveStrings.text("Minutes Build as You Talk")
-        case .cooking: return ConclaveStrings.text("Cooking Up Minutes")
+        case .notYet: return ConclaveStrings.text("No Minutes Yet")
+        case .writing: return ConclaveStrings.text("Writing Minutes")
         }
     }
 
-    static func emptyBody(_ kind: MinutesEmptyKind) -> String {
-        switch kind {
-        case .none: return ""
-        case .buildAsYouTalk: return ConclaveStrings.text("Topics, decisions, action items, and open questions fill in on their own.")
-        case .cooking:
-            return ConclaveStrings.text("We\u{2019}ll lay out topics, decisions, and action items once there\u{2019}s enough of the conversation to summarize.")
-        }
+    static var minutesEmptyBody: String { ConclaveStrings.text("They fill in as people talk.") }
+
+    static func sectionState(isOpen: Bool) -> String {
+        isOpen ? ConclaveStrings.text("Expanded") : ConclaveStrings.text("Collapsed")
     }
 
     static func minutesStatus(_ kind: MinutesStatusKind, updatedAtMillis: Double, nowMillis: Double) -> String {

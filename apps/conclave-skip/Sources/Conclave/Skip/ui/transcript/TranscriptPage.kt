@@ -92,8 +92,11 @@ internal fun TranscriptPage(
             if (result == SnackbarResult.ActionPerformed) presenter.postRecapToChat()
         }
     }
+    val titleStatus = if (snapshot.body == TranscriptBody.content) TranscriptViewPolicy.titleStatus(snapshot.status) else TranscriptStatusKind.none
+    val titleNote = TranscriptCopy.status(titleStatus)?.let { conclaveString(it) } ?: ""
     InCallPage(
         title = conclaveString("trn_title"),
+        note = titleNote,
         variant = variant,
         appearance = appearance,
         hasComposer = showsAskComposer || showsStartBar || waitsForHost || showsRestart,
@@ -153,8 +156,8 @@ internal fun TranscriptPage(
                         TranscriptSessionHeader(presenter, snapshot, tab)
                         when (tab) {
                             TranscriptTab.transcript -> TranscriptFeedList(presenter.feed,
-                                TranscriptViewPolicy.feedStatus(snapshot.status), reservation)
-                            TranscriptTab.ask -> TranscriptAskList(presenter, page, reservation)
+                                isListening = snapshot.status == TranscriptStatusKind.live, reservation = reservation)
+                            TranscriptTab.ask -> TranscriptAskList(presenter, reservation)
                             TranscriptTab.minutes -> TranscriptMinutesList(presenter, snapshot, reservation)
                         }
                     }

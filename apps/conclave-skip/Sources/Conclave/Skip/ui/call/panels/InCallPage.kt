@@ -106,6 +106,7 @@ internal fun InCallPage(
     variant: InCallPageVariant,
     subtitle: String? = null,
     subtitleIdentifier: String = "panel.subtitle",
+    note: String = "",
     appearance: PanelAppearance = PanelAppearance.system,
     hasComposer: Boolean,
     miniTile: CallMiniTileModel?,
@@ -160,6 +161,7 @@ internal fun InCallPage(
                     titleModifier = Modifier.testTag("panel.title").focusRequester(titleFocus).focusable(),
                     windowInsets = barInsets,
                     actions = actions,
+                    note = note,
                     subtitle = {
                         if (!subtitle.isNullOrEmpty()) {
                             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -185,9 +185,9 @@ struct TRN2TranscriptPanelTests {
         #expect(feed.newestRevision != before || feed.newestId != newest)
     }
 
-    @Test func onlyAnUnusualStatusShowsInTheFeed() {
-        #expect(TranscriptViewPolicy.feedStatus(.live) == .none && TranscriptViewPolicy.feedStatus(.none) == .none)
-        #expect(TranscriptViewPolicy.feedStatus(.paused) == .paused && TranscriptViewPolicy.feedStatus(.reconnecting) == .reconnecting)
+    @Test func onlyAnUnusualStatusShowsBesideTheTitle() {
+        #expect(TranscriptViewPolicy.titleStatus(.live) == .none && TranscriptViewPolicy.titleStatus(.none) == .none)
+        #expect(TranscriptViewPolicy.titleStatus(.paused) == .paused && TranscriptViewPolicy.titleStatus(.reconnecting) == .reconnecting)
     }
 
     @Test func peopleWhoCannotStartSeeWhatNotesGiveThemAndThatTheHostStartsThem() {
@@ -375,8 +375,9 @@ struct TRN2TranscriptPanelTests {
         #expect(MinutesPolicy.statusKind(updating: false, updatedAtMillis: 10) == .updated)
         #expect(MinutesPolicy.statusKind(updating: true, updatedAtMillis: 10) == .updating)
         #expect(MinutesPolicy.statusKind(updating: false, updatedAtMillis: 0) == .automatic)
-        #expect(MinutesPolicy.emptyKind(phase: .live, hasContent: false) == .cooking)
-        #expect(MinutesPolicy.emptyKind(phase: .idle, hasContent: false) == .buildAsYouTalk)
+        #expect(MinutesPolicy.emptyKind(phase: .live, hasContent: false) == .writing)
+        #expect(MinutesPolicy.emptyKind(phase: .paused, hasContent: false) == .notYet)
+        #expect(MinutesPolicy.emptyKind(phase: .live, hasContent: true) == .none)
         #expect(!MinutesPolicy.canRefresh(canAsk: false, phase: .live), "Refresh hidden without canAsk")
         #expect(presenter.refreshMinutes() && presenter.callLog == ["refreshMinutes"])
     }

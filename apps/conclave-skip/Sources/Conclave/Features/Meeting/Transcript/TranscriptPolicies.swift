@@ -42,7 +42,7 @@ enum MinutesSection: String, CaseIterable, Equatable {
 }
 
 enum MinutesEmptyKind: String, CaseIterable, Equatable {
-    case none, buildAsYouTalk, cooking
+    case none, notYet, writing
 }
 
 enum MinutesStatusKind: String, CaseIterable, Equatable {
@@ -103,7 +103,7 @@ enum TranscriptViewPolicy {
         }
     }
 
-    static func feedStatus(_ status: TranscriptStatusKind) -> TranscriptStatusKind {
+    static func titleStatus(_ status: TranscriptStatusKind) -> TranscriptStatusKind {
         status == TranscriptStatusKind.live ? TranscriptStatusKind.none : status
     }
 
@@ -264,17 +264,13 @@ enum MinutesAgePolicy {
 enum MinutesPolicy {
     static func emptyKind(phase: LiveNotesPhase, hasContent: Bool) -> MinutesEmptyKind {
         if hasContent { return MinutesEmptyKind.none }
-        let running = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live || phase == LiveNotesPhase.paused
-        return running ? MinutesEmptyKind.cooking : MinutesEmptyKind.buildAsYouTalk
+        let writing = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live
+        return writing ? MinutesEmptyKind.writing : MinutesEmptyKind.notYet
     }
 
     static func statusKind(updating: Bool, updatedAtMillis: Double) -> MinutesStatusKind {
         if updating { return MinutesStatusKind.updating }
         return updatedAtMillis > 0 ? MinutesStatusKind.updated : MinutesStatusKind.automatic
-    }
-
-    static func showsStatusText(_ kind: MinutesStatusKind, hasContent: Bool) -> Bool {
-        kind != MinutesStatusKind.automatic || hasContent
     }
 
     static func canRefresh(canAsk: Bool, phase: LiveNotesPhase) -> Bool {
