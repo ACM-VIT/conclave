@@ -1,4 +1,4 @@
-# 0081. Android banners stay off an open activity
+# 0083. Android banners stay off an open activity
 
 - Status: Accepted
 - Date: 2026-12-30
