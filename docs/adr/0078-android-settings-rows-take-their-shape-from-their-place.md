@@ -9,7 +9,9 @@ The Android settings pages were lists of plain rows on the page's own colour, wi
 
 ## Decision
 
-`GroupedRows.kt` holds the only row the settings, host, webinar, account and AI pages are made of. A list says which of its items are rows (`isRow`). `groupedRowEdges` looks at the neighbours: a row next to something that is not a row, or at the end of the list, is the edge of its group. A caller cannot pass a corner.
+`GroupedRows.kt` holds the only row the settings, host, webinar, account and AI pages are made of, and the only row of Meeting details, Participants, Activities and the audio output sheet. A list says which of its items are rows (`isRow`). `groupedRowEdges` looks at the neighbours: a row next to something that is not a row, or at the end of the list, is the edge of its group. A caller cannot pass a corner.
+
+Participants is one lazy list of up to hundreds of people, and searching changes its rows on every key press. `peopleListItems` therefore puts the edges on each item while it builds the list, and a row that comes on screen looks at nothing but its own item. A person's picture takes the place of the round icon holder, at the same size.
 
 A row clips itself, so a press or a focus ring has the shape of the row. A row that saves keeps a place for its spinner, and the switch shows its spinner in the thumb, so nothing moves.
 
@@ -34,4 +36,6 @@ Every page has its title beside the back arrow, in the heading font and at one s
 
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/components/GroupedRows.kt`: `groupedRowEdges`, `groupedItems`, `GroupedRow`, `GroupedSplitSwitchRow`
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/components/ConclavePageTitle.kt`: `ConclavePageTitleBar`
+- `apps/conclave-skip/Sources/Conclave/Skip/ui/components/AudioRouteList.kt`: `AudioRouteList`, `AudioRouteSheetFrame`
+- `apps/conclave-skip/Sources/Conclave/Skip/ui/people/ParticipantsPage.kt`: `peopleListItems`
 - `apps/conclave-skip/Tests/ConclaveTests/Skip/GroupedRowsBridgeTests.kt`
