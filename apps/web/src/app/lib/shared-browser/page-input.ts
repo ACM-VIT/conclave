@@ -58,6 +58,7 @@ export const attachPageInput = ({
   let lastPress: Press | null = null;
   let lastPoint: Point = { x: 0, y: 0 };
   let isComposing = false;
+  let isPointing = false;
   let touch: { id: number; start: Point; last: Point; isDrag: boolean } | null = null;
 
   const listen = <Name extends keyof HTMLElementEventMap>(
@@ -112,6 +113,12 @@ export const attachPageInput = ({
     heldButton = null;
   };
 
+  const leave = () => {
+    if (!isPointing) return;
+    isPointing = false;
+    line.push({ type: "leave" });
+  };
+
   const releaseKeys = () => {
     line.push(...[...heldKeys.values()].map(releaseOf));
     heldKeys.clear();
@@ -154,6 +161,7 @@ export const attachPageInput = ({
     if (!button) return;
     surface.setPointerCapture(event.pointerId);
     keyboard.focus({ preventScroll: true });
+    isPointing = true;
     if (heldButton) return;
     const clickCount = clickCountFor(button, client, event.timeStamp);
     heldButton = button;
@@ -180,7 +188,12 @@ export const attachPageInput = ({
       return;
     }
     const place = locate(client);
-    if (!place || (!place.isInside && !heldButton)) return;
+    if (!place) return;
+    if (!place.isInside && !heldButton) {
+      leave();
+      return;
+    }
+    isPointing = true;
     lastPoint = place.point;
     line.push({ type: "move", ...place.point, buttons: event.buttons, modifiers: modifiersOf(event) });
   });
@@ -202,6 +215,9 @@ export const attachPageInput = ({
     );
   });
 
+  listen(surface, "pointerleave", (event) => {
+    if (event.pointerType !== "touch" && !heldButton) leave();
+  });
   listen(surface, "pointercancel", () => {
     touch = null;
     releaseButton();
@@ -293,6 +309,7 @@ export const attachPageInput = ({
   return () => {
     releaseKeys();
     releaseButton();
+    leave();
     listeners.abort();
     line.close();
   };

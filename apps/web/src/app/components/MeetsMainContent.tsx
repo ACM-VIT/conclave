@@ -838,6 +838,8 @@ export default function MeetsMainContent({
           { userId: currentUserId, isObserver: isWebinarAttendee },
         )}
         isHost={isAdmin && !isWebinarAttendee}
+        youId={currentUserId}
+        nameOf={resolveDisplayName}
         link={browserLink}
         onClose={closeSharedBrowser}
       />
