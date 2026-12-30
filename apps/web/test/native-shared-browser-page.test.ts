@@ -20,16 +20,20 @@ let sent: SharedBrowserInput[];
 let painter: { orders: PainterOrder[]; say: (news: PainterNews) => void };
 let giveFrame: (body: Uint8Array<ArrayBuffer>) => void;
 let isTaller: boolean;
+let drawnPictures: ImageBitmap[];
 let notifyResize: () => void;
 
 const tell = (order: AppOrder) => window.conclaveBrowserOrder?.(order);
 const stage = () => document.body.querySelector("div") as HTMLDivElement;
-const canvas = () => document.querySelector("canvas") as HTMLCanvasElement;
+const paper = () => document.querySelector(".paper") as HTMLDivElement;
+const closeUp = () => document.querySelectorAll("canvas")[1] as HTMLCanvasElement;
+const lastLook = () =>
+  painter.orders.findLast((order): order is Extract<PainterOrder, { type: "look" }> => order.type === "look");
 const ofType = <Type extends SharedBrowserInput["type"]>(type: Type) =>
   sent.filter((input): input is Extract<SharedBrowserInput, { type: Type }> => input.type === type);
 
 const shown = () => {
-  const [, left, top, scale] = /translate3d\((.+)px, (.+)px, 0\) scale\((.+)\)/.exec(canvas().style.transform) ?? [];
+  const [, left, top, scale] = /translate3d\((.+)px, (.+)px, 0\) scale\((.+)\)/.exec(paper().style.transform) ?? [];
   return { left: Number(left), top: Number(top), scale: Number(scale) };
 };
 
@@ -99,7 +103,11 @@ beforeEach(async () => {
       giveFrame = (body) => resolve(new Response(body));
     });
   });
-  Object.assign(HTMLCanvasElement.prototype, { transferControlToOffscreen: () => ({}) });
+  drawnPictures = [];
+  Object.assign(HTMLCanvasElement.prototype, {
+    transferControlToOffscreen: () => ({}),
+    getContext: () => ({ transferFromImageBitmap: (picture: ImageBitmap) => drawnPictures.push(picture) }),
+  });
   Object.assign(HTMLElement.prototype, { setPointerCapture: () => undefined });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(STAGE.width);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => (isTaller ? 800 : STAGE.height));
@@ -127,8 +135,8 @@ describe("pictures", () => {
     expect(painter.orders[0]).toMatchObject({ type: "start", rendererSha256: SHA });
 
     giveFrame(new Uint8Array([0, 0, 1, 2, 9, 8, 7]));
-    await vi.waitFor(() => expect(painter.orders).toHaveLength(2));
-    const frame = painter.orders[1] as Extract<PainterOrder, { type: "frame" }>;
+    await vi.waitFor(() => expect(painter.orders.at(-1)?.type).toBe("frame"));
+    const frame = painter.orders.at(-1) as Extract<PainterOrder, { type: "frame" }>;
     expect(frame.id).toBe(258);
     expect([...new Uint8Array(frame.message)]).toEqual([9, 8, 7]);
     expect(told).toHaveLength(1);
@@ -149,6 +157,40 @@ describe("pictures", () => {
     showPage();
     expect(shown()).toEqual({ left: 0, top: FIT_TOP, scale: FIT });
     expect(told.filter(({ type }) => type === "shown")).toHaveLength(1);
+  });
+
+  it("asks for a page as sharp as the screen before the first picture", () => {
+    expect(painter.orders[1]).toEqual({
+      type: "look",
+      room: { width: STAGE.width * 3, height: Number.POSITIVE_INFINITY },
+      closeUp: null,
+    });
+  });
+
+  it("asks for a sharp close-up of what is visible once a zoom has settled", () => {
+    showPage();
+    tap(200, 300);
+    tap(200, 300);
+    expect(lastLook()).toMatchObject({ closeUp: null });
+    vi.advanceTimersByTime(200);
+    const { left, top, scale } = shown();
+    const area = { left: -left / scale, top: -top / scale, width: STAGE.width / scale, height: STAGE.height / scale, scale: scale * 3 };
+    const asked = lastLook()?.closeUp;
+    for (const side of ["left", "top", "width", "height", "scale"] as const) expect(asked?.[side]).toBeCloseTo(area[side]);
+
+    const picture = { width: 1200, height: 1800 } as ImageBitmap;
+    painter.say({ type: "closeUp", closeUp: { area, picture } });
+    expect(drawnPictures).toEqual([picture]);
+    expect(closeUp().hidden).toBe(false);
+    expect(closeUp().style.left).toBe(`${area.left}px`);
+    expect(closeUp().style.width).toBe("500px");
+
+    painter.say({ type: "closeUp", closeUp: null });
+    expect(closeUp().hidden).toBe(true);
+    tap(200, 300);
+    tap(200, 300);
+    vi.advanceTimersByTime(200);
+    expect(lastLook()).toMatchObject({ closeUp: null });
   });
 
   it("tells the app when the picture cannot be drawn", () => {

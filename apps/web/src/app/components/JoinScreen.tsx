@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import {
   Headphones,
   Loader2,
-  WandSparkles,
+  ScanFace,
   Video,
   VideoOff,
   Mic,
@@ -1310,7 +1310,7 @@ function JoinScreen({
                           : "bg-[#232327]"
                       }`}
                     >
-                      <WandSparkles size={18} />
+                      <ScanFace size={18} />
                     </button>
                     <button
                       type="button"
