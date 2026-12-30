@@ -366,10 +366,16 @@ export const AI_ENDPOINTS = {
     realtimeCalls: "https://api.openai.com/v1/realtime/calls",
   },
   anthropic: { apiBase: "https://api.anthropic.com" },
-  sarvam: { transcription: "wss://api.sarvam.ai/speech-to-text/ws" },
+  sarvam: {
+    transcription: "wss://api.sarvam.ai/speech-to-text/ws",
+    textLanguage: "https://api.sarvam.ai/text-lid",
+  },
   elevenlabs: { apiBase: "https://api.elevenlabs.io/v1" },
   cloudflare: { workersAi: "https://api.cloudflare.com/client/v4/accounts" },
-  typesafe: { systemOne: "https://api.typesafe.ai/v1/systemone" },
+  typesafe: {
+    systemOne: "https://api.typesafe.ai/v1/systemone",
+    models: "https://api.typesafe.ai/v1/models",
+  },
 } as const;
 
 export const AI_PROVIDERS = {

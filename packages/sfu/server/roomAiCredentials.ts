@@ -6,23 +6,30 @@ import {
   CURRENT_RESPONSE_MODELS,
   getResponseProvider,
   isResponseModel,
+  LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
   type AiEnvironment,
   type AiTextProvider,
   type AiModelCatalog,
 } from "@conclave/ai/models";
+import { DECISION_MODELS } from "@conclave/ai/decisions";
 import { fetchAiModelCatalog } from "@conclave/ai/server";
-import { featureProvider, resolveAiFeatureSettings, validateFeaturePatch, type AiFeature, type RoomAiFeatureSettings } from "@conclave/ai/room-settings";
+import { AI_FEATURES, featureProvider, isAiFeature, resolveAiFeatureSettings, validateFeaturePatch, type AiFeature, type RoomAiFeatureSettings } from "@conclave/ai/room-settings";
 import {
   ROOM_AI_PROVIDERS,
   type RoomAiProvider,
   type RoomAiState,
 } from "@conclave/ai/room";
 
-const isTextProvider = (provider: RoomAiProvider): provider is "openai" | "anthropic" =>
+const isTextProvider = (provider: string): provider is AiTextProvider =>
   provider === "openai" || provider === "anthropic";
 
+const defaultTextModel = (provider: AiTextProvider): string =>
+  CURRENT_RESPONSE_MODELS.find((model) => model.provider === provider)!.id;
+
+type RoomAiKey = { apiKey: string; ownerId: string; textModel: string | null };
+
 export class RoomAiCredentials {
-  #keys = new Map<RoomAiProvider, { apiKey: string; ownerId: string }>();
+  #keys = new Map<RoomAiProvider, RoomAiKey>();
   #assistantModel: string | null = null;
   #features: RoomAiFeatureSettings = {};
   #keyRevision = 0;
@@ -78,7 +85,31 @@ export class RoomAiCredentials {
   }
 
   effectiveFeatureSettings(env: AiEnvironment = {}): RoomAiFeatureSettings {
-    return roomAiFeatureDefaults({...env, ...(this.#assistantModel ? {CONCLAVE_ASSISTANT_MODEL: this.#assistantModel} : {})}, this.featureSettings);
+    const defaults = { ...env, ...(this.#assistantModel ? { CONCLAVE_ASSISTANT_MODEL: this.#assistantModel } : {}) };
+    const settings = roomAiFeatureDefaults(defaults, this.featureSettings);
+    for (const feature of Object.keys(AI_FEATURES).filter(isAiFeature)) {
+      if (this.#features[feature]?.model !== undefined) continue;
+      const { model } = resolveAiFeatureSettings(defaults, feature, settings);
+      const working = this.#workingModel(feature, model, env);
+      if (working !== model) settings[feature] = { ...settings[feature], model: working };
+    }
+    return settings;
+  }
+
+  #contributedModels(feature: AiFeature): string[] {
+    if (AI_FEATURES[feature].kind === "text")
+      return [...this.#keys.values()].flatMap(({ textModel }) => textModel ?? []);
+    const models = feature === "transcription" ? LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS : feature === "answers" ? DECISION_MODELS : [];
+    return models.filter(({ provider }) => this.#keys.has(provider)).map(({ id }) => id);
+  }
+
+  #workingModel(feature: AiFeature, model: string, env: AiEnvironment): string {
+    const contributed = this.#contributedModels(feature);
+    const singlePurpose = contributed.find((id) => !isTextProvider(featureProvider(feature, id)));
+    if (singlePurpose) return singlePurpose;
+    const provider = featureProvider(feature, model);
+    const hasKey = getProviderApiKey(env, provider) || (provider !== "elevenlabs" && this.#keys.has(provider));
+    return hasKey ? model : contributed[0] ?? model;
   }
 
   configureFeature(feature: AiFeature, input: unknown, actorId: string, isHost: boolean, env: AiEnvironment = {}): void {
@@ -115,34 +146,35 @@ export class RoomAiCredentials {
     return this.#keys.get(provider)?.apiKey;
   }
 
-  set(
-    provider: RoomAiProvider,
-    apiKey: string,
-    actorId: string,
-    isHost: boolean,
-    env: AiEnvironment = {},
-    options: { selectDefaultModel?: boolean } = {},
-  ): void {
-    const key = apiKey.trim();
-    if (key.length > 512 || !isProviderApiKey(provider, key))
+  assertCanSet(provider: RoomAiProvider, apiKey: string, actorId: string, isHost: boolean): void {
+    if (apiKey.length > 512 || !isProviderApiKey(provider, apiKey))
       throw new Error(
         provider === "cloudflare"
           ? "Enter a valid Cloudflare account ID and API token."
           : `Enter a valid ${AI_PROVIDERS[provider].label} API key.`,
       );
     this.assertOwner(provider, actorId, isHost);
-    this.#keys.set(provider, { apiKey: key, ownerId: actorId });
+  }
+
+  set(
+    provider: RoomAiProvider,
+    input: string,
+    actorId: string,
+    isHost: boolean,
+    env: AiEnvironment = {},
+    textModel: string | null = isTextProvider(provider) ? defaultTextModel(provider) : null,
+  ): void {
+    const apiKey = input.trim();
+    this.assertCanSet(provider, apiKey, actorId, isHost);
+    this.#keys.set(provider, { apiKey, ownerId: actorId, textModel });
     ++this.#keyRevision;
     if (isTextProvider(provider)) this.#catalogs.delete(provider);
     if (
       !this.hasAssistantModelSelection &&
-      options.selectDefaultModel !== false &&
       isTextProvider(provider) &&
       !getProviderApiKey(env, provider)
     ) {
-      this.#assistantModel = CURRENT_RESPONSE_MODELS.find(
-        (model) => model.provider === provider,
-      )!.id;
+      this.#assistantModel = textModel;
     }
   }
 

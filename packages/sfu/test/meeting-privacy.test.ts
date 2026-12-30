@@ -203,7 +203,9 @@ describe("what each device in a meeting receives", () => {
       expect((await books[1].act("vote", { pollId: poll.value.pollId, optionIds: ["o1"] })).ok).toBe(true));
 
     await member.ask("ai:settings");
-    await host.ask("ai:configure", { roomId: ROOM, provider: "sarvam", apiKey: `sk_${"a".repeat(40)}` }).catch(() => null);
+    vi.stubGlobal("fetch", async () => Response.json({}));
+    await host.ask("ai:configure", { roomId: ROOM, provider: "sarvam", apiKey: `sk_${"a".repeat(40)}` });
+    vi.unstubAllGlobals();
     await guest.ask("ai:settings");
     await member.ask("transcript:getToken");
     await host.ask("browser:launch", { url: "https://example.org" });

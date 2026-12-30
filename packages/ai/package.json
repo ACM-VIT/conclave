@@ -29,6 +29,7 @@
     "#errors": "./src/errors.ts",
     "#request-options": "./src/request-options.ts",
     "#catalog-server": "./src/catalog-server.ts",
+    "#key-check": "./src/key-check.ts",
     "#openai": "./src/providers/openai.ts",
     "#anthropic": "./src/providers/anthropic.ts"
   }
