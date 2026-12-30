@@ -13,6 +13,7 @@ const engine = vi.hoisted(() => ({
   copies: [] as { resources: string[]; fonts: string[] }[],
   drawn: [] as string[],
   scenes: [] as Uint8Array[],
+  imageRooms: [] as number[],
   wantedFonts: [] as string[],
   isBroken: false,
   isSilent: false,
@@ -23,8 +24,9 @@ const engine = vi.hoisted(() => ({
 vi.mock("../src/app/lib/shared-browser/scene-renderer", () => ({
   SceneRenderer: class {
     private readonly copy = { resources: [] as string[], fonts: [] as string[] };
-    constructor() {
+    constructor(_module: WebAssembly.Module, sharpImageRoom: number) {
       engine.copies.push(this.copy);
+      engine.imageRooms.push(sharpImageRoom);
     }
     addResources(batch: Uint8Array) {
       this.copy.resources.push(Buffer.from(batch).toString());
@@ -68,7 +70,7 @@ const pictures = {
 const wasm = () => new Response(EMPTY_MODULE, { headers: { "Content-Type": "application/wasm" } });
 
 beforeEach(() => {
-  Object.assign(engine, { copies: [], drawn: [], scenes: [], wantedFonts: [], isBroken: false, isSilent: false, drawMs: 0, now: 0 });
+  Object.assign(engine, { copies: [], drawn: [], scenes: [], imageRooms: [], wantedFonts: [], isBroken: false, isSilent: false, drawMs: 0, now: 0 });
   requests = [];
   answer = async (path) => (path.endsWith(".wasm") ? wasm() : new Response("font"));
   vi.stubGlobal("fetch", (url: string) => {
@@ -286,6 +288,17 @@ it("draws the page exactly as it came after the renderer failed at a sharp pictu
     expect(engine.scenes.at(-1)).toEqual(scene);
   }
   expect(shown.filter((line) => line.startsWith("page"))).toEqual(Array(3).fill("page 1280x800 in 1280x800"));
+  expect(engine.imageRooms).toEqual([24 * 1024 * 1024, 0]);
+});
+
+it("stays sharp after the page had almost no room for a moment", async () => {
+  painter.lookAt({ room: { width: 2, height: 400 }, closeUp: null });
+  await painter.paint(frame(writeScene({ name: "wide page", width: 1920, height: 360 }), { isReset: true }));
+  painter.lookAt({ room: { width: 3840, height: 720 }, closeUp: null });
+  await vi.waitFor(() => expect(shown.filter((line) => line.startsWith("page"))).toEqual([
+    "page 1920x360 in 2x1",
+    "page 1920x360 in 3840x720",
+  ]));
 });
 
 it.each(["isBroken", "isSilent"] as const)("drops the close-up and asks for the page again when drawing a page at rest fails: %s", async (failure) => {

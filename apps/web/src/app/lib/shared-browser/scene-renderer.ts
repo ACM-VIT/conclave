@@ -8,7 +8,6 @@ const OP_ABANDON_IMAGE = 9;
 const OP_DRAW = 14;
 
 const PICTURE_HEAD_BYTES = 8;
-const SHARP_IMAGE_BYTES = 24 * 1024 * 1024;
 const NOTHING = new Uint8Array();
 
 type RendererExports = {
@@ -25,9 +24,11 @@ const decoder = new TextDecoder();
 
 export class SceneRenderer {
   private readonly engine: RendererExports;
-  private sharpImageRoom = SHARP_IMAGE_BYTES;
 
-  constructor(module: WebAssembly.Module) {
+  constructor(
+    module: WebAssembly.Module,
+    private sharpImageRoom: number,
+  ) {
     this.engine = new WebAssembly.Instance(module).exports as RendererExports;
   }
 

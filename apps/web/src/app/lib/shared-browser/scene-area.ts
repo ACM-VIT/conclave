@@ -79,8 +79,9 @@ class SceneCutter {
     this.at = this.scene.length;
     this.copy();
     const head = viewOf(this.cut);
-    const height = Math.round(this.area.height * this.area.scale);
-    head.setUint32(AT_WIDTH, Math.round(this.area.width * this.area.scale), true);
+    const pixels = (points: number) => Math.max(1, Math.round(points * this.area.scale));
+    const height = pixels(this.area.height);
+    head.setUint32(AT_WIDTH, pixels(this.area.width), true);
     head.setUint32(AT_HEIGHT, height, true);
     if (resourcesAt) head.setUint32(AT_RESOURCES, newResourcesAt, true);
     if (head.getUint32(AT_DRAWN_HEIGHT, true)) head.setUint32(AT_DRAWN_HEIGHT, height, true);

@@ -21,6 +21,7 @@ const MOVING_DETAIL = [1, 0.75, 0.5];
 const ROOM_TO_SHARPEN = 1.5;
 const SHARPEN_AFTER_MS = 200;
 const ROUNDING = 0.5;
+const SHARP_IMAGE_BYTES = 24 * 1024 * 1024;
 
 export type PictureFrame = {
   showPage: (picture: Picture, page: SharedBrowserPageSize) => void;
@@ -127,7 +128,7 @@ export class ScenePainter {
     const parts = splitSharedBrowserBody(header, await unzip(compressedBody));
     if (!parts) return false;
     if (header.isReset) {
-      this.scenes = new SceneRenderer(renderer);
+      this.scenes = new SceneRenderer(renderer, this.isPlain ? 0 : SHARP_IMAGE_BYTES);
       this.scene = null;
     }
     const { scenes } = this;
