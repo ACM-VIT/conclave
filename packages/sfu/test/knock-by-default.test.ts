@@ -2120,6 +2120,7 @@ describe.skipIf(!redisServerPath)("knockers waiting on an SFU when the next meet
         ...config,
         instanceId,
         instancePublicUrl: `http://${instanceId}.test`,
+        instanceDirectUrl: `https://${instanceId}-direct.test`,
         socket: { ...config.socket, redisUrl: `redis://127.0.0.1:${redis!.port}` },
         roomRegistry: { ...config.roomRegistry, keyPrefix: `knock:${process.pid}:${prefix}` },
       });
@@ -2134,6 +2135,16 @@ describe.skipIf(!redisServerPath)("knockers waiting on an SFU when the next meet
       ([event, sent]) =>
         event === "serverRestarting" && (sent as { reconnecting?: boolean }).reconnecting === true,
     ) && member.peer.disconnect.mock.calls.length > 0;
+
+  it("lets every SFU name the direct address of the one that has the room", async () => {
+    const { a, b } = await twoSfus();
+    const room = { channelId: CHANNEL, clientId: "conclave", roomId: "abc-mnop-xyz" };
+    const directUrl = "https://sfu-a-direct.test";
+    await a.roomRegistry.reservePlacement(room);
+    expect(await b.roomRegistry.getPlacement(CHANNEL)).toMatchObject({ directUrl });
+    await a.roomRegistry.claimRoom(room);
+    expect(await b.roomRegistry.getOwner(CHANNEL)).toMatchObject({ directUrl });
+  });
 
   it("tells an SFU whether a renewal kept its lease unbroken or had to claim the code again", async () => {
     const { a } = await twoSfus();

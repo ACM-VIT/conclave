@@ -1,3 +1,4 @@
+import type { JoinTransports, JoinTransportsRequest } from "@conclave/meeting-core/join-transports";
 import type { WebRtcTransport } from "mediasoup/types";
 import type { Client } from "../../../config/classes/Client.js";
 import type { Room } from "../../../config/classes/Room.js";
@@ -19,6 +20,9 @@ import type { ConnectionContext } from "../context.js";
 import { connectWebRtcTransportOnce } from "../transportConnect.js";
 import { respond } from "./ack.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { withDeadline } from "../../rooms.js";
+
+const JOIN_TRANSPORTS_DEADLINE_MS = 1_000;
 
 const MAX_TRANSPORT_ID_LENGTH = 256;
 const CONTROL_CHARACTER_PATTERN = /[\u0000-\u001f\u007f]/;
@@ -81,6 +85,61 @@ const attachTransportIfSeatIsCurrent = (
   return true;
 };
 
+const describeTransport = (transport: WebRtcTransport): CreateTransportResponse => ({
+  id: transport.id,
+  iceParameters: transport.iceParameters,
+  iceCandidates: transport.iceCandidates,
+  dtlsParameters: transport.dtlsParameters,
+});
+
+export const openJoinTransports = async (
+  context: ConnectionContext,
+  seat: { room: Room; client: Client },
+  request: JoinTransportsRequest,
+): Promise<JoinTransports<CreateTransportResponse>> => {
+  const { room, client } = seat;
+  const open = async (
+    direction: "producer" | "consumer",
+    event: "createProducerTransport" | "createConsumerTransport",
+  ): Promise<WebRtcTransport | null> => {
+    if (!takeToken(context.socket, event, RATE_LIMITS.transportCreate)) return null;
+    let isLate = false;
+    const opening = (async () => {
+      try {
+        const transport = await room.createWebRtcTransport(direction);
+        if (isLate) {
+          transport.close();
+          return null;
+        }
+        return attachTransportIfSeatIsCurrent(context, { room, client, transport, direction })
+          ? transport
+          : null;
+      } catch (error) {
+        Logger.warn(`Could not open a ${direction} transport with the join`, error);
+        return null;
+      }
+    })();
+    const transport = await withDeadline(opening, null, JOIN_TRANSPORTS_DEADLINE_MS);
+    isLate = true;
+    return transport;
+  };
+  const [producer, consumer] = await Promise.all([
+    request.producer && !client.isObserver ? open("producer", "createProducerTransport") : null,
+    request.consumer ? open("consumer", "createConsumerTransport") : null,
+  ]);
+  return {
+    ...(producer
+      ? {
+          producer: {
+            ...describeTransport(producer),
+            producerIds: client.reserveProducerIds(producer.id),
+          },
+        }
+      : {}),
+    ...(consumer ? { consumer: describeTransport(consumer) } : {}),
+  };
+};
+
 export const registerTransportHandlers = (context: ConnectionContext): void => {
   const { socket } = context;
 
@@ -122,12 +181,7 @@ export const registerTransportHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        respond(callback, {
-          id: transport.id,
-          iceParameters: transport.iceParameters,
-          iceCandidates: transport.iceCandidates,
-          dtlsParameters: transport.dtlsParameters,
-        });
+        respond(callback, describeTransport(transport));
       } catch (error) {
         Logger.error("Error creating producer transport:", error);
         respond(callback, { error: (error as Error).message });
@@ -167,12 +221,7 @@ export const registerTransportHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        respond(callback, {
-          id: transport.id,
-          iceParameters: transport.iceParameters,
-          iceCandidates: transport.iceCandidates,
-          dtlsParameters: transport.dtlsParameters,
-        });
+        respond(callback, describeTransport(transport));
       } catch (error) {
         Logger.error("Error creating consumer transport:", error);
         respond(callback, { error: (error as Error).message });

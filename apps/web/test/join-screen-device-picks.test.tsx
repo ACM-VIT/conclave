@@ -4,6 +4,7 @@ import { act, lazy, Suspense, useState, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
+import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
 import { clearRejoinIntent, readRejoinIntent, saveRejoinIntent } from "../src/app/lib/rejoin-intent";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
 
@@ -158,6 +159,8 @@ function Meeting() {
         isAdmin={false}
         enableRoomRouting
         forceJoinOnly={false}
+        earlyConnections={NO_EARLY_CONNECTIONS}
+        joinMode="meeting"
         clientId={ROOM.clientId}
         showPermissionHint={false}
         rooms={[]}

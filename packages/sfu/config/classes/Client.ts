@@ -13,6 +13,7 @@ import {
   type ClientMediaCapabilities,
   type NormalizedWebcamCodecCapabilities,
 } from "../../server/webcamCodecPolicy.js";
+import type { ReservedProducerIds } from "@conclave/meeting-core/join-transports";
 
 export interface ClientOptions {
   id: string;
@@ -108,6 +109,7 @@ export class Client {
 
   public producerTransport: WebRtcTransport | null = null;
   public consumerTransport: WebRtcTransport | null = null;
+  private reservedProducerIds: { transportId: string; ids: Map<string, MediaKind> } | null = null;
 
   public producers: Map<ProducerKey, Producer> = new Map();
   private producerKeysById: Map<string, ProducerKey> = new Map();
@@ -175,6 +177,21 @@ export class Client {
 
   get isObserver(): boolean {
     return this.isWebinarAttendee;
+  }
+
+  reserveProducerIds(transportId: string): ReservedProducerIds {
+    const ids = { audio: randomUUID(), video: randomUUID() };
+    this.reservedProducerIds = {
+      transportId,
+      ids: new Map([[ids.audio, "audio"], [ids.video, "video"]]),
+    };
+    return ids;
+  }
+
+  takeReservedProducerId(transportId: string, kind: MediaKind, producerId: unknown): boolean {
+    const reserved = this.reservedProducerIds;
+    if (typeof producerId !== "string" || reserved?.transportId !== transportId) return false;
+    return reserved.ids.get(producerId) === kind && reserved.ids.delete(producerId);
   }
 
   addProducer(producer: Producer): Producer | null {

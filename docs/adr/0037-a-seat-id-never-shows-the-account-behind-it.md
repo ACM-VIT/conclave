@@ -47,6 +47,7 @@ A name is checked before it is cut to a length, because the first 40 characters 
 - `packages/sfu/config/classes/Room.ts`: `publicUserKey`, `namedUserKey`, `lastNameOf`
 - `packages/sfu/server/admin/controlPlane.ts`: `resolveUserKeys`, `toAccessLists`
 - `packages/sfu/server/scheduledWebinarScheduler.ts`: `attendeeRoomIdOf`
-- `apps/web/src/app/api/sfu/join/route.ts`: `publicUserKey`, `routedRoomSchema`
+- `apps/web/src/app/api/sfu/join/route.ts`: `publicUserKey`
+- `packages/meeting-core/src/room-entry.ts`: `roomEntrySchema`
 - `apps/conclave-skip/Sources/Conclave/Core/Session/MeetingSessionPolicies.swift`: `JoinIdentityPolicy`
 - `packages/sfu/test/meeting-privacy.test.ts`, `packages/sfu/test/meeting-rights.test.ts`, `packages/sfu/test/public-booking-privacy.test.ts`

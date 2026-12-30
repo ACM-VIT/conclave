@@ -3,6 +3,12 @@ import {
   buildControlsConfig,
   type ControlsBarProps,
 } from "../src/app/components/controls-config";
+import {
+  buildPaletteActions,
+  type PaletteDevices,
+} from "../src/app/components/command-palette-actions";
+
+const NO_DEVICES: PaletteDevices = { audioInput: [], audioOutput: [], videoInput: [] };
 
 const noop = () => {};
 const noopAsync = async () => true;
@@ -37,6 +43,19 @@ describe("microphone control", () => {
 
     expect(mic?.label).toBe(label);
     expect(mic?.loading).not.toBe(true);
+  });
+
+  it("says a chosen microphone is not sending yet, and can still be muted", () => {
+    const starting = { ...buildProps(false), isMicrophoneStarting: true };
+    const mic = buildControlsConfig(starting).center.find((control) => control.id === "mic");
+    expect(mic).toMatchObject({ label: "Mute, microphone starting", loading: true, disabled: false });
+    expect(buildPaletteActions(starting, NO_DEVICES).find((action) => action.id === "mic")?.disabled).toBe(false);
+  });
+
+  it("shows a muted microphone as muted while its path opens", () => {
+    const muted = { ...buildProps(true), isMicrophoneStarting: true };
+    const mic = buildControlsConfig(muted).center.find((control) => control.id === "mic");
+    expect(mic).toMatchObject({ label: "Unmute", loading: false, variant: "muted" });
   });
 });
 
