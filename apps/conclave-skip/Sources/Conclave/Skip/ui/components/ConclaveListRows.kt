@@ -1,7 +1,6 @@
 package conclave.module
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,14 +47,6 @@ internal fun ConclaveValueRow(title: String, value: String, identifier: String, 
 }
 
 @Composable
-internal fun ConclaveNavigationRow(title: String, identifier: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        modifier = modifier.testTag(identifier).clickable(role = Role.Button, onClick = onClick),
-    )
-}
-
-@Composable
 internal fun Modifier.conclaveSwitch(value: Boolean, enabled: Boolean = true, onValueChange: (Boolean) -> Unit): Modifier {
     val haptics = rememberConclaveHaptics()
     return toggleable(value = value, enabled = enabled, role = Role.Switch) { on ->
@@ -72,14 +63,6 @@ internal fun ConclaveToggleRow(
         headlineContent = { ConclaveText(title, line = "$identifier.title") },
         trailingContent = { Switch(checked = checked, onCheckedChange = null) },
         modifier = modifier.testTag(identifier).conclaveSwitch(value = checked, onValueChange = onCheckedChange),
-    )
-}
-
-@Composable
-internal fun ConclaveDestructiveRow(title: String, identifier: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title", color = MaterialTheme.colorScheme.error) },
-        modifier = modifier.testTag(identifier).clickable(role = Role.Button, onClick = onClick),
     )
 }
 
