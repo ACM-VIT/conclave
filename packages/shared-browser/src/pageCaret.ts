@@ -26,6 +26,7 @@ const TEXT_STYLES = [
     "text-transform",
     "tab-size",
     "direction",
+    "unicode-bidi",
 ];
 const LEFT_TO_RIGHT_MARK = "\u200e";
 const RIGHT_TO_LEFT_MARK = "\u200f";
@@ -72,31 +73,45 @@ const copyOf = (field: HTMLTextAreaElement) => {
     box.style.lineHeight = `${LINE_HEIGHT}`;
     box.style.fontVariantLigatures = "none";
     host.attachShadow({ mode: "closed" }).append(box);
-    return { host, box, isRightToLeft: style.direction === "rtl", rowHeight: LINE_HEIGHT * parseFloat(style.fontSize) };
+    return { host, box, style, rowHeight: LINE_HEIGHT * parseFloat(style.fontSize) };
+};
+
+const isLineRightToLeft = (line: string, { direction, unicodeBidi }: CSSStyleDeclaration): boolean => {
+    const letter = unicodeBidi === "plaintext" ? /\p{L}/u.exec(line)?.[0] : undefined;
+    return letter ? RIGHT_TO_LEFT.test(letter) : direction === "rtl";
 };
 
 const byRow =
     (field: HTMLTextAreaElement): Measure =>
     (line, offsets) => {
-        const { host, box, isRightToLeft, rowHeight } = copyOf(field);
-        const endsLeftward = runsLeft(line, characterBefore(line, line.length), isRightToLeft);
-        const text = line + (endsLeftward ? RIGHT_TO_LEFT_MARK : LEFT_TO_RIGHT_MARK);
-        const ends = offsets.map((offset) => characterAfter(text, offset));
-        const marks = offsets.map((offset, index) => {
-            const mark = document.createElement("span");
-            mark.textContent = text.slice(offset, ends[index]);
-            return mark;
-        });
-        const between = marks.flatMap((mark, index) => [mark, text.slice(ends[index], offsets[index + 1])]);
-        box.append(text.slice(0, offsets[0]), ...between);
+        const { host, box, style, rowHeight } = copyOf(field);
+        const isRightToLeft = isLineRightToLeft(line, style);
+        const endsInSpace = /\s$/.test(line);
+        const text = endsInSpace ? line : line + (isRightToLeft ? RIGHT_TO_LEFT_MARK : LEFT_TO_RIGHT_MARK);
+        const last = characterBefore(text, text.length);
+        const marks = new Map(
+            offsets.map((offset) => {
+                const start = Math.min(offset, last);
+                const mark = document.createElement("span");
+                mark.textContent = text.slice(start, characterAfter(text, start));
+                return [start, mark] as const;
+            }),
+        );
+        let written = 0;
+        for (const [start, mark] of marks) {
+            box.append(text.slice(written, start), mark);
+            written = start + (mark.textContent?.length ?? 0);
+        }
+        box.append(text.slice(written));
         document.documentElement.append(host);
         try {
             const origin = box.getBoundingClientRect();
-            return marks.map((mark, index) => {
+            return offsets.map((offset) => {
+                const mark = marks.get(Math.min(offset, last)) as HTMLElement;
                 const { top, left, right, height } = mark.getBoundingClientRect();
                 if (height === 0) throw new Error("The browser did not lay out the text");
-                const edge = runsLeft(line, offsets[index], isRightToLeft) ? right : left;
-                return { row: Math.floor((top - origin.top) / rowHeight), x: edge - origin.left };
+                const isRightEdge = endsInSpace && offset > last ? !isRightToLeft : runsLeft(line, offset, isRightToLeft);
+                return { row: Math.floor((top - origin.top) / rowHeight), x: (isRightEdge ? right : left) - origin.left };
             });
         } finally {
             host.remove();

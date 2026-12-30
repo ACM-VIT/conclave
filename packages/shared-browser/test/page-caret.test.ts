@@ -133,27 +133,35 @@ test("the cursor moves over wrapped rows as Chrome moves it, give or take a char
     assert.equal(await page.$eval("html", (html) => html.children.length), 2);
 });
 
-const LINE_PAIRS = [
-    ["Hebrew in a Hebrew field", "rtl", "שלום עולם טוב מאוד", "שלום עולם טוב מאוד"],
-    ["English in a Hebrew field", "rtl", "one two three four", "one two three four"],
-    ["Hebrew in an English field", "ltr", "שלום עולם טוב מאוד", "שלום עולם טוב מאוד"],
-    ["English above Hebrew", "rtl", "one two three four", "שלום עולם טוב מאוד"],
-    ["Arabic digits", "rtl", "١٢٣٤٥٦٧٨٩٠١٢٣٤", "١٢٣٤٥٦٧٨٩٠١٢٣٤"],
-    ["Arabic digits in an English field", "ltr", "١٢٣٤٥٦٧٨٩٠١٢٣٤", "١٢٣٤٥٦٧٨٩٠١٢٣٤"],
-    ["digits in a Hebrew field", "rtl", "1234567890 1234", "1234567890 1234"],
-    ["Hebrew with English and numbers", "rtl", "שלום one 12 עולם", "שלום one 12 עולם"],
-    ["an English sentence in a Hebrew field", "rtl", "one two three.", "one two three."],
+const UP_AND_DOWN = [
+    ["Hebrew in a Hebrew field", "rtl", 7, "שלום עולם טוב מאוד", "שלום עולם טוב מאוד"],
+    ["English in a Hebrew field", "rtl", 7, "one two three four", "one two three four"],
+    ["Hebrew in an English field", "ltr", 7, "שלום עולם טוב מאוד", "שלום עולם טוב מאוד"],
+    ["English above Hebrew", "rtl", 7, "one two three four", "שלום עולם טוב מאוד"],
+    ["Arabic digits", "rtl", 7, "١٢٣٤٥٦٧٨٩٠١٢٣٤", "١٢٣٤٥٦٧٨٩٠١٢٣٤"],
+    ["Arabic digits in an English field", "ltr", 7, "١٢٣٤٥٦٧٨٩٠١٢٣٤", "١٢٣٤٥٦٧٨٩٠١٢٣٤"],
+    ["digits in a Hebrew field", "rtl", 7, "1234567890 1234", "1234567890 1234"],
+    ["Hebrew with English and numbers", "rtl", 7, "שלום one 12 עולם", "שלום one 12 עולם"],
+    ["an English sentence in a Hebrew field", "rtl", 7, "one two three.", "one two three."],
+    ["Hebrew inside English", "ltr", 16, "Note: שלום עולם טוב מאוד here", "Note: שלום עולם טוב מאוד here"],
+    ["English inside Hebrew", "rtl", 14, "הערה: hello world today כאן", "הערה: hello world today כאן"],
+    ["the end of English that ends in Hebrew", "ltr", 15, "hello שלום עולם", "hello world today"],
+    ["the end of Hebrew that ends in English", "rtl", 16, "שלום hello world", "שלום עולם טוב מאוד"],
+    ["a field that follows each line, Hebrew first", "auto", 7, "שלום עולם טוב מאוד", "one two three four"],
+    ["a field that follows each line, English first", "auto", 7, "one two three four", "שלום עולם טוב מאוד"],
+    ["a line that ends in a space", "ltr", 18, "one two three four ", "one two three four"],
 ] as const;
 
 test("Up and Down keep the column whichever way the text runs", { skip: skipWithoutChrome }, async (t) => {
     const { url, page, press } = await openShared(t, `<textarea style="width: 400px; height: 100px; font: 16px sans-serif"></textarea>`);
     const untouched = await (await launchChrome(t)).newPage();
     await untouched.goto(url);
-    for (const [name, direction, first, second] of LINE_PAIRS) {
+    const wrong: string[] = [];
+    for (const [name, direction, from, first, second] of UP_AND_DOWN) {
         const value = `${first}\n${second}`;
         for (const each of [page, untouched]) {
             await each.$eval("textarea", (field, way, text) => ((field.dir = way), (field.value = text)), direction, value);
-            await putCursor(each, 7);
+            await putCursor(each, from);
         }
         for (const [key, keyCode] of [["ArrowDown", 40], ["ArrowUp", 38]] as const) {
             await untouched.keyboard.press(key);
@@ -161,9 +169,31 @@ test("Up and Down keep the column whichever way the text runs", { skip: skipWith
             const [expected] = await selectionOf(untouched)();
             const isNear = ([at]: number[]) => Math.abs(at - expected) <= 1;
             const now = await settled(selectionOf(page), isNear);
-            assert.ok(isNear(now), `${name}, ${key}: ${now} and not ${expected}`);
+            if (!isNear(now)) wrong.push(`${name}, ${key}: ${now} and not ${expected}`);
         }
     }
+    assert.deepEqual(wrong, []);
+});
+
+test("a space that hangs past the edge does not make a row of its own", { skip: skipWithoutChrome }, async (t) => {
+    const { url, page, press } = await openShared(
+        t,
+        `<textarea style="width: 100px; height: 200px; font: 16px monospace; padding: 0; border: 0">abcdefghij \n1234567890</textarea>`,
+    );
+    const untouched = await (await launchChrome(t)).newPage();
+    await untouched.goto(url);
+    for (const [from, key, keyCode] of [[11, "Home", 36], [5, "ArrowDown", 40], [5, "End", 35], [17, "ArrowUp", 38]] as const) {
+        await putCursor(untouched, from);
+        await putCursor(page, from);
+        await untouched.keyboard.press(key);
+        press(key, keyCode);
+        const [expected] = await selectionOf(untouched)();
+        const now = await settled(selectionOf(page), ([at]) => at === expected);
+        assert.equal(now[0], expected, `${key} from ${from}`);
+    }
+    await putCursor(page, 11);
+    press("Backspace", 8, CTRL | SHIFT);
+    await becomes(fieldState(page), "abcdefghij \n1234567890|0-11");
 });
 
 test("a page that handles a word delete keeps the cursor it chose", { skip: skipWithoutChrome }, async (t) => {

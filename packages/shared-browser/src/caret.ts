@@ -94,7 +94,7 @@ const closest = (line: string, from: number, to: number, goalX: number, measure:
     for (;;) {
         const offsets = marksBetween(line, low, high, ROW);
         const gaps = measure(line, offsets).map(({ x }) => Math.abs(x - goalX));
-        const best = gaps.indexOf(Math.min(...gaps));
+        const best = gaps.lastIndexOf(Math.min(...gaps));
         if (high - low <= ROW) return offsets[best];
         low = offsets[Math.max(0, best - 1)];
         high = offsets[Math.min(offsets.length - 1, best + 1)];
