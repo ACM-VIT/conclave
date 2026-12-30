@@ -222,8 +222,9 @@ painter.onmessage = ({ data: news }: MessageEvent<PainterNews>) => {
     case "closeUp":
       showCloseUp(news);
       return;
+    case "lost":
     case "failed":
-      app.tell({ type: "failed" });
+      app.tell(news);
   }
 };
 

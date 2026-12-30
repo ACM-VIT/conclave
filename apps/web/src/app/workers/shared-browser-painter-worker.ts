@@ -37,6 +37,7 @@ const frameOn = (canvas: OffscreenCanvas): PictureFrame => {
       if (hasCloseUp) tell({ type: "closeUp", closeUp: null });
       hasCloseUp = false;
     },
+    lost: () => tell({ type: "lost" }),
   };
 };
 

@@ -17,7 +17,7 @@ The commands are shapes and glyphs, so they can be drawn at any size. Before eac
 
 The page is drawn with as many pixels as the screen has for it. A phone that is zoomed in gets a second picture of only the visible part, laid over the first. The first stays underneath, so moving the page never shows a gap. The second is asked for again once the page has rested for 120 ms.
 
-A page that is slow to draw is drawn with three quarters or half of the detail while it changes, so that a frame takes about 50 ms. It is drawn fully 200 ms after the last change. If the renderer fails, the pictures that follow are drawn at one pixel per point.
+A page that is slow to draw is drawn with three quarters or half of the detail while it changes, so that a frame takes about 50 ms. It is drawn fully 200 ms after the last change. If the renderer fails, the commands are drawn exactly as they came from then on, at one pixel per point and with no close-up. A failed renderer has lost the page's images, and a page at rest sends no new frame, so the viewer then watches again and gets the whole page.
 
 Photos arrive in the size of the original file, with the size they are shown at. The renderer shrinks them to that size. We double the size in that note while the photos of a page fit in 24 MB, which is half of what the renderer keeps.
 

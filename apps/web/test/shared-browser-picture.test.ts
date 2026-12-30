@@ -31,6 +31,8 @@ let isHidden: boolean;
 let onFailed: ReturnType<typeof vi.fn<() => void>>;
 let stop: () => void;
 let stage: { width: number; height: number };
+let screens: EventTarget[];
+let asked: string[];
 
 const link = {
   watch: (onFrame: FrameListener) => {
@@ -56,6 +58,13 @@ beforeEach(() => {
   onFailed = vi.fn();
   stage = { width: 700, height: 400 };
   vi.stubGlobal("devicePixelRatio", 2);
+  screens = [];
+  asked = [];
+  vi.stubGlobal("matchMedia", (query: string) => {
+    asked.push(query);
+    screens.push(new EventTarget());
+    return screens.at(-1);
+  });
   frame = document.createElement("div");
   vi.spyOn(frame, "getBoundingClientRect").mockImplementation(() => stage as DOMRect);
   stop = showPagePicture({
@@ -94,6 +103,25 @@ it("asks for as many pixels as the screen has, before the first frame and after 
   vi.advanceTimersByTime(1_000);
   expect(looks()).toHaveLength(2);
   expect(looks()[1]).toMatchObject({ room: { width: 1800, height: 1000 } });
+});
+
+it("asks for more pixels on a screen that has more of them", () => {
+  vi.stubGlobal("devicePixelRatio", 3);
+  screens.at(-1)?.dispatchEvent(new Event("change"));
+  vi.advanceTimersByTime(1_000);
+  expect(FakeWorker.last.orders.at(-1)).toMatchObject({ type: "look", room: { width: 2100, height: 1200 } });
+  expect(asked).toEqual(["(resolution: 2dppx)", "(resolution: 3dppx)"]);
+});
+
+it("watches again from the start when the painter lost the page, but not for a tab nobody looks at", () => {
+  const first = listener;
+  FakeWorker.last.say({ type: "lost" });
+  expect(listener).not.toBeNull();
+  expect(listener).not.toBe(first);
+  setHidden(true);
+  vi.advanceTimersByTime(15_000);
+  FakeWorker.last.say({ type: "lost" });
+  expect(listener).toBeNull();
 });
 
 it("stops the frames of a tab nobody has looked at for a while and starts them again", () => {

@@ -174,6 +174,21 @@ struct SharedBrowserPageTests {
         rig.clock.finish()
     }
 
+    @Test func aPageThatLostItsDrawingIsSentEverythingAgainUnderTheOldPicture() {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.startPage()
+        rig.draw()
+        let first = rig.page.model.pageKey
+        rig.page.heard(#"{"type":"lost"}"#, key: first)
+        #expect(rig.commands == [.watch(1), .unwatch, .watch(2)])
+        #expect(rig.page.model.hasPicture && rig.page.model.notice == .none && rig.page.model.pageKey == first)
+        rig.page.apply(inputs(connected: false))
+        rig.page.heard(#"{"type":"lost"}"#, key: first)
+        #expect(rig.commands.last == .unwatch && rig.watches() == 2)
+        rig.clock.finish()
+    }
+
     @Test func aRefusedWatchIsAskedAgain() async {
         let rig = Rig()
         rig.page.apply(inputs())

@@ -20,11 +20,13 @@ const SMOOTH_DRAW_MS = 50;
 const MOVING_DETAIL = [1, 0.75, 0.5];
 const ROOM_TO_SHARPEN = 1.5;
 const SHARPEN_AFTER_MS = 200;
+const ROUNDING = 0.5;
 
 export type PictureFrame = {
   showPage: (picture: Picture, page: SharedBrowserPageSize) => void;
   showCloseUp: (picture: Picture, area: SceneArea) => void;
   hideCloseUp: () => void;
+  lost: () => void;
 };
 
 export type Look = { room: PictureRoom; closeUp: SceneArea | null };
@@ -33,20 +35,21 @@ const pixelsIn = ({ width, height, scale }: SceneArea) => width * height * scale
 
 const withDetail = (area: SceneArea, detail: number): SceneArea => ({ ...area, scale: area.scale * detail });
 
-const wholePage = (page: SharedBrowserPageSize, room: PictureRoom): SceneArea => {
-  const { scale } = fitPage({ left: 0, top: 0, ...room }, page);
-  return {
-    left: 0,
-    top: 0,
-    ...page,
-    scale: Math.min(
-      scale,
-      MAX_PICTURE_SIDE / page.width,
-      MAX_PICTURE_SIDE / page.height,
-      Math.sqrt(MAX_PICTURE_PIXELS / (page.width * page.height)),
-    ),
-  };
-};
+const withinLimits = (area: SceneArea): SceneArea => ({
+  ...area,
+  scale: Math.min(
+    area.scale,
+    MAX_PICTURE_SIDE / area.width,
+    MAX_PICTURE_SIDE / area.height,
+    Math.sqrt(MAX_PICTURE_PIXELS / (area.width * area.height)),
+  ),
+});
+
+const wholePage = (page: SharedBrowserPageSize, room: PictureRoom): SceneArea =>
+  withinLimits({ left: 0, top: 0, ...page, scale: fitPage({ left: 0, top: 0, ...room }, page).scale });
+
+const isOnPage = ({ left, top, width, height }: SceneArea, page: SharedBrowserPageSize) =>
+  left + width <= page.width + ROUNDING && top + height <= page.height + ROUNDING;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -151,8 +154,8 @@ export class ScenePainter {
     clearTimeout(this.sharpenTimer);
     const page = sceneSize(scene.bytes);
     const whole = look ? wholePage(page, look.room) : { left: 0, top: 0, ...page, scale: 1 };
-    const closeUp = look?.closeUp ?? null;
-    this.detail = isMoving ? this.smoothDetail(pixelsIn(whole) + (closeUp ? pixelsIn(closeUp) : 0)) : 1;
+    const closeUp = look?.closeUp && isOnPage(look.closeUp, page) ? withinLimits(look.closeUp) : null;
+    this.detail = isMoving && look ? this.smoothDetail(pixelsIn(whole) + (closeUp ? pixelsIn(closeUp) : 0)) : 1;
     if (this.detail < 1) this.sharpenTimer = setTimeout(() => this.drawAgain(), SHARPEN_AFTER_MS);
     if (!this.drawPage(scenes, scene.bytes, withDetail(whole, this.detail))) return false;
     if (!closeUp || !this.drawCloseUp(scenes, scene.bytes, withDetail(closeUp, this.detail))) this.frame.hideCloseUp();
@@ -170,7 +173,7 @@ export class ScenePainter {
   private drawPage(scenes: SceneRenderer, scene: Uint8Array, area: SceneArea): boolean {
     if (this.shown?.scene === scene && this.shown.scale === area.scale) return true;
     const isDrawn = this.timed(area, () =>
-      scenes.draw(cutScene(scene, area) ?? scene, (picture) => this.frame.showPage(picture, sceneSize(scene))),
+      scenes.draw(area.scale === 1 ? scene : (cutScene(scene, area) ?? scene), (picture) => this.frame.showPage(picture, sceneSize(scene))),
     );
     this.shown = isDrawn ? { scene, scale: area.scale } : null;
     return isDrawn;
@@ -190,12 +193,22 @@ export class ScenePainter {
   }
 
   private drawAgain(): void {
-    this.enqueue(() => this.draw(false)).catch(() => this.startOverPlainly());
+    this.redraw(() => this.draw(false));
+  }
+
+  private redraw(task: () => unknown): void {
+    this.enqueue(task).catch(() => {
+      this.startOverPlainly();
+      this.frame.lost();
+    });
   }
 
   private startOverPlainly(): void {
+    clearTimeout(this.sharpenTimer);
     this.scenes = null;
+    this.shown = null;
     this.isPlain = true;
+    this.frame.hideCloseUp();
   }
 
   private nextScene(header: SharedBrowserFrameHeader, received: Uint8Array): Uint8Array | null {
@@ -237,7 +250,7 @@ export class ScenePainter {
   }
 
   private askForMissingFonts(): void {
-    this.enqueue(() => this.redrawWithNewFonts()).catch(() => undefined);
+    this.redraw(() => this.redrawWithNewFonts());
   }
 
   private redrawWithNewFonts(): void {

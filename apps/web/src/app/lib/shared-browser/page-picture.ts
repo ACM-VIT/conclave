@@ -69,11 +69,22 @@ export const showPagePicture = ({
     lookTimer = setTimeout(look, LOOK_AFTER_MS);
   };
   const resizes = new ResizeObserver(lookSoon);
+  let screen: MediaQueryList | null = null;
+  const followScreen = () => {
+    screen?.removeEventListener("change", changeScreen);
+    screen = matchMedia(`(resolution: ${devicePixelRatio}dppx)`);
+    screen.addEventListener("change", changeScreen);
+  };
+  const changeScreen = () => {
+    followScreen();
+    lookSoon();
+  };
   const stop = () => {
     clearTimeout(hiddenTimer);
     clearTimeout(lookTimer);
     resizes.disconnect();
     window.removeEventListener("resize", lookSoon);
+    screen?.removeEventListener("change", changeScreen);
     document.removeEventListener("visibilitychange", followVisibility);
     rest();
     painter.terminate();
@@ -95,6 +106,11 @@ export const showPagePicture = ({
         return;
       case "closeUp":
         return;
+      case "lost":
+        if (!stopWatching) return;
+        rest();
+        watch();
+        return;
       case "failed":
         fail();
     }
@@ -105,6 +121,7 @@ export const showPagePicture = ({
   look();
   resizes.observe(frame);
   window.addEventListener("resize", lookSoon);
+  followScreen();
   document.addEventListener("visibilitychange", followVisibility);
   followVisibility();
 

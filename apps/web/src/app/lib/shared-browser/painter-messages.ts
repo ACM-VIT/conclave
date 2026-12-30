@@ -12,4 +12,5 @@ export type PainterNews =
   | { type: "drawn"; id: number; isDrawn: boolean }
   | { type: "size"; width: number; height: number }
   | { type: "closeUp"; closeUp: { area: Box; picture: ImageBitmap } | null }
+  | { type: "lost" }
   | { type: "failed" };

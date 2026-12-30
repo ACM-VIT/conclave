@@ -12,6 +12,7 @@ import { readScene, writeScene } from "./support/shared-browser-scene";
 const engine = vi.hoisted(() => ({
   copies: [] as { resources: string[]; fonts: string[] }[],
   drawn: [] as string[],
+  scenes: [] as Uint8Array[],
   wantedFonts: [] as string[],
   isBroken: false,
   drawMs: 0,
@@ -37,6 +38,7 @@ vi.mock("../src/app/lib/shared-browser/scene-renderer", () => ({
       if (engine.isBroken) throw new Error("unreachable");
       const { width, height, name } = readScene(scene);
       engine.drawn.push(name);
+      engine.scenes.push(scene);
       engine.now += engine.drawMs;
       show({ width, height, pixels: new Uint8ClampedArray() });
       return true;
@@ -46,6 +48,7 @@ vi.mock("../src/app/lib/shared-browser/scene-renderer", () => ({
 
 const EMPTY_MODULE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
 const SHA = "b".repeat(64);
+const MOVED_LAYER = new Uint8Array([2, 0, 2, 0, 0, 0, 0, 8, 0, 8, 0, 3]);
 
 let requests: string[];
 let answer: (path: string) => Promise<Response>;
@@ -57,12 +60,13 @@ const pictures = {
     void shown.push(`page ${page.width}x${page.height} in ${width}x${height}`),
   showCloseUp: ({ width, height }: Picture) => void shown.push(`close-up in ${width}x${height}`),
   hideCloseUp: () => void shown.push("no close-up"),
+  lost: () => void shown.push("lost"),
 };
 
 const wasm = () => new Response(EMPTY_MODULE, { headers: { "Content-Type": "application/wasm" } });
 
 beforeEach(() => {
-  Object.assign(engine, { copies: [], drawn: [], wantedFonts: [], isBroken: false, drawMs: 0, now: 0 });
+  Object.assign(engine, { copies: [], drawn: [], scenes: [], wantedFonts: [], isBroken: false, drawMs: 0, now: 0 });
   requests = [];
   answer = async (path) => (path.endsWith(".wasm") ? wasm() : new Response("font"));
   vi.stubGlobal("fetch", (url: string) => {
@@ -267,11 +271,39 @@ it("still shows a page whose commands it cannot scale", async () => {
   expect(shown).toEqual(["page 1280x800 in 1280x800", "no close-up"]);
 });
 
-it("stops asking for a sharp picture after the renderer failed at one", async () => {
+it("draws the page exactly as it came after the renderer failed at a sharp picture, also when that is slow", async () => {
   painter.lookAt({ room: { width: 2560, height: 1600 }, closeUp: null });
   engine.isBroken = true;
   await expect(painter.paint(frame("scene one", { isReset: true }))).resolves.toBe(false);
   engine.isBroken = false;
-  await expect(painter.paint(frame("scene one", { isReset: true }))).resolves.toBe(true);
-  expect(shown[0]).toBe("page 1280x800 in 1280x800");
+  engine.drawMs = 600;
+  shown.length = 0;
+  for (const sceneId of [1, 2, 3]) {
+    const scene = writeScene({ name: `scene ${sceneId}`, commands: MOVED_LAYER });
+    await expect(painter.paint(frame(scene, { isReset: sceneId === 1, sceneId }))).resolves.toBe(true);
+    expect(engine.scenes.at(-1)).toEqual(scene);
+  }
+  expect(shown.filter((line) => line.startsWith("page"))).toEqual(Array(3).fill("page 1280x800 in 1280x800"));
+});
+
+it("drops the close-up and asks for the page again when drawing a page at rest fails", async () => {
+  const room = { width: 1280, height: 800 };
+  painter.lookAt({ room, closeUp: { left: 0, top: 0, width: 400, height: 300, scale: 2 } });
+  await painter.paint(frame("scene one", { isReset: true }));
+  expect(shown.at(-1)).toBe("close-up in 800x600");
+  engine.isBroken = true;
+  painter.lookAt({ room, closeUp: { left: 0, top: 0, width: 200, height: 150, scale: 4 } });
+  await vi.waitFor(() => expect(shown.slice(-2)).toEqual(["no close-up", "lost"]));
+  engine.isBroken = false;
+  await expect(painter.paint(frame("scene two", { sceneId: 2 }))).resolves.toBe(false);
+  await expect(painter.paint(frame("scene two", { isReset: true, sceneId: 2 }))).resolves.toBe(true);
+});
+
+it("shows no close-up of a part the page no longer has, and none too large to hold", async () => {
+  const room = { width: 1280, height: 800 };
+  painter.lookAt({ room, closeUp: { left: 0, top: 500, width: 1280, height: 300, scale: 4 } });
+  await painter.paint(frame("scene one", { isReset: true }));
+  expect(shown.at(-1)).toBe("close-up in 4096x960");
+  await painter.paint(frame(writeScene({ name: "scene two", height: 600 }), { sceneId: 2 }));
+  expect(shown.slice(-2)).toEqual(["page 1280x600 in 1280x600", "no close-up"]);
 });

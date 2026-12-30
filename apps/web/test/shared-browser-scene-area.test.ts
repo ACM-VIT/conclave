@@ -78,6 +78,10 @@ it("leaves alone what it does not know", () => {
   expect(cut(join([99]))).toBeNull();
   expect(cut(fill([9]))).toBeNull();
   expect(cut(fill([0]).subarray(0, 5))).toBeNull();
+  const runsIntoImages = writeScene({ commands: fill([0]).subarray(0, 5), name: "a".repeat(80) });
+  const imagesInHead = writeScene({ commands: fill([0]) });
+  imagesInHead[28] = 20;
+  for (const scene of [runsIntoImages, imagesInHead]) expect(cutScene(scene, whole(scene, 2))).toBeNull();
   expect(cutScene(new Uint8Array(3), { left: 0, top: 0, width: 1, height: 1, scale: 1 })).toBeNull();
 });
 

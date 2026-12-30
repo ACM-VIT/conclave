@@ -56,6 +56,7 @@ class SceneCutter {
   private at = HEAD_BYTES;
   private copiedTo = 0;
   private length = 0;
+  private end: number;
 
   constructor(
     private readonly scene: Uint8Array,
@@ -63,12 +64,16 @@ class SceneCutter {
   ) {
     this.source = viewOf(scene);
     this.cut = new Uint8Array(scene.length * 2);
+    this.end = scene.length;
   }
 
   run(): Uint8Array<ArrayBuffer> {
     const resourcesAt = this.source.getUint32(AT_RESOURCES, true);
-    const commandsEnd = resourcesAt || this.scene.length;
-    while (this.at < commandsEnd) this.command(this.byte());
+    if (resourcesAt) {
+      if (resourcesAt < HEAD_BYTES || resourcesAt > this.scene.length) throw new RangeError("The images start outside the scene");
+      this.end = resourcesAt;
+    }
+    while (this.at < this.end) this.command(this.byte());
     this.copy();
     const newResourcesAt = this.length;
     this.at = this.scene.length;
@@ -253,7 +258,7 @@ class SceneCutter {
 
   private skip(bytes: number): void {
     this.at += bytes;
-    if (this.at > this.scene.length) throw new RangeError("The drawing commands end too early");
+    if (this.at > this.end) throw new RangeError("The drawing commands end too early");
   }
 
   private byte(): number {
