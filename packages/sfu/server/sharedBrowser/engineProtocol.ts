@@ -26,7 +26,7 @@ export type EngineAnswers = {
 };
 
 export type EngineQuestion =
-  | { type: "launch"; room: string; address: string; size: PageSize }
+  | { type: "launch"; room: string; launch: number; address: string; size: PageSize }
   | { type: "close"; room: string }
   | { type: "selection"; room: string }
   | { type: "observe"; room: string }
@@ -44,14 +44,18 @@ export type EngineOrder =
 
 export type ToEngine = EngineOrder | (EngineQuestion & { call: number });
 
+export type RoomNews =
+  | { type: "status"; status: KitesurfStatus }
+  | { type: "facts"; facts: PageFacts }
+  | { type: "renderer"; sha256: string }
+  | { type: "frame"; viewers: string[]; message: Uint8Array<ArrayBuffer> }
+  | { type: "idle" }
+  | { type: "problem"; message: string };
+
 export type EngineNews =
-  | { type: "status"; room: string; status: KitesurfStatus }
-  | { type: "facts"; room: string; facts: PageFacts }
-  | { type: "renderer"; room: string; sha256: string; compressed: Uint8Array | null }
-  | { type: "font"; name: string }
-  | { type: "frame"; room: string; viewers: string[]; message: Uint8Array<ArrayBuffer> }
-  | { type: "idle"; room: string }
-  | { type: "problem"; room: string; message: string };
+  | (RoomNews & { room: string; launch: number })
+  | { type: "rendererFile"; sha256: string; compressed: Uint8Array }
+  | { type: "font"; name: string };
 
 export type FromEngine =
   | EngineNews

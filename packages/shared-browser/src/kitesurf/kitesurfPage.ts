@@ -59,7 +59,7 @@ const ONE_VIEW_SCRIPT = `window.open = (address) => {
     return null;
 };`;
 
-const WHERE_SCRIPT = `JSON.stringify([location.href, String(document.title).slice(0, ${MAX_TITLE_LENGTH})])`;
+const TITLE_SCRIPT = `String(document.title).slice(0, ${MAX_TITLE_LENGTH})`;
 
 const SELECTION_SCRIPT = `${SELECTED_TEXT}.slice(0, ${MAX_SELECTION_LENGTH})`;
 
@@ -77,7 +77,6 @@ const evaluation = z.object({
     result: z.object({ value: z.unknown().optional() }).optional(),
     exceptionDetails: z.unknown().optional(),
 });
-const place = z.tuple([z.string(), z.string()]);
 const rendererManifest = z.object({
     sha256: z.string().regex(/^[0-9a-f]{64}$/),
     bytes: z.number().int().positive().max(MAX_RENDERER_BYTES),
@@ -89,6 +88,8 @@ const navigatedFrame = z.object({
     frame: z.object({ id: z.string(), parentId: z.string().optional(), url: z.string() }),
 });
 const targetEvent = z.object({ targetInfo });
+
+const messageOf = (error: unknown, otherwise: string): string => (error instanceof Error ? error.message : otherwise);
 
 const isWebAddress = (address: string): boolean => /^https?:\/\//i.test(address);
 
@@ -114,8 +115,8 @@ export class KitesurfPage {
     private loadingTimer?: NodeJS.Timeout;
     private factsTimer?: NodeJS.Timeout;
     private factsDueAt = 0;
-    private isReadingPlace = false;
-    private isPlaceStale = false;
+    private isReadingTitle = false;
+    private isTitleStale = false;
     private documentWaiters: (() => void)[] = [];
     hasDocument = false;
 
@@ -207,7 +208,8 @@ export class KitesurfPage {
     }
 
     async selection(): Promise<string> {
-        return z.string().parse(await this.evaluate(SELECTION_SCRIPT));
+        const text = z.string().parse(await this.evaluate(SELECTION_SCRIPT));
+        return text.slice(0, MAX_SELECTION_LENGTH);
     }
 
     async evaluate(expression: string, timeoutMs?: number): Promise<unknown> {
@@ -223,8 +225,13 @@ export class KitesurfPage {
 
     async restartStream(): Promise<void> {
         this.isStreaming = false;
-        await this.call("Kitesurf.stopSceneStream", {}, nothing);
-        await this.startStream();
+        await this.call("Kitesurf.stopSceneStream", {}, nothing).catch(() => undefined);
+        if (this.isOver) return;
+        try {
+            await this.startStream();
+        } catch (error) {
+            this.lose(messageOf(error, "The page stream did not start again"));
+        }
     }
 
     rendererManifest(): Promise<RendererManifest> {
@@ -416,7 +423,8 @@ export class KitesurfPage {
     }
 
     private learn(news: Partial<PageFacts>): void {
-        const next = { ...this.facts, ...news };
+        const { title, ...rest } = { ...this.facts, ...news };
+        const next = { ...rest, title: title.slice(0, MAX_TITLE_LENGTH) };
         const isSame =
             next.url === this.facts.url &&
             next.title === this.facts.title &&
@@ -436,7 +444,7 @@ export class KitesurfPage {
         this.factsTimer = setTimeout(() => {
             this.factsTimer = undefined;
             void this.readHistory();
-            void this.readPlace();
+            void this.readTitle();
         }, delayMs);
     }
 
@@ -449,9 +457,10 @@ export class KitesurfPage {
                 FACTS_TIMEOUT_MS,
             );
             const entry = entries[currentIndex];
-            const isTitleNews = !this.facts.title && entry?.url === this.facts.url;
+            const isShown = entry && isWebAddress(entry.url) && !this.isLeaving;
+            const isSamePage = entry?.url === this.facts.url && this.facts.title !== "";
             this.learn({
-                ...(isTitleNews ? { title: entry.title.slice(0, MAX_TITLE_LENGTH) } : {}),
+                ...(isShown ? { url: entry.url, title: isSamePage ? this.facts.title : entry.title } : {}),
                 canGoBack: isWebAddress(entries[currentIndex - 1]?.url ?? ""),
                 canGoForward: isWebAddress(entries[currentIndex + 1]?.url ?? ""),
             });
@@ -460,23 +469,24 @@ export class KitesurfPage {
         }
     }
 
-    private async readPlace(): Promise<void> {
-        if (this.isReadingPlace) {
-            this.isPlaceStale = true;
+    private async readTitle(): Promise<void> {
+        if (this.isReadingTitle) {
+            this.isTitleStale = true;
             return;
         }
-        this.isReadingPlace = true;
-        this.isPlaceStale = false;
+        this.isReadingTitle = true;
+        this.isTitleStale = false;
+        const { url } = this.facts;
         try {
-            const answer = z.string().parse(await this.evaluate(WHERE_SCRIPT, FACTS_TIMEOUT_MS));
-            const [url, title] = place.parse(JSON.parse(answer));
-            if (isWebAddress(url) && !this.isLeaving) this.learn({ url, title });
+            const title = z.string().parse(await this.evaluate(TITLE_SCRIPT, FACTS_TIMEOUT_MS));
+            if (url !== this.facts.url) this.isTitleStale = true;
+            else if (!this.isLeaving) this.learn({ title });
         } catch {
-            this.isPlaceStale = true;
+            this.readFactsIn(FACTS_AFTER_SCENE_MS);
         } finally {
-            this.isReadingPlace = false;
+            this.isReadingTitle = false;
         }
-        if (this.isPlaceStale) this.readFactsIn(FACTS_AFTER_NAVIGATION_MS);
+        if (this.isTitleStale) this.readFactsIn(FACTS_AFTER_NAVIGATION_MS);
     }
 
     private async check(): Promise<void> {
@@ -490,7 +500,7 @@ export class KitesurfPage {
                 throw new Error("The page stream went silent");
             }
         } catch (error) {
-            this.lose(error instanceof Error ? error.message : "The page stopped answering");
+            this.lose(messageOf(error, "The page stopped answering"));
         }
     }
 

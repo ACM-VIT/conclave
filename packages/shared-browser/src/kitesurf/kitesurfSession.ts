@@ -28,6 +28,7 @@ export type KitesurfSessionOptions = {
 };
 
 const RETRY_DELAYS_MS = [0, 500, 1_000, 2_000, 4_000, 8_000];
+const MAX_SHOWN_ADDRESS_LENGTH = 2_048;
 const TRIES_WITH_THE_SAME_BROWSER = 2;
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
@@ -194,7 +195,7 @@ export class KitesurfSession {
 
     private learn(facts: PageFacts): void {
         if (facts.url) this.address = facts.url;
-        this.options.events.onFacts(facts);
+        this.options.events.onFacts({ ...facts, url: facts.url.slice(0, MAX_SHOWN_ADDRESS_LENGTH) });
     }
 
     private async recover(): Promise<void> {

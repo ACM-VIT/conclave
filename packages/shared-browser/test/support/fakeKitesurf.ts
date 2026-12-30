@@ -31,7 +31,7 @@ const answers: Record<string, Answer> = {
     "Target.getTargets": () => ({ targetInfos: [{ targetId: "page-1", type: "page", url: "about:blank" }] }),
     "Target.attachToTarget": () => ({ sessionId: "attached-1" }),
     "Page.getNavigationHistory": () => ({ currentIndex: 0, entries: [{ id: 0, url: "about:blank" }] }),
-    "Runtime.evaluate": () => ({ result: { value: JSON.stringify(["about:blank", ""]) } }),
+    "Runtime.evaluate": () => ({ result: { value: "" } }),
     "Kitesurf.getSceneHostManifest": () => ({
         sha256: createHash("sha256").update(renderer).digest("hex"),
         bytes: renderer.length,

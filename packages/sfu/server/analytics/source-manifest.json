@@ -149,6 +149,7 @@
   "server/sharedBrowser/engineWorker.ts",
   "server/sharedBrowser/kitesurfBrowsers.ts",
   "server/sharedBrowser/pageCursors.ts",
+  "server/sharedBrowser/pageKeys.ts",
   "server/sharedBrowser/pageMouse.ts",
   "server/sharedBrowser/resourceBatch.ts",
   "server/sharedBrowser/sceneRelay.ts",

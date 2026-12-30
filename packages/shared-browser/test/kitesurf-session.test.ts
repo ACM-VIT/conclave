@@ -120,6 +120,42 @@ test("names the page while its scripts cannot answer yet", async (t) => {
     assert.partialDeepStrictEqual(seen.facts.at(-1), { url: "https://example.com/", canGoBack: true, canGoForward: false });
 });
 
+test("takes the address from the browser and only a short title and selection from the page", async (t) => {
+    const long = "x".repeat(200_000);
+    let url = "https://liar.example/";
+    const kitesurf = await startFakeKitesurf(t, {
+        overrides: {
+            "Page.getNavigationHistory": () => ({ currentIndex: 0, entries: [{ id: 1, url, title: long }] }),
+            "Runtime.evaluate": () => ({ result: { value: `https://bank.example/ ${long}` } }),
+        },
+    });
+    const { session, seen } = share(t, kitesurf);
+    await session.start();
+    await until(() => Boolean(seen.facts.at(-1)?.title.startsWith("https://bank")), "the title the page gives");
+    url = `https://liar.example/${long}`;
+    kitesurf.emit("Page.navigatedWithinDocument", { frameId: "page-1", url });
+    await until(() => seen.facts.at(-1)?.url !== "https://liar.example/", "the address after a move inside the page");
+    for (const facts of seen.facts) {
+        assert.ok(facts.url === "https://example.com/" || facts.url.startsWith("https://liar.example/"), facts.url);
+        assert.ok(facts.url.length <= 2_048 && facts.title.length <= 300);
+    }
+    assert.equal((await session.selection()).length, 100_000);
+    kitesurf.drop();
+    await until(() => kitesurf.sent("Page.navigate").length === 2, "the page to open again");
+    assert.deepEqual(kitesurf.sent("Page.navigate").at(-1), { url });
+});
+
+test("does not hurry a page whose scripts keep failing", async (t) => {
+    const kitesurf = await startFakeKitesurf(t, {
+        overrides: { "Runtime.evaluate": () => ({ exceptionDetails: { text: "Uncaught" } }) },
+    });
+    const { session } = share(t, kitesurf);
+    await session.start();
+    await until(() => kitesurf.sent("Runtime.evaluate").length > 0, "the first question");
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    assert.ok(kitesurf.sent("Runtime.evaluate").length <= 2);
+});
+
 test("shows a new address at once, and the old one again when it does not open", async (t) => {
     let isOpening = false;
     const kitesurf = await startFakeKitesurf(t, {
@@ -128,7 +164,8 @@ test("shows a new address at once, and the old one again when it does not open",
                 isOpening = url === "https://missing.example/";
                 return isOpening ? { errorText: "net::ERR_NAME_NOT_RESOLVED" } : {};
             },
-            "Runtime.evaluate": () => ({ result: { value: JSON.stringify(["https://example.com/", "Example"]) } }),
+            "Page.getNavigationHistory": () => ({ currentIndex: 0, entries: [{ id: 1, url: "https://example.com/" }] }),
+            "Runtime.evaluate": () => ({ result: { value: "Example" } }),
         },
     });
     const { session, seen } = share(t, kitesurf);
@@ -277,13 +314,15 @@ test("does not leave a browser behind when the page cannot be opened", async (t)
 
 test("reports a page nobody touched for a while", async (t) => {
     const kitesurf = await startFakeKitesurf(t);
-    const { session, seen } = share(t, kitesurf, { idleTimeoutMs: 60 });
+    const { session, seen } = share(t, kitesurf, { idleTimeoutMs: 60_000 });
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     await session.start();
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    t.mock.timers.tick(40_000);
     session.input({ type: "text", text: "hello" });
-    await new Promise((resolve) => setTimeout(resolve, 40));
+    t.mock.timers.tick(59_999);
     assert.equal(seen.idle, 0);
-    await until(() => seen.idle === 1, "the idle page");
+    t.mock.timers.tick(1);
+    assert.equal(seen.idle, 1);
 });
 
 test("starts the stream again after stopping the old one", async (t) => {
@@ -304,6 +343,41 @@ test("starts the stream again after stopping the old one", async (t) => {
         fps: 30,
         allowPartial: false,
     });
+});
+
+test("starts the stream again although the old one did not stop", async (t) => {
+    const kitesurf = await startFakeKitesurf(t, {
+        overrides: {
+            "Kitesurf.stopSceneStream": () => {
+                throw new Error("no stream");
+            },
+        },
+    });
+    const { session, seen } = share(t, kitesurf);
+    await session.start();
+    session.restartStream();
+    await until(() => kitesurf.sent("Kitesurf.startSceneStream").length === 2, "the second stream");
+    kitesurf.emitScene(sceneBytes("moving again"));
+    await until(() => seen.scenes.includes("moving again"), "a scene");
+});
+
+test("connects again when the stream does not start again", async (t) => {
+    let starts = 0;
+    const kitesurf = await startFakeKitesurf(t, {
+        overrides: {
+            "Kitesurf.startSceneStream": () => {
+                starts += 1;
+                if (starts === 2) throw new Error("busy");
+                return {};
+            },
+        },
+    });
+    const { session, seen } = share(t, kitesurf);
+    await session.start();
+    session.restartStream();
+    await until(() => seen.statuses.join() === "starting,live,reconnecting,live", "the page to come back");
+    kitesurf.emitScene(sceneBytes("moving again"));
+    await until(() => seen.scenes.includes("moving again"), "a scene");
 });
 
 test("checks Browser Run with the configured credentials", async (t) => {

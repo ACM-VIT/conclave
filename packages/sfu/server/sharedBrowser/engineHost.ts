@@ -7,6 +7,7 @@ import {
   type EngineQuestion,
   type EngineSettings,
   type FromEngine,
+  type RoomNews,
   type ToEngine,
 } from "./engineProtocol.js";
 import { SceneRelay } from "./sceneRelay.js";
@@ -82,7 +83,7 @@ export class EngineHost {
   private async answer(question: EngineQuestion): Promise<unknown> {
     switch (question.type) {
       case "launch":
-        return this.launch(question.room, question.address, question.size);
+        return this.launch(question);
       case "close":
         return this.close(question.room);
       case "selection":
@@ -100,10 +101,11 @@ export class EngineHost {
     return page;
   }
 
-  private async launch(room: string, address: string, size: { width: number; height: number }): Promise<void> {
+  private async launch({ room, launch, address, size }: Extract<EngineQuestion, { type: "launch" }>): Promise<void> {
     if (this.pages.has(room)) throw new Error("Browser session already exists for this room");
+    const tell = (news: RoomNews): void => this.tell({ ...news, room, launch });
     const relay = new SceneRelay({
-      send: (viewers, message) => this.tell({ type: "frame", room, viewers, message }),
+      send: (viewers, message) => tell({ type: "frame", viewers, message }),
       restartStream: () => session.restartStream(),
       onFont: (name) => this.tell({ type: "font", name }),
       gapMs: () => this.gapMs(),
@@ -114,14 +116,17 @@ export class EngineHost {
       size,
       idleTimeoutMs: this.settings.idleTimeoutMs,
       events: {
-        onStatus: (status) => this.tell({ type: "status", room, status }),
-        onFacts: (facts) => this.tell({ type: "facts", room, facts }),
+        onStatus: (status) => tell({ type: "status", status }),
+        onFacts: (facts) => tell({ type: "facts", facts }),
         onReset: () => relay.reset(),
         onResources: (batch) => relay.addResources(batch),
         onScene: (scene) => relay.addScene(scene),
-        onRenderer: (sha256, read) => this.shareRenderer(room, sha256, read),
-        onIdle: () => this.tell({ type: "idle", room }),
-        onProblem: (message) => this.tell({ type: "problem", room, message }),
+        onRenderer: async (sha256, read) => {
+          await this.shareRenderer(sha256, read);
+          tell({ type: "renderer", sha256 });
+        },
+        onIdle: () => tell({ type: "idle" }),
+        onProblem: (message) => tell({ type: "problem", message }),
       },
     });
     const page = { session, relay };
@@ -149,10 +154,10 @@ export class EngineHost {
     return (viewers * 1_000) / MESSAGES_PER_SECOND;
   }
 
-  private async shareRenderer(room: string, sha256: string, read: () => Promise<Buffer>): Promise<void> {
-    const isShared = this.sharedRenderers.includes(sha256);
-    const compressed = isShared ? null : new Uint8Array(await compress(await read()));
-    if (!isShared) this.sharedRenderers = [...this.sharedRenderers, sha256].slice(-MAX_RENDERERS);
-    this.tell({ type: "renderer", room, sha256, compressed });
+  private async shareRenderer(sha256: string, read: () => Promise<Buffer>): Promise<void> {
+    if (this.sharedRenderers.includes(sha256)) return;
+    const compressed = new Uint8Array(await compress(await read()));
+    this.sharedRenderers = [...this.sharedRenderers, sha256].slice(-MAX_RENDERERS);
+    this.tell({ type: "rendererFile", sha256, compressed });
   }
 }

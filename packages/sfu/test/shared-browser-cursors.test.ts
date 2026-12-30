@@ -38,10 +38,12 @@ class Screen {
 let browsers: KitesurfBrowsers;
 let onPage: { type: string; x?: number; y?: number }[];
 let screens: Map<string, Screen>;
+let mayMayaUse: boolean;
 
 beforeEach(async () => {
   vi.useFakeTimers();
   onPage = [];
+  mayMayaUse = true;
   screens = new Map();
   const openLine: OpenEngineLine = (_settings, { onMessage }) => ({
     post: (message) => {
@@ -284,6 +286,37 @@ describe("the page's one mouse", () => {
     expect(screen.shown.maya).toMatchObject({ x: 1 });
     use("maya", press("up", 1, 0));
     expect(spots()).toEqual(["down 1", "up 1"]);
+  });
+
+  it.each([
+    ["leaves", () => browsers.depart("standup", "maya-socket")],
+    ["may no longer use the page", () => {
+      mayMayaUse = false;
+      browsers.setAccess("standup", "sharer");
+    }],
+  ])("lets go of the keys of someone who %s", (_name, go) => {
+    browsers.input("standup", { id: "maya-socket", userId: "maya", mayUse: () => mayMayaUse }, [
+      key("down", "a"),
+      key("up", "a"),
+      key("down", " "),
+      key("down", "Shift"),
+    ]);
+    use("maya", key("down", "b"));
+    use("sam", key("down", "b"));
+    onPage.length = 0;
+    go();
+    expect(onPage).toMatchObject([
+      { type: "key", action: "up", key: " ", text: "" },
+      { type: "key", action: "up", key: "Shift", text: "" },
+    ]);
+  });
+
+  it("lets go of a key two people hold when the second one leaves", () => {
+    use("maya", key("down", "b"));
+    use("sam", key("down", "b"));
+    browsers.depart("standup", "maya-socket");
+    browsers.depart("standup", "sam-socket");
+    expect(onPage.filter((input) => "action" in input && input.action === "up")).toHaveLength(1);
   });
 
   it("always hears a key come up", () => {
