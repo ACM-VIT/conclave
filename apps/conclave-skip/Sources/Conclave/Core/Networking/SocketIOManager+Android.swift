@@ -10,8 +10,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnecting: ((Int) -> Void)?
-    var onReconnected: (() -> Void)?
     var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
@@ -26,6 +24,7 @@ final class SocketIOManager {
     var onRoomEnded: ((RoomEndedNotification) -> Void)?
     var onServerRestarting: ((ServerRestartingNotification) -> Void)?
     var onRoomRecoveryPass: ((RoomRecoveryPassNotification) -> Void)?
+    var onRoomAIChanged: ((RoomAIState) -> Void)?
     var onAdminNotice: ((AdminNoticeNotification) -> Void)?
     var onAdminHandsCleared: ((AdminHandsClearedNotification) -> Void)?
     var onAdminRoomStateChanged: ((AdminRoomStateChangedNotification) -> Void)?
@@ -161,9 +160,10 @@ final class SocketIOManager {
 
     func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false) async throws -> ChatMessage { fatalError() }
     func toggleChatReaction(messageId: String, emoji: String) async throws -> [ChatMessageReaction] { fatalError() }
-    func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization { fatalError() }
+    func authorizeChatImageUpload(agreed: [AICompany]) async throws -> ChatImageUploadAuthorization { fatalError() }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse { fatalError() }
     func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { fatalError() }
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool { fatalError() }
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws { fatalError() }
     func setHandRaised(_ raised: Bool) async throws { fatalError() }
     func updateDisplayName(_ name: String) async throws { fatalError() }
@@ -229,14 +229,16 @@ final class SocketIOManager {
     func sendAppAwareness(appId: String, awarenessUpdate: Data, clientId: Int? = nil) { fatalError() }
     func getGameCatalog() async throws -> [GameCatalogEntry] { fatalError() }
     func getGameState() async throws -> GameStateResponse { fatalError() }
-    func startGame(gameId: String, options: [String: GameConfigValue]? = nil) async throws -> GameActionResponse { fatalError() }
+    func startGame(gameId: String, options: [String: GameConfigValue]?, agreed: [AICompany]) async throws -> GameActionResponse { fatalError() }
     func endGame() async throws -> GameActionResponse { fatalError() }
     func joinGame() async throws -> GameActionResponse { fatalError() }
-    func sendGameMove(gameId: String, type: String, payload: GameJSONValue? = nil) async throws -> GameMoveResponse { fatalError() }
+    func sendGameMove(gameId: String, type: String, payload: GameJSONValue?, agreed: [AICompany]) async throws -> GameMoveResponse { fatalError() }
     func openGameVote(candidateIds: [String]? = nil) async throws -> GameActionResponse { fatalError() }
     func castGameVote(gameId: String) async throws -> GameActionResponse { fatalError() }
     func cancelGameVote() async throws -> GameActionResponse { fatalError() }
     func getTranscriptToken() async throws -> TranscriptTokenResponse { fatalError() }
+    func getRoomAIState() async throws -> RoomAIState { fatalError() }
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse { fatalError() }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse { fatalError() }
     func startTranscriptSfuRelay(relayStartToken: String) async throws -> TranscriptSfuRelayStartResponse { fatalError() }
     func stopTranscriptSfuRelay() async throws -> TranscriptSfuRelayStopResponse { fatalError() }

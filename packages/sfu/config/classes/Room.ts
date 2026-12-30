@@ -6,8 +6,14 @@ import { isAccountKey, isPersonKey } from "@conclave/meeting-core/meeting-identi
 import type { WebcamTopLayerDemand } from "@conclave/meeting-core/webcam-top-layer-demand";
 import { isGuestUserKey, userKeyShownIn } from "../../server/identity.js";
 import { AdmissionLedger, type AdmissionScope } from "./AdmissionLedger.js";
+import {
+  ReportEvidence,
+  type RecordedMessage,
+  type SeatedPerson,
+} from "./ReportEvidence.js";
 import { RoomAiCredentials } from "../../server/roomAiCredentials.js";
 import { RoomApps } from "../../server/roomApps.js";
+import { recoverStuckDownlinkEstimate } from "../../server/downlinkEstimateRecovery.js";
 import { newInviteCodeVersion } from "../../server/inviteCodeVersion.js";
 import type {
   AudioLevelObserver,
@@ -21,12 +27,14 @@ import type {
 import type { Socket } from "socket.io";
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import type { LostRoom } from "../../server/roomRecoveryLedger.js";
+import type { RoomEnding } from "../../server/roomEndings.js";
 import type { PassGeneration } from "../../server/roomRecoveryPass.js";
 import type {
   ActiveSpeakerChangedNotification,
   ChatMessage,
   ChatMessageReaction,
   ProducerInfo,
+  RoomEndedNotification,
   VideoQuality,
   WebinarHandQueueEntry,
   WebinarQaEntry,
@@ -255,6 +263,7 @@ const LIFECYCLE_TIMERS = [
   "restorerLapseTimer",
   "lostCallTimer",
   "openingDeadlineTimer",
+  "endingTimer",
 ] as const;
 type LifecycleTimer = (typeof LIFECYCLE_TIMERS)[number];
 
@@ -329,6 +338,7 @@ export class Room {
   public displayNamesByKey: Map<string, string> = new Map();
   public handRaisedByUserId: Set<string> = new Set();
   private recentChatMessages: ChatMessage[] = [];
+  private readonly reportEvidence = new ReportEvidence();
   readonly aiCredentials = new RoomAiCredentials();
   private chatImageAssets: Map<string, RoomChatImageAsset> = new Map();
   private chatImageExpiryTimers: Map<string, NodeJS.Timeout> = new Map();
@@ -424,12 +434,6 @@ export class Room {
    * gates (webinar room guard, lock, waiting room, invite code, guest policy)
    * without host re-approval.
    */
-  /**
-   * Identities the host moved back to the audience. While webinar mode is on,
-   * these may not re-enter as participants — a demoted client that ignores
-   * the demote signal cannot simply rejoin the panel.
-   */
-  private webinarDemotedUserKeys: Set<string> = new Set();
   // People a host removed, or whose admission a host took back. Nothing but
   // a host letting them in again gets them past the lock: not an invite, not
   // proof they were here before.
@@ -446,9 +450,8 @@ export class Room {
   public awaitingOpener: { lost: LostRoom | null } | null = null;
   private lostCallEnded = false;
   private handingOff = false;
-  // A host ended the meeting for everyone. It may stay open a little longer
-  // to say so, but it is over: it hands out no more recovery passes.
-  private endedForEveryone = false;
+  private end: RoomEnding | null = null;
+  private endingTimer: NodeJS.Timeout | null = null;
   // Set while this room stands in for a call the SFU lost and nobody from
   // that call has come back yet. Until one does, or until no pass from the
   // lost call can still be good, the room has no host and whoever recreated
@@ -1089,19 +1092,26 @@ export class Room {
     const userKeys = this.userKeysByGuestProof.get(guestProof);
     if (userKeys) userKeys.add(userKey);
     else this.userKeysByGuestProof.set(guestProof, new Set([userKey]));
-    if (!this.guestRecords.has(guestProof)) {
-      this.guestRecords.set(guestProof, {
-        identity: guestProof,
-        since: (this.guestPassClock += 1),
-        heldAt: null,
-        passes: new Set([guestProof]),
-      });
-    }
+    this.recordGuestPass(guestProof);
     this.reportPassesOfRecordedGuests([guestProof]);
+  }
+
+  private recordGuestPass(guestProof: string): void {
+    if (this.guestRecords.has(guestProof)) return;
+    this.guestRecords.set(guestProof, {
+      identity: guestProof,
+      since: (this.guestPassClock += 1),
+      heldAt: null,
+      passes: new Set([guestProof]),
+    });
   }
 
   private reportPassesOfRecordedGuests(passes: Iterable<string>): void {
     for (const pass of passes) {
+      if (this.admissions.refuses([`pass:${pass}`], "stageDemotion")) {
+        this.onRecoverableChange?.();
+        return;
+      }
       for (const userKey of this.userKeysByGuestProof.get(pass) ?? []) {
         if (this.hostReasonsByKey.has(userKey) || this.readmissionRequiredUserKeys.has(userKey)) {
           this.onRecoverableChange?.();
@@ -1791,14 +1801,14 @@ export class Room {
 
   getDisplayNameSnapshot(options?: {
     includeWebinarAttendees?: boolean;
-  }): { userId: string; displayName: string }[] {
-    const snapshot: { userId: string; displayName: string }[] = [];
+  }): { userId: string; stayId: string; displayName: string }[] {
+    const snapshot: { userId: string; stayId: string; displayName: string }[] = [];
     for (const [userId, client] of this.clients.entries()) {
       if (client.isWebinarAttendee && !options?.includeWebinarAttendees) {
         continue;
       }
       const displayName = this.getDisplayNameForUser(userId) || userId;
-      snapshot.push({ userId, displayName });
+      snapshot.push({ userId, stayId: client.stayId, displayName });
     }
     return snapshot;
   }
@@ -1824,6 +1834,8 @@ export class Room {
       }
       this.pendingDisconnects.delete(clientId);
     }
+    const departing = this.personAtSeat(clientId);
+    if (departing) this.reportEvidence.recordDeparture(departing);
     if (client) {
       if (this.gameGeneration?.requestedBy === clientId) {
         this.gameGeneration.controller.abort();
@@ -2081,7 +2093,8 @@ export class Room {
    */
   promoteWebinarUserKey(userKey: string): boolean {
     const principal = this.principalOf(userKey);
-    return this.admissions.admitAll(
+    const endsDemotion = this.isWebinarDemotedUserKey(userKey);
+    const invited = this.admissions.admitAll(
       [
         {
           principal,
@@ -2094,6 +2107,8 @@ export class Room {
       this.tick(),
       { answersRequest: false },
     );
+    if (invited && endsDemotion) this.onRecoverableChange?.();
+    return invited;
   }
 
   /** A host takes back the stage invite of the guest behind `userKey`. */
@@ -2173,6 +2188,39 @@ export class Room {
       this.tick(),
     );
     this.releaseGuestIdentity(userKey);
+    this.onRecoverableChange?.();
+  }
+
+  webinarDemotedPrincipals(): string[][] {
+    const seen = new Set<string>();
+    const demoted: string[][] = [];
+    for (const principal of this.admissions.refusedPrincipals("stageDemotion")) {
+      if (seen.has(principal)) continue;
+      const principals = principal.startsWith("pass:")
+        ? this.principalsOfJoin("", "removal", principal.slice("pass:".length)).filter((other) => other !== "key:")
+        : this.principalsOfJoin(principal.slice("key:".length), "removal", undefined);
+      for (const one of principals) seen.add(one);
+      if (this.admissions.refuses(principals, "stageDemotion")) demoted.push(principals);
+    }
+    return demoted;
+  }
+
+  get webinarDemotedUserKeys(): string[] {
+    return this.webinarDemotedPrincipals()
+      .flat()
+      .filter((principal) => principal.startsWith("key:"))
+      .map((principal) => principal.slice("key:".length));
+  }
+
+  private restoreWebinarDemotions(demoted: ReadonlyArray<readonly string[]>): void {
+    for (const principals of demoted) {
+      this.restoreGuestLink(
+        principals
+          .filter((principal) => principal.startsWith("pass:"))
+          .map((principal) => principal.slice("pass:".length)),
+      );
+      this.admissions.revoke(principals, ["stageDemotion"], this.tick());
+    }
   }
 
   /**
@@ -2195,6 +2243,10 @@ export class Room {
   // are intentionally excluded: they are only ever delivered to the sender and
   // target, so they must not be replayed to other participants on join.
   recordChatMessage(message: ChatMessage): void {
+    this.reportEvidence.recordMessage(
+      message,
+      (userId) => this.userKeysById.get(userId) ?? userId,
+    );
     if (message.isDirect) {
       return;
     }
@@ -2209,6 +2261,27 @@ export class Room {
 
   getChatHistorySnapshot(): ChatMessage[] {
     return this.recentChatMessages.slice();
+  }
+
+  personAtSeat(userId: string): SeatedPerson | null {
+    const userKey = this.userKeysById.get(userId);
+    if (!userKey || !this.clients.has(userId)) return null;
+    return {
+      userId,
+      userKey,
+      displayName: this.displayNamesByKey.get(userKey) ?? userKey,
+    };
+  }
+
+  personForReport(userId: string): SeatedPerson | null {
+    return this.personAtSeat(userId) ?? this.reportEvidence.departed(userId);
+  }
+
+  messageForReport(
+    messageId: string,
+    reporterKey: string,
+  ): RecordedMessage | null {
+    return this.reportEvidence.messageSeenBy(messageId, reporterKey);
   }
 
   /**
@@ -2299,6 +2372,8 @@ export class Room {
       await transport.setMaxIncomingBitrate(
         config.webRtcTransport.producerMaxIncomingBitrate,
       );
+    } else {
+      recoverStuckDownlinkEstimate(transport);
     }
 
     return transport;
@@ -3644,6 +3719,7 @@ export class Room {
     this.guestRecords.clear();
     this.guestIdentitiesToRelease.clear();
     this.admissions.clear();
+    this.reportEvidence.clear();
     this.shownRowByGuest.clear();
     this.lobbyGuestsToRefresh.clear();
     this.lobbyOutcomes.clear();
@@ -3835,18 +3911,25 @@ export class Room {
     return this.primaryHostUserKey;
   }
 
-  markEnded() {
-    this.endedForEveryone = true;
+  beginEnding(notice: RoomEndedNotification, closeAfterMs: number, close: () => void): RoomEnding | null {
+    if (this.end || this.handingOff) return null;
+    this.end = { notice, generation: this.ownershipGeneration };
+    if (closeAfterMs > 0) this.armLifecycleTimer("endingTimer", closeAfterMs, close);
+    return this.end;
+  }
+
+  get ending(): RoomEnding | null {
+    return this.end;
   }
 
   get hasEnded(): boolean {
-    return this.endedForEveryone;
+    return this.end !== null;
   }
 
   // Whether this room is a call of its own that the ledger should describe:
   // not one standing in for a lost call, and not one a host has ended.
   get recordsItsCall(): boolean {
-    return this.awaitingOpener === null && this.restorer === null && !this.endedForEveryone;
+    return this.awaitingOpener === null && this.restorer === null && !this.hasEnded;
   }
 
   beginHandOff(): void {
@@ -3923,12 +4006,14 @@ export class Room {
       ...this.hostReasonsByKey.keys(),
       ...this.readmissionRequiredUserKeys,
       ...this.blockedUsers,
+      ...this.webinarDemotedUserKeys,
     ];
     this.primaryHostUserKey = null;
     this.hostReasonsByKey.clear();
     this.demoteSeatsWithoutRights();
     this.readmissionRequiredUserKeys.clear();
     this.blockedUsers.clear();
+    this.admissions.forget("stageDemotion");
     for (const userKey of released) this.releaseGuestIdentity(userKey);
     this.onRecoverableChange = report;
     this.onLostCallEnded?.();
@@ -3950,6 +4035,7 @@ export class Room {
     for (const userKey of lost.readmissionRequiredUserKeys) {
       this.readmissionRequiredUserKeys.add(userKey);
     }
+    this.restoreWebinarDemotions(lost.webinarDemotedPrincipals);
     const coHosts = new Set(lost.coHostUserKeys);
     for (const userKey of lost.adminUserKeys) {
       this.grantHost(userKey, coHosts.has(userKey) ? "promoted" : "fallback");
@@ -4189,12 +4275,19 @@ export class Room {
       const [first] = passes;
       if (first === undefined) continue;
       this.bindGuestProof(userKey, first);
-      const record = this.guestRecords.get(first);
-      if (!record) continue;
-      for (const pass of passes) {
-        record.passes.add(pass);
-        this.guestRecords.set(pass, record);
-      }
+      this.restoreGuestLink(passes);
+    }
+  }
+
+  private restoreGuestLink(passes: readonly string[]): void {
+    const [first] = passes;
+    if (first === undefined) return;
+    this.recordGuestPass(first);
+    const record = this.guestRecords.get(first);
+    if (!record) return;
+    for (const pass of passes) {
+      record.passes.add(pass);
+      this.guestRecords.set(pass, record);
     }
   }
 

@@ -53,12 +53,16 @@ export type RoomRecoveryRecord = {
   temporaryHostUserKey: string | null;
   coHostUserKeys: string[];
   guestPasses: Record<string, string[]>;
+  webinarDemotedPrincipals: string[][];
+  webinarInviteCodeHash: string | null;
   generation?: number;
   passGeneration?: number;
   earlierPassGenerations?: PassGeneration[];
 };
 
 export type RoomRecoverySnapshot = Readonly<Omit<RoomRecoveryRecord, "generation">>;
+
+export type StagedRecovery = Partial<Pick<RoomRecoverySnapshot, "webinarInviteCodeHash">>;
 
 /**
  * Where records are kept. A room writes only on top of a record it wrote
@@ -92,6 +96,8 @@ export type LostRoom = {
   coHostUserKeys: string[];
   readmissionRequiredUserKeys: string[];
   guestPasses: Record<string, string[]>;
+  webinarDemotedPrincipals: string[][];
+  webinarInviteCodeHash: string | null;
   // After this no pass from the lost call can still be good, so the room is
   // anyone's to open again.
   claimableUntil: number;
@@ -99,6 +105,7 @@ export type LostRoom = {
 };
 
 export type RecalledRoom = {
+  ranGeneration: number | null;
   lost: LostRoom | null;
   passesVoidUntil: number | null;
   // Who wrote the newest record. A room created now takes that record over.
@@ -120,6 +127,8 @@ type LedgerRoom = Pick<
   | "recoveryPassesVoidUntil"
   | "hostReasons"
   | "guestPassesFor"
+  | "webinarDemotedPrincipals"
+  | "webinarDemotedUserKeys"
   | "earlierPassGenerations"
 > & { ownershipGeneration?: number | null };
 
@@ -131,7 +140,8 @@ export type RoomRecoveryLedger = {
   forgetOwner: RoomRecoveryStore["forgetOwner"];
   noteRunning: (room: LedgerRoom) => void;
   noteOver: (room: OverRoom) => void;
-  runningRecord: (room: LedgerRoom) => RoomRecoverySnapshot;
+  runningRecord: (room: LedgerRoom, staged?: StagedRecovery) => RoomRecoverySnapshot;
+  isNewestRecord: (room: LedgerRoom, record: RoomRecoverySnapshot) => boolean;
   overRecord: (room: OverRoom) => RoomRecoverySnapshot;
   saveRecord: (
     room: Pick<Room, "channelId" | "takesOverRecordOf">,
@@ -152,6 +162,9 @@ export type RoomRecoveryLedger = {
 
 const isStringList = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const isListOfStringLists = (value: unknown): value is string[][] =>
+  Array.isArray(value) && value.every(isStringList);
 
 const isStringListRecord = (value: unknown): value is Record<string, string[]> =>
   Boolean(value) &&
@@ -184,6 +197,8 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
     temporaryHostUserKey = null,
     coHostUserKeys,
     guestPasses = {},
+    webinarDemotedPrincipals = [],
+    webinarInviteCodeHash = null,
     generation,
     passGeneration,
     earlierPassGenerations,
@@ -200,6 +215,8 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
   if (!isStringList(readmissionRequiredUserKeys)) return null;
   if (coHostUserKeys !== undefined && !isStringList(coHostUserKeys)) return null;
   if (!isStringListRecord(guestPasses)) return null;
+  if (!isListOfStringLists(webinarDemotedPrincipals)) return null;
+  if (webinarInviteCodeHash !== null && typeof webinarInviteCodeHash !== "string") return null;
   return {
     liveAt,
     hostUserKey,
@@ -213,6 +230,8 @@ const parseRoomRecoveryRecord = (raw: unknown): RoomRecoveryRecord | null => {
     coHostUserKeys:
       coHostUserKeys ?? adminUserKeys.filter((userKey) => userKey !== temporaryHostUserKey),
     guestPasses,
+    webinarDemotedPrincipals,
+    webinarInviteCodeHash,
     ...(typeof generation === "number" ? { generation } : {}),
     ...(typeof passGeneration === "number" ? { passGeneration } : {}),
     ...(isPassGenerationList(earlierPassGenerations) ? { earlierPassGenerations } : {}),
@@ -243,6 +262,7 @@ const withoutOwner = (record: RoomRecoveryRecord, email: string): RoomRecoveryRe
   coHostUserKeys: record.coHostUserKeys.filter((key) => key !== email),
   readmissionRequiredUserKeys: record.readmissionRequiredUserKeys.filter((key) => key !== email),
   guestPasses: Object.fromEntries(Object.entries(record.guestPasses).filter(([key]) => key !== email)),
+  webinarDemotedPrincipals: record.webinarDemotedPrincipals.filter((principals) => !principals.includes(`key:${email}`)),
 });
 
 const writeIfFollowing =
@@ -323,6 +343,8 @@ const NOTHING_RECORDED = {
   temporaryHostUserKey: null,
   coHostUserKeys: [],
   guestPasses: {},
+  webinarDemotedPrincipals: [],
+  webinarInviteCodeHash: null,
 } satisfies Partial<RoomRecoveryRecord>;
 
 // Rooms this SFU has seen finish, newest last. Such a room never writes
@@ -331,6 +353,7 @@ const FINISHED_ROOMS_KEPT = 10_000;
 
 export const createRoomRecoveryLedger = (
   store: RoomRecoveryStore,
+  webinarInviteCodeHashOf: (channelId: string) => string | null = () => null,
 ): RoomRecoveryLedger => {
   const finished = new Set<string>();
   const noteFinished = (writer: string) => {
@@ -395,8 +418,9 @@ export const createRoomRecoveryLedger = (
     return landing;
   };
 
-  const runningRecord = (room: LedgerRoom): RoomRecoverySnapshot =>
-    Object.freeze({
+  const newestRecords = new WeakMap<LedgerRoom, RoomRecoverySnapshot>();
+  const runningRecord = (room: LedgerRoom, staged: StagedRecovery = {}): RoomRecoverySnapshot => {
+    const record = Object.freeze({
         liveAt: Date.now(),
         hostUserKey: room.hostUserKey,
         adminUserKeys: [...room.adminUserKeys],
@@ -413,14 +437,21 @@ export const createRoomRecoveryLedger = (
         guestPasses: room.guestPassesFor([
           ...room.adminUserKeys,
           ...room.usersNeedingReadmission,
+          ...room.webinarDemotedUserKeys,
         ]),
+        webinarDemotedPrincipals: room.webinarDemotedPrincipals(),
+        webinarInviteCodeHash: webinarInviteCodeHashOf(room.channelId),
         ...(typeof room.ownershipGeneration === "number"
           ? {
               passGeneration: room.ownershipGeneration,
               earlierPassGenerations: passesStillOut(room.earlierPassGenerations),
             }
           : {}),
+        ...staged,
       });
+    newestRecords.set(room, record);
+    return record;
+  };
   const overRecord = (room: OverRoom): RoomRecoverySnapshot =>
     Object.freeze({
       liveAt: null,
@@ -434,6 +465,9 @@ export const createRoomRecoveryLedger = (
       temporaryHostUserKey: null,
       coHostUserKeys: [],
       guestPasses: {},
+      webinarDemotedPrincipals: [],
+      webinarInviteCodeHash: null,
+      ...(typeof room.ownershipGeneration === "number" ? { passGeneration: room.ownershipGeneration } : {}),
     });
   const saveRecord = (
     room: Pick<Room, "channelId" | "takesOverRecordOf">,
@@ -447,6 +481,7 @@ export const createRoomRecoveryLedger = (
   return {
     forgetOwner: store.forgetOwner,
     runningRecord,
+    isNewestRecord: (room, record) => newestRecords.get(room) === record,
     overRecord,
     saveRecord,
     fence: async (room, generation, createdBy) => {
@@ -510,6 +545,8 @@ export const createRoomRecoveryLedger = (
                 coHostUserKeys: record.coHostUserKeys,
                 readmissionRequiredUserKeys: record.readmissionRequiredUserKeys,
                 guestPasses: record.guestPasses,
+                webinarDemotedPrincipals: record.webinarDemotedPrincipals,
+                webinarInviteCodeHash: record.webinarInviteCodeHash,
                 claimableUntil: liveAt + LOST_ROOM_WINDOW_MS,
                 passGenerations:
                   record.passGeneration === undefined
@@ -524,6 +561,7 @@ export const createRoomRecoveryLedger = (
             : null,
         passesVoidUntil: stillVoids(record?.overAt ?? null),
         lastWriter: writerOf(stored),
+        ranGeneration: record?.passGeneration ?? null,
         owner: record?.ownerEmail === undefined ? null : { email: record.ownerEmail },
       };
     },

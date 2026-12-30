@@ -39,32 +39,47 @@ struct NoticeBannerLane: View {
     let stage: StagePresenter
 
     var body: some View {
-        let top = CGFloat(stage.noticeGeometry.bannerTop)
-        VStack(spacing: 0) {
-            ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
-                NoticeBannerView(stage: stage)
-            }
-            Spacer(minLength: 0)
+        let geometry = stage.noticeGeometry
+        ViewThatFits(in: .vertical) {
+            banners
+            ScrollView { banners }
         }
-        .padding(.top, top)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .padding(.top, CGFloat(geometry.bannerTop))
+        .padding(.bottom, CGFloat(geometry.toastBottom) + NoticeLaneMetrics.toastGap)
+    }
+
+    private var banners: some View {
+        VStack(spacing: 0) {
+            ConclaveBannerLane(noticeID: stage.aiNotice?.id, identifier: "stage.aiNotice") {
+                NoticeBannerView(stage: stage, notice: stage.aiNotice)
+            }
+            ConclaveBannerLane(noticeID: stage.assistantNotice?.id, identifier: "stage.assistantNotice") {
+                NoticeBannerView(stage: stage, notice: stage.assistantNotice)
+            }
+            ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
+                NoticeBannerView(stage: stage, notice: stage.banner)
+            }
+        }
     }
 }
 
 struct NoticeBannerView: View {
     let stage: StagePresenter
+    let notice: MeetingNotice?
     @State private var expanded = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if let notice = stage.banner {
+        if let notice {
             let card = NoticeCard(kind: NoticeCopy.bannerKind(notice), title: NoticeCopy.bannerTitle(notice),
                                   text: NoticeCopy.bannerBody(notice), announcement: NoticeCopy.bannerText(notice),
                                   actions: actions(notice),
-                                  onDismiss: notice.isDismissible ? { stage.dismissNotice(id: notice.id) } : nil,
+                                  onDismiss: notice.hasCloseButton ? { stage.dismissNotice(id: notice.id) } : nil,
                                   announces: notice.announcement != NoticeAnnouncement.none,
                                   isAssertive: notice.announcement == NoticeAnnouncement.assertiveOnce,
-                                  lineLimit: expanded ? nil : ConclaveBannerLaneMetrics.lineLimit,
-                                  identifier: "stage.banner." + notice.kind)
+                                  lineLimit: expanded || notice.needsAnswer ? nil : ConclaveBannerLaneMetrics.lineLimit,
+                                  identifier: "stage.banner." + notice.kind, allowsSwipe: !notice.needsAnswer)
             if notice.hasAction(NoticeAction.catchUp) {
                 card
                     .onTapGesture { stage.performNoticeAction(noticeId: notice.id, actionId: NoticeAction.catchUp) }
@@ -181,6 +196,8 @@ enum NoticeCopy {
         case NoticeKind.serverRestart:
             if !notice.serverText.isEmpty { return notice.serverText }
             return ConclaveStrings.text("The meeting server is restarting. You’ll be reconnected automatically.")
+        case NoticeKind.recapFailed:
+            return ConclaveStrings.text("Couldn’t post the recap. The call is still open.")
         case NoticeKind.recapPosting:
             return ConclaveStrings.text("Conclave is writing the recap in chat. The call ends for everyone once it lands.")
         case NoticeKind.onHold:
@@ -202,7 +219,10 @@ enum NoticeCopy {
             if notice.name.isEmpty { return notice.serverText }
             return ConclaveStrings.format("From %@:", notice.name) + " " + notice.serverText
         case NoticeKind.liveNotesStarted:
-            return ConclaveStrings.text("Live notes are on for this meeting.")
+            return AIConsentCopy.notice(notice.detail)
+        case NoticeKind.voiceAssistant:
+            return ConclaveStrings.format("The voice assistant is on. What you say, your name, the chat and live notes are sent to %@.",
+                                          AIProviderPolicy.openAI)
         case NoticeKind.catchUp:
             return ConclaveStrings.format("Catch Up Minutes %lld", notice.count)
         case NoticeKind.audioOnly:
@@ -235,6 +255,8 @@ enum NoticeCopy {
         case NoticeAction.useAudioOnly: return ConclaveStrings.text("Use Audio Only")
         case NoticeAction.endNow: return ConclaveStrings.text("End Now")
         case NoticeAction.vote: return ConclaveStrings.text("Vote")
+        case NoticeAction.acknowledge: return ConclaveStrings.text("OK")
+        case NoticeAction.leave: return ConclaveStrings.text("Leave")
         case NoticeAction.expand: return expanded ? ConclaveStrings.text("Less") : ConclaveStrings.text("More")
         default: return ""
         }

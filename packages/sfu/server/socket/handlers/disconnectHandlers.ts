@@ -8,7 +8,7 @@ import {
   withdrawWaitingRequest,
 } from "../../admin/controlPlane.js";
 import type { ConnectionContext } from "../context.js";
-import { interruptActiveConclaveAnswers } from "../conclaveRelayLifecycle.js";
+import { interruptUnfinishedConclaveAnswers } from "../conclaveRelayLifecycle.js";
 
 export const registerDisconnectHandlers = (
   context: ConnectionContext,
@@ -18,7 +18,7 @@ export const registerDisconnectHandlers = (
   socket.on("disconnect", (reason) => {
     context.joinAttempts += 1;
     Logger.info(`Client disconnected: ${socket.id} (${reason})`);
-    interruptActiveConclaveAnswers(io, context.activeConclaveAnswers);
+    interruptUnfinishedConclaveAnswers(io, context.unfinishedConclaveAnswers);
 
     const graceMs = config.socket.disconnectGraceMs;
     const immediateReasons = new Set([

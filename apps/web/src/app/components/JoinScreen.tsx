@@ -52,6 +52,8 @@ import {
 import { markMeetingCreatedHere } from "../lib/new-meeting";
 import type { SetupNotice } from "../lib/setup-notice";
 import RoomPresenceBadge from "./RoomPresenceBadge";
+import SiteFooter from "./SiteFooter";
+import TermsLine from "./TermsLine";
 import BlockedMediaDialog from "./BlockedMediaDialog";
 import DeviceSelect from "./DeviceSelect";
 import { useInputDevices } from "../hooks/useInputDevices";
@@ -1153,7 +1155,7 @@ function JoinScreen({
 
   return (
     <div className="relative min-h-screen w-full bg-[#0a0a0b] text-[#fafafa] [&_:is(a,button,input,select,textarea)]:scroll-mt-[calc(env(safe-area-inset-top,0px)+5rem)]">
-      <main className="flex min-h-dvh w-full flex-col items-stretch px-0 pt-[calc(env(safe-area-inset-top,0px)+5rem)] sm:items-center sm:justify-center sm:px-4 sm:pb-10 short-screen:pb-4">
+      <main className="flex min-h-dvh w-full flex-col items-stretch px-0 pt-[calc(env(safe-area-inset-top,0px)+5rem)] sm:items-center sm:justify-center sm:px-4 sm:pb-10 short-screen:pb-3">
         <div className="flex w-full flex-1 flex-col overflow-hidden bg-[#0e0e10] sm:block sm:flex-none sm:max-w-5xl sm:rounded-2xl sm:border sm:border-white/10 md:grid md:grid-cols-2 lg:grid-cols-[4fr_3fr] short-screen:grid short-screen:grid-cols-2">
           <div className="relative flex min-h-[calc(76px+9.25rem)] flex-1 flex-col bg-[#121214] sm:aspect-video sm:h-auto sm:flex-none md:aspect-auto short-screen:aspect-auto short-screen:min-h-[calc(76px+9.25rem)]">
                 <video
@@ -1314,7 +1316,7 @@ function JoinScreen({
                 </div>
               </div>
 
-          <div className="flex min-h-0 shrink-0 flex-col gap-3 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:gap-6 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] short-screen:gap-3.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
+          <div className="flex min-h-0 shrink-0 flex-col gap-3 p-5 pb-3 sm:gap-6 sm:p-8 sm:pb-[calc(2rem+env(safe-area-inset-bottom,0px))] short-screen:gap-2.5 short-screen:p-5 short-screen:pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))]">
             <div className="space-y-1.5">
               <h1
                 className="text-[22px] leading-tight text-[#fafafa]"
@@ -1395,6 +1397,7 @@ function JoinScreen({
               </div>
 
               {!isRoutedRoom && (
+                <div className="space-y-1.5">
                   <button
                     onClick={startMeeting}
                     disabled={isLoading || !nameReady}
@@ -1403,6 +1406,8 @@ function JoinScreen({
                     <Plus size={18} />
                     New meeting
                   </button>
+                  <TermsLine action="starting" />
+                </div>
               )}
 
               <div className="space-y-1.5">
@@ -1505,10 +1510,17 @@ function JoinScreen({
                   </div>
                   {isRoutedRoom ? null : joinButton}
                 </div>
+                {isRoutedRoom ? null : <TermsLine action="joining" />}
               </div>
-              {isRoutedRoom ? joinButton : null}
+              {isRoutedRoom ? (
+                <div className="space-y-1.5">
+                  {joinButton}
+                  <TermsLine action="joining" />
+                </div>
+              ) : null}
           </div>
         </div>
+        <SiteFooter underTermsLine className="bg-[#0e0e10] pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:mt-4 sm:bg-transparent sm:pb-0 short-screen:mt-2" />
       </main>
       {shouldRunPreviewVideoEffects ? (
         <VideoEffectsBridge

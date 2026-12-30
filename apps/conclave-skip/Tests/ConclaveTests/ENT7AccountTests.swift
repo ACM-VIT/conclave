@@ -148,10 +148,11 @@ struct ENT7AccountTests {
         ent7LoadProviders(presenter, recorder, apple: true, google: true)
         #expect(presenter.beginAppleSignIn())
         #expect(presenter.snapshot.pendingProvider == "apple")
-        presenter.signInWithApple(identityToken: " token ", nonce: "raw-nonce", fullName: "Avery Lee", email: "avery@example.com")
+        presenter.signInWithApple(identityToken: " token ", authorizationCode: "one-use", nonce: "raw-nonce",
+                                  fullName: "Avery Lee", email: "avery@example.com")
         let request = try #require(recorder.requests.last)
         #expect(request.kind == .signInWithApple)
-        #expect(request.identityToken == "token" && request.nonce == "raw-nonce")
+        #expect(request.identityToken == "token" && request.nonce == "raw-nonce" && request.authorizationCode == "one-use")
         #expect(request.fullName == "Avery Lee" && request.email == "avery@example.com")
         #expect(presenter.isCurrent(generation: request.generation))
         presenter.finishSignIn(generation: request.generation, outcome: .cancelled)
@@ -216,6 +217,32 @@ struct ENT7AccountTests {
         #expect(presenter.needsOutcomeNotice(id: 2))
         presenter.didDismiss()
         #expect(presenter.snapshot.context == .none)
+    }
+
+    @Test func theServerSaysWhatIsLeftAfterADeletionAndAPlainSuccessStaysQuiet() throws {
+        func outcome(succeeded: Bool, _ message: String) throws -> AccountSnapshot {
+            let recorder = ENT7Recorder()
+            let presenter = ent7Presenter(signedIn: true, recorder: recorder)
+            presenter.deleteAccount()
+            let generation = try #require(recorder.requests.last).generation
+            if succeeded { presenter.apply(AccountPresenterInputs.make(platform: .ios)) }
+            presenter.finishDelete(generation: generation, succeeded: succeeded, serverMessage: message)
+            return presenter.snapshot
+        }
+        #expect(try outcome(succeeded: true, "Account deleted.").outcomeText.isEmpty)
+        #expect(try outcome(succeeded: true, "").outcomeText.isEmpty)
+        #expect(try outcome(succeeded: true, " Account deleted. Remove Conclave at Apple. ").outcomeText
+            == "Account deleted. Remove Conclave at Apple.")
+        let failed = try outcome(succeeded: false, "Some data may already be gone. Try again.")
+        #expect(failed.outcomeText == "Some data may already be gone. Try again.")
+        #expect(failed.isSignedIn && !failed.isBusy, "the person can try again")
+    }
+
+    @Test func anAppleCodeIsOptional() {
+        #expect(NativeAppleCode.text(Data(" one-use ".utf8)) == "one-use")
+        #expect(NativeAppleCode.text(nil) == nil)
+        #expect(NativeAppleCode.text(Data()) == nil)
+        #expect(NativeAppleCode.text(Data([0xFF, 0xFE, 0xFD])) == nil)
     }
 
     @Test func contextsFollowTheS10Table() {
@@ -350,6 +377,11 @@ struct ENT7AccountTests {
             case .deleteFailure:
                 account.deleteAccount()
                 #expect(account.snapshot.errorKind == .deleteFailed && account.snapshot.isSignedIn)
+                #expect(account.snapshot.outcomeText == AccountFixtureScript.deleteFailureText)
+            case .deleteAppleNote:
+                account.deleteAccount()
+                #expect(account.snapshot.context == .accountDeleted)
+                #expect(account.snapshot.outcomeText == AccountFixtureScript.appleNoteText)
             case .googleOnly:
                 #expect(snapshot.providersState == .none, "iOS: Google without Apple offers nothing")
             case .appleOnly:
@@ -372,16 +404,30 @@ struct ENT7AccountTests {
         #expect(responder.handledRequests == [.loadProviders])
     }
 
-    @Test func privacyPolicyKeepsItsBlocksAndHeadings() throws {
-        let blocks = PrivacyPolicyDocument.blocks
-        #expect(blocks.count == 29)
-        #expect(blocks.map { $0.id } == Array(0..<29))
-        #expect(blocks.filter { $0.kind == .heading }.map { $0.text } == [
-            "Information Collection and Use", "Third Party Access", "Opt-Out Rights", "Data Retention Policy", "Children",
-            "Security", "Changes", "Your Consent", "Contact Us",
-        ])
-        let firstBlock = try #require(blocks.first)
-        #expect(firstBlock.text.contains("the c0nclav3 app"), "OQ9: the product name stays until the legal update")
+    @Test func legalPagesCarryTheirHeadingsTablesAndLinks() throws {
+        for page in LegalPage.allCases {
+            let blocks = page.blocks
+            #expect(blocks.map { $0.id } == Array(0..<blocks.count))
+            #expect(!blocks.contains { $0.text.isEmpty })
+            for block in blocks {
+                #expect((block.kind == .bullet || block.kind == .step) == !block.marker.isEmpty)
+                #expect((block.kind == .row) == !block.cells.isEmpty)
+            }
+        }
+        let terms = LegalPage.terms.blocks
+        #expect(try #require(terms.first).text.contains("Effective "))
+        let links = LegalPage.privacy.blocks.flatMap { block in block.spans + block.cells.flatMap { $0.spans } }.map { $0.link }
+        #expect(links.contains("mailto:conclave@acmvit.in"))
+        for link in links where !link.isEmpty {
+            #expect(link.hasPrefix("https://") || link.hasPrefix("mailto:"), "\(link)")
+        }
+    }
+
+    @Test func legalPagesOpenTheMatchingWebPage() {
+        #expect(LegalPage.allCases.map { $0.rawValue } == ["terms", "privacy", "support"])
+        for page in LegalPage.allCases {
+            #expect(page.webURLString.hasPrefix("http") && page.webURLString.hasSuffix("/\(page.rawValue)"))
+        }
     }
 }
 
@@ -423,11 +469,13 @@ struct ENT7AccountHookTests {
         #expect(premeeting.feedbackState.token.kind == .sessionExpired)
     }
 
-    @Test func privacyIsAPushedRouteAndForegroundRefreshesTheSession() throws {
+    @Test func legalPagesArePushedRoutesAndForegroundRefreshesTheSession() throws {
         let premeeting = PremeetingPresenter()
-        premeeting.openPrivacyPolicy()
-        let top = try #require(premeeting.path.last)
-        #expect(top.kind == .privacyPolicy && premeeting.target(forRoute: top.id) != nil)
+        for page in LegalPage.allCases {
+            premeeting.openLegalPage(page)
+            let top = try #require(premeeting.path.last)
+            #expect(top.kind.legalPage == page && premeeting.target(forRoute: top.id) != nil)
+        }
         let recorder = ENT7Recorder()
         premeeting.account.onRequest = { recorder.requests.append($0) }
         premeeting.apply(PremeetingInputs.make(isAppActive: false))

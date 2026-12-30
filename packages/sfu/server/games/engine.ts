@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import { Logger } from "../../utilities/loggers.js";
 import { createRng, createSeed } from "./rng.js";
 import {
@@ -25,8 +27,10 @@ type RunningTask = {
 };
 
 export class GameSession {
+  readonly instanceId = randomUUID();
   readonly module: GameModule;
   readonly hostId: string;
+  private readonly topicCompanies: readonly AiConsentCompany[] | null;
   private players: GamePlayer[];
   private activePlayers: GamePlayer[];
   private reconnectingIds = new Set<string>();
@@ -49,6 +53,7 @@ export class GameSession {
     hostId: string;
     config?: GameConfig;
     content?: unknown | null;
+    topicCompanies?: readonly AiConsentCompany[] | null;
     seed?: number;
   }) {
     this.module = options.module;
@@ -59,6 +64,7 @@ export class GameSession {
     this.hostId = options.hostId;
     this.config = options.config ?? {};
     this.content = options.content ?? null;
+    this.topicCompanies = options.topicCompanies ?? null;
     this.rng = createRng(options.seed ?? createSeed());
     this.commit(this.module.setup(this.context()));
   }
@@ -86,6 +92,10 @@ export class GameSession {
         task.result = { value: null };
       },
     );
+  }
+
+  topicMayGoTo(company: AiConsentCompany): boolean {
+    return this.topicCompanies?.includes(company) ?? true;
   }
 
   get gameId(): string {
@@ -148,8 +158,8 @@ export class GameSession {
     return this.pendingJoiners.some((player) => player.id === playerId);
   }
 
-  private getLateJoinPhases(now: number = Date.now()): string[] {
-    const phases = this.module.lateJoinPhases;
+  private phasesSeatingPendingJoiners(now: number = Date.now()): string[] {
+    const phases = this.module.seatPendingJoinersOnPhaseEntry;
     if (!phases) return [];
     if (typeof phases === "function") {
       return phases(this.state, this.context(now));
@@ -178,7 +188,7 @@ export class GameSession {
       this.activePlayers.push({ id: player.id, name: player.name });
       return { ok: true };
     }
-    if (this.getLateJoinPhases().length === 0) {
+    if (this.phasesSeatingPendingJoiners().length === 0) {
       return { ok: false, error: "This game does not support joining mid-game" };
     }
     if (
@@ -193,7 +203,7 @@ export class GameSession {
 
   private seatPendingIfBoundary(previousPhase: string): void {
     if (this.pendingJoiners.length === 0 || this.finished) return;
-    const phases = this.getLateJoinPhases();
+    const phases = this.phasesSeatingPendingJoiners();
     if (phases.length === 0) return;
     const phase = this.module.getPhase(this.state);
     if (phase === previousPhase || !phases.includes(phase)) return;
@@ -212,6 +222,7 @@ export class GameSession {
     payload: unknown,
     options: {
       decide: GameDecider | null;
+      company?: AiConsentCompany | null;
       signal: AbortSignal;
       receivedAt?: number;
       onError?: (error: unknown) => void;
@@ -237,6 +248,7 @@ export class GameSession {
           config: this.config,
           now,
           decide: options.decide,
+          company: options.company ?? null,
           signal: options.signal,
           cache: this.prepareCache,
           isAdmin: (id: string) => this.adminIds.has(id),
@@ -324,9 +336,9 @@ export class GameSession {
     return true;
   }
 
-  getPublicState(now: number = Date.now()): GamePublicState {
+  getPublicState(now: number = Date.now()): Omit<GamePublicState, "instanceId"> {
     const ctx = this.context(now);
-    const lateJoinPhases = this.getLateJoinPhases(now);
+    const seatingPhases = this.phasesSeatingPendingJoiners(now);
     return {
       gameId: this.module.id,
       name: this.module.name,
@@ -341,7 +353,7 @@ export class GameSession {
       canJoinLate:
         !this.finished &&
         (this.module.getPhase(this.state) === "lobby" ||
-          lateJoinPhases.length > 0) &&
+          seatingPhases.length > 0) &&
         this.players.length + this.pendingJoiners.length <
           this.module.maxPlayers,
     };

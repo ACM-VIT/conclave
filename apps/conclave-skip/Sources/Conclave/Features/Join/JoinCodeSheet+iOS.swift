@@ -121,6 +121,7 @@ struct JoinCodeSheet: View {
             .modifier(JoinConfirmBar(isVisible: !confirmsInForm, bar: JoinConfirmButton(isValid: isValid, action: submit)))
         }
         .presentationDetents([.medium, .large], selection: $detent)
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .presentationDragIndicator(.visible)
         .onChange(of: isFocused) {
             if isFocused {
@@ -214,15 +215,18 @@ private struct JoinConfirmButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            label
-                .frame(maxWidth: .infinity, minHeight: 28)
+        VStack(spacing: 8) {
+            Button(action: action) {
+                label
+                    .frame(maxWidth: .infinity, minHeight: 28)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .tint(HostingTheme.coralFill)
+            .disabled(!isValid)
+            .accessibilityIdentifier("join.confirm")
+            LegalAgreementLine(agreement: .joining)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
-        .tint(HostingTheme.coralFill)
-        .disabled(!isValid)
-        .accessibilityIdentifier("join.confirm")
     }
 
     @ViewBuilder

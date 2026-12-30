@@ -2,9 +2,13 @@ const MAX_SFU_REGION_LENGTH = 64;
 const SFU_REGION_PATTERN =
   /^[a-z0-9](?:[a-z0-9._:-]{0,62}[a-z0-9])?$/;
 
+declare const sfuRegionId: unique symbol;
+
+export type SfuRegionId = string & { readonly [sfuRegionId]: true };
+
 export const normalizeSfuRegion = (
   value: unknown,
-): string | null => {
+): SfuRegionId | null => {
   if (typeof value !== "string") return null;
 
   const normalized = value.trim().toLowerCase();
@@ -16,12 +20,12 @@ export const normalizeSfuRegion = (
     return null;
   }
 
-  return normalized;
+  return normalized as SfuRegionId;
 };
 
 export const resolveConfiguredSfuRegion = (
   value: unknown,
-): string | null => {
+): SfuRegionId | null => {
   if (value === undefined || value === null) return null;
   if (typeof value === "string" && value.trim().length === 0) return null;
 

@@ -102,8 +102,8 @@ const healthyReceiver = (overrides = {}) => ({
     version: CAPTURE_TO_DISPLAY_LATENCY_VERSION,
     valid: true,
     harnessFailures: [],
-    p95Ms: 150,
-    maximumMs: 200,
+    p95Ms: 48.5,
+    maximumMs: 53,
   },
   playout: {
     evidencePresent: true,
@@ -166,8 +166,8 @@ test("receiver quality, loss, latency, and bitrate gates fail independently", ()
       version: CAPTURE_TO_DISPLAY_LATENCY_VERSION,
       valid: true,
       harnessFailures: [],
-      p95Ms: 300,
-      maximumMs: 600,
+      p95Ms: 70,
+      maximumMs: 150,
     },
   });
   const assessment = assessReceiverTelemetry({

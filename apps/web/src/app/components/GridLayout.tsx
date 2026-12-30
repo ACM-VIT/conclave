@@ -41,8 +41,10 @@ import { getVisibleRemoteParticipantLimit } from "../lib/participant-order-polic
 import type { Participant } from "../lib/types";
 import { isSystemUserId, truncateDisplayName } from "../lib/utils";
 import { observeRemoteVideoPresentation } from "../lib/remote-video-presentation";
+import { useFrozenVideo } from "../hooks/useFrozenVideo";
 import { placeSoloInvite } from "../lib/solo-invite-placement";
 import ParticipantAudio from "./ParticipantAudio";
+import HeldBackCameraNotice from "./HeldBackCameraNotice";
 import ParticipantConnectionOverlay from "./ParticipantConnectionOverlay";
 import LocalVideoTile from "./LocalVideoTile";
 import StageNotice from "./StageNotice";
@@ -99,6 +101,7 @@ import { logCallError } from "../lib/call-error-capture";
 interface GridLayoutProps {
   localStream: MediaStream | null;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   isMuted: boolean;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
@@ -794,6 +797,7 @@ function useFlip(
 function GridLayout({
   localStream,
   isCameraOff,
+  isCameraHeldBack = false,
   isMuted,
   isHandRaised,
   participants,
@@ -2191,6 +2195,7 @@ function GridLayout({
           <LocalVideoTile
             stream={localStream}
             isCameraOff={isCameraOff}
+            isCameraHeldBack={isCameraHeldBack}
             isMuted={isMuted}
             isHandRaised={isHandRaised}
             isMirrorCamera={isMirrorCamera}
@@ -2552,6 +2557,9 @@ function GridLayout({
                   </div>
                 </div>
               )}
+              {isCameraHeldBack && !isCameraOff ? (
+                <HeldBackCameraNotice dense={localTileChrome.dense} />
+              ) : null}
               <button
                 type="button"
                 onClick={(event) => {
@@ -2734,6 +2742,7 @@ function GridLayout({
           <LocalVideoTile
             stream={localStream}
             isCameraOff={isCameraOff}
+            isCameraHeldBack={isCameraHeldBack}
             isMuted={isMuted}
             isHandRaised={isHandRaised}
             isMirrorCamera={isMirrorCamera}
@@ -3421,7 +3430,13 @@ const OverflowGalleryTile = memo(function OverflowGalleryTile({
     };
   }, [videoStream, videoTrack]);
 
-  const showPlaceholder = !videoStream;
+  const isVideoFrozen = useFrozenVideo(
+    videoRef,
+    !participant.isCameraOff &&
+      !participant.isVideoAdaptivelyPaused &&
+      !isRenderingScreenShare,
+  );
+  const showPlaceholder = !videoStream || isVideoFrozen;
   const tileLabel = truncateDisplayName(displayName, 18);
   const isClickable = isAdmin && Boolean(onParticipantClick);
   const handleClick = () => {

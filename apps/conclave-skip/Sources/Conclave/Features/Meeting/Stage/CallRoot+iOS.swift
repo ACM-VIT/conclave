@@ -42,6 +42,7 @@ struct CallRoot: View {
             StageCanvas(stage: stage, renderers: renderers, chrome: chromeVisibility)
 
                 .peopleStageConfirmations(people)
+                .modifier(AIConsentSheetHost(consent: shell.aiConsent, host: .stage))
                 .accessibilitySortPriority(3)
 
             StagePipAnchor(stage: stage)
@@ -98,6 +99,11 @@ struct CallPanelContent: View {
     @Environment(\.conclaveSystemColorScheme) private var systemScheme
 
     var body: some View {
+        panel.modifier(AIConsentSheetHost(consent: shell.aiConsent, host: .panel))
+    }
+
+    @ViewBuilder
+    private var panel: some View {
         if presentation.request.panel == .meetingInfo, let stage {
 
             MeetingDetailsPanel(stage: stage, shell: shell, people: people, adapter: adapter, presentation: presentation,

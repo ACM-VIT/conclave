@@ -9,7 +9,7 @@ struct S1bChatMenusTests {
         let local = "u-jordan"
         let avery = "u-avery"
         let sam = "u-sam"
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentPresenter(defaults: IsolatedDefaults.make()))
         chat.now = { 1_800_014_400_000.0 }
         chat.sleep = { _ in }
         chat.apply(ChatInputs.make(callSession: 1, roomId: "room-a", localUserId: local, localName: "Jordan Lee", gate: .allowed,

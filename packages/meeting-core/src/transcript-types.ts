@@ -64,6 +64,7 @@ export interface TranscriptSessionState {
   status: TranscriptSessionStatus;
   controller: TranscriptController | null;
   transcriptModel: string;
+  hearingModel: string | null;
   qaModel: string;
   transportMode: TranscriptTransportMode;
   language?: string;

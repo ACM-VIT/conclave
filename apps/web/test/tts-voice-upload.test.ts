@@ -26,11 +26,16 @@ const audioBytes = (size: number, header: number[] = WEBM_HEADER) => {
   return bytes;
 };
 
-const multipart = async (audio: Uint8Array, type = "audio/webm") => {
+const multipart = async (
+  audio: Uint8Array,
+  type = "audio/webm",
+  agreedCompanies = ["elevenlabs"],
+) => {
   const form = new FormData();
   form.set("consent", "true");
   form.set("durationSeconds", "70");
   form.set("name", "Ada");
+  for (const company of agreedCompanies) form.append("agreedCompanies", company);
   form.set("audio", new File([audio], "voice.webm", { type }));
   const encoded = new Response(form);
   return {
@@ -71,9 +76,21 @@ describe("voice sample upload", () => {
     const { body, contentType } = await multipart(audio);
     const response = await upload(body, { "content-type": contentType, "content-length": String(body.byteLength) });
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ token: "voice-token", name: "Ada · Conclave" });
+    expect(await response.json()).toEqual({
+      token: "voice-token",
+      name: "Ada · Conclave",
+      agreedCompanies: ["elevenlabs"],
+    });
     const sent = provider.createInstantVoiceClone.mock.calls[0][0].audio;
     expect(new Uint8Array(await sent.arrayBuffer())).toEqual(audio);
+  });
+
+  it.each([[[]], [["openai"]]])("sends no recording to ElevenLabs with a yes to %j", async (agreed) => {
+    const { body, contentType } = await multipart(audioBytes(5_000), "audio/webm", agreed);
+    const response = await upload(body, { "content-type": contentType, "content-length": String(body.byteLength) });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ code: "ai_consent_required", companies: ["elevenlabs"] });
+    expect(provider.createInstantVoiceClone).not.toHaveBeenCalled();
   });
 
   it("requires a Content-Length header", async () => {

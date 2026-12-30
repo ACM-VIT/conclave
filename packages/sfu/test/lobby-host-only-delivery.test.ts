@@ -12,7 +12,7 @@ import { createSfuApp } from "../server/http/createApp.js";
 import { LocalRoomRegistry } from "../server/roomRegistry.js";
 import type { SfuAuthPayload } from "../server/socket/auth.js";
 import { getSocketContext } from "../server/socket/context.js";
-import { registerAdminHandlers } from "../server/socket/handlers/adminHandlers.js";
+import { bindAdminListenersOncePerSocket } from "../server/socket/handlers/adminHandlers.js";
 import { registerConnectionHandlers } from "../server/socket/registerConnectionHandlers.js";
 import { createSfuState } from "../server/state.js";
 
@@ -100,7 +100,7 @@ const makeStack = async () => {
     context.currentRoom = room;
     context.currentClient = member;
     context.currentUserKey = email;
-    if (asHost) registerAdminHandlers(context, { roomId: room.id });
+    if (asHost) bindAdminListenersOncePerSocket(context, { roomId: room.id });
     return peer;
   };
 

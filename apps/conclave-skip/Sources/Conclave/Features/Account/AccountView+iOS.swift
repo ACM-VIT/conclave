@@ -4,16 +4,16 @@ import AuthenticationServices
 import CryptoKit
 import SwiftUI
 
-enum AccountRoute: String, Hashable, CaseIterable {
-    case privacy, settings, settingsVoice, settingsCameraQuality, settingsCameraAdvanced
+enum AccountRoute: Hashable {
+    case legal(LegalPage)
+    case settings, settingsVoice, settingsCameraQuality, settingsCameraAdvanced
 
     static func settingsLink(_ route: SettingsRoute) -> AccountRoute? {
         switch route {
-        case .privacy: return AccountRoute.privacy
         case .voice: return AccountRoute.settingsVoice
         case .cameraQuality: return AccountRoute.settingsCameraQuality
         case .cameraAdvanced: return AccountRoute.settingsCameraAdvanced
-        default: return nil
+        default: return SettingsRoutePolicy.legalPage(route).map { AccountRoute.legal($0) }
         }
     }
 }
@@ -37,8 +37,8 @@ struct AccountView: View {
             AccountList(account: account, usesRouteLinks: true)
                 .navigationDestination(for: AccountRoute.self) { route in
                     switch route {
-                    case .privacy:
-                        PrivacyPolicyScreen()
+                    case .legal(let page):
+                        LegalPageScreen(page: page)
                     case .settings:
                         SettingsAppScopeList(settings: appSettings, link: { AccountRoute.settingsLink($0) })
                     case .settingsVoice:
@@ -114,7 +114,7 @@ struct AccountList: View {
                 }
                 Section {
                     AccountSettingsRow(usesRouteLink: usesRouteLinks)
-                    AccountPrivacyRow(usesRouteLink: usesRouteLinks)
+                    AccountLegalRows(usesRouteLink: usesRouteLinks)
                 }
                 Section {
                     AccountPendingButton(title: ConclaveStrings.text("Delete Account"), isPending: snapshot.isDeleting,
@@ -124,7 +124,7 @@ struct AccountList: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(ConclaveStrings.text("Deleting your account removes it permanently."))
                         if snapshot.errorKind == .deleteFailed {
-                            Text(ConclaveStrings.text("Couldn\u{2019}t delete your account. Check your connection and try again."))
+                            Text(AccountCopy.deleteFailedText(snapshot))
                                 .foregroundStyle(Color(uiColor: .systemRed))
                                 .accessibilityIdentifier("account.deleteFailed")
                         }
@@ -139,7 +139,7 @@ struct AccountList: View {
                                         onCommit: { name in account.setGuestName(name) })
                 Section {
                     AccountSettingsRow(usesRouteLink: usesRouteLinks)
-                    AccountPrivacyRow(usesRouteLink: usesRouteLinks)
+                    AccountLegalRows(usesRouteLink: usesRouteLinks)
                 }
             }
         }
@@ -155,11 +155,11 @@ struct AccountList: View {
             Text(ConclaveStrings.text("This permanently deletes your Conclave account and signs you out on this device. This can\u{2019}t be undone."))
         }
         .onChange(of: snapshot.errorKind) { _, kind in
-            AccountCopy.announce(AccountCopy.errorText(kind))
+            AccountCopy.announce(kind == .deleteFailed ? AccountCopy.deleteFailedText(snapshot) : AccountCopy.errorText(kind))
         }
         .onChange(of: snapshot.context) { _, context in
             if context == .accountDeleted {
-                AccountCopy.announce(ConclaveStrings.text("Your account was deleted."))
+                AccountCopy.announce(AccountCopy.deletedText(snapshot))
             }
         }
         .accessibilityIdentifier("account.list")
@@ -227,22 +227,24 @@ private struct AccountSettingsRow: View {
     }
 }
 
-private struct AccountPrivacyRow: View {
+private struct AccountLegalRows: View {
     let usesRouteLink: Bool
 
     var body: some View {
-        if usesRouteLink {
-            NavigationLink(value: AccountRoute.privacy) {
-                Text(ConclaveStrings.text("Privacy Policy"))
+        ForEach(LegalPage.allCases, id: \.self) { page in
+            if usesRouteLink {
+                NavigationLink(value: AccountRoute.legal(page)) {
+                    Text(LegalPageCopy.title(page))
+                }
+                .accessibilityIdentifier("account.\(page.rawValue)")
+            } else {
+                NavigationLink {
+                    LegalPageScreen(page: page)
+                } label: {
+                    Text(LegalPageCopy.title(page))
+                }
+                .accessibilityIdentifier("account.\(page.rawValue)")
             }
-            .accessibilityIdentifier("account.privacy")
-        } else {
-            NavigationLink {
-                PrivacyPolicyScreen()
-            } label: {
-                Text(ConclaveStrings.text("Privacy Policy"))
-            }
-            .accessibilityIdentifier("account.privacy")
         }
     }
 }
@@ -253,7 +255,7 @@ private struct AccountValueFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if snapshot.context == .accountDeleted {
-                Text(ConclaveStrings.text("Your account was deleted."))
+                Text(AccountCopy.deletedText(snapshot))
                     .accessibilityIdentifier("account.deleted")
             }
             if snapshot.providersState == .none {
@@ -474,7 +476,8 @@ enum AccountAppleCompletion {
             }
             let name = AccountIdentityPolicy.appleDisplayName(givenName: credential.fullName?.givenName,
                                                               familyName: credential.fullName?.familyName)
-            account.signInWithApple(identityToken: token, nonce: nonce, fullName: name, email: credential.email ?? "")
+            account.signInWithApple(identityToken: token, authorizationCode: NativeAppleCode.text(credential.authorizationCode) ?? "",
+                                    nonce: nonce, fullName: name, email: credential.email ?? "")
         case .failure(let error):
             let cancelled = (error as? ASAuthorizationError)?.code == .canceled
             account.appleAuthorizationFailed(cancelled: cancelled)
@@ -513,6 +516,15 @@ enum AccountCopy {
         case .none:
             return nil
         }
+    }
+
+    static func deletedText(_ snapshot: AccountSnapshot) -> String {
+        snapshot.outcomeText.isEmpty ? ConclaveStrings.text("Your account was deleted.") : snapshot.outcomeText
+    }
+
+    static func deleteFailedText(_ snapshot: AccountSnapshot) -> String {
+        guard snapshot.outcomeText.isEmpty else { return snapshot.outcomeText }
+        return ConclaveStrings.text("Couldn\u{2019}t delete your account. Check your connection and try again.")
     }
 
     static func announce(_ text: String?) {

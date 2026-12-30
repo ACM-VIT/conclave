@@ -984,6 +984,39 @@ describe("what proves a path works, with bounded waits", () => {
     target.accrue = accrue;
   });
 
+  it("leaves the path alone when a person mutes while their camera is held back", async () => {
+    rig = await startRig({ publish: true, camera: true });
+    await rig.join();
+    await rig.advance(5_000);
+    const send = rig.send!;
+    const camera = send.sending.find(({ producer }) => producer.kind === "video")!;
+    const microphone = send.sending.find(({ producer }) => producer.kind === "audio")!;
+    camera.producer.paused = true;
+    await rig.advance(30_000);
+    microphone.producer.paused = true;
+    await rig.advance(90_000);
+
+    expect(send.restartIceCalls).toBe(0);
+    expect(rig.send).toBe(send);
+    expect(rig.log.some((line) => line.includes("carried no media"))).toBe(false);
+  });
+
+  it("does not rebuild for a failed camera that is held back during the ICE restart check", async () => {
+    rig = await startRig({ publish: true, camera: true });
+    await rig.join();
+    await rig.advance(5_000);
+    const send = rig.send!;
+    const camera = send.sending.find(({ producer }) => producer.kind === "video")!;
+    rig.droppedSendKinds.add("video");
+    expect(await waitFor(rig, () => send.restartIceCalls > 0, 25_000)).toBe(true);
+    camera.producer.paused = true;
+    rig.api.forgetCameraDelivery();
+    await rig.advance(60_000);
+
+    expect(rig.send).toBe(send);
+    expect(rig.health.producer).toBe("healthy");
+  });
+
   it("starts the rebuild within a bounded wait when the count replies time out", async () => {
     rig = await startRig({ publish: true, camera: true });
     await rig.join();

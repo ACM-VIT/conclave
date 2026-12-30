@@ -27,7 +27,7 @@ class SYS9AppLinkMatcherTests {
     private val rejected = listOf(
         "/book/ishaan/30-min-chat", "/schedule/team-sync-call",
         "/_next/static/chunks/main-app-1a2b.js", "/transcript-pcm-processor.js",
-        "/", "/acme", "/standup", "/rose-sora", "/w", "/sign-in", "/schedule", "/delete-account",
+        "/", "/acme", "/standup", "/rose-sora", "/w", "/sign-in", "/schedule", "/delete-account", "/terms", "/support",
         "/a-b-c/d", "/a/b-c-d", "/a-b-c.js", "/a-b-c/", "/a--c", "/-b-c", "/a-b-", "/a-b-c-d",
         "/w/", "/w/a/b", "/w/a.js", "/w/-", "/w/" + "a".repeat(33),
         "/sched-", "/sched-1234567", "/sched-123456789", "/sched-ghijklmn", "/sched-12345678/file",

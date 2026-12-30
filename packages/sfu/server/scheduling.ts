@@ -10,7 +10,7 @@ import type {
   SchedulingProfile,
   WeeklyAvailability,
 } from "../types.js";
-import { asArray, asRecord } from "../utilities/untrusted.js";
+import { asUnknownArray, asRecord } from "../utilities/untrusted.js";
 import { InvalidInput } from "./controlPlane/model.js";
 import { canonicalizeClientId, clientNamespaceIncludes, CONCLAVE_CLIENT_ID, servedClientId } from "./clientIds.js";
 import { storedTimestampOrNull } from "./storedValues.js";
@@ -173,7 +173,7 @@ const normalizeAvailabilityOverride = (
   const date = sanitizeText(record.date, 10);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
   const unavailable = Boolean(record.unavailable);
-  const windows = (asArray(record.windows) ?? [])
+  const windows = (asUnknownArray(record.windows) ?? [])
     .map((entry) => {
       const window = asRecord(entry);
       const normalized = normalizeAvailabilityWindow({
@@ -202,10 +202,10 @@ export const normalizeWeeklyAvailability = (
 ): WeeklyAvailability => {
   const record = asRecord(value);
   const timeZone = normalizeTimeZone(record.timeZone, fallbackTimeZone);
-  const windows = (asArray(record.windows) ?? [])
+  const windows = (asUnknownArray(record.windows) ?? [])
     .map((window) => normalizeAvailabilityWindow(window))
     .filter((window): window is AvailabilityWindow => Boolean(window));
-  const overrides = (asArray(record.overrides) ?? [])
+  const overrides = (asUnknownArray(record.overrides) ?? [])
     .map((override) => normalizeAvailabilityOverride(override))
     .filter((override): override is AvailabilityOverride => Boolean(override));
   return {
@@ -307,9 +307,25 @@ export const parseWeeklyAvailability = (
   updatedAt: now,
 });
 
+export type EventTypePatch = Partial<
+  Pick<
+    SchedulingEventType,
+    | "title"
+    | "slug"
+    | "description"
+    | "durationMinutes"
+    | "minimumNoticeMinutes"
+    | "bookingWindowDays"
+    | "bufferBeforeMinutes"
+    | "bufferAfterMinutes"
+    | "isActive"
+    | "requiresCalendar"
+  >
+>;
+
 export const newEventType = (
   profile: SchedulingProfile,
-  input: Partial<SchedulingEventType>,
+  input: EventTypePatch,
   options: { id: string; now: number; isSlugTaken: (candidate: string) => boolean },
 ): SchedulingEventType => {
   const title = sanitizeText(input.title, TITLE_MAX_LENGTH) || "30 min intro";
@@ -349,9 +365,9 @@ export const newEventType = (
   };
 };
 
-export const applyEventTypeInput = (
+export const applyEventTypePatch = (
   eventType: SchedulingEventType,
-  input: Partial<SchedulingEventType>,
+  input: EventTypePatch,
   options: { now: number; isSlugTaken: (candidate: string) => boolean },
 ): SchedulingEventType => {
   const next = { ...eventType };
@@ -938,7 +954,7 @@ export const normalizeStoredCalendar = (
     accessToken: decryptToken(record.accessToken),
     refreshToken,
     accessTokenExpiresAt: storedTimestampOrNull(record.accessTokenExpiresAt),
-    scopes: (asArray(record.scopes) ?? []).filter(
+    scopes: (asUnknownArray(record.scopes) ?? []).filter(
       (scope): scope is string => typeof scope === "string",
     ),
     connectedAt,

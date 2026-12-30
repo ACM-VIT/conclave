@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { Socket } from "socket.io";
 import type {
   WebRtcTransport,
@@ -15,6 +16,7 @@ import {
 
 export interface ClientOptions {
   id: string;
+  stayId?: string;
   socket: Socket;
   mode?: ClientMode;
   mediaCapabilities?: ClientMediaCapabilities;
@@ -99,6 +101,7 @@ export const MAX_LIVE_CONSUMER_GENERATIONS = 3;
 
 export class Client {
   public readonly id: string;
+  public readonly stayId: string;
   public readonly socket: Socket;
   public readonly mode: ClientMode;
   public mediaCapabilities: NormalizedWebcamCodecCapabilities | null;
@@ -126,6 +129,7 @@ export class Client {
 
   constructor(options: ClientOptions) {
     this.id = options.id;
+    this.stayId = options.stayId ?? randomUUID();
     this.socket = options.socket;
     if (options.mode) {
       this.mode = options.mode;

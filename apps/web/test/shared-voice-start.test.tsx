@@ -8,12 +8,14 @@ let root: Root;
 let element: HTMLDivElement;
 let flow: ReturnType<typeof useSharedVoiceStart>;
 let scope = "room-1";
+const confirm = vi.fn<(signal: AbortSignal) => Promise<boolean>>();
 const ready = vi.fn();
 const configure = vi.fn();
 function Harness() {
   flow = useSharedVoiceStart(
     { configure } as unknown as RoomAiController,
     scope,
+    confirm,
     ready,
   );
   return null;
@@ -21,6 +23,7 @@ function Harness() {
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   scope = "room-1";
+  confirm.mockReset().mockResolvedValue(true);
   ready.mockReset();
   configure.mockReset();
   element = document.createElement("div");
@@ -42,7 +45,7 @@ it.each(["cancel", "room change", "unmount"])(
     );
     let pending!: Promise<void>;
     await act(async () => {
-      pending = flow.start("sk-fixture", false);
+      pending = flow.start({ apiKey: "sk-fixture", remember: false });
     });
     await act(async () => {
       if (reason === "cancel") flow.cancel();
@@ -70,13 +73,43 @@ it("can retry after cancellation without the old save starting the agent", async
     .mockResolvedValueOnce(null);
   let previous!: Promise<void>;
   await act(async () => {
-    previous = flow.start("sk-old", false);
+    previous = flow.start({ apiKey: "sk-old", remember: false });
   });
   await act(async () => flow.cancel());
-  await act(async () => flow.start("sk-new", true));
+  await act(async () => flow.start({ apiKey: "sk-new", remember: true }));
   await act(async () => {
     old(null);
     await previous;
   });
-  expect(ready).toHaveBeenCalledExactlyOnceWith("sk-new", true);
+  expect(ready).toHaveBeenCalledExactlyOnceWith({ apiKey: "sk-new", remember: true });
+});
+
+it.each([
+  ["a personal key", { apiKey: "sk-fixture", remember: false }],
+  ["the room's key", null],
+])("does nothing with %s until the person agrees", async (_, key) => {
+  let agree!: (accepted: boolean) => void;
+  confirm.mockReturnValue(new Promise((resolve) => void (agree = resolve)));
+  configure.mockResolvedValue(null);
+  await act(async () => void flow.start(key));
+  expect(flow.pending).toBe(false);
+  await act(async () => agree(false));
+  expect(configure).not.toHaveBeenCalled();
+  expect(ready).not.toHaveBeenCalled();
+
+  confirm.mockResolvedValue(true);
+  await act(async () => flow.start(key));
+  expect(configure).toHaveBeenCalledTimes(key ? 1 : 0);
+  expect(ready).toHaveBeenCalledExactlyOnceWith(key);
+});
+it("takes the question back when the start is cancelled", async () => {
+  let question!: AbortSignal;
+  confirm.mockImplementation((signal) => {
+    question = signal;
+    return new Promise(() => {});
+  });
+  await act(async () => void flow.start(null));
+  expect(question.aborted).toBe(false);
+  await act(async () => flow.cancel());
+  expect(question.aborted).toBe(true);
 });

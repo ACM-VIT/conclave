@@ -3,6 +3,7 @@
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
   type Dispatch,
@@ -179,23 +180,24 @@ export function useMeetMediaSettings({
     videoQualityRef,
   ]);
 
-  useEffect(() => {
-    const cameraBaseQuality = getCameraBaseVideoQuality(
-      mediaQualitySettings.camera,
-    );
+  const applyCameraBaseQuality = useEffectEvent((camera: MediaQualitySettings["camera"]) => {
+    const cameraBaseQuality = getCameraBaseVideoQuality(camera);
+    const connection = getBrowserNetworkInformation();
     const shouldUseNetworkManagedLowQuality =
-      cameraBaseQuality !== "low" && shouldStartLowBandwidthVideo();
+      cameraBaseQuality !== "low" &&
+      (allowNetworkAutoDowngrade || connection?.saveData === true) &&
+      shouldStartLowBandwidthVideo(connection);
     const nextQuality = shouldUseNetworkManagedLowQuality
       ? "low"
       : cameraBaseQuality;
     setNetworkManagedQuality(shouldUseNetworkManagedLowQuality);
     videoQualityRef.current = nextQuality;
     setVideoQualityState(nextQuality);
-  }, [
-    mediaQualitySettings.camera,
-    setNetworkManagedQuality,
-    videoQualityRef,
-  ]);
+  });
+
+  useEffect(() => {
+    applyCameraBaseQuality(mediaQualitySettings.camera);
+  }, [mediaQualitySettings.camera]);
 
   useEffect(() => {
     writeStoredMediaQualitySettings(mediaQualitySettings);

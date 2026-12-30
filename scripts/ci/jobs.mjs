@@ -58,6 +58,7 @@ export const jobs = {
       { dir: "packages/ai", script: "typecheck" },
       { dir: "packages/sfu", script: "typecheck" },
       { dir: "packages/shared-browser", script: "typecheck" },
+      { dir: "packages/ui-tokens", script: "typecheck" },
     ],
   },
   test: {
@@ -96,7 +97,7 @@ export const jobs = {
     budgetSeconds: 300,
     budgetFrom: "run",
     tmpInMemory: true,
-    tasks: [{ dir: ".", script: "test:backup" }],
+    tasks: [{ dir: ".", script: "test:backup" }, { dir: ".", script: "test:sfu-images" }],
   },
   "test-sfu-app-model": {
     budgetSeconds: 110,
@@ -132,6 +133,7 @@ export const jobs = {
       { dir: "packages/apps-sdk", script: "check:apps" },
       { dir: ".", script: "check:video-effect-assets" },
       { dir: ".", script: "check:swift-events" },
+      { dir: ".", script: "check:legal-pages" },
       { dir: ".", script: "check:native-tokens" },
       { dir: ".", script: "check:native-icons" },
       { dir: "packages/apps-sdk", script: "check:native-embed" },
@@ -139,6 +141,7 @@ export const jobs = {
       { dir: ".", script: "check:native-test-stores" },
       { dir: ".", script: "test:native-test-stores" },
       { dir: ".", script: "check:native-game-fixtures" },
+      { dir: ".", script: "check:native-safety-fixture" },
       { dir: ".", script: "check:join-deadlines" },
       { dir: ".", script: "check:json-store-fixtures" },
       { dir: ".", script: "check:docker-context" },

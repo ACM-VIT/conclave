@@ -8,6 +8,7 @@ export type ParticipantAction =
   | {
       type: "ADD_PARTICIPANT";
       userId: string;
+      stayId?: string;
       addIfMissing?: boolean;
       reviveIfPresent?: boolean;
     }
@@ -47,7 +48,7 @@ export type ParticipantAction =
     }
   | { type: "CLEAR_ALL" };
 
-const createEmptyParticipant = (
+const createParticipantWithoutMedia = (
   userId: string
 ): Participant => ({
   userId,
@@ -90,17 +91,24 @@ export function participantReducer(
         ) {
           return state;
         }
+        const stayId = action.stayId ?? existing.stayId;
         if (!existing.isLeaving) {
-          return state;
+          return stayId === existing.stayId
+            ? state
+            : withParticipant(state, action.userId, { ...existing, stayId });
         }
         return withParticipant(state, action.userId, {
           ...existing,
+          stayId,
           isLeaving: false,
           connectionStatus: undefined,
         });
       }
       if (action.addIfMissing === false) return state;
-      return withParticipant(state, action.userId, createEmptyParticipant(action.userId));
+      return withParticipant(state, action.userId, {
+        ...createParticipantWithoutMedia(action.userId),
+        stayId: action.stayId,
+      });
     }
     case "REMOVE_PARTICIPANT": {
       if (!state.has(action.userId)) return state;
@@ -134,7 +142,7 @@ export function participantReducer(
       }
 
       const participant =
-        existingParticipant || createEmptyParticipant(action.userId);
+        existingParticipant || createParticipantWithoutMedia(action.userId);
       const updated = { ...participant };
 
       if (action.streamType === "screen") {
@@ -185,7 +193,7 @@ export function participantReducer(
       if (!participant && action.addIfMissing === false) return state;
       if (participant && participant.isMuted === action.muted) return state;
       return withParticipant(state, action.userId, {
-        ...(participant || createEmptyParticipant(action.userId)),
+        ...(participant || createParticipantWithoutMedia(action.userId)),
         isMuted: action.muted,
       });
     }
@@ -202,7 +210,7 @@ export function participantReducer(
         return state;
       }
       return withParticipant(state, action.userId, {
-        ...(participant || createEmptyParticipant(action.userId)),
+        ...(participant || createParticipantWithoutMedia(action.userId)),
         isCameraOff: action.cameraOff,
         isVideoAdaptivelyPaused: nextVideoAdaptivelyPaused,
       });
@@ -230,7 +238,7 @@ export function participantReducer(
         return state;
       }
       return withParticipant(state, action.userId, {
-        ...(participant || createEmptyParticipant(action.userId)),
+        ...(participant || createParticipantWithoutMedia(action.userId)),
         isHandRaised: action.raised,
       });
     }
@@ -258,7 +266,7 @@ export function participantReducer(
         return state;
       }
       return withParticipant(state, action.userId, {
-        ...(participant || createEmptyParticipant(action.userId)),
+        ...(participant || createParticipantWithoutMedia(action.userId)),
         connectionStatus: action.status ?? undefined,
         isLeaving:
           action.status?.state === "reconnecting" ? false : participant?.isLeaving,

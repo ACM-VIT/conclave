@@ -6,7 +6,7 @@ import {
 } from "../types.js";
 import { payloadField, requireString } from "../validation.js";
 import { numberOption } from "../config.js";
-import { createRoundLoop } from "../roundLoop.js";
+import { createRoundLoop, type RoundDeadline } from "../roundLoop.js";
 import {
   GAME_CONTENT_TOPIC_OPTION,
   cleanGeneratedText,
@@ -34,7 +34,7 @@ type BluffState = {
   round: number;
   totalRounds: number;
   prompts: Prompt[];
-  deadline: number;
+  deadline: RoundDeadline;
   fakes: Record<string, string>;
   options: Option[];
   picks: Record<string, string>;
@@ -194,7 +194,9 @@ const loop = createRoundLoop<BluffState>({
   ],
   reveal: {
     name: "reveal",
-    onEnter: (state, ctx) => {
+    advance: "timed",
+    durationMs: REVEAL_MS,
+    onEnter: (state) => {
       const next: BluffState = {
         ...state,
         options: state.options.map((o) => ({ ...o })),
@@ -203,7 +205,6 @@ const loop = createRoundLoop<BluffState>({
       };
       scoreRound(next);
       next.phase = "reveal";
-      next.deadline = ctx.now + REVEAL_MS;
       return next;
     },
   },
@@ -246,7 +247,7 @@ export const bluffModule: GameModule<BluffState> = {
   description: "Fool the room, find the truth",
   minPlayers: 2,
   maxPlayers: 16,
-  lateJoinPhases: ["write"],
+  seatPendingJoinersOnPhaseEntry: ["write"],
   tickMs: 500,
   hasLeaderboard: true,
   options: [
@@ -313,7 +314,7 @@ export const bluffModule: GameModule<BluffState> = {
       round: 0,
       totalRounds: roundCount,
       prompts: ctx.rng.shuffle(promptBank.slice(0, roundCount)),
-      deadline: 0,
+      deadline: null,
       fakes: {},
       options: [],
       picks: {},

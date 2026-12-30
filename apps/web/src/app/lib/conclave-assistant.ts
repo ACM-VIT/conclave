@@ -1,10 +1,14 @@
+import { isConfirmedPublicMessage } from "./public-chat";
+import type { PersonInCall } from "./remove-person";
 import type { ChatMessage, TranscriptSegment } from "./types";
-import {
-  DEFAULT_TRANSCRIPT_QA_MODEL,
-  TRANSCRIPT_QA_MODELS,
-} from "@conclave/meeting-core/transcript-models";
+import { DEFAULT_TRANSCRIPT_QA_MODEL } from "@conclave/meeting-core/transcript-models";
 
 import { isResponseModel } from "@conclave/ai/models";
+import {
+  aiConsentRefusalSchema,
+  type AiConsentCompany,
+  type AiConsentRefusal,
+} from "@conclave/meeting-core/ai-consent";
 
 export const CONCLAVE_ASSISTANT_USER_ID = "conclave-assistant";
 export const CONCLAVE_ASSISTANT_NAME = "Conclave";
@@ -18,7 +22,6 @@ export type ConclaveAssistantStatus =
 type ConclaveAssistantPartStatus = "streaming" | "done";
 
 export const CONCLAVE_ASSISTANT_GLOBAL_MODEL = DEFAULT_TRANSCRIPT_QA_MODEL;
-export const CONCLAVE_ASSISTANT_BYOK_MODELS = TRANSCRIPT_QA_MODELS;
 
 export type ConclaveAssistantModel = string;
 
@@ -51,6 +54,13 @@ export class ConclaveAssistantApiKeyRequiredError extends Error {
   }
 }
 
+export class AiConsentRequiredError extends Error {
+  constructor(readonly refusal: AiConsentRefusal) {
+    super("Conclave AI needs your agreement first.");
+    this.name = "AiConsentRequiredError";
+  }
+}
+
 type AssistantTaskKind =
   | "reasoning"
   | "web_search"
@@ -76,6 +86,15 @@ export interface AssistantToolApproval {
 
 export type AssistantToolApprovalDecision = "approve" | "deny";
 
+export type AssistantCardAnswer =
+  | AssistantToolApprovalDecision
+  | { removeUserId: string };
+
+export interface AssistantRemoval {
+  state: "asking" | "removing" | "settled";
+  people: PersonInCall[];
+}
+
 export interface AssistantChatMessage extends ChatMessage {
   isAssistant?: boolean;
   assistantStatus?: ConclaveAssistantStatus;
@@ -83,6 +102,8 @@ export interface AssistantChatMessage extends ChatMessage {
   reasoning?: string;
   tasks?: AssistantTask[];
   toolApproval?: AssistantToolApproval;
+  removal?: AssistantRemoval;
+  isMissingFromRoom?: boolean;
 }
 
 export const mergeAssistantTask = (
@@ -111,6 +132,18 @@ export const completeAssistantTasks = (
   tasks?.map((task) =>
     task.status === "done" ? task : { ...task, status: "done" },
   );
+
+export const messagesForAi = (messages: ChatMessage[]): ChatMessage[] =>
+  messages.filter((message) => {
+    const { removal, assistantStatus, isMissingFromRoom } =
+      message as AssistantChatMessage;
+    return (
+      isConfirmedPublicMessage(message) &&
+      !removal &&
+      !isMissingFromRoom &&
+      assistantStatus !== "streaming"
+    );
+  });
 
 export interface ConclaveAssistantHistoryItem {
   name?: string;
@@ -145,6 +178,7 @@ interface StreamConclaveAssistantOptions {
   answerId: string;
   question: string;
   relayToken: string;
+  agreedCompanies: readonly AiConsentCompany[];
   apiKey?: string;
   model?: ConclaveAssistantModel;
   history: ConclaveAssistantHistoryItem[];
@@ -165,9 +199,11 @@ interface StreamConclaveAssistantOptions {
 }
 
 export type StreamConclaveAssistantResult =
-  | { status: "done"; text: string }
-  | { status: "approval_required"; approval: AssistantToolApproval };
+  | { status: "done" | "cut_off"; text: string }
+  | { status: "approval_required"; approval: AssistantToolApproval }
+  | { status: "remove_person"; name: string };
 
+const ASSISTANT_ACCEPT_TIMEOUT_MS = 20_000;
 const CONCLAVE_RELAY_MIN_INTERVAL_MS = 350;
 const CONCLAVE_RELAY_MIN_CONTENT_DELTA = 160;
 
@@ -198,6 +234,10 @@ type AssistantStreamEvent =
       relay?: ConclaveAssistantRelayPacket;
     }
   | {
+      type: "remove_person";
+      name: string;
+    }
+  | {
       type: "error";
       error?: string;
       code?: string;
@@ -214,6 +254,7 @@ const parseAssistantStreamEvent = (line: string): AssistantStreamEvent | null =>
       parsed.type !== "reasoning" &&
       parsed.type !== "task" &&
       parsed.type !== "approval" &&
+      parsed.type !== "remove_person" &&
       parsed.type !== "done" &&
       parsed.type !== "error"
     ) {
@@ -245,10 +286,39 @@ const parseAssistantStreamFrame = (
   return parseAssistantStreamEvent(data || trimmed);
 };
 
+const postQuestion = async (
+  relayToken: string,
+  body: object,
+  signal: AbortSignal | undefined,
+): Promise<Response> => {
+  const request = new AbortController();
+  const cancel = () => request.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel, { once: true });
+  const limit = setTimeout(
+    () => request.abort(new Error("Conclave took too long to answer.")),
+    ASSISTANT_ACCEPT_TIMEOUT_MS,
+  );
+  try {
+    return await fetch("/api/conclave/assistant", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${relayToken}`,
+      },
+      body: JSON.stringify(body),
+      signal: request.signal,
+    });
+  } finally {
+    clearTimeout(limit);
+  }
+};
+
 export const streamConclaveAssistant = async ({
   answerId,
   question,
   relayToken,
+  agreedCompanies,
   apiKey,
   model,
   history,
@@ -264,37 +334,37 @@ export const streamConclaveAssistant = async ({
   onRelay,
   onDone,
 }: StreamConclaveAssistantOptions): Promise<StreamConclaveAssistantResult> => {
-  const response = await fetch("/api/conclave/assistant", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${relayToken}`,
-    },
-    body: JSON.stringify({
+  const response = await postQuestion(
+    relayToken,
+    {
       answerId,
       question,
       history,
       transcript,
       transcriptActive,
+      agreedCompanies,
       supportsToolApproval: true,
       ...(githubIssueApproval ? { githubIssueApproval } : {}),
       ...(apiKey ? { apiKey } : {}),
       ...(model ? { model } : {}),
-    }),
+    },
     signal,
-  });
+  );
 
   if (!response.ok || !response.body) {
     let message = "Conclave could not answer right now.";
     let code = "";
     let resolvedModel: ConclaveAssistantModel | undefined;
+    let refusal: AiConsentRefusal | undefined;
     try {
       const data = (await response.json()) as { error?: string; code?: string; model?: string };
+      refusal = aiConsentRefusalSchema.safeParse(data).data;
       if (data?.error) message = data.error;
       if (data?.code) code = data.code;
       if (data?.model && isConclaveAssistantModel(data.model)) resolvedModel = data.model;
     } catch {
     }
+    if (refusal) throw new AiConsentRequiredError(refusal);
     if (response.status === 428 || code === "api_key_required") {
       throw new ConclaveAssistantApiKeyRequiredError(message, resolvedModel);
     }
@@ -312,6 +382,7 @@ export const streamConclaveAssistant = async ({
   const streamFailure: { error: Error | null } = { error: null };
   let completed = false;
   let pendingApproval: AssistantToolApproval | null = null;
+  let personToRemove: string | null = null;
   let lastRelayedAt = 0;
   let lastRelayedStreamedLength = 0;
   let lastRelayedProcessFingerprint = "";
@@ -379,6 +450,10 @@ export const streamConclaveAssistant = async ({
       onApproval?.(event.approval);
       return;
     }
+    if (event.type === "remove_person") {
+      personToRemove = event.name;
+      return;
+    }
     if (event.type === "error") {
       const message = event.error || "Conclave could not answer right now.";
       streamFailure.error = event.code === "personal_api_key_rejected"
@@ -418,6 +493,9 @@ export const streamConclaveAssistant = async ({
   if (streamFailure.error) {
     throw streamFailure.error;
   }
+  if (personToRemove !== null) {
+    return { status: "remove_person", name: personToRemove };
+  }
   if (!completed && !pendingApproval) {
     onReasoningDone?.();
     onDone?.(text);
@@ -425,5 +503,5 @@ export const streamConclaveAssistant = async ({
   if (pendingApproval) {
     return { status: "approval_required", approval: pendingApproval };
   }
-  return { status: "done", text };
+  return { status: completed ? "done" : "cut_off", text };
 };

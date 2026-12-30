@@ -316,6 +316,7 @@ const makePeer = (sfu: Sfu, id: string, user: SfuAuthPayload): Peer => {
       events.push({ event, payload });
       return true;
     },
+    handshake: { address: "127.0.0.1", headers: {} },
     disconnect: () => closePeer(sfu, peer, "server namespace disconnect"),
     join: (channel: string) => {
       const members = sfu.channels.get(channel) ?? new Set<Peer>();
@@ -1570,7 +1571,7 @@ const checkRooms = (
       if (!(client instanceof Admin) || client.isObserver || !client.socket.connected) continue;
       const seatContext = getSocketContext(client.socket);
       if (
-        !seatContext?.adminHandlersRegistered ||
+        !seatContext?.adminListenersBound ||
         seatContext.currentClient !== client ||
         seatContext.currentRoom !== room
       ) {

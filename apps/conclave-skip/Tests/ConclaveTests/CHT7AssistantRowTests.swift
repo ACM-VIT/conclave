@@ -10,6 +10,42 @@ struct CHT7AssistantRowTests {
 
     static let base = 1_800_014_400_000.0
 
+    #if os(macOS)
+    @Test func aPhoneWithASlowClockShowsTheQuestionBeforeItsAnswer() async throws {
+        let viewModel = isolatedViewModel(defaults: AIConsentFixtures.acceptedDefaults())
+        viewModel.shell.aiConsent.applyRoom(AIConsentFixtures.room)
+        viewModel.testDetachHostNetworkMonitor()
+        viewModel.state.roomId = "room"
+        viewModel.state.connectionState = .joined
+        let question = ChatMessage(
+            id: "question",
+            userId: "local",
+            displayName: "You",
+            content: "@Conclave status?",
+            timestamp: Date().addingTimeInterval(60),
+            roomId: "room"
+        )
+        viewModel.socketManager.testSendChatResponse = question
+
+        viewModel.sendChatMessage(question.content)
+        #expect(await settle {
+            viewModel.state.chatMessages.contains {
+                $0.userId == ConclaveAssistantChatIdentity.userId && !$0.content.isEmpty
+            }
+        })
+
+        let sent = try #require(viewModel.state.chatMessages.first { $0.id == question.id })
+        let answer = try #require(viewModel.state.chatMessages.first {
+            $0.userId == ConclaveAssistantChatIdentity.userId && !$0.content.isEmpty
+        })
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
+        chat.apply(viewModel.makeChatInputs(), change: .messages)
+        let questionIndex = try #require(chat.timeline.rowIds.firstIndex(of: sent.clientId ?? sent.id))
+        let answerIndex = try #require(chat.timeline.rowIds.firstIndex(of: answer.id))
+        #expect(questionIndex < answerIndex)
+    }
+    #endif
+
     @Test func theParserReadsFramesInAnySlicing() {
         let parser = NativeConclaveAssistantStreamParser()
         var kinds: [String] = []
@@ -79,6 +115,7 @@ struct CHT7AssistantRowTests {
                                     height: nil, kind: "gif", videoUrl: nil, source: "klipy")
         let failed = ChatSendStatus(delivery: .failed, failure: ChatFailure.timedOut.rawValue, serverText: "", isRetryable: true)
         let messages = [
+            ChatMessage(id: "optimistic-1", userId: Self.local, displayName: "Jordan Lee", content: "@avery between us", sendStatus: .sending),
             ChatMessage(id: "m1", userId: Self.avery, displayName: "Avery Lee", content: "Agenda?"),
             ChatMessage(id: "m2", userId: Self.avery, displayName: "Avery Lee", content: "secret", isDirect: true,
                         dmTargetUserId: Self.local),
@@ -256,14 +293,39 @@ struct CHT7AssistantRowTests {
         store.begin(answerId: "a", question: "Roadmap?", questionMessageId: "q-1")
         store.fail(answerId: "a", kind: .generic)
         #expect(store.retryRecord(answerId: "a") == ConclaveAssistantRetryRecord(answerId: "a", question: "Roadmap?", questionMessageId: "q-1"))
-        #expect(store.failedAnswerIds() == ["a"])
         store.begin(answerId: "b", question: "Q", questionMessageId: "q-2")
         store.fail(answerId: "b", kind: .unavailable)
         #expect(store.retryRecord(answerId: "b") == nil)
         store.begin(answerId: "a", question: "Roadmap?", questionMessageId: "q-1")
-        #expect(store.retryRecord(answerId: "a") == nil && store.failedAnswerIds() == ["b"], "Try Again starts the answer afresh")
+        #expect(store.retryRecord(answerId: "a") == nil && store.input(forMessageId: "a")?.errorKind == AssistantErrorKind.none,
+                "Try Again starts the answer afresh")
         store.reset()
         #expect(!store.hasAnswer("a") && store.input(forMessageId: "b") == nil)
+    }
+
+    @Test func laterQuestionsCarryOnlyFinishedAnswersTheRoomHas() {
+        let store = Self.store(CHT7Clock())
+        for id in ["shared", "unconfirmed", "private", "writing", "failed"] { store.begin(answerId: id, question: "Q", questionMessageId: "q") }
+        for id in ["shared", "unconfirmed"] {
+            _ = store.handle(NativeConclaveAssistantStreamEvent(kind: .done, delta: "", isReasoningDone: false, task: nil, error: "",
+                                                                relay: Self.packet(content: "Budget first.", done: true)), answerId: id)
+        }
+        store.confirmInTheRoom(answerId: "shared")
+        for event in [Self.event(.delta, delta: "Remove people from the participants list."), Self.event(.done)] {
+            _ = store.handle(event, answerId: "private")
+        }
+        _ = store.handle(Self.event(.delta, delta: "Looking at"), answerId: "writing")
+        store.fail(answerId: "failed", kind: .generic)
+        store.applyRelay(answerId: "theirs", reasoning: "", reasoningDone: false, tasks: [], done: true, errored: false)
+        #expect(Set(store.answerIdsKeptFromAI()) == ["unconfirmed", "private", "writing", "failed"])
+    }
+
+    @Test func anAnswerTheRoomNeverGotCannotBeReported() {
+        func canReport(_ input: ChatAssistantInput) -> Bool {
+            Self.presenter([Self.answer("Remove people from the participants list.", input: input)]).rows.entry(for: "ans").row.canReport
+        }
+        #expect(canReport(ChatAssistantInput.make(isDone: true, isAsker: true)))
+        #expect(!canReport(ChatAssistantInput.make(isDone: true, isAsker: true, isPrivate: true)), "the server has no such message")
     }
 
     @Test func deltasRewriteOneEntryAndNeverTheTimeline() {
@@ -319,7 +381,7 @@ struct CHT7AssistantRowTests {
 
     @Test func theIOS17FollowCounterMovesAtMostEvery250Milliseconds() {
         let clock = CHT7Clock()
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
         chat.now = { Self.base + clock.value }
         chat.apply(Self.inputs([Self.answer("", input: ChatAssistantInput.make())]), change: .messages)
         chat.openPanel()
@@ -351,7 +413,7 @@ struct CHT7AssistantRowTests {
         #expect(listedIds.count == 3 && deltas == 10 && steps.last?.event.kind == .done)
 
         let store = Self.store(CHT7Clock())
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
         chat.now = { Self.base + 600_000 }
         store.begin(answerId: "ans", question: "Roadmap?", questionMessageId: "")
         for step in steps {
@@ -368,7 +430,8 @@ struct CHT7AssistantRowTests {
     @Test func theBusyFixtureShowsEveryAssistantStateButApproval() async {
         await ChatFixtureTestGate.acquire()
         defer { ChatFixtureTestGate.release() }
-        let shell = MeetingShellPresenter(defaults: IsolatedDefaults.make())
+        let shell = MeetingShellPresenter(defaults: AIConsentFixtures.acceptedDefaults())
+        shell.aiConsent.applyRoom(AIConsentFixtures.room)
         let driver = ChatFixtureDriver.installOnStage(state: .busy, shell: shell)
         #expect(shell.chat.rows.entry(for: "s-a1").assistant?.state == .thinking)
         #expect(shell.chat.rows.entry(for: "s-a2").assistant?.state == .streaming)
@@ -426,7 +489,7 @@ struct CHT7AssistantRowTests {
     }
 
     static func presenter(_ messages: [ChatMessageInput]) -> ChatPresenter {
-        let chat = ChatPresenter()
+        let chat = ChatPresenter(aiConsent: AIConsentFixtures.accepted())
         chat.now = { base + 600_000 }
         chat.apply(inputs(messages), change: .messages)
         return chat

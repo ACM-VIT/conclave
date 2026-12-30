@@ -10,15 +10,10 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "weekly",
       priority: 1,
     },
-    {
-      url: `${siteUrl}/privacy`,
-      changeFrequency: "monthly",
+    ...["terms", "privacy", "support", "delete-account"].map((page) => ({
+      url: `${siteUrl}/${page}`,
+      changeFrequency: "monthly" as const,
       priority: 0.4,
-    },
-    {
-      url: `${siteUrl}/delete-account`,
-      changeFrequency: "monthly",
-      priority: 0.4,
-    },
+    })),
   ];
 }

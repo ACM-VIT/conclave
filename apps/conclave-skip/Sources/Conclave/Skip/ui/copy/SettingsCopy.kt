@@ -40,7 +40,9 @@ internal object SettingsCopy {
         SettingsRowID.name_ -> "set_name"
         SettingsRowID.identity -> "set_account"
         SettingsRowID.signOut -> "set_sign_out"
-        SettingsRowID.privacy -> "set_privacy_policy"
+        SettingsRowID.terms -> legalPageTitleName(LegalPage.terms)
+        SettingsRowID.privacy -> legalPageTitleName(LegalPage.privacy)
+        SettingsRowID.support -> legalPageTitleName(LegalPage.support)
         SettingsRowID.crashReports -> "set_crash_reports"
         SettingsRowID.exportDiagnostics -> "sys_diag_export"
         SettingsRowID.version -> "set_version"
@@ -57,7 +59,9 @@ internal object SettingsCopy {
         SettingsRoute.connection -> "set_connection"
         SettingsRoute.voice -> "set_voice_messages"
         SettingsRoute.voiceRecord -> "set_record_voice_title"
-        SettingsRoute.privacy -> "set_privacy_policy"
+        SettingsRoute.terms -> legalPageTitleName(LegalPage.terms)
+        SettingsRoute.privacy -> legalPageTitleName(LegalPage.privacy)
+        SettingsRoute.support -> legalPageTitleName(LegalPage.support)
         SettingsRoute.hostControls, SettingsRoute.hostInviteCode, SettingsRoute.hostAccessList, SettingsRoute.hostNotice,
         SettingsRoute.hostWebinar, SettingsRoute.hostAttendeeCode, SettingsRoute.hostCustomLink ->
             hostPageTitleName(SettingsRoutePolicy.peopleRoute(route)?.rawValue)

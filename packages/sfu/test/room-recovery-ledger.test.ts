@@ -13,7 +13,7 @@ import { Logger } from "../utilities/loggers.js";
 
 const CHANNEL = "conclave:abc-mnop-xyz";
 const MINUTE_MS = 60_000;
-const NOTHING_KNOWN = { lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
+const NOTHING_KNOWN = { ranGeneration: null, lost: null, passesVoidUntil: null, lastWriter: null, owner: null };
 const GUEST_MADE = { email: null };
 const room = {
   clientId: "conclave",
@@ -30,6 +30,8 @@ const room = {
   usersNeedingReadmission: ["guest-removed"],
   recoveryPassesVoidUntil: null,
   guestPassesFor: () => ({ "guest-removed": ["proof-of-pass", "proof-of-linked-pass"] }),
+  webinarDemotedPrincipals: () => [["key:speaker@example.com"], ["pass:proof-of-speaker", "pass:proof-of-linked-speaker"]],
+  webinarDemotedUserKeys: ["speaker@example.com"],
   earlierPassGenerations: [],
 };
 
@@ -101,7 +103,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(recalled.lost?.hostUserKey).toBe("host@example.com");
   });
 
-  it("knows a room it lost, who hosted it and who had been put out of it, with the passes of each guest", async () => {
+  it("knows a room it lost, who hosted it, who had been put out of it and who had been moved to the audience", async () => {
     sfu().noteRunning(room);
 
     expect(await sfu().recall(CHANNEL)).toEqual({
@@ -111,10 +113,13 @@ describe("what the SFU remembers about a room across a restart", () => {
         coHostUserKeys: ["guest-cohost"],
         readmissionRequiredUserKeys: ["guest-removed"],
         guestPasses: { "guest-removed": ["proof-of-pass", "proof-of-linked-pass"] },
+        webinarDemotedPrincipals: [["key:speaker@example.com"], ["pass:proof-of-speaker", "pass:proof-of-linked-speaker"]],
+        webinarInviteCodeHash: null,
         claimableUntil: Date.now() + 7 * MINUTE_MS,
         passGenerations: null,
       },
       passesVoidUntil: null,
+      ranGeneration: null,
       lastWriter: "room-1",
       owner: GUEST_MADE,
     });
@@ -155,6 +160,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(await sfu().recall(CHANNEL)).toEqual({
       lost: null,
       passesVoidUntil: emptiedAt,
+      ranGeneration: null,
       lastWriter: "room-1",
       owner: GUEST_MADE,
     });
@@ -193,6 +199,7 @@ describe("what the SFU remembers about a room across a restart", () => {
     expect(await sfu().recall(CHANNEL)).toEqual({
       lost: null,
       passesVoidUntil: endedAt + MINUTE_MS,
+      ranGeneration: null,
       lastWriter: "room-2",
       owner: GUEST_MADE,
     });

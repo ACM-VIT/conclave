@@ -25,6 +25,6 @@ Anyone becomes a room admin by creating a room. Operators (verified super admins
 
 ## Code
 
-- `packages/sfu/server/socket/handlers/adminHandlers.ts`: `canSeeOtherRooms`, `adminHandlersRegistered`, `ensureAdminRoom`
+- `packages/sfu/server/socket/handlers/adminHandlers.ts`: `canSeeOtherRooms`, `adminListenersBound`, `ensureAdminRoom`
 - `packages/sfu/server/admin/moderation.ts`: `isSuperAdminClient`
 - `packages/sfu/server/admin/adminAudit.ts`: `recordAdminAudit`

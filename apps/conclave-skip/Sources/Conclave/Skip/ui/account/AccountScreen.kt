@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -75,7 +77,7 @@ import androidx.compose.ui.unit.dp
 internal fun AccountScreen(
     account: AccountPresenter,
     onBack: () -> Unit,
-    onOpenPrivacy: () -> Unit,
+    onOpenLegalPage: (LegalPage) -> Unit,
     modifier: Modifier = Modifier,
     onOpenSettings: (() -> Unit)? = null,
 ) {
@@ -88,13 +90,14 @@ internal fun AccountScreen(
     val retryText = conclaveString("pm_retry")
     val outcomeId = snapshot.outcomeId
     val outcome = snapshot.outcome
+    val outcomeText = snapshot.outcomeText
     LaunchedEffect(outcomeId) {
         if (outcomeId == 0 || !account.needsOutcomeNotice(id = outcomeId)) return@LaunchedEffect
         account.acknowledgeOutcome(id = outcomeId)
         when (outcome) {
-            AccountOutcomeKind.deleted -> snackbar.showSnackbar(message = deletedText)
+            AccountOutcomeKind.deleted -> if (outcomeText.isEmpty()) snackbar.showSnackbar(message = deletedText)
             AccountOutcomeKind.deleteFailed -> {
-                val result = snackbar.showSnackbar(message = deleteFailedText, actionLabel = retryText,
+                val result = snackbar.showSnackbar(message = outcomeText.ifEmpty { deleteFailedText }, actionLabel = retryText,
                     duration = SnackbarDuration.Long)
                 if (result == SnackbarResult.ActionPerformed) {
                     account.deleteAccount()
@@ -158,15 +161,7 @@ internal fun AccountScreen(
                             )
                         }
                     }
-                    item("privacy") {
-                        AccountActionItem(
-                            title = conclaveString("pm_privacy_policy"),
-                            identifier = "account.privacy",
-                            pending = false,
-                            enabled = snapshot.canDismiss,
-                            onClick = onOpenPrivacy,
-                        )
-                    }
+                    accountLegalItems(enabled = snapshot.canDismiss, onOpen = onOpenLegalPage)
                     item("divider") { HorizontalDivider(color = scheme.outlineVariant) }
                     item("delete") {
                         AccountActionItem(
@@ -180,6 +175,11 @@ internal fun AccountScreen(
                         )
                     }
                 } else {
+                    if (snapshot.context == AccountContext.accountDeleted && snapshot.outcomeText.isNotEmpty()) {
+                        item("deleted") {
+                            AccountNote(snapshot.outcomeText, "account.deleted", scheme.onSurface, announces = true)
+                        }
+                    }
                     when (snapshot.providersState) {
                         ProvidersState.loading -> item("providersLoading") { AccountProvidersLoading() }
                         ProvidersState.failed -> item("providersFailed") { AccountProvidersFailed { account.retryProviders() } }
@@ -224,15 +224,7 @@ internal fun AccountScreen(
                             )
                         }
                     }
-                    item("privacy") {
-                        AccountActionItem(
-                            title = conclaveString("pm_privacy_policy"),
-                            identifier = "account.privacy",
-                            pending = false,
-                            enabled = true,
-                            onClick = onOpenPrivacy,
-                        )
-                    }
+                    accountLegalItems(enabled = true, onOpen = onOpenLegalPage)
                 }
             }
         }
@@ -432,4 +424,16 @@ private fun AccountGuestNameField(initialName: String, enabled: Boolean, onCommi
                 wasFocused = state.isFocused
             },
     )
+}
+
+private fun LazyListScope.accountLegalItems(enabled: Boolean, onOpen: (LegalPage) -> Unit) {
+    items(LegalPage.allCases.toList(), key = { it.rawValue }) { page ->
+        AccountActionItem(
+            title = conclaveString(legalPageTitleName(page)),
+            identifier = "account.${page.rawValue}",
+            pending = false,
+            enabled = enabled,
+            onClick = { onOpen(page) },
+        )
+    }
 }

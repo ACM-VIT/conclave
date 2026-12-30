@@ -1627,7 +1627,7 @@ final class AppHostPresenter {
     }
 
     func fireReadyTimeout(appSessionId expectedSession: String, reloadSerial expectedReload: Int) {
-        if appSessionId != expectedSession || reloadSerial != expectedReload { return }
+        if self.appSessionId != expectedSession || self.reloadSerial != expectedReload { return }
         if readyTimeoutTask == nil || embedReady || issue != AppHostIssue.none { return }
         issue = AppHostIssue.timedOut
         readyTimeoutTask = nil

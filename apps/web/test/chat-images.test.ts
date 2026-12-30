@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
-  findClipboardImageFile,
+  pickClipboardImagePreferringSupported,
   prepareChatImageFile,
   resolveChatImageType,
 } from "../src/app/lib/chat-images";
@@ -12,7 +12,7 @@ describe("chat image clipboard handling", () => {
     const image = { name: "clipboard.png", type: "image/png" } as File;
     const getAsFile = vi.fn(() => image);
 
-    const result = findClipboardImageFile({
+    const result = pickClipboardImagePreferringSupported({
       items: {
         0: { kind: "string", type: "text/plain", getAsFile: () => null },
         1: { kind: "file", type: "image/png", getAsFile },
@@ -30,7 +30,7 @@ describe("chat image clipboard handling", () => {
     const image = { name: "clipboard.webp", type: "image/webp" } as File;
 
     expect(
-      findClipboardImageFile({
+      pickClipboardImagePreferringSupported({
         items: { length: 0 },
         files: { 0: textFile, 1: image, length: 2 },
       }),
@@ -39,7 +39,7 @@ describe("chat image clipboard handling", () => {
 
   it("leaves ordinary text-only clipboard data alone", () => {
     expect(
-      findClipboardImageFile({
+      pickClipboardImagePreferringSupported({
         items: {
           0: { kind: "string", type: "text/plain", getAsFile: () => null },
           length: 1,
@@ -54,7 +54,7 @@ describe("chat image clipboard handling", () => {
     const png = { name: "image.png", type: "image/png" } as File;
 
     expect(
-      findClipboardImageFile({
+      pickClipboardImagePreferringSupported({
         items: {
           0: { kind: "file", type: "image/tiff", getAsFile: () => tiff },
           1: { kind: "file", type: "image/png", getAsFile: () => png },
@@ -69,7 +69,7 @@ describe("chat image clipboard handling", () => {
     const untyped = { name: "Screenshot.PNG", type: "" } as File;
 
     expect(
-      findClipboardImageFile({
+      pickClipboardImagePreferringSupported({
         items: {
           0: { kind: "file", type: "", getAsFile: () => untyped },
           length: 1,

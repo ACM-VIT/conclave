@@ -17,6 +17,7 @@ import {
   buildWebcamSimulcastEncodings,
   buildWebcamSingleLayerEncoding,
   buildScreenShareEncoding,
+  CAPTURE_LIMITED_LAYER_MAX_FRAMERATE,
 } from "./video-encodings";
 import type { WebcamProducerTopology } from "./webcam-topology-transition";
 import type {
@@ -347,13 +348,13 @@ const EMERGENCY_START_BITRATE_KBPS = 65;
 const VP9_SVC_SCALABILITY_MODE = "L2T1" as const;
 const VP9_SVC_STANDARD_MAX_BITRATE = 1_650_000;
 const VP8_SINGLE_RECEIVER_STANDBY_CAPS = [
-  { maxBitrate: 35_000, maxFramerate: 12 },
+  { maxBitrate: 35_000, maxFramerate: 14 },
   { maxBitrate: 90_000, maxFramerate: 20 },
-  { maxBitrate: 1_750_000, maxFramerate: 30 },
+  { maxBitrate: 1_750_000, maxFramerate: CAPTURE_LIMITED_LAYER_MAX_FRAMERATE },
 ] as const;
 const VP8_STABLE_SIMULCAST_PROFILE_CAPS = {
   fair: [
-    { maxBitrate: 80_000, maxFramerate: 12 },
+    { maxBitrate: 80_000, maxFramerate: 13 },
     { maxBitrate: 220_000, maxFramerate: 20 },
     { maxBitrate: 35_000, maxFramerate: 5 },
   ],
@@ -431,6 +432,25 @@ const getEncodingRanks = (
   });
 };
 
+export const hasWebcamSimulcastStartupFrameRateCap = (
+  producer: Producer,
+  quality: VideoQuality,
+): boolean => {
+  const encodings = producer.rtpParameters.encodings ?? [];
+  const baseIndex = getEncodingRanks(encodings).indexOf(0);
+  const baseFrameRate = encodings[baseIndex]?.maxFramerate;
+  return (
+    baseFrameRate !== undefined &&
+    baseFrameRate < buildWebcamSimulcastEncodings(quality)[0].maxFramerate
+  );
+};
+
+const getUpperLayerMaxFramerate = (
+  layerLimit: number,
+  cameraFramerate: number,
+): number =>
+  cameraFramerate > layerLimit ? layerLimit : CAPTURE_LIMITED_LAYER_MAX_FRAMERATE;
+
 const getBaseEncodingCaps = (
   quality: VideoQuality,
   encodingCount: number,
@@ -449,26 +469,23 @@ const getBaseEncodingCaps = (
       : publishSettings.maxBitrate
     : defaultMaximumBitrate;
 
-  const isActive = (encoding: WebcamProduceEncoding): boolean =>
-    !("active" in encoding && encoding.active === false);
-  const highestActiveIndex = baseEncodings.reduce(
-    (highest, encoding, index) => (isActive(encoding) ? index : highest),
-    -1,
-  );
+  const cameraFramerate =
+    publishSettings?.frameRate ??
+    buildWebcamSingleLayerEncoding(quality).maxFramerate;
 
   return baseEncodings.map((encoding, index) => {
     const bitrateRatio = encoding.maxBitrate / defaultMaximumBitrate;
-    const isHighestLayer = index === highestActiveIndex;
     return {
-      active: isActive(encoding),
+      active: !("active" in encoding && encoding.active === false),
       maxBitrate: publishSettings
         ? Math.max(20000, Math.round(effectiveMaximumBitrate * bitrateRatio))
         : encoding.maxBitrate,
-      maxFramerate: publishSettings
-        ? isHighestLayer
-          ? publishSettings.frameRate
-          : Math.min(encoding.maxFramerate, publishSettings.frameRate)
-        : encoding.maxFramerate,
+      maxFramerate:
+        encodingCount === 1
+          ? cameraFramerate
+          : index === 0
+            ? encoding.maxFramerate
+            : getUpperLayerMaxFramerate(encoding.maxFramerate, cameraFramerate),
       ...("scaleResolutionDownBy" in encoding &&
       typeof encoding.scaleResolutionDownBy === "number"
         ? { scaleResolutionDownBy: encoding.scaleResolutionDownBy }
@@ -1473,6 +1490,11 @@ export async function produceWebcamTrackWithRawTrackFallback<T>({
   }
 }
 
+const WEBCAM_PAUSE_OPTIONS = {
+  disableTrackOnPause: false,
+  zeroRtpOnPause: true,
+} as const;
+
 export async function produceWebcamTrack({
   transport,
   track,
@@ -1503,6 +1525,7 @@ export async function produceWebcamTrack({
     ),
     codecOptions: buildWebcamCodecOptions(quality, networkProfile),
     stopTracks: false,
+    ...WEBCAM_PAUSE_OPTIONS,
     ...(codec ? { codec } : {}),
     appData: {
       type: "webcam" as ProducerType,
@@ -1543,6 +1566,7 @@ export async function produceWebcamTrack({
         ],
         codecOptions: buildWebcamCodecOptions(quality, networkProfile),
         stopTracks: false,
+        ...WEBCAM_PAUSE_OPTIONS,
         codec: preferredCodec,
         appData: { type: "webcam", paused },
       }),

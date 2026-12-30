@@ -10,7 +10,7 @@ A web camera sends three VP8 layers: 180p, 360p and 720p. In a grid no viewer as
 Two facts limit how a sender may save that work:
 
 - **A stopped layer comes back slowly.** mediasoup drops a layer that stops sending and needs a fresh sender report before it can switch a viewer to it again. In 24 tries, a pinned tile took about 3 seconds at the median to reach 720p, against 0.07 seconds when the layer never stopped.
-- **Chrome does not raise a layer's frame-rate limit again.** After `maxFramerate` on a live simulcast layer went from 30 to 5 and back to 30, the layer stayed at 5 fps until it was switched off and on.
+- **Chrome can ignore a raised frame-rate limit.** After `maxFramerate` on the top layer alone went from 30 to 5 and back to 30, the layer stayed at 5 fps until it was switched off and on. [ADR 0059](0059-every-network-state-gives-the-lowest-camera-layer-its-own-frame-rate.md) has the exact rule.
 
 ## Decision
 
@@ -30,7 +30,7 @@ The server tells a camera's owner when nobody has wanted the top layer for 10 se
 ## Alternatives considered
 
 - **Turn the layer off:** saves the most, but a pinned tile stays soft for seconds.
-- **Lower the frame rate as well:** Chrome does not give the frame rate back.
+- **Lower the frame rate as well:** Chrome does not give the frame rate back when only the top layer changes.
 - **Let the sender decide from its own view of the room:** it cannot see what other people have enlarged.
 - **Tell the sender once, with no lease:** one lost message would leave a camera soft for the rest of the call.
 

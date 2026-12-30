@@ -20,6 +20,14 @@ import type {
   TranscriptTransportMode,
 } from "../lib/types";
 import {
+  notesConsentAcceptedSchema,
+  notesConsentRefusalSchema,
+  type NotesConsentAccepted,
+  type NotesConsentRefusal,
+} from "@conclave/meeting-core/ai-consent";
+import type { AiUse, ConsentCompany, NotesModels } from "../lib/ai-consent";
+import type { AiConsentController } from "./useAiConsent";
+import {
   DEFAULT_TRANSCRIPT_QA_MODEL,
   DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
   getTranscriptTranscriptionProvider,
@@ -56,7 +64,8 @@ export interface TranscriptQaMessage {
   error?: string;
 }
 
-interface UseMeetingTranscriptOptions {
+interface UseMeetingTranscriptOptions
+  extends Pick<AiConsentController, "agreedCompanies" | "agreeAfterRefusal"> {
   roomId: string;
   isJoined: boolean;
   currentUserId: string;
@@ -143,12 +152,15 @@ type ServerEnvelope =
       serviceVersion?: TranscriptServiceVersion;
     }
   | { type: "relay.pong"; id?: string }
+  | NotesConsentRefusal
+  | NotesConsentAccepted
   | ({ type: "sfu.relayStartToken" } & TranscriptSfuRelayStartToken)
   | { type: "error"; message?: string; requestId?: string };
 
 type SessionRequestOutcome =
   | { kind: "settled"; session: TranscriptSessionState; viaSnapshot: boolean }
   | { kind: "rejected" }
+  | { kind: "refused"; refusal: NotesConsentRefusal }
   | { kind: "replaced" }
   | { kind: "timeout" };
 
@@ -164,14 +176,33 @@ type TranscriptSessionWaiter = {
   timeoutId: number;
 };
 
+export type AgreedNotes = Pick<NotesConsentAccepted, "companies" | "notesStartedAt">;
+
+const withAgreedNotes = (
+  current: AgreedNotes | null,
+  { companies, notesStartedAt }: AgreedNotes,
+): AgreedNotes => ({
+  notesStartedAt,
+  companies: [
+    ...new Set([
+      ...(current?.notesStartedAt === notesStartedAt ? current.companies : []),
+      ...companies,
+    ]),
+  ],
+});
+
+type NotesRequest = {
+  use: AiUse;
+  payload:
+    | { type: "session.resume" | "minutes.refresh" }
+    | { type: "qa.ask"; id: string; question: string };
+};
+
 const createRequestId = (): string =>
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 
-const isSettledSfuSession = (session: TranscriptSessionState) =>
-  session.transportMode === "sfu" &&
-  (session.status === "live" ||
-    session.status === "error" ||
-    session.status === "takeover_needed");
+const isSettledSession = ({ status }: TranscriptSessionState) =>
+  status === "live" || status === "error" || status === "takeover_needed";
 
 type SfuRelayStartTokenWaiter = {
   resolve: (token: TranscriptSfuRelayStartToken | null) => void;
@@ -189,6 +220,7 @@ const buildIdleSession = (roomId: string): TranscriptSessionState => ({
   status: "idle",
   controller: null,
   transcriptModel: DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
+  hearingModel: null,
   qaModel: DEFAULT_TRANSCRIPT_QA_MODEL,
   transportMode: "browser",
   keySource: null,
@@ -221,6 +253,7 @@ const TRANSCRIPT_RECONNECT_MAX_BUFFER_MESSAGES = 2_000;
 const TRANSCRIPT_HEARTBEAT_INTERVAL_MS = 20_000;
 const TRANSCRIPT_HEARTBEAT_TIMEOUT_MS = 55_000;
 const SFU_RELAY_START_RETRY_DELAYS_MS = [0, 300, 900] as const;
+const QUESTION_INTERRUPTED = "Response interrupted. Ask again.";
 
 type SfuRelayStartOutcome = "started" | "failed" | "replaced";
 
@@ -285,12 +318,16 @@ export function useMeetingTranscript({
   getTranscriptSfuRelayStatus,
   startTranscriptSfuRelay,
   stopTranscriptSfuRelay,
+  agreedCompanies,
+  agreeAfterRefusal,
 }: UseMeetingTranscriptOptions) {
   const [connectionStatus, setConnectionStatus] =
     useState<TranscriptConnectionStatus>("idle");
   const [session, setSession] = useState<TranscriptSessionState>(() =>
     buildIdleSession(roomId),
   );
+  const [isSessionKnown, setIsSessionKnown] = useState(false);
+  const [agreedNotes, setAgreedNotes] = useState<AgreedNotes | null>(null);
   const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const [partials, setPartials] = useState<Map<string, TranscriptSegment>>(
     () => new Map(),
@@ -305,9 +342,18 @@ export function useMeetingTranscript({
     setQaMessages(messages => messages.map(message => message.status === "streaming" ? {
       ...message,
       status: "error",
-      error: "Response interrupted. Ask again.",
+      error: QUESTION_INTERRUPTED,
       updatedAt: Date.now(),
     } : message));
+  }, []);
+  const failQuestion = useCallback((id: string, error: string) => {
+    setQaMessages((messages) =>
+      messages.map((message) =>
+        message.id === `${id}:assistant`
+          ? { ...message, status: "error", error, updatedAt: Date.now() }
+          : message,
+      ),
+    );
   }, []);
   const [error, setError] = useState<string | null>(null);
   const [isStreamingAudio, setIsStreamingAudio] = useState(false);
@@ -352,6 +398,14 @@ export function useMeetingTranscript({
   const lastControlPongAtRef = useRef(0);
   const sessionRef = useRef<TranscriptSessionState>(buildIdleSession(roomId));
   const sessionWaitersRef = useRef<Set<TranscriptSessionWaiter>>(new Set());
+  const notesRequestsRef = useRef(
+    new Map<string, NotesRequest & { companies: ConsentCompany[]; signal: AbortSignal }>(),
+  );
+  const currentNotesRef = useRef(new AbortController());
+  const leaveCurrentNotes = useCallback(() => {
+    currentNotesRef.current.abort();
+    currentNotesRef.current = new AbortController();
+  }, []);
   const startedRelayTokensRef = useRef<Set<string>>(new Set());
   const relayStartSequenceRef = useRef(0);
   const nextWaiterOrderRef = useRef(0);
@@ -654,8 +708,10 @@ export function useMeetingTranscript({
       if (["starting", "idle", "error", "takeover_needed"].includes(nextSession.status)) {
         startedRelayTokensRef.current.clear();
       }
+      if (previous.startedAt !== nextSession.startedAt) leaveCurrentNotes();
       sessionRef.current = nextSession;
       setSession(nextSession);
+      setIsSessionKnown(true);
       if (
         nextSession.status === "idle" ||
         nextSession.status === "error" ||
@@ -688,11 +744,11 @@ export function useMeetingTranscript({
           waiter.accepted = true;
         }
         if (nextSession.status === "starting") continue;
-        if (!waiter.accepted || !isSettledSfuSession(nextSession)) continue;
+        if (!waiter.accepted || !isSettledSession(nextSession)) continue;
         finish(waiter, { kind: "settled", session: nextSession, viaSnapshot: fromSnapshot });
       }
     },
-    [clearBufferedAudioMessages, cancelPendingQuestions],
+    [clearBufferedAudioMessages, cancelPendingQuestions, leaveCurrentNotes],
   );
 
   const clearSessionWaiters = useCallback(() => {
@@ -794,6 +850,57 @@ export function useMeetingTranscript({
     [],
   );
 
+  const sendNotesRequest = useCallback(
+    ({ use, payload }: NotesRequest, notesStartedAt?: number | null): boolean => {
+      const companies = agreedCompanies(use);
+      const key = payload.type === "qa.ask" ? payload.id : payload.type;
+      const { signal } = currentNotesRef.current;
+      notesRequestsRef.current.set(key, { use, payload, companies, signal });
+      return send({ ...payload, agreedCompanies: companies, notesStartedAt });
+    },
+    [agreedCompanies, send],
+  );
+
+  const repeatOnceAgreed = useCallback(
+    async (refusal: NotesConsentRefusal) => {
+      const key = refusal.requestId ?? refusal.request;
+      const request = notesRequestsRef.current.get(key);
+      if (!request) return;
+      notesRequestsRef.current.delete(key);
+      const { use, payload, companies, signal } = request;
+      const isQuestion = payload.type === "qa.ask";
+      try {
+        const isAgreed = await agreeAfterRefusal(use, refusal, companies, signal);
+        if (isAgreed && sendNotesRequest(request, refusal.notesStartedAt)) return;
+        if (isQuestion) {
+          failQuestion(payload.id, isAgreed ? QUESTION_INTERRUPTED : "This question was not sent.");
+        }
+      } catch (consentError) {
+        const reason = consentError instanceof Error ? consentError.message : "Transcript service error.";
+        if (isQuestion) failQuestion(payload.id, reason);
+        else setError(reason);
+      }
+    },
+    [agreeAfterRefusal, failQuestion, sendNotesRequest],
+  );
+
+  const handleConsentRefusal = useCallback(
+    (refusal: NotesConsentRefusal) => {
+      if (settleSupersededRefusal(refusal.requestId)) return;
+      const waiter = Array.from(sessionWaitersRef.current).find(
+        ({ requestId }) => requestId === refusal.requestId,
+      );
+      if (!waiter) {
+        void repeatOnceAgreed(refusal);
+        return;
+      }
+      window.clearTimeout(waiter.timeoutId);
+      sessionWaitersRef.current.delete(waiter);
+      waiter.resolve({ kind: "refused", refusal });
+    },
+    [repeatOnceAgreed, settleSupersededRefusal],
+  );
+
   const handleServerMessage = useCallback(
     (raw: string) => {
       let message: ServerEnvelope;
@@ -851,6 +958,7 @@ export function useMeetingTranscript({
           setMinutesStatus(message.status);
           return;
         case "qa.delta":
+          notesRequestsRef.current.delete(message.id);
           upsertAssistantMessage({
             id: message.id,
             question: message.question,
@@ -859,6 +967,7 @@ export function useMeetingTranscript({
           });
           return;
         case "qa.final":
+          notesRequestsRef.current.delete(message.id);
           upsertAssistantMessage({
             id: message.id,
             question: message.question,
@@ -886,6 +995,16 @@ export function useMeetingTranscript({
         case "relay.pong":
           lastControlPongAtRef.current = Date.now();
           return;
+        case "consent.required": {
+          const refusal = notesConsentRefusalSchema.safeParse(message).data;
+          if (refusal) handleConsentRefusal(refusal);
+          return;
+        }
+        case "consent.accepted": {
+          const accepted = notesConsentAcceptedSchema.safeParse(message).data;
+          if (accepted) setAgreedNotes((current) => withAgreedNotes(current, accepted));
+          return;
+        }
         case "error":
           if (settleSupersededRefusal(message.requestId)) return;
           setError(message.message || "Transcript service error.");
@@ -903,6 +1022,7 @@ export function useMeetingTranscript({
       applyServiceVersion,
       applySessionState,
       applySfuRelayStartToken,
+      handleConsentRefusal,
       rejectUnacceptedSessionRequests,
       settleSupersededRefusal,
       upsertAssistantMessage,
@@ -1219,12 +1339,12 @@ export function useMeetingTranscript({
     };
   }, [connectionStatus, isJoined, tokenInfo?.workerUrl]);
 
-  const finishSfuSessionRequest = useCallback(
-    async (stopSerialAtRequest: number, requestId: string): Promise<boolean> => {
-      const outcome = await waitForAcceptedSession(
-        requestId,
-        SFU_SESSION_READY_TIMEOUT_MS,
-      );
+  const finishSessionRequest = useCallback(
+    async (
+      outcome: Exclude<SessionRequestOutcome, { kind: "refused" }>,
+      stopSerialAtRequest: number,
+      transportMode: TranscriptTransportMode,
+    ): Promise<boolean> => {
       if (explicitStopSerialRef.current !== stopSerialAtRequest) return false;
       if (outcome.kind === "rejected" || outcome.kind === "replaced") return false;
       if (outcome.kind === "timeout" || outcome.session.status !== "live") {
@@ -1234,6 +1354,7 @@ export function useMeetingTranscript({
         );
         return false;
       }
+      if (transportMode !== "sfu") return true;
       let relayToken: TranscriptSfuRelayStartToken | undefined;
       if (outcome.viaSnapshot) {
         const token = await waitForSfuRelayStartToken();
@@ -1252,7 +1373,61 @@ export function useMeetingTranscript({
       }
       return true;
     },
-    [send, startSfuRelay, waitForAcceptedSession, waitForSfuRelayStartToken],
+    [send, startSfuRelay, waitForSfuRelayStartToken],
+  );
+
+  const requestSession = useCallback(
+    async (
+      type: "session.start" | "session.takeover",
+      options: StartTranscriptOptions & NotesModels & { transportMode: TranscriptTransportMode },
+      isStillWanted: () => boolean = () => true,
+    ): Promise<boolean> => {
+      const { transportMode } = options;
+      const stopSerialAtRequest = explicitStopSerialRef.current;
+      let refused: { notesStartedAt: number | null; signal: AbortSignal } | null = null;
+      for (;;) {
+        do {
+          if (!(await connect())) return false;
+          if (transportMode === "sfu" && !(await ensureSfuRelayAvailable())) return false;
+        } while (!hasUsableOpenSocket(socketRef.current));
+        if (
+          explicitStopSerialRef.current !== stopSerialAtRequest ||
+          refused?.signal.aborted ||
+          !isStillWanted()
+        ) {
+          return false;
+        }
+        suppressAutoTakeoverUntilRef.current = 0;
+        sfuRelayStartTokenRef.current = null;
+        clearSfuRelayStartTokenWaiters();
+        const requestId = createRequestId();
+        const companies = agreedCompanies("liveNotes");
+        const { signal } = currentNotesRef.current;
+        const notesStartedAt = refused?.notesStartedAt;
+        if (!send({ type, requestId, ...options, agreedCompanies: companies, notesStartedAt })) return false;
+        const outcome = await waitForAcceptedSession(requestId, SFU_SESSION_READY_TIMEOUT_MS);
+        if (outcome.kind !== "refused") {
+          return finishSessionRequest(outcome, stopSerialAtRequest, transportMode);
+        }
+        try {
+          if (!(await agreeAfterRefusal("liveNotes", outcome.refusal, companies, signal))) return false;
+          refused = { notesStartedAt: outcome.refusal.notesStartedAt, signal };
+        } catch (consentError) {
+          setError(consentError instanceof Error ? consentError.message : "Transcript service error.");
+          return false;
+        }
+      }
+    },
+    [
+      agreeAfterRefusal,
+      agreedCompanies,
+      clearSfuRelayStartTokenWaiters,
+      connect,
+      ensureSfuRelayAvailable,
+      finishSessionRequest,
+      send,
+      waitForAcceptedSession,
+    ],
   );
 
   const start = useCallback(
@@ -1261,43 +1436,14 @@ export function useMeetingTranscript({
         setPermissionError();
         return false;
       }
-      const stopSerialAtRequest = explicitStopSerialRef.current;
-      const connected = await connect();
-      if (!connected) return false;
-      suppressAutoTakeoverUntilRef.current = 0;
-      const transportMode = options.transportMode ?? "browser";
-      if (transportMode === "sfu" && !(await ensureSfuRelayAvailable())) {
-        return false;
-      }
-      sfuRelayStartTokenRef.current = null;
-      clearSfuRelayStartTokenWaiters();
-      if (explicitStopSerialRef.current !== stopSerialAtRequest) return false;
-      const requestId = createRequestId();
-      const sent = send({
-        type: "session.start",
-        requestId,
-        apiKey: options.apiKey,
-        assistantApiKey: options.assistantApiKey,
-        transcriptModel:
-          options.transcriptModel ?? DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
+      return requestSession("session.start", {
+        ...options,
+        transcriptModel: options.transcriptModel ?? DEFAULT_TRANSCRIPT_TRANSCRIPTION_MODEL,
         qaModel: options.qaModel ?? DEFAULT_TRANSCRIPT_QA_MODEL,
-        transportMode,
-        language: options.language,
-        providerLanguage: options.providerLanguage,
+        transportMode: options.transportMode ?? "browser",
       });
-      if (!sent) return false;
-      if (transportMode !== "sfu") return true;
-      return finishSfuSessionRequest(stopSerialAtRequest, requestId);
     },
-    [
-      canStart,
-      clearSfuRelayStartTokenWaiters,
-      connect,
-      ensureSfuRelayAvailable,
-      send,
-      finishSfuSessionRequest,
-      setPermissionError,
-    ],
+    [canStart, requestSession, setPermissionError],
   );
 
   const takeover = useCallback(
@@ -1306,46 +1452,26 @@ export function useMeetingTranscript({
         setPermissionError();
         return false;
       }
-      const stopSerialAtRequest = explicitStopSerialRef.current;
-      const connected = await connect();
-      if (!connected) return false;
-      suppressAutoTakeoverUntilRef.current = 0;
-      const transportMode = options.transportMode ?? session.transportMode;
-      if (transportMode === "sfu" && !(await ensureSfuRelayAvailable())) {
-        return false;
-      }
-      sfuRelayStartTokenRef.current = null;
-      clearSfuRelayStartTokenWaiters();
-      if (explicitStopSerialRef.current !== stopSerialAtRequest) return false;
-      const requestId = createRequestId();
-      const sent = send({
-        type: "session.takeover",
-        requestId,
-        apiKey: options.apiKey,
-        assistantApiKey: options.assistantApiKey,
-        transcriptModel:
-          options.transcriptModel ?? session.transcriptModel,
-        qaModel: options.qaModel ?? session.qaModel,
-        transportMode,
-        language: options.language,
-        providerLanguage: options.providerLanguage,
-      });
-      if (!sent) return false;
-      if (transportMode !== "sfu") return true;
-      return finishSfuSessionRequest(stopSerialAtRequest, requestId);
+      const asked = sessionRef.current;
+      return requestSession(
+        "session.takeover",
+        {
+          ...options,
+          transcriptModel: options.transcriptModel ?? asked.transcriptModel,
+          qaModel: options.qaModel ?? asked.qaModel,
+          transportMode: options.transportMode ?? asked.transportMode,
+        },
+        () => {
+          const { status, startedAt, controller } = sessionRef.current;
+          return (
+            startedAt === asked.startedAt &&
+            controller?.userId === asked.controller?.userId &&
+            (asked.status !== "takeover_needed" || status === "takeover_needed")
+          );
+        },
+      );
     },
-    [
-      canTakeover,
-      clearSfuRelayStartTokenWaiters,
-      connect,
-      ensureSfuRelayAvailable,
-      send,
-      session.qaModel,
-      session.transcriptModel,
-      session.transportMode,
-      finishSfuSessionRequest,
-      setPermissionError,
-    ],
+    [canTakeover, requestSession, setPermissionError],
   );
 
   useEffect(() => {
@@ -1425,8 +1551,8 @@ export function useMeetingTranscript({
       setPermissionError();
       return false;
     }
-    return send({ type: "session.resume" });
-  }, [canStop, send, setPermissionError]);
+    return sendNotesRequest({ use: "liveNotes", payload: { type: "session.resume" } });
+  }, [canStop, sendNotesRequest, setPermissionError]);
 
   const ask = useCallback(
     async (question: string): Promise<boolean> => {
@@ -1459,11 +1585,14 @@ export function useMeetingTranscript({
           updatedAt: now,
         },
       ]);
-      const sent = send({ type: "qa.ask", id, question: trimmed });
+      const sent = sendNotesRequest({
+        use: "assistant",
+        payload: { type: "qa.ask", id, question: trimmed },
+      });
       if (!sent) cancelPendingQuestions();
       return sent;
     },
-    [canAsk, connect, send, setPermissionError, cancelPendingQuestions],
+    [canAsk, connect, sendNotesRequest, setPermissionError, cancelPendingQuestions],
   );
 
   const refreshMinutes = useCallback(async (): Promise<boolean> => {
@@ -1473,8 +1602,8 @@ export function useMeetingTranscript({
     }
     const connected = await connect();
     if (!connected) return false;
-    return send({ type: "minutes.refresh" });
-  }, [canRefreshMinutes, connect, send, setPermissionError]);
+    return sendNotesRequest({ use: "minutes", payload: { type: "minutes.refresh" } });
+  }, [canRefreshMinutes, connect, sendNotesRequest, setPermissionError]);
 
   const partialSegments = useMemo(
     () => orderTranscriptSegments(Array.from(partials.values())),
@@ -1488,6 +1617,11 @@ export function useMeetingTranscript({
   const exportMarkdown = useCallback(
     () => exportTranscriptMarkdown({ roomId, segments: allSegments, minutes }),
     [allSegments, minutes, roomId],
+  );
+
+  useEffect(
+    () => leaveCurrentNotes,
+    [leaveCurrentNotes, roomId, currentUserId, isJoined],
   );
 
   useEffect(() => {
@@ -1517,12 +1651,15 @@ export function useMeetingTranscript({
       const idleSession = buildIdleSession(roomId);
       sessionRef.current = idleSession;
       clearSessionWaiters();
+      notesRequestsRef.current.clear();
       replacedRequestIdsRef.current.clear();
       sfuRelayStartTokenRef.current = null;
       relayStartSequenceRef.current += 1;
       startedRelayTokensRef.current.clear();
       clearSfuRelayStartTokenWaiters();
       setSession(idleSession);
+      setIsSessionKnown(false);
+      setAgreedNotes(null);
       setSegments([]);
       setPartials(new Map());
       setMinutes(createEmptyTranscriptMinutes());
@@ -1669,6 +1806,8 @@ export function useMeetingTranscript({
   return {
     connectionStatus,
     session,
+    isSessionKnown,
+    agreedNotes,
     segments,
     partialSegments,
     allSegments,

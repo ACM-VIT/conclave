@@ -1,5 +1,6 @@
 import type { AiEnvironment } from "@conclave/ai/models";
 import type { DecisionAnswer, DecisionQuestion } from "@conclave/ai/decisions";
+import type { AiConsentCompany, AiConsentRefusal } from "@conclave/meeting-core/ai-consent";
 
 export type GamePlayer = {
   id: string;
@@ -93,6 +94,7 @@ export type GamePrepareContext = {
   config: GameConfig;
   now: number;
   decide: GameDecider | null;
+  company: AiConsentCompany | null;
   signal: AbortSignal;
   cache: Map<string, unknown>;
   isAdmin(playerId: string): boolean;
@@ -105,9 +107,19 @@ export type GameBackgroundTask = {
 
 export type GameBackgroundResult = { value: unknown };
 
-type LateJoinPhasesResolver<S> = {
+type SeatingPhasesResolver<S> = {
   bivarianceHack(state: S, ctx: GameContext): string[];
 }["bivarianceHack"];
+
+export type GameScoreboardRow = { id: string; name: string; score: number };
+
+type PublicView<S, View> = {
+  publicView(state: S, ctx: GameContext): View;
+};
+
+type ScoredGame<S> = { hasLeaderboard: true } & PublicView<S, { scoreboard: GameScoreboardRow[] }>;
+
+type UnscoredGame<S> = { hasLeaderboard?: false } & PublicView<S, unknown>;
 
 export type GameModule<S = unknown> = {
   id: string;
@@ -117,11 +129,11 @@ export type GameModule<S = unknown> = {
   maxPlayers: number;
   tickMs?: number;
   options?: GameOptionSpec[];
-  hasLeaderboard?: boolean;
-  lateJoinPhases?: string[] | LateJoinPhasesResolver<S>;
+  seatPendingJoinersOnPhaseEntry?: string[] | SeatingPhasesResolver<S>;
   spectatable?: boolean;
 
   generateContent?(ctx: GameContentContext): Promise<unknown | null>;
+  checksGeneratedContent?: boolean;
   setup(ctx: GameContext): S;
   prepareMove?(state: S, move: GameMove, ctx: GamePrepareContext): Promise<unknown>;
   holdTick?(state: S, pending: GamePendingMove[], ctx: GameContext): boolean;
@@ -130,10 +142,9 @@ export type GameModule<S = unknown> = {
   onTick?(state: S, ctx: GameContext, background?: GameBackgroundResult | null): S;
 
   getPhase(state: S): string;
-  publicView(state: S, ctx: GameContext): unknown;
   playerView(state: S, playerId: string, ctx: GameContext): unknown;
   isFinished?(state: S): boolean;
-};
+} & (ScoredGame<S> | UnscoredGame<S>);
 
 export class GameMoveError extends Error {
   constructor(message: string) {
@@ -156,18 +167,20 @@ export type GameCatalogEntry = {
 export type GameStartData = {
   gameId?: unknown;
   options?: unknown;
+  agreedCompanies?: unknown;
 };
 
 export type GameStartResponse = {
   success: boolean;
   gameId?: string;
   error?: string;
-};
+} & Partial<AiConsentRefusal>;
 
 export type GameMoveData = {
   gameId?: unknown;
   type?: unknown;
   payload?: unknown;
+  agreedCompanies?: unknown;
 };
 
 export type GameMoveResponse = {
@@ -187,6 +200,7 @@ export type GameJoinResponse = {
 
 export type GamePublicState = {
   gameId: string;
+  instanceId: string;
   name: string;
   phase: string;
   players: GamePlayer[];
@@ -197,6 +211,7 @@ export type GamePublicState = {
   pendingJoiners: GamePlayer[];
   canJoinLate: boolean;
   config: GameConfig;
+  answersGoTo?: AiConsentCompany;
 };
 
 export type GameStateResponse = {

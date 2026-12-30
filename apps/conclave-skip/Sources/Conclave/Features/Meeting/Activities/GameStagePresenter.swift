@@ -20,6 +20,8 @@ final class GameStagePresenter {
 
     private(set) var longShotDraft: String = ""
 
+    private(set) var countsListedOnly = false
+
     @ObservationIgnored var onCommand: ((GameStageCommand) -> Void)? = nil
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
         try? await Task.sleep(nanoseconds: UInt64(max(0.0, millis) * 1_000_000.0))
@@ -157,6 +159,10 @@ final class GameStagePresenter {
         if !rematchPending { return }
         rematchPending = false
         rebuild()
+    }
+
+    func setCountsListedOnly(_ next: Bool) {
+        if next != countsListedOnly { countsListedOnly = next }
     }
 
     func send(_ intent: GameMoveIntent) -> ActivityTapResult {
@@ -1274,13 +1280,13 @@ enum WordleFixtures {
         let players = ActivityFixtureScript.players(4, includingYou: isSeated)
         let isHost = isSeated && state != WordleFixtureState.roundResults
         let receivedAt = Date().timeIntervalSince1970 * 1000.0
-        let last = GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Wordle", phase: publicPhase(state),
+        let last = GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Letters", phase: publicPhase(state),
                                         players: players, isFinished: state == WordleFixtureState.finalResults, minPlayers: 1,
                                         publicViewJSON: publicView(state), playerViewJSON: playerView(state),
                                         localPlayerId: isSeated ? ActivityFixtureScript.localUserId : "", isHost: isHost,
                                         isRecovering: state == WordleFixtureState.reconnecting, receivedAtMillis: receivedAt)
         if state != WordleFixtureState.reconnecting { return [last] }
-        let first = GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Wordle", phase: "playing",
+        let first = GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Letters", phase: "playing",
                                          players: players, minPlayers: 1, publicViewJSON: publicView(state),
                                          playerViewJSON: playerView(state), localPlayerId: ActivityFixtureScript.localUserId,
                                          isHost: true, receivedAtMillis: receivedAt)
@@ -1292,7 +1298,7 @@ enum WordleFixtures {
         let view = playingView(you: standing("you", "You", tries, outcome), finished: outcome.isEmpty ? 1 : 2)
         let mine = playerView(round: 1, isSetter: false, canSetWord: false, canGuess: outcome.isEmpty && tries < 6, secret: "",
                               guesses: guesses, outcome: outcome, boards: "null")
-        return GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Wordle", phase: "playing",
+        return GameStageInputs.make(callSession: 1, isActive: true, gameId: "wordle", name: "Letters", phase: "playing",
                                     players: ActivityFixtureScript.players(4, includingYou: true), minPlayers: 1, publicViewJSON: view,
                                     playerViewJSON: mine, localPlayerId: ActivityFixtureScript.localUserId, isHost: true,
                                     receivedAtMillis: Date().timeIntervalSince1970 * 1000.0)
@@ -1301,7 +1307,7 @@ enum WordleFixtures {
     static func stageInputs(named raw: String, base: StageInputs) -> StageInputs {
         if state(named: raw) == nil { return base }
         let game = ActivityFixtureScript.stageInputs(named: ActivityFixtureState.gameTrivia6.rawValue, base: base)
-        return StageFixtureScript.copy(game, isGameActive: true, gameName: "Wordle")
+        return StageFixtureScript.copy(game, isGameActive: true, gameName: "Letters")
     }
 
     @discardableResult

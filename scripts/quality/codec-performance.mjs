@@ -188,7 +188,7 @@ export function extractPublisherCodecObservation(
     codecMimeType,
     expectedEncodingCount,
     senderEncodingSignature,
-    observerStartedAtEpochMs,
+    sampleExtractionOriginEpochMs,
     measurementWindowId,
     allowTrackReplacement = false,
     allowEncodingParameterChanges = false,
@@ -366,8 +366,9 @@ export function extractPublisherCodecObservation(
   return {
     capturedAtEpochMs,
     sampledAtMs:
-      capturedAtEpochMs !== null && finite(observerStartedAtEpochMs) !== null
-        ? round(capturedAtEpochMs - observerStartedAtEpochMs, 3)
+      capturedAtEpochMs !== null &&
+      finite(sampleExtractionOriginEpochMs) !== null
+        ? round(capturedAtEpochMs - sampleExtractionOriginEpochMs, 3)
         : null,
     matched: reasons.length === 0,
     reasons: Array.from(new Set(reasons)),

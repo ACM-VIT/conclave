@@ -5,13 +5,21 @@ import {
   readAiEnvironment,
   isProviderApiKey,
 } from "@conclave/ai/models";
-import { isRoomAiProvider } from "@conclave/ai/room";
+import { isRoomAiProvider, type RoomAiState } from "@conclave/ai/room";
 import { isAiFeature } from "@conclave/ai/room-settings";
 import jwt from "jsonwebtoken";
+import type { Server as SocketIOServer } from "socket.io";
 import { config } from "../../../config/config.js";
 import { Admin } from "../../../config/classes/Admin.js";
+import type { Room } from "../../../config/classes/Room.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { refreshGameCompany } from "./gameHandlers.js";
+
+export const announceRoomAi = (io: SocketIOServer, room: Room, state: RoomAiState): void => {
+  io.to(room.channelId).emit("ai:changed", state);
+  refreshGameCompany(io, room);
+};
 
 export const registerRoomAiHandlers = (context: ConnectionContext): void => {
   const { socket, io } = context;
@@ -137,8 +145,8 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           if (!isAiFeature(data.feature)) throw new Error("Choose an AI feature.");
           member.room.aiCredentials.configureFeature(data.feature, data.settings, member.client.id, member.client instanceof Admin, readAiEnvironment(process.env));
           const state = member.room.aiCredentials.status(readAiEnvironment(process.env));
-          io.to(member.room.channelId).emit("ai:changed", state);
           callback({ state });
+          announceRoomAi(io, member.room, state);
         } catch (error) { callback({ error: error instanceof Error ? error.message : "Could not save AI settings." }); }
         return;
       }
@@ -149,9 +157,10 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
       try {
         const host = member.client instanceof Admin;
         const env = readAiEnvironment(process.env);
-        const selectModel =
+        const modelIsOnlySuggested = typeof data.apiKey === "string";
+        const applyRequestedModel =
           typeof data.model === "string" &&
-          (typeof data.apiKey !== "string" ||
+          (!modelIsOnlySuggested ||
             !member.room.aiCredentials.hasAssistantModelSelection);
         if (
           data.model !== undefined &&
@@ -165,7 +174,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         if (data.model !== undefined && data.remove === true) {
           throw new Error("Remove a key or change its model separately.");
         }
-        if (selectModel && !host && getProviderApiKey(env, data.provider)) {
+        if (applyRequestedModel && !host && getProviderApiKey(env, data.provider)) {
           throw new Error("Only a host can change deployment-backed models.");
         }
         if (data.remove === true)
@@ -185,7 +194,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           );
         else if (typeof data.model !== "string")
           throw new Error("Enter an API key.");
-        if (selectModel && typeof data.model === "string") {
+        if (applyRequestedModel && typeof data.model === "string") {
           member.room.aiCredentials.setModel(
             data.model,
             member.client.id,
@@ -196,8 +205,8 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         const state = member.room.aiCredentials.status(
           readAiEnvironment(process.env),
         );
-        io.to(member.room.channelId).emit("ai:changed", state);
         callback({ state });
+        announceRoomAi(io, member.room, state);
       } catch (error) {
         callback({
           error:

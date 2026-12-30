@@ -493,10 +493,20 @@ export const prepareLongShotAnswer = async (
   if (key.length < 2) return null;
   const used =
     state.mode === "fuse"
-      ? prompt.answers.filter((answer) => state.used.includes(answer.id))
+      ? prompt.answers.filter(
+          (answer) =>
+            state.used.includes(answer.id) && answer.judged && answer.judgedBy === ctx.company,
+        )
       : [];
-  const cacheKey = `verdict:${state.promptIndex}:${prompt.prompt}:${JSON.stringify(text)}:${used.map((answer) => answer.id).join(",")}`;
-  const bound = { key, text, promptIndex: state.promptIndex, prompt: prompt.prompt, turn: state.turn };
+  const cacheKey = `verdict:${ctx.company}:${state.promptIndex}:${prompt.prompt}:${JSON.stringify(text)}:${used.map((answer) => answer.id).join(",")}`;
+  const bound = {
+    key,
+    text,
+    promptIndex: state.promptIndex,
+    prompt: prompt.prompt,
+    turn: state.turn,
+    company: ctx.company,
+  };
   const cached = ctx.cache.get(cacheKey) as JudgeVerdict | undefined;
   if (cached) return { judge: { ...bound, verdict: cached } };
   if (!spendJudgeBudget(ctx.cache, judgeBudgetKey(state, move.playerId), JUDGES_PER_PLAYER_PROMPT)) return null;
@@ -668,6 +678,7 @@ const resolveAnswer = (
     tier: verdict.tier,
     keys: [key],
     judged: true,
+    judgedBy: judged.company,
   };
   const prompts = state.prompts.slice();
   prompts[state.promptIndex % prompts.length] = { ...prompt, answers: [...prompt.answers, answer] };
@@ -798,7 +809,7 @@ const longShotRules: GameModule<LongShotState> = {
   maxPlayers: 24,
   tickMs: 250,
   hasLeaderboard: true,
-  lateJoinPhases: (state) => (state.mode === "classic" ? ["ready"] : []),
+  seatPendingJoinersOnPhaseEntry: (state) => (state.mode === "classic" ? ["ready"] : []),
   options: [
     GAME_CONTENT_TOPIC_OPTION,
     {
@@ -956,6 +967,7 @@ const longShotRules: GameModule<LongShotState> = {
     };
   },
 
+  checksGeneratedContent: true,
   prepareMove: prepareLongShotAnswer,
   holdTick: holdLongShotTick,
 

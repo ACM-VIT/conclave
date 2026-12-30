@@ -86,7 +86,7 @@ describe("producer transport profile authority", () => {
     publishCpuLimited: false,
     transportControlAvailable: true,
     transportControlUnsupported: false,
-    senderParametersPreviouslyMutated: false,
+    senderNeedsProfileCaps: false,
   };
 
   it("uses SFU transport BWE for an ordinary VP8 simulcast transition", () => {
@@ -100,7 +100,7 @@ describe("producer transport profile authority", () => {
     { publishCpuLimited: true },
     { transportControlAvailable: false },
     { transportControlUnsupported: true },
-    { senderParametersPreviouslyMutated: true },
+    { senderNeedsProfileCaps: true },
   ])("keeps the sender fallback for source-specific or unsupported paths", (override) => {
     expect(
       shouldUseProducerTransportNetworkProfile({ ...baseline, ...override }),

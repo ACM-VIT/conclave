@@ -18,7 +18,7 @@ struct SYS9DeepLinkTests {
 
     private static let browserPaths = [
         "/", "/acme", "/standup", "/rose-sora", "/w",
-        "/sign-in", "/sign-in/callback", "/privacy", "/delete-account", "/sfu-admin", "/schedule", "/schedule/team",
+        "/sign-in", "/sign-in/callback", "/privacy", "/terms", "/support", "/delete-account", "/sfu-admin", "/schedule", "/schedule/team",
         "/book/ishaan/intro", "/api/sfu/join",
     ]
 
@@ -93,7 +93,7 @@ struct SYS9DeepLinkTests {
     @Test func parserAndAssociationFilesAgreeOnWebOnlyPaths() throws {
         let prefixes = try sys9ParserWebOnlyPrefixes()
 
-        for segment in ["book", "api", "sign-in", "privacy", "delete-account", "sfu-admin", "schedule"] {
+        for segment in ["book", "api", "sign-in", "privacy", "terms", "support", "delete-account", "sfu-admin", "schedule"] {
             #expect(prefixes.contains(segment), "\(segment) is missing from webOnlyConclavePathPrefixes")
         }
         let components = try sys9AASAComponents()

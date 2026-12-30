@@ -1,3 +1,5 @@
+import type { AiConsentCompany } from "@conclave/meeting-core/ai-consent";
+
 export type LongShotTier = "obvious" | "cliche" | "solid" | "rare" | "longShot" | "pearl";
 
 export type LongShotListTier = Exclude<LongShotTier, "pearl">;
@@ -242,6 +244,7 @@ export type CompiledAnswer = {
   tier: LongShotTier;
   keys: string[];
   judged?: boolean;
+  judgedBy?: AiConsentCompany | null;
 };
 
 export type CompiledPrompt = {

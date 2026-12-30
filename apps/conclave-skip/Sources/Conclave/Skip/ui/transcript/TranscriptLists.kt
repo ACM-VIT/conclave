@@ -216,7 +216,7 @@ internal fun TranscriptAskList(presenter: TranscriptPresenter, page: TranscriptP
         ) {
             items(count = reversed.size, key = { reversed[it] }) { index ->
                 val id = reversed[index]
-                TranscriptAskRow(thread.row(id), maxBubble.value, onRetry = { presenter.retryAsk(rowId = id) },
+                TranscriptAskRow(thread.row(id), presenter.snapshot.phase, maxBubble.value, onRetry = { presenter.retryAsk(rowId = id) },
                     onLink = { url -> ChatLinkLauncher.openInCustomTab(context, url) })
             }
         }
@@ -265,7 +265,7 @@ private fun TranscriptAskFollowEffect(thread: AskThread, listState: LazyListStat
 }
 
 @Composable
-private fun TranscriptAskRow(row: AskRow, maxBubbleDp: Float, onRetry: () -> Unit, onLink: (String) -> Unit) {
+private fun TranscriptAskRow(row: AskRow, phase: LiveNotesPhase, maxBubbleDp: Float, onRetry: () -> Unit, onLink: (String) -> Unit) {
     val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
@@ -296,7 +296,10 @@ private fun TranscriptAskRow(row: AskRow, maxBubbleDp: Float, onRetry: () -> Uni
                         AssistantMarkdown(blocks = row.blocks.toList(), onLink = onLink, identifier = "transcript.ask.${row.id}.markdown")
                     }
                 }
-                AskRowState.error, AskRowState.notSent, AskRowState.timedOut -> Column {
+                AskRowState.error, AskRowState.notSent, AskRowState.timedOut -> Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (row.answerText.isNotEmpty()) {
+                        AssistantMarkdown(blocks = row.blocks.toList(), onLink = onLink, identifier = "transcript.ask.${row.id}.markdown")
+                    }
                     val name = TranscriptCopy.askState(row.state)
                     val text = if (row.state == AskRowState.error && row.errorText.isNotEmpty()) row.errorText
                         else if (name != null) conclaveString(name) else ""
@@ -305,8 +308,10 @@ private fun TranscriptAskRow(row: AskRow, maxBubbleDp: Float, onRetry: () -> Uni
                         ConclaveText(text, line = "transcript.ask.${row.id}.failure", style = typography.bodyMedium,
                             color = scheme.onSurfaceVariant, maxLines = 4)
                     }
-                    TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.ask.${row.id}.retry")) {
-                        ConclaveText(conclaveString("ds_try_again"), line = "transcript.ask.${row.id}.retry")
+                    if (AskRowPolicy.offersRetry(row.state, phase = phase)) {
+                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.ask.${row.id}.retry")) {
+                            ConclaveText(conclaveString("ds_try_again"), line = "transcript.ask.${row.id}.retry")
+                        }
                     }
                 }
             }
@@ -327,6 +332,10 @@ private fun TranscriptAskRow(row: AskRow, maxBubbleDp: Float, onRetry: () -> Uni
 @Composable
 internal fun TranscriptAskComposer(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
     val canSend = AskRowPolicy.canSend(page.askDraft, canAsk = snapshot.canAsk, phase = snapshot.phase, link = snapshot.link)
+    fun ask() {
+        if (presenter.askQuestion(page.askDraft)) page.updateAsk("")
+    }
+    LaunchedEffect(presenter.askReturns) { page.updateAsk(presenter.drafts.ask) }
     ConclaveComposerStack(
         identifier = "transcript.ask.composer",
         contentPadding = PaddingValues(0.dp),
@@ -339,7 +348,7 @@ internal fun TranscriptAskComposer(presenter: TranscriptPresenter, snapshot: Tra
             value = page.askDraft,
             onValueChange = { page.updateAsk(it) },
             sendEnabled = canSend,
-            onSend = { if (presenter.askQuestion(page.askDraft)) page.updateAsk("") },
+            onSend = { ask() },
             identifier = "transcript.ask.field",
             sendLabel = conclaveString("trn_ask_send"),
         )

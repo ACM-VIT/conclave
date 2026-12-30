@@ -25,6 +25,6 @@ Product analytics for games go to PostHog. Counting lifecycle events on clients 
 
 ## Code
 
-- `packages/sfu/server/socket/handlers/gameHandlers.ts`: `TEXT_TOPIC_OPTION_ID`, `stableDistinctId`, `maybeCaptureGameFinished`, `playAnalyticsBySession`
+- `packages/sfu/server/socket/handlers/gameHandlers.ts`: `AI_FREE_TEXT_TOPIC_OPTION_ID`, `stableDistinctId`, `maybeCaptureGameFinished`, `playAnalyticsBySession`
 - `packages/sfu/server/analytics/identity.ts`: `analyticsKey`, `analyticsDistinctId`, `analyticsRoomKey`
 - `packages/sfu/server/analytics/posthog.ts`: `captureGameEvent`

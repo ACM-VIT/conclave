@@ -525,7 +525,8 @@ final class ConclaveTests: XCTestCase {
         let request = GameMoveRequest(
             gameId: "trivia",
             type: "answer",
-            payload: GameJSONValue.object(["choice": 2])
+            payload: GameJSONValue.object(["choice": 2]),
+            agreedCompanies: [AICompany.cloudflare]
         )
         let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? NSDictionary)
         let payload = try XCTUnwrap(encoded["payload"] as? NSDictionary)
@@ -533,6 +534,7 @@ final class ConclaveTests: XCTestCase {
         XCTAssertEqual(encoded["gameId"] as? String, "trivia")
         XCTAssertEqual(encoded["type"] as? String, "answer")
         XCTAssertEqual((payload["choice"] as? NSNumber)?.intValue, 2)
+        XCTAssertEqual(encoded["agreedCompanies"] as? [String], ["cloudflare"])
     }
 
     func testMeetingEntryOverlayPolicyStopsAtSafetyCap() throws {
@@ -1451,7 +1453,7 @@ final class ConclaveTests: XCTestCase {
         )
         let fallback = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "   ",
             minPlayers: 2,
             maxPlayers: 2,
@@ -1483,7 +1485,7 @@ final class ConclaveTests: XCTestCase {
         )
         let wordle = GameCatalogEntry(
             id: "wordle",
-            name: "Wordle",
+            name: "Letters",
             description: "Word puzzle",
             minPlayers: 2,
             maxPlayers: 8,
@@ -1506,7 +1508,7 @@ final class ConclaveTests: XCTestCase {
         )
 
         XCTAssertEqual(GameVotePresentationPolicy.leader(in: vote)?.id, "wordle")
-        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Wordle")
+        XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(vote), "Start Letters")
         XCTAssertEqual(GameVotePresentationPolicy.startLeaderTitle(noVotes), "Start leader")
         XCTAssertTrue(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 0, total: 2, hasHostActions: false))
         XCTAssertFalse(GameVotePresentationPolicy.shouldShowCandidateDivider(after: 1, total: 2, hasHostActions: false))
@@ -2451,14 +2453,14 @@ final class ConclaveTests: XCTestCase {
     }
 
     @MainActor
-    func testVoiceAgentIdentityIsHiddenFromNativeRosterAndLayout() throws {
+    func testVoiceAssistantIsListedAndLaidOutLikeEveryoneElse() throws {
         let state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
         state.sfuUserId = "local@example.com"
         state.displayName = "Local"
         state.connectionState = ConnectionState.joined
         state.viewMode = MeetingViewMode.auto
         state.selfViewMode = MeetingSelfViewMode.auto
-        let agentUserId = "voice-agent-123@agent.conclave#agent-session"
+        let agentUserId = "person_7f3c#agent-session-123"
         state.participants["remote@example.com#remote-session"] = Participant(
             id: "remote@example.com#remote-session",
             displayName: "Remote"
@@ -2468,21 +2470,17 @@ final class ConclaveTests: XCTestCase {
             displayName: "Voice Agent"
         )
 
-        XCTAssertTrue(MeetingState.isVoiceAgentUserId("voice-agent-123"))
-        XCTAssertTrue(MeetingState.isVoiceAgentUserId(agentUserId))
-        XCTAssertTrue(MeetingState.isSyntheticRosterUserId(agentUserId))
-        XCTAssertFalse(MeetingState.isSystemUserId(agentUserId))
         XCTAssertEqual(state.displayName(for: agentUserId), "Voice Agent")
-        XCTAssertNil(state.participant(for: agentUserId))
-        XCTAssertEqual(state.participantCount, 2)
-        XCTAssertEqual(state.sortedParticipants.map(\.id), ["remote@example.com#remote-session"])
-        XCTAssertEqual(state.visibleGridUserIds, ["remote@example.com#remote-session"])
+        XCTAssertNotNil(state.participant(for: agentUserId))
+        XCTAssertEqual(state.participantCount, 3)
+        XCTAssertEqual(state.sortedParticipants.map(\.id), [agentUserId, "remote@example.com#remote-session"])
+        XCTAssertEqual(state.visibleGridUserIds, [state.userId, agentUserId, "remote@example.com#remote-session"])
     }
 
     @MainActor
-    func testVoiceAgentProducerStateDoesNotCreateNativeRosterParticipant() throws {
+    func testVoiceAssistantAudioCreatesAParticipant() throws {
         let viewModel = isolatedViewModel()
-        let agentUserId = "voice-agent-456@agent.conclave#agent-session"
+        let agentUserId = "person_7f3c#agent-session-456"
 
         viewModel.handleProducerState(ProducerInfo(
             producerId: "agent-audio-producer",
@@ -2493,9 +2491,8 @@ final class ConclaveTests: XCTestCase {
             roomId: "room-a"
         ))
 
-        XCTAssertNil(viewModel.state.participants[agentUserId])
-        XCTAssertEqual(viewModel.state.participantCount, 1)
-        XCTAssertEqual(viewModel.state.visibleGridUserIds, [viewModel.state.userId])
+        XCTAssertEqual(viewModel.state.participants[agentUserId]?.isMuted, false)
+        XCTAssertEqual(viewModel.state.participantCount, 2)
     }
 
     @MainActor
@@ -8446,11 +8443,18 @@ final class ConclaveTests: XCTestCase {
             ""
         ].joined(separator: "\n")
 
-        let result = try NativeConclaveAssistantService.parseAssistantStream(body: body)
+        let result = try assistantResult(of: body)
 
         XCTAssertEqual(result.content, "Final native answer.")
         XCTAssertEqual(result.relay?.id, "answer-1")
         XCTAssertEqual(result.relay?.signature, "signed-packet")
+    }
+
+    private func assistantResult(of body: String) throws -> NativeConclaveAssistantResult {
+        let parser = NativeConclaveAssistantStreamParser()
+        let collector = NativeConclaveAssistantStreamCollector()
+        for event in parser.append(body) + parser.finish() { collector.apply(event) }
+        return try collector.result()
     }
 
     func testNativeConclaveAssistantStreamSurfacesServerError() throws {
@@ -8460,7 +8464,7 @@ final class ConclaveTests: XCTestCase {
         ])
         let body = "data: \(String(data: errorData, encoding: .utf8)!)\n\n"
 
-        XCTAssertThrowsError(try NativeConclaveAssistantService.parseAssistantStream(body: body)) { error in
+        XCTAssertThrowsError(try assistantResult(of: body)) { error in
             XCTAssertEqual(error.localizedDescription, "Enter an OpenAI API key to use Conclave AI.")
         }
     }
