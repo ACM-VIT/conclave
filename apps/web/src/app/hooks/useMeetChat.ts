@@ -479,7 +479,9 @@ export function useMeetChat({
           });
           const isPosted = result.status === "done" && (await hasRoomTheAnswer);
           if (signal.aborted) return "cancelled";
-          return isPosted ? "posted" : "failed";
+          if (!isPosted) return "failed";
+          patchAssistantMessage(request.answerId, { isMissingFromRoom: false });
+          return "posted";
         })
         .catch((error): AssistantOutcome => {
           if (signal.aborted) {
@@ -649,6 +651,7 @@ export function useMeetChat({
         timestamp: Date.now(),
         isAssistant: true,
         assistantStatus: "streaming",
+        isMissingFromRoom: true,
       };
       setChatMessages((prev) => [...prev, answerMessage]);
 
