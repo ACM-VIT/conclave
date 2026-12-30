@@ -256,6 +256,20 @@ enum RoomAIKeyPolicy {
         text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
     }
 
+    private static let starts = ["sk-proj-", "sk-svcacct-", "sk-admin-", "sk-ant-api03-", "sk-ant-", "sk-", "sk_"]
+    private static let dot = "\u{2022}"
+    private static let shownEnd = 4
+    private static let shortestWithEnd = 12
+    private static let fewestHidden = 8
+
+    static func shortForm(_ text: String) -> String {
+        let key = trimmed(text)
+        if key.count < shortestWithEnd { return String(repeating: dot, count: key.count) }
+        let hidden = String(repeating: dot, count: 4) + " " + String(key.suffix(shownEnd))
+        guard let start = starts.first(where: { key.hasPrefix($0) }), key.count - start.count - shownEnd >= fewestHidden else { return hidden }
+        return String(start.dropLast()) + " " + hidden
+    }
+
     static func recognize(_ text: String) -> RoomAIProvider? {
         let key = trimmed(text)
         if key.hasPrefix("sk-ant-") { return RoomAIProvider.anthropic }

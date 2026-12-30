@@ -123,6 +123,18 @@ struct RoomAITests {
         #expect(editor.key.isEmpty && presenter.keyStatus(.openai) == .mine)
     }
 
+    @Test(arguments: [
+        ("sk-proj-AbCdEfGhIjKlMn3f9a", "sk-proj \u{2022}\u{2022}\u{2022}\u{2022} 3f9a"),
+        (" sk-ant-api03-AbCdEfGhIjKlwxyz\n", "sk-ant-api03 \u{2022}\u{2022}\u{2022}\u{2022} wxyz"),
+        ("sk_AbCdEfGhIjKl9876", "sk \u{2022}\u{2022}\u{2022}\u{2022} 9876"),
+        ("AbCdEfGhIjKl9876", "\u{2022}\u{2022}\u{2022}\u{2022} 9876"),
+        ("sk-proj-Ab3f9a", "\u{2022}\u{2022}\u{2022}\u{2022} 3f9a"),
+        ("sk-abcd3f9a", "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}")
+    ])
+    func aKeyShowsOnlyItsKnownStartAndItsLastFour(key: String, shown: String) {
+        #expect(RoomAIKeyPolicy.shortForm(key) == shown)
+    }
+
     @Test func theFormAsksForTheSecondKeyBeforeItCarriesOn() async throws {
         let presenter = Self.presenter()
         var states = [
