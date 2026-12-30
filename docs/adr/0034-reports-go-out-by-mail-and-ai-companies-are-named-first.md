@@ -106,4 +106,4 @@ The mail holds the reason, the details, the meeting code, the tenant, the time, 
 - `apps/web/src/app/hooks/useLiveNotesNotice.ts`: `useLiveNotesNotice`
 - `apps/web/src/app/lib/public-chat.ts`: `isConfirmedPublicMessage`
 - `apps/web/src/app/lib/conclave-assistant.ts`: `messagesForAi`
-- `packages/meeting-core/test/ai-consent.test.ts`, `apps/web/test/ai-consent-server.test.ts`, `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/transcript-hearing-model.test.ts`, `apps/web/test/transcript-takeover-outcome.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`
+- `packages/meeting-core/test/ai-consent.test.ts`, `apps/web/test/ai-consent-server.test.ts`, `apps/web/test/ai-consent.test.tsx`, `apps/web/test/live-notes-consent.test.tsx`, `apps/web/test/live-notes-notice.test.tsx`, `apps/web/test/transcript-hearing-model.test.ts`, `apps/web/test/transcript-takeover-outcome.test.tsx`, `apps/web/test/assistant-private-chat.test.tsx`, `apps/web/test/assistant-answer-in-room.test.tsx`

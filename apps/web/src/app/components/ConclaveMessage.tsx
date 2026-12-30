@@ -314,7 +314,14 @@ function ConclaveMessage({
           <ChatMessageActions
             isOwn={false}
             reactions={[]}
-            onReport={status === "done" && hasAnswer && !removal ? onReport : undefined}
+            onReport={
+              status === "done" &&
+              hasAnswer &&
+              !removal &&
+              !message.isMissingFromRoom
+                ? onReport
+                : undefined
+            }
           />
         </div>
       </div>
