@@ -150,40 +150,43 @@ struct StoppedNotesTests {
         #expect(transcript.ask.row(id).state == .error && transcript.ask.row(id).answerText.isEmpty)
     }
 
-    @Test func startAfterNotesOnTypedKeysAsksForTheKeyAgain() async throws {
+    @Test func startAfterTheKeyWentAwayAsksForOneAndKeepsTheCopy() async throws {
         let rig = try await notesWithWords(controller: "me")
         let transcript = rig.viewModel.shell.transcript
+        let keys = rig.viewModel.shell.roomAI
         transcript.panelDidOpen(destination: .transcriptLive)
-        rig.say(["type": "session.state", "session": session("idle", startedAt: nil, controller: "me"),
-                 "globalProviderKeysAvailable": ["openai": false, "sarvam": false]])
-        #expect(transcript.snapshot.body == .content && transcript.canRestart && transcript.restartOptions == nil)
+        stop(rig)
+        try await rig.serverSends(RoomAIState())
+        #expect(transcript.snapshot.body == .content && transcript.snapshot.offersStart)
 
-        transcript.restart()
-        #expect(transcript.snapshot.body == .startCard && transcript.snapshot.offersStart && rig.worker.sent.isEmpty)
-        #expect(transcript.snapshot.hasContent, "the copy stays in the menu while the form is open")
-        transcript.panelDidClose()
-        #expect(transcript.snapshot.body == .content && shown(rig) == ["Ship on Friday."])
+        #expect(!transcript.start() && rig.worker.sent.isEmpty)
+        keys.cancelRequest(id: try #require(keys.request(on: .transcript)).id)
+        keys.requestDidClose()
+        #expect(transcript.snapshot.body == .content && shown(rig) == ["Ship on Friday."] && rig.worker.sent.isEmpty)
 
-        transcript.restart()
-        #expect(transcript.start(options: TranscriptStartOptions(apiKey: "sk", assistantApiKey: nil, transcriptModel: AISendRig.openAITranscribe,
-                                                                 qaModel: AISendRig.gpt)))
-        rig.say(["type": "error", "message": "That key does not work."])
-        #expect(transcript.snapshot.body == .startCard, "a refused key can be typed again")
+        #expect(!transcript.start())
+        let shared = try AISendRig.room()
+        keys.perform = { _ in RoomAIConfigureResponse(state: shared, error: nil) }
+        try #require(keys.request).editor.editKey("sk-abcdefghijklmnop")
+        await keys.addRequestedKey()
+        try await rig.serverSends(shared)
+        keys.requestDidClose()
+        #expect(rig.worker.sent == ["session.start"] && shown(rig) == ["Ship on Friday."])
+        rig.say(["type": "error", "message": "The company did not answer."])
+        #expect(shown(rig) == ["Ship on Friday."], "a refused start keeps the copy")
         state(rig, "starting", startedAt: Self.laterNotes, controller: "me")
         #expect(transcript.snapshot.body == .content && shown(rig).isEmpty)
         state(rig, "live", startedAt: Self.laterNotes, controller: "me")
         hears(rig, "n", 1, "A new topic.")
         stop(rig)
-        #expect(transcript.snapshot.body == .content && shown(rig) == ["A new topic."], "the next stop shows the notes, not the form")
+        #expect(transcript.snapshot.body == .content && shown(rig) == ["A new topic."])
     }
 
     @Test func startWithARoomKeyStartsAtOnce() async throws {
         let rig = try await notesWithWords()
         let transcript = rig.viewModel.shell.transcript
-        rig.say(["type": "session.state", "session": session("idle", startedAt: nil, controller: "me"),
-                 "globalProviderKeysAvailable": ["openai": true, "sarvam": false]])
-        transcript.restart()
-        #expect(transcript.snapshot.body == .content && rig.worker.sent == ["session.start"])
+        stop(rig)
+        #expect(transcript.start() && transcript.snapshot.body == .content && rig.worker.sent == ["session.start"])
     }
 
     @Test func aStopWhileThisPhoneWasOfflineKeepsItsCopy() async throws {
@@ -239,7 +242,7 @@ struct StoppedNotesTests {
         let transcript = rig.viewModel.shell.transcript
         transcript.panelDidOpen(destination: .transcriptLive)
         stop(rig)
-        #expect(transcript.start(options: TranscriptStartOptions()) && rig.worker.sent == ["session.start"])
+        #expect(transcript.start() && rig.worker.sent == ["session.start"])
         rig.say(["type": "error", "message": "Add a key."])
         #expect(shown(rig) == ["Ship on Friday."] && transcript.snapshot.hasContent)
     }

@@ -20,22 +20,23 @@ internal fun MessageNotificationsItem(identifier: String) {
     LaunchedEffect(Unit) { notifications.refreshStatus() }
     val off = snapshot.offersOpenSettings
     val channelOff = !off && snapshot.permission == NotificationPermissionState.granted && !snapshot.messagesChannelEnabled
-    val supporting = when {
-        off -> "sys_notif_off"
-        channelOff -> "sys_notif_messages_channel_off"
-        else -> "set_message_notifications_desc"
+    val note = when {
+        off -> conclaveString("sys_notif_off")
+        channelOff -> conclaveString("sys_notif_messages_channel_off")
+        else -> null
     }
-    SettingsSwitchItem(
+    GroupedSwitchRow(
         conclaveString("set_message_notifications"),
         snapshot.messageNotificationsOn,
         identifier,
+        note = note,
+        icon = settingsRowIcon(SettingsRowID.messageNotifications),
         enabled = !snapshot.isRequesting && !off,
-        supporting = conclaveString(supporting),
     ) { on -> notifications.setMessageNotifications(on) }
     if (off || channelOff) {
-        SettingsNavItem(conclaveString("ds_open_settings"), null, "$identifier.openSettings") {
+        GroupedActionRow(conclaveString("ds_open_settings"), "$identifier.openSettings", icon = ConclaveIcons.SettingsFill1, onClick = {
             notifications.openSystemSettings(channel = if (channelOff) LocalNotificationChannel.messages.rawValue else "")
-        }
+        })
     }
 }
 
@@ -44,16 +45,16 @@ internal fun CallNotificationStatusItem(identifier: String) {
     val notifications = SystemNotifications.shared
     val snapshot = notifications.snapshot
     LaunchedEffect(Unit) { notifications.refreshStatus() }
-    val on = snapshot.callNotificationOn
-    SettingsNavItem(
-        conclaveString("sys_call_notif_title"),
-        conclaveString(if (on) "sys_call_notif_on" else "sys_call_notif_off"),
-        identifier,
-        enabled = !on,
-    ) {
+    val title = conclaveString("sys_call_notif_title")
+    val icon = settingsRowIcon(SettingsRowID.callNotification)
+    if (snapshot.callNotificationOn) {
+        GroupedValueRow(title, conclaveString("sys_call_notif_on"), identifier, icon)
+        return
+    }
+    GroupedActionRow(title, identifier, value = conclaveString("sys_call_notif_off"), icon = icon, onClick = {
         val channel = if (snapshot.permission == NotificationPermissionState.granted) NotificationChannelMigrationPolicy.channelId else ""
         notifications.openSystemSettings(channel = channel)
-    }
+    })
 }
 
 @Composable

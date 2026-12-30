@@ -1406,6 +1406,16 @@ final class SocketIOManager {
         return try JSONDecoder().decode(RoomAISettingsResponse.self, from: data).state
     }
 
+    func configureRoomAI(_ request: RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse {
+        let data = try await emitAllowingServerError(event: RoomAIConfigureRequest.event, payload: request)
+        return try JSONDecoder().decode(RoomAIConfigureResponse.self, from: data)
+    }
+
+    func loadAIModels(_ request: RoomAICatalogsRequest) async throws -> RoomAICatalogsResponse {
+        let data = try await emitAllowingServerError(event: RoomAICatalogsRequest.event, payload: request)
+        return try JSONDecoder().decode(RoomAICatalogsResponse.self, from: data)
+    }
+
     func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
         guard isConnected else { throw SocketError.notConnected }
         let data = try await emitAllowingServerError(event: ReportSubmitRequest.event, payload: request)

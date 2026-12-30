@@ -73,12 +73,12 @@ describe("a picture on its way to a viewer", () => {
 
 describe("the page size", () => {
   it.each([
-    ["a small stage", { width: 360, height: 640 }, 3, { width: 1280, height: 1440 }],
-    ["a laptop stage", { width: 1100, height: 700 }, 2, { width: 1650, height: 1050 }],
-    ["a wide monitor", { width: 2400, height: 1200 }, 1, { width: 1920, height: 960 }],
-    ["a flat strip", { width: 1400, height: 200 }, 1, { width: 1400, height: 360 }],
-  ])("fits %s", (_name, stage, pixelRatio, expected) => {
-    const size = pageSizeForStage(stage, pixelRatio);
+    ["a small stage", { width: 360, height: 640 }, { width: 1280, height: 1440 }],
+    ["a laptop stage", { width: 1500, height: 900 }, { width: 1500, height: 900 }],
+    ["a wide monitor", { width: 2400, height: 1200 }, { width: 1920, height: 960 }],
+    ["a flat strip", { width: 1400, height: 200 }, { width: 1400, height: 360 }],
+  ])("fits %s", (_name, stage, expected) => {
+    const size = pageSizeForStage(stage);
     expect(size).toEqual(expected);
     expect(sharedBrowserPageSize.safeParse(size).success).toBe(true);
   });

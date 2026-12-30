@@ -10,7 +10,6 @@ const ENGINE_MAX_HEIGHT = 1440;
 const PAGE_MIN_WIDTH = 1280;
 const PAGE_MAX_WIDTH = 1920;
 const PAGE_MIN_HEIGHT = 360;
-const PAGE_MAX_PIXEL_RATIO = 1.5;
 
 export const sharedBrowserAddress = z.object({
   url: z.string().trim().min(1).max(SHARED_BROWSER_MAX_ADDRESS_LENGTH),
@@ -129,15 +128,8 @@ export const mayUseSharedBrowser = (
 const clamp = (value: number, min: number, max: number): number =>
   Math.round(Math.min(Math.max(value, min), max));
 
-export const pageSizeForStage = (
-  stage: { width: number; height: number },
-  pixelRatio: number,
-): SharedBrowserPageSize => {
-  const width = clamp(
-    stage.width * Math.min(pixelRatio, PAGE_MAX_PIXEL_RATIO),
-    PAGE_MIN_WIDTH,
-    PAGE_MAX_WIDTH,
-  );
+export const pageSizeForStage = (stage: { width: number; height: number }): SharedBrowserPageSize => {
+  const width = clamp(stage.width, PAGE_MIN_WIDTH, PAGE_MAX_WIDTH);
   return {
     width,
     height: clamp((width * stage.height) / stage.width, PAGE_MIN_HEIGHT, ENGINE_MAX_HEIGHT),

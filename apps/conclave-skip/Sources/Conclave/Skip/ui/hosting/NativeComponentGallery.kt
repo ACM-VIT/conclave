@@ -895,9 +895,9 @@ private fun GalleryCompactBar(row: NativeGalleryComponentRow, state: NativeCompo
 private fun GalleryRowSpecimen(row: NativeGalleryComponentRow, state: NativeComponentGalleryState, haptics: ConclaveGestureHaptics) {
     when (row.base) {
         ComponentGalleryCatalog.rowNavigationID ->
-            ConclaveNavigationRow(state.text(conclaveString("native_gallery_notifications")), row.id, onClick = {})
+            GroupedActionRow(state.text(conclaveString("native_gallery_notifications")), row.id, onClick = {})
         ComponentGalleryCatalog.rowDestructiveID ->
-            ConclaveDestructiveRow(state.text(conclaveString("native_gallery_delete_account")), row.id, onClick = {})
+            GroupedActionRow(state.text(conclaveString("native_gallery_delete_account")), row.id, onClick = {}, isDestructive = true)
         ComponentGalleryCatalog.rowSelectableID -> {
             val options = listOf(
                 ConclaveSelectableOption("speaker", state.text(conclaveString("native_gallery_speaker"))),

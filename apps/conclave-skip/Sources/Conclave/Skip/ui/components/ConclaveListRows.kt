@@ -1,12 +1,13 @@
 package conclave.module
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -15,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -29,12 +31,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.ui.semantics.heading
 import java.util.Locale
 
 @Composable
@@ -43,14 +43,6 @@ internal fun ConclaveValueRow(title: String, value: String, identifier: String, 
         headlineContent = { ConclaveText(title, line = "$identifier.title") },
         supportingContent = { ConclaveText(value, line = "$identifier.value") },
         modifier = modifier.testTag(identifier).semantics(mergeDescendants = true) {},
-    )
-}
-
-@Composable
-internal fun ConclaveNavigationRow(title: String, identifier: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        modifier = modifier.testTag(identifier).clickable(role = Role.Button, onClick = onClick),
     )
 }
 
@@ -74,14 +66,6 @@ internal fun ConclaveToggleRow(
     )
 }
 
-@Composable
-internal fun ConclaveDestructiveRow(title: String, identifier: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title", color = MaterialTheme.colorScheme.error) },
-        modifier = modifier.testTag(identifier).clickable(role = Role.Button, onClick = onClick),
-    )
-}
-
 internal data class ConclaveSelectableOption(val id: String, val title: String)
 
 @Composable
@@ -96,6 +80,7 @@ internal fun ConclaveSelectableRows(
             ListItem(
                 headlineContent = { ConclaveText(option.title, line = "$identifier.${option.id}") },
                 leadingContent = { RadioButton(selected = selected, onClick = null) },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 modifier = Modifier.testTag("$identifier.${option.id}").selectable(selected = selected, role = Role.RadioButton,
                     onClick = {
                         onGesture(FeedbackKind.selectionChanged, haptics.gesture(FeedbackKind.selectionChanged))

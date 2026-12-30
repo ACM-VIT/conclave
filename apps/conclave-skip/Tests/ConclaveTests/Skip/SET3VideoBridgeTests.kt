@@ -30,29 +30,20 @@ class SET3VideoBridgeTests {
         return Pair(presenter, core)
     }
 
-    private fun videoRows(presenter: SettingsPresenter): List<SettingsRowID> =
-        presenter.sections.toList().firstOrNull { it.section == SettingsSection.video }?.rows?.toList() ?: emptyList()
-
     @Test
-    fun videoRowsMatchTheSwiftVectors() {
+    fun cameraRowsMatchTheSwiftVectors() {
         val (call, _) = make(SettingsFixtureState.video)
-        assertEquals(listOf(SettingsRowID.cameraFacing, SettingsRowID.mirror, SettingsRowID.cameraQuality,
-            SettingsRowID.screenShareQuality, SettingsRowID.dataSaver), videoRows(call))
+        assertEquals(listOf(SettingsRowID.cameraFacing, SettingsRowID.mirror, SettingsRowID.cameraQuality),
+            call.layout.rows(SettingsRoute.camera).toList())
         val (attendee, _) = make(SettingsFixtureState.attendee)
-        assertEquals(listOf(SettingsRowID.dataSaver), videoRows(attendee))
-        val app = SettingsPresenter(scope = SettingsScope.app, platform = SettingsPlatform.android, defaults = freshDefaults())
-        assertEquals(listOf(SettingsRowID.mirror, SettingsRowID.cameraQuality, SettingsRowID.dataSaver), videoRows(app))
+        assertEquals(SettingsRowID.dataSaver, attendee.layout.rows(SettingsRoute.root).toList().first())
     }
 
     @Test
     fun listItemsPutThePreviewCardBeforeTheCameraRow() {
         val (call, _) = make(SettingsFixtureState.video)
-        val keys = settingsListItems(call.sections.toList()).map { it.key }
-        val card = keys.indexOf("c:preview")
-        assertTrue(card >= 0)
-        assertEquals("r:cameraFacing", keys[card + 1])
-        assertTrue(keys.contains("f:video"))
-        assertEquals(keys.size, keys.toSet().size)
+        val keys = settingsListItems(call.layout.sections(SettingsRoute.camera).toList()).map { it.key }
+        assertEquals(listOf("c:preview", "r:cameraFacing", "r:mirror", "r:cameraQuality"), keys)
     }
 
     @Test
@@ -169,11 +160,11 @@ class SET3VideoBridgeTests {
         fun valid(name: String?) = name != null && prefixes.any { name.startsWith(it) }
         for (preset in NativeCameraQualityPreset.allCases) {
             assertTrue(preset.rawValue, valid(SettingsCopy.cameraPresetName(preset.rawValue)))
-            assertTrue(preset.rawValue, valid(SettingsCopy.cameraPresetDetailName(preset.rawValue)))
+            assertEquals(preset.rawValue, preset != NativeCameraQualityPreset.custom, valid(SettingsCopy.cameraPresetDetailName(preset.rawValue)))
         }
         for (preset in NativeScreenShareQualityPreset.allCases) {
             assertTrue(valid(SettingsCopy.screenSharePresetName(preset.rawValue)))
-            assertTrue(valid(SettingsCopy.screenSharePresetDetailName(preset.rawValue)))
+            assertEquals(preset != NativeScreenShareQualityPreset.custom, valid(SettingsCopy.screenSharePresetDetailName(preset.rawValue)))
         }
         for (resolution in NativeMediaResolution.allCases) assertTrue(valid(SettingsCopy.resolutionName(resolution.rawValue)))
         for (hint in NativeCameraContentHint.allCases) assertTrue(valid(SettingsCopy.cameraOptimizeName(hint.rawValue)))
@@ -182,12 +173,11 @@ class SET3VideoBridgeTests {
             assertTrue(valid(SettingsCopy.underPressureName(preference.rawValue, isScreenShare = false)))
             assertTrue(valid(SettingsCopy.underPressureName(preference.rawValue, isScreenShare = true)))
         }
-        for (label in ConnectionQualityLabel.allCases) assertTrue(valid(SettingsCopy.connectionSummaryName(label)))
         assertEquals("set_visible_everyone", SettingsCopy.previewStatusName(PreviewState.published))
         assertEquals("set_only_you", SettingsCopy.previewStatusName(PreviewState.live))
         assertNull(SettingsCopy.previewStatusName(PreviewState.off))
         assertEquals("set_camera_access_off", SettingsCopy.previewReasonName(SettingsReason.permissionDenied))
-        assertEquals("set_quality_data_saver", SettingsCopy.cameraQualityFooterName(dataSaverOn = true, qualityCappedByHost = true))
+        assertEquals("set_quality_data_saver", SettingsCopy.cameraQualityNoteName(dataSaverOn = true, qualityCappedByHost = true))
         assertEquals("set_keep_text", SettingsCopy.underPressureName("maintain-resolution", isScreenShare = true))
         assertEquals("set_keep_sharp", SettingsCopy.underPressureName("maintain-resolution", isScreenShare = false))
     }

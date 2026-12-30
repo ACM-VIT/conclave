@@ -1,5 +1,6 @@
 #if os(iOS) && !SKIP
 import SwiftUI
+import UIKit
 
 @MainActor
 func nativePanelHostStyle(_ coordinator: PanelCoordinator, window: PanelWindow) -> PanelHostStyle {
@@ -92,9 +93,25 @@ struct NativePanelInspectorHost<PanelContent: View>: ViewModifier {
                                                                    isAccessibilitySize: accessibilitySize)
                     panelContent(presentation, resolved)
                         .id(presentation.id)
+                        .scrollContentBackground(.hidden)
+                        .background(Color(uiColor: .systemGroupedBackground), ignoresSafeAreaEdges: .all)
+                        .background { RaisedPanelLevel().accessibilityHidden(true) }
                         .inspectorColumnWidth(min: 320, ideal: CGFloat(PanelPresentationPolicy.paneWidth), max: 440)
                 }
             }
+    }
+}
+
+private struct RaisedPanelLevel: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> RaisedPanelLevelController { RaisedPanelLevelController() }
+
+    func updateUIViewController(_ controller: RaisedPanelLevelController, context: Context) {}
+}
+
+private final class RaisedPanelLevelController: UIViewController {
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        parent?.traitOverrides.userInterfaceLevel = .elevated
     }
 }
 

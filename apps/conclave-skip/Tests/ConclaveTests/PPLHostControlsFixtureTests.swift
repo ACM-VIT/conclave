@@ -72,7 +72,7 @@ struct PPLHostControlsFixtureTests {
     @Test func theDefaultStateFeedsHostControlsLikeTheSpecTable() {
         let host = PeopleFixtureSession(state: .hostControlsDefault).people.host.snapshot
         #expect(host.policy(.lockMeeting)?.isOn == false)
-        #expect(host.policy(.allowGuests)?.isOn == true)
+        #expect(host.policy(.blockGuests)?.isOn == false)
         #expect(!host.access.requiresCode)
         #expect(host.access.allowedCount == 2 && host.access.blockedCount == 1 && host.access.lockedAllowedCount == 0)
         for id in HostPolicyID.chatRows {
@@ -186,9 +186,9 @@ struct PPLHostControlsFixtureTests {
         #expect(host.setPolicy(.lockMeeting, on: false) == .dispatched)
         session.releaseAcks()
         #expect(session.people.snapshot.accessSummary == PeopleAccessSummary.openToAll.rawValue)
-        #expect(host.setPolicy(.allowGuests, on: false) == .dispatched)
+        #expect(host.setPolicy(.blockGuests, on: true) == .dispatched)
         session.releaseAcks()
-        #expect(host.snapshot.policy(.allowGuests)?.isOn == false)
+        #expect(host.snapshot.policy(.blockGuests)?.isOn == true)
         #expect(session.people.snapshot.accessSummary == PeopleAccessSummary.signedInOnly.rawValue)
         #expect(session.countersReadout().contains("acks=3"))
     }

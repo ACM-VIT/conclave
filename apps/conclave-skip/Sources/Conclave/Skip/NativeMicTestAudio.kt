@@ -21,7 +21,6 @@ internal class NativeMicTestAudio {
         private set
     @Volatile var level = 0.0
         private set
-    @Volatile private var gain = 1.0
     private var recorder: AudioRecord? = null
     private var player: AudioTrack? = null
     private var samples: ShortArray? = null
@@ -117,22 +116,12 @@ internal class NativeMicTestAudio {
                     player = audio
                     audio.play()
                 }
-                val chunk = ShortArray(chunkSize)
                 var offset = 0
                 while (offset < pcm.size && generation == token) {
-                    val count = minOf(chunk.size, pcm.size - offset)
-                    val multiplier = gain
-                    for (index in 0 until count) chunk[index] =
-                        (pcm[offset + index] * multiplier).toInt().coerceIn(-32768, 32767).toShort()
-                    var written = 0
-                    while (written < count && generation == token) {
-                        val result = audio.write(chunk, written, count - written, AudioTrack.WRITE_BLOCKING)
-                        check(result > 0)
-                        written += result
-                    }
+                    val written = audio.write(pcm, offset, minOf(chunkSize, pcm.size - offset), AudioTrack.WRITE_BLOCKING)
+                    check(written > 0)
                     offset += written
                 }
-                chunk.fill(0)
                 val deadline = SystemClock.elapsedRealtime() + 2_000
                 while (generation == token && audio.playbackHeadPosition < pcm.size && SystemClock.elapsedRealtime() < deadline) {
                     Thread.sleep(20)
@@ -152,8 +141,6 @@ internal class NativeMicTestAudio {
             }
         }
     }
-
-    fun setGain(gain: Double) { this.gain = gain.coerceIn(0.0, 2.0) }
 
     fun stop() {
         val executor = synchronized(lock) {

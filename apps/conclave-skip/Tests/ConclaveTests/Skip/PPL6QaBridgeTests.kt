@@ -144,10 +144,21 @@ class PPL6QaBridgeTests {
         assertTrue(WebinarSettingsPolicy.showsCapacityError("abc"))
         assertFalse(WebinarSettingsPolicy.showsCapacityError("500"))
         assertEquals("designweek", WebinarSettingsPolicy.sanitizedSlug("Design Week!"))
-        val items = webinarListItems(HostControlsSnapshot.empty)
-        assertEquals(WebinarItemKind.Header, items.first().kind)
-        assertTrue(items.any { it.kind == WebinarItemKind.Capacity })
-        assertTrue(items.none { it.kind == WebinarItemKind.LinkText })
+        assertEquals(listOf("p:webinarMode"), webinarListItems(HostControlsSnapshot.empty).map { it.key })
+        val base = HostControlsSnapshot.empty
+        fun on(slug: String) = HostControlsSnapshot(revision = 1, isAvailable = true, blockedReason = MeetingBlockedReason.none.rawValue,
+            isConfigLoading = false, bulk = base.bulk, policies = base.policies, access = base.access, noticePhase = base.noticePhase,
+            noticeSentSerial = 0, inviteCodePhase = base.inviteCodePhase, inviteCodeSavedSerial = 0,
+            pendingAccessKeys = base.pendingAccessKeys,
+            webinar = WebinarSettingsModel(enabled = true, maxAttendees = 500, requiresCode = false, linkSlug = slug,
+                linkURL = if (slug.isEmpty()) "" else "https://example.com/w/$slug",
+                linkPhase = WebinarLinkPhase.idle),
+            canEndForEveryone = true, endPhase = base.endPhase, rotatedLinkSerial = 0, pendingFields = base.pendingFields,
+            savedField = "", savedSerial = 0)
+        assertEquals(listOf("p:webinarMode", "p:webinarPublic", "p:webinarLocked", "p:webinarQa", "capacity", "h:link", "getLink",
+            "d:code", "attendeeCode"), webinarListItems(on("")).map { it.key })
+        assertEquals(listOf("p:webinarMode", "p:webinarPublic", "p:webinarLocked", "p:webinarQa", "capacity", "h:link", "share",
+            "copy", "customLink", "replace", "d:code", "attendeeCode"), webinarListItems(on("lxgrs")).map { it.key })
         assertEquals("hst_attendee_code_title", hostPageTitleName(PeopleRoute.attendeeCode.rawValue))
     }
 

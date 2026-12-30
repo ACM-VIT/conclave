@@ -13,7 +13,6 @@ import {
   ListChecks,
   ListTodo,
   Loader2,
-  Lock,
   Pause,
   Play,
   RefreshCw,
@@ -22,7 +21,8 @@ import {
   Square,
   Tag,
 } from "lucide-react";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Avatar } from "@conclave/ui-tokens/web";
 import type {
   MeetingTranscriptController,
   TranscriptQaMessage,
@@ -41,13 +41,11 @@ import {
   readCaptionLanguage,
   saveCaptionLanguage,
 } from "../lib/caption-languages";
-import { formatTranscriptTimestamp } from "../lib/transcript-reducer";
 import {
   Conversation,
   ConversationContent,
   ConversationScrollButton,
 } from "./ai-elements/conversation";
-import { Loader } from "./ai-elements/loader";
 import {
   Message,
   MessageAction,
@@ -211,7 +209,7 @@ function MinutesStatusBar({
       <span className="flex min-w-0 items-center gap-1.5">
         {isWorking ? (
           <>
-            <Loader2 size={11} className="animate-spin text-[#4F9CF9]" />
+            <Loader2 size={11} className="animate-spin text-[#a1a1aa]" />
             <Shimmer as="span" className="text-[11.5px]">
               Updating minutes
             </Shimmer>
@@ -250,7 +248,27 @@ const useCurrentNotes = (startedAt: number | null) => {
   return signalRef;
 };
 
-const START_ACCENT = "#4F9CF9";
+const NOTES_ABOUT = [
+  { icon: FileText, title: "Transcript", detail: "Who said what, as they speak" },
+  { icon: HelpCircle, title: "Ask", detail: "Answers from the meeting so far" },
+  { icon: ListTodo, title: "Minutes", detail: "Summary, decisions and action items" },
+] as const;
+
+function NotesAbout({ canAsk }: { canAsk: boolean }) {
+  return (
+    <ul className="divide-y divide-white/[0.06] rounded-xl bg-white/[0.04]">
+      {NOTES_ABOUT.filter(({ title }) => canAsk || title !== "Ask").map(({ icon: Icon, title, detail }) => (
+        <li key={title} className="flex items-center gap-3 px-3.5 py-2.5">
+          <Icon aria-hidden size={17} strokeWidth={1.75} className="shrink-0 text-[#fafafa]/60" />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-[#fafafa]">{title}</span>
+            <span className="block text-[12px] leading-snug text-[#fafafa]/55">{detail}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 function CaptionLanguageSelect({
   id,
@@ -314,7 +332,6 @@ function StartStage({
   const [setupError, setSetupError] = useState<string | null>(null);
   const needsTakeover = transcript.session.status === "takeover_needed";
   const provider = getTranscriptTranscriptionProvider(transcriptModel);
-  const isSarvam = provider === "sarvam";
   const offered = (code: string | null | undefined): code is string =>
     Boolean(code) && captionLanguagesFor(provider).some((language) => language.code === code);
   const resumedLanguage = needsTakeover ? captionLanguageCode(transcript.session.language) : undefined;
@@ -459,45 +476,37 @@ function StartStage({
         spellCheck={false}
         disabled={isSubmitting}
         placeholder={name === "anthropic" ? "sk-ant-…" : name === "openai" ? "sk-…" : "API key"}
-        className="mt-1.5 h-10 w-full rounded-lg border border-white/10 bg-black/20 px-3 text-[12px] text-[#fafafa] outline-none focus:border-[#4F9CF9]/60 disabled:opacity-60"
+        className="mt-1.5 h-10 w-full rounded-lg border border-white/10 bg-black/20 px-3 text-[12px] text-[#fafafa] outline-none focus:border-[#F95F4A]/60 disabled:opacity-60"
       />
     </label>
   );
   const covered = (name: typeof provider | typeof assistantProvider) => (
-    <p className="flex items-center gap-1.5 text-[11px] text-[#91cbb0]">
+    <p className="flex items-center gap-1.5 text-[11.5px] text-[#a1a1aa]">
       <CheckCircle2 size={12} className="shrink-0" />
       {sourceLabel(name)}
     </p>
   );
+  if (transcript.isViewOnly) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-1">
+          <NotesAbout canAsk={false} />
+        </div>
+        <p className="flex min-h-[68px] shrink-0 items-center justify-center border-t border-white/10 px-4 py-3 text-center text-[13px] text-[#a1a1aa]">
+          Waiting for the host to start notes
+        </p>
+      </div>
+    );
+  }
   return (
-    <div className="relative min-h-0 flex-1 overflow-y-auto px-5 py-6">
-      <div
-        aria-hidden="true"
-        data-notes-spotlight={provider}
-        className="pointer-events-none absolute left-1/2 top-[6%] h-72 w-72 -translate-x-1/2 rounded-full opacity-20 blur-[72px]"
-        style={{ background: isSarvam ? "linear-gradient(90deg, #FF9933 0%, #FFFFFF 50%, #138808 100%)" : START_ACCENT }}
-      />
-      <div className="relative z-10 mx-auto flex min-h-full w-full max-w-[300px] flex-col items-center justify-center text-center">
-        <span
-          className="text-[13px] font-medium"
-          style={isSarvam ? {
-            background: "linear-gradient(90deg, #FF9933 0%, #f5f5f5 50%, #138808 100%)",
-            WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent", color: "transparent",
-          } : { color: START_ACCENT }}
-        >Live notes</span>
-        <h3 className="mt-2.5 max-w-[280px] text-[26px] font-medium leading-[1.12] text-[#fafafa]">{needsTakeover ? "Pick up the live notes" : "Turn on live notes"}</h3>
-        {transcript.isViewOnly ? (
-          <p className="mt-6 flex items-center gap-2 text-[12px] text-[#d4d4d8]">
-            <Lock size={14} />
-            View only
-          </p>
-        ) : (
-          <form onSubmit={submit} className="mt-6 w-full space-y-4 text-left">
+    <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col text-left">
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-5 pt-1">
+        {needsTakeover ? null : <NotesAbout canAsk />}
             <fieldset disabled={isSubmitting} className="space-y-2.5">
               <legend className="mb-2 text-[12px] font-semibold text-[#fafafa]">
                 Audio transcription
               </legend>
-              <div className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-black/20 p-1">
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-white/[0.04] p-1">
                 {LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS.map((model) => (
                   <button
                     key={model.id}
@@ -507,7 +516,7 @@ function StartStage({
                       setTranscriptModel(model.id);
                       setApiKey("");
                     }}
-                    className={`h-9 rounded-md text-[12px] font-semibold transition-colors disabled:opacity-60 ${provider === model.provider ? "bg-[#F95F4A] text-white" : "text-[#a1a1aa] hover:bg-white/[0.04] hover:text-white"}`}
+                    className={`h-9 rounded-lg text-[12px] font-semibold transition-colors disabled:opacity-60 ${provider === model.provider ? "bg-white/[0.12] text-white" : "text-[#a1a1aa] hover:bg-white/[0.04] hover:text-white"}`}
                   >
                     {AI_PROVIDERS[model.provider].label}
                   </button>
@@ -519,7 +528,7 @@ function StartStage({
             </fieldset>
             <fieldset
               disabled={isSubmitting}
-              className="space-y-2.5 border-t border-white/10 pt-4"
+              className="space-y-2.5"
             >
               <legend className="sr-only">Questions and minutes</legend>
               {separateTextProfiles ? textProfiles.map(({feature, settings}) => (
@@ -546,7 +555,7 @@ function StartStage({
             {transcript.supportsCaptionLanguage ? (
               <fieldset
                 disabled={isSubmitting}
-                className="space-y-2 border-t border-white/10 pt-4"
+                className="space-y-2"
               >
                 <label
                   htmlFor="captions-language-start"
@@ -560,11 +569,12 @@ function StartStage({
                   provider={provider}
                   defaultLabel={defaultLanguageLabel}
                   onChange={setChosenLanguage}
-                  className="h-10 w-full rounded-lg border border-white/10 bg-[#18181b] px-3 text-[12px] text-[#fafafa] outline-none focus:border-[#4F9CF9]/60"
+                  className="h-10 w-full rounded-lg border border-white/10 bg-[#18181b] px-3 text-[12px] text-[#fafafa] outline-none focus:border-[#F95F4A]/60"
                 />
               </fieldset>
             ) : null}
-            <div className="space-y-2.5">
+      </div>
+      <div className="shrink-0 space-y-2 border-t border-white/10 px-4 py-3">
               <button
                 type="submit"
                 disabled={!canStartNow || isSubmitting}
@@ -590,178 +600,77 @@ function StartStage({
                   Room AI settings
                 </button>
               ) : null}
-            </div>
-          </form>
-        )}
       </div>
+    </form>
+  );
+}
+
+function EmptyState({ title, detail }: { title: ReactNode; detail: string }) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-8 text-center">
+      <p className="text-[14px] font-semibold text-[#fafafa]">{title}</p>
+      <p className="max-w-[15rem] text-[12.5px] leading-relaxed text-[#fafafa]/55">{detail}</p>
     </div>
   );
 }
-
-function FallbackState({
-  preview,
-  title,
-  description,
-  rootClassName = "h-full",
-}: {
-  preview: React.ReactNode;
-  title: React.ReactNode;
-  description: string;
-  rootClassName?: string;
-}) {
-  return (
-    <div
-      className={`flex min-h-0 flex-col items-center justify-center gap-5 px-8 text-center ${rootClassName}`}
-    >
-      <div
-        aria-hidden="true"
-        className="w-full max-w-[15rem] [mask-image:linear-gradient(to_bottom,transparent,#000_58%)]"
-      >
-        {preview}
-      </div>
-      <div className="max-w-[15rem] space-y-1.5">
-        <p className="text-[14px] font-semibold text-[#fafafa]">{title}</p>
-        <p className="text-[12.5px] leading-relaxed text-[#a1a1aa]">
-          {description}
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function Waveform({
-  bars = 7,
-  height = 14,
-}: {
-  bars?: number;
-  height?: number;
-}) {
-  return (
-    <span
-      className="flex items-end gap-[3px]"
-      style={{ color: START_ACCENT, height }}
-    >
-      {Array.from({ length: bars }).map((_, i) => (
-        <span
-          key={i}
-          className="w-[2.5px] rounded-full"
-          style={{
-            height: "100%",
-            background: "currentColor",
-            opacity: 0.8,
-            transformOrigin: "center bottom",
-            animation: `acm-voice-activity 820ms ease-in-out ${i * 90}ms infinite`,
-          }}
-        />
-      ))}
-    </span>
-  );
-}
-
-const Bar = ({ className }: { className: string }) => (
-  <div className={`rounded-full bg-white/[0.07] ${className}`} />
-);
 
 function TranscriptFallback() {
-  return (
-    <div className="flex h-full min-h-0 flex-col items-center justify-center gap-5 px-8 text-center">
-      <div
-        className="inline-flex items-center justify-center rounded-full border px-6 py-3.5"
-        style={{
-          background: `${START_ACCENT}0f`,
-          borderColor: `${START_ACCENT}33`,
-        }}
-      >
-        <Waveform bars={11} height={22} />
-      </div>
-      <div className="max-w-[15rem] space-y-1.5">
-        <p className="text-[14px] font-semibold text-[#fafafa]">
-          Listening for the room
-        </p>
-        <p className="text-[12.5px] leading-relaxed text-[#a1a1aa]">
-          As people speak, their words appear here live, captioned for everyone.
-        </p>
-      </div>
-    </div>
-  );
+  return <EmptyState title="Listening" detail="Words appear here as people speak." />;
 }
 
 function AskFallback() {
-  return (
-    <FallbackState
-      rootClassName="min-h-0 flex-1"
-      title="Ask the meeting"
-      description="Get a private answer drawn from everything that's been said. Only you see it."
-      preview={
-        <div className="flex flex-col gap-2.5">
-          <div className="flex justify-end">
-            <div className="h-7 w-32 rounded-2xl rounded-br-md bg-[#F95F4A]/25" />
-          </div>
-          <div className="space-y-1.5 rounded-2xl rounded-bl-md border border-white/10 bg-white/[0.04] px-3 py-2.5 text-left">
-            <Bar className="h-2 w-full bg-white/[0.07]" />
-            <Bar className="h-2 w-5/6 bg-white/[0.07]" />
-            <div className="flex gap-1 pt-0.5">
-              <span className="web-chat-typing-dot h-1.5 w-1.5 rounded-full bg-[#a1a1aa]/70" />
-              <span className="web-chat-typing-dot h-1.5 w-1.5 rounded-full bg-[#a1a1aa]/70" />
-              <span className="web-chat-typing-dot h-1.5 w-1.5 rounded-full bg-[#a1a1aa]/70" />
-            </div>
-          </div>
-        </div>
-      }
-    />
-  );
+  return <EmptyState title="Ask the meeting" detail="Only you see the answers." />;
 }
 
-const MinutesFadedPreview = (
-  <div className="space-y-3.5 text-left">
-    {[
-      { label: "w-16", lines: ["w-full", "w-3/4"] },
-      { label: "w-20", lines: ["w-5/6"] },
-    ].map((section, index) => (
-      <div key={index} className="space-y-2">
-        <div className="flex items-center gap-2">
-          <div className="h-3.5 w-3.5 rounded bg-white/[0.07]" />
-          <Bar className={`h-2.5 ${section.label}`} />
-          <div className="ml-auto h-4 w-5 rounded-full bg-white/[0.05]" />
-        </div>
-        <div className="space-y-1.5 border-l-2 border-white/10 pl-3">
-          {section.lines.map((line, lineIndex) => (
-            <Bar key={lineIndex} className={`h-2 ${line} bg-white/[0.06]`} />
-          ))}
-        </div>
-      </div>
-    ))}
-  </div>
-);
-
 function MinutesFallback() {
-  return (
-    <FallbackState
-      title="Minutes build as you talk"
-      description="Topics, decisions, action items, and open questions fill in on their own."
-      preview={MinutesFadedPreview}
-    />
-  );
+  return <EmptyState title="No minutes yet" detail="They fill in as people talk." />;
 }
 
 function MinutesBuilding() {
   return (
-    <FallbackState
-      title={
-        <span className="inline-flex items-center gap-2">
-          <Loader2 size={13} className="animate-spin text-[#4F9CF9]" />
-          <Shimmer as="span" className="text-[14px] font-semibold">
-            Cooking up minutes
-          </Shimmer>
-        </span>
-      }
-      description="We'll lay out topics, decisions, and action items once there's enough of the conversation to summarize."
-      preview={MinutesFadedPreview}
+    <EmptyState
+      title={<Shimmer as="span" className="text-[14px] font-semibold">Writing minutes</Shimmer>}
+      detail="They fill in as people talk."
     />
   );
 }
 
 const TRANSCRIPT_PAUSE_MARKER_MS = 3 * 60 * 1000;
+
+const formatSpokenAt = (value: number) =>
+  new Date(value).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+const isSameGroup = (
+  previous: { group: TranscriptGroup },
+  next: { group: TranscriptGroup },
+) =>
+  previous.group.speakerDisplayName === next.group.speakerDisplayName &&
+  previous.group.segments.length === next.group.segments.length &&
+  previous.group.segments.every((segment, index) => segment === next.group.segments[index]);
+
+const TranscriptGroupRow = memo(function TranscriptGroupRow({ group }: { group: TranscriptGroup }) {
+  return (
+    <div className="flex w-full gap-2.5">
+      <Avatar name={group.speakerDisplayName} id={group.speakerUserId} size={28} />
+      <div className="min-w-0 flex-1 space-y-1">
+        <div className="flex items-baseline gap-2">
+          <span className="truncate text-[13px] font-semibold text-[#fafafa]">{group.speakerDisplayName}</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-[#fafafa]/45">
+            {formatSpokenAt(group.segments[0].startMs)}
+          </span>
+        </div>
+        {group.segments.map((segment) => (
+          <p
+            key={segment.itemId}
+            className={`break-words text-[13.5px] leading-relaxed ${segment.isFinal ? "text-[#e4e4e7]" : "text-[#a1a1aa]"}`}
+          >
+            {segment.text}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}, isSameGroup);
 
 function TranscriptView({ segments }: { segments: TranscriptSegment[] }) {
   const rows = useMemo(() => {
@@ -784,53 +693,20 @@ function TranscriptView({ segments }: { segments: TranscriptSegment[] }) {
 
   return (
     <Conversation>
-      <ConversationContent className="gap-4">
+      <ConversationContent className="gap-5">
         {rows.map(({ group, pauseBefore }) => {
-          const isLive = group.segments.some((segment) => !segment.isFinal);
           return (
             <Fragment key={group.key}>
               {pauseBefore ? (
                 <div className="flex items-center gap-3 px-1" aria-hidden="true">
                   <span className="h-px flex-1 bg-white/[0.06]" />
                   <span className="text-[10px] tabular-nums text-[#52525b]">
-                    {formatTranscriptTimestamp(group.segments[0].startMs)}
+                    {formatSpokenAt(group.segments[0].startMs)}
                   </span>
                   <span className="h-px flex-1 bg-white/[0.06]" />
                 </div>
               ) : null}
-              <Message
-                from="assistant"
-                className="max-w-full animate-[acm-fade-in_220ms_ease-out] gap-1.5"
-              >
-                <div className="flex w-full items-baseline justify-between gap-3">
-                  <span className="truncate text-[12px] font-semibold text-[#fafafa]">
-                    {group.speakerDisplayName}
-                  </span>
-                  <span className="shrink-0 text-[10.5px] tabular-nums text-[#52525b]">
-                    {formatTranscriptTimestamp(group.segments[0].startMs)}
-                  </span>
-                </div>
-                <MessageContent
-                  className={[
-                    "w-full gap-1 transition-colors duration-300",
-                    isLive ? "border-[#4F9CF9]/35 bg-[#4F9CF9]/[0.06]" : "",
-                  ].join(" ")}
-                >
-                  {group.segments.map((segment) => (
-                    <p
-                      key={segment.itemId}
-                      className={`leading-relaxed transition-colors duration-300 ${
-                        segment.isFinal ? "text-[#e4e4e7]" : "text-[#a1a1aa]"
-                      }`}
-                    >
-                      {segment.text}
-                      {!segment.isFinal ? (
-                        <span className="ml-1 inline-block h-3 w-[2px] rounded-full bg-[#4F9CF9]/80 align-middle" />
-                      ) : null}
-                    </p>
-                  ))}
-                </MessageContent>
-              </Message>
+              <TranscriptGroupRow group={group} />
             </Fragment>
           );
         })}
@@ -1150,6 +1026,14 @@ export default function TranscriptPanel({
     transcript.canTakeover &&
     keysOutliveTakeover &&
     switchProvider === sessionProvider;
+  const statusText =
+    session.status === "paused"
+      ? "Paused"
+      : session.status !== "live"
+        ? "Connecting"
+        : session.transportMode !== "sfu" && transcript.isController && !transcript.isStreamingAudio
+          ? "Connecting audio"
+          : null;
   const tabs = useMemo(
     () =>
       transcript.isViewOnly
@@ -1218,18 +1102,34 @@ export default function TranscriptPanel({
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
       <PanelHeader
-        title="Transcript"
-        note={
-          isRunning && session.controller
-            ? `Hosted by ${session.controller.displayName}`
-            : transcript.isViewOnly
-              ? "View only"
-              : "Beta"
-        }
+        title="Live notes"
+        note={isRunning ? statusText ?? (transcript.isViewOnly ? "View only" : undefined) : undefined}
         onClose={onClose}
         closeLabel="Close transcript"
         closeTitle="Close transcript"
       >
+        {isRunning && transcript.canPause && (session.status === "live" || session.status === "paused") ? (
+          <button
+            type="button"
+            onClick={transcript.isPaused ? transcript.resume : transcript.pause}
+            aria-label={transcript.isPaused ? "Resume transcription" : "Pause transcription"}
+            title={transcript.isPaused ? "Resume transcription" : "Pause transcription"}
+            className={PANEL_ICON_BUTTON_CLASS}
+          >
+            {transcript.isPaused ? <Play size={16} strokeWidth={1.75} /> : <Pause size={16} strokeWidth={1.75} />}
+          </button>
+        ) : null}
+        {isRunning && transcript.canStop ? (
+          <button
+            type="button"
+            onClick={transcript.stop}
+            aria-label="Stop transcript"
+            title="Stop transcript"
+            className={PANEL_ICON_BUTTON_CLASS}
+          >
+            <Square size={15} strokeWidth={1.75} />
+          </button>
+        ) : null}
         {roomAi && !transcript.isViewOnly ? (
           <button
             type="button"
@@ -1267,7 +1167,6 @@ export default function TranscriptPanel({
       {transcript.isServiceUpdateAvailable ? (
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#F95F4A]/20 bg-[#F95F4A]/[0.08] px-4 py-2 text-[12px] text-[#fafafa]">
           <span className="flex min-w-0 items-center gap-2">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-[#F95F4A]" />
             <span className="min-w-0 truncate">
               New transcript version ready
             </span>
@@ -1287,42 +1186,11 @@ export default function TranscriptPanel({
 
       {isRunning ? (
         <>
-          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-2">
-            <div className="flex min-w-0 items-center gap-2 text-[11.5px] text-[#a1a1aa]">
-              {session.status === "paused" ? (
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#fbbf24]" />
-              ) : session.status === "live" ? (
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#32d583]" />
-              ) : (
-                <Loader size={12} />
-              )}
-              <span className="truncate">
-                {session.status === "paused"
-                  ? "Paused"
-                  : session.status !== "live"
-                    ? "Connecting"
-                    : session.transportMode === "sfu"
-                      ? transcript.isController
-                        ? "Listening to the room"
-                        : "Following live"
-                      : transcript.isController
-                      ? transcript.isStreamingAudio
-                        ? "Listening to the room"
-                        : "Connecting audio"
-                      : "Following live"}
-              </span>
-              {transcript.supportsCaptionLanguage && isRunning && !canSwitchLanguage ? (
-                <span className="shrink-0 text-[#d4d4d8]">
-                  {captionLanguageLabel(shownLanguage) ?? "Auto-detect"}
-                </span>
-              ) : null}
-            </div>
-            <div className="flex shrink-0 items-center gap-1">
+          {transcript.supportsCaptionLanguage ? (
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-2 text-[12.5px] text-[#a1a1aa]">
               {canSwitchLanguage ? (
                 <>
-                  <label htmlFor="captions-language-live" className="sr-only">
-                    Meeting language
-                  </label>
+                  <label htmlFor="captions-language-live">Meeting language</label>
                   <CaptionLanguageSelect
                     id="captions-language-live"
                     value={shownLanguage ?? ""}
@@ -1336,53 +1204,19 @@ export default function TranscriptPanel({
                         qaModel: session.qaModel,
                       });
                     }}
-                    className="h-7 max-w-[7.5rem] rounded-lg border border-white/10 bg-[#18181b] px-1.5 text-[11.5px] text-[#d4d4d8] outline-none hover:text-[#fafafa] focus:border-[#4F9CF9]/60"
+                    className="h-7 max-w-[9rem] rounded-lg border border-white/10 bg-[#18181b] px-1.5 text-[12px] text-[#d4d4d8] outline-none hover:text-[#fafafa] focus:border-[#F95F4A]/60"
                   />
                 </>
-              ) : null}
-              {transcript.canPause &&
-              (session.status === "live" || session.status === "paused") ? (
-                <button
-                  onClick={
-                    transcript.isPaused ? transcript.resume : transcript.pause
-                  }
-                  aria-label={
-                    transcript.isPaused
-                      ? "Resume transcription"
-                      : "Pause transcription"
-                  }
-                  title={
-                    transcript.isPaused
-                      ? "Resume transcription"
-                      : "Pause transcription"
-                  }
-                  className={[
-                    "inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] font-semibold transition-colors",
-                    transcript.isPaused
-                      ? "bg-[#fbbf24]/15 text-[#fbbf24] hover:bg-[#fbbf24]/25"
-                      : "text-[#a1a1aa] hover:bg-white/[0.06] hover:text-[#fafafa]",
-                  ].join(" ")}
-                >
-                  {transcript.isPaused ? (
-                    <Play size={13} strokeWidth={2} />
-                  ) : (
-                    <Pause size={13} strokeWidth={2} />
-                  )}
-                  {transcript.isPaused ? "Resume" : "Pause"}
-                </button>
-              ) : null}
-              {transcript.canStop ? (
-                <button
-                  onClick={transcript.stop}
-                  aria-label="Stop transcript"
-                  title="Stop transcript"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-[#ffb4ad] transition-colors hover:bg-[#f97066]/10 hover:text-[#ffd2cf]"
-                >
-                  <Square size={13} strokeWidth={1.8} />
-                </button>
-              ) : null}
+              ) : (
+                <>
+                  <span>Meeting language</span>
+                  <span className="flex h-7 items-center text-[#d4d4d8]">
+                    {captionLanguageLabel(shownLanguage) ?? "Auto-detect"}
+                  </span>
+                </>
+              )}
             </div>
-          </div>
+          ) : null}
 
           <div
             id={`transcript-tabpanel-${activeTab}`}

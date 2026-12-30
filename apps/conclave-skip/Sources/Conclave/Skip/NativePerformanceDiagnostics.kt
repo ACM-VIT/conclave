@@ -16,12 +16,8 @@ import android.os.Trace
 import android.util.Log
 import android.view.Choreographer
 import androidx.annotation.RequiresApi
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -37,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -558,13 +553,8 @@ object NativePerformanceDiagnostics {
 @Composable
 internal fun DiagnosticsExportItem(presenter: DiagnosticsExportPresenter, identifier: String) {
     val exporting = presenter.phase == DiagnosticsExportPhase.exporting
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("sys_diag_export"), line = "$identifier.title") },
-        supportingContent = { ConclaveText(conclaveString("sys_diag_footer"), line = "$identifier.footer") },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
-            .clickable(enabled = !exporting, role = Role.Button) { presenter.export() },
-    )
+    GroupedActionRow(conclaveString("sys_diag_export"), identifier, { presenter.export() }, value = conclaveString("sys_diag_footer"),
+        icon = settingsRowIcon(SettingsRowID.exportDiagnostics), pending = exporting)
 }
 
 @Composable

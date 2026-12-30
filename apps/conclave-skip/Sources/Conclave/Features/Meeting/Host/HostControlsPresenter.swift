@@ -233,14 +233,6 @@ final class HostControlsPresenter {
                                sourceKey: HostFieldID.customLink, targetName: "")
     }
 
-    @discardableResult
-    func clearLinkSlug() -> ControlTapResult {
-        guard snapshot.isAvailable, let parent else { return ControlTapResult.ignored }
-        return parent.dispatch(PeopleCommand.make(PeopleCommandKind.clearLinkSlug),
-                               key: HostControlsPolicy.fieldKey(HostFieldID.customLink), source: PeopleActionSource.hostControls,
-                               sourceKey: HostFieldID.customLink, targetName: "")
-    }
-
     func ensureWebinarLink() async -> String? {
         let current = snapshot.webinar.linkURL
         if !current.isEmpty { return current }
@@ -336,7 +328,7 @@ final class HostControlsPresenter {
                 drafts.attendeeCode = ""
                 noteSaved(HostFieldID.attendeeCode)
             }
-        case .setLinkSlug, .clearLinkSlug:
+        case .setLinkSlug:
 
             if completed {
                 drafts.slug = entry.command.kind == PeopleCommandKind.setLinkSlug ? entry.command.text : ""
@@ -437,7 +429,7 @@ final class HostControlsPresenter {
 
     private func announceRemoteChanges(previous: HostControlsInputs, next: HostControlsInputs) {
         guard let parent, isHostViewer, parent.isPanelOpen, previous.callSession == next.callSession, applyCount > 1 else { return }
-        for id in [HostPolicyID.lockMeeting, HostPolicyID.allowGuests, HostPolicyID.allowUnmute, HostPolicyID.allowVideo,
+        for id in [HostPolicyID.lockMeeting, HostPolicyID.blockGuests, HostPolicyID.allowUnmute, HostPolicyID.allowVideo,
                    HostPolicyID.allowChat, HostPolicyID.directMessages, HostPolicyID.photos, HostPolicyID.readAloud,
                    HostPolicyID.reactions, HostPolicyID.webinarMode, HostPolicyID.webinarPublic, HostPolicyID.webinarLocked,
                    HostPolicyID.webinarQa] {

@@ -40,33 +40,9 @@ enum TranscriptCopy {
 
     static func blurb(_ blurb: TranscriptBlurb) -> String {
         switch blurb {
+        case .none: return ""
         case .turnOn: return ConclaveStrings.text("Live transcript, answers, and meeting notes.")
-        case .takeoverCovered: return ConclaveStrings.text("Resume with Conclave\u{2019}s shared key.")
-        case .takeoverBringKey: return ConclaveStrings.text("Add your key to continue.")
         case .viewOnly: return ConclaveStrings.text("The transcript will appear when the host starts it.")
-        }
-    }
-
-    static var options: String { ConclaveStrings.text("Advanced") }
-    static var provider: String { ConclaveStrings.text("Provider") }
-    static var assistant: String { ConclaveStrings.text("Assistant") }
-
-    static func providerName(_ provider: TranscriptProvider) -> String {
-        provider.label
-    }
-
-    static func providerKey(_ provider: TranscriptProvider) -> String {
-        ConclaveStrings.format("%@ API Key", providerName(provider))
-    }
-
-    static var assistantKey: String { ConclaveStrings.text("OpenAI Key for Ask and Minutes") }
-
-    static func coverage(_ coverage: KeyCoverage) -> String {
-        switch coverage {
-        case .unknown: return ConclaveStrings.text("Checking key coverage")
-        case .covered: return ConclaveStrings.text("Covered by Conclave. No key needed.")
-        case .sarvamNeedsOpenAI: return ConclaveStrings.text("Add an OpenAI key for answers and notes.")
-        case .needsKeys: return ConclaveStrings.text("Your key is only used for this meeting.")
         }
     }
 

@@ -105,9 +105,9 @@ enum PeopleActionText {
                               message: ConclaveStrings.text("They can\u{2019}t join this meeting. If they\u{2019}re here, they\u{2019}re removed now."),
                               confirm: ConclaveStrings.text("Block"), isDestructive: true, blockTitle: nil)
         case .rotateWebinarLink:
-            return DialogCopy(title: ConclaveStrings.text("Rotate Webinar Link?"),
-                              message: ConclaveStrings.text("Anyone with the old link can no longer join. You\u{2019}ll get a new link to share."),
-                              confirm: ConclaveStrings.text("Rotate Link"), isDestructive: true, blockTitle: nil)
+            return DialogCopy(title: ConclaveStrings.text("Replace the Link?"),
+                              message: ConclaveStrings.text("The current link will stop working."),
+                              confirm: ConclaveStrings.text("Replace Link"), isDestructive: true, blockTitle: nil)
         }
     }
 

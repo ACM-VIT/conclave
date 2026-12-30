@@ -102,7 +102,6 @@ struct SET2AudioPagesTests {
         let (presenter, core) = Self.make(.mic)
         #expect(!presenter.audio.canRecordMicTest)
         presenter.recordMicSample()
-        presenter.setTestGain(1.5)
         #expect(core.calls.isEmpty)
         let capable = SettingsPresenter(scope: .call, platform: .android, defaults: Self.freshDefaults())
         let capableCore = SettingsRecordingCore()
@@ -111,9 +110,7 @@ struct SET2AudioPagesTests {
         capable.recordMicSample()
         #expect(capable.audio.micPhase == .recording)
         capable.micSampleFinished()
-        capable.setTestGain(3.0)
-        #expect(capable.audio.testGain == 2.0)
-        #expect(capableCore.calls == ["recordMicSample", "cancelMicSample", "setTestGain"])
+        #expect(capableCore.calls == ["recordMicSample", "cancelMicSample"])
     }
 
     @Test func levelSegmentsFollowTheSquareRootCurve() {

@@ -5,77 +5,91 @@ import Testing
 
 @MainActor
 struct SettingsTranscriptPoliciesTests {
-    static let all = SettingsRowCapabilities.make(hostAlertSounds: true, hasAccountIdentity: true, isSignedIn: true)
+    static let all = SettingsRowCapabilities.make(screenSharing: true, hostAlertSounds: true, messageNotifications: true,
+                                                  callNotificationStatus: true, linkVerification: true, exportDiagnostics: true,
+                                                  attendeeChromeAutoHides: true, isSignedIn: true)
+    static let none = SettingsRowCapabilities.make()
 
-    @Test func callScopeParticipantRowsFollowTheSectionOrder() throws {
-        let sections = SettingsRowPolicy.sections(scope: .call, isAttendee: false, isHost: false, platform: .ios,
-                                                  capabilities: SettingsRowCapabilities.make(hasAccountIdentity: true))
-        #expect(sections.map { $0.section } == [.audio, .video, .captions, .chat, .general, .account, .about])
-        try #require(sections.count == 7)
-        #expect(sections[0].rows == [.output, .microphone, .noiseSuppression, .testSound])
-        #expect(sections[1].rows == [.cameraFacing])
-        #expect(sections[2].rows == [.captions])
-        #expect(sections[3].rows == [.chatPreviews, .playVoiceMessages, .voiceMessages])
-        #expect(sections[4].rows == [.connection, .alwaysShowControls, .haptics])
-        #expect(sections[5].rows == [.name, .identity])
-        #expect(sections[6].rows == [.terms, .privacy, .support, .crashReports, .version])
+    static func layout(scope: SettingsScope = .call, isAttendee: Bool = false, isHost: Bool = false,
+                       platform: SettingsPlatform = .ios, _ capabilities: SettingsRowCapabilities) -> SettingsLayout {
+        SettingsLayout(scope: scope, isAttendee: isAttendee, isHost: isHost, platform: platform, capabilities: capabilities)
     }
 
-    @Test func hostsGetTheHostSectionWithSoundsOnlyWhenTheCapabilityExists() {
-        let withSounds = SettingsRowPolicy.sections(scope: .call, isAttendee: false, isHost: true, platform: .ios, capabilities: Self.all)
-        #expect(withSounds.first { $0.section == .host }?.rows == [.hostControls, .knockSound, .handSound])
-        let withoutSounds = SettingsRowPolicy.sections(scope: .call, isAttendee: false, isHost: true, platform: .ios,
-                                                       capabilities: SettingsRowCapabilities.make(isSignedIn: true))
-        #expect(withoutSounds.first { $0.section == .host }?.rows == [.hostControls])
-        #expect(withoutSounds.first { $0.section == .account }?.rows == [.name, .signOut])
-        let guest = SettingsRowPolicy.sections(scope: .call, isAttendee: false, isHost: false, platform: .ios, capabilities: Self.all)
-        #expect(!guest.contains { $0.section == .host })
-    }
-
-    @Test func appScopeNeverRendersInCallRows() {
-        let rows = SettingsRowPolicy.rows(SettingsRowPolicy.sections(scope: .app, isAttendee: false, isHost: true, platform: .ios,
-                                                                    capabilities: Self.all))
-        for inCall in [SettingsRowID.output, .microphone, .testSound, .cameraFacing, .screenShareQuality, .effects, .connection,
-                       .hostControls, .knockSound, .handSound, .name, .identity, .signOut] {
-            #expect(!rows.contains(inCall), "\(inCall)")
+    @Test func aCallSplitsSettingsIntoYoursAndEveryones() {
+        for platform in SettingsPlatform.allCases {
+            let host = Self.layout(isHost: true, platform: platform, Self.all).sections()
+            #expect(host.map { $0.section } == [.you, .everyone])
+            #expect(host.map { $0.rows } == [
+                [.microphone, .output, .camera, .screenSharing, .captions, .voiceMessages, .notifications, .connection, .account, .general],
+                [.hostControls, .aiProviders]
+            ])
+            let guest = Self.layout(platform: platform, Self.none).sections()
+            #expect(guest.map { $0.rows } == [
+                [.microphone, .output, .camera, .captions, .voiceMessages, .notifications, .connection, .account, .general], [.aiProviders]
+            ])
         }
-        #expect(rows == [.noiseSuppression, .captions, .chatPreviews, .playVoiceMessages, .voiceMessages, .alwaysShowControls,
-                         .haptics, .terms, .privacy, .support, .crashReports, .version])
     }
 
-    @Test func appScopeAddsTheR704RowsOnlyWithTheirCapabilities() {
-        let caps = SettingsRowCapabilities.make(dataSaver: true, messageNotifications: true, callNotificationStatus: true,
-                                                linkVerification: true, exportDiagnostics: true)
-        let android = SettingsRowPolicy.rows(SettingsRowPolicy.sections(scope: .app, isAttendee: false, isHost: false,
-                                                                       platform: .android, capabilities: caps))
-        #expect(android.contains(.dataSaver) && android.contains(.messageNotifications) && android.contains(.callNotification)
-                && android.contains(.openLinks) && android.contains(.exportDiagnostics))
-        #expect(!android.contains(.haptics) && android.contains(.captionStyle))
-        let ios = SettingsRowPolicy.rows(SettingsRowPolicy.sections(scope: .app, isAttendee: false, isHost: false,
-                                                                   platform: .ios, capabilities: caps))
-        #expect(!ios.contains(.callNotification) && !ios.contains(.openLinks) && !ios.contains(.captionStyle))
-        #expect(ios.contains(.haptics) && ios.contains(.messageNotifications))
-        let none = SettingsRowPolicy.rows(SettingsRowPolicy.sections(scope: .app, isAttendee: false, isHost: false,
-                                                                    platform: .android, capabilities: SettingsRowCapabilities.make()))
-        #expect(!none.contains(.dataSaver) && !none.contains(.messageNotifications) && !none.contains(.exportDiagnostics))
+    @Test func everySettingHasOnePlaceInACall() {
+        for platform in SettingsPlatform.allCases {
+            for isHost in [false, true] {
+                let layout = Self.layout(isHost: isHost, platform: platform, Self.all)
+                let rows = SettingsRoute.allCases.flatMap { layout.rows($0) }
+                #expect(Set(rows).count == rows.count, "\(platform) \(isHost)")
+                let opened = Set(layout.rows().compactMap { SettingsRoutePolicy.rowRoute($0) })
+                #expect(opened.count == layout.rows().count - 1, "captions switch in place, every other row opens its own page")
+            }
+        }
     }
 
-    @Test func attendeeScopeKeepsOnlyDataSaverGeneralAndAbout() {
-        let caps = SettingsRowCapabilities.make(dataSaver: true, exportDiagnostics: true, hasAccountIdentity: true, isSignedIn: true)
-        let ios = SettingsRowPolicy.sections(scope: .call, isAttendee: true, isHost: true, platform: .ios, capabilities: caps)
-        #expect(ios.map { $0.section } == [.video, .general, .about])
-        #expect(SettingsRowPolicy.rows(ios) == [.dataSaver, .haptics, .terms, .privacy, .support, .crashReports, .exportDiagnostics, .version])
-        let autoHides = SettingsRowCapabilities.make(attendeeChromeAutoHides: true)
-        let android = SettingsRowPolicy.rows(SettingsRowPolicy.sections(scope: .call, isAttendee: true, isHost: false,
-                                                                       platform: .android, capabilities: autoHides))
-        #expect(android == [.alwaysShowControls, .terms, .privacy, .support, .crashReports, .version])
+    @Test func hostSoundsAreInNotificationsForHostsOnly() {
+        #expect(Self.layout(isHost: true, Self.all).rows(.notifications) == [.messageNotifications, .chatPreviews, .knockSound, .handSound])
+        #expect(Self.layout(Self.all).rows(.notifications) == [.messageNotifications, .chatPreviews])
+        #expect(Self.layout(isHost: true, platform: .android, Self.none).rows(.notifications) == [.chatPreviews])
+        #expect(Self.layout(platform: .android, Self.all).rows(.notifications) == [.messageNotifications, .callNotification, .chatPreviews])
+    }
+
+    @Test func accountShowsSignOutOnlyWhenSignedIn() {
+        #expect(Self.layout(Self.all).sections(.account).map { $0.rows } == [[.name, .identity], [.signOut]])
+        #expect(Self.layout(Self.none).sections(.account).map { $0.rows } == [[.name]])
+    }
+
+    @Test func generalFollowsThePlatform() {
+        #expect(Self.layout(Self.all).sections(.general).map { $0.rows } == [
+            [.appearance, .alwaysShowControls, .haptics], [.crashReports, .exportDiagnostics, .terms, .privacy, .support, .version]
+        ])
+        #expect(Self.layout(platform: .android, Self.all).sections(.general).map { $0.rows } == [
+            [.appearance, .alwaysShowControls, .captionStyle, .openLinks], [.crashReports, .exportDiagnostics, .terms, .privacy, .support, .version]
+        ])
+        #expect(!Self.layout(platform: .android, Self.none).rows(.general).contains(.openLinks))
+    }
+
+    @Test func settingsOutsideACallHoldNoRowThatNeedsOne() {
+        for platform in SettingsPlatform.allCases {
+            let layout = Self.layout(scope: .app, isHost: true, platform: platform, Self.all)
+            let rows = Set(layout.rows() + layout.rows(.notifications))
+            let needsCall: Set<SettingsRowID> = [.microphone, .output, .camera, .cameraFacing, .screenSharing, .connection, .account,
+                                                 .hostControls, .aiProviders, .knockSound, .handSound, .name, .identity, .signOut]
+            #expect(rows.isDisjoint(with: needsCall), "\(platform)")
+        }
+        #expect(Self.layout(scope: .app, Self.all).sections().map { $0.rows } == [
+            [.noiseSuppression, .mirror, .cameraQuality, .dataSaver, .captions], [.voiceMessages, .notifications],
+            [.appearance, .alwaysShowControls, .haptics], [.crashReports, .exportDiagnostics, .version]
+        ])
+    }
+
+    @Test func attendeesKeepOnlyWhatAffectsWatching() {
+        #expect(Self.layout(isAttendee: true, isHost: true, Self.none).rows() == [
+            .dataSaver, .appearance, .haptics, .crashReports, .terms, .privacy, .support, .version
+        ])
+        #expect(Self.layout(isAttendee: true, platform: .android, Self.all).rows() == [
+            .dataSaver, .appearance, .alwaysShowControls, .crashReports, .exportDiagnostics, .terms, .privacy, .support, .version
+        ])
     }
 
     @Test func routesMapDestinationsAndHostPages() {
         #expect(SettingsRoutePolicy.initialPath(destination: .settingsVoice) == [.voice])
         #expect(SettingsRoutePolicy.initialPath(destination: .settingsAudio).isEmpty)
-        #expect(SettingsRoutePolicy.scrollsToAudio(destination: .settingsAudio))
-        #expect(!SettingsRoutePolicy.scrollsToAudio(destination: .none))
         for page in PeopleRoute.allCases where page != .root {
             let route = SettingsRoutePolicy.hostRoute(page)
             #expect(SettingsRoutePolicy.peopleRoute(route) == page)
@@ -86,13 +100,14 @@ struct SettingsTranscriptPoliciesTests {
         #expect(SettingsRoutePolicy.hostRouteForPeopleRoute(rawValue: "nope") == nil)
         #expect(SettingsRoutePolicy.pathAfterHostLoss([.voice, .hostControls, .hostInviteCode]) == [.voice])
         #expect(SettingsRoutePolicy.pathAfterHostLoss([.microphone]) == [.microphone])
-        #expect(!SettingsRoutePolicy.isAvailable(.voiceRecord, canUsePersonalVoice: false))
-        #expect(SettingsRoutePolicy.isAvailable(.voiceRecord, canUsePersonalVoice: true))
-        #expect(SettingsRoutePolicy.isAvailable(.cameraQuality, canUsePersonalVoice: true))
-
-        #expect(SettingsRoute.allCases.count == 20)
         #expect(SettingsRoute.allCases.compactMap { SettingsRoutePolicy.legalPage($0) } == LegalPage.allCases)
         #expect(SettingsRoute.hostCustomLink.rawValue == "hostCustomLink")
+    }
+
+    @Test func aiPagesRoundTripThroughTheirRoutes() {
+        for use in RoomAIUse.allCases { #expect(SettingsRoutePolicy.aiUse(SettingsRoutePolicy.aiUseRoute(use)) == use) }
+        #expect(SettingsRoutePolicy.aiUse(.aiProviders) == nil)
+        #expect(SettingsRoutePolicy.pathAfterHostLoss([.aiProviders, .aiNotes]) == [.aiProviders, .aiNotes])
     }
 
     @Test func settingsStoresUseTheirKeysAndDefaults() {
