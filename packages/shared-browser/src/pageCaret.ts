@@ -21,6 +21,11 @@ const caretOf = (field: Field): Caret => {
     return field.selectionDirection === "backward" ? { anchor: end, focus: start } : { anchor: start, focus: end };
 };
 
+const isAt = (field: Field, value: string, { anchor, focus }: Caret): boolean => {
+    const now = caretOf(field);
+    return field.value === value && now.anchor === anchor && now.focus === focus;
+};
+
 const place = (field: Field, { anchor, focus }: Caret): void =>
     field.setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), focus < anchor ? "backward" : "forward");
 
@@ -40,8 +45,7 @@ const inField = (event: KeyboardEvent, field: Field): void => {
     const caret = caretOf(field);
     if (key in MOVES) {
         afterThePage(event, (isPrevented) => {
-            const now = caretOf(field);
-            if (isPrevented || field.value !== value || now.anchor !== caret.anchor || now.focus !== caret.focus) return;
+            if (isPrevented || !isAt(field, value, caret)) return;
             const next = moveCaret(value, caret, {
                 key,
                 byWord: ctrlKey,
@@ -55,25 +59,33 @@ const inField = (event: KeyboardEvent, field: Field): void => {
         return;
     }
     if (caret.anchor !== caret.focus || field.readOnly) return;
-    place(field, { anchor: caret.focus, focus: erasedTo(value, caret.focus, key, shiftKey) });
+    const erased = { anchor: caret.focus, focus: erasedTo(value, caret.focus, key, shiftKey) };
+    place(field, erased);
     afterThePage(event, (isPrevented) => {
-        if (isPrevented && field.value === value) place(field, caret);
+        if (isPrevented && isAt(field, value, erased)) place(field, caret);
     });
 };
 
-const inRichText = (event: KeyboardEvent, selection: Selection): void => {
+const watch = (editor: HTMLElement, selection: Selection): (() => boolean) => {
+    const { textContent } = editor;
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+    return () =>
+        editor.textContent === textContent &&
+        selection.anchorNode === anchorNode &&
+        selection.anchorOffset === anchorOffset &&
+        selection.focusNode === focusNode &&
+        selection.focusOffset === focusOffset;
+};
+
+const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Selection): void => {
     const { key, ctrlKey, shiftKey } = event;
     const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
     if (!anchorNode || !focusNode) return;
     const move = MOVES[key];
     if (move) {
+        const isUntouched = watch(editor, selection);
         afterThePage(event, (isPrevented) => {
-            const isUntouched =
-                selection.anchorNode === anchorNode &&
-                selection.anchorOffset === anchorOffset &&
-                selection.focusNode === focusNode &&
-                selection.focusOffset === focusOffset;
-            if (isPrevented || !isUntouched) return;
+            if (isPrevented || !isUntouched()) return;
             event.preventDefault();
             selection.modify(shiftKey ? "extend" : "move", move.direction, ctrlKey ? move.far : move.granularity);
         });
@@ -81,8 +93,9 @@ const inRichText = (event: KeyboardEvent, selection: Selection): void => {
     }
     if (!selection.isCollapsed) return;
     selection.modify("extend", key === "Backspace" ? "backward" : "forward", shiftKey ? "lineboundary" : "word");
+    const isUntouched = watch(editor, selection);
     afterThePage(event, (isPrevented) => {
-        if (isPrevented) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+        if (isPrevented && isUntouched()) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
     });
 };
 
@@ -95,7 +108,7 @@ addEventListener(
         if (isField(target)) inField(event, target);
         else if (target instanceof HTMLElement && target.isContentEditable) {
             const selection = getSelection();
-            if (selection) inRichText(event, selection);
+            if (selection) inRichText(event, target, selection);
         }
     },
     true,
