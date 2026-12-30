@@ -50,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -75,7 +74,6 @@ internal fun AccountScreen(
     val scheme = MaterialTheme.colorScheme
     val snackbar = remember { SnackbarHostState() }
     val title = conclaveString(if (snapshot.isSignedIn) "pm_account" else "pm_sign_in")
-    val titleScroll = rememberPageTitleScroll(title)
     var showDelete by remember { mutableStateOf(false) }
     val deletedText = conclaveString("pm_account_deleted")
     val deleteFailedText = conclaveString("pm_delete_failed")
@@ -101,9 +99,9 @@ internal fun AccountScreen(
     BackHandler(enabled = !snapshot.canDismiss) {
     }
     Scaffold(
-        modifier = modifier.fillMaxSize().nestedScroll(titleScroll.nestedScrollConnection),
+        modifier = modifier.fillMaxSize(),
         topBar = {
-            ConclavePageTitleBar(title, titleScroll, navigationIcon = {
+            ConclavePageTitleBar(title, navigationIcon = {
                 ConclaveIconButton(conclaveString("ds_back"), ConclaveIcons.ArrowBackFill0, "account.back", onBack,
                     enabled = snapshot.canDismiss)
             })

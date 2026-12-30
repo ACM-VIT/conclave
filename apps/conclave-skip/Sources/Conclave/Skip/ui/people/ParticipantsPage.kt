@@ -163,7 +163,6 @@ internal fun ParticipantsPage(
         hideMiniTileWithIme = true,
         isNested = pages?.isNested == true,
         onBack = { pages?.pop() },
-        largeTitle = top != null,
     ) { reservation ->
         PeoplePageEffects(people, pages, variant, onHostPage = top != null)
         if (top == null) {

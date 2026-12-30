@@ -1,14 +1,11 @@
 package conclave.module
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -24,7 +21,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-@OptIn(ExperimentalMaterial3Api::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
 class GroupedRowsBridgeTests {
@@ -98,27 +94,25 @@ class GroupedRowsBridgeTests {
         assertEquals(0, presses)
     }
 
-    @Test fun theTitleShrinksIntoTheBarAndANewPageStartsWithItOpen() {
+    @Test fun theTitleSitsBesideTheBackArrowOnEveryPage() {
         var page by mutableStateOf("Settings")
-        var scroll: TopAppBarScrollBehavior? = null
+        var subtitle by mutableStateOf("")
         stage.show {
-            val current = rememberPageTitleScroll(page)
-            scroll = current
-            ConclavePageTitleBar(page, current, navigationIcon = {}, modifier = Modifier.testTag("bar"),
-                expandedModifier = Modifier.testTag("large"), collapsedModifier = Modifier.testTag("small"))
+            ConclavePageTitleBar(page, navigationIcon = { ConclaveIconButton("Back", ConclaveIcons.ArrowBackFill0, "back", {}) },
+                modifier = Modifier.testTag("bar"), titleModifier = Modifier.testTag("title"),
+                subtitle = { if (subtitle.isNotEmpty()) Text(subtitle) })
         }
-        val density = stage.density
-        val open = stage.tagged("bar").boundsInRoot.height
-        assertTrue(open > 64 * density + 1)
-        assertEquals("Settings", stage.tagged("large").config.getOrNull(SemanticsProperties.Text)?.single()?.text)
-        assertTrue("only one title is read out", stage.nodes().none { it.config.getOrNull(SemanticsProperties.TestTag) == "small" })
-        scroll!!.nestedScrollConnection.onPreScroll(Offset(0f, -2000f), NestedScrollSource.UserInput)
+        val bar = stage.tagged("bar").boundsInRoot
+        val first = stage.tagged("title").boundsInRoot
+        val back = stage.tagged("back").boundsInRoot
+        assertTrue("the title starts after the arrow", first.left >= back.right)
+        assertEquals("both share one line", back.center.y, first.center.y, 1f)
+        page = "Host controls"
         stage.settle()
-        assertEquals(64 * density, stage.tagged("bar").boundsInRoot.height, 1f)
-        assertEquals("Settings", stage.tagged("small").config.getOrNull(SemanticsProperties.Text)?.single()?.text)
-        page = "General"
+        assertEquals(first.topLeft, stage.tagged("title").boundsInRoot.topLeft)
+        subtitle = "3 people"
         stage.settle()
-        assertEquals(open, stage.tagged("bar").boundsInRoot.height, 1f)
-        assertEquals("General", stage.tagged("large").config.getOrNull(SemanticsProperties.Text)?.single()?.text)
+        assertEquals(bar, stage.tagged("bar").boundsInRoot)
+        assertEquals(first.left, stage.tagged("title").boundsInRoot.left)
     }
 }

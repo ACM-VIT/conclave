@@ -15,7 +15,7 @@ A row clips itself, so a press or a focus ring has the shape of the row. A row t
 
 Switches of the four AI uses are a second target on the row (`GroupedSplitSwitchRow`). The switch carries the name of the use as its own label, because a screen reader reaches it apart from the row.
 
-The large title belongs to the page, not to the bar: `rememberPageTitleScroll` is keyed by the page, so a page opens with its title large.
+Every page has its title beside the back arrow, in the heading font and at one size, and it stays there while the page scrolls. A long title gets smaller before it is cut.
 
 ## Consequences
 
@@ -27,10 +27,11 @@ The large title belongs to the page, not to the bar: `rememberPageTitleScroll` i
 
 - **Pass first, middle or last to each row:** the row that is last changes with the role, and a wrong value only shows on a phone in that role.
 - **One card per section:** a lazy list would have to build a whole section at once, and the design has a gap between rows.
+- **A large title that shrinks into the bar:** the title sat under the arrow in one font and jumped beside it in another as soon as the page scrolled.
 - **The Material list item:** it draws square rows on the page's colour, and its dividers stay visible in the gap.
 
 ## Code
 
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/components/GroupedRows.kt`: `groupedRowEdges`, `groupedItems`, `GroupedRow`, `GroupedSplitSwitchRow`
-- `apps/conclave-skip/Sources/Conclave/Skip/ui/components/ConclavePageTitle.kt`: `rememberPageTitleScroll`
+- `apps/conclave-skip/Sources/Conclave/Skip/ui/components/ConclavePageTitle.kt`: `ConclavePageTitleBar`
 - `apps/conclave-skip/Tests/ConclaveTests/Skip/GroupedRowsBridgeTests.kt`

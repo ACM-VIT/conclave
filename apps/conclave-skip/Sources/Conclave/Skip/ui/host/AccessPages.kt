@@ -42,7 +42,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -251,14 +250,12 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
     }
     val reason = hostReasonOf(context, snapshot.blockedReason)
     val items = accessListItems(access)
-    val titleScroll = LocalPageTitleScroll.current
     PullToRefreshBox(
         isRefreshing = access.isRefreshing,
         onRefresh = { host.refreshAccessLists() },
         modifier = Modifier.fillMaxSize().testTag("host.page.accessList"),
     ) {
-        LazyColumn(Modifier.fillMaxSize().then(if (titleScroll != null) Modifier.nestedScroll(titleScroll) else Modifier),
-            contentPadding = reservation) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = reservation) {
             groupedItems(items, key = { it.key }, contentType = { it.kind }, isRow = {
                 it.kind == AccessItemKind.Empty || it.kind == AccessItemKind.Allowed || it.kind == AccessItemKind.Blocked
             }) { item ->

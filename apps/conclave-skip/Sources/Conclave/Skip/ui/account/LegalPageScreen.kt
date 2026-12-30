@@ -22,7 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
@@ -55,11 +54,10 @@ internal fun legalPageIcon(page: LegalPage): ImageVector = when (page) {
 internal fun LegalPageScreen(page: LegalPage, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val title = conclaveString(legalPageTitleName(page))
-    val titleScroll = rememberPageTitleScroll(title)
     Scaffold(
-        modifier = modifier.fillMaxSize().nestedScroll(titleScroll.nestedScrollConnection),
+        modifier = modifier.fillMaxSize(),
         topBar = {
-            ConclavePageTitleBar(title, titleScroll, navigationIcon = {
+            ConclavePageTitleBar(title, navigationIcon = {
                 ConclaveBackButton(toCall = false, onClick = onBack, identifier = "legal.back")
             })
         },

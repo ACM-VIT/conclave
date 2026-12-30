@@ -64,7 +64,6 @@ internal fun LayoutPage(
         onDisposed = onDisposed,
         miniTileVideo = miniTileVideo,
         contentMode = InCallPageContent.lazyList,
-        largeTitle = true,
     ) { reservation ->
         LayoutList(layout, reservation)
     }

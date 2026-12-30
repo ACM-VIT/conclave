@@ -147,7 +147,6 @@ internal fun MeetingDetailsPage(
         hideMiniTileWithIme = true,
         isNested = pages?.isNested == true,
         onBack = { pages?.pop() },
-        largeTitle = top != null,
     ) { reservation ->
         when {
             top == MeetingDetailsPages.SETTINGS && settings != null -> SettingsAttendeeContent(settings, reservation, snackbar,

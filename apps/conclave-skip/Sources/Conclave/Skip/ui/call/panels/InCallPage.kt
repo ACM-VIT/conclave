@@ -26,13 +26,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,13 +41,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -125,7 +123,6 @@ internal fun InCallPage(
     hideMiniTileWithIme: Boolean = false,
     isNested: Boolean = false,
     onBack: (() -> Unit)? = null,
-    largeTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.(reservation: PaddingValues) -> Unit,
 ) {
@@ -158,41 +155,27 @@ internal fun InCallPage(
     val sidePaneSides = WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom
     val navigation = inCallPageNavigation(variant, isNested)
     val navigate: () -> Unit = if (navigation == InCallPageNavigation.Back && onBack != null) onBack else onClose
-    val titleScroll = if (largeTitle) rememberPageTitleScroll(title) else null
     HostingTheme(inCall = appearance == PanelAppearance.inCall) {
         Scaffold(
-            modifier = Modifier.fillMaxSize().imePadding()
-                .then(if (titleScroll != null) Modifier.nestedScroll(titleScroll.nestedScrollConnection) else Modifier).testTag("panel.page")
+            modifier = Modifier.fillMaxSize().imePadding().testTag("panel.page")
                 .semantics { paneTitle = title; isTraversalGroup = true },
             contentWindowInsets = if (sidePane) WindowInsets.safeDrawing.only(sidePaneSides) else WindowInsets.safeDrawing,
             snackbarHost = { if (!hasComposer) snackbarHost() },
             topBar = {
                 val barInsets = if (sidePane) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End)
                     else TopAppBarDefaults.windowInsets
-                val focusedTitle = Modifier.testTag("panel.title").focusRequester(titleFocus).focusable()
-                if (titleScroll != null) {
-                    ConclavePageTitleBar(
-                        title = title,
-                        scroll = titleScroll,
-                        navigationIcon = { PanelNavigationIcon(title, navigation, navigate) },
-                        expandedModifier = focusedTitle,
-                        collapsedModifier = Modifier.testTag("panel.title"),
-                        windowInsets = barInsets,
-                        actions = actions,
-                    )
-                } else TopAppBar(
-                    title = {
-                        Column {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = focusedTitle.semantics { heading() })
-                            if (!subtitle.isNullOrEmpty()) {
-                                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(subtitleIdentifier))
-                            }
+                ConclavePageTitleBar(
+                    title = title,
+                    navigationIcon = { PanelNavigationIcon(title, navigation, navigate) },
+                    titleModifier = Modifier.testTag("panel.title").focusRequester(titleFocus).focusable(),
+                    windowInsets = barInsets,
+                    actions = actions,
+                    subtitle = {
+                        if (!subtitle.isNullOrEmpty()) {
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(subtitleIdentifier))
                         }
                     },
-                    navigationIcon = { PanelNavigationIcon(title, navigation, navigate) },
-                    actions = actions,
-                    windowInsets = barInsets,
                 )
             },
         ) { insets ->
@@ -211,7 +194,7 @@ internal fun InCallPage(
                     )) {
                         if (lazyList) {
                             Column(Modifier.fillMaxSize().testTag("panel.body")) {
-                                PageTitleContent(titleScroll, title) {
+                                key(title) {
                                     content(PaddingValues(top = reservation.top, bottom = reservation.bottom + composerClearance))
                                 }
                             }

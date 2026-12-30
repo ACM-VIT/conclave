@@ -220,7 +220,6 @@ internal fun HostControlsPage(
         hideMiniTileWithIme = true,
         isNested = pages?.isNested == true,
         onBack = { pages?.pop() },
-        largeTitle = true,
     ) { reservation ->
         HostPageContent(people, top ?: PeopleRoute.hostControls.rawValue, reservation, snackbar, onPush = { pages?.push(it) },
             onPop = { pages?.pop() }, focusAccess = top == null && request.destination == PanelDestination.hostControlsAccess)
