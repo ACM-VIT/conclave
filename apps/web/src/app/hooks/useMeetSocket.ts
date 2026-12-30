@@ -1055,6 +1055,7 @@ interface UseMeetSocketOptions {
   setMeetError: (error: MeetError | null) => void;
   setSetupNotice?: (notice: SetupNotice | null) => void;
   setWaitingMessage: (message: string | null) => void;
+  setIsPublishingJoinMedia: (isPublishing: boolean) => void;
   setHostUserId: (userId: string | null) => void;
   setHostUserIds: React.Dispatch<React.SetStateAction<string[]>>;
   setServerRestartNotice: (notice: string | null) => void;
@@ -1183,6 +1184,7 @@ export function useMeetSocket({
   setMeetError,
   setSetupNotice,
   setWaitingMessage,
+  setIsPublishingJoinMedia,
   setHostUserId,
   setHostUserIds,
   setServerRestartNotice,
@@ -1528,6 +1530,7 @@ export function useMeetSocket({
   // The ref also serializes path probes. Call metrics start only when a
   // transport rebuild or room rejoin actually begins.
   const [reconnectInFlight, setReconnectInFlight] = useState(false);
+  const [isSendPathOpen, setIsSendPathOpen] = useState(false);
   const updateReconnectRecoveryStatus = useCallback(
     (
       next:
@@ -2395,6 +2398,8 @@ export function useMeetSocket({
       videoProducerRef.current = null;
       screenProducerRef.current = null;
       screenAudioProducerRef.current = null;
+      setIsPublishingJoinMedia(false);
+      setIsSendPathOpen(false);
 
       try {
         if (producerTransportRef.current) {
@@ -4257,6 +4262,7 @@ export function useMeetSocket({
             producerTransportDisconnectTimeoutRef.current = null;
           }
           noteMediaPathConnected("producer", transport);
+          setIsSendPathOpen(true);
           return;
         }
 
@@ -4625,7 +4631,8 @@ export function useMeetSocket({
             if ("contentHint" in audioTrack) {
               audioTrack.contentHint = "speech";
             }
-            setNoiseCancellationTrackEnabled(audioTrack, !shouldPauseAudio);
+            const startPaused = pauseAudioNow();
+            setNoiseCancellationTrackEnabled(audioTrack, !startPaused);
             const audioProducer = await produceConfirmed(transport, {
               track: audioTrack,
               codecOptions: buildMicrophoneOpusCodecOptions(
@@ -4634,7 +4641,7 @@ export function useMeetSocket({
               stopTracks: false,
               appData: {
                 type: "webcam",
-                paused: shouldPauseAudio,
+                paused: startPaused,
               },
             });
 
@@ -4643,7 +4650,7 @@ export function useMeetSocket({
             if (pausedNow) {
               audioProducer.pause();
             }
-            if (pausedNow !== shouldPauseAudio) {
+            if (pausedNow !== startPaused) {
               socketRef.current?.emit(
                 "toggleMute",
                 { producerId: audioProducer.id, paused: pausedNow },
@@ -7881,21 +7888,20 @@ export function useMeetSocket({
         webinarInviteCode?: string;
         meetingInviteCode?: string;
       },
+      mediaSetup: "before-the-call" | "behind-the-call",
     ): Promise<"joined" | "waiting" | "overtaken"> => {
       const socket = socketRef.current;
       if (!socket) throw new Error("Socket not connected");
       // A newer join this tab begins while this one waits makes this one
       // settle as "overtaken": its answer and its setup never apply.
       const request = beginJoinRequest(newestJoinRequestRef);
+      const isJoinCurrent = () =>
+        !intentionalDisconnectRef.current &&
+        socketRef.current === socket &&
+        socket.connected &&
+        request.isNewest();
       const assertJoinCurrent = () => {
-        if (
-          intentionalDisconnectRef.current ||
-          socketRef.current !== socket ||
-          !socket.connected ||
-          !request.isNewest()
-        ) {
-          throw new Error("Meeting join was cancelled");
-        }
+        if (!isJoinCurrent()) throw new Error("Meeting join was cancelled");
       };
       assertJoinCurrent();
 
@@ -8106,95 +8112,120 @@ export function useMeetSocket({
                 applyDisplayNameSnapshot(response.displayNameSnapshot);
               }
 
-              const loaded = isLoadedFor(early, response.rtpCapabilities)
-                ? early
-                : await loadDevice(DeviceClass, response.rtpCapabilities);
-              assertJoinCurrent();
-              const { device } = loaded;
-              deviceRef.current = device;
-              if (loaded !== early) {
-                await refineMediaCapabilities(socket, device);
+              const enterCall = () => {
+                setConnectionState("joined");
+                skipMutedMicWarmupRef.current = false;
+                setHostUserId(response.hostUserId ?? null);
+                setHostUserIds(
+                  response.hostUserIds ??
+                    (response.hostUserId ? [response.hostUserId] : []),
+                );
+                playNotificationSound("join");
+              };
+              const endPublishing = () => {
+                if (request.isNewest()) setIsPublishingJoinMedia(false);
+              };
+              const setUpMedia = async () => {
+                const loaded = isLoadedFor(early, response.rtpCapabilities)
+                  ? early
+                  : await loadDevice(DeviceClass, response.rtpCapabilities);
                 assertJoinCurrent();
-              }
-              console.info(
-                `[Meets] Device loaded in ${(performance.now() - joinedTime).toFixed(0)}ms`,
-              );
+                const { device } = loaded;
+                deviceRef.current = device;
+                if (loaded !== early) {
+                  await refineMediaCapabilities(socket, device);
+                  assertJoinCurrent();
+                }
+                console.info(
+                  `[Meets] Device loaded in ${(performance.now() - joinedTime).toFixed(0)}ms`,
+                );
 
-              await Promise.all([
-                shouldProduce
-                  ? createProducerTransport(socket, device, response.transports?.producer)
-                  : Promise.resolve(),
-                createConsumerTransport(socket, device, response.transports?.consumer),
-              ]);
+                await Promise.all([
+                  shouldProduce
+                    ? createProducerTransport(socket, device, response.transports?.producer)
+                    : Promise.resolve(),
+                  createConsumerTransport(socket, device, response.transports?.consumer),
+                ]);
 
-              assertJoinCurrent();
-              const joiningUserIsHost =
-                response.webinarRole === "host" ||
-                response.hostUserId === userId ||
-                response.hostUserIds?.includes(userId) === true;
-              const producePromise =
-                shouldProduce && stream
-                  ? produce(stream, {
-                      unmuteAllowed:
-                        joiningUserIsHost ||
-                        (response.isParticipantUnmuteAllowed ?? true),
-                      videoAllowed:
-                        joiningUserIsHost ||
-                        (response.isParticipantVideoAllowed ?? true),
-                    })
-                  : Promise.resolve();
+                assertJoinCurrent();
+                const joiningUserIsHost =
+                  response.webinarRole === "host" ||
+                  response.hostUserId === userId ||
+                  response.hostUserIds?.includes(userId) === true;
+                const producePromise =
+                  shouldProduce && stream
+                    ? produce(stream, {
+                        unmuteAllowed:
+                          joiningUserIsHost ||
+                          (response.isParticipantUnmuteAllowed ?? true),
+                        videoAllowed:
+                          joiningUserIsHost ||
+                          (response.isParticipantVideoAllowed ?? true),
+                      }).finally(endPublishing)
+                    : Promise.resolve();
 
-              const snapshotHasScreenShareVideo =
-                response.existingProducers.some(
+                const snapshotHasScreenShareVideo =
+                  response.existingProducers.some(
+                    (producer) =>
+                      producer.kind === "video" && producer.type === "screen",
+                  );
+                const webcamVideoStartupRanks = buildWebcamVideoStartupRanks(
+                  response.existingProducers,
+                );
+                const consumePromises = response.existingProducers.map(
                   (producer) =>
-                    producer.kind === "video" && producer.type === "screen",
+                    consumeProducer(producer, {
+                      knownScreenShareVideoActive: snapshotHasScreenShareVideo,
+                      webcamVideoStartupRank: webcamVideoStartupRanks.get(
+                        producer.producerId,
+                      ),
+                    }),
                 );
-              const webcamVideoStartupRanks = buildWebcamVideoStartupRanks(
-                response.existingProducers,
-              );
-              const consumePromises = response.existingProducers.map(
-                (producer) =>
-                  consumeProducer(producer, {
-                    knownScreenShareVideoActive: snapshotHasScreenShareVideo,
-                    webcamVideoStartupRank: webcamVideoStartupRanks.get(
-                      producer.producerId,
-                    ),
-                  }),
-              );
 
-              await Promise.all([producePromise, ...consumePromises]);
-              assertJoinCurrent();
-              try {
-                await republishScreenShare("reconnect");
-              } catch (screenErr) {
-                console.warn(
-                  "[Meets] Failed to restore screen share after reconnect:",
-                  screenErr,
-                );
-                stopScreenShareCapture();
-                setIsScreenSharing(false);
-                setActiveScreenShareId(null);
-                setMeetError({
-                  code: "TRANSPORT_ERROR",
-                  message:
-                    "Reconnected, but screen sharing could not be restored. Please share again.",
-                  recoverable: true,
-                });
+                await Promise.all([producePromise, ...consumePromises]);
+                assertJoinCurrent();
+                try {
+                  await republishScreenShare("reconnect");
+                } catch (screenErr) {
+                  console.warn(
+                    "[Meets] Failed to restore screen share after reconnect:",
+                    screenErr,
+                  );
+                  stopScreenShareCapture();
+                  setIsScreenSharing(false);
+                  setActiveScreenShareId(null);
+                  setMeetError({
+                    code: "TRANSPORT_ERROR",
+                    message:
+                      "Reconnected, but screen sharing could not be restored. Please share again.",
+                    recoverable: true,
+                  });
+                }
+                await flushPendingProducers();
+                assertJoinCurrent();
+                startProducerSync();
+                void syncProducers();
+              };
+
+              if (mediaSetup === "before-the-call") {
+                await setUpMedia();
+                enterCall();
+                resolve("joined");
+                return;
               }
-              await flushPendingProducers();
-              assertJoinCurrent();
 
-              setConnectionState("joined");
-              skipMutedMicWarmupRef.current = false;
-              setHostUserId(response.hostUserId ?? null);
-              setHostUserIds(
-                response.hostUserIds ??
-                  (response.hostUserId ? [response.hostUserId] : []),
-              );
-              startProducerSync();
-              void syncProducers();
-              playNotificationSound("join");
+              setIsPublishingJoinMedia(shouldProduce);
+              enterCall();
               resolve("joined");
+              try {
+                await setUpMedia();
+              } catch (mediaError) {
+                if (!isJoinCurrent()) return;
+                logCallError("[Meets] Could not set up the call's media", mediaError);
+                void handleReconnectRef.current();
+              } finally {
+                endPublishing();
+              }
             } catch (err) {
               reject(toError(err));
             }
@@ -8230,6 +8261,8 @@ export function useMeetSocket({
       playNotificationSound,
       startProducerSync,
       syncProducers,
+      handleReconnectRef,
+      setIsPublishingJoinMedia,
       setActiveScreenShareId,
       setIsRoomLocked,
       setIsScreenSharing,
@@ -9731,11 +9764,16 @@ export function useMeetSocket({
                 (mediaNeeds.needsAudio || mediaNeeds.needsVideo);
 
               if (shouldRequestMedia) {
-                stream = await ensureLiveLocalMediaForJoin(
+                const mediaRequest = ensureLiveLocalMediaForJoin(
                   stream,
                   joinOptions,
                   "join approval",
                 );
+                if (mediaNeeds.requiredAudio || mediaNeeds.requiredVideo) {
+                  stream = await mediaRequest;
+                } else {
+                  void mediaRequest.catch(() => undefined);
+                }
               }
               if (
                 approvalGeneration !== reconnectGenerationRef.current ||
@@ -9758,7 +9796,7 @@ export function useMeetSocket({
                 let rerouted = false;
                 try {
                   try {
-                    await joinRoomInternal(approvedRoomId, stream, joinOptions);
+                    await joinRoomInternal(approvedRoomId, stream, joinOptions, "behind-the-call");
                   } catch (joinError) {
                     const connectToRoutedSfu = connectSocketRef.current;
                     if (
@@ -9783,7 +9821,7 @@ export function useMeetSocket({
                       sfuUrlOverride: joinError.redirectUrl,
                     });
                     if (stale()) return;
-                    await joinRoomInternal(approvedRoomId, stream, joinOptions);
+                    await joinRoomInternal(approvedRoomId, stream, joinOptions, "behind-the-call");
                   }
                 } catch (joinError) {
                   if (stale() || (!rerouted && socketRef.current !== socket)) return;
@@ -10665,7 +10703,7 @@ export function useMeetSocket({
           }
           let joinResult: Awaited<ReturnType<typeof joinRoomInternal>>;
           try {
-            joinResult = await joinRoomInternal(reconnectRoomId, stream, joinOptions);
+            joinResult = await joinRoomInternal(reconnectRoomId, stream, joinOptions, "before-the-call");
           } catch (joinError) {
             if (!(joinError instanceof JoinRoomRedirectError)) {
               throw joinError;
@@ -10680,7 +10718,7 @@ export function useMeetSocket({
               reconnectJoinInfo: "fresh-first",
             });
             if (intentionalDisconnectRef.current) return;
-            joinResult = await joinRoomInternal(reconnectRoomId, stream, joinOptions);
+            joinResult = await joinRoomInternal(reconnectRoomId, stream, joinOptions, "before-the-call");
           }
           // A newer join this tab began, such as one on "joinApproved",
           // owns the meeting now: this reconnect only stands down.
@@ -11105,11 +11143,13 @@ export function useMeetSocket({
                 "initial join",
               )
             : Promise.resolve(candidateStream);
+      const waitsForMedia = mediaNeeds.requiredAudio || mediaNeeds.requiredVideo;
+      void mediaRequest.catch(() => undefined);
 
       try {
         const [, stream] = await Promise.all([
           connectSocket(targetRoomId),
-          mediaRequest,
+          waitsForMedia ? mediaRequest : candidateStream,
         ]);
         if (
           joinGeneration !== reconnectGenerationRef.current ||
@@ -11142,6 +11182,7 @@ export function useMeetSocket({
               targetRoomId,
               streamForJoin,
               nextJoinOptions,
+              "behind-the-call",
             );
             if (joinResult === "overtaken") return;
             telemetry.capture("meet_join_success", {
@@ -11223,7 +11264,6 @@ export function useMeetSocket({
             roomId: targetRoomId,
             request: mediaRequest,
           };
-          void mediaRequest.catch(() => undefined);
           return;
         }
         const joinError = createMeetError(err);
@@ -12004,6 +12044,7 @@ export function useMeetSocket({
     reconnectRecoveryStatus,
     admittedAt,
     reconnectInFlight,
+    isSendPathOpen,
     toggleRoomLock,
     toggleNoGuests,
     toggleChatLock,

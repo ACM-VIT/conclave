@@ -166,7 +166,7 @@ export function buildPaletteActions(
       icon: d.icon,
       hotkey: d.hotkey,
       active: d.variant === "active",
-      disabled: d.disabled || d.loading,
+      disabled: d.disabled,
       run: d.onPress,
     });
   }

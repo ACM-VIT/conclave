@@ -12,7 +12,7 @@ import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellati
 type Kind = "audio" | "video";
 type Listener = (event: Event) => void;
 
-export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "producerTransport" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints" | "connectAck" | "produceAck";
+export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "producerTransport" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints" | "connectAck" | "produceAck" | "sendPath";
 
 const RTP_CAPABILITIES = {
   codecs: [
@@ -36,6 +36,7 @@ export class World {
   sent: Array<{ producer: string; source: string | null }> = [];
   refusals = new Map<string, number>();
   unconnectedTransports = new Set<string>();
+  onProduce = () => {};
   captureRefusalName = "NotReadableError";
   cameraRefusesConstraints = false;
   contextsStartSuspended = false;
@@ -478,9 +479,15 @@ class FakeTransport {
       await new Promise<void>((resolve, reject) =>
         this.handlers.get("connect")?.({ dtlsParameters: {} }, resolve, reject),
       );
+      void this.world.wait("sendPath").then(() => {
+        if (!this.closed && this.connectionState === "connected") {
+          this.handlers.get("connectionstatechange")?.("connected");
+        }
+      });
     }
     await this.world.wait("produce");
     if (this.closed) throw new Error("transport closed");
+    this.world.onProduce();
     const id = await new Promise<string>((resolve, reject) =>
       this.handlers.get("produce")?.(
         { kind: options.track.kind, rtpParameters: {}, appData: options.appData ?? {} },

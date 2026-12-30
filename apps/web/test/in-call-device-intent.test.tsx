@@ -238,6 +238,126 @@ describe("a join whose answer carries its transports", () => {
   });
 });
 
+describe("a call that shows before its media is ready", () => {
+  const enter = async (hold: Hold, { camera = true, mic = true, lobbyMic = false, ...options } = {}) => {
+    current = await createInCallRig(world, options);
+    const rig = current;
+    await setIntents(rig, mic, camera);
+    if (lobbyMic) {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      rig.rig().refs.localStreamRef.current = stream;
+      await act(async () => rig.rig().state.setLocalStream(stream));
+    }
+    world.holds.add(hold);
+    let joining: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      joining = rig.rig().socket.joinRoom();
+    });
+    await until(`the held ${hold}`, () => pendingOf(hold) >= 1);
+    await until("the call", () => rig.rig().state.connectionState === "joined");
+    await act(async () => joining);
+    return rig;
+  };
+  const press = (rig: InCallRig) =>
+    act(async () => {
+      await rig.rig().media.toggleMute();
+    });
+
+  it("is entered at the server's answer and sends both devices once they are published", async () => {
+    world.sendsTransportsWithJoin = false;
+    const rig = await enter("producerTransport");
+    expect(rig.rig().state.isPublishingJoinMedia).toBe(true);
+    expect(openProducers()).toEqual([]);
+    await rig.tick(WATCHDOG_MS);
+    expect(asked("createProducerTransport")).toHaveLength(1);
+
+    await releaseAll(rig);
+    expect(rig.rig().state.isPublishingJoinMedia).toBe(false);
+    expect(notLive(world, rig.rig())).toEqual([]);
+    expect(asked("produce")).toHaveLength(2);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("says the microphone sends only once the path to the server is open", async () => {
+    const rig = await enter("sendPath");
+    await until("both publishes", () => openProducers().length === 2);
+    expect(rig.rig().socket.isSendPathOpen).toBe(false);
+    await releaseAll(rig);
+    expect(rig.rig().socket.isSendPathOpen).toBe(true);
+  });
+
+  it.each([
+    ["before the devices are published", "producerTransport", false],
+    ["while the microphone is being prepared", "noiseSetup", true],
+    ["while the server has not confirmed the microphone", "produceAck", false],
+  ] as const)("keeps the microphone silent when mute is pressed %s", async (_when, hold, noiseCancellation) => {
+    world.sendsTransportsWithJoin = hold !== "producerTransport";
+    const rig = await enter(hold, { camera: false, noiseCancellation, lobbyMic: noiseCancellation });
+    await press(rig);
+    expect(rig.rig().state.isMuted).toBe(true);
+    const wentLive: string[] = [];
+    const watch = () =>
+      world.tracks
+        .filter((track) => track.kind === "audio" && track.readyState === "live" && track.enabled)
+        .forEach((track) => wentLive.push(track.id));
+    watch();
+    const publishing = world.producers.length;
+    world.onProduce = watch;
+    await releaseAll(rig);
+    await rig.tick(WATCHDOG_MS);
+    watch();
+
+    expect(publishing).toBeLessThanOrEqual(1);
+    expect(wentLive).toEqual([]);
+    expect(rig.rig().state.isMuted).toBe(true);
+    expect(openProducers()).toEqual([["audio", true]]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("sends when the microphone is turned on before the muted one is published", async () => {
+    world.sendsTransportsWithJoin = false;
+    const rig = await enter("producerTransport", { mic: false });
+    await press(rig);
+    await releaseAll(rig);
+    expect(rig.rig().state.isMuted).toBe(false);
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("does not wait for a microphone that is off", async () => {
+    const rig = await enter("capture", { camera: false, mic: false });
+    expect(asked("joinRoom")).toHaveLength(1);
+    await releaseAll(rig);
+    await rig.tick(WATCHDOG_MS);
+    expect(openProducers()).toEqual([["audio", true]]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("rejoins when its media cannot be set up", async () => {
+    world.sendsTransportsWithJoin = false;
+    world.refusals.set("createConsumerTransport", 1);
+    current = await createInCallRig(world);
+    const rig = current;
+    await setIntents(rig, true, true);
+    await act(async () => rig.rig().socket.joinRoom());
+    await until("the rejoin", () => asked("joinRoom").length === 2);
+    await until("the call again", () => rig.rig().state.connectionState === "joined");
+    await rig.settle();
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(rig.rig().state.isPublishingJoinMedia).toBe(false);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("leaves nothing behind when the person leaves first", async () => {
+    const rig = await enter("produceAck");
+    await endCall(rig);
+    await releaseAll(rig);
+    expect(rig.rig().state.connectionState).toBe("disconnected");
+    expect(rig.rig().state.isPublishingJoinMedia).toBe(false);
+    expect(leftAfterEnd(world)).toEqual([]);
+  });
+});
+
 describe("a chosen device ends up sending", () => {
   it.each([false, true])(
     "a microphone lost mid-call is reopened once and sends again (noise cancellation %s)",
@@ -1124,8 +1244,9 @@ describe("presses and publishes that race each other", () => {
     await act(async () => releaseAllCaptures());
     const joinsOwn: Array<[boolean, boolean | undefined]> = [];
     await act(async () => {
-      world.releaseAll();
       await joining;
+      world.releaseAll();
+      await until("the join's own producer", () => world.producers.length === 1);
       world.producers
         .filter((producer) => producer.kind === "audio")
         .forEach((producer) => joinsOwn.push([producer.closed, world.sfu.get(producer.id)?.closed]));

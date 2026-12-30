@@ -636,6 +636,8 @@ export default function MeetsClient({
     mediaError,
     setMediaError,
     waitingMessage,
+    isPublishingJoinMedia,
+    setIsPublishingJoinMedia,
     setWaitingMessage,
     pendingUsers,
     setPendingUsers,
@@ -1388,6 +1390,7 @@ export default function MeetsClient({
     permissionHintTimeoutRef: refs.permissionHintTimeoutRef,
     audioContextRef: refs.audioContextRef,
     mediaRecoveryBlockedRef: refs.reconnectInFlightRef,
+    isPublishingJoinMedia,
   });
 
   const handleVideoInputDeviceSelect = useCallback(
@@ -2519,6 +2522,7 @@ export default function MeetsClient({
     setConnectionState,
     setMeetError,
     setSetupNotice,
+    setIsPublishingJoinMedia,
     setWaitingMessage,
     setHostUserId,
     setHostUserIds,
@@ -3328,6 +3332,10 @@ export default function MeetsClient({
     return () => window.clearTimeout(timeout);
   }, [enterAction, enterErrored]);
 
+  const isMicrophoneStarting =
+    connectionState === "joined" &&
+    !isMuted &&
+    (isPublishingJoinMedia || !socket.isSendPathOpen);
   const isJoined = shouldRetainMeetingSurface({
     connectionState,
     hasEnteredMeetingSurface,
@@ -3633,6 +3641,7 @@ export default function MeetsClient({
         isCameraOff={isCameraOff}
         isCameraHeldBack={isCameraHeldBack}
         isMuted={isMuted}
+        isMicrophoneStarting={isMicrophoneStarting}
         isHandRaised={isHandRaised}
         participants={participants}
         isMirrorCamera={isMirrorCamera}

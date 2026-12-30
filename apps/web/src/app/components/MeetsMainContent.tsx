@@ -215,6 +215,7 @@ interface MeetsMainContentProps {
   isCameraOff: boolean;
   isCameraHeldBack?: boolean;
   isMuted: boolean;
+  isMicrophoneStarting: boolean;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
   isMirrorCamera: boolean;
@@ -509,6 +510,7 @@ export default function MeetsMainContent({
   isCameraOff,
   isCameraHeldBack = false,
   isMuted,
+  isMicrophoneStarting,
   isHandRaised,
   participants,
   isMirrorCamera,
@@ -2098,6 +2100,7 @@ export default function MeetsMainContent({
     inviteOnStage: invitePhase !== null,
     isMuted,
     isMicrophoneUnmuteDisabled: isParticipantMicrophoneActivationBlocked,
+    isMicrophoneStarting,
     isCameraOff,
     isCameraEnableDisabled: isParticipantCameraActivationBlocked,
     isAudioOnly: viewSettings.audioOnlyMode,
