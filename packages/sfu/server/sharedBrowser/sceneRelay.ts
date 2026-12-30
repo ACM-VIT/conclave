@@ -10,7 +10,8 @@ const MAX_RESOURCE_BYTES = 24 * 1024 * 1024;
 const RESOURCE_BYTES_PER_MESSAGE = 256 * 1024;
 const KEPT_SCENES = 8;
 const KEPT_MESSAGES = 16;
-const RESTART_AT_MOST_EVERY_MS = 30_000;
+const FIRST_RESTART_GAP_MS = 30_000;
+const LONGEST_RESTART_GAP_MS = 8 * 60_000;
 const RETRY_AFTER_FAILED_DRAW_MS = 1_000;
 
 type Scene = { id: number; width: number; height: number; bytes: Buffer };
@@ -23,6 +24,7 @@ type Viewer = {
   inFlight: number;
   notBefore: number;
   isEncoding: boolean;
+  isMissingResources: boolean;
   timer?: NodeJS.Timeout;
 };
 
@@ -52,7 +54,9 @@ export class SceneRelay {
   private latest: Scene | null = null;
   private document = 0;
   private lastSceneId = 0;
-  private lastRestartAt = Number.NEGATIVE_INFINITY;
+  private nextRestartAt = Number.NEGATIVE_INFINITY;
+  private restartGapMs = FIRST_RESTART_GAP_MS;
+  private restartTimer?: NodeJS.Timeout;
 
   constructor(private readonly options: SceneRelayOptions) {}
 
@@ -85,7 +89,6 @@ export class SceneRelay {
     if (dropped === 0) return;
     this.resources.splice(0, dropped);
     this.firstResource += dropped;
-    this.restart();
   }
 
   addScene({ width, height, bytes }: Omit<Scene, "id">): void {
@@ -109,9 +112,9 @@ export class SceneRelay {
       inFlight: 0,
       notBefore: 0,
       isEncoding: false,
+      isMissingResources: false,
     };
     this.viewers.set(id, viewer);
-    if (this.firstResource > 0) this.restart();
     this.pump(viewer);
   }
 
@@ -132,14 +135,24 @@ export class SceneRelay {
   }
 
   close(): void {
+    clearTimeout(this.restartTimer);
     for (const id of [...this.viewers.keys()]) this.leave(id);
     this.reset();
   }
 
   private restart(): void {
+    if (this.restartTimer) return;
     const now = Date.now();
-    if (now - this.lastRestartAt < RESTART_AT_MOST_EVERY_MS) return;
-    this.lastRestartAt = now;
+    if (now < this.nextRestartAt) {
+      this.restartTimer = setTimeout(() => {
+        this.restartTimer = undefined;
+        if ([...this.viewers.values()].some(({ isMissingResources }) => isMissingResources)) this.restart();
+      }, this.nextRestartAt - now);
+      return;
+    }
+    if (now - this.nextRestartAt > LONGEST_RESTART_GAP_MS) this.restartGapMs = FIRST_RESTART_GAP_MS;
+    this.nextRestartAt = now + this.restartGapMs;
+    this.restartGapMs = Math.min(this.restartGapMs * 2, LONGEST_RESTART_GAP_MS);
     this.options.restartStream();
   }
 
@@ -159,6 +172,9 @@ export class SceneRelay {
       }, waitMs);
       return;
     }
+    const expected = step.isReset ? 0 : viewer.nextResource;
+    viewer.isMissingResources = step.from > expected || (!step.isReset && viewer.isMissingResources);
+    if (viewer.isMissingResources) this.restart();
     void this.advance(viewer, step);
   }
 

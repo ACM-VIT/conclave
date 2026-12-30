@@ -35,7 +35,7 @@ The page has one size for everyone. It follows the stage of the person who share
 
 - The renderer and its wire version belong to the engine, so they are fetched from the session by hash and never vendored.
 - Built-in fonts come from Cloudflare without CORS headers, so the SFU serves them, and only the names a page asked for. A page with Chinese, Japanese or Korean text costs one 6 MB font, cached afterwards.
-- Resources of the current document are kept up to 24 MB, so that people can join late. Past that the oldest are dropped and the stream starts again, at most every 30 seconds.
+- Resources of the current document are kept up to 24 MB, so that people can join late. Past that the oldest are dropped, and the stream starts again once someone misses one of them. The wait between two starts grows from 30 seconds to 8 minutes, because a page that never fits would otherwise reload for everyone all the time.
 - Scrolling costs each viewer about 225 KB a second. With many viewers the frames come further apart, so all sessions on one SFU together stay under 1,500 messages a second.
 - Cloudflare refuses `keep_alive` for Kitesurf. The SFU keeps the connection busy and ends the session itself after half an hour without use.
 - `Kitesurf.*` commands are not part of the documented Browser Run API, though Cloudflare's own command line client uses them through it by default. If they go away, the shared browser needs the Chromium backend.
