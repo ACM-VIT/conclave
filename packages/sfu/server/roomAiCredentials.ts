@@ -135,7 +135,10 @@ export class RoomAiCredentials {
     const provider = featureProvider(feature, patch.model ?? current.model);
     const ownsKey = !getProviderApiKey(env, provider) && provider !== "elevenlabs" && this.#keys.get(provider)?.ownerId === actorId;
     if (!isHost && !ownsKey) throw new Error("Only a host or this provider's key contributor can change these settings.");
-    if (patch.model !== undefined && !this.#mayUseModel(feature, patch.model, env))
+    const saved = this.#features[feature]?.model;
+    const model = patch.model ?? saved;
+    const needsModel = model !== undefined && (model !== saved || patch.enabled === true);
+    if (needsModel && !this.#mayUseModel(feature, model, env))
       throw new Error("This key can't use that model. Choose another one.");
     this.#features[feature] = { ...this.#features[feature], ...patch };
   }

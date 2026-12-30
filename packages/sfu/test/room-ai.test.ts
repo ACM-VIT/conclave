@@ -272,7 +272,11 @@ describe("room AI credentials", () => {
     keys.set("openai", "sk-sol-only", "host", true, {}, solOnly);
     expect(judge()).toMatchObject({ model: "gpt-6-luna", enabled: false });
     expect(judge({ OPENAI_API_KEY: "sk-deployment" }).enabled).toBe(true);
+    keys.configureFeature("answers", { model: "gpt-6-luna", enabled: false, timeoutMs: 4_000 }, "host", true);
+    expect(judge()).toMatchObject({ model: "gpt-6-luna", enabled: false, timeoutMs: 4_000 });
+    expect(() => keys.configureFeature("answers", { enabled: true }, "host", true)).toThrow("can't use that model");
     keys.set("openai", "sk-text", "host", true);
+    keys.configureFeature("answers", { enabled: true }, "host", true);
     expect(judge()).toMatchObject({ model: "gpt-6-luna", enabled: true });
   });
 
