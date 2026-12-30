@@ -2,6 +2,7 @@ package conclave.module
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -114,5 +115,23 @@ class GroupedRowsBridgeTests {
         stage.settle()
         assertEquals(bar, stage.tagged("bar").boundsInRoot)
         assertEquals(first.left, stage.tagged("title").boundsInRoot.left)
+    }
+
+    @Test fun goingBackInsideAPanelDoesNotStartItsRequestsAgain() {
+        var page by mutableStateOf("Activities")
+        var starts = 0
+        stage.show {
+            InCallPage(title = page, variant = InCallPageVariant.Overlay, hasComposer = false, miniTile = null, onClose = {}, onMounted = {},
+                onDisposed = {}, contentMode = InCallPageContent.lazyList) {
+                LaunchedEffect(Unit) { starts += 1 }
+                Text(page)
+            }
+        }
+        stage.settle()
+        page = "Whiteboard"
+        stage.settle()
+        page = "Activities"
+        stage.settle()
+        assertEquals(1, starts)
     }
 }

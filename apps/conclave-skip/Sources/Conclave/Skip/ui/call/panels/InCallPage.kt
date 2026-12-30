@@ -32,7 +32,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -194,9 +193,7 @@ internal fun InCallPage(
                     )) {
                         if (lazyList) {
                             Column(Modifier.fillMaxSize().testTag("panel.body")) {
-                                key(title) {
-                                    content(PaddingValues(top = reservation.top, bottom = reservation.bottom + composerClearance))
-                                }
+                                content(PaddingValues(top = reservation.top, bottom = reservation.bottom + composerClearance))
                             }
                         } else {
                             Column(
