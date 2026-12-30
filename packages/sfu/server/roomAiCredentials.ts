@@ -111,8 +111,10 @@ export class RoomAiCredentials {
     const singlePurpose = contributed.find((id) => !isTextProvider(featureProvider(feature, id)));
     if (singlePurpose) return singlePurpose;
     const provider = featureProvider(feature, model);
-    const hasKey = getProviderApiKey(env, provider) || (provider !== "elevenlabs" && this.#keys.has(provider));
-    return hasKey ? model : contributed[0] ?? model;
+    if (getProviderApiKey(env, provider)) return model;
+    const key = provider === "elevenlabs" ? undefined : this.#keys.get(provider);
+    if (key && (AI_FEATURES[feature].kind !== "text" || model === this.#chosenModel)) return model;
+    return key?.textModel ?? contributed[0] ?? model;
   }
 
   configureFeature(feature: AiFeature, input: unknown, actorId: string, isHost: boolean, env: AiEnvironment = {}): void {

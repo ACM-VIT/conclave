@@ -14,9 +14,10 @@ People add AI keys in the middle of a meeting, often while a feature waits for o
 - The SFU asks the provider about a key before it stores it. The room never holds a key the provider refused or could not confirm.
 - A check must not cost money. OpenAI, Anthropic, Cloudflare and TypeSafe are asked for their model lists. Sarvam has no such list, so it gets a language request with an empty body: a wrong key is refused before the body is read, and a right one is told the body is invalid.
 - For OpenAI and Anthropic only 401 means a wrong key. 403 and 429 come from keys that are real but limited, and those may still work for the feature that needs them. Cloudflare answers 400 and 404 for a wrong account ID, so those count as wrong too.
-- A feature nobody chose a model for uses a company that has a key. A model somebody chose is never changed.
+- Only an answer that proves the key counts as a yes. An unexpected answer, such as a missing page, counts as "could not confirm".
+- A feature nobody chose a model for uses a company that has a key, and a model that key can use. A model somebody chose is never changed.
 - The model that came with a key is not a choice. It changes when that key is replaced and goes when the key is removed.
-- When someone changes a key while another check for the same company runs, the later request wins and the older check is dropped.
+- A saved key, a removal or an ended session drops every check for the same company that started earlier. A check that only started, or failed, drops nothing. Otherwise anyone in the room could block a good key by sending bad ones.
 - A company that does one job (Sarvam listens, Cloudflare and TypeSafe judge answers) is used for that job as soon as its key is added, unless somebody chose a model. Nobody adds such a key for another reason.
 
 ## Consequences

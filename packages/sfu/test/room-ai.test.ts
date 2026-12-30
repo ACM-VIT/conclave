@@ -260,6 +260,21 @@ describe("room AI credentials", () => {
     }
   });
 
+  it("gives a feature nobody configured a model its key can use, whatever chat uses", () => {
+    const keys = new RoomAiCredentials();
+    const model = (feature: AiFeature, env = {}) =>
+      resolveAiFeatureSettings({}, feature, keys.effectiveFeatureSettings(env)).model;
+    keys.configureFeature("assistant", { model: "gpt-5.6-terra" }, "host", true);
+    keys.set("openai", "sk-first", "alice", false, {}, "gpt-6-luna");
+    expect(model("assistant")).toBe("gpt-5.6-terra");
+    expect(model("minutes")).toBe("gpt-6-luna");
+    expect(model("questions")).toBe("gpt-6-luna");
+    expect(model("minutes", { OPENAI_API_KEY: "sk-deployment" })).toBe("gpt-6.1-sol");
+    keys.set("openai", "sk-audio-only", "alice", false, {}, null);
+    keys.set("anthropic", "sk-ant-second", "alice", false);
+    expect(model("minutes")).toBe("claude-sonnet-5-5");
+  });
+
   it("never changes a model somebody chose", () => {
     const keys = new RoomAiCredentials();
     keys.set("sarvam", "speech-fixture", "alice", false);
