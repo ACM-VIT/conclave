@@ -79,7 +79,7 @@ export default function DevVideoEffectsDiagnostic() {
     void prewarmVideoEffectsAssets({
       segmentation: true,
       face: true,
-      backgrounds: ["office", "beach"],
+      backgrounds: ["copper-kitchen", "lemon-terrace"],
       reason: "dev-effects-diagnostic",
     });
   }, [enabled]);
@@ -233,19 +233,19 @@ export default function DevVideoEffectsDiagnostic() {
             </button>
             <button
               type="button"
-              data-testid="video-effects-diagnostic-office"
-              onClick={() => setDiagnosticBackground("office")}
+              data-testid="video-effects-diagnostic-kitchen"
+              onClick={() => setDiagnosticBackground("copper-kitchen")}
               className={diagnosticButtonClass}
             >
-              Office
+              Kitchen
             </button>
             <button
               type="button"
-              data-testid="video-effects-diagnostic-beach"
-              onClick={() => setDiagnosticBackground("beach")}
+              data-testid="video-effects-diagnostic-terrace"
+              onClick={() => setDiagnosticBackground("lemon-terrace")}
               className={diagnosticButtonClass}
             >
-              Beach
+              Terrace
             </button>
             <button
               type="button"
@@ -268,7 +268,7 @@ export default function DevVideoEffectsDiagnostic() {
               onClick={() =>
                 setEffects((current) => ({
                   ...current,
-                  background: "office",
+                  background: "copper-kitchen",
                   filter: "sparkles",
                   style: "glow",
                 }))
