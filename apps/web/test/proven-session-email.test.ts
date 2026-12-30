@@ -73,8 +73,10 @@ beforeEach(async () => {
     if (/\/(certs|auth\/keys)$/.test(url)) return Response.json({ keys: [jwk] });
     if (/oauth\/(v1\/)?token$/.test(url)) return Response.json({ access_token: "access", token_type: "Bearer" });
     if (/oauth\/(v1\/)?userinfo$/.test(url)) return Response.json(userinfo);
-    if (url.includes("/routing/rooms/")) return Response.json({ roomId: "room", local: true, owner: { instanceUrl: sfu } });
-    if (url.endsWith("/status")) return Response.json({ healthy: true });
+    if (url.includes("/routing/entries/")) return Response.json({
+      roomId: "room", registryMode: "local", accepting: true, draining: false, local: true,
+      assignment: { instanceId: "sfu", instanceUrl: sfu }, rtpCapabilities: null,
+    });
     return Response.json({ success: true });
   });
   vi.resetModules();

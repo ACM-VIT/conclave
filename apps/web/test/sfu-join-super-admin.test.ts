@@ -40,7 +40,7 @@ const join = async (user: { email: string }) => {
 };
 
 describe("join token super admin authorization", () => {
-  it("bounds routing and placement response bodies when an upstream stalls after headers", async () => {
+  it("bounds the routing answer when an upstream stalls after headers", async () => {
     vi.stubGlobal("fetch", vi.fn(async (_url: string, options: RequestInit) => ({
       ok: true,
       status: 200,
@@ -127,25 +127,14 @@ describe("join token identity", () => {
     expect(await userIdIn({ roomId: "another-room" })).not.toBe(onStage);
   });
 
-  it.each(["refuse", "drop"])(
-    "names a webinar attendee in the webinar's room when the owner lookups %s and only the placement answers",
+  it.each(["refuses", "drops"])(
+    "names a webinar attendee in the webinar's room when the first request %s and the next one answers",
     async (failure) => {
       getSession.mockResolvedValue({ user: { id: "u1", email: "me@example.com", name: "Me" } });
-      vi.stubGlobal("fetch", vi.fn(async (input: string) => {
-        const { pathname } = new URL(input);
-        if (pathname.startsWith("/routing/rooms/")) {
-          if (failure === "drop") throw new Error("connection lost");
-          return Response.json({ error: "Room routing lookup failed" }, { status: 503 });
-        }
-        if (pathname === "/routing/placements/conclave/town-hall") {
-          return Response.json({
-            local: true,
-            requestedRoomId: "town-hall",
-            roomId: "sched-0a1b2c3d",
-            assignment: { kind: "placement", instanceId: "a", instanceUrl: "http://localhost:3031" },
-          });
-        }
-        return Response.json({ instanceId: "a", healthy: true });
+      const answers = owningSfu({ "town-hall": "sched-0a1b2c3d" });
+      vi.stubGlobal("fetch", vi.fn(answers).mockImplementationOnce(async () => {
+        if (failure === "drops") throw new Error("connection lost");
+        return Response.json({ error: "Room registry unavailable" }, { status: 503 });
       }));
 
       expect(await userIdIn({ roomId: "town-hall", joinMode: "webinar_attendee" })).toBe(
