@@ -1,0 +1,61 @@
+# 0073. The shared browser is drawn by Conclave
+
+- Status: Proposed
+- Date: 2026-12-30
+
+## Context
+
+A Kitesurf session was shown by putting Cloudflare's Live View page in an iframe. That page is the DevTools screencast panel. It brings its own toolbar, which our label covered. It asks for JPEG frames at the size of whoever opened it, and in Kitesurf that request also resizes the page itself, so each viewer changed the page for the others. The picture was soft, because Kitesurf ignores the device scale factor. Everyone held the same link, and the link gives full control. A new address opened a new tab, which lost the history and reloaded the iframe for everyone.
+
+Kitesurf can also stream the page as drawing commands (`Kitesurf.startSceneStream`) and hands out the matching renderer over the same connection, as WebAssembly without imports. Measured on 2026-12-30 against Cloudflare's public playground, one Wikipedia article at 1600x900:
+
+| | JPEG frames | Drawing commands |
+| --- | --- | --- |
+| First picture | 3.2 s | 0.9 s |
+| Frames while scrolling | 7 a second | 18 a second |
+| One frame | 236 KB | 55 to 73 KB, 35 KB gzipped |
+| Next frame as a change from the last | not possible | 390 bytes for most |
+| Draw time | n/a | 3.4 ms median |
+
+A key press showed up after about 65 ms.
+
+## Decision
+
+The SFU holds the only connection to a Kitesurf session. It starts one scene stream per session, keeps the latest scene and the resources of the current document, and sends them to the people in the meeting over their existing socket. Browsers draw them on a canvas in a worker with the renderer the engine supplied. The engine's link is never sent to anyone.
+
+On the SFU, a worker thread owns that connection, compares and compresses the scenes, and paces them. The main loop, which also carries the calls, only passes finished messages to sockets and checks who may do what.
+
+A viewer gets a full scene first and then changes. Each viewer acknowledges what it drew and has at most two messages under way. One that falls behind skips to the newest scene and never holds up the others. One that could not draw a message is sent everything again.
+
+Input goes to the SFU, which decides who may use the page. Everyone in the meeting can by default, as before, and a host can keep it to the person who shared. Observers and webinar attendees only watch.
+
+The page has one size for everyone. It follows the stage of the person who shared, and other stages fit it inside theirs. Addresses open in the same tab, so back and forward work. A link that asks for a new tab opens in the same view.
+
+## Consequences
+
+- The renderer and its wire version belong to the engine, so they are fetched from the session by hash and never vendored.
+- Built-in fonts come from Cloudflare without CORS headers, so the SFU serves them, and only the names a page asked for. A page with Chinese, Japanese or Korean text costs one 6 MB font, cached afterwards.
+- Resources of the current document are kept up to 24 MB, so that people can join late. Past that the oldest are dropped and the stream starts again, at most every 30 seconds.
+- Scrolling costs each viewer about 225 KB a second. With many viewers the frames come further apart, so all sessions on one SFU together stay under 1,500 messages a second.
+- Cloudflare refuses `keep_alive` for Kitesurf. The SFU keeps the connection busy and ends the session itself after half an hour without use.
+- `Kitesurf.*` commands are not part of the documented Browser Run API, though Cloudflare's own command line client uses them through it by default. If they go away, the shared browser needs the Chromium backend.
+- Kitesurf still has no sound, video, WebGL, touch or input method composition. A double click does not select a word, and the pointer does not change over links.
+- Webinar attendees now see the shared browser, which they did not before. It takes the place of the speaker on their stage.
+- The Chromium backend keeps noVNC. It is the only provider of the standalone browser service now.
+
+## Alternatives considered
+
+- **Keep Live View and move our label:** the size fight, the soft picture and the shared control link stay.
+- **Relay JPEG frames:** simple to draw anywhere, but about 1.7 MB a second for each viewer while scrolling.
+- **Encode the page as video on the SFU:** smooth, but costs CPU for every session on the machine that carries the calls, and blurs text.
+- **Let each viewer connect to Cloudflare with a signed read-only link:** a session has one stream at a time, so viewers would take it from each other.
+- **Do the work on the SFU's main loop:** simpler, but reading, comparing and compressing every scene would compete with the signalling of every call on that SFU.
+
+## Code
+
+- `packages/shared-browser/src/kitesurf/kitesurfSession.ts`: `KitesurfSession`; `packages/shared-browser/src/kitesurf/kitesurfPage.ts`: `KitesurfPage`; `packages/shared-browser/src/kitesurf/sceneEnvelope.ts`
+- `packages/sfu/server/sharedBrowser/engineHost.ts`: `EngineHost`; `packages/sfu/server/sharedBrowser/engineWorker.ts`; `packages/sfu/server/sharedBrowser/sceneRelay.ts`: `SceneRelay`
+- `packages/sfu/server/sharedBrowser/kitesurfBrowsers.ts`: `KitesurfBrowsers`; `packages/sfu/server/sharedBrowser/browserAssets.ts`: `BrowserAssets`; `packages/sfu/server/socket/handlers/kitesurfBrowserHandlers.ts`
+- `packages/meeting-core/src/shared-browser.ts`: `mayUseSharedBrowser`, `pageSizeForStage`; `packages/meeting-core/src/shared-browser-frame.ts`: `packSharedBrowserFrame`, `mixScenes`
+- `apps/web/src/app/lib/shared-browser/scene-painter.ts`: `ScenePainter`; `apps/web/src/app/lib/shared-browser/page-input.ts`: `attachPageInput`; `apps/web/src/app/components/SharedBrowserStage.tsx`
+- `packages/sfu/test/shared-browser-relay.test.ts`; `packages/sfu/test/kitesurf-browser.test.ts`; `packages/shared-browser/test/kitesurf-session.test.ts`; `apps/web/test/shared-browser-stage.test.tsx`; `apps/web/test/shared-browser-painter.test.ts`
