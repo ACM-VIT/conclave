@@ -278,6 +278,20 @@ describe("a call that shows before its media is ready", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
+  it("keeps a screen share that started before its media was ready", async () => {
+    world.sendsTransportsWithJoin = false;
+    const rig = await enter("consumerTransport");
+    await act(async () => rig.rig().media.toggleScreenShare());
+    const shares = () => world.producers.filter((producer) => producer.appData.type === "screen");
+    expect(shares()).toHaveLength(1);
+
+    await releaseAll(rig);
+    expect(rig.rig().state.isPublishingJoinMedia).toBe(false);
+    expect(shares()).toHaveLength(1);
+    expect(shares()[0].closed).toBe(false);
+    expect(rig.rig().state.isScreenSharing).toBe(true);
+  });
+
   it("says the microphone sends only while the path to the server is open", async () => {
     const rig = await enter("sendPath");
     await until("both publishes", () => openProducers().length === 2);
