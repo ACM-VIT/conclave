@@ -569,9 +569,9 @@ private struct SetupStartBar: View {
     var body: some View {
         if let setup = activities.setup {
             VStack(spacing: 6) {
-                ConclaveFloatingActionButton(title: ActivitiesCopy.startTitle(setup), isEnabled: setup.canStart,
-                                             isPending: setup.phase == .starting || setup.phase == .slow,
-                                             identifier: "activities.setup.start") {
+                ConclaveButton(ActivitiesCopy.startTitle(setup), isEnabled: setup.canStart,
+                               isPending: setup.phase == .starting || setup.phase == .slow,
+                               fillsWidth: true, identifier: "activities.setup.start") {
                     activities.startGame()
                 }
                 if let footer = ActivitiesCopy.setupFooter(setup) {
@@ -623,8 +623,8 @@ private struct BrowserLauncherPage: View {
         }
         .navigationTitle(ConclaveStrings.text("Shared Browser"))
         .conclaveFloatingActionBar {
-            ConclaveFloatingActionButton(title: ActivitiesCopy.browserPrimary(browser), isEnabled: browser.isAvailable,
-                                         isPending: browser.phase != .idle, identifier: "activities.browser.primary") {
+            ConclaveButton(ActivitiesCopy.browserPrimary(browser), isEnabled: browser.isAvailable,
+                           isPending: browser.phase != .idle, fillsWidth: true, identifier: "activities.browser.primary") {
                 activities.submitBrowserURL(url)
             }
             .frame(maxWidth: .infinity)

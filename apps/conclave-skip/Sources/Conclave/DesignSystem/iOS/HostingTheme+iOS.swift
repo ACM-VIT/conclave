@@ -39,12 +39,6 @@ enum HostingTheme {
     static let secondButtonEdge = contrastAppearancePair(light: DesignTokens.iosAppSecondButtonEdgeLight,
                                                          dark: DesignTokens.iosAppSecondButtonEdgeDark,
                                                          lightHighContrast: DesignTokens.iosAppSecondButtonEdgeLight)
-    static let floatingActionLabel = Color(uiColor: UIColor { traits in
-        if traits.userInterfaceStyle == .dark {
-            return color(traits.accessibilityContrast == .high ? DesignTokens.coralBrightHighContrast : DesignTokens.coralBright)
-        }
-        return color(DesignTokens.coralDeepHighContrast)
-    })
 
     static let inCallTextSecondary = contrastPair(DesignTokens.iosInCallTextSecondary, DesignTokens.iosInCallTextSecondaryHighContrast)
 
