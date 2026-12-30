@@ -1,16 +1,13 @@
 package conclave.module
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -27,13 +24,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 internal enum class PeopleItemKind {
     Notice, Invite, HostControls, Qa, Header, Person, Waiting, Loading, Footer, Empty,
 
-    Attendee, Watching, AttendeesFooter,
+    Attendee, Watching, AttendeesFooter;
+
+    val isRow: Boolean
+        get() = when (this) {
+            Invite, HostControls, Qa, Person, Waiting, Attendee, Watching -> true
+            else -> false
+        }
 }
 
 internal data class PeopleListItem(
@@ -42,6 +44,7 @@ internal data class PeopleListItem(
     val sectionId: String = "",
     val rowKey: String = "",
     val count: Int = 0,
+    val edges: GroupedRowEdges? = null,
 )
 
 internal fun peopleListItems(snapshot: PeopleSnapshot, sections: List<PeopleSection>, searching: Boolean): List<PeopleListItem> {
@@ -82,7 +85,7 @@ internal fun peopleListItems(snapshot: PeopleSnapshot, sections: List<PeopleSect
         }
     }
     if (searching && sections.isEmpty()) items.add(PeopleListItem("empty", PeopleItemKind.Empty))
-    return items
+    return items.mapIndexed { index, item -> item.copy(edges = groupedRowEdges(items, index) { it.kind.isRow }) }
 }
 
 internal fun peopleHeaderKey(sectionId: String): String = "h:$sectionId"
@@ -231,36 +234,44 @@ private fun PeopleRoot(people: PeoplePresenter, reservation: PaddingValues, onOp
         )
         LazyColumn(state = listState, contentPadding = reservation, modifier = Modifier.fillMaxSize().testTag("people.list")) {
             items(entries, key = { it.key }, contentType = { it.kind }) { item ->
-                when (item.kind) {
-                    PeopleItemKind.Notice -> ConclaveBanner(kind = ConclaveBannerKind.Info, text = conclaveString("ppl_lost_host"),
-                        identifier = "people.lostHost", inCall = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                    PeopleItemKind.Invite -> PeopleInviteRow(snapshot.inviteLink, snapshot.roomLabel)
-                    PeopleItemKind.HostControls -> PeopleHostControlsRow(snapshot.accessSummary, onOpenHostControls)
-                    PeopleItemKind.Qa -> PeopleQaRow(people)
-                    PeopleItemKind.Header -> if (item.sectionId == PeopleSectionID.attendees.rawValue) {
-
-                        WebinarAttendeesHeader(people)
-                    } else {
-
-                        PeopleSectionHeaderRow(people, item.sectionId, item.count, showsActions = !searching)
-                    }
-
-                    PeopleItemKind.Person -> PeopleActionRow(people, item.rowKey, item.sectionId,
-                        if (item.sectionId == PeopleSectionID.raisedHands.rawValue) queueCount else 0)
-
-                    PeopleItemKind.Waiting -> WaitingRow(people, item.rowKey)
-                    PeopleItemKind.Loading -> ConclaveLoadingStatus(identifier = "people.loading", label = conclaveString("ppl_loading"))
-                    PeopleItemKind.Footer -> ConclaveSectionFooter(text = conclaveString(peopleFooterName(item.rowKey)),
-                        identifier = "people.section.${item.sectionId}.footer")
-                    PeopleItemKind.Empty -> ConclaveEmptyStatus(title = conclaveString("ds_no_results"),
-                        body = conclaveString("ppl_no_match", query), icon = ConclaveIcons.SearchFill0, identifier = "people.search.empty")
-                    PeopleItemKind.Attendee -> WebinarAttendeeRow(people, item.rowKey, item.sectionId,
-                        if (item.sectionId == PeopleSectionID.raisedHands.rawValue) queueCount else 0)
-                    PeopleItemKind.Watching -> WebinarWatchingRow(people)
-                    PeopleItemKind.AttendeesFooter -> WebinarAttendeesFooter(people, snapshot)
+                GroupedRowPlace(item.edges) {
+                    PeopleItem(people, snapshot, item, query, searching, opensPage = item.key == entries.first().key, queueCount, onOpenHostControls)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun LazyItemScope.PeopleItem(
+    people: PeoplePresenter, snapshot: PeopleSnapshot, item: PeopleListItem, query: String, searching: Boolean, opensPage: Boolean,
+    queueCount: Int, onOpenHostControls: () -> Unit,
+) {
+    val sectionQueue = if (item.sectionId == PeopleSectionID.raisedHands.rawValue) queueCount else 0
+    when (item.kind) {
+        PeopleItemKind.Notice -> ConclaveBanner(kind = ConclaveBannerKind.Info, text = conclaveString("ppl_lost_host"),
+            identifier = "people.lostHost", inCall = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        PeopleItemKind.Invite -> PeopleInviteRow(snapshot.inviteLink, snapshot.roomLabel)
+        PeopleItemKind.HostControls -> GroupedActionRow(conclaveString("ppl_host_controls"), "people.hostControls", onOpenHostControls,
+            value = conclaveString(peopleAccessSummaryName(snapshot.accessSummary)), icon = ConclaveIcons.ShieldPersonFill1)
+        PeopleItemKind.Qa -> GroupedActionRow(conclaveString("ppl_qa"), "people.qa", { people.openQuestionsAndAnswers() },
+            icon = ConclaveIcons.QuizFill1, trailing = { PeopleQaNewCount(people) })
+        PeopleItemKind.Header -> if (item.sectionId == PeopleSectionID.attendees.rawValue) {
+            WebinarAttendeesHeader(people, opensPage)
+        } else {
+            PeopleSectionHeaderRow(people, item.sectionId, item.count, showsActions = !searching, opensPage)
+        }
+        PeopleItemKind.Person -> PeopleActionRow(people, item.rowKey, item.sectionId, sectionQueue)
+        PeopleItemKind.Waiting -> WaitingRow(people, item.rowKey)
+        PeopleItemKind.Loading -> ConclaveLoadingStatus(identifier = "people.loading", label = conclaveString("ppl_loading"))
+        PeopleItemKind.Footer -> GroupedRowFooter(text = conclaveString(peopleFooterName(item.rowKey)),
+            identifier = "people.section.${item.sectionId}.footer")
+        PeopleItemKind.Empty -> ConclaveEmptyStatus(title = conclaveString("ds_no_results"),
+            body = conclaveString("ppl_no_match", query), icon = ConclaveIcons.SearchFill0, identifier = "people.search.empty",
+            modifier = Modifier.fillParentMaxHeight())
+        PeopleItemKind.Attendee -> WebinarAttendeeRow(people, item.rowKey, item.sectionId, sectionQueue)
+        PeopleItemKind.Watching -> WebinarWatchingRow(people)
+        PeopleItemKind.AttendeesFooter -> WebinarAttendeesFooter(people, snapshot)
     }
 }
 
@@ -287,34 +298,8 @@ internal fun peopleAccessSummaryName(raw: String): String = when (raw) {
 @Composable
 private fun PeopleInviteRow(link: String, roomLabel: String) {
     val context = LocalContext.current
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("ds_share_invite"), line = "people.invite") },
-        leadingContent = { Icon(ConclaveIcons.ShareFill0, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.clickable(role = Role.Button) { stageShareMeetingLink(context, link, roomLabel) }.testTag("people.invite"),
-    )
-}
-
-@Composable
-private fun PeopleHostControlsRow(accessSummary: String, onOpen: () -> Unit) {
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("ppl_host_controls"), line = "people.hostControls") },
-        supportingContent = { ConclaveText(conclaveString(peopleAccessSummaryName(accessSummary)), line = "people.hostControls.value") },
-        leadingContent = { Icon(ConclaveIcons.ShieldPersonFill0, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.clickable(role = Role.Button) { onOpen() }.testTag("people.hostControls"),
-    )
-}
-
-@Composable
-private fun PeopleQaRow(people: PeoplePresenter) {
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("ppl_qa"), line = "people.qa") },
-        leadingContent = { Icon(ConclaveIcons.QuizFill0, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        trailingContent = { PeopleQaNewCount(people) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.clickable(role = Role.Button) { people.openQuestionsAndAnswers() }.testTag("people.qa"),
-    )
+    GroupedActionRow(conclaveString("ds_share_invite"), "people.invite", { stageShareMeetingLink(context, link, roomLabel) },
+        icon = ConclaveIcons.ShareFill0)
 }
 
 @Composable

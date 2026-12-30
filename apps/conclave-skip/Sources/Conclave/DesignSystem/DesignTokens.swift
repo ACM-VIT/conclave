@@ -93,7 +93,7 @@ enum DesignTokens {
     static let iosInCallLabelScrimHighContrast: Int64 = 0xCC000000
     static let iosInCallScrim: Int64 = 0xB3000000
     static let iosInCallCoralFill: Int64 = 0xFFF95F4A
-    static let iosInCallOnCoral: Int64 = 0xFF0A0A0B
+    static let iosInCallOnCoral: Int64 = 0xFFFFFFFF
     static let iosInCallOnCoralHighContrast: Int64 = 0xFF000000
     static let iosInCallCoralText: Int64 = 0xFFFF7D66
     static let iosInCallCoralTextHighContrast: Int64 = 0xFFFF8C75
@@ -209,7 +209,7 @@ enum DesignTokens {
     static let androidInCallPrimary: Int64 = 0xFFFF7D66
     static let androidInCallOnPrimary: Int64 = 0xFF0A0A0B
     static let androidInCallPrimaryContainer: Int64 = 0xFFF95F4A
-    static let androidInCallOnPrimaryContainer: Int64 = 0xFF0A0A0B
+    static let androidInCallOnPrimaryContainer: Int64 = 0xFFFFFFFF
     static let androidInCallInversePrimary: Int64 = 0xFFB94333
     static let androidInCallSecondary: Int64 = 0xFFA1A1AA
     static let androidInCallOnSecondary: Int64 = 0xFF18181B

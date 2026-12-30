@@ -344,6 +344,7 @@ private fun ChatBubbleText(row: ChatRowModel, tone: ConclaveBubbleTone, actions:
     Text(
         text,
         style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Simple, hyphens = Hyphens.None),
+        fontWeight = if (tone.usesCoralFill) FontWeight.Medium else null,
         modifier = semantics,
     )
 }

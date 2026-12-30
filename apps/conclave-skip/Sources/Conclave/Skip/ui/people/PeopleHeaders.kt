@@ -38,30 +38,32 @@ internal fun peopleHeaderCanHaveActions(sectionId: String): Boolean =
         sectionId == PeopleSectionID.inMeeting.rawValue || sectionId == PeopleSectionID.panelists.rawValue
 
 @Composable
-internal fun PeopleSectionHeaderRow(people: PeoplePresenter, sectionId: String, count: Int, showsActions: Boolean) {
+internal fun PeopleSectionHeaderRow(people: PeoplePresenter, sectionId: String, count: Int, showsActions: Boolean, opensPage: Boolean) {
     val title = conclaveString(peopleSectionTitleName(sectionId))
     val identifier = "people.section.$sectionId.header"
     if (!showsActions || !peopleHeaderCanHaveActions(sectionId)) {
-        ConclaveSectionHeader(title = title, identifier = identifier, count = count)
+        GroupedRowHeader(title, identifier, opensPage, count)
     } else {
-        PeopleSectionHeaderWithActions(people, sectionId, count, title, identifier)
+        PeopleSectionHeaderWithActions(people, sectionId, count, title, identifier, opensPage)
     }
 }
 
 @Composable
-private fun PeopleSectionHeaderWithActions(people: PeoplePresenter, sectionId: String, count: Int, title: String, identifier: String) {
+private fun PeopleSectionHeaderWithActions(people: PeoplePresenter, sectionId: String, count: Int, title: String, identifier: String,
+                                            opensPage: Boolean) {
     val actions = people.headerActions
     if (!actions.hasActions(sectionId)) {
-        ConclaveSectionHeader(title = title, identifier = identifier, count = count)
+        GroupedRowHeader(title, identifier, opensPage, count)
     } else if (LocalDensity.current.fontScale >= 1.5f) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)) {
             PeopleHeaderHeading(title, count, identifier, Modifier.heightIn(min = 48.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PeopleHeaderButtons(people, sectionId, actions)
             }
         }
     } else {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp).heightIn(min = 48.dp),
+        val around = if (sectionId == PeopleSectionID.waiting.rawValue) 8.dp else 0.dp
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = around, bottom = around).heightIn(min = 48.dp),
             verticalAlignment = Alignment.CenterVertically) {
             PeopleHeaderHeading(title, count, identifier, Modifier.weight(1f))
             PeopleHeaderButtons(people, sectionId, actions)

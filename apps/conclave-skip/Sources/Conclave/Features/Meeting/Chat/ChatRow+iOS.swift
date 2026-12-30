@@ -336,7 +336,7 @@ private struct ChatBubbleText: View {
         Group {
 
             Text(attributed)
-                .font(.body)
+                .font(row.bubbleTone.usesCoralFill ? .body.weight(.medium) : .body)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
         }

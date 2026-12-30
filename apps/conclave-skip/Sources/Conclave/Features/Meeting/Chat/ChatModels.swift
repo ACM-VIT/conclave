@@ -235,8 +235,7 @@ struct ChatRowModel: Equatable, Identifiable {
     }
 
     var bubbleTone: ConclaveBubbleTone {
-        if privacy != ChatPrivacy.everyone { return ConclaveBubbleTone.privateMessage }
-        return isOwn ? ConclaveBubbleTone.own : ConclaveBubbleTone.peer
+        isOwn ? ConclaveBubbleTone.own : ConclaveBubbleTone.peer
     }
 }
 

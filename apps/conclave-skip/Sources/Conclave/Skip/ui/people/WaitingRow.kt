@@ -3,14 +3,12 @@ package conclave.module
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,7 +22,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal data class WaitingRowTexts(
@@ -57,7 +54,7 @@ internal fun peopleReasonOf(context: Context, reason: String): String = when (re
 }
 
 @Composable
-internal fun WaitingRow(people: PeoplePresenter, rowKey: String, modifier: Modifier = Modifier) {
+internal fun WaitingRow(people: PeoplePresenter, rowKey: String) {
     val entry = people.waiting.entry(rowKey)
     val model = entry.model
     val context = LocalContext.current
@@ -68,17 +65,15 @@ internal fun WaitingRow(people: PeoplePresenter, rowKey: String, modifier: Modif
     val stacked = LocalDensity.current.fontScale >= 1.5f
 
     SideEffect { people.recompose?.record("${PeopleSectionID.waiting.rawValue}:${model.id}") }
-    ListItem(
-        headlineContent = {
-            ConclaveText(texts.name, line = "$identifier.name", maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { if (texts.state.isNotEmpty()) stateDescription = texts.state })
-        },
-        supportingContent = if (stacked) { { WaitingRowButtons(people, model, texts, identifier) } } else null,
-        leadingContent = { ConclaveAvatar(identity, ConclaveAvatarSize.row.diameter.dp) },
-        trailingContent = if (stacked) null else { { WaitingRowButtons(people, model, texts, identifier) } },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = modifier.heightIn(min = 56.dp).testTag(identifier),
-    )
+    GroupedRow(
+        Modifier.testTag(identifier),
+        leading = { ConclaveAvatar(identity, ConclaveAvatarSize.row.diameter.dp) },
+        trailing = if (stacked) null else { { WaitingRowButtons(people, model, texts, identifier) } },
+    ) {
+        PersonRowText(texts.name, detail = null, identifier,
+            nameModifier = Modifier.semantics { if (texts.state.isNotEmpty()) stateDescription = texts.state })
+        if (stacked) WaitingRowButtons(people, model, texts, identifier)
+    }
 }
 
 @Composable
@@ -91,7 +86,7 @@ private fun WaitingRowButtons(people: PeoplePresenter, model: WaitingRowModel, t
             },
             contentAlignment = Alignment.Center,
         ) {
-            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            GroupedRowSpinner(shown = true)
         }
     } else {
         val scheme = MaterialTheme.colorScheme
@@ -108,6 +103,7 @@ private fun WaitingRowButtons(people: PeoplePresenter, model: WaitingRowModel, t
             FilledTonalButton(
                 onClick = { people.perform(PersonActionID.admit, rowId = model.id, source = PeopleActionSource.rowMenu) },
                 enabled = model.isEnabled,
+                contentPadding = PaddingValues(horizontal = 16.dp),
                 modifier = Modifier.heightIn(min = 48.dp).testTag("$identifier.admit")
                     .semantics { contentDescription = texts.admitLabel },
             ) {

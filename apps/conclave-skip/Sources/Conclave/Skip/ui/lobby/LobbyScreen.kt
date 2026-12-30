@@ -335,14 +335,7 @@ private fun LobbyAudioRow(premeeting: PremeetingPresenter, showsDivider: Boolean
     }
     if (showRoutes) {
         val rows = LobbyRouteRows.rows(audio) { kind -> conclaveStringOf(context, LobbyRouteRows.resourceName(kind)) }
-        RouteDialog(
-            rows = rows,
-            onSelect = { kind ->
-                premeeting.selectAudioOutput(kind = kind)
-                showRoutes = false
-            },
-            onDismiss = { showRoutes = false },
-        )
+        LobbyRouteSheet(rows, onSelect = { kind -> premeeting.selectAudioOutput(kind = kind) }, onDismiss = { showRoutes = false })
     }
 }
 
