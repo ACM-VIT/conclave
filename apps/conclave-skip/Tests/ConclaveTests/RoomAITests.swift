@@ -105,22 +105,95 @@ struct RoomAITests {
         #expect(cloudflare.begin())
     }
 
-    @Test func aRefusedKeyStaysInTheFieldWithTheReason() async {
+    @Test func aRefusedKeyStaysInTheFieldWithTheReason() async throws {
         let presenter = Self.presenter()
         presenter.perform = { _ in RoomAIConfigureResponse(state: nil, error: "OpenAI didn't accept this key.") }
-        let editor = presenter.editor(for: .openai)
+        presenter.openKey(.openai, on: .panel)
+        let editor = try #require(presenter.request(on: .panel)).editor
         editor.editKey(Self.openAIKey)
-        #expect(await !presenter.addKey(editor))
+        await presenter.addRequestedKey()
         #expect(editor.problem == .refused && editor.refusal == "OpenAI didn't accept this key." && editor.key == Self.openAIKey)
         presenter.perform = { _ in RoomAIConfigureResponse.unanswered }
-        #expect(await !presenter.addKey(editor) && editor.problem == .notSaved)
+        await presenter.addRequestedKey()
+        #expect(editor.problem == .notSaved && presenter.request != nil)
         presenter.perform = { command in
             #expect(command.payload(roomId: "abc") == RoomAIConfigureRequest(roomId: "abc", provider: "openai", apiKey: Self.openAIKey,
                                                                              remove: nil, feature: nil, settings: nil))
             return RoomAIConfigureResponse(state: Self.room([.openai]), error: nil)
         }
-        #expect(await presenter.addKey(editor))
-        #expect(editor.key.isEmpty && presenter.keyStatus(.openai) == .mine)
+        await presenter.addRequestedKey()
+        #expect(editor.key.isEmpty && presenter.keyStatus(.openai) == .mine && presenter.request == nil)
+    }
+
+    @Test func aStoredKeySaysWhoAddedItAndClosesOnceItIsGone() async throws {
+        let presenter = Self.presenter(Self.room([.openai], owner: "bob"), isHost: true)
+        presenter.openKey(.openai, on: .panel)
+        #expect(try #require(presenter.request(on: .panel)).status == .added && presenter.canRemoveKey(.openai))
+        presenter.perform = { _ in RoomAIConfigureResponse(state: nil, error: "Try again.") }
+        await presenter.removeKey(.openai)
+        #expect(presenter.failure == "openai" && presenter.request != nil)
+        presenter.perform = { _ in RoomAIConfigureResponse(state: RoomAIState(), error: nil) }
+        await presenter.removeKey(.openai)
+        #expect(presenter.request == nil && presenter.keyStatus(.openai) == .missing)
+    }
+
+    @Test func someoneElsesKeyTakesThePlaceOfTheFormForThatCompany() throws {
+        let presenter = Self.presenter()
+        presenter.openKey(.anthropic, on: .panel)
+        presenter.applyRoom(Self.room([.openai], owner: "bob"))
+        #expect(try #require(presenter.request).status == .missing, "another company's key changes nothing here")
+        presenter.applyRoom(Self.room([.openai, .anthropic], owner: "bob"))
+        #expect(try #require(presenter.request).status == .added)
+    }
+
+    @Test func aCheckGoesOnWhileTheSheetIsClosed() async throws {
+        let presenter = Self.presenter()
+        var answer: CheckedContinuation<RoomAIConfigureResponse, Never>?
+        presenter.perform = { _ in await withCheckedContinuation { answer = $0 } }
+        presenter.openKey(.openai, on: .panel)
+        let first = try #require(presenter.request)
+        first.editor.editKey(Self.openAIKey)
+        let check = Task { await presenter.addRequestedKey() }
+        while answer == nil { await Task.yield() }
+        presenter.cancelRequest(id: first.id)
+        presenter.openKey(.openai, on: .panel)
+        let second = try #require(presenter.request)
+        #expect(second.id != first.id && second.editor.isChecking)
+        answer?.resume(returning: RoomAIConfigureResponse(state: Self.room([.openai]), error: nil))
+        await check.value
+        #expect(presenter.request == nil && presenter.keyStatus(.openai) == .mine)
+        presenter.applyRoom(RoomAIState())
+        presenter.openKey(.openai, on: .panel)
+        #expect(try #require(presenter.request).editor.canSubmit == false && presenter.request?.editor.isBusy == false)
+    }
+
+    @Test func aClosedSheetForgetsTheKeyInIt() throws {
+        let presenter = Self.presenter()
+        presenter.openKey(for: .assistant, on: .panel)
+        try #require(presenter.request).editor.editKey(Self.openAIKey)
+        presenter.hostDidClose(.panel)
+        #expect(presenter.request == nil)
+        presenter.openKey(for: .assistant, on: .panel)
+        #expect(try #require(presenter.request).editor.key.isEmpty)
+    }
+
+    @Test func aKeyNamesThePersonWhoAddedItWhileTheyAreKnown() {
+        let state = MeetingState()
+        state.displayNames = ["bob#second": "Maya Rao"]
+        let presenter = Self.presenter(Self.room([.openai], owner: "bob#first"))
+        presenter.personName = { state.knownDisplayName(for: $0) }
+        #expect(presenter.keyOwnerName(.openai) == "Maya Rao")
+        #expect(presenter.keyOwnerName(.sarvam) == nil)
+        state.displayNames = [:]
+        #expect(presenter.keyOwnerName(.openai) == nil)
+        presenter.applyRoom(Self.room([.openai]))
+        #expect(presenter.keyOwnerName(.openai) == nil)
+    }
+
+    @Test func aFeatureThatHasItsKeyOpensNothing() {
+        let presenter = Self.presenter(Self.room([.openai]))
+        presenter.openKey(for: .assistant, on: .panel)
+        #expect(presenter.request == nil)
     }
 
     @Test(arguments: [
@@ -133,6 +206,32 @@ struct RoomAITests {
     ])
     func aKeyShowsOnlyItsKnownStartAndItsLastFour(key: String, shown: String) {
         #expect(RoomAIKeyPolicy.shortForm(key) == shown)
+    }
+
+    @Test func theShortFormWaitsForAPasteOrForYouToLeaveTheField() {
+        let editor = RoomAIKeyEditor(choices: [.openai])
+        for count in 1...Self.openAIKey.count { editor.editKey(String(Self.openAIKey.prefix(count))) }
+        #expect(editor.shortForm.isEmpty, "typing by hand shows dots as before")
+        editor.leaveKey()
+        #expect(editor.shortForm.hasSuffix("mnop"))
+        editor.editKey(Self.openAIKey + "q")
+        #expect(editor.shortForm.isEmpty)
+        editor.editKey("")
+        editor.pasteKey(" " + Self.openAIKey + "\n")
+        #expect(editor.key == Self.openAIKey && editor.shortForm.hasSuffix("mnop"))
+        editor.editKey("")
+        editor.editKey(Self.openAIKey)
+        #expect(editor.shortForm.hasSuffix("mnop"), "a paste from the keyboard counts too")
+    }
+
+    @Test func aFeatureNamesTheCompanyOnceTheKeyDoes() {
+        let editor = RoomAIKeyEditor(choices: [.openai, .anthropic])
+        #expect(editor.recognized == nil)
+        editor.editKey(Self.anthropicKey)
+        #expect(editor.recognized == .anthropic)
+        editor.editKey("hello")
+        #expect(editor.recognized == nil)
+        #expect(RoomAIKeyEditor(choices: [.openai]).recognized == .openai)
     }
 
     @Test func theFormAsksForTheSecondKeyBeforeItCarriesOn() async throws {
@@ -226,16 +325,18 @@ struct RoomAITests {
         #expect(changed == ["minutes gpt-6-astra", "questions gpt-6-astra"])
     }
 
-    @Test func aNewCallForgetsTheLastOne() async {
+    @Test func aNewCallForgetsTheLastOne() async throws {
         let presenter = Self.presenter()
-        let editor = presenter.editor(for: .openai)
-        editor.editKey(Self.openAIKey)
+        presenter.openKey(.openai, on: .panel)
+        try #require(presenter.request).editor.editKey(Self.openAIKey)
         presenter.perform = { _ in
             presenter.apply(RoomAIInputs.make(callSession: 2, userId: "me", isHost: false))
             return RoomAIConfigureResponse(state: Self.room([.openai]), error: nil)
         }
-        #expect(await !presenter.addKey(editor))
-        #expect(!presenter.isKnown && presenter.keyStatus(.openai) == .missing && presenter.editor(for: .openai).key.isEmpty)
+        await presenter.addRequestedKey()
+        #expect(!presenter.isKnown && presenter.request == nil && presenter.keyStatus(.openai) == .missing)
+        presenter.openKey(.openai, on: .panel)
+        #expect(try #require(presenter.request).editor.key.isEmpty)
     }
 
     @Test func theAssistantWaitsForAKeyThenForConsentThenSends() async throws {

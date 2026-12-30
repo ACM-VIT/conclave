@@ -68,8 +68,7 @@ internal object SettingsCopy {
         SettingsRoute.aiNotes -> AICopy.useName(RoomAIUse.notes)
         SettingsRoute.aiVoice -> AICopy.useName(RoomAIUse.voice)
         SettingsRoute.aiGames -> AICopy.useName(RoomAIUse.games)
-        SettingsRoute.aiProviders, SettingsRoute.aiOpenAI, SettingsRoute.aiAnthropic, SettingsRoute.aiSarvam,
-        SettingsRoute.aiCloudflare, SettingsRoute.aiTypeSafe -> "ai_providers"
+        SettingsRoute.aiProviders -> "ai_providers"
     }
 
     fun reasonName(reason: SettingsReason): String? = when (reason) {

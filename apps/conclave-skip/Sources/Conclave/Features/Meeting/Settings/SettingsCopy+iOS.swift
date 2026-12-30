@@ -81,11 +81,6 @@ enum SettingsCopy {
         case .aiNotes: return AICopy.use(.notes)
         case .aiVoice: return AICopy.use(.voice)
         case .aiGames: return AICopy.use(.games)
-        case .aiOpenAI: return RoomAIProvider.openai.label
-        case .aiAnthropic: return RoomAIProvider.anthropic.label
-        case .aiSarvam: return RoomAIProvider.sarvam.label
-        case .aiCloudflare: return RoomAIProvider.cloudflare.label
-        case .aiTypeSafe: return RoomAIProvider.typesafe.label
         }
     }
 

@@ -54,7 +54,7 @@ private val RowPadding = 9.dp
 private val RowShape = RoundedCornerShape(RowCorner)
 internal val GroupedRowGroupShape = RoundedCornerShape(GroupCorner)
 
-private val ColorScheme.isLight: Boolean get() = surface.luminance() > 0.5f
+internal val ColorScheme.isLight: Boolean get() = surface.luminance() > 0.5f
 
 internal val ColorScheme.groupedRow: Color get() = if (isLight) surfaceContainer else surfaceContainerHigh
 

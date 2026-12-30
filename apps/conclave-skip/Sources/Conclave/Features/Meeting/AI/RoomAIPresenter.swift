@@ -69,7 +69,9 @@ final class RoomAIKeyEditor {
     private(set) var provider: RoomAIProvider
     private(set) var key = ""
     private(set) var accountId = ""
+    private(set) var shortForm = ""
     private(set) var isChecking = false
+    private(set) var isAccepted = false
     private(set) var problem = RoomAIKeyProblem.none
     private(set) var refusal = ""
 
@@ -78,26 +80,48 @@ final class RoomAIKeyEditor {
         provider = choices.first ?? RoomAIProvider.openai
     }
 
+    var isBusy: Bool { isChecking || isAccepted }
+
+    var hasKeyText: Bool { !key.isEmpty || isAccepted }
+
+    var recognized: RoomAIProvider? {
+        choices.count == 1 || isAccepted || RoomAIKeyPolicy.recognize(key) == provider ? provider : nil
+    }
+
     var canSubmit: Bool {
-        !isChecking && !RoomAIKeyPolicy.trimmed(key).isEmpty
+        !isBusy && !RoomAIKeyPolicy.trimmed(key).isEmpty
             && (provider != RoomAIProvider.cloudflare || !RoomAIKeyPolicy.trimmed(accountId).isEmpty)
     }
 
     func editKey(_ text: String) {
-        if key == text || isChecking { return }
+        if key == text || isBusy { return }
+        let isPaste = text.count > key.count + 1
         key = text
+        shortForm = isPaste ? RoomAIKeyPolicy.shortForm(text) : ""
         if let found = RoomAIKeyPolicy.recognize(text), choices.contains(found) { provider = found }
         clearProblem()
     }
 
+    func pasteKey(_ text: String) {
+        let pasted = RoomAIKeyPolicy.trimmed(text)
+        if pasted.isEmpty { return }
+        editKey(pasted)
+        leaveKey()
+    }
+
+    func leaveKey() {
+        if !isBusy && !key.isEmpty { shortForm = RoomAIKeyPolicy.shortForm(key) }
+    }
+
     func editAccountId(_ text: String) {
-        if accountId == text || isChecking { return }
+        if accountId == text || isBusy { return }
         accountId = text
         clearProblem()
     }
 
     func begin() -> Bool {
-        if isChecking { return false }
+        if isBusy { return false }
+        leaveKey()
         let next = RoomAIKeyPolicy.problem(provider: provider, key: key, accountId: accountId, choices: choices)
         problem = next
         refusal = ""
@@ -110,8 +134,8 @@ final class RoomAIKeyEditor {
         isChecking = false
         refusal = response.error ?? ""
         if response.state != nil {
+            isAccepted = true
             key = ""
-            accountId = ""
             problem = RoomAIKeyProblem.none
         } else {
             problem = refusal.isEmpty ? RoomAIKeyProblem.notSaved : RoomAIKeyProblem.refused
@@ -127,9 +151,10 @@ final class RoomAIKeyEditor {
 @MainActor
 struct RoomAIKeyRequest: Identifiable {
     let id: Int
-    let use: RoomAIUse
+    let use: RoomAIUse?
     let host: AIConsentHost
     let editor: RoomAIKeyEditor
+    let status: RoomAIKeyStatus
 }
 
 @MainActor
@@ -145,6 +170,7 @@ final class RoomAIPresenter {
     private(set) var failureText = ""
 
     @ObservationIgnored var perform: ((RoomAICommand) async -> RoomAIConfigureResponse)? = nil
+    @ObservationIgnored var personName: ((String) -> String?)? = nil
     @ObservationIgnored private var editors: [String: RoomAIKeyEditor] = [:]
     @ObservationIgnored private var waitingAction: (() -> Void)? = nil
     @ObservationIgnored private var cancelledAction: (() -> Void)? = nil
@@ -180,6 +206,11 @@ final class RoomAIPresenter {
         RoomAIPolicy.keyStatus(provider, in: state, userId: inputs.userId)
     }
 
+    func keyOwnerName(_ provider: RoomAIProvider) -> String? {
+        guard keyStatus(provider) == RoomAIKeyStatus.added, let owner = provider.key(in: state)?.ownerId else { return nil }
+        return personName?(owner)
+    }
+
     func canChange(_ use: RoomAIUse) -> Bool {
         RoomAIPolicy.canChange(use, in: state, userId: inputs.userId, isHost: inputs.isHost)
     }
@@ -188,14 +219,14 @@ final class RoomAIPresenter {
         RoomAIPolicy.canRemoveKey(provider, in: state, userId: inputs.userId, isHost: inputs.isHost)
     }
 
-    func editor(for provider: RoomAIProvider) -> RoomAIKeyEditor {
+    private func editor(for provider: RoomAIProvider) -> RoomAIKeyEditor {
         if let editor = editors[provider.rawValue] { return editor }
         let editor = RoomAIKeyEditor(choices: [provider])
         editors[provider.rawValue] = editor
         return editor
     }
 
-    func editor(for use: RoomAIUse) -> RoomAIKeyEditor {
+    private func editor(for use: RoomAIUse) -> RoomAIKeyEditor {
         let choices = missingKeyProviders(use)
         if let editor = editors[use.rawValue], editor.choices == choices || editor.isChecking { return editor }
         let editor = RoomAIKeyEditor(choices: choices)
@@ -203,7 +234,7 @@ final class RoomAIPresenter {
         return editor
     }
 
-    func pageDidClose(_ editor: RoomAIKeyEditor) {
+    private func release(_ editor: RoomAIKeyEditor) {
         if editor.isChecking { return }
         var closed = ""
         for (key, open) in editors where open === editor { closed = key }
@@ -217,14 +248,24 @@ final class RoomAIPresenter {
     func hasKey(for use: RoomAIUse, host: AIConsentHost, carryOn next: @escaping () -> Void,
                 cancelled: @escaping () -> Void = {}) -> Bool {
         if !isKnown { return true }
-        let choices = missingKeyProviders(use)
-        if choices.isEmpty { return true }
-        abandonRequest()
-        nextId += 1
+        if missingKeyProviders(use).isEmpty { return true }
+        openKey(for: use, on: host)
         waitingAction = next
         cancelledAction = cancelled
-        request = RoomAIKeyRequest(id: nextId, use: use, host: host, editor: RoomAIKeyEditor(choices: choices))
         return false
+    }
+
+    func openKey(for use: RoomAIUse, on host: AIConsentHost) {
+        if missingKeyProviders(use).isEmpty { return }
+        abandonRequest()
+        nextId += 1
+        request = RoomAIKeyRequest(id: nextId, use: use, host: host, editor: editor(for: use), status: RoomAIKeyStatus.missing)
+    }
+
+    func openKey(_ provider: RoomAIProvider, on host: AIConsentHost) {
+        abandonRequest()
+        nextId += 1
+        request = RoomAIKeyRequest(id: nextId, use: nil, host: host, editor: editor(for: provider), status: keyStatus(provider))
     }
 
     func request(on host: AIConsentHost) -> RoomAIKeyRequest? {
@@ -239,6 +280,7 @@ final class RoomAIPresenter {
 
     private func abandonRequest() {
         let cancelled = cancelledAction
+        if let current = request { release(current.editor) }
         request = nil
         waitingAction = nil
         cancelledAction = nil
@@ -259,28 +301,26 @@ final class RoomAIPresenter {
         if let current = request, current.host == host { abandonRequest() }
     }
 
-    @discardableResult
-    func addKey(_ editor: RoomAIKeyEditor, for use: RoomAIUse? = nil) async -> Bool {
-        guard perform != nil, editor.begin() else { return false }
+    private func addKey(_ editor: RoomAIKeyEditor, for use: RoomAIUse?) async {
+        guard perform != nil, editor.begin() else { return }
         let session = inputs.callSession
         let command = RoomAICommand.make(RoomAICommandKind.addKey, provider: editor.provider,
                                          apiKey: RoomAIKeyPolicy.credential(provider: editor.provider, key: editor.key,
                                                                             accountId: editor.accountId))
         let response = await send(command, session: session)
-        editor.finish(response)
-        guard response.state != nil && inputs.callSession == session else { return false }
-        if let use {
+        if let use, response.state != nil, inputs.callSession == session {
             for change in RoomAIPolicy.modelsToUse(editor.provider, for: use, in: state(for: use)) {
                 _ = await send(RoomAICommand.make(RoomAICommandKind.setModel, feature: change.feature, model: change.model), session: session)
             }
         }
-        return inputs.callSession == session
+        editor.finish(response)
+        if editor.isAccepted { release(editor) }
     }
 
     func addRequestedKey() async {
-        guard let current = request, await addKey(current.editor, for: current.use) else { return }
-        guard let latest = request, latest.id == current.id else { return }
-        followRequest(latest)
+        guard let current = request else { return }
+        await addKey(current.editor, for: current.use)
+        followOpenRequest()
     }
 
     private func followOpenRequest() {
@@ -288,13 +328,33 @@ final class RoomAIPresenter {
     }
 
     private func followRequest(_ current: RoomAIKeyRequest) {
-        let choices = missingKeyProviders(current.use)
-        if choices.isEmpty {
-            carriesOnWhenClosed = true
-            request = nil
-        } else if choices != current.editor.choices {
-            request = RoomAIKeyRequest(id: current.id, use: current.use, host: current.host, editor: RoomAIKeyEditor(choices: choices))
+        if let use = current.use {
+            let choices = missingKeyProviders(use)
+            if choices.isEmpty {
+                closeRequest(current)
+            } else if choices != current.editor.choices || current.editor.isAccepted {
+                show(current, editor: editor(for: use), status: RoomAIKeyStatus.missing)
+            }
+            return
         }
+        let provider = current.editor.provider
+        let status = keyStatus(provider)
+        let isOver = current.status == RoomAIKeyStatus.missing ? status == RoomAIKeyStatus.mine : status == RoomAIKeyStatus.missing
+        if isOver {
+            closeRequest(current)
+        } else if status != current.status || current.editor.isAccepted {
+            show(current, editor: editor(for: provider), status: status)
+        }
+    }
+
+    private func closeRequest(_ current: RoomAIKeyRequest) {
+        release(current.editor)
+        carriesOnWhenClosed = true
+        request = nil
+    }
+
+    private func show(_ current: RoomAIKeyRequest, editor: RoomAIKeyEditor, status: RoomAIKeyStatus) {
+        request = RoomAIKeyRequest(id: current.id, use: current.use, host: current.host, editor: editor, status: status)
     }
 
     func removeKey(_ provider: RoomAIProvider) async {

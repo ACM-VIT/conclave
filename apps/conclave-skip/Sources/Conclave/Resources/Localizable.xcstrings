@@ -154,6 +154,9 @@
     "%@ joined the stage." : {
       "extractionState" : "manual"
     },
+    "%@ key" : {
+      "extractionState" : "manual"
+    },
     "%@ leaves the stage and keeps watching as an attendee. They can’t rejoin as a panelist while webinar mode is on." : {
       "extractionState" : "manual"
     },
@@ -703,6 +706,13 @@
     },
     "Add details" : {
       "extractionState" : "manual"
+    },
+    "Add key" : {
+      "extractionState" : "manual"
+    },
+    "Added by you" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "AI" : {
       "extractionState" : "manual"
@@ -1721,6 +1731,9 @@
     "Clapping Hands" : {
       "extractionState" : "manual"
     },
+    "Clear" : {
+      "extractionState" : "manual"
+    },
     "Clear Names" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -2503,6 +2516,18 @@
     "Following live" : {
       "extractionState" : "manual"
     },
+    "For chat, notes, voice and games" : {
+      "extractionState" : "manual"
+    },
+    "For chat, written notes and games" : {
+      "extractionState" : "manual"
+    },
+    "For judging game answers" : {
+      "extractionState" : "manual"
+    },
+    "For notes in Indian languages" : {
+      "extractionState" : "manual"
+    },
     "Force Opaque Controls" : {
       "extractionState" : "manual"
     },
@@ -2528,6 +2553,9 @@
       "extractionState" : "manual"
     },
     "Full-Quality Bitrate" : {
+      "extractionState" : "manual"
+    },
+    "Get a key" : {
       "extractionState" : "manual"
     },
     "Get answers drawn from everything that’s been said so far." : {
@@ -3150,6 +3178,9 @@
     "Listening for the Room" : {
       "extractionState" : "manual"
     },
+    "Listens with %@" : {
+      "extractionState" : "manual"
+    },
     "Live" : {
       "extractionState" : "manual"
     },
@@ -3769,6 +3800,10 @@
     },
     "Needs %lld players" : {
       "extractionState" : "manual"
+    },
+    "Needs a key" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Needs Attention" : {
       "extractionState" : "manual",
@@ -4637,6 +4672,10 @@
     },
     "Remove Image" : {
       "extractionState" : "manual"
+    },
+    "Remove key" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Remove Link Preview" : {
       "extractionState" : "manual"
@@ -6652,6 +6691,9 @@
     "Write a Convincing Lie" : {
       "extractionState" : "manual"
     },
+    "Writes with %@" : {
+      "extractionState" : "manual"
+    },
     "Yawn" : {
       "extractionState" : "manual"
     },
@@ -7194,10 +7236,10 @@
     "Add" : {
       "extractionState" : "manual"
     },
-    "Add Key" : {
+    "Added" : {
       "extractionState" : "manual"
     },
-    "Added" : {
+    "Added by %@" : {
       "extractionState" : "manual"
     },
     "Added by You" : {
@@ -7257,22 +7299,7 @@
     "Everyone in the Meeting" : {
       "extractionState" : "manual"
     },
-    "For Chat, Notes, Voice and Games" : {
-      "extractionState" : "manual"
-    },
-    "For Chat, Written Notes and Games" : {
-      "extractionState" : "manual"
-    },
-    "For Judging Game Answers" : {
-      "extractionState" : "manual"
-    },
-    "For Notes in Indian Languages" : {
-      "extractionState" : "manual"
-    },
     "Game Questions" : {
-      "extractionState" : "manual"
-    },
-    "Get a Key" : {
       "extractionState" : "manual"
     },
     "Have Messages Read Aloud" : {
@@ -7338,10 +7365,6 @@
     },
     "Remove Key" : {
       "extractionState" : "manual"
-    },
-    "Remove Key…" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
     },
     "Remove the %@ Key?" : {
       "extractionState" : "manual"

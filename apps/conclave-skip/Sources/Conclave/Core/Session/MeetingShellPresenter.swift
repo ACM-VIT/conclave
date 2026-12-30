@@ -141,7 +141,12 @@ final class MeetingShellPresenter {
                 roomAI.hostDidClose(AIConsentHost.chat)
             }
         }
-        if panelIsCurrent { aiConsent.panelsChanged() } else { aiConsent.hostDidClose(AIConsentHost.panel) }
+        if panelIsCurrent {
+            aiConsent.panelsChanged()
+        } else {
+            aiConsent.hostDidClose(AIConsentHost.panel)
+            roomAI.hostDidClose(AIConsentHost.panel)
+        }
         guard chat.isShown != reportedChatShown else { return }
         reportedChatShown = chat.isShown
         onChatShownChanged?(chat.isShown)

@@ -13250,6 +13250,9 @@ final class MeetingViewModel {
             guard let self else { return RoomAIConfigureResponse.unanswered }
             return await self.configureRoomAI(command)
         }
+        shell.roomAI.personName = { [weak self] userId in
+            self?.state.knownDisplayName(for: userId)
+        }
         requestSettingsRefresh()
     }
 

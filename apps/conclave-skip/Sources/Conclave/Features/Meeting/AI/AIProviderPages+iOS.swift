@@ -10,11 +10,17 @@ struct AIProvidersPage<Route: Hashable>: View {
         Form {
             Section {
                 ForEach(RoomAIUse.allCases, id: \.self) { use in
-                    NavigationLink(value: link(SettingsRoutePolicy.aiUseRoute(use))) {
-                        LabeledContent {
-                            Text(AICopy.status(roomAI.status(use)))
-                        } label: {
-                            ConclaveRowLabel(title: AICopy.use(use), symbol: AICopy.symbol(use))
+                    let status = roomAI.status(use)
+                    let label = LabeledContent {
+                        Text(AICopy.status(status))
+                    } label: {
+                        ConclaveRowLabel(title: AICopy.use(use), symbol: AICopy.symbol(use))
+                    }
+                    Group {
+                        if status == RoomAIUseStatus.needsKey {
+                            Button { roomAI.openKey(for: use, on: .panel) } label: { label }.tint(.primary)
+                        } else {
+                            NavigationLink(value: link(SettingsRoutePolicy.aiUseRoute(use))) { label }
                         }
                     }
                     .accessibilityIdentifier("ai.use." + use.rawValue)
@@ -23,9 +29,11 @@ struct AIProvidersPage<Route: Hashable>: View {
             Section {
                 ForEach(RoomAIProvider.allCases, id: \.self) { provider in
                     let status = roomAI.keyStatus(provider)
-                    NavigationLink(value: link(SettingsRoutePolicy.aiProviderRoute(provider))) {
+                    Button {
+                        roomAI.openKey(provider, on: .panel)
+                    } label: {
                         LabeledContent {
-                            Text(AICopy.key(status))
+                            Text(AICopy.key(status, owner: roomAI.keyOwnerName(provider)))
                                 .foregroundStyle(status == RoomAIKeyStatus.missing ? HostingTheme.coralText : HostingTheme.secondaryText)
                         } label: {
                             HStack(spacing: 14) {
@@ -34,6 +42,7 @@ struct AIProvidersPage<Route: Hashable>: View {
                             }
                         }
                     }
+                    .tint(.primary)
                     .accessibilityIdentifier("ai.provider." + provider.rawValue)
                 }
             } header: {
@@ -67,11 +76,11 @@ struct AIUsePage: View {
         let status = roomAI.status(use)
         Form {
             if status == RoomAIUseStatus.needsKey {
-                let editor = roomAI.editor(for: use)
-                AIKeyForm(editor: editor, title: AICopy.notesStep(use, choices: editor.choices)) {
-                    Task { await roomAI.addKey(editor, for: use) }
+                Button { roomAI.openKey(for: use, on: .panel) } label: {
+                    LabeledContent(AICopy.use(use), value: AICopy.status(status))
                 }
-                .onDisappear { roomAI.pageDidClose(editor) }
+                .tint(.primary)
+                .accessibilityIdentifier("ai.enabled")
             } else {
                 AIUseSettings(roomAI: roomAI, use: use, isOn: status == RoomAIUseStatus.on)
             }
@@ -164,204 +173,4 @@ private struct AIModelPicker: View {
     }
 }
 
-struct AIProviderPage: View {
-    let roomAI: RoomAIPresenter
-    let provider: RoomAIProvider
-    @State private var confirmsRemoval = false
-
-    var body: some View {
-        let status = roomAI.keyStatus(provider)
-        Form {
-            if status == RoomAIKeyStatus.missing {
-                let editor = roomAI.editor(for: provider)
-                AIKeyForm(editor: editor, title: AICopy.purpose(provider)) {
-                    Task { await roomAI.addKey(editor) }
-                }
-                .onDisappear { roomAI.pageDidClose(editor) }
-            } else {
-                Section {
-                    LabeledContent(ConclaveStrings.text("Key"), value: AICopy.key(status))
-                        .accessibilityIdentifier("ai.key")
-                    if roomAI.canRemoveKey(provider) { removeButton }
-                } header: {
-                    Text(AICopy.purpose(provider))
-                } footer: {
-                    if roomAI.failure == provider.rawValue {
-                        AIFailureText(text: roomAI.failureText)
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .accessibilityIdentifier("ai.page." + provider.rawValue)
-    }
-
-    private var removeButton: some View {
-        let isPending = roomAI.pending == provider.rawValue
-        return Button(role: .destructive) {
-            confirmsRemoval = true
-        } label: {
-            HStack(spacing: 8) {
-                Text(ConclaveStrings.text("Remove Key\u{2026}")).foregroundStyle(Color(uiColor: .systemRed))
-                Spacer(minLength: 0)
-                if isPending { ProgressView().accessibilityHidden(true) }
-            }
-        }
-        .disabled(isPending)
-        .accessibilityIdentifier("ai.key.remove")
-        .confirmationDialog(ConclaveStrings.format("Remove the %@ Key?", provider.label), isPresented: $confirmsRemoval,
-                            titleVisibility: .visible) {
-            Button(ConclaveStrings.text("Remove Key"), role: .destructive) { Task { await roomAI.removeKey(provider) } }
-            Button(ConclaveStrings.text("Cancel"), role: .cancel) {}
-        } message: {
-            Text(ConclaveStrings.text("Anything using it stops for everyone."))
-        }
-    }
-}
-
-struct AIKeyForm: View {
-    let editor: RoomAIKeyEditor
-    let title: String?
-    let submit: () -> Void
-    @FocusState private var isFocused: Bool
-
-    var body: some View {
-        Section {
-            if editor.provider == RoomAIProvider.cloudflare {
-                TextField(ConclaveStrings.text("Account ID"),
-                          text: Binding(get: { editor.accountId }, set: { editor.editAccountId($0) }))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .disabled(editor.isChecking)
-                    .accessibilityIdentifier("ai.key.account")
-            }
-            HStack(spacing: 12) {
-                SecureField(AICopy.fieldPrompt(editor.choices), text: Binding(get: { editor.key }, set: { editor.editKey($0) }))
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .onSubmit { if editor.canSubmit { submit() } }
-                    .focused($isFocused)
-                    .disabled(editor.isChecking)
-                    .accessibilityIdentifier("ai.key.field")
-                if editor.choices.count > 1, RoomAIKeyPolicy.recognize(editor.key) == editor.provider {
-                    Text(editor.provider.label)
-                        .foregroundStyle(HostingTheme.secondaryText)
-                        .accessibilityIdentifier("ai.key.company")
-                }
-            }
-            .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] }
-            PasteButton(payloadType: String.self) { strings in
-                guard let first = strings.first else { return }
-                editor.editKey(RoomAIKeyPolicy.trimmed(first))
-            }
-            .disabled(editor.isChecking)
-            .accessibilityIdentifier("ai.key.paste")
-        } header: {
-            if let title { Text(title) }
-        } footer: {
-            VStack(alignment: .leading, spacing: 8) {
-                if let problem = AICopy.problem(editor) {
-                    Text(problem)
-                        .foregroundStyle(Color(uiColor: .systemRed))
-                        .accessibilityIdentifier("ai.key.problem")
-                }
-                Text(ConclaveStrings.text("Everyone here can use it until the meeting ends. Your account pays."))
-                    .accessibilityIdentifier("ai.key.terms")
-            }
-        }
-        .onChange(of: editor.problem) { _, _ in
-            if let problem = AICopy.problem(editor) { AccessibilityNotification.Announcement(problem).post() }
-        }
-        Section {
-            VStack(spacing: CGFloat(DesignTokens.space8)) {
-                ConclaveFloatingActionButton(title: editor.isChecking ? ConclaveStrings.text("Checking") : ConclaveStrings.text("Add Key"),
-                                             isEnabled: editor.canSubmit || editor.isChecking, isPending: editor.isChecking,
-                                             identifier: "ai.key.add") {
-                    isFocused = false
-                    submit()
-                }
-                AIGetKeyLink(choices: editor.choices)
-            }
-            .frame(maxWidth: .infinity)
-            .listRowInsets(EdgeInsets())
-            .listRowBackground(Color.clear)
-            .listRowSeparator(.hidden)
-        }
-    }
-}
-
-private struct AIGetKeyLink: View {
-    let choices: [RoomAIProvider]
-
-    var body: some View {
-        Group {
-            if choices.count == 1, let url = choices.first.flatMap({ URL(string: $0.keysURL) }) {
-                Link(destination: url) { title }
-            } else {
-                Menu {
-                    ForEach(choices, id: \.self) { choice in
-                        if let url = URL(string: choice.keysURL) { Link(choice.label, destination: url) }
-                    }
-                } label: {
-                    title
-                }
-            }
-        }
-        .buttonStyle(.borderless)
-        .tint(HostingTheme.coralText)
-        .accessibilityIdentifier("ai.key.get")
-    }
-
-    private var title: some View {
-        Text(ConclaveStrings.text("Get a Key"))
-            .frame(minWidth: 44, minHeight: 44)
-            .contentShape(Rectangle())
-    }
-}
-
-struct AIKeySheetHost: ViewModifier {
-    let roomAI: RoomAIPresenter
-    let host: AIConsentHost
-
-    func body(content: Content) -> some View {
-        let shown = roomAI.request(on: host)
-        content.sheet(item: Binding(get: { shown }, set: { next in
-            if next == nil, let shown { roomAI.cancelRequest(id: shown.id) }
-        }), onDismiss: { roomAI.requestDidClose() }) { request in
-            AIKeySheet(roomAI: roomAI, opened: request)
-        }
-    }
-}
-
-private struct AIKeySheet: View {
-    let roomAI: RoomAIPresenter
-    let opened: RoomAIKeyRequest
-
-    var body: some View {
-        let editor = (roomAI.request(on: opened.host) ?? opened).editor
-        NavigationStack {
-            Form {
-                AIKeyForm(editor: editor, title: AICopy.notesStep(opened.use, choices: editor.choices)) {
-                    Task { await roomAI.addRequestedKey() }
-                }
-            }
-            .formStyle(.grouped)
-            .scrollDismissesKeyboard(.interactively)
-            .tint(HostingTheme.coralText)
-            .navigationTitle(AICopy.use(opened.use))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(ConclaveStrings.text("Cancel"), role: .cancel) { roomAI.cancelRequest(id: opened.id) }
-                        .accessibilityIdentifier("ai.key.cancel")
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-        .presentationBackground(Color(uiColor: .systemGroupedBackground))
-        .presentationDragIndicator(.visible)
-        .accessibilityIdentifier("ai.key.sheet")
-    }
-}
 #endif

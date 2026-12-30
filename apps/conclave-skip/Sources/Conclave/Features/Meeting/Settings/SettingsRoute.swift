@@ -4,7 +4,7 @@ enum SettingsRoute: String, CaseIterable, Hashable {
     case root, microphone, output, camera, cameraQuality, cameraAdvanced, screenShareQuality, screenShareAdvanced
     case voice, voiceRecord, notifications, connection, account, general, terms, privacy, support
     case hostControls, hostInviteCode, hostAccessList, hostNotice, hostWebinar, hostAttendeeCode, hostCustomLink
-    case aiProviders, aiAssistant, aiNotes, aiVoice, aiGames, aiOpenAI, aiAnthropic, aiSarvam, aiCloudflare, aiTypeSafe
+    case aiProviders, aiAssistant, aiNotes, aiVoice, aiGames
 }
 
 enum SettingsRoutePolicy {
@@ -89,21 +89,6 @@ enum SettingsRoutePolicy {
 
     static func aiUse(_ route: SettingsRoute) -> RoomAIUse? {
         for use in RoomAIUse.allCases where aiUseRoute(use) == route { return use }
-        return nil
-    }
-
-    static func aiProviderRoute(_ provider: RoomAIProvider) -> SettingsRoute {
-        switch provider {
-        case .openai: return SettingsRoute.aiOpenAI
-        case .anthropic: return SettingsRoute.aiAnthropic
-        case .sarvam: return SettingsRoute.aiSarvam
-        case .cloudflare: return SettingsRoute.aiCloudflare
-        case .typesafe: return SettingsRoute.aiTypeSafe
-        }
-    }
-
-    static func aiProvider(_ route: SettingsRoute) -> RoomAIProvider? {
-        for provider in RoomAIProvider.allCases where aiProviderRoute(provider) == route { return provider }
         return nil
     }
 

@@ -32,6 +32,9 @@ internal object AICopy {
         RoomAIKeyStatus.added -> "ai_key_added"
     }
 
+    fun keyOf(context: Context, status: RoomAIKeyStatus, owner: String?): String =
+        if (owner != null) conclaveStringOf(context, "ai_key_added_by", owner) else conclaveStringOf(context, keyName(status))
+
     fun purposeName(provider: RoomAIProvider): String = when (provider) {
         RoomAIProvider.openai -> "ai_for_openai"
         RoomAIProvider.anthropic -> "ai_for_anthropic"
@@ -39,10 +42,10 @@ internal object AICopy {
         RoomAIProvider.cloudflare, RoomAIProvider.typesafe -> "ai_for_judging"
     }
 
-    fun notesStepName(use: RoomAIUse, choices: List<RoomAIProvider>): String? = when {
-        use != RoomAIUse.notes -> null
-        choices.contains(RoomAIProvider.sarvam) -> "ai_listens_with"
-        else -> "ai_writes_with"
+    fun needOf(context: Context, use: RoomAIUse, choices: List<RoomAIProvider>): String {
+        if (use != RoomAIUse.notes) return conclaveStringOf(context, "ai_needs_key")
+        val listens = choices.contains(RoomAIProvider.sarvam)
+        return conclaveStringOf(context, if (listens) "ai_listens_with_names" else "ai_writes_with_names", namesOf(context, choices))
     }
 
     fun problemOf(context: Context, editor: RoomAIKeyEditor): String? {

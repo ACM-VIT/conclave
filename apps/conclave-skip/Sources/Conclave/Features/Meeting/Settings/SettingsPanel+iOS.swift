@@ -43,6 +43,7 @@ struct SettingsPanel: View {
                         .panelPageBackground()
                 }
                 .environment(\.settingsPresentationID, presentation.request.presentationID)
+                .modifier(AIKeySheetHost(roomAI: shell.roomAI, host: .panel))
                 .task(id: presentation.request.presentationID) {
                     let initial = SettingsRoutePolicy.initialPath(destination: presentation.request.destination)
                     if !initial.isEmpty && path.isEmpty { path = initial }
@@ -158,10 +159,6 @@ struct SettingsPage<Route: Hashable>: View {
             if let roomAI = context.roomAI { AIProvidersPage(roomAI: roomAI, link: context.link) }
         case .aiAssistant, .aiNotes, .aiVoice, .aiGames:
             if let roomAI = context.roomAI, let use = SettingsRoutePolicy.aiUse(route) { AIUsePage(roomAI: roomAI, use: use) }
-        case .aiOpenAI, .aiAnthropic, .aiSarvam, .aiCloudflare, .aiTypeSafe:
-            if let roomAI = context.roomAI, let provider = SettingsRoutePolicy.aiProvider(route) {
-                AIProviderPage(roomAI: roomAI, provider: provider)
-            }
         }
     }
 }

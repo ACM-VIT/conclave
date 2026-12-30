@@ -38,13 +38,17 @@ enum AICopy {
         }
     }
 
-    static func key(_ status: RoomAIKeyStatus) -> String {
+    static func key(_ status: RoomAIKeyStatus, owner: String?) -> String {
         switch status {
         case .missing: return ConclaveStrings.text("Add")
         case .included: return ConclaveStrings.text("Included")
         case .mine: return ConclaveStrings.text("Added by You")
-        case .added: return ConclaveStrings.text("Added")
+        case .added: return owner.map { ConclaveStrings.format("Added by %@", $0) } ?? ConclaveStrings.text("Added")
         }
+    }
+
+    static func storedKey(_ status: RoomAIKeyStatus, owner: String?) -> String {
+        status == RoomAIKeyStatus.mine ? ConclaveStrings.text("Added by you") : key(status, owner: owner)
     }
 
     static func connected(_ state: RoomAIState) -> String {
@@ -54,20 +58,26 @@ enum AICopy {
 
     static func purpose(_ provider: RoomAIProvider) -> String {
         switch provider {
-        case .openai: return ConclaveStrings.text("For Chat, Notes, Voice and Games")
-        case .anthropic: return ConclaveStrings.text("For Chat, Written Notes and Games")
-        case .sarvam: return ConclaveStrings.text("For Notes in Indian Languages")
-        case .cloudflare, .typesafe: return ConclaveStrings.text("For Judging Game Answers")
+        case .openai: return ConclaveStrings.text("For chat, notes, voice and games")
+        case .anthropic: return ConclaveStrings.text("For chat, written notes and games")
+        case .sarvam: return ConclaveStrings.text("For notes in Indian languages")
+        case .cloudflare, .typesafe: return ConclaveStrings.text("For judging game answers")
         }
     }
 
-    static func notesStep(_ use: RoomAIUse, choices: [RoomAIProvider]) -> String? {
-        if use != RoomAIUse.notes { return nil }
-        return choices.contains(RoomAIProvider.sarvam) ? ConclaveStrings.text("Listens With") : ConclaveStrings.text("Writes With")
+    static func need(_ use: RoomAIUse, choices: [RoomAIProvider]) -> String {
+        if use != RoomAIUse.notes { return ConclaveStrings.text("Needs a key") }
+        let listens = choices.contains(RoomAIProvider.sarvam)
+        return listens ? ConclaveStrings.format("Listens with %@", names(choices)) : ConclaveStrings.format("Writes with %@", names(choices))
     }
 
     static func names(_ choices: [RoomAIProvider]) -> String {
         choices.map { $0.label }.formatted(.list(type: .or))
+    }
+
+    static func fieldLabel(_ company: RoomAIProvider?) -> String {
+        guard let company else { return ConclaveStrings.text("Key") }
+        return ConclaveStrings.format("%@ key", company.label)
     }
 
     static func fieldPrompt(_ choices: [RoomAIProvider]) -> String {

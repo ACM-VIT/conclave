@@ -70,6 +70,7 @@ internal fun SettingsPage(
     SettingsDestinationLeaf(panels, request.presentationID, pages)
     SettingsRoleLeaf(settings, pages, onClose)
     SettingsBackgroundLeaf(settings)
+    AIKeySheetHost(roomAI, AIConsentHost.panel)
     InCallPage(
         title = settingsPageTitle(route),
         variant = variant,

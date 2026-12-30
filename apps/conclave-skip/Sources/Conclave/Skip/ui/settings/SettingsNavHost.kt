@@ -10,11 +10,7 @@ internal fun settingsRouteForKey(key: String?): SettingsRoute {
 }
 
 @Composable
-internal fun settingsPageTitle(route: SettingsRoute): String {
-    val provider = SettingsRoutePolicy.aiProvider(route)
-    if (provider != null) return provider.label
-    return conclaveString(SettingsCopy.pageTitleName(route))
-}
+internal fun settingsPageTitle(route: SettingsRoute): String = conclaveString(SettingsCopy.pageTitleName(route))
 
 @Composable
 internal fun SettingsPageContent(
@@ -30,7 +26,6 @@ internal fun SettingsPageContent(
     val route = settingsRouteForKey(key)
     val peopleRoute = SettingsRoutePolicy.peopleRoute(route)
     val use = SettingsRoutePolicy.aiUse(route)
-    val provider = SettingsRoutePolicy.aiProvider(route)
     val legalPage = SettingsRoutePolicy.legalPage(route)
     when {
         route == SettingsRoute.output -> SettingsOutputPage(settings, reservation)
@@ -50,7 +45,6 @@ internal fun SettingsPageContent(
             }, onPop = onPop)
         route == SettingsRoute.aiProviders && roomAI != null -> AIProvidersPage(roomAI, reservation, snackbar, onPush)
         use != null && roomAI != null -> AIUsePage(roomAI, use, reservation)
-        provider != null && roomAI != null -> AIProviderPage(roomAI, provider, reservation)
         else -> SettingsRowList(route, settings, roomAI, reservation, snackbar, onPush)
     }
 }

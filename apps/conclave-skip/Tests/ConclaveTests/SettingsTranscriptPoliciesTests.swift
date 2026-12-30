@@ -106,11 +106,8 @@ struct SettingsTranscriptPoliciesTests {
 
     @Test func aiPagesRoundTripThroughTheirRoutes() {
         for use in RoomAIUse.allCases { #expect(SettingsRoutePolicy.aiUse(SettingsRoutePolicy.aiUseRoute(use)) == use) }
-        for provider in RoomAIProvider.allCases {
-            #expect(SettingsRoutePolicy.aiProvider(SettingsRoutePolicy.aiProviderRoute(provider)) == provider)
-        }
-        #expect(SettingsRoutePolicy.aiUse(.aiProviders) == nil && SettingsRoutePolicy.aiProvider(.aiAssistant) == nil)
-        #expect(SettingsRoutePolicy.pathAfterHostLoss([.aiProviders, .aiOpenAI]) == [.aiProviders, .aiOpenAI])
+        #expect(SettingsRoutePolicy.aiUse(.aiProviders) == nil)
+        #expect(SettingsRoutePolicy.pathAfterHostLoss([.aiProviders, .aiNotes]) == [.aiProviders, .aiNotes])
     }
 
     @Test func settingsStoresUseTheirKeysAndDefaults() {

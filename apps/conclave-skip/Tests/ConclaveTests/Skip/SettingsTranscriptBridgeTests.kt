@@ -55,7 +55,7 @@ class SettingsTranscriptBridgeTests {
         assertEquals(listOf(SettingsRoute.voice), SettingsRoutePolicy.initialPath(destination = PanelDestination.settingsVoice).toList())
         assertTrue(SettingsRoutePolicy.initialPath(destination = PanelDestination.none).isEmpty)
         assertEquals(SettingsRoute.aiNotes, SettingsRoutePolicy.aiUseRoute(RoomAIUse.notes))
-        assertEquals(RoomAIProvider.sarvam, SettingsRoutePolicy.aiProvider(SettingsRoute.aiSarvam))
+        assertEquals(RoomAIUse.notes, SettingsRoutePolicy.aiUse(SettingsRoute.aiNotes))
         assertEquals(SettingsRoute.hostInviteCode, SettingsRoutePolicy.hostRouteForPeopleRoute(rawValue = "inviteCode"))
         assertEquals(PeopleRoute.notice, SettingsRoutePolicy.peopleRoute(SettingsRoute.hostNotice))
         assertNull(SettingsRoutePolicy.peopleRoute(SettingsRoute.voice))
@@ -170,13 +170,6 @@ class SettingsTranscriptBridgeTests {
         assertNull(SettingsCopy.nameStatusName(NameSavePhase.failed))
         assertEquals("set_signed_in_google", SettingsCopy.providerName("google"))
         assertNull(SettingsCopy.providerName("email"))
-    }
-
-    @Test
-    fun liveNotesAskForTheListenerFirst() {
-        assertEquals("ai_listens_with", AICopy.notesStepName(RoomAIUse.notes, listOf(RoomAIProvider.openai, RoomAIProvider.sarvam)))
-        assertEquals("ai_writes_with", AICopy.notesStepName(RoomAIUse.notes, listOf(RoomAIProvider.openai, RoomAIProvider.anthropic)))
-        assertNull(AICopy.notesStepName(RoomAIUse.voice, listOf(RoomAIProvider.openai)))
     }
 
     @Test
