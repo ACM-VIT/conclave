@@ -11,6 +11,7 @@ export type SfuUnavailableReason =
 
 export type RoutedSfu = {
   url: string;
+  directUrl: string | null;
   roomId: string;
   rtpCapabilities: RoomEntry["rtpCapabilities"];
 };
@@ -21,6 +22,7 @@ export type RoutedSfuResolution =
 
 type RoomEntryQuestion = {
   candidateSfuUrls: readonly string[];
+  directSfuUrls: readonly string[];
   secret: string;
   clientId: string;
   roomId: string;
@@ -109,6 +111,7 @@ const askForEntry = async (
   const entry = roomEntrySchema.parse(await response.json());
   return {
     url: readEntryUrl(entry, sfuUrl, question),
+    directUrl: resolveConfiguredOwnerSfuUrl(entry.directUrl, question.directSfuUrls),
     roomId: entry.roomId,
     rtpCapabilities: entry.rtpCapabilities,
   };

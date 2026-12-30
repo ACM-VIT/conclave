@@ -6,6 +6,7 @@ import { readResponseError } from "./utils";
 export type JoinInfoAnswer = {
   token: string;
   sfuUrl: string;
+  directSfuUrl?: string;
   rtpCapabilities?: RtpCapabilities;
   guestId?: string;
   guestGrant?: string;

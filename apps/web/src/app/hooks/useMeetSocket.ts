@@ -8456,7 +8456,7 @@ export function useMeetSocket({
               tokenPromise,
               socketIoPromise,
             ]);
-            const { token, sfuUrl } = joinInfo;
+            const { token, sfuUrl, directSfuUrl } = joinInfo;
             // An answer that arrives after a leave or a newer join belongs to
             // a connection nobody wants now, so it must not touch any state.
             if (!isWanted()) throw new ConnectionCancelled();
@@ -8469,7 +8469,6 @@ export function useMeetSocket({
                 receivedAt: early?.receivedAt ?? Date.now(),
               });
             }
-            const socketUrl = sfuUrlOverride ?? sfuUrl;
 
             applyJoinAnswerIceServers(joinInfo);
             loadDeviceEarly(joinInfo);
@@ -8489,7 +8488,13 @@ export function useMeetSocket({
             isOpeningSocket = earlySocket === null;
             const socket =
               earlySocket ??
-              (await openSfuSocket({ io, url: socketUrl, token, signal: request.signal }));
+              (await openSfuSocket({
+                io,
+                url: sfuUrlOverride ?? sfuUrl,
+                directUrl: sfuUrlOverride ? undefined : directSfuUrl,
+                token,
+                signal: request.signal,
+              }));
             isOpeningSocket = false;
             if (!isWanted()) {
               socket.disconnect();

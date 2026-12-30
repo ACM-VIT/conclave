@@ -12,7 +12,7 @@ import {
 } from "@/lib/sfu-client-id";
 import { lookupScheduledWebinarByRoomId } from "@/lib/sfu-user-auth";
 import { isSfuSuperAdminEmail } from "@/lib/sfu-super-admin";
-import { resolveSfuUrls } from "@/lib/sfu-url";
+import { resolveDirectSfuUrls, resolveSfuUrls } from "@/lib/sfu-url";
 import { findRoomSfu } from "@/lib/sfu-routing-policy";
 
 
@@ -320,6 +320,7 @@ export async function POST(request: Request) {
   const [routedSfu, scheduled] = await Promise.all([
     findRoomSfu({
       candidateSfuUrls: resolveSfuUrls(),
+      directSfuUrls: resolveDirectSfuUrls(),
       secret,
       clientId,
       roomId,
@@ -396,6 +397,7 @@ export async function POST(request: Request) {
   const response = NextResponse.json({
     token,
     sfuUrl: routedSfu.url,
+    ...(routedSfu.directUrl ? { directSfuUrl: routedSfu.directUrl } : {}),
     ...(routedSfu.rtpCapabilities ? { rtpCapabilities: routedSfu.rtpCapabilities } : {}),
     ...(iceServers.length > 0 ? { iceServers } : {}),
     ...(iceServersTtlSeconds ? { iceServersTtlSeconds } : {}),

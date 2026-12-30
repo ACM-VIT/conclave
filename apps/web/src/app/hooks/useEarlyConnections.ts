@@ -13,9 +13,16 @@ export function useEarlyConnections(
     createEarlyConnections({
       askToJoin: ({ roomId, ...join }, signal) =>
         getJoinInfo(roomId, sessionIdRef.current, { ...join, prepare: true, signal }),
-      openSocket: async ({ sfuUrl, token }, signal) => {
+      openSocket: async ({ sfuUrl, directSfuUrl, token }, signal) => {
         const { io } = await import("socket.io-client");
-        return openSfuSocket({ io, url: sfuUrl, token, early: true, signal });
+        return openSfuSocket({
+          io,
+          url: sfuUrl,
+          directUrl: directSfuUrl,
+          token,
+          early: true,
+          signal,
+        });
       },
     }),
   );

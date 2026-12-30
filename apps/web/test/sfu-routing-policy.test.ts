@@ -25,7 +25,10 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const find = (answers: Record<string, Answer | Answer[]>, { reserve = true } = {}) => {
+const find = (
+  answers: Record<string, Answer | Answer[]>,
+  { reserve = true, directSfuUrls = [] as string[] } = {},
+) => {
   vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
     const { origin } = new URL(input);
     asked.push({ url: input, body: JSON.parse(String(init.body)) });
@@ -37,7 +40,7 @@ const find = (answers: Record<string, Answer | Answer[]>, { reserve = true } = {
     });
   });
   return findRoomSfu({
-    candidateSfuUrls: Object.keys(answers), secret: "s", clientId: "conclave", roomId: "room", joinMode: "meeting", reserve,
+    candidateSfuUrls: Object.keys(answers), directSfuUrls, secret: "s", clientId: "conclave", roomId: "room", joinMode: "meeting", reserve,
   });
 };
 
@@ -46,6 +49,14 @@ describe("finding the server for a room", () => {
     expect(await find({ [A]: at(B), [B]: { ...at(B), local: true } })).toMatchObject({ ok: true, url: B, roomId: "room" });
     expect(asked.map(({ url }) => url)).toEqual([A, B].map((url) => `${url}/routing/entries/conclave/room?joinMode=meeting`));
     expect(asked[0].body).toEqual({ reserve: true, sharedRegistryOnly: true });
+  });
+
+  it.each([
+    ["names a direct address the web app lists", [`${B}:8443`, `${A}:8443/`], `${A}:8443`],
+    ["leaves out one it does not list", [`${B}:8443`], null],
+  ])("%s", async (_what, directSfuUrls, directUrl) => {
+    const entry = { ...at(A), directUrl: `${A}:8443` };
+    expect(await find({ [A]: entry }, { directSfuUrls })).toMatchObject({ ok: true, url: A, directUrl });
   });
 
   it("does not wait for a server that hangs", async () => {

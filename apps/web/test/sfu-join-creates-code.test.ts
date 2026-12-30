@@ -109,6 +109,23 @@ describe("room placement for an unassigned code", () => {
   });
 
   it.each([
+    ["next to its usual one when the web app lists it", "https://sfu-direct.example", "https://sfu-direct.example"],
+    ["nowhere when the web app lists none", "", undefined],
+  ])("offers the server's direct address %s", async (_what, listed, directSfuUrl) => {
+    vi.stubEnv("SFU_DIRECT_URLS", listed);
+    const entry = await owningSfu()("http://localhost:3031/routing/entries/conclave/abc-mnop-xyz");
+    const answer = { ...(await entry.json()), directUrl: "https://sfu-direct.example" };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(answer)));
+    const response = await POST(new Request("http://localhost/api/sfu/join", {
+      method: "POST",
+      body: JSON.stringify({ roomId: "abc-mnop-xyz", sessionId: "session" }),
+    }));
+    const joined = (await response.json()) as Record<string, unknown>;
+    expect(joined.sfuUrl).toBe("http://localhost:3031");
+    expect(joined.directSfuUrl).toBe(directSfuUrl);
+  });
+
+  it.each([
     ["holds a place for a join", {}, true],
     ["holds none for a page that only gets ready", { prepare: true }, false],
   ])("%s", async (_what, body, reserve) => {

@@ -22,6 +22,7 @@ const SFU_ENV_KEYS = [
   "SFU_URLS",
   "SFU_POOL",
   "SFU_POOL_URLS",
+  "SFU_DIRECT_URLS",
   "NEXT_PUBLIC_SFU_URL",
   "NEXT_PUBLIC_SFU_URLS",
 ] as const;
