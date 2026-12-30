@@ -22,8 +22,18 @@ const characterAfter = (value: string, at: number): number => {
     return at + (first?.segment.length ?? 0);
 };
 
-const wordBefore = (value: string, at: number): number =>
-    at - (/[\p{L}\p{M}\p{N}_]*[^\p{L}\p{M}\p{N}_]*$/u.exec(value.slice(0, at))?.[0].length ?? 0);
+const wordBefore = (value: string, at: number): number => {
+    let start = at;
+    let isInWord = false;
+    while (start > 0) {
+        const previous = start - ((value.codePointAt(start - 2) ?? 0) > 0xffff ? 2 : 1);
+        const isWordPart = /[\p{L}\p{M}\p{N}_]/u.test(value.slice(previous, start));
+        if (isInWord && !isWordPart) break;
+        isInWord = isWordPart;
+        start = previous;
+    }
+    return start;
+};
 
 const wordAfter = (value: string, at: number): number =>
     at + (/^[^\p{L}\p{M}\p{N}_]*[\p{L}\p{M}\p{N}_]*/u.exec(value.slice(at))?.[0].length ?? 0);

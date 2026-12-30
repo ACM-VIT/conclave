@@ -29,6 +29,8 @@ for (const [name, from, key, options, to] of [
     ["a word back", "one two, |three", "ArrowLeft", { byWord: true }, "one |two, three"],
     ["a word on", "one| two three", "ArrowRight", { byWord: true }, "one two| three"],
     ["over a word that is not English", "año está|", "ArrowLeft", { byWord: true }, "año |está"],
+    ["over a word of letters outside the basic plane", "a 𝒳𝒴|", "ArrowLeft", { byWord: true }, "a |𝒳𝒴"],
+    ["over punctuation to the start of everything", "👍 ...|", "ArrowLeft", { byWord: true }, "|👍 ..."],
     ["to the start of the line", "one\ntw|o", "Home", {}, "one\n|two"],
     ["to the end of the line", "o|ne\ntwo", "End", {}, "one|\ntwo"],
     ["to the start of everything", "one\ntw|o", "Home", { byWord: true }, "|one\ntwo"],
@@ -50,4 +52,14 @@ test("erases to the start of a word or a line", () => {
     assert.equal(erasedTo("one\ntwo three", 13, "Backspace", true), 4);
     assert.equal(erasedTo("one two", 0, "Delete", false), 3);
     assert.equal(erasedTo("one two\nthree", 0, "Delete", true), 7);
+});
+
+test("a very long word costs no more than its length", () => {
+    const long = "a".repeat(40_000);
+    const started = performance.now();
+    assert.equal(erasedTo(`${long} b`, 40_002, "Backspace", false), 40_001);
+    assert.equal(erasedTo(`${long} `, 40_001, "Backspace", false), 0);
+    assert.equal(erasedTo(`b ${long}`, 1, "Delete", false), 40_002);
+    assert.equal(erasedTo(" ".repeat(40_000), 40_000, "Backspace", false), 0);
+    assert.ok(performance.now() - started < 500);
 });
