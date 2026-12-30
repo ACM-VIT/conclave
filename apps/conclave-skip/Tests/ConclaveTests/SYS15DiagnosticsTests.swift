@@ -553,16 +553,14 @@ struct SYS15DiagnosticsTests {
         #expect(presenter.phase == .failed && presenter.failureRevision == 2)
     }
 
-    @Test func aboutOffersExportDiagnosticsInEveryScope() {
+    @Test func everyoneCanExportDiagnostics() {
         #expect(DiagnosticsExportPolicy.isOffered)
         let capabilities = SettingsRowCapabilities.make(exportDiagnostics: DiagnosticsExportPolicy.isOffered)
-        for scope in SettingsScope.allCases {
-            for platform in SettingsPlatform.allCases {
-                let sections = SettingsRowPolicy.sections(scope: scope, isAttendee: false, isHost: false, platform: platform,
-                                                          capabilities: capabilities)
-                let about = sections.first { $0.section == .about }?.rows ?? []
-                #expect(about == [.terms, .privacy, .support, .crashReports, .exportDiagnostics, .version], "\(scope) \(platform)")
-            }
+        for platform in SettingsPlatform.allCases {
+            let call = SettingsLayout(scope: .call, isAttendee: false, isHost: false, platform: platform, capabilities: capabilities)
+            #expect(call.rows(.general).contains(.exportDiagnostics), "\(platform)")
+            let app = SettingsLayout(scope: .app, isAttendee: false, isHost: false, platform: platform, capabilities: capabilities)
+            #expect(app.rows().contains(.exportDiagnostics), "\(platform)")
         }
         #expect(DiagnosticsReadout.listenersKey == "sys.diagListeners" && DiagnosticsReadout.bufferKey == "sys.diagBuffer")
     }

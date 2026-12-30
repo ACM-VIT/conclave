@@ -115,7 +115,6 @@ export type ClientEnvelope =
       audio?: string;
       speaker?: Partial<TranscriptSpeaker>;
     }
-  | { type: "audio.commit"; speaker?: Partial<TranscriptSpeaker> }
   | { type: "audio.clear"; speaker?: Partial<TranscriptSpeaker> }
   | (NeedsConsent & {
       type: "qa.ask";

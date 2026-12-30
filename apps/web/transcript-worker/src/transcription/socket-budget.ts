@@ -15,6 +15,10 @@ export class SocketBudget {
     return this.held;
   }
 
+  get wanted(): boolean {
+    return this.waiters.length > 0 || this.hungry.size > 0;
+  }
+
   join(member: SocketBudgetMember): void {
     this.members.add(member);
   }
@@ -48,7 +52,7 @@ export class SocketBudget {
   }
 
   offer(): void {
-    if (this.waiters.length > 0 || this.hungry.size > 0) this.releaseOne();
+    if (this.wanted) this.releaseOne();
   }
 
   acquire(signal?: AbortSignal, onWait?: () => void): Promise<void> {

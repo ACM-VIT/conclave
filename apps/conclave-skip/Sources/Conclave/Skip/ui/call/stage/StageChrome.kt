@@ -46,6 +46,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,6 +58,7 @@ internal class StageChromeVisibilityState {
         private set
     var canAutoHide: Boolean = false
         private set
+    var capsuleWidth by mutableStateOf(0.dp)
 
     fun send(event: ChromeVisibilityEvent) {
         val next = ChromeAutoHidePolicy.reduce(state, event = event, canAutoHide = canAutoHide)
@@ -119,7 +122,7 @@ internal fun StageChrome(
 
             Box(Modifier.heightIn(min = ConclaveChromeMetrics.HEIGHT_DP.dp)) {
                 androidx.compose.animation.AnimatedVisibility(visible = visible, enter = enter, exit = exit) {
-                    StageTopRow(stage, capsuleMax, onMinimize, routeAction)
+                    StageTopRow(stage, chrome, capsuleMax, onMinimize, routeAction)
                 }
             }
             androidx.compose.animation.AnimatedVisibility(visible = stage.chrome.isWatchTogetherHidden, enter = enter,
@@ -167,14 +170,17 @@ private fun StageChromeRevealObserver(shell: MeetingShellPresenter, chrome: Stag
 }
 
 @Composable
-private fun StageTopRow(stage: StagePresenter, capsuleMax: Dp, onMinimize: () -> Unit, onRoute: () -> Unit) {
+private fun StageTopRow(
+    stage: StagePresenter, chrome: StageChromeVisibilityState, capsuleMax: Dp, onMinimize: () -> Unit, onRoute: () -> Unit,
+) {
     val snapshot = stage.chrome
+    val density = LocalDensity.current
     val haptics = rememberConclaveHaptics()
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         ConclaveMinimizeButton(onClick = onMinimize, identifier = "stage.minimize")
         Spacer(Modifier.width(8.dp))
         Box(Modifier.weight(1f)) {
-            StageCapsule(stage, capsuleMax, Modifier)
+            StageCapsule(stage, capsuleMax, Modifier.onSizeChanged { chrome.capsuleWidth = with(density) { it.width.toDp() } })
         }
         Spacer(Modifier.width(8.dp))
         val playing = snapshot.nowPlaying

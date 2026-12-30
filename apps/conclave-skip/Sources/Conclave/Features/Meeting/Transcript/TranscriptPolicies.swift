@@ -1,9 +1,5 @@
 import Foundation
 
-enum KeyCoverage: String, CaseIterable, Equatable {
-    case unknown, covered, sarvamNeedsOpenAI, needsKeys
-}
-
 enum TranscriptTab: String, CaseIterable, Equatable {
     case transcript, ask, minutes
 }
@@ -33,16 +29,8 @@ enum TranscriptStatusKind: String, CaseIterable, Equatable {
     case none, starting, live, paused, stopping, reconnecting, ended
 }
 
-enum TranscriptHostKind: String, CaseIterable, Equatable {
-    case none, you, named, following
-}
-
 enum TranscriptStartKind: String, CaseIterable, Equatable {
     case start, takeover
-}
-
-enum TranscriptBlurb: String, CaseIterable, Equatable {
-    case turnOn, takeoverCovered, takeoverBringKey, viewOnly
 }
 
 enum AskRowState: String, CaseIterable, Equatable {
@@ -54,7 +42,7 @@ enum MinutesSection: String, CaseIterable, Equatable {
 }
 
 enum MinutesEmptyKind: String, CaseIterable, Equatable {
-    case none, buildAsYouTalk, cooking
+    case none, notYet, writing
 }
 
 enum MinutesStatusKind: String, CaseIterable, Equatable {
@@ -68,91 +56,6 @@ enum TranscriptAnnouncementKind: String, CaseIterable, Equatable {
 struct TranscriptAnnouncement: Equatable {
     let id: Int
     let kind: TranscriptAnnouncementKind
-}
-
-struct TranscriptKeys: Equatable {
-    let isKnown: Bool
-    let openAICovered: Bool
-    let sarvamCovered: Bool
-    let roomTranscriptModel: String
-    let textNeedsOpenAI: Bool
-
-    static let unknown = TranscriptKeys(isKnown: false, openAICovered: false, sarvamCovered: false, roomTranscriptModel: "",
-                                        textNeedsOpenAI: true)
-
-    static func make(isKnown: Bool, workerHasOpenAI: Bool, workerHasSarvam: Bool, room: RoomAIState?, qaModel: String) -> TranscriptKeys {
-        guard isKnown, let room else { return unknown }
-        return TranscriptKeys(isKnown: true, openAICovered: workerHasOpenAI || room.hasKey(TranscriptProvider.openAI),
-                              sarvamCovered: workerHasSarvam || room.hasKey(TranscriptProvider.sarvam),
-                              roomTranscriptModel: room.features?.transcription?.model ?? "",
-                              textNeedsOpenAI: AIProviderPolicy.notesText(room: room, qaModel: qaModel).contains(AIProviderPolicy.openAI))
-    }
-
-    var roomPicksProvider: Bool { !roomTranscriptModel.isEmpty }
-
-    func provider(picked: TranscriptProvider) -> TranscriptProvider {
-        roomPicksProvider ? TranscriptConfiguration.provider(for: roomTranscriptModel) : picked
-    }
-}
-
-struct TranscriptTypedKeys: Equatable {
-    let openAI: String
-    let sarvam: String
-
-    static let none = TranscriptTypedKeys(openAI: "", sarvam: "")
-
-    func key(_ provider: TranscriptProvider) -> String { provider == TranscriptProvider.sarvam ? sarvam : openAI }
-
-    func typing(_ text: String, provider: TranscriptProvider) -> TranscriptTypedKeys {
-        provider == TranscriptProvider.sarvam ? TranscriptTypedKeys(openAI: openAI, sarvam: text)
-            : TranscriptTypedKeys(openAI: text, sarvam: sarvam)
-    }
-
-    func hasKey(_ provider: TranscriptProvider) -> Bool {
-        !key(provider).trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty
-    }
-}
-
-enum TranscriptKeyPolicy {
-    static func needsProviderKey(picked: TranscriptProvider, keys: TranscriptKeys) -> Bool {
-        if !keys.isKnown { return false }
-        return keys.provider(picked: picked) == TranscriptProvider.sarvam ? !keys.sarvamCovered : !keys.openAICovered
-    }
-
-    static func needsAssistantKey(picked: TranscriptProvider, keys: TranscriptKeys) -> Bool {
-        keys.isKnown && keys.provider(picked: picked) == TranscriptProvider.sarvam && keys.textNeedsOpenAI && !keys.openAICovered
-    }
-
-    static func coverage(picked: TranscriptProvider, keys: TranscriptKeys) -> KeyCoverage {
-        if !keys.isKnown { return KeyCoverage.unknown }
-        let needsProvider = needsProviderKey(picked: picked, keys: keys)
-        if !needsProvider && !needsAssistantKey(picked: picked, keys: keys) { return KeyCoverage.covered }
-        return needsProvider ? KeyCoverage.needsKeys : KeyCoverage.sarvamNeedsOpenAI
-    }
-
-    static func hasRequiredKeys(picked: TranscriptProvider, keys: TranscriptKeys, typed: TranscriptTypedKeys) -> Bool {
-        if !keys.isKnown { return false }
-        let providerOK = !needsProviderKey(picked: picked, keys: keys) || typed.hasKey(keys.provider(picked: picked))
-        let assistantOK = !needsAssistantKey(picked: picked, keys: keys) || typed.hasKey(TranscriptProvider.openAI)
-        return providerOK && assistantOK
-    }
-
-    static func restartProvider(last: TranscriptProvider, picked: TranscriptProvider, keys: TranscriptKeys,
-                                typed: TranscriptTypedKeys) -> TranscriptProvider {
-        hasRequiredKeys(picked: last, keys: keys, typed: typed) ? last : picked
-    }
-
-    static func optionsStartExpanded(_ coverage: KeyCoverage) -> Bool {
-        coverage == KeyCoverage.needsKeys || coverage == KeyCoverage.sarvamNeedsOpenAI
-    }
-
-    static func options(picked: TranscriptProvider, assistantModel: String, keys: TranscriptKeys,
-                        typed: TranscriptTypedKeys) -> TranscriptStartOptions {
-        let provider = keys.provider(picked: picked)
-        return TranscriptStartOptions(apiKey: needsProviderKey(picked: picked, keys: keys) ? typed.key(provider) : nil,
-                                      assistantApiKey: needsAssistantKey(picked: picked, keys: keys) ? typed.openAI : nil,
-                                      transcriptModel: provider.transcriptModel, qaModel: assistantModel)
-    }
 }
 
 enum TranscriptViewPolicy {
@@ -200,13 +103,8 @@ enum TranscriptViewPolicy {
         }
     }
 
-    static func host(phase: LiveNotesPhase, controllerName: String, controllerUserId: String, localUserId: String) -> TranscriptHostKind {
-        let running = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live || phase == LiveNotesPhase.paused
-            || phase == LiveNotesPhase.stopping
-        if !running { return TranscriptHostKind.none }
-        if !controllerUserId.isEmpty && controllerUserId == localUserId { return TranscriptHostKind.you }
-        if !controllerName.isEmpty { return TranscriptHostKind.named }
-        return TranscriptHostKind.following
+    static func titleStatus(_ status: TranscriptStatusKind) -> TranscriptStatusKind {
+        status == TranscriptStatusKind.live ? TranscriptStatusKind.none : status
     }
 
     static func canStop(isAllowed: Bool, phase: LiveNotesPhase) -> Bool {
@@ -226,12 +124,6 @@ enum TranscriptViewPolicy {
         phase == LiveNotesPhase.takeoverNeeded ? TranscriptStartKind.takeover : TranscriptStartKind.start
     }
 
-    static func blurb(kind: TranscriptStartKind, coverage: KeyCoverage, isViewOnly: Bool) -> TranscriptBlurb {
-        if isViewOnly { return TranscriptBlurb.viewOnly }
-        if kind == TranscriptStartKind.start { return TranscriptBlurb.turnOn }
-        return coverage == KeyCoverage.covered ? TranscriptBlurb.takeoverCovered : TranscriptBlurb.takeoverBringKey
-    }
-
     static func offersStart(phase: LiveNotesPhase, canStart: Bool, canTakeover: Bool, relay: RelayAvailability) -> Bool {
         if phase == LiveNotesPhase.takeoverNeeded {
             return canTakeover && relay != RelayAvailability.unavailable
@@ -245,6 +137,15 @@ enum TranscriptViewPolicy {
 
     static func showsAskComposer(tab: TranscriptTab, canAsk: Bool, phase: LiveNotesPhase) -> Bool {
         tab == TranscriptTab.ask && canAsk && phase != LiveNotesPhase.ended
+    }
+
+    static func aboutTabs(isViewOnly: Bool, canAsk: Bool) -> [TranscriptTab] {
+        if isViewOnly && !canAsk { return [TranscriptTab.transcript, TranscriptTab.minutes] }
+        return [TranscriptTab.transcript, TranscriptTab.ask, TranscriptTab.minutes]
+    }
+
+    static func waitsForHost(body: TranscriptBody, isViewOnly: Bool) -> Bool {
+        body == TranscriptBody.startCard && isViewOnly
     }
 
     static func showsStartBar(body: TranscriptBody, offersStart: Bool) -> Bool {
@@ -363,17 +264,13 @@ enum MinutesAgePolicy {
 enum MinutesPolicy {
     static func emptyKind(phase: LiveNotesPhase, hasContent: Bool) -> MinutesEmptyKind {
         if hasContent { return MinutesEmptyKind.none }
-        let running = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live || phase == LiveNotesPhase.paused
-        return running ? MinutesEmptyKind.cooking : MinutesEmptyKind.buildAsYouTalk
+        let writing = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live
+        return writing ? MinutesEmptyKind.writing : MinutesEmptyKind.notYet
     }
 
     static func statusKind(updating: Bool, updatedAtMillis: Double) -> MinutesStatusKind {
         if updating { return MinutesStatusKind.updating }
         return updatedAtMillis > 0 ? MinutesStatusKind.updated : MinutesStatusKind.automatic
-    }
-
-    static func showsStatusText(_ kind: MinutesStatusKind, hasContent: Bool) -> Bool {
-        kind != MinutesStatusKind.automatic || hasContent
     }
 
     static func canRefresh(canAsk: Bool, phase: LiveNotesPhase) -> Bool {

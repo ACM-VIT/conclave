@@ -1,10 +1,15 @@
 import { vi, type Mock } from "vitest";
 import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
+import type {
+  AudioContext,
+  LiveTranscriptionConnectOptions,
+  LiveTranscriptionSession,
+} from "../transcript-worker/src/transcription/types";
 import type { Env, Viewer } from "../transcript-worker/src/types";
 import { clicksPcm, noisePcm, pcmBase64, silencePcm, voicedPcm } from "./transcript-audio-fixtures";
 import { mergeTranscriptDelta, mergeTranscriptFinal } from "../src/app/lib/transcript-reducer";
-import type { TranscriptSegment } from "@conclave/meeting-core/transcript-types";
+import type { TranscriptSegment, TranscriptSpeaker } from "@conclave/meeting-core/transcript-types";
 
 type Listener = (event: { data?: unknown }) => void;
 
@@ -124,6 +129,10 @@ export async function transcriptRoomRig(
       socket.requestIndex = requestIndex;
       socket.onSend = hooks.onProviderSend ?? null;
       if (typeof plan === "number") socket.sendsBeforeFailing = plan;
+      init?.signal?.addEventListener("abort", () => {
+        socket.close();
+        socket.disconnect();
+      }, { once: true });
       sockets.push(socket);
       return { webSocket: socket, status: 101 };
     }),
@@ -184,12 +193,7 @@ export async function transcriptRoomRig(
   const sendAudio = (kind: AudioKind, speaker?: TestSpeaker) =>
     send({ type: "audio.chunk", audio: AUDIO[kind], speaker });
   const speak = (speaker?: TestSpeaker) => sendAudio("speech", speaker);
-  const commit = (speaker?: TestSpeaker) => send({ type: "audio.commit", speaker });
-  const clear = (speaker?: TestSpeaker) => send({ type: "audio.clear", speaker });
-  const endTurn = async (speaker?: TestSpeaker) => {
-    await commit(speaker);
-    await clear(speaker);
-  };
+  const endTurn = (speaker?: TestSpeaker) => send({ type: "audio.clear", speaker });
   const providerSockets = () => sockets.filter(({ url }) => /\/v1\/realtime|speech-to-text/.test(url));
   const savedTexts = () => room.segments.map(({ text }) => text);
   const parsedMessages: ReturnType<typeof JSON.parse>[] = [];
@@ -240,7 +244,7 @@ export async function transcriptRoomRig(
   const internals = () =>
     room as unknown as {
       ledger: { size: number };
-      liveConnection: { commitQueue: unknown[]; providerToLine: Map<string, string> } | null;
+      liveConnection: { providerToLine: Map<string, string> } | null;
       providerDrains: Map<number, unknown>;
       audio: { all(): readonly StoredChunk[]; bytes: number; hasQueued(): boolean };
       lineTimer: unknown;
@@ -312,13 +316,13 @@ export async function transcriptRoomRig(
   const lane = async (speaker?: TestSpeaker) => {
     await settle();
     const session = (room as unknown as {
-      liveConnection: { session: { turns?: Set<{ key: string | null; socket: { socket: FakeProviderSocket | null } }> } } | null;
+      liveConnection: { session: { pool: { lanes: Set<{ key: string | null; socket: { socket: FakeProviderSocket | null } }> } } } | null;
     }).liveConnection?.session;
     const key = `${speaker?.userId ?? viewer.userId}:${speaker?.source ?? "mixed"}`;
-    const socket = Array.from(session?.turns ?? [])
-      .filter((turn) => turn.key === key)
+    const socket = Array.from(session?.pool.lanes ?? [])
+      .filter((open) => open.key === key)
       .at(-1)?.socket.socket;
-    if (!socket) throw new Error(`No Sarvam connection is open for ${key}.`);
+    if (!socket) throw new Error(`No provider connection is open for ${key}.`);
     return socket;
   };
   const viewerSnapshot = async () => {
@@ -347,8 +351,6 @@ export async function transcriptRoomRig(
     stop,
     speak,
     sendAudio,
-    commit,
-    clear,
     endTurn,
     savedTexts,
     broadcastFinals,
@@ -367,6 +369,39 @@ export async function transcriptRoomRig(
     viewerSnapshot,
   };
 }
+
+export type FakeLiveSession = LiveTranscriptionConnectOptions & LiveTranscriptionSession;
+
+export const fakeLiveSession = (options: LiveTranscriptionConnectOptions): FakeLiveSession => {
+  let turns = 0;
+  let openTurn: string | null = null;
+  return {
+    ...options,
+    provider: options.transcriptModel.startsWith("saaras") ? "sarvam" : "openai",
+    retellsTurns: true,
+    ready: () => true,
+    withholds: () => false,
+    appendAudio: vi.fn((_audio: string, speaker: TranscriptSpeaker, context: AudioContext) => {
+      if (openTurn === null) {
+        turns += 1;
+        openTurn = `turn-${turns}`;
+        options.callbacks.onAccepted?.(openTurn, {
+          heard: true,
+          speaker,
+          fromSequence: context.sequence,
+          untilSequence: context.sequence + 1,
+          place: { order: context.order, startMs: context.createdAt },
+        });
+      }
+      return openTurn;
+    }),
+    endTurn: vi.fn(() => {
+      openTurn = null;
+    }),
+    fence: vi.fn(),
+    close: vi.fn(),
+  };
+};
 
 export const settle = () => vi.advanceTimersByTimeAsync(0);
 export const openAiCommitted = (itemId: string) => ({ type: "input_audio_buffer.committed", item_id: itemId });

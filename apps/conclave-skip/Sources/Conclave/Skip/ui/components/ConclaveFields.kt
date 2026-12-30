@@ -541,6 +541,8 @@ internal fun ConclaveTabSwitch(
                 onClick = { if (option.id != selectedId) onSelect(option.id) },
                 modifier = Modifier.testTag("$identifier.${option.id}"),
                 enabled = option.isEnabled,
+                selectedContentColor = MaterialTheme.colorScheme.onSurface,
+                unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 text = { ConclaveText(option.title, line = "$identifier.${option.id}") },
             )
         }

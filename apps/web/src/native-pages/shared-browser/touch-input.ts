@@ -1,5 +1,6 @@
 import type { SharedBrowserInput } from "@conclave/meeting-core/shared-browser";
 import type { InputLine } from "../../app/lib/shared-browser/input-line";
+import { MouseInput } from "../../app/lib/shared-browser/mouse-input";
 import { isOnPage, type Point } from "../../app/lib/shared-browser/page-geometry";
 import type { PageView } from "./page-view";
 
@@ -70,7 +71,7 @@ export const attachTouchInput = ({
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let firstTap: { at: Point; timer: ReturnType<typeof setTimeout> } | null = null;
   let coastFrame = 0;
-  let isPointing = false;
+  let clickedAt: Point | null = null;
 
   const placeOf = ({ clientX, clientY }: MouseEvent): Point => {
     const { left, top } = stage.getBoundingClientRect();
@@ -79,7 +80,17 @@ export const attachTouchInput = ({
 
   const isUsable = (place: Point) => canUse() && isOnPage(place, view.shown);
 
-  const mouse = (type: "down" | "up", point: Point): SharedBrowserInput => ({
+  const mouse = new MouseInput(
+    line,
+    (event) => {
+      const place = placeOf(event);
+      const point = view.pointAt(place);
+      return point && { point, isInside: isUsable(place) };
+    },
+    (event) => event.ctrlKey || event.metaKey,
+  );
+
+  const leftButton = (type: "down" | "up", point: Point): SharedBrowserInput => ({
     type,
     ...point,
     button: "left",
@@ -150,21 +161,6 @@ export const attachTouchInput = ({
     firstTap = null;
   };
 
-  const leave = () => {
-    if (isPointing) line.push({ type: "leave" });
-    isPointing = false;
-  };
-
-  const hover = (place: Point) => {
-    const point = isUsable(place) ? view.pointAt(place) : null;
-    if (!point) {
-      leave();
-      return;
-    }
-    isPointing = true;
-    line.push(move(point, 0));
-  };
-
   const click = (place: Point) => {
     firstTap = null;
     const point = isUsable(place) ? view.pointAt(place) : null;
@@ -173,7 +169,7 @@ export const attachTouchInput = ({
       return;
     }
     onTapped(point);
-    line.push(move(point, 0), mouse("down", point), mouse("up", point));
+    line.push(move(point, 0), leftButton("down", point), leftButton("up", point));
   };
 
   const toggleZoom = (place: Point) => {
@@ -200,9 +196,10 @@ export const attachTouchInput = ({
     clearTimeout(holdTimer);
     if (gesture?.kind === "select") {
       const point = view.pointAt(gesture.last);
-      if (point) line.push(mouse("up", point));
+      if (point) line.push(leftButton("up", point));
     }
     gesture = null;
+    mouse.release();
   };
 
   const startPinch = () => {
@@ -223,8 +220,16 @@ export const attachTouchInput = ({
 
   listen("pointerdown", (event) => {
     event.preventDefault();
-    if (fingers.size === 2) return;
+    if (fingers.size === 2 || mouse.isHeld) return;
     const place = placeOf(event);
+    if (event.pointerType === "mouse" && isUsable(place)) {
+      if (fingers.size > 0 || !mouse.press(event)) return;
+      stage.setPointerCapture(event.pointerId);
+      stopCoast();
+      forgetFirstTap();
+      clickedAt = event.button === 0 ? place : null;
+      return;
+    }
     fingers.set(event.pointerId, place);
     stage.setPointerCapture(event.pointerId);
     if (fingers.size === 2) {
@@ -241,7 +246,10 @@ export const attachTouchInput = ({
 
   listen("pointermove", (event) => {
     const place = placeOf(event);
-    if (event.pointerType === "mouse" && fingers.size === 0) hover(place);
+    if (event.pointerType === "mouse" && fingers.size === 0) {
+      mouse.move(event);
+      if (clickedAt && distance(clickedAt, place) > TAP_DISTANCE) clickedAt = null;
+    }
     if (!fingers.has(event.pointerId) || !gesture) return;
     fingers.set(event.pointerId, place);
     if (gesture.kind === "pinch") {
@@ -274,7 +282,7 @@ export const attachTouchInput = ({
     if (gesture.kind === "hold") {
       const from = distance(gesture.start, place) > TAP_DISTANCE ? view.pointAt(gesture.start) : null;
       if (!from) return;
-      line.push(move(from, 0), mouse("down", from));
+      line.push(move(from, 0), leftButton("down", from));
       gesture = { kind: "select", last: place };
     }
     if (gesture.kind === "select") {
@@ -284,7 +292,20 @@ export const attachTouchInput = ({
     }
   });
 
+  const liftMouse = (event: PointerEvent, isCancelled: boolean) => {
+    if (isCancelled) mouse.release();
+    else mouse.lift(event);
+    if (mouse.isHeld) return;
+    const point = clickedAt && !isCancelled ? view.pointAt(clickedAt) : null;
+    clickedAt = null;
+    if (point) onTapped(point);
+  };
+
   const lift = (event: PointerEvent, isCancelled: boolean) => {
+    if (event.pointerType === "mouse" && mouse.isHeld) {
+      liftMouse(event, isCancelled);
+      return;
+    }
     if (!fingers.delete(event.pointerId) || !gesture) return;
     const ended = gesture;
     const place = placeOf(event);
@@ -311,7 +332,7 @@ export const attachTouchInput = ({
   listen("pointerup", (event) => lift(event, false));
   listen("pointercancel", (event) => lift(event, true));
   listen("pointerleave", (event) => {
-    if (event.pointerType === "mouse") leave();
+    if (event.pointerType === "mouse") mouse.leave();
   });
   listen("contextmenu", (event) => event.preventDefault());
   listen("wheel", (event) => {
@@ -340,7 +361,7 @@ export const attachTouchInput = ({
       stopCoast();
       forgetFirstTap();
       release();
-      leave();
+      mouse.close();
       listeners.abort();
     },
   };

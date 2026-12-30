@@ -5,7 +5,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -126,11 +125,6 @@ class SYS2AudioRouteBridgeTests {
 
     @Test
     fun focusLossAndGainToggleOtherAudioWithoutTouchingMute() {
-        assertEquals(AudioInterruptionEvent.focusLost, AudioRouteOwnerBridge.interruptionEvent(AudioManager.AUDIOFOCUS_LOSS))
-        assertEquals(AudioInterruptionEvent.focusLost, AudioRouteOwnerBridge.interruptionEvent(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT))
-        assertEquals(AudioInterruptionEvent.focusGained, AudioRouteOwnerBridge.interruptionEvent(AudioManager.AUDIOFOCUS_GAIN))
-        assertNull(AudioRouteOwnerBridge.interruptionEvent(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK))
-
         val harness = Harness()
         val presence = CallPresence()
         presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering, isMuted = false))
@@ -138,10 +132,10 @@ class SYS2AudioRouteBridgeTests {
         harness.owner.presence = presence
         harness.owner.callAudioDidStart()
 
-        harness.owner.reportInterruptionEvent(AudioRouteOwnerBridge.interruptionEvent(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)!!)
+        harness.owner.reportInterruptionEvent(AudioInterruptionEvent.focusLost)
         assertEquals(AudioInterruptionKind.otherAudio, presence.snapshot.interruption)
         assertFalse(presence.snapshot.isMuted)
-        harness.owner.reportInterruptionEvent(AudioRouteOwnerBridge.interruptionEvent(AudioManager.AUDIOFOCUS_GAIN)!!)
+        harness.owner.reportInterruptionEvent(AudioInterruptionEvent.focusGained)
         assertEquals(AudioInterruptionKind.none, presence.snapshot.interruption)
         assertFalse(presence.snapshot.isMuted)
     }

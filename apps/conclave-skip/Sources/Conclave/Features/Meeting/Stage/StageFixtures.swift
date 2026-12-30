@@ -792,10 +792,10 @@ enum StageFixtureScript {
                      isRecovering: Bool? = nil, isFrontCamera: Bool? = nil, isWebinarAttendee: Bool? = nil,
                      meetingLink: String? = nil, webinarSpeakerUserId: String? = nil, selfViewCorner: String? = nil,
                      isLocalScreenSharing: Bool? = nil, isFlipInFlight: Bool? = nil,
-                     isCameraPaused: Bool? = nil, viewMaxTiles: Int? = nil) -> StageInputs {
+                     isCameraPaused: Bool? = nil, viewMaxTiles: Int? = nil, roomLabel: String? = nil) -> StageInputs {
         StageInputs.make(
             callSession: source.callSession, isInCall: source.isInCall, localUserId: source.localUserId,
-            roomLabel: source.roomLabel, meetingLink: meetingLink ?? source.meetingLink,
+            roomLabel: roomLabel ?? source.roomLabel, meetingLink: meetingLink ?? source.meetingLink,
             participants: participants ?? source.participants, viewMode: viewMode ?? source.viewMode,
             viewMaxTiles: viewMaxTiles ?? source.viewMaxTiles,
             hideTilesWithoutVideo: hideTilesWithoutVideo ?? source.hideTilesWithoutVideo,

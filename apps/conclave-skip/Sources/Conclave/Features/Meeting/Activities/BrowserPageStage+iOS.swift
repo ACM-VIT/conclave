@@ -8,6 +8,9 @@ struct BrowserPageStage: View {
     let onShowVideo: () -> Void
     let onTapped: () -> Void
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isStageCovered) private var isStageCovered
+
+    private var isSeen: Bool { scenePhase != .background && !isStageCovered }
 
     var body: some View {
         let model = page.model
@@ -25,10 +28,10 @@ struct BrowserPageStage: View {
         }
         .onAppear {
             page.onTapped = onTapped
-            page.setOnScreen(scenePhase != .background)
+            page.setOnScreen(isSeen)
         }
         .onDisappear { page.setOnScreen(false) }
-        .onChange(of: scenePhase) { _, phase in page.setOnScreen(phase != .background) }
+        .onChange(of: isSeen) { _, isSeen in page.setOnScreen(isSeen) }
         .onChange(of: model.notice) { _, notice in
             if let text = BrowserPageCopy.notice(notice), notice != .opening {
                 UIAccessibility.post(notification: .announcement, argument: text)

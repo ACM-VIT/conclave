@@ -5,16 +5,9 @@ import {
   type SharedBrowserPageSize,
 } from "@conclave/meeting-core/shared-browser";
 import { InputLine } from "./input-line";
+import { MouseInput } from "./mouse-input";
 import { fitPage, isOnPage, pagePoint, type Point } from "./page-geometry";
-import {
-  ALT,
-  CONTROL,
-  keyInput,
-  planKey,
-  releaseOf,
-  SHIFT,
-  type KeyInput,
-} from "./page-keys";
+import { keyInput, planKey, releaseOf, type KeyInput } from "./page-keys";
 
 export type PageInputOptions = {
   surface: HTMLElement;
@@ -27,12 +20,6 @@ export type PageInputOptions = {
   writeClipboard: (text: Promise<string>) => Promise<void>;
 };
 
-type Button = Extract<SharedBrowserInput, { type: "down" }>["button"];
-type Press = { button: Button; client: Point; at: number; clickCount: number };
-
-const BUTTONS: readonly Button[] = ["left", "middle", "right"];
-const MULTI_CLICK_MS = 500;
-const MULTI_CLICK_DISTANCE = 4;
 const TAP_DISTANCE = 10;
 const LINE_HEIGHT = 40;
 const KEPT_CHARACTER = " ";
@@ -54,11 +41,7 @@ export const attachPageInput = ({
   const line = new InputLine(send);
   const listeners = new AbortController();
   const heldKeys = new Map<string, KeyInput>();
-  let heldButton: Button | null = null;
-  let lastPress: Press | null = null;
-  let lastPoint: Point = { x: 0, y: 0 };
   let isComposing = false;
-  let isPointing = false;
   let touch: { id: number; start: Point; last: Point; isDrag: boolean } | null = null;
 
   const listen = <Name extends keyof HTMLElementEventMap>(
@@ -74,17 +57,11 @@ export const attachPageInput = ({
     return { page, scale: shown.scale, isInside: isOnPage(client, shown), point: pagePoint(client, shown, page) };
   };
 
-  const modifiersOf = (event: MouseEvent) =>
-    (event.altKey ? ALT : 0) |
-    ((isMac ? event.metaKey : event.ctrlKey) ? CONTROL : 0) |
-    (event.shiftKey ? SHIFT : 0);
-
-  const clickCountFor = (button: Button, client: Point, at: number) =>
-    lastPress?.button === button &&
-    at - lastPress.at <= MULTI_CLICK_MS &&
-    distance(lastPress.client, client) <= MULTI_CLICK_DISTANCE
-      ? (lastPress.clickCount % 3) + 1
-      : 1;
+  const mouse = new MouseInput(
+    line,
+    (event) => locate(clientPoint(event)),
+    (event) => (isMac ? event.metaKey : event.ctrlKey),
+  );
 
   const press = (input: KeyInput) => line.push(input, releaseOf(input));
 
@@ -96,27 +73,8 @@ export const attachPageInput = ({
       ...place.point,
       deltaX: delta.x / place.scale,
       deltaY: delta.y / place.scale,
-      modifiers: modifiersOf(event),
+      modifiers: mouse.modifiersOf(event),
     });
-  };
-
-  const releaseButton = (modifiers = 0) => {
-    if (!heldButton) return;
-    line.push({
-      type: "up",
-      ...lastPoint,
-      button: heldButton,
-      buttons: 0,
-      clickCount: lastPress?.clickCount ?? 1,
-      modifiers,
-    });
-    heldButton = null;
-  };
-
-  const leave = () => {
-    if (!isPointing) return;
-    isPointing = false;
-    line.push({ type: "leave" });
   };
 
   const releaseKeys = () => {
@@ -158,50 +116,27 @@ export const attachPageInput = ({
       return;
     }
     event.preventDefault();
-    const button = BUTTONS[event.button];
-    if (!button) return;
+    if (!mouse.press(event)) return;
     surface.setPointerCapture(event.pointerId);
     keyboard.focus({ preventScroll: true });
-    isPointing = true;
-    if (heldButton) return;
-    const clickCount = clickCountFor(button, client, event.timeStamp);
-    heldButton = button;
-    lastPress = { button, client, at: event.timeStamp, clickCount };
-    lastPoint = place.point;
-    line.push({
-      type: "down",
-      ...place.point,
-      button,
-      buttons: event.buttons,
-      clickCount,
-      modifiers: modifiersOf(event),
-    });
   });
 
   listen(surface, "pointermove", (event) => {
+    if (event.pointerType !== "touch") {
+      mouse.move(event);
+      return;
+    }
+    if (touch?.id !== event.pointerId) return;
     const client = clientPoint(event);
-    if (event.pointerType === "touch") {
-      if (touch?.id !== event.pointerId) return;
-      touch.isDrag ||= distance(touch.start, client) > TAP_DISTANCE;
-      if (!touch.isDrag) return;
-      wheel(event, { x: touch.last.x - client.x, y: touch.last.y - client.y });
-      touch.last = client;
-      return;
-    }
-    const place = locate(client);
-    if (!place) return;
-    if (!place.isInside && !heldButton) {
-      leave();
-      return;
-    }
-    isPointing = true;
-    lastPoint = place.point;
-    line.push({ type: "move", ...place.point, buttons: event.buttons, modifiers: modifiersOf(event) });
+    touch.isDrag ||= distance(touch.start, client) > TAP_DISTANCE;
+    if (!touch.isDrag) return;
+    wheel(event, { x: touch.last.x - client.x, y: touch.last.y - client.y });
+    touch.last = client;
   });
 
   listen(surface, "pointerup", (event) => {
     if (event.pointerType !== "touch") {
-      if (event.buttons === 0) releaseButton(modifiersOf(event));
+      mouse.lift(event);
       return;
     }
     if (touch?.id !== event.pointerId) return;
@@ -217,11 +152,11 @@ export const attachPageInput = ({
   });
 
   listen(surface, "pointerleave", (event) => {
-    if (event.pointerType !== "touch" && !heldButton) leave();
+    if (event.pointerType !== "touch") mouse.leave();
   });
   listen(surface, "pointercancel", () => {
     touch = null;
-    releaseButton();
+    mouse.release();
   });
   listen(surface, "contextmenu", (event) => event.preventDefault());
 
@@ -302,15 +237,14 @@ export const attachPageInput = ({
   });
   listen(keyboard, "blur", () => {
     releaseKeys();
-    releaseButton();
+    mouse.release();
   });
 
   keyboard.value = KEPT_CHARACTER;
 
   return () => {
     releaseKeys();
-    releaseButton();
-    leave();
+    mouse.close();
     listeners.abort();
     line.close();
   };

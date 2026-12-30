@@ -6,16 +6,7 @@ import SwiftUI
 
 enum AccountRoute: Hashable {
     case legal(LegalPage)
-    case settings, settingsVoice, settingsCameraQuality, settingsCameraAdvanced
-
-    static func settingsLink(_ route: SettingsRoute) -> AccountRoute? {
-        switch route {
-        case .voice: return AccountRoute.settingsVoice
-        case .cameraQuality: return AccountRoute.settingsCameraQuality
-        case .cameraAdvanced: return AccountRoute.settingsCameraAdvanced
-        default: return SettingsRoutePolicy.legalPage(route).map { AccountRoute.legal($0) }
-        }
-    }
+    case settings(SettingsRoute)
 }
 
 enum AccountSymbols {
@@ -39,14 +30,12 @@ struct AccountView: View {
                     switch route {
                     case .legal(let page):
                         LegalPageScreen(page: page)
-                    case .settings:
-                        SettingsAppScopeList(settings: appSettings, link: { AccountRoute.settingsLink($0) })
-                    case .settingsVoice:
-                        SettingsVoicePage(settings: appSettings, link: { AccountRoute.settingsLink($0) })
-                    case .settingsCameraQuality:
-                        SettingsVideoPage(route: SettingsRoute.cameraQuality, settings: appSettings, link: { AccountRoute.settingsLink($0) })
-                    case .settingsCameraAdvanced:
-                        SettingsVideoPage(route: SettingsRoute.cameraAdvanced, settings: appSettings, link: { AccountRoute.settingsLink($0) })
+                    case .settings(let page):
+                        if page == SettingsRoute.root {
+                            SettingsAppScopeList(context: settingsContext)
+                        } else {
+                            SettingsPage(route: page, context: settingsContext)
+                        }
                     }
                 }
                 .toolbar {
@@ -57,6 +46,10 @@ struct AccountView: View {
         }
         .presentationDetents([.large])
         .modifier(AccountDismissGuard(account: account))
+    }
+
+    private var settingsContext: SettingsContext<AccountRoute> {
+        SettingsContext(settings: appSettings, link: { AccountRoute.settings($0) })
     }
 
     private static func makeAppSettings() -> SettingsPresenter {
@@ -219,7 +212,7 @@ private struct AccountSettingsRow: View {
 
     var body: some View {
         if usesRouteLink {
-            NavigationLink(value: AccountRoute.settings) {
+            NavigationLink(value: AccountRoute.settings(SettingsRoute.root)) {
                 Text(ConclaveStrings.text("Settings"))
             }
             .accessibilityIdentifier("account.settings")

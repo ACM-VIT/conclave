@@ -74,7 +74,6 @@ SEMANTICS_EVIDENCE = {
 }
 COUNTS = {'concepts': 36, 'material_names': 48, 'artwork': 54, 'bindings': 58, 'sf_literals': 50}
 MIRRORED = ('arrow_back.fill0', 'send.fill1')
-ADDITIVE_24PX = {'auto_awesome.fill0': '1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796'}
 ROLES = ('button', 'switch', 'checkbox', 'status', 'decorative')
 LABELED_ROLES = ('button', 'switch', 'checkbox')
 FILL_BASES = ('requirement', 'derived_requirement', 'recommendation')
@@ -161,7 +160,7 @@ def listed(directory):
 
 
 
-def svg_path(data, asset='fixture', *, implicit_24=False):
+def svg_path(data, asset='fixture'):
     require(len(data) <= MAX_BYTES, 'SVG exceeds byte bound', 'E_SVG_PROFILE', asset=asset)
     require(b'&' not in data, 'entities/references forbidden', 'E_SVG_PROFILE', asset=asset)
     parser = expat.ParserCreate()
@@ -173,9 +172,7 @@ def svg_path(data, asset='fixture', *, implicit_24=False):
 
     def start(name, attrs):
         if not stack:
-            expected = {'xmlns': 'http://www.w3.org/2000/svg', 'width': '24', 'height': '24'}
-            if not implicit_24:
-                expected['viewBox'] = '0 -960 960 960'
+            expected = {'xmlns': 'http://www.w3.org/2000/svg', 'width': '24', 'height': '24', 'viewBox': '0 -960 960 960'}
             require(name == 'svg' and attrs == expected,
                     'unexpected SVG root or attributes', 'E_SVG_PROFILE', asset=asset, offset=parser.CurrentByteIndex)
         else:
@@ -570,13 +567,7 @@ def validate(root):
 
 def artwork_ops(root, a):
     raw = safe(root, a.get('_vendor_root', VENDOR) / a['local_path']).read_bytes()
-    implicit = a.get('_vendor_root') == ADDITIONS and a['id'] in ADDITIVE_24PX
-    if implicit:
-        require(digest(raw) == ADDITIVE_24PX[a['id']], 'implicit viewport exception identity', 'E_PROVENANCE', asset=a['id'])
-    ops = normalize(svg_path(raw, a['id'], implicit_24=implicit), a['id'])
-    if implicit:
-        ops = [tuple([op[0]] + [(v - (960 if i % 2 else 0)) * 40 for i, v in enumerate(op[1:])]) for op in ops]
-    return ops
+    return normalize(svg_path(raw, a['id']), a['id'])
 
 
 def inventory(m):
@@ -947,7 +938,7 @@ def generate(root):
     header = f'// Profile {PROFILE}; manifest SHA256 {manifest_sha}; generator SHA256 {generator_sha}.\n'
     attribution = ('/* Licensed under the Apache License, Version 2.0: Material Symbols by Google.\n'
                    ' * Conclave converted the original SVGs (strict SVG parsing, exact-decimal font960\n'
-                   ' * translation or sealed implicit24 scaling) to absolute native paths.\n'
+                   ' * translation) to absolute native paths.\n'
                    f' * Source commit {PIN}; per-input SHA256 above each vector and in the build-time manifest.\n'
                    ' * Complete license text: packages/ui-tokens/icons/vendor/material-symbols/upstream/LICENSE\n'
                    ' * (packaged as MaterialSymbols-LICENSE.txt). */\n')
@@ -961,7 +952,7 @@ def generate(root):
         vectors.append(body)
         kinds = {k: sum(1 for op in ops if op[0] == k) for k in 'MLQZ'}
         report['assets'].append({'id': a['id'], 'input_sha256': a['sha256'], 'segments': len(ops), 'operations': kinds,
-                                 'coordinate_profile': 'implicit24-scale40' if a.get('_vendor_root') == ADDITIONS and a['id'] in ADDITIVE_24PX else 'font960-translate-y',
+                                 'coordinate_profile': 'font960-translate-y',
                                  'maximum_float32_error': str(error),
                                  'maximum_float32_error_decimal': format(float(error), '.12g')})
     vectors.append('    internal fun initializedCount(): Int = listOf(\n'

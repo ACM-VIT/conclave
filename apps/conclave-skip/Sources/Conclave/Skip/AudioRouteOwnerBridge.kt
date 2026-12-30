@@ -104,13 +104,6 @@ object AudioRouteOwnerBridge {
         )
     }
 
-    internal fun interruptionEvent(focusChange: Int): AudioInterruptionEvent? = when (focusChange) {
-        AudioManager.AUDIOFOCUS_GAIN -> AudioInterruptionEvent.focusGained
-        AudioManager.AUDIOFOCUS_LOSS,
-        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> AudioInterruptionEvent.focusLost
-        else -> null
-    }
-
     fun volumeStream(callLive: Boolean): Int =
         if (callLive) AudioManager.STREAM_VOICE_CALL else AudioManager.USE_DEFAULT_STREAM_TYPE
 

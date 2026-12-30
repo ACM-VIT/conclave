@@ -1,6 +1,5 @@
 package conclave.module
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,20 +13,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -38,7 +33,6 @@ import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -49,25 +43,23 @@ internal fun legalPageTitleName(page: LegalPage): String = when (page) {
     LegalPage.support -> "pm_support"
 }
 
+internal fun legalPageIcon(page: LegalPage): ImageVector = when (page) {
+    LegalPage.terms -> ConclaveIcons.GavelFill1
+    LegalPage.privacy -> ConclaveIcons.PolicyFill1
+    LegalPage.support -> ConclaveIcons.HelpFill1
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LegalPageScreen(page: LegalPage, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val title = conclaveString(legalPageTitleName(page))
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        conclaveString(legalPageTitleName(page)),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                },
-                navigationIcon = { ConclaveBackButton(toCall = false, onClick = onBack, identifier = "legal.back") },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.surface),
-            )
+            ConclavePageTitleBar(title, navigationIcon = {
+                ConclaveBackButton(toCall = false, onClick = onBack, identifier = "legal.back")
+            })
         },
         containerColor = scheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -85,14 +77,12 @@ internal fun LegalPageContent(page: LegalPage, reservation: PaddingValues, modif
         items(blocks, key = { it.id }, contentType = { it.kind }) { block ->
             LegalBlockItem(block, onLink = { url -> openLegalLink(url) })
         }
-        item("web") {
-            ListItem(
-                headlineContent = { Text(conclaveString("pm_view_on_web"), color = MaterialTheme.colorScheme.primary) },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.testTag("legal.web").clickable(role = Role.Button) {
-                    openLegalLink(page.webURLString)
-                },
-            )
+        item("webGap") { GroupedRowGap() }
+        groupedRows {
+            row("web", "action") {
+                GroupedActionRow(conclaveString("pm_view_on_web"), "legal.web", { openLegalLink(page.webURLString) },
+                    titleColor = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }

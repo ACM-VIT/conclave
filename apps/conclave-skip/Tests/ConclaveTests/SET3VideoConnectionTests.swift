@@ -6,26 +6,14 @@ import Testing
 @MainActor
 struct SET3VideoConnectionTests {
 
-    @Test func videoRowsFollowTheScopeAndTheScreenShareCapability() {
+    @Test func screenSharingShowsOnlyWhereThePhoneCanShare() {
         let (call, _) = Self.make(.video)
-        #expect(call.sections.first { $0.section == .video }?.rows == [.cameraFacing, .mirror, .cameraQuality, .screenShareQuality, .dataSaver])
+        #expect(call.layout.rows().contains(.screenSharing))
+        #expect(call.layout.rows(.camera) == [.cameraFacing, .mirror, .cameraQuality])
         let (guest, _) = Self.make(.guest)
-        #expect(guest.sections.first { $0.section == .video }?.rows == [.cameraFacing, .mirror, .cameraQuality, .dataSaver])
-        let app = SettingsPresenter(scope: .app, platform: .ios, defaults: Self.freshDefaults())
-        #expect(app.sections.first { $0.section == .video }?.rows == [.mirror, .cameraQuality, .dataSaver])
+        #expect(!guest.layout.rows().contains(.screenSharing))
         let (attendee, _) = Self.make(.attendee)
-
-        #expect(attendee.sections.first { $0.section == .video }?.rows == [.dataSaver])
-        #expect(!SettingsRowPolicy.rows(call.sections).contains(.effects))
-    }
-
-    @Test func set3RoutesAreAvailableAndAdvancedPagesPairWithTheirQualityPages() {
-        for route in [SettingsRoute.cameraQuality, .cameraAdvanced, .screenShareQuality, .screenShareAdvanced, .connection] {
-            #expect(SettingsRoutePolicy.isAvailable(route, canUsePersonalVoice: false), "\(route)")
-        }
-        #expect(SettingsRoutePolicy.advancedRoute(for: .cameraQuality) == .cameraAdvanced)
-        #expect(SettingsRoutePolicy.advancedRoute(for: .screenShareQuality) == .screenShareAdvanced)
-        #expect(SettingsRoutePolicy.advancedRoute(for: .connection) == nil)
+        #expect(attendee.layout.rows().contains(.dataSaver) && !attendee.layout.rows().contains(.camera))
     }
 
     @Test func videoStoresUseTheirKeysAndDefaults() {

@@ -231,7 +231,7 @@ enum PeopleFixtureScript {
         return HostControlsInputs.make(
             callSession: inputs.callSession,
             isRoomLocked: id == HostPolicyID.lockMeeting ? on : inputs.isRoomLocked,
-            isNoGuests: id == HostPolicyID.allowGuests ? !on : inputs.isNoGuests,
+            isNoGuests: id == HostPolicyID.blockGuests ? on : inputs.isNoGuests,
             isParticipantUnmuteAllowed: id == HostPolicyID.allowUnmute ? on : inputs.isParticipantUnmuteAllowed,
             isParticipantVideoAllowed: id == HostPolicyID.allowVideo ? on : inputs.isParticipantVideoAllowed,
             isChatLocked: id == HostPolicyID.allowChat ? !on : inputs.isChatLocked,
@@ -860,7 +860,7 @@ final class PeopleFixtureSession {
     func hostReadout() -> String {
         let snapshot = people.host.snapshot
         let locked = snapshot.policy(HostPolicyID.lockMeeting)?.isOn ?? false
-        let guests = snapshot.policy(HostPolicyID.allowGuests)?.isOn ?? false
+        let guests = !(snapshot.policy(HostPolicyID.blockGuests)?.isOn ?? true)
         var pending: [String] = []
         for row in snapshot.policies {
             if row.isPending { pending.append(row.policy.rawValue) }

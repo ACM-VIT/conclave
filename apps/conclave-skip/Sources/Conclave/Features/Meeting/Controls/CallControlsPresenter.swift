@@ -250,9 +250,11 @@ final class CallControlsPresenter {
     @discardableResult
     private func postRecapAndEnd() -> ControlTapResult {
         guard let handler = onRecap else { return ControlTapResult.ignored }
-        guard shell.aiConsent.allowsAssistant(host: AIConsentHost.stage, key: AIConsentPresenter.recapKey, proceed: { [weak self] in
+        let resume: () -> Void = { [weak self] in
             _ = self?.postRecapAndEnd()
-        }) else {
+        }
+        guard shell.roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.stage, carryOn: resume),
+              shell.aiConsent.allowsAssistant(host: AIConsentHost.stage, key: AIConsentPresenter.recapKey, proceed: resume) else {
             refreshFromShell()
             return ControlTapResult.dispatched
         }

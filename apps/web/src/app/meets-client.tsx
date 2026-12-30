@@ -150,6 +150,7 @@ import {
   normalizeVideoEffectsStateForStorage,
   type BackgroundEffectId,
   type VideoEffectsState,
+  withCustomBackgroundPicture,
 } from "./lib/video-effects";
 import { getCustomVideoBackground } from "./lib/video-effects-custom-backgrounds";
 import {
@@ -828,49 +829,10 @@ export default function MeetsClient({
     let cancelled = false;
     const customBackgroundId = videoEffects.customBackgroundId;
     void getCustomVideoBackground(customBackgroundId)
-      .then((background) => {
+      .catch(() => null)
+      .then((picture) => {
         if (cancelled) return;
-        setVideoEffects((current) => {
-          if (
-            current.background !== "custom" ||
-            current.customBackgroundId !== customBackgroundId ||
-            current.customBackgroundDataUrl
-          ) {
-            return current;
-          }
-          if (!background) {
-            return {
-              ...current,
-              background: DEFAULT_VIDEO_EFFECTS.background,
-              customBackgroundId: DEFAULT_VIDEO_EFFECTS.customBackgroundId,
-              customBackgroundDataUrl:
-                DEFAULT_VIDEO_EFFECTS.customBackgroundDataUrl,
-              customBackgroundName: DEFAULT_VIDEO_EFFECTS.customBackgroundName,
-            };
-          }
-          return {
-            ...current,
-            customBackgroundDataUrl: background.dataUrl,
-            customBackgroundName: background.name,
-          };
-        });
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setVideoEffects((current) =>
-          current.background === "custom" &&
-          current.customBackgroundId === customBackgroundId &&
-          !current.customBackgroundDataUrl
-            ? {
-                ...current,
-                background: DEFAULT_VIDEO_EFFECTS.background,
-                customBackgroundId: DEFAULT_VIDEO_EFFECTS.customBackgroundId,
-                customBackgroundDataUrl:
-                  DEFAULT_VIDEO_EFFECTS.customBackgroundDataUrl,
-                customBackgroundName: DEFAULT_VIDEO_EFFECTS.customBackgroundName,
-              }
-            : current,
-        );
+        setVideoEffects((current) => withCustomBackgroundPicture(current, customBackgroundId, picture));
       });
 
     return () => {

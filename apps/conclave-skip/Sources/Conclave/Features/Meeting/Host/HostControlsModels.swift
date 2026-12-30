@@ -1,10 +1,10 @@
 import Foundation
 
 enum HostPolicyID: String, CaseIterable, Equatable {
-    case lockMeeting, allowGuests, allowUnmute, allowVideo, allowChat, directMessages, photos, readAloud, reactions
+    case lockMeeting, blockGuests, allowUnmute, allowVideo, allowChat, directMessages, photos, readAloud, reactions
     case webinarMode, webinarPublic, webinarLocked, webinarQa
 
-    static let accessRows: [HostPolicyID] = [HostPolicyID.lockMeeting, HostPolicyID.allowGuests]
+    static let accessRows: [HostPolicyID] = [HostPolicyID.lockMeeting, HostPolicyID.blockGuests]
     static let mediaRows: [HostPolicyID] = [HostPolicyID.allowUnmute, HostPolicyID.allowVideo]
     static let chatRows: [HostPolicyID] = [HostPolicyID.allowChat, HostPolicyID.directMessages, HostPolicyID.photos,
                                            HostPolicyID.readAloud, HostPolicyID.reactions]

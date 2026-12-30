@@ -42,6 +42,7 @@ final class ChatPresenter {
     @ObservationIgnored let report = ReportPresenter()
 
     @ObservationIgnored let aiConsent: AIConsentPresenter
+    @ObservationIgnored let roomAI: RoomAIPresenter
 
     @ObservationIgnored var onCommand: ((ChatCommandRequest) -> Void)? = nil
 
@@ -131,8 +132,9 @@ final class ChatPresenter {
     static let initialGateLineStatus = DelayedStatus(phase: DelayedStatusPhase.shown, value: ChatSendGate.notJoined.rawValue,
                                                      deadline: 0.0)
 
-    init(aiConsent: AIConsentPresenter) {
+    init(aiConsent: AIConsentPresenter, roomAI: RoomAIPresenter? = nil) {
         self.aiConsent = aiConsent
+        self.roomAI = roomAI ?? RoomAIPresenter()
         embeds.onResolved = { [weak self] _ in
             self?.embedDidResolve()
         }
@@ -364,7 +366,8 @@ final class ChatPresenter {
         let request = ChatCommandRequest.make(ChatCommandKind.send, rowId: reply?.id ?? "", messageId: reply?.serverId ?? "",
                                               text: route.wireText, emoji: route.kind.rawValue, userId: implicitTarget,
                                               fileURL: photoFileURL, flag: suppress)
-        let goesOut = route.kind != ChatRouteKind.assistant || allowsQuestion(request, text: text)
+        let goesOut = route.kind != ChatRouteKind.assistant || allowsQuestion(
+            ChatHeldQuestion(callSession: inputs.callSession, draftKey: composer.draftKey, text: text, request: request))
         if goesOut { onCommand?(request) }
         if route.kind != ChatRouteKind.command {
             replyRowId = ""
@@ -422,17 +425,25 @@ final class ChatPresenter {
         return movesAlong ? text : stored
     }
 
-    private func allowsQuestion(_ request: ChatCommandRequest, text: String) -> Bool {
-        let session = inputs.callSession
-        let draftKey = composer.draftKey
-        let giveBack: () -> Void = { [weak self] in
-            guard let self, self.inputs.callSession == session, self.returnedMessage == nil else { return }
-            self.returnedMessage = ChatReturnedMessage(draftKey: draftKey, text: text, replyRowId: request.rowId)
+    private func allowsQuestion(_ question: ChatHeldQuestion) -> Bool {
+        let again: () -> Void = { [weak self] in self?.sendAgain(question) }
+        let refused: () -> Void = { [weak self] in self?.giveBack(question) }
+        guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.chat, carryOn: again, cancelled: refused) else { return false }
+        return aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: again, refused: refused)
+    }
+
+    private func sendAgain(_ question: ChatHeldQuestion) {
+        guard inputs.callSession == question.callSession else { return }
+        guard inputs.gate == ChatSendGate.allowed else {
+            giveBack(question)
+            return
         }
-        return aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: { [weak self] in
-            guard let self, self.inputs.callSession == session else { return }
-            if self.inputs.gate == ChatSendGate.allowed { self.onCommand?(request) } else { giveBack() }
-        }, refused: giveBack)
+        if allowsQuestion(question) { onCommand?(question.request) }
+    }
+
+    private func giveBack(_ question: ChatHeldQuestion) {
+        guard inputs.callSession == question.callSession, returnedMessage == nil else { return }
+        returnedMessage = ChatReturnedMessage(draftKey: question.draftKey, text: question.text, replyRowId: question.request.rowId)
     }
 
     func takeReturnedMessage(draft: String, key: String) -> String {
@@ -620,9 +631,11 @@ final class ChatPresenter {
     func retryAssistant(rowId: String) {
         let entry = rows.entry(for: rowId)
         guard let model = entry.assistant, model.canRetry else { return }
-        guard aiConsent.allowsAssistant(host: AIConsentHost.chat, key: "retry:" + rowId, proceed: { [weak self] in
+        let resume: () -> Void = { [weak self] in
             self?.retryAssistant(rowId: rowId)
-        }) else { return }
+        }
+        guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.chat, carryOn: resume),
+              aiConsent.allowsAssistant(host: AIConsentHost.chat, key: "retry:" + rowId, proceed: resume) else { return }
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAssistant, rowId: rowId, messageId: entry.row.serverId))
     }
 

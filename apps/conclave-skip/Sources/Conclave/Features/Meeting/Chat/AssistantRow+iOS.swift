@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 enum AssistantSymbols {
-    static let assistant = ConclaveSymbols.sparkles
+    static let assistant = ConclaveSymbols.bubbleLeftAndTextBubbleRight
     static let taskDone = ConclaveSymbols.checkmark
     static let error = ConclaveSymbols.exclamationmarkOctagonFill
 }
@@ -188,9 +188,7 @@ private struct AssistantBubble: View {
     @State private var stepsChoice: Bool? = nil
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(ConclaveBubbleGeometry.iosCornerRadius), style: .continuous)
-        ConclaveChatBubble(tone: model.showsError ? ConclaveBubbleTone.peer : ConclaveBubbleTone.privateMessage,
-                           identifier: "chat.row." + row.id + ".bubble") {
+        ConclaveChatBubble(tone: ConclaveBubbleTone.peer, identifier: "chat.row." + row.id + ".bubble") {
             VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space8)) {
                 if model.state == AssistantRowState.thinking {
                     AssistantThinkingLine()
@@ -240,11 +238,6 @@ private struct AssistantBubble: View {
                 if model.showsError {
                     AssistantErrorLine(row: row, model: model, actions: actions)
                 }
-            }
-        }
-        .overlay {
-            if model.showsError {
-                shape.strokeBorder(Color(uiColor: .systemRed), lineWidth: 1)
             }
         }
         .modifier(AssistantContextMenu(row: row, actions: actions))
@@ -333,7 +326,7 @@ private struct AssistantContextMenu: ViewModifier {
                 .contextMenu {
                     MessageMenu(row: row, actions: actions)
                 } preview: {
-                    ConclaveChatBubble(tone: ConclaveBubbleTone.privateMessage, identifier: "chat.row." + row.id + ".preview") {
+                    ConclaveChatBubble(tone: ConclaveBubbleTone.peer, identifier: "chat.row." + row.id + ".preview") {
                         Text(AssistantRowPolicy.firstSentence(row.plainText))
                             .font(.body)
                             .lineLimit(8)

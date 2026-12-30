@@ -12,9 +12,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
-import android.content.ClipDescription
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -69,7 +66,7 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
     var text by rememberSaveable { mutableStateOf("") }
     var showsInvalid by rememberSaveable { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
-    val clipboardHasText = remember { joinClipboardHasText(context) }
+    val clipboardHasText = remember { ClipboardHelper.hasText(context) }
     val suggestion = premeeting.home.rejoin?.title
     val seed = remember(text, premeeting.home.revision) {
         JoinRoomIdentityPolicy.seed(input = text, knownRoomIds = JoinRoomIdentityPolicy.knownRoomIds(home = premeeting.home))
@@ -172,7 +169,7 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
                         if (clipboardHasText) {
                             AssistChip(
                                 onClick = {
-                                    val pasted = joinClipboardText(context)
+                                    val pasted = ClipboardHelper.text(context)
                                     if (pasted.isNotEmpty()) {
                                         text = EntryPolicies.sanitizeRoomInput(pasted)
                                         showsInvalid = EntryPolicies.showsInvalidJoinInput(text)
@@ -215,15 +212,4 @@ private fun JoinConfirmButton(enabled: Boolean, onClick: () -> Unit) {
         ConclaveButton(conclaveString("pm_join"), ConclaveButtonRole.Primary, "join.confirm", onClick, enabled = enabled)
         LegalAgreementLine(LegalAgreement.joining)
     }
-}
-
-internal fun joinClipboardHasText(context: Context): Boolean {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-    return clipboard.primaryClipDescription?.hasMimeType(ClipDescription.MIMETYPE_TEXT_PLAIN) == true
-}
-
-internal fun joinClipboardText(context: Context): String {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
-    val item = clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0) ?: return ""
-    return item.coerceToText(context)?.toString()?.trim() ?: ""
 }

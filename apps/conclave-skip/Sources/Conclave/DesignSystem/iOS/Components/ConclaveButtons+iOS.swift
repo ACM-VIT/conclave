@@ -19,18 +19,21 @@ struct ConclaveButton: View {
     let isEnabled: Bool
     let isPending: Bool
     let lineLimit: Int?
+    let fillsWidth: Bool
     let identifier: String
     let action: () -> Void
     @Environment(\.conclaveInCallRoot) private var isInCall
 
     init(_ title: String, systemImage: String = "", role: ConclaveButtonRole = .primary, isEnabled: Bool = true,
-         isPending: Bool = false, lineLimit: Int? = nil, identifier: String, action: @escaping () -> Void) {
+         isPending: Bool = false, lineLimit: Int? = nil, fillsWidth: Bool = false, identifier: String,
+         action: @escaping () -> Void) {
         self.title = title
         self.systemImage = systemImage
         self.role = role
         self.isEnabled = isEnabled
         self.isPending = isPending
         self.lineLimit = lineLimit
+        self.fillsWidth = fillsWidth
         self.identifier = identifier
         self.action = action
     }
@@ -54,6 +57,7 @@ struct ConclaveButton: View {
             Button(action: action) {
                 ButtonTitle(title: title, isPending: isPending, lineLimit: lineLimit, neutralWhenDisabled: true,
                             spinnerTint: HostingTheme.onCoral)
+                    .frame(maxWidth: fillsWidth ? CGFloat.infinity : nil)
                     .foregroundStyle(HostingTheme.onCoral)
             }
             .buttonStyle(.borderedProminent)
@@ -84,7 +88,7 @@ struct ConclaveButton: View {
     }
 }
 
-private struct ConclaveBrandButtonLabel: View {
+struct ConclaveBrandButtonLabel: View {
     let title: String
     let systemImage: String
     let isPending: Bool

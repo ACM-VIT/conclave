@@ -207,7 +207,7 @@ struct ReactionAssetThumbnailView: View {
 
     private var fallback: some View {
         VStack(spacing: 1) {
-            ACMSystemIcon.icon("sparkles", android: "reactions", size: max(14.0, size * 0.42), tint: "accent")
+            ACMSystemIcon.icon("face.smiling", android: "reactions", size: max(14.0, size * 0.42), tint: "accent")
                 .foregroundStyle(ACMColors.primaryOrange)
             Text(displayLabel)
                 .font(ACMFont.trial(max(8.0, size * 0.21), weight: .medium))

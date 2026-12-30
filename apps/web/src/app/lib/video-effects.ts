@@ -1,61 +1,36 @@
 "use client";
 
 import type { LucideIcon } from "lucide-react";
+import { BACKGROUND_SCENES, type BackgroundSceneId } from "./background-scenes";
 import {
-  Armchair,
   Blend,
-  Building2,
   CakeSlice,
-  Coffee,
+  Cherry,
   Crown,
+  Dices,
+  Flame,
   Flower2,
   Focus,
   Glasses,
   HatGlasses,
   ImagePlus,
-  LampDesk,
   Layers,
-  Leaf,
   Lightbulb,
-  LibraryBig,
   Palette,
+  PartyPopper,
   Plane,
   Rabbit,
+  Rainbow,
   Rocket,
   Scissors,
   Snowflake,
-  Sparkles,
+  Star,
   SunMedium,
   VenetianMask,
-  WandSparkles,
   Waves,
 } from "lucide-react";
 
-export type BackgroundEffectId =
-  | "none"
-  | "blur-light"
-  | "blur-strong"
-  | "office"
-  | "beach"
-  | "forest"
-  | "studio"
-  | "bookshelf"
-  | "coffee-shop"
-  | "home-office-bookshelf"
-  | "living-room-wide"
-  | "modern-conference-room"
-  | "modern-indian-living-room"
-  | "office-library"
-  | "office-green-space"
-  | "shelf-with-plants"
-  | "accessible-patio"
-  | "camper-vacation"
-  | "dog-office"
-  | "indian-balcony"
-  | "arabian-cafe-terrace"
-  | "ocean-terrace"
-  | "snowy-cafe"
-  | "custom";
+export type BackgroundEffectId = "none" | "blur-light" | "blur-strong" | "custom" | BackgroundSceneId;
 
 export type FaceFilterId =
   | "none"
@@ -227,27 +202,8 @@ const BACKGROUND_EFFECT_IDS = new Set<BackgroundEffectId>([
   "none",
   "blur-light",
   "blur-strong",
-  "office",
-  "beach",
-  "forest",
-  "studio",
-  "bookshelf",
-  "coffee-shop",
-  "home-office-bookshelf",
-  "living-room-wide",
-  "modern-conference-room",
-  "modern-indian-living-room",
-  "office-library",
-  "office-green-space",
-  "shelf-with-plants",
-  "accessible-patio",
-  "camper-vacation",
-  "dog-office",
-  "indian-balcony",
-  "arabian-cafe-terrace",
-  "ocean-terrace",
-  "snowy-cafe",
   "custom",
+  ...BACKGROUND_SCENES.map(({ id }) => id),
 ]);
 const FACE_FILTER_IDS = new Set<FaceFilterId>([
   "none",
@@ -1094,6 +1050,20 @@ const normalizeCustomBackgroundName = (value: unknown) => {
   return normalized.slice(0, 80);
 };
 
+const LOST_BACKGROUND: BackgroundEffectId = "blur-strong";
+
+export const withCustomBackgroundPicture = (
+  effects: VideoEffectsState,
+  id: string,
+  picture: { dataUrl: string; name: string } | null,
+): VideoEffectsState => {
+  const isWaiting =
+    effects.background === "custom" && effects.customBackgroundId === id && !effects.customBackgroundDataUrl;
+  if (!isWaiting) return effects;
+  if (picture) return { ...effects, customBackgroundDataUrl: picture.dataUrl, customBackgroundName: picture.name };
+  return { ...effects, background: LOST_BACKGROUND, customBackgroundId: null, customBackgroundName: null };
+};
+
 export function normalizeVideoEffectsState(value: unknown): VideoEffectsState {
   if (!isRecord(value)) return DEFAULT_VIDEO_EFFECTS;
 
@@ -1108,11 +1078,12 @@ export function normalizeVideoEffectsState(value: unknown): VideoEffectsState {
   const hasCustomBackground = Boolean(
     customBackgroundDataUrl || customBackgroundId,
   );
+  const lostBackground = value.background ? LOST_BACKGROUND : DEFAULT_VIDEO_EFFECTS.background;
   const background =
     isBackgroundEffectId(value.background) &&
     (value.background !== "custom" || hasCustomBackground)
       ? value.background
-      : DEFAULT_VIDEO_EFFECTS.background;
+      : lostBackground;
 
   return {
     background,
@@ -1155,31 +1126,9 @@ export function normalizeVideoEffectsStateForStorage(
   };
 }
 
-export const BACKGROUND_ASSET_PATHS = {
-  office: "/effects/backgrounds/office-shelf.webp",
-  beach: "/effects/backgrounds/beach-pavilion.webp",
-  forest: "/effects/backgrounds/forest-light.webp",
-  studio: "/effects/backgrounds/conference-wall.webp",
-  bookshelf: "/effects/backgrounds/bookshelf.webp",
-  "coffee-shop": "/effects/backgrounds/coffee-shop.webp",
-  "home-office-bookshelf": "/effects/backgrounds/home-office-bookshelf.webp",
-  "living-room-wide": "/effects/backgrounds/living-room-wide.webp",
-  "modern-conference-room":
-    "/effects/backgrounds/modern-conference-room.webp",
-  "modern-indian-living-room":
-    "/effects/backgrounds/modern-indian-living-room.webp",
-  "office-library": "/effects/backgrounds/office-library.webp",
-  "office-green-space": "/effects/backgrounds/office-green-space.webp",
-  "shelf-with-plants": "/effects/backgrounds/shelf-with-plants.webp",
-  "accessible-patio": "/effects/backgrounds/accessible-patio.webp",
-  "camper-vacation": "/effects/backgrounds/camper-vacation.webp",
-  "dog-office": "/effects/backgrounds/dog-office.webp",
-  "indian-balcony": "/effects/backgrounds/indian-balcony.webp",
-  "arabian-cafe-terrace":
-    "/effects/backgrounds/arabian-cafe-terrace.webp",
-  "ocean-terrace": "/effects/backgrounds/ocean-terrace.webp",
-  "snowy-cafe": "/effects/backgrounds/snowy-cafe.webp",
-} satisfies Partial<Record<BackgroundEffectId, string>>;
+export const BACKGROUND_ASSET_PATHS = Object.fromEntries(
+  BACKGROUND_SCENES.map(({ id }) => [id, `/effects/backgrounds/${id}.webp`]),
+) as Record<BackgroundSceneId, string>;
 
 export const getVideoEffectPreviewPath = <T extends string>(
   option: VideoEffectOption<T>,
@@ -1222,166 +1171,12 @@ export const BACKGROUND_EFFECTS: VideoEffectOption<BackgroundEffectId>[] = [
     tone: "#1d4ed8",
     category: "Blur and personal",
   },
-  {
-    id: "camper-vacation",
-    label: "Camper vacation",
-    icon: Plane,
-    tone: "#b45309",
-    assetPath: BACKGROUND_ASSET_PATHS["camper-vacation"],
-    category: "Immersive",
-  },
-  {
-    id: "dog-office",
-    label: "Dog office",
-    icon: LampDesk,
-    tone: "#57534e",
-    assetPath: BACKGROUND_ASSET_PATHS["dog-office"],
-    category: "Immersive",
-  },
-  {
-    id: "indian-balcony",
-    label: "Indian balcony",
-    icon: Building2,
-    tone: "#c2410c",
-    assetPath: BACKGROUND_ASSET_PATHS["indian-balcony"],
-    category: "Immersive",
-  },
-  {
-    id: "arabian-cafe-terrace",
-    label: "Arabian cafe terrace",
-    icon: Coffee,
-    tone: "#92400e",
-    assetPath: BACKGROUND_ASSET_PATHS["arabian-cafe-terrace"],
-    category: "Immersive",
-  },
-  {
-    id: "ocean-terrace",
-    label: "Ocean terrace",
-    icon: Waves,
-    tone: "#0284c7",
-    assetPath: BACKGROUND_ASSET_PATHS["ocean-terrace"],
-    category: "Immersive",
-  },
-  {
-    id: "snowy-cafe",
-    label: "Snowy cafe",
-    icon: Snowflake,
-    tone: "#0ea5e9",
-    assetPath: BACKGROUND_ASSET_PATHS["snowy-cafe"],
-    category: "Immersive",
-  },
-  {
-    id: "office",
-    label: "Office shelf",
+  ...BACKGROUND_SCENES.map((scene) => ({
+    ...scene,
     icon: ImagePlus,
-    tone: "#52525b",
-    assetPath: BACKGROUND_ASSET_PATHS.office,
-    category: "Professional",
-  },
-  {
-    id: "studio",
-    label: "Conference wall",
-    icon: ImagePlus,
-    tone: "#475569",
-    assetPath: BACKGROUND_ASSET_PATHS.studio,
-    category: "Professional",
-  },
-  {
-    id: "modern-conference-room",
-    label: "Modern conference room",
-    icon: Building2,
-    tone: "#334155",
-    assetPath: BACKGROUND_ASSET_PATHS["modern-conference-room"],
-    category: "Professional",
-  },
-  {
-    id: "office-library",
-    label: "Office library",
-    icon: LibraryBig,
-    tone: "#365314",
-    assetPath: BACKGROUND_ASSET_PATHS["office-library"],
-    category: "Professional",
-  },
-  {
-    id: "office-green-space",
-    label: "Office green space",
-    icon: Leaf,
-    tone: "#15803d",
-    assetPath: BACKGROUND_ASSET_PATHS["office-green-space"],
-    category: "Professional",
-  },
-  {
-    id: "bookshelf",
-    label: "Bookshelf",
-    icon: LibraryBig,
-    tone: "#713f12",
-    assetPath: BACKGROUND_ASSET_PATHS.bookshelf,
-    category: "Home office",
-  },
-  {
-    id: "home-office-bookshelf",
-    label: "Home office",
-    icon: LampDesk,
-    tone: "#854d0e",
-    assetPath: BACKGROUND_ASSET_PATHS["home-office-bookshelf"],
-    category: "Home office",
-  },
-  {
-    id: "shelf-with-plants",
-    label: "Shelf with plants",
-    icon: Leaf,
-    tone: "#166534",
-    assetPath: BACKGROUND_ASSET_PATHS["shelf-with-plants"],
-    category: "Home office",
-  },
-  {
-    id: "living-room-wide",
-    label: "Living room wide",
-    icon: Armchair,
-    tone: "#475569",
-    assetPath: BACKGROUND_ASSET_PATHS["living-room-wide"],
-    category: "Cozy home",
-  },
-  {
-    id: "modern-indian-living-room",
-    label: "Modern Indian living room",
-    icon: Armchair,
-    tone: "#92400e",
-    assetPath: BACKGROUND_ASSET_PATHS["modern-indian-living-room"],
-    category: "Cozy home",
-  },
-  {
-    id: "coffee-shop",
-    label: "Coffee shop",
-    icon: Coffee,
-    tone: "#78350f",
-    assetPath: BACKGROUND_ASSET_PATHS["coffee-shop"],
-    category: "Social",
-  },
-  {
-    id: "beach",
-    label: "Beach pavilion",
-    icon: ImagePlus,
-    tone: "#0e7490",
-    assetPath: BACKGROUND_ASSET_PATHS.beach,
-    category: "Nature",
-  },
-  {
-    id: "forest",
-    label: "Forest light",
-    icon: ImagePlus,
-    tone: "#166534",
-    assetPath: BACKGROUND_ASSET_PATHS.forest,
-    category: "Nature",
-  },
-  {
-    id: "accessible-patio",
-    label: "Accessible patio",
-    icon: Leaf,
-    tone: "#15803d",
-    assetPath: BACKGROUND_ASSET_PATHS["accessible-patio"],
-    category: "Nature",
-  },
+    tone: "#27272a",
+    assetPath: BACKGROUND_ASSET_PATHS[scene.id],
+  })),
   {
     id: "custom",
     label: "Uploaded image",
@@ -1402,7 +1197,7 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "sparkles",
     label: "Sparkles",
-    icon: Sparkles,
+    icon: Star,
     tone: "#7c3aed",
     category: "New",
   },
@@ -1423,14 +1218,14 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "makeup-simply-radiant",
     label: "Simply radiant",
-    icon: Sparkles,
+    icon: Palette,
     tone: "#f472b6",
     category: "Makeup",
   },
   {
     id: "makeup-dewy-fresh",
     label: "Dewy fresh",
-    icon: Sparkles,
+    icon: Palette,
     tone: "#fb7185",
     category: "Makeup",
   },
@@ -1500,7 +1295,7 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "makeup-signature-statement",
     label: "Signature statement",
-    icon: Sparkles,
+    icon: Palette,
     tone: "#a21caf",
     category: "Makeup",
   },
@@ -1542,14 +1337,14 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "diwali-2023",
     label: "Diwali",
-    icon: Sparkles,
+    icon: Flame,
     tone: "#f97316",
     category: "New",
   },
   {
     id: "strawberry",
     label: "Strawberry",
-    icon: Sparkles,
+    icon: Cherry,
     tone: "#e11d48",
     category: "New",
   },
@@ -1648,14 +1443,14 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "rainbow-wig",
     label: "Rainbow wig",
-    icon: Sparkles,
+    icon: Rainbow,
     tone: "#7c3aed",
     category: "Accessories",
   },
   {
     id: "unicorn-headband",
     label: "Unicorn headband",
-    icon: WandSparkles,
+    icon: Star,
     tone: "#db2777",
     category: "Accessories",
   },
@@ -1718,7 +1513,7 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "dragon",
     label: "Dragon",
-    icon: WandSparkles,
+    icon: Flame,
     tone: "#16a34a",
     category: "Costumes",
   },
@@ -1872,14 +1667,14 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "dreidel",
     label: "Dreidel",
-    icon: WandSparkles,
+    icon: Dices,
     tone: "#2563eb",
     category: "Costumes",
   },
   {
     id: "party-hat",
     label: "Party hat",
-    icon: Sparkles,
+    icon: PartyPopper,
     tone: "#7c3aed",
     category: "Costumes",
   },
@@ -1900,7 +1695,7 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "glowing-hat",
     label: "Glowing hat",
-    icon: Sparkles,
+    icon: HatGlasses,
     tone: "#eab308",
     category: "Costumes",
   },
@@ -1928,7 +1723,7 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "wizard-hat",
     label: "Wizard hat",
-    icon: WandSparkles,
+    icon: HatGlasses,
     tone: "#7c3aed",
     category: "Costumes",
   },
@@ -1956,7 +1751,7 @@ const ALL_FACE_FILTERS: VideoEffectOption<FaceFilterId>[] = [
   {
     id: "mustache",
     label: "Mustache",
-    icon: WandSparkles,
+    icon: VenetianMask,
     tone: "#44403c",
     category: "Costumes",
   },
@@ -2021,7 +1816,7 @@ export const APPEARANCE_STYLES: VideoEffectOption<AppearanceStyleId>[] = [
   {
     id: "bloom",
     label: "Bloom",
-    icon: Sparkles,
+    icon: Flower2,
     tone: "#f59e0b",
   },
   {

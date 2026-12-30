@@ -1305,6 +1305,13 @@ final class MeetingState {
         MeetingDisplayNamePresentation.formatted(rawDisplayName(for: id))
     }
 
+    func knownDisplayName(for id: String) -> String? {
+        let known = Self.normalizedDisplayName(displayNames[id]) ?? Self.normalizedDisplayName(participants[id]?.displayName)
+            ?? aliasedDisplayName(for: id)
+        guard let name = known else { return nil }
+        return MeetingDisplayNamePresentation.formatted(name)
+    }
+
     func chatDisplayName(for id: String) -> String {
         rawDisplayName(for: id).trimmingCharacters(in: .whitespacesAndNewlines)
     }

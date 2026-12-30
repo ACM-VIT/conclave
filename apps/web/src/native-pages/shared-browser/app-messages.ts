@@ -20,12 +20,14 @@ export type PressableKey = keyof typeof PRESSABLE_KEYS;
 
 export type CursorOwner = { key: number; name: string; color: string };
 
+export type KeyOrder = { type: "key"; key: PressableKey; reach?: "word" | "line"; isExtending?: boolean };
+
 export type AppOrder =
   | { type: "use"; canUse: boolean; isSharer: boolean }
   | { type: "stage"; width: number; height: number }
   | { type: "typing"; isTyping: boolean }
   | { type: "text"; text: string }
-  | { type: "key"; key: PressableKey }
+  | KeyOrder
   | { type: "selectAll" }
   | { type: "cut"; text: string }
   | { type: "cursorOwners"; owners: CursorOwner[] }

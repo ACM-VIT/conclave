@@ -20,6 +20,7 @@ struct QaPanel: View {
             })
             .navigationDestination(for: QaRoute.self) { route in
                 QaAnswerPage(people: people, questionId: route.answerQuestionId)
+                    .panelPageBackground()
             }
         }
 

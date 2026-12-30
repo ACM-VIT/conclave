@@ -5,10 +5,19 @@ private struct ActivitySessionKey: EnvironmentKey {
     static let defaultValue: ActivitySession? = nil
 }
 
+private struct StageCoveredKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     var activitySession: ActivitySession? {
         get { self[ActivitySessionKey.self] }
         set { self[ActivitySessionKey.self] = newValue }
+    }
+
+    var isStageCovered: Bool {
+        get { self[StageCoveredKey.self] }
+        set { self[StageCoveredKey.self] = newValue }
     }
 }
 

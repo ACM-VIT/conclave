@@ -6,6 +6,7 @@ export type RoomAiState = Record<
   {
     source: "deployment" | "room" | null;
     ownerId?: string;
+    model?: string;
   }
 > & { assistantModel: string | null; features?: RoomAiFeatureSettings };
 export type RoomAiIdentity = {

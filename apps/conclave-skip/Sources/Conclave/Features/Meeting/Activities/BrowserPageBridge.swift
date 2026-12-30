@@ -128,13 +128,15 @@ struct BrowserPageOrder: Codable, Equatable {
     let isTyping: Bool?
     let text: String?
     let key: String?
+    let reach: String?
+    let isExtending: Bool?
     let isIn: Bool?
     let isDown: Bool?
     let owners: [BrowserPointer]?
 
     init(type: String, canUse: Bool? = nil, isSharer: Bool? = nil, width: Double? = nil, height: Double? = nil,
-         isTyping: Bool? = nil, text: String? = nil, key: String? = nil, isIn: Bool? = nil, isDown: Bool? = nil,
-         owners: [BrowserPointer]? = nil) {
+         isTyping: Bool? = nil, text: String? = nil, key: String? = nil, reach: String? = nil, isExtending: Bool? = nil,
+         isIn: Bool? = nil, isDown: Bool? = nil, owners: [BrowserPointer]? = nil) {
         self.type = type
         self.canUse = canUse
         self.isSharer = isSharer
@@ -143,6 +145,8 @@ struct BrowserPageOrder: Codable, Equatable {
         self.isTyping = isTyping
         self.text = text
         self.key = key
+        self.reach = reach
+        self.isExtending = isExtending
         self.isIn = isIn
         self.isDown = isDown
         self.owners = owners
@@ -169,8 +173,10 @@ struct BrowserPageOrder: Codable, Equatable {
         return BrowserPageOrder(type: "text", text: typed)
     }
 
-    static func key(_ name: BrowserPageKey) -> BrowserPageOrder {
-        return BrowserPageOrder(type: "key", key: name.rawValue)
+    static func key(_ name: BrowserPageKey, reach: BrowserKeyReach = BrowserKeyReach.character, isExtending: Bool = false) -> BrowserPageOrder {
+        let far: String? = reach == BrowserKeyReach.character ? nil : reach.rawValue
+        let extending: Bool? = isExtending ? true : nil
+        return BrowserPageOrder(type: "key", key: name.rawValue, reach: far, isExtending: extending)
     }
 
     static func selectAll() -> BrowserPageOrder {
@@ -203,6 +209,12 @@ enum BrowserPageKey: String, CaseIterable, Equatable {
     case arrowUp = "ArrowUp"
     case arrowRight = "ArrowRight"
     case arrowDown = "ArrowDown"
+}
+
+enum BrowserKeyReach: String, Equatable {
+    case character = "character"
+    case word = "word"
+    case line = "line"
 }
 
 struct BrowserPageNews: Codable, Equatable {

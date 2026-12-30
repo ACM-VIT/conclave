@@ -679,7 +679,8 @@ final class StagePresenter {
         let untagged = StageViewportPolicy.untaggedSoloSlotId(inputs, kind: layout.kind)
         let toastBottom = StageViewportPolicy.toastBottom(viewport: viewport, toastHeight: toastHeight, kind: layout.kind,
                                                           frames: frames, slots: layout.slots, untaggedSlotId: untagged)
-        let geometry = NoticeLaneGeometry(bannerTop: lanes.bannerTop,
+        let geometry = NoticeLaneGeometry(bannerPlace: lanes.bannerPlace, bannerTop: lanes.bannerTop,
+                                          bannerBottom: lanes.bannerBottom,
                                           toastBottom: max(lanes.toastBottom, toastBottom), toastLeading: lanes.toastLeading,
                                           toastTrailing: lanes.toastTrailing)
         if geometry != noticeGeometry { noticeGeometry = geometry }

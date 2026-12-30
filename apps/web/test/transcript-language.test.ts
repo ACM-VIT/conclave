@@ -182,7 +182,6 @@ describe("Sarvam language routing", () => {
       delay: "medium",
       locale: "en-IN",
       callbacks: {
-        onCommitted: () => {},
         onDelta: () => {},
         onFinal: () => {},
         onFailure: () => {},

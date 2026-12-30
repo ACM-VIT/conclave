@@ -120,7 +120,7 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
       const [socket] = rig.providerSockets();
       await rig.sendAudio("whisper", ada);
       socket.disconnect();
-      await settle();
+      await vi.advanceTimersByTimeAsync(1_000);
       const replacement = rig.providerSockets().at(-1)!;
       const replayedChunks = audioMessages(replacement);
       replacement.emit(openAiCommitted("r"));
@@ -139,7 +139,7 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
         await rig.speak(ada);
         await vi.advanceTimersByTimeAsync(20);
       }
-      await rig.commit(ada);
+      await rig.endTurn(ada);
       socket.emit(openAiCommitted("a"));
       rig.connectPlans.push(...Array<"unreachable">(30).fill("unreachable"));
       socket.disconnect();
@@ -204,10 +204,11 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
     async run(rig) {
       const [socket] = rig.providerSockets();
       await rig.speak(ada);
-      await rig.commit(ada);
-      await vi.advanceTimersByTimeAsync(DEADLINE + 1_000);
+      await rig.endTurn(ada);
+      await vi.advanceTimersByTimeAsync(5_000);
       socket.emit(openAiCommitted("a"));
       socket.emit(openAiFinal("a", ""));
+      await vi.advanceTimersByTimeAsync(DEADLINE + 1_000);
       await settle();
       expect(rig.viewerTranscript().segments).toEqual([]);
       return { shown: shown(rig) };
@@ -295,11 +296,9 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
     async run(rig) {
       const [socket] = rig.providerSockets();
       await rig.speak(ada);
-      await rig.commit(ada);
+      await rig.endTurn(ada);
       socket.emit(openAiCommitted("a"));
       socket.disconnect();
-      await settle();
-      rig.providerSockets().at(-1)!.disconnect();
       await settle();
       const replacement = rig.providerSockets().at(-1)!;
       const replayedChunks = audioMessages(replacement);
@@ -409,7 +408,7 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
     async run(rig) {
       const [socket] = rig.providerSockets();
       await rig.speak(ada);
-      await rig.commit(ada);
+      await rig.endTurn(ada);
       await settle();
       socket.emit(openAiCommitted("a"));
       await settle();
@@ -503,10 +502,10 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
         },
       });
       await restarted.send({ type: "audio.chunk", audio: AUDIO.speech, speaker: ada });
-      await restarted.send({ type: "audio.commit", speaker: ada });
+      await restarted.send({ type: "audio.clear", speaker: ada });
       await vi.advanceTimersByTimeAsync(1_500);
       await restarted.send({ type: "audio.chunk", audio: AUDIO.speech, speaker: ada });
-      await restarted.send({ type: "audio.commit", speaker: ada });
+      await restarted.send({ type: "audio.clear", speaker: ada });
       await settle();
       return {
         shown: [],
@@ -616,7 +615,7 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
     async run(rig) {
       const [socket] = rig.providerSockets();
       await rig.speak(ada);
-      await rig.commit(ada);
+      await rig.endTurn(ada);
       socket.emit(openAiCommitted("a"));
       socket.emit(openAiDelta("a", "First "));
       socket.emit(openAiDelta("a", "then second"));
@@ -642,7 +641,7 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
       const [socket] = rig.providerSockets();
       for (let index = 0; index < 120; index += 1) {
         await rig.sendAudio("silence", ada);
-        await rig.commit(ada);
+        await rig.endTurn(ada);
         socket.emit(openAiCommitted(`s${index}`));
         socket.emit({
           type: "conversation.item.input_audio_transcription.failed",
@@ -674,7 +673,7 @@ const cases: { thread: string; model: string; env?: Record<string, string>; run:
       for (let index = 0; index < owedChunks; index += 1) {
         await rig.send({ type: "audio.chunk", audio: LONG_SPEECH, speaker: ada });
       }
-      await rig.commit(ada);
+      await rig.endTurn(ada);
       socket.emit(openAiCommitted("a"));
       rig.connectPlans.push(...Array<"unreachable">(30).fill("unreachable"));
       socket.disconnect();
@@ -735,7 +734,7 @@ const expected: Record<string, Outcome> = {
   "A failed save strands a switch": { shown: [], opened: 1, status: "live", oldProviderAudio: 1 },
   "Restarts erase words viewers saw": { shown: [], restarted: ["First then second"] },
   "Restarts lose speech silently": { shown: [], restarted: [GAP] },
-  "Ended lines pile up": { shown: [], retained: { linesWithinCap: true, mappingsWithinCap: true, lines: 40 } },
+  "Ended lines pile up": { shown: [], retained: { linesWithinCap: true, mappingsWithinCap: true, lines: 0 } },
   "Later audio gets dropped first": {
     shown: [],
     bufferedBytes: Math.ceil((0.3 * REPLAY_AUDIO_LIMIT) / LONG_SPEECH.length) * LONG_SPEECH.length,

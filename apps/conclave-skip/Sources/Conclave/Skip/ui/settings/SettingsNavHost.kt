@@ -1,12 +1,9 @@
 package conclave.module
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.key
 
 internal fun settingsRouteForKey(key: String?): SettingsRoute {
     if (key == null) return SettingsRoute.root
@@ -14,26 +11,29 @@ internal fun settingsRouteForKey(key: String?): SettingsRoute {
 }
 
 @Composable
+internal fun settingsPageTitle(route: SettingsRoute): String = conclaveString(SettingsCopy.pageTitleName(route))
+
+@Composable
 internal fun SettingsPageContent(
     settings: SettingsPresenter,
+    roomAI: RoomAIPresenter?,
     people: PeoplePresenter?,
-    key: String?,
+    page: String?,
     reservation: PaddingValues,
     snackbar: SnackbarHostState,
     onPush: (String) -> Unit,
-    onOpenTranscript: (() -> Unit)? = null,
+    onPop: () -> Unit = {},
 ) {
-    val route = settingsRouteForKey(key)
+    val route = settingsRouteForKey(page)
     val peopleRoute = SettingsRoutePolicy.peopleRoute(route)
+    val use = SettingsRoutePolicy.aiUse(route)
     val legalPage = SettingsRoutePolicy.legalPage(route)
     when {
-        route == SettingsRoute.root -> SettingsRootList(settings, reservation, snackbar, onPush, onOpenTranscript)
         route == SettingsRoute.output -> SettingsOutputPage(settings, reservation)
         route == SettingsRoute.microphone -> SettingsMicrophonePage(settings, reservation)
         route == SettingsRoute.voice -> SettingsVoicePage(settings, reservation, snackbar, onPush)
         route == SettingsRoute.voiceRecord -> SettingsVoiceRecordPage(settings, reservation)
         legalPage != null -> LegalPageContent(legalPage, reservation)
-
         route == SettingsRoute.cameraQuality -> SettingsCameraQualityPage(settings, reservation, onPush)
         route == SettingsRoute.cameraAdvanced -> SettingsAdvancedPage(settings, reservation, isScreenShare = false)
         route == SettingsRoute.screenShareQuality -> SettingsShareQualityPage(settings, reservation, onPush)
@@ -43,7 +43,9 @@ internal fun SettingsPageContent(
             onPush = { raw ->
                 val next = SettingsRoutePolicy.hostRouteForPeopleRoute(rawValue = raw)
                 if (next != null) onPush(next.rawValue)
-            })
-        else -> LazyColumn(Modifier.fillMaxSize().testTag("settings.page.${route.rawValue}"), contentPadding = reservation) {}
+            }, onPop = onPop)
+        route == SettingsRoute.aiProviders && roomAI != null -> AIProvidersPage(roomAI, reservation, snackbar, onPush)
+        use != null && roomAI != null -> AIUsePage(roomAI, use, reservation)
+        else -> key(route) { SettingsRowList(route, settings, roomAI, reservation, snackbar, onPush) }
     }
 }

@@ -15,7 +15,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -26,10 +25,9 @@ import androidx.compose.ui.unit.dp
 internal fun ConclaveLoadingStatus(identifier: String, modifier: Modifier = Modifier, label: String? = null) {
     val text = label ?: conclaveString("ds_loading")
     Column(modifier.fillMaxWidth().padding(24.dp).testTag(identifier).semantics(mergeDescendants = true) {},
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        CircularProgressIndicator(modifier = Modifier.semantics { contentDescription = text })
-        ConclaveText(text, line = "$identifier.label", color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.clearAndSetSemantics { })
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+        CircularProgressIndicator(Modifier.size(32.dp).semantics { contentDescription = text },
+            color = MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 3.dp)
     }
 }
 
@@ -59,9 +57,9 @@ private fun StatusColumn(
 ) {
     val scheme = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth().padding(24.dp).testTag(identifier),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(48.dp), tint = scheme.onSurfaceVariant)
-        ConclaveText(title, line = "$identifier.title", style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center,
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically)) {
+        Icon(icon, contentDescription = null, modifier = Modifier.size(32.dp), tint = scheme.onSurfaceVariant)
+        ConclaveText(title, line = "$identifier.title", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
             modifier = Modifier.semantics { heading() })
 
         if (body.isNotEmpty()) {

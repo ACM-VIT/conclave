@@ -6681,6 +6681,7 @@ final class MeetingViewModel {
         let previousConnectionState = state.connectionState
 
         beginShellRefreshBatch()
+        state.joinFormErrorMessage = nil
         if MeetingCallSessionPolicy.startsNewCallSession(
             isRecoveryJoin: isRecoveryJoin,
             reuseExistingSocket: reuseExistingSocket,
@@ -6728,7 +6729,6 @@ final class MeetingViewModel {
         }
         self.state.waitingMessage = nil
         self.state.serverRestartNotice = nil
-        self.state.joinFormErrorMessage = nil
         self.state.isNetworkOffline = effectiveNetworkOffline
 
         self.state.errorMessage = nil
@@ -8384,6 +8384,7 @@ final class MeetingViewModel {
     }
 
     private func applyRoomAI(_ next: RoomAIState) {
+        shell.roomAI.applyRoom(next)
         if shell.aiConsent.applyRoom(next) { requestStageRefresh() }
     }
 
@@ -8875,8 +8876,6 @@ final class MeetingViewModel {
             clearWebinarInviteCode(onResult: finish)
         case .setLinkSlug:
             setWebinarLinkSlug(command.text, onResult: finish)
-        case .clearLinkSlug:
-            clearWebinarLinkSlug(onResult: finish)
         case .generateLink:
             Task { _ = await self.generateWebinarLink(onResult: finish) }
         case .rotateLink:
@@ -8916,7 +8915,7 @@ final class MeetingViewModel {
         switch policy {
         case .lockMeeting:
             toggleRoomLock(onResult: finish)
-        case .allowGuests:
+        case .blockGuests:
             toggleNoGuests(onResult: finish)
         case .allowUnmute:
             setParticipantMediaPermissions(unmuteAllowed: on, videoAllowed: nil, onResult: finish)
@@ -10641,6 +10640,7 @@ final class MeetingViewModel {
         recapCoordinator.reset()
         shell.transcript.reset()
         shell.aiConsent.reset()
+        shell.roomAI.reset()
         state.roomId = ""
 
         resetAdaptiveVideoQualityState()
@@ -13001,11 +13001,36 @@ final class MeetingViewModel {
         settings.onCommand = { [weak self] command in
             self?.performSettingsCommand(command)
         }
+        shell.roomAI.perform = { [weak self] command in
+            guard let self else { return RoomAIConfigureResponse.unanswered }
+            return await self.configureRoomAI(command)
+        }
+        shell.roomAI.loadCatalogs = { [weak self] in
+            await self?.loadAIModels() ?? []
+        }
+        shell.roomAI.personName = { [weak self] userId in
+            self?.state.knownDisplayName(for: userId)
+        }
         requestSettingsRefresh()
     }
 
     private func requestSettingsRefresh() {
         shell.settings.apply(makeSettingsInputs())
+        shell.roomAI.apply(RoomAIInputs.make(callSession: callSessionSerial, userId: state.userId, isHost: state.isAdmin))
+    }
+
+    private func loadAIModels() async -> [RoomAICatalog] {
+        let response = try? await socketManager.loadAIModels(RoomAICatalogsRequest(roomId: state.roomId))
+        return response?.catalogs ?? []
+    }
+
+    private func configureRoomAI(_ command: RoomAICommand) async -> RoomAIConfigureResponse {
+        let context = currentSocketEventContext()
+        guard let response = try? await socketManager.configureRoomAI(command.payload(roomId: state.roomId)) else {
+            return RoomAIConfigureResponse.unanswered
+        }
+        if let next = response.state, isCurrentSocketEvent(context) { applyRoomAI(next) }
+        return response
     }
 
     func makeSettingsInputs() -> SettingsInputs {
@@ -13050,7 +13075,6 @@ final class MeetingViewModel {
             flipFailed: false,
             liveNotes: transcriptState.liveNotes,
             connection: connection,
-            lowBandwidth: state.connectionQuality == .poor || state.connectionQuality == .emergency,
             savedDisplayName: state.displayName,
             isRenameDisabled: displayNameEditor.isDisabledForSession,
             account: account,
@@ -13181,8 +13205,6 @@ final class MeetingViewModel {
             break
         case .recordMicSample:
             startMicReplay()
-        case .setTestGain:
-            micTestAudio.setGain(command.number)
         case .startVoiceSample, .stopVoiceSample, .playVoiceSample, .createPersonalVoice, .hearPersonalVoice, .deletePersonalVoice:
 
             break
@@ -13213,7 +13235,6 @@ final class MeetingViewModel {
                 try await self.disableLocalAudioIfNeeded()
                 guard !Task.isCancelled, self.micReplay.generation == generation,
                       self.isCurrentJoinedCall(context) else { return }
-                self.micTestAudio.setGain(self.shell.settings.audio.testGain)
                 self.micTestAudio.record(noiseSuppression: SettingsPreferences.noiseSuppression(defaults: self.defaults))
                 let startedAt = Date()
                 var playbackStarted = false
@@ -14526,8 +14547,8 @@ final class MeetingViewModel {
     }
 
     @discardableResult
-    func clearWebinarLinkSlug(onResult: ((HostActionResult) -> Void)? = nil) -> Bool {
-        return updateWebinarConfig(actionKey: "webinarLinkSlug", onResult: onResult, operation: {
+    func clearWebinarLinkSlug() -> Bool {
+        return updateWebinarConfig(actionKey: "webinarLinkSlug", operation: {
             try await self.socketManager.updateWebinarLinkSlug(nil)
         })
     }

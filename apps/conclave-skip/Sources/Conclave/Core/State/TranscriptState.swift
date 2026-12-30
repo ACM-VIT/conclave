@@ -66,13 +66,13 @@ struct TranscriptStartOptions: Equatable {
         transcriptModel: String = TranscriptConfiguration.defaultTranscriptModel,
         qaModel: String = TranscriptConfiguration.defaultAssistantModel
     ) {
-        self.apiKey = Self.nonEmptySecret(apiKey)
-        self.assistantApiKey = Self.nonEmptySecret(assistantApiKey)
+        self.apiKey = Self.nonEmpty(apiKey)
+        self.assistantApiKey = Self.nonEmpty(assistantApiKey)
         self.transcriptModel = TranscriptConfiguration.provider(for: transcriptModel).transcriptModel
-        self.qaModel = TranscriptConfiguration.normalizedAssistantModel(qaModel)
+        self.qaModel = Self.nonEmpty(qaModel) ?? TranscriptConfiguration.defaultAssistantModel
     }
 
-    private static func nonEmptySecret(_ value: String?) -> String? {
+    private static func nonEmpty(_ value: String?) -> String? {
         guard let value else { return nil }
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
