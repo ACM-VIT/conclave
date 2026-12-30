@@ -1,4 +1,14 @@
-import { byColumn, characterAfter, characterBefore, erasedTo, moveCaret, type Caret, type Measure } from "./caret.js";
+import { isMixed, levelsOf, RIGHT_TO_LEFT } from "./bidi.js";
+import {
+    byColumn,
+    characterAfter,
+    characterBefore,
+    erasedTo,
+    moveCaret,
+    type Caret,
+    type Layout,
+    type Measure,
+} from "./caret.js";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 type Direction = "backward" | "forward";
@@ -31,18 +41,6 @@ const TEXT_STYLES = [
 const LEFT_TO_RIGHT_MARK = "\u200e";
 const RIGHT_TO_LEFT_MARK = "\u200f";
 const LINE_HEIGHT = 4;
-const NEARBY = 64;
-const RIGHT_TO_LEFT = /[\u0590-\u065f\u066a-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
-
-const runsLeft = (text: string, at: number, isRightToLeft: boolean): boolean => {
-    const isLeftward = (letter: string | undefined) => (letter ? RIGHT_TO_LEFT.test(letter) : isRightToLeft);
-    const next = /[\p{L}\p{N}]/u.exec(text.slice(at, at + NEARBY));
-    if (next?.index === 0) return RIGHT_TO_LEFT.test(next[0]);
-    const before = isLeftward(text.slice(Math.max(0, at - NEARBY), at).match(/\p{L}/gu)?.at(-1));
-    const isNumber = next !== null && /\p{N}/u.test(next[0]);
-    const after = isNumber ? before : isLeftward(next?.[0]);
-    return before === after ? before : isRightToLeft;
-};
 
 const isField = (target: EventTarget | undefined): target is Field =>
     (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== null;
@@ -86,7 +84,7 @@ const byRow =
     (line, offsets) => {
         const { host, box, style, rowHeight } = copyOf(field);
         const isRightToLeft = isLineRightToLeft(line, style);
-        const mayRunLeft = isRightToLeft || RIGHT_TO_LEFT.test(line);
+        const levels = levelsOf(line, isRightToLeft);
         const endsInSpace = /\s$/.test(line);
         const text = endsInSpace ? line : line + (isRightToLeft ? RIGHT_TO_LEFT_MARK : LEFT_TO_RIGHT_MARK);
         const last = characterBefore(text, text.length);
@@ -111,7 +109,7 @@ const byRow =
                 const mark = marks.get(Math.min(offset, last)) as HTMLElement;
                 const { top, left, right, height } = mark.getBoundingClientRect();
                 if (height === 0) throw new Error("The browser did not lay out the text");
-                const isRightEdge = endsInSpace && offset > last ? !isRightToLeft : mayRunLeft && runsLeft(line, offset, isRightToLeft);
+                const isRightEdge = endsInSpace && offset > last ? !isRightToLeft : levels[offset] === "1";
                 return { row: Math.floor((top - origin.top) / rowHeight), x: (isRightEdge ? right : left) - origin.left };
             });
         } finally {
@@ -119,12 +117,18 @@ const byRow =
         }
     };
 
-const measured = <T>(field: Field, act: (measure: Measure) => T): T => {
-    if (field instanceof HTMLInputElement) return act(byColumn);
+const onOneRow = (element: Element): Layout => {
+    const style = getComputedStyle(element);
+    return { measure: byColumn, isRightToLeft: (line) => isLineRightToLeft(line, style) };
+};
+
+const laidOut = <T>(field: Field, act: (layout: Layout) => T): T => {
+    const flat = onOneRow(field);
+    if (field instanceof HTMLInputElement) return act(flat);
     try {
-        return act(byRow(field));
+        return act({ ...flat, measure: byRow(field) });
     } catch {
-        return act(byColumn);
+        return act(flat);
     }
 };
 
@@ -153,7 +157,7 @@ const inField = (event: KeyboardEvent, field: Field): void => {
             const isMultiline = field instanceof HTMLTextAreaElement;
             const move = { key, byWord: ctrlKey, isExtending: shiftKey, isMultiline };
             const from = { ...caret, x: goalOf(field, caret) };
-            const next = measured(field, (measure) => moveCaret(value, from, move, measure));
+            const next = laidOut(field, (layout) => moveCaret(value, from, move, layout));
             if (!next) return;
             event.preventDefault();
             place(field, next);
@@ -162,7 +166,7 @@ const inField = (event: KeyboardEvent, field: Field): void => {
         return;
     }
     if (caret.anchor !== caret.focus || field.readOnly) return;
-    const focus = measured(field, (measure) => erasedTo(value, caret.focus, key, shiftKey, measure));
+    const focus = laidOut(field, ({ measure }) => erasedTo(value, caret.focus, key, shiftKey, measure));
     const erased = { anchor: caret.focus, focus };
     place(field, erased);
     afterThePage(event, (isPrevented) => {
@@ -181,6 +185,18 @@ const watch = (editor: HTMLElement, selection: Selection): (() => boolean) => {
         selection.focusOffset === focusOffset;
 };
 
+const enterMixedText = (key: string, byWord: boolean, isForward: boolean, layout: Layout, selection: Selection): boolean => {
+    const { focusNode: node, focusOffset: focus } = selection;
+    if (!(node instanceof Text) || !selection.isCollapsed) return false;
+    const { data } = node;
+    const isRightToLeft = layout.isRightToLeft(data);
+    if (!isMixed(levelsOf(data, isRightToLeft), isRightToLeft)) return false;
+    const move = { key, byWord, isExtending: false, isMultiline: false };
+    const next = moveCaret(data, { anchor: focus, focus }, move, layout)?.focus ?? focus;
+    selection.collapse(node, next !== focus ? next : isForward ? data.length : 0);
+    return next !== focus;
+};
+
 const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Selection): void => {
     const { key, ctrlKey, shiftKey } = event;
     const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
@@ -191,7 +207,13 @@ const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Select
         afterThePage(event, (isPrevented) => {
             if (isPrevented || !isUntouched()) return;
             event.preventDefault();
-            selection.modify(shiftKey ? "extend" : "move", move.direction, ctrlKey ? move.far : move.granularity);
+            const isSideways = key === "ArrowLeft" || key === "ArrowRight";
+            const layout = onOneRow(focusNode.parentElement ?? editor);
+            const isTurned = isSideways && layout.isRightToLeft(focusNode.textContent ?? "");
+            const isForward = (move.direction === "forward") !== isTurned;
+            if (isSideways && !shiftKey && enterMixedText(key, ctrlKey, isForward, layout, selection)) return;
+            const direction = isForward ? "forward" : "backward";
+            selection.modify(shiftKey ? "extend" : "move", direction, ctrlKey ? move.far : move.granularity);
         });
         return;
     }
