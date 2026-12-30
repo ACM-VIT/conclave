@@ -69,7 +69,6 @@ class SpeakerStream implements Lane {
 
   constructor(
     public key: string | null,
-    private speaker: TranscriptSpeaker | null,
     private readonly socket: LaneSocket,
     private readonly callbacks: LiveTranscriptionCallbacks,
     private readonly host: StreamHost,
@@ -78,9 +77,8 @@ class SpeakerStream implements Lane {
     if (key !== null) this.freeSince = null;
   }
 
-  claim(key: string, speaker: TranscriptSpeaker): void {
+  claim(key: string): void {
     this.key = key;
-    this.speaker = speaker;
     this.freeSince = null;
   }
 
@@ -114,21 +112,21 @@ class SpeakerStream implements Lane {
     });
   }
 
-  appendAudio(audio: string, context: AudioContext): string {
-    if (!this.ready || !this.speaker) throw new AudioNotSent();
+  appendAudio(audio: string, speaker: TranscriptSpeaker, context: AudioContext): string {
+    if (!this.ready) throw new AudioNotSent();
     this.socket.send(JSON.stringify({ type: "input_audio_buffer.append", audio }));
     const durationMs = (estimatePcm16Base64SampleCount(audio) * 1_000) / TRANSCRIPT_PCM_SAMPLE_RATE;
     const playsAt = Math.max(this.playbackEndsAt, Date.now());
     this.playbackEndsAt = playsAt + durationMs;
     const isQuiet = context.voice === "quiet";
     if (isQuiet && context.lineId === undefined) this.host.quietSent(this, durationMs, playsAt);
-    const turn = this.turn ?? this.startTurn(this.speaker, context);
+    const turn = this.turn ?? this.startTurn(speaker, context);
     turn.sentMs += durationMs;
     turn.quietMs = isQuiet ? turn.quietMs + durationMs : 0;
     if (!isQuiet && !turn.heard) {
       turn.heard = true;
       this.callbacks.onHeard?.(turn.itemId, {
-        speaker: this.speaker,
+        speaker,
         fromSequence: context.sequence,
         untilSequence: context.sequence + 1,
       });
@@ -325,11 +323,11 @@ class OpenAiTranscriptionSession implements LiveTranscriptionSession, StreamHost
     private readonly budget: SocketBudget,
   ) {
     this.pool = new LanePool<SpeakerStream>(budget, {
-      open: (key, speaker) => this.openStream(key, speaker, openSocket),
+      open: (key) => this.openStream(key, openSocket),
       onReady: () => callbacks.onReady?.(),
       onForget: (stream) => this.hum.forgetCarrier(stream.key, stream),
     });
-    this.pool.addSpare(this.openStream(null, null, first));
+    this.pool.addSpare(this.openStream(null, first));
   }
 
   streamAnswered(stream: SpeakerStream): void {
@@ -384,7 +382,7 @@ class OpenAiTranscriptionSession implements LiveTranscriptionSession, StreamHost
   appendAudio(audio: string, speaker: TranscriptSpeaker, context: AudioContext): string {
     const stream = this.pool.laneFor(speaker);
     if (!stream) throw new AudioNotSent();
-    return stream.appendAudio(audio, context);
+    return stream.appendAudio(audio, speaker, context);
   }
 
   endTurn(speaker?: TranscriptSpeaker): void {
@@ -404,14 +402,9 @@ class OpenAiTranscriptionSession implements LiveTranscriptionSession, StreamHost
     this.pool.close();
   }
 
-  private openStream(
-    key: string | null,
-    speaker: TranscriptSpeaker | null,
-    socket: WebSocket | OpenProviderSocket,
-  ): SpeakerStream {
+  private openStream(key: string | null, socket: WebSocket | OpenProviderSocket): SpeakerStream {
     const stream: SpeakerStream = new SpeakerStream(
       key,
-      speaker,
       new LaneSocket(
         socket,
         () => this.pool.wake(),

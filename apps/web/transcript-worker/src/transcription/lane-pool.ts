@@ -9,7 +9,7 @@ export interface Lane {
   readonly evictable: boolean;
   readonly freeSince: number | null;
   readonly alive: boolean;
-  claim(key: string, speaker: TranscriptSpeaker): void;
+  claim(key: string): void;
   finish(): void;
   close(): void;
 }
@@ -24,7 +24,7 @@ export class LanePool<SpeakerLane extends Lane> implements SocketBudgetMember {
   constructor(
     private readonly budget: SocketBudget,
     private readonly hooks: {
-      open: (key: string, speaker: TranscriptSpeaker) => SpeakerLane;
+      open: (key: string) => SpeakerLane;
       onReady: () => void;
       onForget: (lane: SpeakerLane) => void;
     },
@@ -58,10 +58,10 @@ export class LanePool<SpeakerLane extends Lane> implements SocketBudgetMember {
     let lane = this.spare;
     if (lane?.usable) {
       this.spare = null;
-      lane.claim(key, speaker);
+      lane.claim(key);
     } else {
       if (!this.budget.take(this)) return null;
-      lane = this.hooks.open(key, speaker);
+      lane = this.hooks.open(key);
       this.lanes.add(lane);
     }
     this.accepting.set(key, lane);

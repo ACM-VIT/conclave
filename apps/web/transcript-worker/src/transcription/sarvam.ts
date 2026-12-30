@@ -375,7 +375,6 @@ class SarvamTurn implements Lane {
   constructor(
     key: string | null,
     readonly socket: LaneSocket,
-    private speaker: TranscriptSpeaker | null,
     private readonly callbacks: LiveTranscriptionCallbacks,
     private readonly host: TurnHost,
   ) {
@@ -383,9 +382,8 @@ class SarvamTurn implements Lane {
     this.armHold(SARVAM_LANE_IDLE_MS);
   }
 
-  claim(key: string, speaker: TranscriptSpeaker): void {
+  claim(key: string): void {
     this.key = key;
-    this.speaker = speaker;
     this.armHold(SARVAM_LANE_IDLE_MS);
   }
 
@@ -427,8 +425,8 @@ class SarvamTurn implements Lane {
     return !this.closed && window !== null && window.reported && window.words.length > 0 && window.finals < window.starts;
   }
 
-  appendAudio(audioBase64: string, context: AudioContext): string {
-    if (!this.ready || !this.speaker) throw new AudioNotSent();
+  appendAudio(audioBase64: string, speaker: TranscriptSpeaker, context: AudioContext): string {
+    if (!this.ready) throw new AudioNotSent();
     const { audio, durationMs } = this.downsampler.downsample(audioBase64);
     if (audio) {
       this.socket.send(buildSarvamAudioMessage(audio));
@@ -454,7 +452,7 @@ class SarvamTurn implements Lane {
       this.window = window;
       this.callbacks.onAccepted?.(window.itemId, {
         heard,
-        speaker: this.speaker,
+        speaker,
         fromSequence: context.sequence,
         untilSequence: context.sequence + 1,
         place: { order: context.order, startMs: context.createdAt },
@@ -465,7 +463,7 @@ class SarvamTurn implements Lane {
     if (heard && !open.heard) {
       open.heard = true;
       this.callbacks.onHeard?.(open.itemId, {
-        speaker: this.speaker,
+        speaker,
         fromSequence: context.sequence,
         untilSequence: context.sequence + 1,
       });
@@ -632,7 +630,7 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, TurnHost {
     private readonly budget: SocketBudget,
   ) {
     this.pool = new LanePool<SarvamTurn>(budget, {
-      open: (key, speaker) => {
+      open: (key) => {
         const turn: SarvamTurn = new SarvamTurn(
           key,
           new LaneSocket(
@@ -641,7 +639,6 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, TurnHost {
             (error) =>
               this.turnLost(turn, error instanceof Error ? error.message : "Sarvam transcription connection failed.", false),
           ),
-          speaker,
           callbacks,
           this,
         );
@@ -651,7 +648,7 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, TurnHost {
       onReady: () => callbacks.onReady?.(),
       onForget: (turn) => this.hum.forgetCarrier(turn.key, turn),
     });
-    const spare = new SarvamTurn(null, new LaneSocket(socket, () => {}, () => {}), null, callbacks, this);
+    const spare = new SarvamTurn(null, new LaneSocket(socket, () => {}, () => {}), callbacks, this);
     spare.attach();
     this.pool.addSpare(spare);
   }
@@ -725,7 +722,7 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, TurnHost {
   appendAudio(audioBase64: string, speaker: TranscriptSpeaker, context: AudioContext): string {
     const turn = this.pool.laneFor(speaker);
     if (!turn) throw new AudioNotSent();
-    return turn.appendAudio(audioBase64, context);
+    return turn.appendAudio(audioBase64, speaker, context);
   }
 
   fence(providerItemId: string): void {
