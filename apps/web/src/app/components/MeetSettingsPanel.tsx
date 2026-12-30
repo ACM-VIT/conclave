@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Bot,
   Check,
   ChevronRight,
   Copy,
@@ -16,7 +17,6 @@ import {
   Presentation,
   ShieldBan,
   Smile,
-  Sparkles,
   Users,
   Video,
   Volume2,
@@ -707,7 +707,7 @@ function ControlsPage({
       {host.onOpenAiSettings || host.webinarConfig ? (
         <Group>
           {host.onOpenAiSettings ? (
-            <LinkRow icon={Sparkles} label="Room AI" onClick={host.onOpenAiSettings} />
+            <LinkRow icon={Bot} label="Room AI" onClick={host.onOpenAiSettings} />
           ) : null}
           {host.webinarConfig ? (
             <LinkRow
