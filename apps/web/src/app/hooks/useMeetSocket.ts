@@ -1415,6 +1415,7 @@ export function useMeetSocket({
 
   const {
     socketRef,
+    sfuUrlRef,
     deviceRef,
     producerTransportRef,
     consumerTransportRef,
@@ -10121,6 +10122,7 @@ export function useMeetSocket({
             );
 
             socketRef.current = socket;
+            sfuUrlRef.current = sfuUrlOverride ?? sfuUrl;
             onSocketReady?.(socket);
             console.info(
               `[Meets] Connected to SFU in ${(performance.now() - joinStartTime).toFixed(0)}ms`,

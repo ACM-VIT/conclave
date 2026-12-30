@@ -45,7 +45,6 @@ interface ParticipantVideoProps {
   onAudioPlaybackStarted?: () => void;
   audioPlaybackAttemptToken?: number;
   disableAudio?: boolean;
-  hideLabel?: boolean;
   isPinned?: boolean;
   onTogglePin?: (userId: string) => void;
   isDynamicCropEnabled?: boolean;
@@ -70,7 +69,6 @@ function ParticipantVideo({
   onAudioPlaybackStarted,
   audioPlaybackAttemptToken,
   disableAudio = false,
-  hideLabel = false,
   isPinned = false,
   onTogglePin,
   isDynamicCropEnabled = false,
@@ -424,14 +422,12 @@ function ParticipantVideo({
           <Hand className={compact || dense ? "w-3 h-3" : "w-4 h-4"} />
         </div>
       )}
-      {!hideLabel && (
-        <TileNameplate
-          name={displayName}
-          dense={dense}
-          isMuted={participant.isMuted}
-          isSpeaking={isActiveSpeaker && !participant.isMuted}
-        />
-      )}
+      <TileNameplate
+        name={displayName}
+        dense={dense}
+        isMuted={participant.isMuted}
+        isSpeaking={isActiveSpeaker && !participant.isMuted}
+      />
       {onTogglePin && (
         <button
           type="button"

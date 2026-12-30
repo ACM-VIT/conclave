@@ -55,7 +55,6 @@ import { markMeetingCreatedHere } from "../lib/new-meeting";
 import type { SetupNotice } from "../lib/setup-notice";
 import RoomPresenceBadge from "./RoomPresenceBadge";
 import SiteFooter from "./SiteFooter";
-import TermsLine from "./TermsLine";
 import BlockedMediaDialog from "./BlockedMediaDialog";
 import DeviceSelect from "./DeviceSelect";
 import { useInputDevices } from "../hooks/useInputDevices";
@@ -1413,18 +1412,15 @@ function JoinScreen({
               </div>
 
               {!isRoutedRoom && (
-                <div className="space-y-1.5">
-                  <button
-                    onClick={startMeeting}
-                    {...joinIntent.handlersFor("new")}
-                    disabled={isLoading || !nameReady}
-                    className={CTA_PRIMARY}
-                  >
-                    <Plus size={18} />
-                    New meeting
-                  </button>
-                  <TermsLine action="starting" />
-                </div>
+                <button
+                  onClick={startMeeting}
+                  {...joinIntent.handlersFor("new")}
+                  disabled={isLoading || !nameReady}
+                  className={CTA_PRIMARY}
+                >
+                  <Plus size={18} />
+                  New meeting
+                </button>
               )}
 
               <div className="space-y-1.5">
@@ -1527,17 +1523,11 @@ function JoinScreen({
                   </div>
                   {isRoutedRoom ? null : joinButton}
                 </div>
-                {isRoutedRoom ? null : <TermsLine action="joining" />}
               </div>
-              {isRoutedRoom ? (
-                <div className="space-y-1.5">
-                  {joinButton}
-                  <TermsLine action="joining" />
-                </div>
-              ) : null}
+              {isRoutedRoom ? joinButton : null}
           </div>
         </div>
-        <SiteFooter underTermsLine className="bg-[#0e0e10] pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:mt-4 sm:bg-transparent sm:pb-0 short-screen:mt-2" />
+        <SiteFooter agreeBy={isRoutedRoom ? "joining" : "starting or joining"} className="bg-[#0e0e10] pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:mt-4 sm:bg-transparent sm:pb-0 short-screen:mt-2" />
       </main>
       {shouldRunPreviewVideoEffects ? (
         <VideoEffectsBridge

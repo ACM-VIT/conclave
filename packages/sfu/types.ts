@@ -11,6 +11,7 @@ import type {
   DtlsParameters,
 } from "mediasoup/types";
 import type { Socket } from "socket.io";
+import type { SharedBrowserProvider } from "@conclave/meeting-core/shared-browser";
 import type { JoinRoomAnswerFields } from "@conclave/meeting-core/join-room-answer";
 import type { JoinTransports, JoinTransportsRequest } from "@conclave/meeting-core/join-transports";
 import type {
@@ -1095,33 +1096,11 @@ export interface HandRaisedSnapshot {
   roomId?: string;
 }
 
-export interface LaunchBrowserData {
-  url: string;
-}
-
 export interface LaunchBrowserResponse {
   success: boolean;
   noVncUrl?: string;
-  provider?: "chromium" | "kitesurf";
+  provider?: SharedBrowserProvider;
   error?: string;
-}
-
-export interface BrowserNavigateData {
-  url: string;
-}
-
-export interface BrowserStateNotification {
-  active: boolean;
-  url?: string;
-  noVncUrl?: string;
-  controllerUserId?: string;
-  provider?: "chromium" | "kitesurf";
-  roomId?: string;
-}
-
-export interface BrowserClosedNotification {
-  closedBy?: string;
-  roomId?: string;
 }
 
 export interface AppsState {

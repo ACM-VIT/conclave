@@ -3,7 +3,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import SharedBrowserStage from "../src/app/components/SharedBrowserStage";
+import ChromiumBrowserStage from "../src/app/components/ChromiumBrowserStage";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT =
   true;
@@ -30,7 +30,7 @@ const renderStage = (browserVideoStream: MediaStream | null) => {
   return (noVncUrl: string) =>
     act(() =>
       root!.render(
-        <SharedBrowserStage
+        <ChromiumBrowserStage
           noVncUrl={noVncUrl}
           controllerName="Host"
           isLocalController={false}

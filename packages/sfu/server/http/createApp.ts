@@ -89,9 +89,11 @@ import {
 } from "../chatImages.js";
 import { moderateChatImage } from "../chatImageModeration.js";
 import {
-  callBrowserService,
   getBrowserServiceCapabilities,
+  getKitesurfBrowsers,
+  usesKitesurf,
 } from "../browserServiceClient.js";
+import { browserAgentAction } from "@conclave/shared-browser/kitesurf";
 
 export type CreateSfuAppOptions = {
   state: SfuState;
@@ -646,6 +648,8 @@ export const createSfuApp = ({
       });
     },
   );
+
+  if (usesKitesurf()) getKitesurfBrowsers().assets.serve(app);
 
   app.get("/chat-images/:assetId", (req, res) => {
     const assetId = normalizeIdentifier(req.params.assetId, 128);
@@ -1931,6 +1935,10 @@ export const createSfuApp = ({
       res.status(403).json({ error: "Only a current meeting host can use the browser agent" });
       return null;
     }
+    if (!usesKitesurf()) {
+      res.status(409).json({ error: "The active browser provider does not support agents" });
+      return null;
+    }
     return roomId;
   };
 
@@ -1940,11 +1948,7 @@ export const createSfuApp = ({
     const roomId = authorizeBrowserAgentHost(body, res);
     if (!roomId) return;
     try {
-      const result = await callBrowserService<{ observation: unknown }>(
-        "/agent/observe",
-        { payload: { roomId } },
-      );
-      res.json(result);
+      res.json({ observation: await getKitesurfBrowsers().observe(roomId) });
     } catch (error) {
       res.status(502).json({
         error: error instanceof Error ? error.message : "Browser inspection failed",
@@ -1955,18 +1959,16 @@ export const createSfuApp = ({
   app.post("/internal/browser/agent/action", async (req, res) => {
     if (!requireSecret(req, res)) return;
     const body = requestBody(req);
-    if (typeof body.action !== "object" || body.action === null) {
+    const action = browserAgentAction.safeParse(body.action);
+    if (!action.success) {
       res.status(400).json({ error: "A browser action is required" });
       return;
     }
     const roomId = authorizeBrowserAgentHost(body, res);
     if (!roomId) return;
     try {
-      const result = await callBrowserService<{ success: boolean }>(
-        "/agent/action",
-        { payload: { roomId, action: body.action } },
-      );
-      res.json(result);
+      await getKitesurfBrowsers().perform(roomId, action.data);
+      res.json({ success: true });
     } catch (error) {
       res.status(502).json({
         error: error instanceof Error ? error.message : "Browser action failed",
