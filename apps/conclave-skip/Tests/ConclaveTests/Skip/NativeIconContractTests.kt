@@ -60,8 +60,8 @@ class NativeIconContractTests {
         assertSame(ConclaveIcons.StopFill1, VoiceIcons.stop)
         assertSame(ConclaveIcons.RecordVoiceOverFill0, VoiceIcons.voiceMessage)
         assertSame(ConclaveIcons.BackspaceFill0, WordleIcons.backspace)
-        assertSame(ConclaveIcons.AutoAwesomeFill0, bindings.getValue("assistant.decorative_mark").vector())
-        assertSame(ConclaveIcons.AutoAwesomeFill0, bindings.getValue("effects.action").vector())
+        assertSame(ConclaveIcons.SmartToyFill0, bindings.getValue("assistant.decorative_mark").vector())
+        assertSame(ConclaveIcons.FamiliarFaceAndZoneFill0, bindings.getValue("effects.action").vector())
         assertSame(ConclaveIcons.ArrowUpwardFill0, bindings.getValue("upvote.unselected").vector())
         assertSame(ConclaveIcons.ArrowUpwardFill1, bindings.getValue("upvote.selected").vector())
     }

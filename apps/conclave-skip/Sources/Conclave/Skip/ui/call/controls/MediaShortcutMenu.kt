@@ -55,7 +55,7 @@ internal fun rememberMediaShortcutTitles(): MediaShortcutTitles {
 
 internal fun mediaShortcutIcon(id: String): ImageVector? = when (id) {
     MediaShortcutItemID.flipCamera.rawValue -> ConclaveIcons.CameraswitchFill0
-    MediaShortcutItemID.effects.rawValue -> ConclaveIcons.AutoAwesomeFill0
+    MediaShortcutItemID.effects.rawValue -> ConclaveIcons.FamiliarFaceAndZoneFill0
     else -> null
 }
 

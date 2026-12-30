@@ -79,7 +79,7 @@ enum SettingsRowSymbols {
         case .account: return ConclaveSymbols.personCropCircle
         case .general: return ConclaveSymbols.gearshape
         case .hostControls: return ConclaveSymbols.personBadgeShieldCheckmarkFill
-        case .aiProviders: return ConclaveSymbols.sparkles
+        case .aiProviders: return ConclaveSymbols.key
         default: return nil
         }
     }

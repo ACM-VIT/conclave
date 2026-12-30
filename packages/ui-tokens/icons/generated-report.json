@@ -828,20 +828,6 @@
       "segments": 24
     },
     {
-      "coordinate_profile": "implicit24-scale40",
-      "id": "auto_awesome.fill0",
-      "input_sha256": "1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796",
-      "maximum_float32_error": "1/51200",
-      "maximum_float32_error_decimal": "1.953125e-05",
-      "operations": {
-        "L": 31,
-        "M": 5,
-        "Q": 48,
-        "Z": 5
-      },
-      "segments": 89
-    },
-    {
       "coordinate_profile": "font960-translate-y",
       "id": "backspace.fill0",
       "input_sha256": "94907e1155db6b6b29fbd05429ee6de52f145540937aba5e4561912fcfb727bf",
@@ -1444,20 +1430,6 @@
       "segments": 45
     },
     {
-      "coordinate_profile": "implicit24-scale40",
-      "id": "auto_awesome.fill1",
-      "input_sha256": "74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47",
-      "maximum_float32_error": "1/51200",
-      "maximum_float32_error_decimal": "1.953125e-05",
-      "operations": {
-        "L": 24,
-        "M": 3,
-        "Q": 48,
-        "Z": 3
-      },
-      "segments": 78
-    },
-    {
       "coordinate_profile": "font960-translate-y",
       "id": "do_not_touch.fill1",
       "input_sha256": "d5471efa0f3d6c866cc1227574e7c9f18f776f37f0cfe26d40732152be5b494c",
@@ -1960,6 +1932,48 @@
         "Z": 1
       },
       "segments": 36
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "familiar_face_and_zone.fill0",
+      "input_sha256": "93e5a12633548b15a3488cbf32d86b2b80d475696811042ac4c0f55df40e8062",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 19,
+        "M": 12,
+        "Q": 82,
+        "Z": 12
+      },
+      "segments": 125
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "smart_toy.fill0",
+      "input_sha256": "08b3cc2473ed4074c91d121a8473ee538037306d95611d7d47904a08d1b98310",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 13,
+        "M": 6,
+        "Q": 44,
+        "Z": 6
+      },
+      "segments": 69
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "smart_toy.fill1",
+      "input_sha256": "414d102870d8aca06da5406bc7cf9f600244addb3c9231d8b30fd94cdd25802d",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 9,
+        "M": 4,
+        "Q": 44,
+        "Z": 4
+      },
+      "segments": 61
     }
   ],
   "base_counts": {
@@ -1970,13 +1984,13 @@
     "sf_literals": 50
   },
   "counts": {
-    "artwork": 140,
+    "artwork": 141,
     "bindings": 157,
     "concepts": 120,
-    "material_names": 106,
-    "sf_literals": 128
+    "material_names": 107,
+    "sf_literals": 129
   },
-  "generator_sha256": "ae97e25307496a6e26299f7d19835cf4cb2d14157963f0f2a28b179b2e828030",
-  "manifest_sha256": "6cdf5cbc7a1ab556e0a0c5a138f3bea314caf85b67ef04cc72c2452a1310e998",
+  "generator_sha256": "3146f30b6908b982749f109c64e30ce58b157a827348ac2678a486e18a48e74f",
+  "manifest_sha256": "6c20ec503a79f9d2a18871028721082e9f7fc975e97f56684a3078799118f967",
   "profile": "material-rounded-24-absolute-v1"
 }

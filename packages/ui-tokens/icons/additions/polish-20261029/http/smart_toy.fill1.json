@@ -1,8 +1,8 @@
 {
-  "id": "auto_awesome.fill0",
+  "id": "smart_toy.fill1",
   "source_revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
-  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_24px.svg",
-  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_24px.svg",
+  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/smart_toy/materialsymbolsrounded/smart_toy_fill1_24px.svg",
+  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/smart_toy/materialsymbolsrounded/smart_toy_fill1_24px.svg",
   "http_status": 200,
   "headers": [
     [
@@ -11,7 +11,7 @@
     ],
     [
       "Content-Length",
-      "1105"
+      "652"
     ],
     [
       "Cache-Control",
@@ -27,7 +27,7 @@
     ],
     [
       "ETag",
-      "\"aa1081f152773ba48ab14551844b2220cda13518525cc29296cdb24f536fa715\""
+      "\"835922f994be487d917dd9a1d16b7bc29d3f0cb5897b889f37beaf64f9296f48\""
     ],
     [
       "Strict-Transport-Security",
@@ -47,11 +47,11 @@
     ],
     [
       "X-GitHub-Request-Id",
-      "F87A:32C832:45EAF7:55D3EB:6AE24F93"
+      "2128:3E16B4:1390A1:1A38B2:6B350E29"
     ],
     [
       "x-github-edge-region",
-      "centralindia"
+      "westus3"
     ],
     [
       "Accept-Ranges",
@@ -59,7 +59,7 @@
     ],
     [
       "Date",
-      "Wed, 28 Oct 2026 19:40:03 GMT"
+      "Wed, 30 Dec 2026 13:59:05 GMT"
     ],
     [
       "Via",
@@ -67,7 +67,7 @@
     ],
     [
       "X-Served-By",
-      "cache-maa10245-MAA"
+      "cache-fjr990020-FJR"
     ],
     [
       "X-Cache",
@@ -79,7 +79,7 @@
     ],
     [
       "X-Timer",
-      "S1793216403.193747,VS0,VE300"
+      "S1798639145.185106,VS0,VE326"
     ],
     [
       "Vary",
@@ -95,21 +95,21 @@
     ],
     [
       "X-Fastly-Request-ID",
-      "d231f96ba45d65a31d248e1b4795f1b64831b228"
+      "aabe97ff345aee4d492164f453ad0c667ce16612"
     ],
     [
       "Expires",
-      "Wed, 28 Oct 2026 19:45:03 GMT"
+      "Wed, 30 Dec 2026 14:04:05 GMT"
     ],
     [
       "Source-Age",
       "0"
     ]
   ],
-  "started_at": "2026-10-28T19:40:03.100221+00:00",
-  "completed_at": "2026-10-28T19:40:03.537764+00:00",
-  "sha256": "1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796",
-  "bytes": 1105,
-  "body_file": "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_24px.svg",
+  "started_at": "2026-12-30T13:59:05.149163+00:00",
+  "completed_at": "2026-12-30T13:59:05.565752+00:00",
+  "sha256": "414d102870d8aca06da5406bc7cf9f600244addb3c9231d8b30fd94cdd25802d",
+  "bytes": 652,
+  "body_file": "assets/symbols/web/smart_toy/materialsymbolsrounded/smart_toy_fill1_24px.svg",
   "historical_status": "fresh_pinned_acquisition"
 }

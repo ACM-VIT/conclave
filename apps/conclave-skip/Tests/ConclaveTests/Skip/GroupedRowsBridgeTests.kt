@@ -52,7 +52,7 @@ class GroupedRowsBridgeTests {
         var opened = 0
         val changes = mutableListOf<Boolean>()
         stage.show {
-            GroupedSplitSwitchRow("Chat assistant", "GPT-6.1 Sol", checked = true, identifier = "use", icon = ConclaveIcons.AutoAwesomeFill1,
+            GroupedSplitSwitchRow("Chat assistant", "GPT-6.1 Sol", checked = true, identifier = "use", icon = ConclaveIcons.SmartToyFill1,
                 onClick = { opened += 1 }, onCheckedChange = { changes += it })
         }
         val row = stage.tagged("use")

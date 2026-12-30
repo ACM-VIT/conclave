@@ -61,7 +61,7 @@ internal fun settingsRowIcon(row: SettingsRowID): ImageVector? = when (row) {
     SettingsRowID.account, SettingsRowID.identity -> ConclaveIcons.AccountCircleFill1
     SettingsRowID.general -> ConclaveIcons.SettingsFill1
     SettingsRowID.hostControls -> ConclaveIcons.ShieldPersonFill1
-    SettingsRowID.aiProviders -> ConclaveIcons.AutoAwesomeFill1
+    SettingsRowID.aiProviders -> ConclaveIcons.KeyFill1
     SettingsRowID.noiseSuppression -> ConclaveIcons.NoiseControlOnFill1
     SettingsRowID.cameraFacing -> ConclaveIcons.CameraswitchFill1
     SettingsRowID.mirror -> ConclaveIcons.FlipFill1

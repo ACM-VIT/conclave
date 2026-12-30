@@ -13,7 +13,7 @@ enum AICopy {
 
     static func symbol(_ use: RoomAIUse) -> String {
         switch use {
-        case .assistant: return ConclaveSymbols.sparkles
+        case .assistant: return ConclaveSymbols.bubbleLeftAndTextBubbleRight
         case .notes: return ConclaveSymbols.textQuote
         case .voice: return ConclaveSymbols.waveform
         case .games: return ConclaveSymbols.gamecontrollerFill

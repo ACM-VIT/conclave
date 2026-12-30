@@ -656,7 +656,7 @@ private fun ChatSuggestionList(model: ChatSuggestionsModel, keys: ChatComposerKe
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         if (option.isAssistant) {
-                            Icon(ConclaveIcons.AutoAwesomeFill0, contentDescription = null, tint = scheme.primary,
+                            Icon(ConclaveIcons.SmartToyFill0, contentDescription = null, tint = scheme.primary,
                                 modifier = Modifier.size(24.dp))
                         } else {
                             ConclaveAvatar(option.name, option.id, ConclaveAvatarSize.mention)
