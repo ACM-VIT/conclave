@@ -13,7 +13,6 @@ import {
   ListChecks,
   ListTodo,
   Loader2,
-  Lock,
   Pause,
   Play,
   RefreshCw,
@@ -255,10 +254,10 @@ const NOTES_ABOUT = [
   { icon: ListTodo, title: "Minutes", detail: "Summary, decisions and action items" },
 ] as const;
 
-function NotesAbout() {
+function NotesAbout({ canAsk }: { canAsk: boolean }) {
   return (
     <ul className="divide-y divide-white/[0.06] rounded-xl bg-white/[0.04]">
-      {NOTES_ABOUT.map(({ icon: Icon, title, detail }) => (
+      {NOTES_ABOUT.filter(({ title }) => canAsk || title !== "Ask").map(({ icon: Icon, title, detail }) => (
         <li key={title} className="flex items-center gap-3 px-3.5 py-2.5">
           <Icon aria-hidden size={17} strokeWidth={1.75} className="shrink-0 text-[#fafafa]/60" />
           <span className="min-w-0">
@@ -489,10 +488,12 @@ function StartStage({
   );
   if (transcript.isViewOnly) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4 pt-1">
-        <p className="flex items-center gap-3 rounded-xl bg-white/[0.04] px-3.5 py-3 text-[13px] text-[#d4d4d8]">
-          <Lock aria-hidden size={16} strokeWidth={1.75} className="shrink-0 text-[#fafafa]/60" />
-          The host starts live notes
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-1">
+          <NotesAbout canAsk={false} />
+        </div>
+        <p className="flex min-h-[68px] shrink-0 items-center justify-center border-t border-white/10 px-4 py-3 text-center text-[13px] text-[#a1a1aa]">
+          Waiting for the host to start notes
         </p>
       </div>
     );
@@ -500,7 +501,7 @@ function StartStage({
   return (
     <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col text-left">
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-4 pb-5 pt-1">
-        {needsTakeover ? null : <NotesAbout />}
+        {needsTakeover ? null : <NotesAbout canAsk />}
             <fieldset disabled={isSubmitting} className="space-y-2.5">
               <legend className="mb-2 text-[12px] font-semibold text-[#fafafa]">
                 Audio transcription
@@ -1102,7 +1103,7 @@ export default function TranscriptPanel({
     >
       <PanelHeader
         title="Live notes"
-        note={isRunning && statusText ? statusText : transcript.isViewOnly ? "View only" : undefined}
+        note={isRunning ? statusText ?? (transcript.isViewOnly ? "View only" : undefined) : undefined}
         onClose={onClose}
         closeLabel="Close transcript"
         closeTitle="Close transcript"
