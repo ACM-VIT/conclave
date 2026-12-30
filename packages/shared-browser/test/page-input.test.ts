@@ -78,16 +78,14 @@ test("a cut leaves the page alone when something else is selected by then", asyn
     assert.deepEqual(sent.map(({ params }) => params.text), ["from someone else"]);
 });
 
-test("a flood of input during a cut stays small and never queues another wait", async () => {
+test("a page too slow to answer a cut loses the cut and no other input", async () => {
     const { inputs, sent, answerSelection } = queue();
+    const control = { type: "key", key: "Control", code: "ControlLeft", keyCode: 17, text: "", modifiers: 2 } as const;
+    inputs.push({ ...control, action: "down" });
     inputs.push({ type: "cut", text: "mine" });
-    for (let index = 0; index < 1_000; index += 1) {
-        inputs.push({ type: "cut", text: "mine" });
-        inputs.push({ type: "text", text: String(index) });
-    }
+    const typed = Array.from({ length: 1_000 }, (_, index) => String(index));
+    for (const text of typed) inputs.push({ type: "text", text });
+    inputs.push({ ...control, action: "up" });
     await answerSelection("mine");
-    assert.deepEqual(sent.slice(0, 3).map(({ params }) => params.key ?? params.text), ["Delete", "Delete", "0"]);
-    assert.ok(sent.length < 300);
-    inputs.push({ type: "text", text: "after" });
-    assert.equal(sent.at(-1)?.params.text, "after");
+    assert.deepEqual(sent.map(({ params }) => params.text ?? params.type), ["rawKeyDown", ...typed, "keyUp"]);
 });

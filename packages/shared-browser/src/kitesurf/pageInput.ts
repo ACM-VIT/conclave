@@ -111,7 +111,7 @@ export class PageInputQueue {
 
     push(input: PageInput): void {
         if (this.held) {
-            this.hold(this.held, input);
+            if (input.type !== "cut") this.hold(this.held, input);
         } else if (input.type === "move") {
             this.move = input;
             void this.pump();
@@ -128,22 +128,26 @@ export class PageInputQueue {
         }
     }
 
-    private hold(held: Exclude<PageInput, Cut>[], input: PageInput): void {
-        if (input.type === "cut") return;
+    private hold(held: Exclude<PageInput, Cut>[], input: Exclude<PageInput, Cut>): void {
         if (input.type === "move" && held.at(-1)?.type === "move") held.pop();
-        if (held.length < MAX_HELD_INPUTS) held.push(input);
+        held.push(input);
+        if (held.length === MAX_HELD_INPUTS) this.release(held);
+    }
+
+    private release(held: Exclude<PageInput, Cut>[]): void {
+        this.held = null;
+        for (const input of held) this.push(input);
     }
 
     private async cut({ text }: Cut): Promise<void> {
         const held: Exclude<PageInput, Cut>[] = [];
         this.held = held;
         const isStillSelected = await this.isSelected(text).catch(() => false);
-        this.held = null;
+        if (this.held !== held) return;
         if (isStillSelected) {
-            this.push({ ...DELETE_KEY, action: "down" });
-            this.push({ ...DELETE_KEY, action: "up" });
+            held.unshift({ ...DELETE_KEY, action: "down" }, { ...DELETE_KEY, action: "up" });
         }
-        for (const input of held) this.push(input);
+        this.release(held);
     }
 
     private takePointer(): Move | Wheel | null {
