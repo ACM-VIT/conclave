@@ -218,11 +218,21 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
         addTextChangedListener(this)
         setOnEditorActionListener { _, _, event ->
             if (event != null && event.action != KeyEvent.ACTION_DOWN) return@setOnEditorActionListener true
-            sendTyped()
-            page.send(skip.lib.arrayOf(BrowserPageOrder.key(BrowserPageKey.enter)))
-            startAgain()
+            press(BrowserPageKey.enter)
             true
         }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val arrow = arrowKey(keyCode) ?: return super.onKeyDown(keyCode, event)
+        press(arrow)
+        return true
+    }
+
+    private fun press(key: BrowserPageKey) {
+        sendTyped()
+        page.send(skip.lib.arrayOf(BrowserPageOrder.key(key)))
+        startAgain()
     }
 
     fun setShown(show: Boolean): Boolean {
@@ -290,6 +300,14 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
     private companion object {
         const val LONGEST_KEPT = 400
         val COMPOSED_LANGUAGES = setOf("zh", "ja", "ko")
+
+        fun arrowKey(keyCode: Int): BrowserPageKey? = when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> BrowserPageKey.arrowLeft
+            KeyEvent.KEYCODE_DPAD_UP -> BrowserPageKey.arrowUp
+            KeyEvent.KEYCODE_DPAD_RIGHT -> BrowserPageKey.arrowRight
+            KeyEvent.KEYCODE_DPAD_DOWN -> BrowserPageKey.arrowDown
+            else -> null
+        }
     }
 }
 

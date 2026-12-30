@@ -208,6 +208,30 @@ enum BrowserEditActions {
     }
 }
 
+enum BrowserArrowKeys {
+    private static let modifiers: [UIKeyModifierFlags] = [[], .shift, .alternate, .command]
+    private static let keys: [String: BrowserPageKey] = [
+        UIKeyCommand.inputLeftArrow: .arrowLeft,
+        UIKeyCommand.inputUpArrow: .arrowUp,
+        UIKeyCommand.inputRightArrow: .arrowRight,
+        UIKeyCommand.inputDownArrow: .arrowDown
+    ]
+
+    static func key(for input: String?) -> BrowserPageKey? {
+        input.flatMap { keys[$0] }
+    }
+
+    @MainActor static func commands(action: Selector) -> [UIKeyCommand] {
+        keys.keys.flatMap { input in
+            modifiers.map { held in
+                let command = UIKeyCommand(input: input, modifierFlags: held, action: action)
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            }
+        }
+    }
+}
+
 final class BrowserKeyboardField: UITextView, UITextViewDelegate {
     private static let longestKept = 400
     private let page: BrowserPagePresenter
@@ -237,8 +261,18 @@ final class BrowserKeyboardField: UITextView, UITextViewDelegate {
         fatalError()
     }
 
+    override var keyCommands: [UIKeyCommand]? {
+        markedTextRange == nil ? BrowserArrowKeys.commands(action: #selector(pressArrow(_:))) : nil
+    }
+
+    @objc private func pressArrow(_ command: UIKeyCommand) {
+        guard let key = BrowserArrowKeys.key(for: command.input) else { return }
+        page.send([BrowserPageOrder.key(key)])
+        startAgain()
+    }
+
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        BrowserEditActions.allows(action, isTyping: page.isTyping)
+        action == #selector(pressArrow(_:)) || BrowserEditActions.allows(action, isTyping: page.isTyping)
     }
 
     override func cut(_ sender: Any?) {

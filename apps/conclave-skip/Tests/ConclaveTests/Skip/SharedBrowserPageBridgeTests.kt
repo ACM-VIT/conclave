@@ -1,6 +1,7 @@
 package conclave.module
 
 import android.net.Uri
+import android.view.KeyEvent
 import android.webkit.WebResourceRequest
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -130,6 +131,25 @@ class SharedBrowserPageBridgeTests {
             typed(start, start + "one\ntwo"))
         assertEquals("one emoji is one key", listOf(backspace), typed(start + "a\uD83D\uDC4D", start + "a"))
         assertEquals(listOf(BrowserPageOrder.text("\uD83D\uDC4D\u00E9")), typed(start + "a", start + "a\uD83D\uDC4D\u00E9"))
+    }
+
+    @Test fun arrowKeysOfARealKeyboardReachThePageBetweenTheLetters() {
+        val presenter = BrowserPagePresenter()
+        val told = mutableListOf<String>()
+        presenter.apply(inputs())
+        presenter.setOnScreen(true)
+        presenter.pageStarted(key = presenter.model.pageKey) { told.add(it) }
+        presenter.heard("{\"type\":\"shown\"}", key = presenter.model.pageKey)
+        val field = BrowserKeyboardField(RuntimeEnvironment.getApplication(), presenter)
+        field.setShown(true)
+        told.clear()
+        field.append("ab")
+        for (code in listOf(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_DOWN)) {
+            assertTrue(field.onKeyDown(code, KeyEvent(KeyEvent.ACTION_DOWN, code)))
+        }
+        field.append("c")
+        assertEquals(listOf("ab", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "c"),
+            told.map { JSONObject(it) }.map { it.optString("text").ifEmpty { it.optString("key") } })
     }
 
     @Test fun onlyMeLeavesOthersWithoutControlsAndTheHostWithTheMenu() {
