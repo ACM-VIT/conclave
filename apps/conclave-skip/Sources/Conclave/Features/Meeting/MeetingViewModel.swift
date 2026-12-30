@@ -14884,22 +14884,22 @@ final class MeetingViewModel {
             socketManager.sendBrowserInput(inputs)
         case .resize(let width, let height):
             socketManager.resizeBrowser(width: width, height: height)
-        case .navigate(let address):
+        case .navigate(let address, let browser):
             Task { @MainActor in
                 do {
                     let answer = try await socketManager.navigateBrowser(url: address)
-                    page.openAnswered(answer.success != false)
+                    page.openAnswered(answer.success != false, browser: browser)
                 } catch {
-                    page.openAnswered(false)
+                    page.openAnswered(false, browser: browser)
                 }
             }
         case .control(let action):
             askBrowserPage { try await self.socketManager.controlBrowser(action.rawValue) }
         case .setAccess(let access):
             askBrowserPage { try await self.socketManager.setBrowserAccess(access) }
-        case .copy(let isCut):
+        case .copy(let isCut, let browser):
             Task { @MainActor in
-                page.copyAnswered((try? await socketManager.copyFromBrowser()) ?? "", isCut: isCut)
+                page.copyAnswered((try? await socketManager.copyFromBrowser()) ?? "", isCut: isCut, browser: browser)
             }
         case .close:
             if !beginCloseSharedBrowser() { page.closeFailed() }

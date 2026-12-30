@@ -23,10 +23,10 @@ enum BrowserPageCommand: Equatable {
     case unwatch
     case input(String)
     case resize(width: Int, height: Int)
-    case navigate(String)
+    case navigate(String, browser: Int)
     case control(BrowserPageAction)
     case setAccess(SharedBrowserAccess)
-    case copy(isCut: Bool)
+    case copy(isCut: Bool, browser: Int)
     case close
 }
 
@@ -108,6 +108,7 @@ final class BrowserPagePresenter {
     @ObservationIgnored private var hasLastedReconnecting = false
     @ObservationIgnored private var isWatching = false
     @ObservationIgnored private var watch = 0
+    @ObservationIgnored private var browser = 0
     @ObservationIgnored private var opening = ""
     @ObservationIgnored private var problem = BrowserValidation.none
     @ObservationIgnored private var didNotOpen = false
@@ -260,7 +261,7 @@ final class BrowserPagePresenter {
         didNotOpen = false
         if problem == BrowserValidation.none {
             opening = BrowserURLValidationPolicy.address(text)
-            onCommand?(BrowserPageCommand.navigate(opening))
+            onCommand?(BrowserPageCommand.navigate(opening, browser: browser))
         }
         settle()
         return problem == BrowserValidation.none
@@ -273,7 +274,8 @@ final class BrowserPagePresenter {
         settle()
     }
 
-    func openAnswered(_ isOpening: Bool) {
+    func openAnswered(_ isOpening: Bool, browser asked: Int) {
+        if asked != self.browser { return }
         opening = ""
         didNotOpen = !isOpening
         settle()
@@ -312,11 +314,11 @@ final class BrowserPagePresenter {
     }
 
     func copy() {
-        if model.canUse { onCommand?(BrowserPageCommand.copy(isCut: false)) }
+        if model.canUse { onCommand?(BrowserPageCommand.copy(isCut: false, browser: browser)) }
     }
 
     func cut() {
-        if model.canUse { onCommand?(BrowserPageCommand.copy(isCut: true)) }
+        if model.canUse { onCommand?(BrowserPageCommand.copy(isCut: true, browser: browser)) }
     }
 
     func showCursors(_ list: String) {
@@ -325,7 +327,8 @@ final class BrowserPagePresenter {
         tellCursors()
     }
 
-    func copyAnswered(_ text: String, isCut: Bool) {
+    func copyAnswered(_ text: String, isCut: Bool, browser asked: Int) {
+        if asked != self.browser { return }
         if !text.isEmpty {
             onCopied?(text)
             if isCut { send([BrowserPageOrder.cut(text)]) }
@@ -359,6 +362,7 @@ final class BrowserPagePresenter {
     }
 
     private func startOver() {
+        browser += 1
         attempt = 0
         opening = ""
         problem = BrowserValidation.none

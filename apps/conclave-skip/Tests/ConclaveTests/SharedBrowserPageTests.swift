@@ -119,15 +119,15 @@ struct SharedBrowserCursorTests {
         rig.page.apply(inputs())
         rig.startPage()
         rig.page.cut()
-        #expect(rig.commands.last == .copy(isCut: true))
+        #expect(rig.commands.last == .copy(isCut: true, browser: 1))
         #expect(!rig.has(order: #""cut""#))
-        rig.page.copyAnswered("a word", isCut: true)
+        rig.page.copyAnswered("a word", isCut: true, browser: 1)
         #expect(clipboard == ["a word"])
         #expect(rig.has(order: #""type":"cut""#) && rig.has(order: #""text":"a word""#))
 
         let told = rig.orders.count
-        rig.page.copyAnswered("", isCut: true)
-        rig.page.copyAnswered("kept", isCut: false)
+        rig.page.copyAnswered("", isCut: true, browser: 1)
+        rig.page.copyAnswered("kept", isCut: false, browser: 1)
         #expect(rig.orders.count == told)
         rig.clock.finish()
     }
@@ -273,13 +273,13 @@ struct SharedBrowserPageTests {
         #expect(rig.page.model.problem == .none)
 
         #expect(rig.page.open(" news.example.org/today "))
-        #expect(rig.commands.last == .navigate("https://news.example.org/today"))
+        #expect(rig.commands.last == .navigate("https://news.example.org/today", browser: 1))
         #expect(rig.page.model.site == "news.example.org" && rig.page.model.isLoading && rig.page.model.title.isEmpty)
-        rig.page.openAnswered(false)
+        rig.page.openAnswered(false, browser: 1)
         #expect(rig.page.model.site == "example.com" && rig.page.model.didNotOpen)
 
         #expect(rig.page.open("http://plain.example"))
-        #expect(!rig.page.model.didNotOpen && rig.commands.last == .navigate("http://plain.example"))
+        #expect(!rig.page.model.didNotOpen && rig.commands.last == .navigate("http://plain.example", browser: 1))
         rig.page.apply(inputs(address: "http://plain.example/", page: pageState(title: "Plain", loading: false)))
         #expect(rig.page.model.title == "Plain" && !rig.page.model.isLoading)
         rig.clock.finish()
@@ -333,13 +333,35 @@ struct SharedBrowserPageTests {
         rig.page.onCopied = { copied.append($0) }
         rig.page.apply(inputs())
         rig.page.copy()
-        #expect(rig.commands.last == .copy(isCut: false))
-        rig.page.copyAnswered("Hello", isCut: false)
+        #expect(rig.commands.last == .copy(isCut: false, browser: 1))
+        rig.page.copyAnswered("Hello", isCut: false, browser: 1)
         #expect(copied == ["Hello"] && rig.page.note == .copied)
         #expect(await rig.clock.pass(BrowserPagePresenter.noteMillis))
         #expect(rig.page.note == .none)
-        rig.page.copyAnswered("", isCut: false)
+        rig.page.copyAnswered("", isCut: false, browser: 1)
         #expect(copied == ["Hello"] && rig.page.note == .nothingSelected)
+        rig.clock.finish()
+    }
+
+    @Test func aLateAnswerDoesNotReachTheNextBrowser() {
+        let rig = Rig()
+        var copied: [String] = []
+        rig.page.onCopied = { copied.append($0) }
+        rig.page.apply(inputs())
+        rig.startPage()
+        rig.page.cut()
+        rig.page.apply(inputs(active: false))
+        rig.page.apply(inputs())
+        rig.startPage()
+        rig.page.copyAnswered("a word", isCut: true, browser: 1)
+        rig.page.openAnswered(false, browser: 1)
+        #expect(copied.isEmpty && !rig.has(order: #""type":"cut""#))
+        #expect(rig.page.note == .none && !rig.page.model.didNotOpen)
+
+        rig.page.cut()
+        guard case .copy(true, let browser) = rig.commands.last else { Issue.record("no cut was asked for"); return }
+        rig.page.copyAnswered("a word", isCut: true, browser: browser)
+        #expect(copied == ["a word"] && rig.has(order: #""type":"cut""#))
         rig.clock.finish()
     }
 
