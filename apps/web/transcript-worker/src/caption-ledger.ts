@@ -13,6 +13,7 @@ export type CaptionLine = {
   heard: boolean;
   text: string;
   isAudioCut: boolean;
+  isReplayCut: boolean;
   retold: string | null;
   replayed: boolean;
   epoch: number | null;
@@ -64,12 +65,13 @@ export class CaptionLedger {
   }
 
   add(
-    line: Omit<CaptionLine, "id" | "text" | "isAudioCut" | "retold" | "replayed"> & { text?: string },
+    line: Omit<CaptionLine, "id" | "text" | "isAudioCut" | "isReplayCut" | "retold" | "replayed"> & { text?: string },
   ): CaptionLine {
     const created: CaptionLine = {
       id: crypto.randomUUID(),
       text: "",
       isAudioCut: false,
+      isReplayCut: false,
       retold: null,
       replayed: false,
       ...line,

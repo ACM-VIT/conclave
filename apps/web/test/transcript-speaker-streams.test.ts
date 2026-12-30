@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  OPENAI_ANSWER_TIMEOUT_MS,
   OPENAI_LONG_TURN_MS,
   OPENAI_MAX_STREAMS,
   OPENAI_MAX_TURN_MS,
   OPENAI_STREAM_MAX_AGE_MS,
   TRANSCRIPTION_CONNECT_TIMEOUT_MS,
   TRANSCRIPTION_GAP_MARKER as GAP,
+  TRANSCRIPTION_RECOVERY_MAX_AUDIO_BYTES as AUDIO_LIMIT,
 } from "../transcript-worker/src/constants";
 import {
   AUDIO,
@@ -227,6 +229,74 @@ describe("OpenAI: every person has a stream of their own", () => {
     await settle();
 
     expect(shown()).toEqual([["ada", `The launch is ${GAP}`]]);
+  });
+
+  it("a turn that is never answered is said again in time, although the person's later turns are answered", async () => {
+    const { talk, lane, endTurn, shown } = await startNotes();
+    await talk(500, ada);
+    const stream = await lane(ada);
+    await endTurn(ada);
+    stream.emit(openAiCommitted("item_0"));
+    const turns = OPENAI_ANSWER_TIMEOUT_MS / 5_000;
+    for (let turn = 1; turn <= turns && !stream.closed; turn += 1) {
+      await vi.advanceTimersByTimeAsync(4_500);
+      await talk(500, ada);
+      await endTurn(ada);
+      stream.emit(openAiCommitted(`item_${turn}`));
+      stream.emit(openAiFinal(`item_${turn}`, `Turn ${turn}.`));
+    }
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(stream.closed).toBe(true);
+
+    const next = await lane(ada);
+    next.emit(openAiCommitted("item_again"));
+    next.emit(openAiFinal("item_again", "The first turn."));
+    await settle();
+    expect(shown().slice(0, 2)).toEqual([["ada", "The first turn."], ["ada", "Turn 1."]]);
+    expect(shown().flat()).not.toContain(GAP);
+  });
+
+  const fillAudioLimit = async (rig: Awaited<ReturnType<typeof startNotes>>, isFull: () => boolean) => {
+    const most = Math.ceil((1.25 * AUDIO_LIMIT) / AUDIO.speech.length);
+    for (let sent = 0; sent < most && !isFull(); sent += 1) {
+      await rig.sendAudio("speech", grace);
+      await vi.advanceTimersByTimeAsync(20);
+    }
+    expect(isFull()).toBe(true);
+  };
+
+  it("a turn that lost its first audio before it is said again says so", async () => {
+    const rig = await startNotes();
+    await rig.talk(1_000, ada);
+    const lost = await rig.lane(ada);
+    const adaLine = () => rig.room.ledger.active().find(({ speaker }: { speaker: TestSpeaker }) => speaker.userId === "ada");
+    await rig.endTurn(ada);
+    lost.emit(openAiCommitted("item_1"));
+    await fillAudioLimit(rig, () => adaLine().isAudioCut);
+    lost.disconnect();
+    const next = await rig.lane(ada);
+    next.emit(openAiCommitted("item_1"));
+    next.emit(openAiFinal("item_1", "is on Friday."));
+    await settle();
+
+    expect(rig.shown()).toContainEqual(["ada", `${GAP} is on Friday.`]);
+  });
+
+  it("words on screen stay, with a gap, when their audio is dropped while they wait for a stream", async () => {
+    const rig = await startNotes();
+    await rig.talk(1_000, ada);
+    const lost = await rig.lane(ada);
+    lost.emit(openAiDelta("item_1", "The launch is on Friday"));
+    await fillAudioLimit(rig, () => rig.heldAudioBytes() > AUDIO_LIMIT - 2 * AUDIO.speech.length);
+    rig.connectPlans.push({ lateMs: 5_000 });
+    lost.disconnect();
+    await settle();
+    const adaLine = () => rig.room.ledger.active().find(({ speaker }: { speaker: TestSpeaker }) => speaker.userId === "ada");
+    await fillAudioLimit(rig, () => adaLine()?.isAudioCut ?? true);
+    await vi.advanceTimersByTimeAsync(6_000);
+    await settle();
+
+    expect(rig.shown()).toContainEqual(["ada", `The launch is on Friday ${GAP}`]);
   });
 
   it("moves a person to a fresh stream between turns before the hour OpenAI allows is over", async () => {

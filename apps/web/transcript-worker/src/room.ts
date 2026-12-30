@@ -2085,7 +2085,9 @@ export class TranscriptRoom {
   ): Promise<void> {
     const line = this.namedLine(connection, providerItemId);
     if (!line) return;
-    const words = transcript.trim();
+    const heard = transcript.trim();
+    const words = heard && line.isReplayCut ? `${TRANSCRIPTION_GAP_MARKER} ${heard}` : heard;
+    const isGapKept = connection.session.provider === "sarvam" || line.isReplayCut;
     let changed = false;
     if (isActive(line)) {
       const text = words || line.text.trim();
@@ -2093,7 +2095,7 @@ export class TranscriptRoom {
         this.noteActivity(line.place.startMs);
         this.ledger.end(line, "final", text);
         changed = this.recordFinalSegment(this.lineSegment(line), text);
-      } else if (isPlaced(line) && connection.session.provider === "sarvam" && line.heard) {
+      } else if (isPlaced(line) && isGapKept && line.heard) {
         this.ledger.end(line, "gap", TRANSCRIPTION_GAP_MARKER);
         changed = this.recordFinalSegment(this.lineSegment(line), TRANSCRIPTION_GAP_MARKER);
       } else if (isPlaced(line) && connection.session.provider === "sarvam") {
@@ -2274,6 +2276,7 @@ export class TranscriptRoom {
   private replayToLane(connection: ProviderConnection, line: CaptionLine, audio: readonly HeldChunk[]): void {
     const sentAt = Date.now();
     line.epoch = connection.epoch;
+    line.isReplayCut = line.isAudioCut;
     try {
       for (const chunk of audio) {
         connection.session.appendAudio(chunk.audio, chunk.speaker, {
@@ -2308,8 +2311,8 @@ export class TranscriptRoom {
       | { arrival: number; speaker: TranscriptSpeaker; event: QueuedEvent };
     const replays: Held[] = this.owedReplays().flatMap((line) => {
       const audio = this.audio.ownedBy(line.id);
-      if (audio.length === 0) {
-        this.endUnfinishedLines([line], "A waiting line had no audio left to replay", null);
+      if (audio.length === 0 || (line.isAudioCut && line.text.trim())) {
+        this.endUnfinishedLines([line], "A waiting line lost audio it had to replay", null);
         return [];
       }
       return [{ arrival: audio[0].sequence - 0.75, speaker: audio[0].speaker, line, audio }];

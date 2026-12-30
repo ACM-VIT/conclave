@@ -149,6 +149,7 @@ const suiteCounters = {
   takeoversWhilePaused: 0,
   lateSarvamAnswers: 0,
   wordsBeforeTheTurnEnded: 0,
+  answersOutOfOrder: 0,
   stalledProviders: 0,
   evictions: 0,
   failedReplays: 0,
@@ -247,7 +248,9 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
   const fakeOpenAi = (socket: FakeProviderSocket) => {
     let buffer: Tag[] = [];
     let items = 1;
-    let lastEventAt = 0;
+    let lastAckAt = 0;
+    const lastEventAt = new Map<string, number>();
+    let lastAnswered = 0;
     let stalled = false;
     const carried = new Set<string>();
     let epoch: number | null = null;
@@ -256,8 +259,10 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
       for (const run of carried) providerSpoke.set(run, [...(providerSpoke.get(run) ?? []), { at: Date.now(), epoch }]);
     };
     const itemEvent = (at: number, type: string, itemId: string, fields: object = {}, onEmit?: (open: boolean) => void) => {
-      lastEventAt = Math.max(lastEventAt + 1, at);
-      emitAt(lastEventAt, socket, { type, item_id: itemId, ...fields }, onEmit);
+      const emittedAt = Math.max(at, lastAckAt + 1, (lastEventAt.get(itemId) ?? 0) + 1);
+      lastEventAt.set(itemId, emittedAt);
+      if (type === "input_audio_buffer.committed") lastAckAt = emittedAt;
+      emitAt(emittedAt, socket, { type, item_id: itemId, ...fields }, onEmit);
     };
     return {
       receive(message: Record<string, unknown>) {
@@ -285,6 +290,7 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
         if (message.type !== "input_audio_buffer.commit") return;
         const tags = buffer;
         buffer = [];
+        const turn = items;
         items += 1;
         if (tags.length === 0) report(`request ${socket.requestIndex} got a commit for an empty buffer`);
         for (const { utterance } of tags) committedLive.add(utterance.uid);
@@ -300,18 +306,20 @@ const runOnce = async (seed: number, mode: Mode = {}): Promise<string[]> => {
         itemEvent(Date.now() + (late ? 15_000 + random() * 15_000 : 5 + random() * 400), "input_audio_buffer.committed", itemId);
         const fate = random();
         if (fate < 0.03) {
-          itemEvent(lastEventAt + 20, "conversation.item.input_audio_transcription.failed", itemId, {
+          itemEvent(lastAckAt + 20, "conversation.item.input_audio_transcription.failed", itemId, {
             error: { message: "Audio could not be transcribed." },
           });
           return;
         }
         if (fate < 0.05) return;
         itemEvent(
-          lastEventAt + (random() < 0.03 ? 15_000 + random() * 15_000 : 300 + random() * 1_000),
+          lastAckAt + (random() < 0.03 ? 15_000 + random() * 15_000 : 300 + random() * 1_000),
           "conversation.item.input_audio_transcription.completed",
           itemId,
           { transcript: text },
           (open) => {
+            if (open && turn < lastAnswered) suiteCounters.answersOutOfOrder += 1;
+            lastAnswered = Math.max(lastAnswered, turn);
             if (text) spoke(open);
           },
         );

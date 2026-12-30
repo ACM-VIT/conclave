@@ -41,6 +41,7 @@ type Turn = {
   heard: boolean;
   sentMs: number;
   quietMs: number;
+  answerBy: number;
 };
 
 type StreamHost = {
@@ -152,6 +153,7 @@ class SpeakerStream implements Lane {
       return;
     }
     this.turn = null;
+    turn.answerBy = Date.now() + OPENAI_ANSWER_TIMEOUT_MS;
     this.unanswered.add(turn);
     this.waitForAnswer();
     this.host.turnEnded(this);
@@ -178,6 +180,7 @@ class SpeakerStream implements Lane {
       heard: context.voice !== "quiet",
       sentMs: 0,
       quietMs: 0,
+      answerBy: Number.POSITIVE_INFINITY,
     };
     this.turn = turn;
     this.unnamed.push(turn);
@@ -208,12 +211,10 @@ class SpeakerStream implements Lane {
     return oldest;
   }
 
-  private answer(providerItemId: string): Turn | undefined {
-    const turn = this.turnNamed(providerItemId);
-    if (!turn || !this.unanswered.delete(turn)) return undefined;
+  private answered(turn: Turn): void {
+    this.unanswered.delete(turn);
     if (this.unnamed[0] === turn) this.unnamed.shift();
-    if (this.unanswered.size === 0) this.stopWaiting();
-    return turn;
+    this.waitForAnswer();
   }
 
   private handleEvent(raw: string): void {
@@ -229,25 +230,28 @@ class SpeakerStream implements Lane {
       this.alive = true;
       this.host.streamAnswered(this);
     }
-    if (this.unanswered.size > 0) this.waitForAnswer();
     if (event.type === "input_audio_buffer.committed") {
       const [oldest] = this.unnamed;
       if (!oldest || oldest === this.turn) return;
       this.named.set(event.item_id, oldest);
       this.unnamed.shift();
+      this.extendWait(oldest);
       return;
     }
     if (event.type === "conversation.item.input_audio_transcription.delta" && event.delta) {
       const turn = this.turnNamed(event.item_id);
       if (!turn) return;
+      this.extendWait(turn);
       if (event.delta.trim()) this.host.streamSpoke(this);
       this.callbacks.onDelta(turn.itemId, event.delta);
       return;
     }
     const isFailed = event.type === "conversation.item.input_audio_transcription.failed";
     if (!isFailed && event.type !== "conversation.item.input_audio_transcription.completed") return;
-    const turn = this.answer(event.item_id);
-    if (!turn) return;
+    const turn = this.turnNamed(event.item_id);
+    if (!turn || !this.unanswered.has(turn)) return;
+    this.extendWait(turn);
+    this.answered(turn);
     if (event.transcript?.trim()) this.host.streamSpoke(this);
     if (isFailed) {
       void this.callbacks.onItemFailed?.(
@@ -275,11 +279,22 @@ class SpeakerStream implements Lane {
     this.silentTimer = null;
   }
 
+  private extendWait(answering: Turn): void {
+    const turns = [...this.unanswered];
+    const place = turns.indexOf(answering);
+    if (place < 0) return;
+    const answerBy = Date.now() + OPENAI_ANSWER_TIMEOUT_MS;
+    for (const turn of turns.slice(place)) turn.answerBy = answerBy;
+    if (place === 0) this.waitForAnswer();
+  }
+
   private waitForAnswer(): void {
     this.stopWaiting();
+    const [oldest] = this.unanswered;
+    if (!oldest) return;
     this.waitTimer = setTimeout(
       () => this.host.streamLost(this, "Transcription answer timed out.", false),
-      OPENAI_ANSWER_TIMEOUT_MS,
+      oldest.answerBy - Date.now(),
     );
   }
 
