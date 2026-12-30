@@ -131,6 +131,7 @@
   "server/roomRecoveryPass.ts",
   "server/roomRegistry.ts",
   "server/rooms.ts",
+  "server/routerCapabilities.ts",
   "server/runDetached.ts",
   "server/scheduledMeetings.ts",
   "server/scheduledWebinarScheduler.ts",

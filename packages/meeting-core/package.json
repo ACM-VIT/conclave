@@ -23,6 +23,8 @@
     "./scheduling": "./src/scheduling.ts",
     "./test-fixtures": "./test/support/token-fixtures.ts",
     "./join-room-answer": "./src/join-room-answer.ts",
+    "./join-transports": "./src/join-transports.ts",
+    "./room-entry": "./src/room-entry.ts",
     "./sender-packet-counts": "./src/sender-packet-counts.ts",
     "./sfu-events": "./src/sfu-events.ts",
     "./sfu-types": "./src/sfu-types.ts",

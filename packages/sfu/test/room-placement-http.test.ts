@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
 import { createWebinar } from "../server/controlPlane/webinarCommands.js";
 import { createSfuApp } from "../server/http/createApp.js";
@@ -287,6 +287,98 @@ describe("room placement HTTP API", () => {
 
     expect(response.status).toBe(503);
     expect(response.headers.get("retry-after")).toBe("2");
+  });
+
+  describe("asked for a room's entry", () => {
+    const healthy = { getSocketAdapterHealth: () => ({ healthy: true, pending: 0, pendingBytes: 0, dropped: 0, recovering: false }) };
+    const enter = async (url: string, body: object = { reserve: true, sharedRegistryOnly: false }) => {
+      const response = await fetch(`${url}/routing/entries/conclave/room-1`, {
+        method: "POST",
+        headers: { "x-sfu-secret": config.sfuSecret, "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return { status: response.status, entry: await response.json() as Record<string, unknown> };
+    };
+    const withWorker = (app: Awaited<ReturnType<typeof startPlacementApp>>, createRouter = async () => ({ rtpCapabilities: { codecs: [{ mimeType: "audio/opus" }] }, close() {} })) => {
+      app.state.workers.push({ closed: false, createRouter } as unknown as (typeof app.state.workers)[number]);
+      return app;
+    };
+    const placed = { kind: "placement", instanceId: "sfu-a", instanceUrl: "https://sfu-a.example" };
+
+    it("places a free room and says what its router can do, in one request", async () => {
+      const { url, registry } = withWorker(await startPlacementApp(healthy));
+      expect(await enter(url)).toMatchObject({
+        status: 200,
+        entry: {
+          roomId: "room-1",
+          accepting: true,
+          local: true,
+          assignment: placed,
+          rtpCapabilities: { codecs: [{ mimeType: "audio/opus" }] },
+        },
+      });
+      await expect(registry.getPlacement("conclave:room-1")).resolves.toMatchObject(placed);
+    });
+
+    it("only looks when it is told not to hold a place", async () => {
+      const { url, registry } = withWorker(await startPlacementApp(healthy));
+      expect(await enter(url, { reserve: false, sharedRegistryOnly: false })).toMatchObject({
+        entry: { accepting: true, assignment: null },
+      });
+      await expect(registry.getAssignment("conclave:room-1")).resolves.toBeNull();
+    });
+
+    it("sends everyone to the server that already has the room, even while it drains", async () => {
+      const assignments = new Map<string, RoomAssignmentRecord>();
+      const shared = (name: string) => new SharedTestRoomRegistry(name, `https://${name}.example`, assignments);
+      const a = withWorker(await startPlacementApp({ ...healthy, registry: shared("sfu-a") }));
+      const b = withWorker(await startPlacementApp({ ...healthy, registry: shared("sfu-b") }));
+      await enter(a.url, { reserve: true, sharedRegistryOnly: true });
+      a.state.isDraining = true;
+      for (const { url } of [a, b]) {
+        expect(await enter(url, { reserve: true, sharedRegistryOnly: true })).toMatchObject({ entry: { assignment: placed } });
+      }
+    });
+
+    it.each([
+      ["draining", { ...healthy, draining: true }, true],
+      ["cut off from its peers", { getSocketAdapterHealth: () => ({ ...healthy.getSocketAdapterHealth(), healthy: false }) }, true],
+      ["without a working media worker", healthy, false],
+    ])("never places a new room on a server that is %s", async (_label, options, hasWorker) => {
+      const app = await startPlacementApp(options);
+      if (hasWorker) withWorker(app);
+      expect(await enter(app.url)).toMatchObject({ status: 200, entry: { accepting: false, assignment: null } });
+      await expect(app.registry.getAssignment("conclave:room-1")).resolves.toBeNull();
+    });
+
+    it("never places a room it cannot share with the other servers", async () => {
+      const { url, registry } = withWorker(await startPlacementApp(healthy));
+      expect(await enter(url, { reserve: true, sharedRegistryOnly: true })).toMatchObject({
+        entry: { registryMode: "local", accepting: false, assignment: null },
+      });
+      await expect(registry.getAssignment("conclave:room-1")).resolves.toBeNull();
+    });
+
+    it("answers without the router's abilities when the worker cannot give them, and asks again later", async () => {
+      const createRouter = vi.fn()
+        .mockRejectedValueOnce(new Error("busy"))
+        .mockResolvedValue({ rtpCapabilities: { codecs: [] }, close() {} });
+      const { url } = withWorker(await startPlacementApp(healthy), createRouter);
+      expect(await enter(url)).toMatchObject({ entry: { local: true, rtpCapabilities: null } });
+      expect(await enter(url)).toMatchObject({ entry: { local: true, rtpCapabilities: { codecs: [] } } });
+      await enter(url);
+      expect(createRouter).toHaveBeenCalledTimes(2);
+    });
+
+    it("needs the shared secret and says when the registry is down", async () => {
+      const { url, registry } = withWorker(await startPlacementApp(healthy));
+      expect((await fetch(`${url}/routing/entries/conclave/room-1`, { method: "POST" })).status).toBe(401);
+      expect((await enter(url, {})).status).toBe(400);
+      registry.reservePlacement = async () => {
+        throw new Error("simulated registry outage");
+      };
+      expect((await enter(url)).status).toBe(503);
+    });
   });
 
   describe("for a webinar attendee", () => {
