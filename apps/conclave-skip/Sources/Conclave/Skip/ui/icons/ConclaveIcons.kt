@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 ac3a76c14849016d429d859b3b46f3e9f46202e6ace39d3b5f7908550b85f301.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 440247b5f2636660aed79c198b1206faa7de7155e8aff0c6e9d1cbef3abf8a32.
 /* Licensed under the Apache License, Version 2.0: Material Symbols by Google.
  * Conclave converted the original SVGs (strict SVG parsing, exact-decimal font960
  * translation or sealed implicit24 scaling) to absolute native paths.
