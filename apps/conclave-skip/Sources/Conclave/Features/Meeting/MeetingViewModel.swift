@@ -10410,6 +10410,7 @@ final class MeetingViewModel {
     func deactivateCallPresence() {
         CallSessionCoordinator.shared.unregister(self)
         CallScreenAwake.setActive(false)
+        isPipStashed = false
         isCameraSuspendedForHold = false
         cameraHoldRevision += 1
         cameraHoldGeneration += 1

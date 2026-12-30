@@ -25,8 +25,8 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     let machine = PipLifetimeMachine()
     private var callViewController: AVPictureInPictureVideoCallViewController? = nil
-    private let overlayState = PipOverlayState()
-    private let pictures = PipPictureStack()
+    private var overlayState = PipOverlayState()
+    private var pictures = PipPictureStack()
     private var shape: PipAspect? = nil
 
     private var controller: AVPictureInPictureController? = nil
@@ -48,7 +48,6 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
     func makeAdapter(for presence: CallPresence, stage: StagePresenter) -> CallPresenceAdapter {
         self.presence = presence
         self.stage = stage
-        overlayState.attach(stage: stage)
         observeSceneIfNeeded()
         followTargets()
         return CallPresenceAdapter(name: "pictureInPicture") { [weak self] old, new in
@@ -142,7 +141,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
             case .resizeContent:
                 refreshShape()
             case .detachSink:
-                clearLanes()
+                if !actions.contains(.releaseController) { clearLanes() }
             case .disableAutomaticStart:
                 controller?.canStartPictureInPictureAutomaticallyFromInline = false
             case .stopPictureInPicture:
@@ -166,12 +165,17 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         let created = AVPictureInPictureController(contentSource: source)
         created.canStartPictureInPictureAutomaticallyFromInline = true
         created.delegate = self
-        suspension = created.observe(\.isPictureInPictureSuspended, options: [.new]) { _, change in
+        suspension = created.observe(\.isPictureInPictureSuspended, options: [.new]) { [weak self] _, change in
             let isStashed = change.newValue ?? false
-            Task { @MainActor in MeetingViewModel.shared.setPipStashed(isStashed) }
+            Task { @MainActor in self?.stashChanged(isStashed) }
         }
         callViewController = content
         controller = created
+    }
+
+    private func stashChanged(_ isStashed: Bool) {
+        guard controller != nil else { return }
+        MeetingViewModel.shared.setPipStashed(isStashed)
     }
 
     private func updateSource() {
@@ -189,6 +193,11 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         controller = nil
         callViewController = nil
         shape = nil
+        isWindowUp = false
+        pictures.stop()
+        overlayState.stop()
+        pictures = PipPictureStack()
+        overlayState = PipOverlayState()
     }
 
     private func followTargets() {
@@ -270,6 +279,8 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     private func makeContent() -> AVPictureInPictureVideoCallViewController {
         let content = AVPictureInPictureVideoCallViewController()
+        if let stage { overlayState.attach(stage: stage) }
+        overlayState.update(status: PipContentPolicy.status(phase: snapshot.phase, interruption: snapshot.interruption))
         let root = content.view!
         root.backgroundColor = UIColor(HostingTheme.token(DesignTokens.iosInCallStage))
         root.isUserInteractionEnabled = false

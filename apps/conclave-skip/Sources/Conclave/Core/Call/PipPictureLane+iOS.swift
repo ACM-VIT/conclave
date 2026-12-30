@@ -61,6 +61,12 @@ final class PipPictureStack: UIView {
         show(page: nil)
     }
 
+    func stop() {
+        shown.stop()
+        upcoming.stop()
+        show(page: nil)
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         for lane in [shown, upcoming] {
@@ -113,6 +119,14 @@ final class PipPictureLane {
     func clear() {
         forget()
         choice = PipTargetChoice.none
+    }
+
+    func stop() {
+        onChange = nil
+        receiving = nil
+        #if canImport(WebRTC)
+        sink.detach()
+        #endif
     }
 
     private func forget() {

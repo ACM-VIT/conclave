@@ -39,6 +39,22 @@ struct S5PipStashTests {
         #expect(client.testLastFocusedUserIds.contains(remote))
     }
 
+    @Test func aCallThatEndsWithItsWindowPushedAsideLeavesTheNextCallItsVideo() async {
+        let viewModel = joinedViewModel()
+        viewModel.setPipStashed(true)
+
+        await viewModel.cleanup()
+        #expect(!viewModel.isPipStashed)
+
+        let client = viewModel.webRTCClient
+        let before = client.testBandwidthPolicyCalls
+        viewModel.state.participants[remote] = Participant(id: remote, isCameraOff: false)
+        viewModel.state.connectionState = .joined
+        viewModel.togglePin(remote)
+        #expect(await settle { client.testBandwidthPolicyCalls > before })
+        #expect(client.testLastFocusedUserIds.contains(remote))
+    }
+
     @Test func onlyAChangeSendsARequest() {
         let viewModel = joinedViewModel()
         #expect(viewModel.setPipStashed(true))

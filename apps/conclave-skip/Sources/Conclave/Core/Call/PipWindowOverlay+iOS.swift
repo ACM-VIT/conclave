@@ -10,6 +10,12 @@ final class PipOverlayState {
     private(set) var stage: StagePresenter? = nil
     private(set) var hasPicture = false
     private(set) var pictureRatio = 0.0
+    private(set) var isStopped = false
+    @ObservationIgnored fileprivate var lastContent = PipOverlayContent.none
+
+    func stop() {
+        isStopped = true
+    }
 
     func update(status next: PipStatus) {
         if status != next { status = next }
@@ -26,6 +32,15 @@ final class PipOverlayState {
     func attach(stage next: StagePresenter) {
         if stage !== next { stage = next }
     }
+}
+
+private struct PipOverlayContent {
+    let model: PipContentModel
+    let avatarSeed: String
+    let labelHeight: CGFloat
+
+    static let none = PipOverlayContent(model: PipContentModel(kind: .empty, userId: "", name: "", label: PipLabelModel.none), avatarSeed: "",
+                                        labelHeight: 0)
 }
 
 struct PipOverlayView: View {
@@ -48,24 +63,19 @@ private struct PipStageOverlay: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let choice = pip.shown
-        let person = choice.isEmpty || choice.isPage ? nil : stage.tileChrome.entry(for: choice.userId).model
-        let model = PipContentPolicy.content(choice: choice, person: person?.displayName ?? "", page: pip.page, hasPicture: state.hasPicture,
-                                             isGroup: pip.isGroup, isYouMuted: pip.isYouMuted, asking: pip.asking, status: state.status,
-                                             windowWidth: Double(size.width))
-        let labelHeight = CGFloat(PipStageLayoutPolicy.labelHeight(choice, pictureRatio: state.pictureRatio, width: Double(size.width),
-                                                                   height: Double(size.height)))
+        let content = content()
+        let model = content.model
         ZStack {
             if model.kind != .picture {
                 HostingTheme.token(DesignTokens.iosInCallStage)
             }
             if model.kind == .avatar {
-                ConclaveAvatar(identity: ConclaveAvatarIdentity.fromSeed(person?.avatarSeed ?? model.name), size: .lobby,
+                ConclaveAvatar(identity: ConclaveAvatarIdentity.fromSeed(content.avatarSeed), size: .lobby,
                                diameter: CGFloat(PipContentPolicy.avatarDiameter(windowWidth: Double(size.width), windowHeight: Double(size.height))))
-                    .padding(.bottom, model.label.isEmpty ? 0 : labelHeight)
+                    .padding(.bottom, model.label.isEmpty ? 0 : content.labelHeight)
             }
             if !model.label.isEmpty {
-                PipLabel(model: model.label, height: labelHeight)
+                PipLabel(model: model.label, height: content.labelHeight)
                     .frame(maxHeight: .infinity, alignment: .bottom)
             }
         }
@@ -79,6 +89,20 @@ private struct PipStageOverlay: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(PipCopy.description(model))
         .accessibilityValue(PipCopy.state(model.label))
+    }
+
+    private func content() -> PipOverlayContent {
+        if state.isStopped { return state.lastContent }
+        let choice = pip.shown
+        let person = choice.isEmpty || choice.isPage ? nil : stage.tileChrome.entry(for: choice.userId).model
+        let model = PipContentPolicy.content(choice: choice, person: person?.displayName ?? "", page: pip.page, hasPicture: state.hasPicture,
+                                             isGroup: pip.isGroup, isYouMuted: pip.isYouMuted, asking: pip.asking, status: state.status,
+                                             windowWidth: Double(size.width))
+        let labelHeight = PipStageLayoutPolicy.labelHeight(choice, pictureRatio: state.pictureRatio, width: Double(size.width),
+                                                           height: Double(size.height))
+        let next = PipOverlayContent(model: model, avatarSeed: person?.avatarSeed ?? model.name, labelHeight: CGFloat(labelHeight))
+        state.lastContent = next
+        return next
     }
 }
 
