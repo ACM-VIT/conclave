@@ -522,6 +522,18 @@ final class TranscriptPresenter {
         return true
     }
 
+    @discardableResult
+    func askSuggestion(_ text: String) -> Bool {
+        guard ask.isEmpty, canSend(text) else { return false }
+        let session = inputs.callSession
+        guard aiConsent.allowsTranscriptQuestion(qaModel: questionModel, host: AIConsentHost.transcript,
+                                                 key: AIConsentPresenter.suggestionKey, proceed: { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            self.askSuggestion(text)
+        }) else { return false }
+        return dispatchQuestion(text)
+    }
+
     private var questionModel: String { state?.sessionQaModel ?? TranscriptConfiguration.defaultAssistantModel }
 
     private func canSend(_ question: String) -> Bool {

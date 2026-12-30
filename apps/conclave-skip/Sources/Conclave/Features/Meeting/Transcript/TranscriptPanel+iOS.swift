@@ -113,7 +113,9 @@ private struct TranscriptPanelTitleNote: View {
             Text(TranscriptCopy.status(status))
                 .font(.subheadline)
                 .foregroundStyle(HostingTheme.secondaryText)
+                .dynamicTypeSize(...DynamicTypeSize.large)
                 .fixedSize()
+                .accessibilityShowsLargeContentViewer()
                 .padding(.leading, CGFloat(DesignTokens.space8))
                 .accessibilityIdentifier("transcript.status")
         }
@@ -873,7 +875,7 @@ private struct TranscriptPanelAskRow: View {
             .accessibilityIdentifier("transcript.ask." + row.id + ".answer")
         case .streaming, .done:
             AssistantMarkdownView(blocks: row.blocks, identifier: "transcript.ask." + row.id + ".markdown")
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
                 .accessibilityLabel(TranscriptCopy.conclaveAnswered)
                 .accessibilityIdentifier("transcript.ask." + row.id + ".answer")
                 .contextMenu {
@@ -930,7 +932,7 @@ private struct TranscriptPanelAskComposer: View {
         let canSend = AskRowPolicy.canSend(draft, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link)
         ConclaveComposerStack(identifier: "transcript.ask.composer") {
             if transcript.ask.isEmpty {
-                TranscriptPanelAskSuggestions(isEnabled: canSuggest, onSuggestion: suggest)
+                TranscriptPanelAskSuggestions(isEnabled: canSuggest, onSuggestion: { transcript.askSuggestion($0) })
             }
         } field: {
             ConclaveComposerField(identifier: "transcript.ask.composer.cluster") {
@@ -951,10 +953,6 @@ private struct TranscriptPanelAskComposer: View {
 
     private var canSuggest: Bool {
         AskRowPolicy.canSend(TranscriptCopy.askSend, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link)
-    }
-
-    private func suggest(_ question: String) {
-        if transcript.askQuestion(question) { transcript.drafts.ask = draft }
     }
 
     private func send() {

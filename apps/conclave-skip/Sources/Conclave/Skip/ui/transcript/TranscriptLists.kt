@@ -296,21 +296,19 @@ private fun Modifier.toScreenEdges(margin: Dp): Modifier = layout { measurable, 
 }
 
 @Composable
-private fun TranscriptAskSuggestions(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
+private fun TranscriptAskSuggestions(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot) {
     val scheme = MaterialTheme.colorScheme
     Row(Modifier.toScreenEdges(16.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).testTag("transcript.ask.suggestions"),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (name in listOf("trn_ask_suggest_summary", "trn_ask_suggest_decisions", "trn_ask_suggest_actions")) {
             val suggestion = conclaveString(name)
+            val isEnabled = AskRowPolicy.canSend(suggestion, canAsk = snapshot.canAsk, phase = snapshot.phase, link = snapshot.link)
             Surface(
-                onClick = {
-                    val draft = page.askDraft
-                    if (presenter.askQuestion(suggestion)) page.updateAsk(draft)
-                },
-                enabled = AskRowPolicy.canSend(suggestion, canAsk = snapshot.canAsk, phase = snapshot.phase, link = snapshot.link),
+                onClick = { presenter.askSuggestion(suggestion) },
+                enabled = isEnabled,
                 shape = CircleShape,
                 color = scheme.surfaceContainer,
-                contentColor = scheme.onSurface,
+                contentColor = if (isEnabled) scheme.onSurface else scheme.onSurfaceVariant,
                 border = BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier.testTag("transcript.ask.$name"),
             ) {
@@ -405,7 +403,7 @@ internal fun TranscriptAskComposer(presenter: TranscriptPresenter, snapshot: Tra
         identifier = "transcript.ask.composer",
         contentPadding = PaddingValues(0.dp),
         accessories = {
-            if (presenter.ask.isEmpty) TranscriptAskSuggestions(presenter, snapshot, page)
+            if (presenter.ask.isEmpty) TranscriptAskSuggestions(presenter, snapshot)
         },
     ) {
         ConclaveComposerField(

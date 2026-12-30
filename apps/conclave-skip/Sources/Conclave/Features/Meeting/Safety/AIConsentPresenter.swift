@@ -46,6 +46,7 @@ final class AIConsentPresenter {
     static let minutesKey = "minutes"
     static let relayKey = "relay"
     static let recapKey = "recap"
+    static let suggestionKey = "suggestion"
 
     private(set) var prompt: AIConsentPrompt? = nil {
         didSet {
