@@ -100,12 +100,22 @@ private struct AIUseSettings: View {
             }
         } footer: {
             if roomAI.failure == use.rawValue {
-                Text(roomAI.failureText.isEmpty ? AICopy.notSaved() : roomAI.failureText)
-                    .foregroundStyle(Color(uiColor: .systemRed))
-                    .accessibilityIdentifier("ai.failure")
+                AIFailureText(text: roomAI.failureText)
             }
         }
         .disabled(isPending)
+    }
+}
+
+private struct AIFailureText: View {
+    let text: String
+
+    var body: some View {
+        let shown = text.isEmpty ? AICopy.notSaved() : text
+        Text(shown)
+            .foregroundStyle(Color(uiColor: .systemRed))
+            .accessibilityIdentifier("ai.failure")
+            .onAppear { AccessibilityNotification.Announcement(shown).post() }
     }
 }
 
@@ -161,9 +171,7 @@ struct AIProviderPage: View {
                     Text(AICopy.purpose(provider))
                 } footer: {
                     if roomAI.failure == provider.rawValue {
-                        Text(roomAI.failureText.isEmpty ? AICopy.notSaved() : roomAI.failureText)
-                            .foregroundStyle(Color(uiColor: .systemRed))
-                            .accessibilityIdentifier("ai.failure")
+                        AIFailureText(text: roomAI.failureText)
                     }
                 }
             }
