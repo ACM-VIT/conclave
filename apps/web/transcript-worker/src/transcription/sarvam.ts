@@ -1,15 +1,11 @@
 import { AI_ENDPOINTS } from "@conclave/ai/models";
 import {
   DEFAULT_TRANSCRIPTION_LOCALE,
-  SARVAM_HUM_MS,
-  SARVAM_HUM_RETRY_MS,
   SARVAM_LANE_IDLE_MS,
   SARVAM_MAX_LANES,
-  SARVAM_RETRY_WAITS_MS,
-  SARVAM_WINDOW_QUIET_MS,
-  TRANSCRIPTION_CONNECT_TIMEOUT_MS,
   TRANSCRIPTION_GAP_MARKER,
   TRANSCRIPTION_LINE_DEADLINE_MS,
+  TURN_SILENT_MS,
 } from "../constants";
 import { isRetryableTranscriptionFailure } from "../transcription-recovery";
 import { normalizeLocale, safeJsonParse, speakerKey, trimText } from "../utils";
@@ -21,7 +17,10 @@ import {
   type LiveTranscriptionConnectOptions,
   type LiveTranscriptionSession,
 } from "./types";
-import { SocketBudget, type SocketBudgetMember } from "./socket-budget";
+import { HumGate } from "./hum-gate";
+import { LanePool, type Lane } from "./lane-pool";
+import { LaneSocket, type OpenProviderSocket } from "./lane-socket";
+import { SocketBudget } from "./socket-budget";
 import type { VoiceReading } from "./voice-activity";
 
 const SARVAM_STT_WS_URL = AI_ENDPOINTS.sarvam.transcription;
@@ -340,9 +339,6 @@ export const parseSarvamEvent = (raw: string): ParsedSarvamEvent => {
   };
 };
 
-type LaneEvent = "message" | "close" | "error";
-type LaneListener = (event: { data?: unknown }) => void;
-
 type TurnWindow = {
   readonly itemId: string;
   heard: boolean;
@@ -354,72 +350,6 @@ type TurnWindow = {
   reported: boolean;
 };
 
-class LaneSocket {
-  private socket: WebSocket | null = null;
-  private readonly listeners: [LaneEvent, LaneListener][] = [];
-  private readonly opening = new AbortController();
-  private closed = false;
-  private broken = false;
-
-  constructor(
-    opened: WebSocket | ((signal: AbortSignal) => Promise<WebSocket>),
-    onOpen: () => void,
-    onOpenFailed: (message: string) => void,
-  ) {
-    if (typeof opened !== "function") {
-      this.socket = opened;
-      return;
-    }
-    opened(this.opening.signal).then(
-      (socket) => {
-        if (this.closed) {
-          try {
-            socket.close();
-          } catch {}
-          return;
-        }
-        this.socket = socket;
-        for (const [type, listener] of this.listeners) socket.addEventListener(type, listener as EventListener);
-        onOpen();
-      },
-      (error: unknown) => {
-        if (!this.closed) onOpenFailed(error instanceof Error ? error.message : "Sarvam transcription connection failed.");
-      },
-    );
-  }
-
-  get open(): boolean {
-    return this.socket !== null && !this.closed && !this.broken;
-  }
-
-  send(raw: string): void {
-    if (!this.socket || !this.open) throw new AudioNotSent();
-    try {
-      this.socket.send(raw);
-    } catch {
-      this.broken = true;
-      queueMicrotask(() => {
-        if (this.closed) return;
-        for (const [type, listener] of this.listeners) if (type === "error") listener({});
-      });
-      throw new AudioNotSent();
-    }
-  }
-
-  close(): void {
-    this.closed = true;
-    this.opening.abort();
-    try {
-      this.socket?.close();
-    } catch {}
-  }
-
-  addEventListener(type: LaneEvent, listener: LaneListener): void {
-    this.listeners.push([type, listener]);
-    this.socket?.addEventListener(type, listener as EventListener);
-  }
-}
-
 type TurnHost = {
   turnFlushed(turn: SarvamTurn): void;
   turnDone(turn: SarvamTurn): void;
@@ -430,7 +360,7 @@ type TurnHost = {
   turnFree(): void;
 };
 
-class SarvamTurn {
+class SarvamTurn implements Lane {
   private closed = false;
   private readonly downsampler = new Pcm24To16Downsampler();
   private playbackEndsAt = 0;
@@ -463,7 +393,11 @@ class SarvamTurn {
     return !this.closed && this.socket.open && this.window?.flushedAt == null;
   }
 
-  get flushedAt(): number | null {
+  get usable(): boolean {
+    return this.ready;
+  }
+
+  get freeSince(): number | null {
     return this.window?.flushedAt ?? null;
   }
 
@@ -493,17 +427,16 @@ class SarvamTurn {
     return !this.closed && window !== null && window.reported && window.words.length > 0 && window.finals < window.starts;
   }
 
-  appendAudio(audioBase64: string, context?: AudioContext): string | null {
+  appendAudio(audioBase64: string, context: AudioContext): string {
     if (!this.ready || !this.speaker) throw new AudioNotSent();
     const { audio, durationMs } = this.downsampler.downsample(audioBase64);
     if (audio) {
       this.socket.send(buildSarvamAudioMessage(audio));
       const playsAt = Math.max(this.playbackEndsAt, Date.now());
       this.playbackEndsAt = playsAt + durationMs;
-      if (context?.voice === "quiet" && context.lineId === undefined) this.host.quietSent(this, durationMs, playsAt);
+      if (context.voice === "quiet" && context.lineId === undefined) this.host.quietSent(this, durationMs, playsAt);
     }
     this.armQuiet();
-    if (!context) return null;
     const heard = context.voice !== "quiet";
     const open = this.window;
     if (!open) {
@@ -566,7 +499,6 @@ class SarvamTurn {
     const text = words && missing ? `${words} ${TRANSCRIPTION_GAP_MARKER}` : words;
     if (!window.reported) {
       window.reported = true;
-      this.callbacks.onCommitted(window.itemId);
       void this.callbacks.onFinal(window.itemId, text);
     } else if (missing && words) {
       void this.callbacks.onFinal(window.itemId, text);
@@ -604,7 +536,6 @@ class SarvamTurn {
     if (!window || window.flushedAt === null || this.closed) return;
     if (!window.reported && window.finals >= Math.max(window.starts, 1)) {
       window.reported = true;
-      this.callbacks.onCommitted(window.itemId);
       void this.callbacks.onFinal(window.itemId, window.words.join(" "));
     }
     if (this.evictable) this.host.turnFree();
@@ -617,7 +548,7 @@ class SarvamTurn {
       try {
         this.flush();
       } catch {}
-    }, SARVAM_WINDOW_QUIET_MS);
+    }, TURN_SILENT_MS);
   }
 
   private stopQuiet(): void {
@@ -686,82 +617,65 @@ class SarvamTurn {
   }
 }
 
-class QuietRun {
-  readonly turns = new Set<SarvamTurn>();
-  sarvamSpoke = false;
-  private sentMs = 0;
-  private playbackEndsAt = 0;
-
-  constructor(public lastAt: number, readonly withheldUntil = 0) {}
-
-  sent(turn: SarvamTurn, durationMs: number, playsAt: number): void {
-    this.turns.add(turn);
-    this.sentMs += durationMs;
-    this.playbackEndsAt = Math.max(this.playbackEndsAt, playsAt) + durationMs;
-  }
-
-  heardMs(now: number): number {
-    return this.sentMs - Math.max(0, this.playbackEndsAt - now);
-  }
-}
-
-class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudgetMember {
+class SarvamTranscriptionSession implements LiveTranscriptionSession, TurnHost {
   readonly provider = "sarvam" as const;
-  private readonly turns = new Set<SarvamTurn>();
-  private readonly accepting = new Map<string, SarvamTurn>();
-  private readonly backoff = new Map<string, { attempts: number; until: number }>();
-  private readonly quiet = new Map<string, QuietRun>();
-  private spare: SarvamTurn | null = null;
+  readonly retellsTurns = false;
+  private readonly pool: LanePool<SarvamTurn>;
+  private readonly hum = new HumGate<SarvamTurn>();
   private heardFromSarvam = false;
   private closed = false;
 
   constructor(
     socket: WebSocket,
-    private readonly openSocket: (signal: AbortSignal) => Promise<WebSocket>,
+    openSocket: OpenProviderSocket,
     private readonly callbacks: LiveTranscriptionCallbacks,
     private readonly budget: SocketBudget,
   ) {
-    budget.join(this);
+    this.pool = new LanePool<SarvamTurn>(budget, {
+      open: (key, speaker) => {
+        const turn: SarvamTurn = new SarvamTurn(
+          key,
+          new LaneSocket(
+            openSocket,
+            () => this.pool.wake(),
+            (error) =>
+              this.turnLost(turn, error instanceof Error ? error.message : "Sarvam transcription connection failed.", false),
+          ),
+          speaker,
+          callbacks,
+          this,
+        );
+        turn.attach();
+        return turn;
+      },
+      onReady: () => callbacks.onReady?.(),
+      onForget: (turn) => this.hum.forgetCarrier(turn.key, turn),
+    });
     const spare = new SarvamTurn(null, new LaneSocket(socket, () => {}, () => {}), null, callbacks, this);
     spare.attach();
-    this.spare = spare;
-    this.turns.add(spare);
-  }
-
-  releaseSpare(): boolean {
-    const candidates = Array.from(this.turns).filter((turn) => turn.evictable);
-    const oldest = candidates.sort((left, right) => (left.flushedAt ?? -1) - (right.flushedAt ?? -1))[0];
-    if (!oldest) return false;
-    oldest.finish();
-    this.forget(oldest);
-    return true;
-  }
-
-  wake(): void {
-    if (!this.closed) this.callbacks.onReady?.();
+    this.pool.addSpare(spare);
   }
 
   turnFlushed(turn: SarvamTurn): void {
-    this.stopAccepting(turn);
+    this.pool.stopAccepting(turn);
   }
 
   turnDone(turn: SarvamTurn): void {
-    this.forget(turn);
-    this.wake();
+    this.pool.forget(turn);
+    this.pool.wake();
   }
 
   turnAlive(turn: SarvamTurn): void {
     this.heardFromSarvam = true;
-    if (turn.key !== null) this.backoff.delete(turn.key);
+    this.pool.answered(turn);
   }
 
   turnSpoke(turn: SarvamTurn): void {
-    const run = turn.key === null ? undefined : this.quiet.get(turn.key);
-    if (run) run.sarvamSpoke = true;
+    this.hum.providerSpoke(turn.key);
   }
 
   quietSent(turn: SarvamTurn, durationMs: number, playsAt: number): void {
-    if (turn.key !== null) this.quiet.get(turn.key)?.sent(turn, durationMs, playsAt);
+    this.hum.sent(turn.key, turn, durationMs, playsAt);
   }
 
   turnFree(): void {
@@ -775,139 +689,59 @@ class SarvamTranscriptionSession implements LiveTranscriptionSession, SocketBudg
       return;
     }
     const itemId = turn.itemId;
-    const key = turn.key;
     const reported = turn.reported;
     if (reported) turn.finish();
     else turn.close();
-    this.forget(turn);
-    if (key !== null && !turn.alive) this.backOff(key);
+    this.pool.drop(turn);
     if (itemId && !reported) void this.callbacks.onItemLost?.(itemId, turn.awaitingSpeechResult);
-    this.wake();
+    this.pool.wake();
   }
 
   ready(speaker: TranscriptSpeaker): boolean {
-    return this.turnFor(speaker)?.ready ?? false;
+    return this.pool.laneFor(speaker)?.ready ?? false;
   }
 
   withholds(speaker: TranscriptSpeaker, voice: VoiceReading, at: number): boolean {
-    const key = speakerKey(speaker);
-    if (voice !== "quiet") {
-      this.quiet.delete(key);
-      return false;
-    }
-    const now = Date.now();
-    const run = this.quiet.get(key);
-    if (!run || at - run.lastAt > SARVAM_WINDOW_QUIET_MS || (run.withheldUntil > 0 && now >= run.withheldUntil)) {
-      this.quiet.set(key, new QuietRun(at));
-      return false;
-    }
-    run.lastAt = at;
-    if (now < run.withheldUntil) return true;
-    if (run.heardMs(now) < SARVAM_HUM_MS) return false;
-    const hum = !run.sarvamSpoke;
-    this.quiet.set(key, new QuietRun(at, hum ? now + SARVAM_HUM_RETRY_MS : 0));
-    const turn = this.accepting.get(key);
-    if (hum && turn?.itemId === null) this.forget(turn);
+    const verdict = this.hum.check(speakerKey(speaker), voice, at);
+    if (verdict === "send" || verdict === "hold") return verdict === "hold";
+    const turn = this.pool.acceptingFor(speaker);
+    if (verdict === "start hold" && turn?.itemId === null) this.pool.forget(turn);
     else turn?.flush();
-    return hum;
+    return verdict === "start hold";
   }
 
   owes(): boolean {
-    return Array.from(this.turns).some((turn) => turn.owing);
+    return Array.from(this.pool.lanes).some((turn) => turn.owing);
   }
 
   settle(): void {
-    for (const turn of Array.from(this.turns)) {
+    for (const turn of Array.from(this.pool.lanes)) {
       if (!turn.owing) continue;
       turn.finish();
-      this.forget(turn);
+      this.pool.forget(turn);
     }
   }
 
-  appendAudio(audioBase64: string, speaker?: TranscriptSpeaker, context?: AudioContext): string | null {
-    if (!speaker) return null;
-    const turn = this.turnFor(speaker);
+  appendAudio(audioBase64: string, speaker: TranscriptSpeaker, context: AudioContext): string {
+    const turn = this.pool.laneFor(speaker);
     if (!turn) throw new AudioNotSent();
     return turn.appendAudio(audioBase64, context);
   }
 
-  private turnFor(speaker: TranscriptSpeaker): SarvamTurn | null {
-    const key = speakerKey(speaker);
-    const current = this.accepting.get(key);
-    if (current || this.closed) return current ?? null;
-    const waiting = this.backoff.get(key);
-    if (waiting && Date.now() < waiting.until) return null;
-    let turn = this.spare;
-    if (turn?.ready) {
-      this.spare = null;
-      turn.claim(key, speaker);
-    } else {
-      if (!this.budget.take(this)) return null;
-      turn = new SarvamTurn(
-        key,
-        new LaneSocket(
-          this.openSocket,
-          () => this.wake(),
-          (message) => this.turnLost(turn!, message, false),
-        ),
-        speaker,
-        this.callbacks,
-        this,
-      );
-      turn.attach();
-      this.turns.add(turn);
-    }
-    this.accepting.set(key, turn);
-    return turn;
-  }
-
-  private stopAccepting(turn: SarvamTurn): void {
-    const key = turn.key;
-    if (key === null || this.accepting.get(key) !== turn) return;
-    this.accepting.delete(key);
-  }
-
-  private backOff(key: string): void {
-    const known = this.backoff.get(key);
-    if (known && Date.now() < known.until) return;
-    const attempts = (known?.attempts ?? 0) + 1;
-    const delay = SARVAM_RETRY_WAITS_MS[Math.min(attempts, SARVAM_RETRY_WAITS_MS.length) - 1];
-    this.backoff.set(key, { attempts, until: Date.now() + delay });
-    setTimeout(() => this.wake(), delay);
-  }
-
-  private forget(turn: SarvamTurn): void {
-    if (!this.turns.delete(turn)) return;
-    if (this.spare === turn) this.spare = null;
-    this.stopAccepting(turn);
-    if (turn.key !== null && this.quiet.get(turn.key)?.turns.has(turn)) this.quiet.delete(turn.key);
-    turn.close();
-    this.budget.give();
-  }
-
   fence(providerItemId: string): void {
-    for (const turn of Array.from(this.turns)) {
-      if (turn.itemId === providerItemId) this.forget(turn);
+    for (const turn of Array.from(this.pool.lanes)) {
+      if (turn.itemId === providerItemId) this.pool.forget(turn);
     }
-    this.wake();
+    this.pool.wake();
   }
 
-  commitAudio(): void {}
-
-  clearAudio(speaker?: TranscriptSpeaker): void {
-    const turns = speaker ? [this.accepting.get(speakerKey(speaker))] : Array.from(this.accepting.values());
-    for (const turn of turns) turn?.flush();
-  }
-
-  finishAudio(): void {
-    this.clearAudio();
+  endTurn(speaker?: TranscriptSpeaker): void {
+    for (const turn of speaker ? [this.pool.acceptingFor(speaker)] : this.pool.allAccepting()) turn?.flush();
   }
 
   close(): void {
-    if (this.closed) return;
     this.closed = true;
-    for (const turn of Array.from(this.turns)) this.forget(turn);
-    this.budget.leave(this);
+    this.pool.close();
   }
 }
 
@@ -950,7 +784,7 @@ export const connectSarvamTranscription = async (
   }
   return new SarvamTranscriptionSession(
     socket,
-    (signal) => openSarvamSocket(options, AbortSignal.any([signal, AbortSignal.timeout(TRANSCRIPTION_CONNECT_TIMEOUT_MS)])),
+    (signal) => openSarvamSocket(options, signal),
     options.callbacks,
     budget,
   );

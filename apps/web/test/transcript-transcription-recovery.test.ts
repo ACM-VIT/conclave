@@ -8,7 +8,7 @@ import {
   isRetryableTranscriptionFailure,
   transcriptionRecoveryDelayMs,
 } from "../transcript-worker/src/transcription-recovery";
-import { AudioStore, type HeldChunk } from "../transcript-worker/src/audio-store";
+import { AudioStore, QUEUED_MARKER_BYTES, type HeldChunk } from "../transcript-worker/src/audio-store";
 import type {
   LiveTranscriptionSession,
 } from "../transcript-worker/src/transcription/types";
@@ -107,7 +107,7 @@ describe("transcription provider recovery", () => {
   });
 
 
-  it("holds audio in arrival order and lets the oldest go first at the byte limit, whoever holds it", () => {
+  it("holds audio in arrival order, and at the byte limit drops audio a provider already has before audio still waiting", () => {
     const store = new AudioStore();
     const chunk = (sequence: number, owner: HeldChunk["owner"]): HeldChunk => ({
       audio: `chunk-${sequence}`,
@@ -125,17 +125,18 @@ describe("transcription provider recovery", () => {
     store.add(chunk(0, { kind: "queued" }));
     store.add(chunk(1, { kind: "unowned" }));
     store.add(chunk(3, { kind: "queued" }));
-    store.queueMarker({ type: "commit", speaker: ada, after: 1 });
+    store.queueMarker({ speaker: ada, after: 1 });
     expect(store.all().map(({ sequence }) => sequence)).toEqual([0, 1, 2, 3]);
     expect(store.queuedEvents().map((event) => (event.type === "chunk" ? event.chunk.sequence : event.type))).toEqual([
       0,
-      "commit",
+      "turn end",
       3,
     ]);
 
-    const evicted = store.enforceBudget("chunk-0".length * 2);
-    expect(evicted.map(({ sequence }) => sequence)).toEqual([0, 1]);
-    expect(store.bytes).toBe("chunk-0".length * 2);
+    const evicted = store.enforceBudget("chunk-0".length * 3 + QUEUED_MARKER_BYTES);
+    expect(evicted.map(({ sequence }) => sequence)).toEqual([1]);
+    expect(store.enforceBudget("chunk-0".length * 2).map(({ sequence }) => sequence)).toEqual([2, 0]);
+    expect(store.bytes).toBe("chunk-0".length);
     store.releaseOwner("a");
     expect(store.all().map(({ sequence }) => sequence)).toEqual([3]);
   });

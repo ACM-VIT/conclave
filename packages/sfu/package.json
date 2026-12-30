@@ -65,12 +65,14 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
     "@typescript/native": "npm:typescript@^7.1.2",
     "esbuild": "0.28.2",
     "mediasoup-client": "3.29.0",
     "socket.io-client": "^4.8.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vitest": "^5.1.2",
-    "werift": "0.29.4"
+    "werift": "0.29.4",
+    "ws": "^8.23.4"
   }
 }

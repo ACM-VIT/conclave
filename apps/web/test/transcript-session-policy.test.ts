@@ -98,13 +98,6 @@ describe("shouldDropPausedTranscriptAudio", () => {
       shouldDropPausedTranscriptAudio({
         audioPaused: true,
         viewerCanRelayAudio: true,
-        messageType: "audio.commit",
-      }),
-    ).toBe(true);
-    expect(
-      shouldDropPausedTranscriptAudio({
-        audioPaused: true,
-        viewerCanRelayAudio: true,
         messageType: "audio.clear",
       }),
     ).toBe(true);

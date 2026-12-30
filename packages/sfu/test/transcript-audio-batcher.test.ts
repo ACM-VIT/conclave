@@ -7,8 +7,7 @@ import {
 
 type AudioEvent =
   | { type: "chunk"; speaker: TranscriptSpeaker; bytes: number }
-  | { type: "commit"; speaker: TranscriptSpeaker }
-  | { type: "clear"; speaker: TranscriptSpeaker };
+  | { type: "turn end"; speaker: TranscriptSpeaker };
 
 const speaker = (userId: string, displayName: string): TranscriptSpeaker => ({
   userId,
@@ -33,158 +32,120 @@ const createSink = (events: AudioEvent[]): TranscriptAudioBatchSink => ({
     });
     return true;
   },
-  commitAudio(speaker) {
-    events.push({ type: "commit", speaker });
-    return true;
-  },
   clearAudio(speaker) {
-    events.push({ type: "clear", speaker });
+    events.push({ type: "turn end", speaker });
     return true;
   },
 });
 
+const FRAME_MS = 20;
+const SPEECH = pcm(4, 2200);
+const SILENCE = pcm(4, 0);
+
+const talk = (batchTargetSamples = 4) => {
+  const events: AudioEvent[] = [];
+  const clock = { now: 1_000 };
+  const batcher = (who: TranscriptSpeaker) =>
+    new TranscriptAudioBatcher({
+      speaker: who,
+      sink: createSink(events),
+      now: () => clock.now,
+      batchTargetSamples,
+    });
+  const play = (ms: number, frames: [TranscriptAudioBatcher, Buffer][]) => {
+    for (let elapsed = 0; elapsed < ms; elapsed += FRAME_MS) {
+      clock.now += FRAME_MS;
+      for (const [each, audio] of frames) each.pushPcm(audio);
+    }
+  };
+  const turnEnds = () => events.filter(({ type }) => type === "turn end").map(({ speaker: who }) => who.userId);
+  return { events, clock, batcher, play, turnEnds };
+};
+
 describe("TranscriptAudioBatcher", () => {
-  it("keeps overlapping speakers separated while both are talking", () => {
-    const events: AudioEvent[] = [];
-    let now = 1000;
-    const sink = createSink(events);
-    const ada = speaker("u1", "Ada");
-    const grace = speaker("u2", "Grace");
-    const adaBatcher = new TranscriptAudioBatcher({
-      speaker: ada,
-      sink,
-      now: () => now,
-      batchTargetSamples: 4,
-    });
-    const graceBatcher = new TranscriptAudioBatcher({
-      speaker: grace,
-      sink,
-      now: () => now,
-      batchTargetSamples: 4,
-    });
+  const ada = speaker("u1", "Ada");
+  const grace = speaker("u2", "Grace");
 
-    expect(adaBatcher.pushPcm(pcm(4, 2200))).toBe(true);
-    expect(graceBatcher.pushPcm(pcm(4, 2600))).toBe(true);
-    now += 1200;
-    expect(graceBatcher.commitIfNeeded()).toBe(true);
-    expect(adaBatcher.commitIfNeeded()).toBe(true);
+  it("never ends a turn while its speaker keeps talking, however long and whoever else talks", () => {
+    const { batcher, play, turnEnds } = talk();
+    const adaBatcher = batcher(ada);
+    const graceBatcher = batcher(grace);
+    play(4_000, [[adaBatcher, SPEECH]]);
+    play(2_000, [[adaBatcher, SPEECH], [graceBatcher, SPEECH]]);
+    play(2_000, [[adaBatcher, SPEECH], [graceBatcher, SILENCE]]);
 
-    expect(events).toEqual([
-      { type: "chunk", speaker: ada, bytes: 8 },
-      { type: "chunk", speaker: grace, bytes: 8 },
-      { type: "commit", speaker: grace },
-      { type: "commit", speaker: ada },
-    ]);
+    expect(turnEnds()).toEqual(["u2"]);
   });
 
-  it("flushes short pending speech when a participant pauses", () => {
-    const events: AudioEvent[] = [];
-    const ada = speaker("u1", "Ada");
-    const batcher = new TranscriptAudioBatcher({
-      speaker: ada,
-      sink: createSink(events),
-      batchTargetSamples: 10,
-    });
+  it("keeps a sentence whole through a short pause for breath", () => {
+    const { batcher, play, turnEnds } = talk();
+    const adaBatcher = batcher(ada);
+    play(1_000, [[adaBatcher, SPEECH]]);
+    play(700, [[adaBatcher, SILENCE]]);
+    play(1_000, [[adaBatcher, SPEECH]]);
 
-    expect(batcher.pushPcm(pcm(3, 2400))).toBe(true);
+    expect(turnEnds()).toEqual([]);
+  });
+
+  it("ends the turn within a second of the last word, on silence or on no packets at all", () => {
+    const { batcher, clock, play, turnEnds } = talk();
+    const adaBatcher = batcher(ada);
+    play(1_000, [[adaBatcher, SPEECH]]);
+    play(900, [[adaBatcher, SILENCE]]);
+    expect(turnEnds()).toEqual(["u1"]);
+
+    play(1_000, [[adaBatcher, SPEECH]]);
+    clock.now += 900;
+    expect(adaBatcher.endPausedTurn()).toBe(true);
+    expect(adaBatcher.endPausedTurn()).toBe(false);
+    expect(turnEnds()).toEqual(["u1", "u1"]);
+  });
+
+  it("sends the last short words before the turn ends, without waiting for a full batch", () => {
+    const { batcher, events, play } = talk(1_000);
+    const adaBatcher = batcher(ada);
+    play(60, [[adaBatcher, SPEECH]]);
     expect(events).toEqual([]);
-    batcher.flushAndCommit();
+    play(500, [[adaBatcher, SILENCE]]);
+    expect(events.map(({ type }) => type)).toEqual(["chunk"]);
+    play(400, [[adaBatcher, SILENCE]]);
+    expect(events.map(({ type }) => type)).toEqual(["chunk", "turn end"]);
+  });
+
+  it("sends what is pending and ends the turn at once when the microphone goes away", () => {
+    const { batcher, events } = talk(10);
+    const adaBatcher = batcher(ada);
+    expect(adaBatcher.pushPcm(pcm(3, 2400))).toBe(true);
+    adaBatcher.endTurn();
 
     expect(events).toEqual([
       { type: "chunk", speaker: ada, bytes: 6 },
-      { type: "commit", speaker: ada },
-      { type: "clear", speaker: ada },
+      { type: "turn end", speaker: ada },
     ]);
+    expect(adaBatcher.endTurn()).toBe(false);
   });
 
-  it("keeps brief pauses after speech but drops long silence", () => {
-    const events: AudioEvent[] = [];
-    let now = 0;
-    const ada = speaker("u1", "Ada");
-    const batcher = new TranscriptAudioBatcher({
-      speaker: ada,
-      sink: createSink(events),
-      now: () => now,
-      batchTargetSamples: 4,
-    });
-
-    expect(batcher.pushPcm(pcm(2, 2200))).toBe(true);
-    now += 100;
-    expect(batcher.pushPcm(pcm(2, 0))).toBe(true);
-    now += 1000;
-    expect(batcher.pushPcm(pcm(2, 0))).toBe(false);
-    batcher.commitIfNeeded();
-
-    expect(events).toEqual([
-      { type: "chunk", speaker: ada, bytes: 8 },
-      { type: "commit", speaker: ada },
-    ]);
-  });
-
-  it("clears the worker buffer when a speech turn ends", () => {
-    const events: AudioEvent[] = [];
-    let now = 1000;
-    const ada = speaker("u1", "Ada");
-    const batcher = new TranscriptAudioBatcher({
-      speaker: ada,
-      sink: createSink(events),
-      now: () => now,
-      batchTargetSamples: 4,
-    });
-
-    expect(batcher.pushPcm(pcm(4, 2200))).toBe(true);
-    expect(batcher.commitIfNeeded()).toBe(true);
-    expect(batcher.clearEndedTurn()).toBe(false);
-    now += 451;
-    expect(batcher.clearEndedTurn()).toBe(true);
-
-    expect(events).toEqual([
-      { type: "chunk", speaker: ada, bytes: 8 },
-      { type: "commit", speaker: ada },
-      { type: "clear", speaker: ada },
-    ]);
+  it("sends the first moments of a pause but not long silence", () => {
+    const { batcher, clock } = talk();
+    const adaBatcher = batcher(ada);
+    expect(adaBatcher.pushPcm(SPEECH)).toBe(true);
+    clock.now += 100;
+    expect(adaBatcher.pushPcm(SILENCE)).toBe(true);
+    clock.now += 1_000;
+    expect(adaBatcher.pushPcm(SILENCE)).toBe(false);
   });
 
   it("keeps quiet but non-silent mic input", () => {
-    const events: AudioEvent[] = [];
-    const ada = speaker("u1", "Ada");
-    const batcher = new TranscriptAudioBatcher({
-      speaker: ada,
-      sink: createSink(events),
-      batchTargetSamples: 4,
-    });
-
-    expect(batcher.pushPcm(pcm(4, 32))).toBe(true);
-    batcher.commitIfNeeded();
-
-    expect(events).toEqual([
-      { type: "chunk", speaker: ada, bytes: 8 },
-      { type: "commit", speaker: ada },
-    ]);
+    const { batcher, events } = talk();
+    expect(batcher(ada).pushPcm(pcm(4, 32))).toBe(true);
+    expect(events).toEqual([{ type: "chunk", speaker: ada, bytes: 8 }]);
   });
 
-  it("does not emit quiet-only tracks", () => {
-    const events: AudioEvent[] = [];
-    const batcher = new TranscriptAudioBatcher({
-      speaker: speaker("u1", "Ada"),
-      sink: createSink(events),
-      batchTargetSamples: 4,
-    });
-
-    expect(batcher.pushPcm(pcm(4, 0))).toBe(false);
-    expect(batcher.commitIfNeeded()).toBe(false);
-    expect(events).toEqual([]);
-  });
-
-  it("does not clear the worker buffer when nothing was committed", () => {
-    const events: AudioEvent[] = [];
-    const batcher = new TranscriptAudioBatcher({
-      speaker: speaker("u1", "Ada"),
-      sink: createSink(events),
-      batchTargetSamples: 4,
-    });
-
-    expect(batcher.flushAndCommit()).toBe(false);
+  it("sends nothing for a track that is only quiet", () => {
+    const { batcher, events, play } = talk();
+    const adaBatcher = batcher(ada);
+    play(3_000, [[adaBatcher, SILENCE]]);
+    expect(adaBatcher.endTurn()).toBe(false);
     expect(events).toEqual([]);
   });
 });

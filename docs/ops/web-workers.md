@@ -53,7 +53,7 @@ Dropping `'unsafe-inline'` from `script-src` needs per-request nonces from a Nex
 - Worker: `TRANSCRIPT_TOKEN_SECRET` (see Signing below) and the provider keys you use (`OPENAI_API_KEY`, `SARVAM_API_KEY`, `ANTHROPIC_API_KEY`). Every variable is in `Env` in `apps/web/transcript-worker/src/types.ts`; deployed tuning values are the `vars` in `apps/web/wrangler.transcript.jsonc`.
 - SFU: `TRANSCRIPT_WORKER_URL` and a Worker-reachable `SFU_PUBLIC_URL` (or `SFU_INSTANCE_URL`) for each instance, set through `SFU_A_PUBLIC_URL` and `SFU_B_PUBLIC_URL` in `docker-compose.sfu.yml`. Signed transcript tokens carry it so the Worker can fetch a room's AI credentials from that SFU; without it, notes fail for rooms whose provider keys live on the SFU.
 - Signing: the SFU signs transcript tokens with `TRANSCRIPT_TOKEN_SECRET` when it is set and with `SFU_SECRET` otherwise. `docker-compose.sfu.yml` passes `SFU_SECRET` and not `TRANSCRIPT_TOKEN_SECRET`, so with Compose set the Worker's `TRANSCRIPT_TOKEN_SECRET` to the SFU's `SFU_SECRET`; a different value makes the Worker reject every token.
-- Sarvam socket rules: [ADR 0029](../adr/0029-one-sarvam-socket-per-turn.md).
+- Provider socket rules: [ADR 0029](../adr/0029-one-sarvam-socket-per-turn.md) for Sarvam, [ADR 0081](../adr/0081-every-speaker-has-an-openai-stream.md) for OpenAI.
 
 ```bash
 pnpm -C apps/web exec wrangler deploy --config wrangler.transcript.jsonc --dry-run

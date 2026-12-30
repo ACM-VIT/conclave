@@ -2,12 +2,10 @@ import jwt from "jsonwebtoken";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../src/app/api/conclave/assistant/route";
 import { TranscriptRoom } from "../transcript-worker/src/room";
-import type {
-  LiveTranscriptionConnectOptions,
-  LiveTranscriptionSession,
-} from "../transcript-worker/src/transcription/types";
+import type { LiveTranscriptionConnectOptions } from "../transcript-worker/src/transcription/types";
 import type { Env, PersistedSnapshot, Viewer } from "../transcript-worker/src/types";
 import { pcmBase64, voicedPcm } from "./transcript-audio-fixtures";
+import { fakeLiveSession, type FakeLiveSession } from "./transcript-room-rig";
 
 const { lookup, createSession, connectProvider, generate, answer } = vi.hoisted(() => ({
   lookup: vi.fn(),
@@ -131,7 +129,6 @@ describe("a question to Conclave AI", () => {
 });
 
 describe("live notes", () => {
-  type Provider = LiveTranscriptionConnectOptions & LiveTranscriptionSession;
   type Sent = {
     type: string;
     status?: string;
@@ -139,7 +136,7 @@ describe("live notes", () => {
     companies?: string[];
     notesStartedAt?: number | null;
   };
-  let providers: Provider[];
+  let providers: FakeLiveSession[];
   let saved: PersistedSnapshot;
 
   const open = async ({
@@ -234,15 +231,7 @@ describe("live notes", () => {
   beforeEach(() => {
     providers = [];
     connectProvider.mockImplementation(async (options: LiveTranscriptionConnectOptions) => {
-      const provider = {
-        ...options,
-        provider: options.transcriptModel === SARVAM_SPEECH ? "sarvam" : "openai",
-        appendAudio: vi.fn(),
-        commitAudio: vi.fn(),
-        clearAudio: vi.fn(),
-        finishAudio: vi.fn(),
-        close: vi.fn(),
-      } as Provider;
+      const provider = fakeLiveSession(options);
       providers.push(provider);
       return provider;
     });

@@ -38,9 +38,7 @@ const isBufferableAudioMessage = (payload: unknown): boolean => {
     return false;
   }
   const type = (payload as { type?: unknown }).type;
-  return (
-    type === "audio.chunk" || type === "audio.commit" || type === "audio.clear"
-  );
+  return type === "audio.chunk" || type === "audio.clear";
 };
 
 export class TranscriptWorkerRelayClient {
@@ -82,10 +80,6 @@ export class TranscriptWorkerRelayClient {
 
   sendAudioChunk(audio: string, speaker: TranscriptSpeaker): boolean {
     return this.send({ type: "audio.chunk", audio, speaker });
-  }
-
-  commitAudio(speaker: TranscriptSpeaker): boolean {
-    return this.send({ type: "audio.commit", speaker });
   }
 
   clearAudio(speaker: TranscriptSpeaker): boolean {
@@ -400,7 +394,6 @@ export type TranscriptWorkerRelayConnection = Pick<
   TranscriptWorkerRelayClient,
   | "connect"
   | "sendAudioChunk"
-  | "commitAudio"
   | "clearAudio"
   | "prepareHandoff"
   | "close"
