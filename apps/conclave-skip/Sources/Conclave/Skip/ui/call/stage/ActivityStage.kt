@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal val LocalActivitySession = staticCompositionLocalOf<ActivitySession?> { null }
+
+internal val LocalIsStageCovered = compositionLocalOf { false }
 
 @Composable
 internal fun ActivityStageCard(stage: StagePresenter, modifier: Modifier = Modifier) {
@@ -63,6 +66,12 @@ private fun ActivityStageCardContent(kind: String, stage: StagePresenter, sessio
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))) {
                 ChessSceneBody(session.games, cardHeader = { compact -> ActivityStageHeader(kind, stage, session, compact) })
             }
+        } else if (activityStageKind(kind) == ActivityKind.browser && session != null && session.browserPage.model.isActive) {
+            val chrome = LocalStageChromeVisibility.current
+            BrowserPageStage(session.browserPage, onShowVideo = { stage.setShowsVideoOverActivity(true) }, onTapped = {
+                stage.stageTapped()
+                chrome?.send(ChromeVisibilityEvent.tap)
+            })
         } else {
             Column(Modifier.fillMaxSize()) {
                 ActivityStageHeader(kind, stage, session)

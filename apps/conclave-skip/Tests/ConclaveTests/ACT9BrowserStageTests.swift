@@ -64,8 +64,6 @@ struct ACT9BrowserStageTests {
         #expect(BrowserHostLabelPolicy.hostLabel("https://docs.example.com") == "docs.example.com")
         #expect(BrowserHostLabelPolicy.hostLabel("") == "")
         #expect(BrowserHostLabelPolicy.hostLabel("not a url") == "")
-        #expect(BrowserProviderPolicy.isKitesurf(" Kitesurf "))
-        #expect(!BrowserProviderPolicy.isKitesurf("chromium"))
         #expect(BrowserProviderPolicy.isChromium("") && BrowserProviderPolicy.isChromium("local") && BrowserProviderPolicy.isChromium("Chromium"))
         #expect(!BrowserProviderPolicy.isChromium("kitesurf"))
     }
@@ -147,20 +145,18 @@ struct ACT9BrowserStageTests {
         #expect(!moving.model.wantsWebView && moving.model.webViewRole == BrowserWebViewRole.none)
     }
 
-    @Test func kitesurfShowsTheLiveViewPageWithoutAudio() {
+    @Test func theLiveViewPageLoadsAsIsWhileThereIsNoVideo() {
         let (presenter, _) = make()
-        presenter.apply(inputs(video: false, provider: "kitesurf", audio: true))
+        presenter.apply(inputs(video: false))
         let model = presenter.model
-        #expect(model.isKitesurf && model.surface == BrowserSurfaceKind.liveView && model.webViewRole == BrowserWebViewRole.liveView)
+        #expect(model.surface == BrowserSurfaceKind.liveView && model.webViewRole == BrowserWebViewRole.liveView)
         #expect(model.inputURL == Self.base, "the visible page loads as is")
-        #expect(!model.showsAudioControl && model.hasAudio)
-        #expect(presenter.toggleAudio() == ActivityTapResult.explained)
         let id = model.browserSessionId
         presenter.webViewLoadFinished(browserSessionId: id, reloadSerial: 0)
         #expect(presenter.model.load == BrowserLoadState.live && presenter.model.hasSurface)
 
         let (viewer, _) = make()
-        viewer.apply(inputs(controller: false, host: false, video: false, provider: "kitesurf"))
+        viewer.apply(inputs(controller: false, host: false, video: false))
         #expect(viewer.model.wantsWebView && viewer.model.webViewRole == BrowserWebViewRole.liveView && !viewer.model.inputInteractive)
     }
 
@@ -202,7 +198,7 @@ struct ACT9BrowserStageTests {
         }
 
         let (page, _) = make()
-        page.apply(inputs(video: false, provider: "kitesurf"))
+        page.apply(inputs(video: false))
         let id = page.model.browserSessionId
         page.webViewFailed(browserSessionId: id, reloadSerial: 0, issue: BrowserLoadIssue.rendererGone)
         page.retryLoad()
@@ -375,13 +371,11 @@ struct ACT9BrowserStageTests {
                 #expect(model.load == BrowserLoadState.failed && model.issue == BrowserLoadIssue.rendererGone)
             case .reconnecting:
                 #expect(model.load == BrowserLoadState.reconnecting && !model.inputInteractive)
-            case .kitesurf:
-                #expect(model.isKitesurf && !model.showsAudioControl)
             }
         }
         let stage = BrowserStageFixtures.stageInputs(named: "browser-reconnecting", base: StageInputs.make(callSession: 1, isInCall: true))
         #expect(stage.isBrowserActive && stage.isRecovering && stage.activeAppId.isEmpty && !stage.isGameActive)
-        #expect(BrowserStageFixtures.isFixture("browser-kitesurf") && !BrowserStageFixtures.isFixture("app-opening"))
+        #expect(BrowserStageFixtures.isFixture("browser-viewer") && !BrowserStageFixtures.isFixture("app-opening"))
         #expect(!BrowserFixturePage.html.contains("http") && !BrowserFixturePage.html.contains("<script"))
     }
 }

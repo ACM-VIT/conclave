@@ -172,7 +172,7 @@ private fun StageSurface(
             if (covered) hideFromAccessibility()
         },
     ) {
-        StageCanvas(stage, renderers, chrome)
+        CompositionLocalProvider(LocalIsStageCovered provides covered) { StageCanvas(stage, renderers, chrome) }
         if (PipController.chromeHiddenForPip) {
 
             NativePipOverlay(stage, CallPresencePhasePolicy.phase(sessionPhase = shell.session.phase,

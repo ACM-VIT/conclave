@@ -7484,6 +7484,45 @@
     },
     "The voice assistant is on. What you say, your name, the chat and live notes are sent to %@." : {
       "extractionState" : "manual"
+    },
+    "Address: %@" : {
+      "extractionState" : "manual"
+    },
+    "Couldn’t reach the page" : {
+      "extractionState" : "manual"
+    },
+    "Couldn’t show the page" : {
+      "extractionState" : "manual"
+    },
+    "Forward" : {
+      "extractionState" : "manual"
+    },
+    "Hide Keyboard" : {
+      "extractionState" : "manual"
+    },
+    "Nothing selected" : {
+      "extractionState" : "manual"
+    },
+    "Only %@" : {
+      "extractionState" : "manual"
+    },
+    "Only me" : {
+      "extractionState" : "manual"
+    },
+    "Opening page" : {
+      "extractionState" : "manual"
+    },
+    "Reload" : {
+      "extractionState" : "manual"
+    },
+    "Who can use it" : {
+      "extractionState" : "manual"
+    },
+    "Zoom In" : {
+      "extractionState" : "manual"
+    },
+    "Zoom Out" : {
+      "extractionState" : "manual"
     }
   },
   "version" : "1.0"

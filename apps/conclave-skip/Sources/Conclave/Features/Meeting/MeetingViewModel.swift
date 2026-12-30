@@ -5544,6 +5544,7 @@ final class MeetingViewModel {
             state.browserNoVncURL = notification.noVncUrl
             state.browserControllerUserId = notification.controllerUserId
             state.browserProvider = notification.provider
+            state.browserPage = notification.page
             startBrowserActivityLoop()
         } else {
             clearBrowserState()
@@ -5563,6 +5564,8 @@ final class MeetingViewModel {
         state.browserNoVncURL = nil
         state.browserControllerUserId = nil
         state.browserProvider = nil
+        state.browserPage = nil
+        state.browserCursorOwners = []
     }
 
     private func clearBrowserMediaState() {
@@ -8414,7 +8417,7 @@ final class MeetingViewModel {
             activeAppId: state.activeAppId ?? "",
 
             activeAppName: state.activeAppId ?? "",
-            isBrowserActive: state.isBrowserActive,
+            isBrowserActive: state.isBrowserActive && (!state.isWebinarAttendee || state.browserPage != nil),
             isGameActive: stageGamePresence,
             gameName: stageGameName,
             screenShareUserId: presenter,
@@ -14845,6 +14848,73 @@ final class MeetingViewModel {
         activitySession.browser.onCommand = { [weak self] command in
             self?.performBrowserStageCommand(command)
         }
+        activitySession.browserPage.onCommand = { [weak self] command in
+            self?.performBrowserPageCommand(command)
+        }
+        let frames = activitySession.browserPage.frames
+        socketManager.onBrowserFrame = { message, answer in
+            frames.offer(message, answer: answer)
+        }
+        socketManager.onBrowserCursorOwners = { [weak self] owners in
+            Task { @MainActor in
+                self?.state.browserCursorOwners = owners
+            }
+        }
+        socketManager.onBrowserCursors = { [weak self] cursors in
+            Task { @MainActor in
+                self?.activitySession.browserPage.showCursors(cursors)
+            }
+        }
+    }
+
+    private func performBrowserPageCommand(_ command: BrowserPageCommand) {
+        let page = activitySession.browserPage
+        switch command {
+        case .watch(let watch):
+            Task { @MainActor in
+                do {
+                    try await socketManager.watchBrowser()
+                } catch {
+                    page.watchFailed(watch)
+                }
+            }
+        case .unwatch:
+            socketManager.unwatchBrowser()
+        case .input(let inputs):
+            socketManager.sendBrowserInput(inputs)
+        case .resize(let width, let height):
+            socketManager.resizeBrowser(width: width, height: height)
+        case .navigate(let address, let browser):
+            Task { @MainActor in
+                do {
+                    let answer = try await socketManager.navigateBrowser(url: address)
+                    page.openAnswered(answer.success != false, browser: browser)
+                } catch {
+                    page.openAnswered(false, browser: browser)
+                }
+            }
+        case .control(let action):
+            askBrowserPage { try await self.socketManager.controlBrowser(action.rawValue) }
+        case .setAccess(let access):
+            askBrowserPage { try await self.socketManager.setBrowserAccess(access) }
+        case .copy(let isCut, let browser):
+            Task { @MainActor in
+                page.copyAnswered((try? await socketManager.copyFromBrowser()) ?? "", isCut: isCut, browser: browser)
+            }
+        case .close:
+            if !beginCloseSharedBrowser() { page.closeFailed() }
+        }
+    }
+
+    private func askBrowserPage(_ ask: @escaping () async throws -> Void) {
+        let context = currentCallActionContext()
+        Task { @MainActor in
+            do {
+                try await ask()
+            } catch {
+                applyActionError(error, context: context)
+            }
+        }
     }
 
     private func performBrowserStageCommand(_ command: BrowserStageCommand) {
@@ -14866,10 +14936,30 @@ final class MeetingViewModel {
 
     private func refreshBrowserStage() {
         activitySession.browser.apply(makeBrowserStageInputs())
+        activitySession.browserPage.apply(makeBrowserPageInputs())
+    }
+
+    func makeBrowserPageInputs() -> BrowserPageInputs {
+        let sharer = state.browserControllerUserId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return BrowserPageInputs(
+            callSession: callSessionSerial,
+            isActive: state.isBrowserActive && state.browserPage != nil,
+            isConnected: state.connectionState == .joined && !state.isRecoveringConnection,
+            isHost: state.isAdmin,
+            isObserver: state.isWebinarAttendee,
+            address: state.browserURL ?? "",
+            sharerName: sharer.isEmpty ? "" : displayNameForUser(sharer),
+            isYouSharing: !sharer.isEmpty && state.isLocalIdentityUserId(sharer),
+            page: state.browserPage ?? SharedBrowserPageState.empty,
+            pointers: state.browserCursorOwners.filter { !state.isLocalIdentityUserId($0.userId) }.map { owner in
+                BrowserPointer.make(key: owner.key, name: displayNameForUser(owner.userId), userId: owner.userId)
+            },
+            assetsURL: socketManager.connectedSfuURL
+        )
     }
 
     func makeBrowserStageInputs() -> BrowserStageInputs {
-        let active = state.isBrowserActive
+        let active = state.isBrowserActive && state.browserPage == nil
         let controller = state.browserControllerUserId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         var videoUserId = ""
         var videoTrackKey = ""
@@ -15247,9 +15337,10 @@ final class MeetingViewModel {
                     activitySession.activities.commandFailed(.launchBrowser, serverText: response.error ?? "")
                     return
                 }
+                guard let noVncUrl = response.noVncUrl else { return }
                 state.isBrowserActive = response.success ?? true
                 state.browserURL = normalizedURL
-                state.browserNoVncURL = response.noVncUrl
+                state.browserNoVncURL = noVncUrl
                 state.browserControllerUserId = state.userId
                 state.browserProvider = response.provider
                 if state.isBrowserActive {
@@ -15284,6 +15375,7 @@ final class MeetingViewModel {
                 applyActionError(error, context: actionContext)
                 activitySession.activities.commandFailed(.closeBrowser, serverText: "")
                 activitySession.browser.closeFailed()
+                activitySession.browserPage.closeFailed()
             }
         }
         return true
