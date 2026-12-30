@@ -12,6 +12,7 @@ import type {
 } from "mediasoup/types";
 import type { Socket } from "socket.io";
 import type { JoinRoomAnswerFields } from "@conclave/meeting-core/join-room-answer";
+import type { JoinTransports, JoinTransportsRequest } from "@conclave/meeting-core/join-transports";
 import type {
   ClientMediaCapabilities,
   WebcamCodecPolicy,
@@ -61,6 +62,7 @@ export interface JoinRoomData {
   /** An admission a host created with `admin:createAdmission`. */
   admissionCode?: string;
   mediaCapabilities?: ClientMediaCapabilities;
+  transports?: JoinTransportsRequest;
   // The pass from an earlier join to this room, sent on every rejoin.
   roomRecoveryPass?: string;
 }
@@ -70,6 +72,7 @@ export interface JoinRoomResponse extends JoinRoomAnswerFields {
   existingProducers: ProducerInfo[];
   displayNameSnapshot?: DisplayNameSnapshotEntry[];
   webcamCodecPolicy?: WebcamCodecPolicy;
+  transports?: JoinTransports<CreateTransportResponse>;
   // Proof of having been let in, to send back on a rejoin. Absent while
   // waiting, for webinar attendees, and from SFUs that predate it.
   roomRecoveryPass?: string;
@@ -133,6 +136,7 @@ export interface ProduceData {
   transportId: string;
   kind: MediaKind;
   rtpParameters: RtpParameters;
+  producerId?: string;
   appData: {
     type: "webcam" | "screen";
     paused?: boolean;
