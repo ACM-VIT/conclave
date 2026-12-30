@@ -88,7 +88,11 @@ export class RoomAiCredentials {
     const defaults = { ...env, ...(this.assistantModel ? { CONCLAVE_ASSISTANT_MODEL: this.assistantModel } : {}) };
     const settings = roomAiFeatureDefaults(defaults, this.featureSettings);
     for (const feature of Object.keys(AI_FEATURES).filter(isAiFeature)) {
-      if (this.#features[feature]?.model !== undefined) continue;
+      const chosen = this.#features[feature]?.model;
+      if (chosen !== undefined) {
+        if (!this.#mayUseModel(feature, chosen, env)) settings[feature] = { ...settings[feature], enabled: false };
+        continue;
+      }
       const { model } = resolveAiFeatureSettings(defaults, feature, settings);
       const working = this.#workingModel(feature, model, env);
       if (working !== model) settings[feature] = { ...settings[feature], model: working };
@@ -108,6 +112,12 @@ export class RoomAiCredentials {
       .map(({ id }) => id);
   }
 
+  #mayUseModel(feature: AiFeature, model: string, env: AiEnvironment): boolean {
+    const provider = featureProvider(feature, model);
+    if (feature !== "answers" || !isTextProvider(provider) || getProviderApiKey(env, provider)) return true;
+    return this.#keys.get(provider)?.textModels.includes(model) ?? true;
+  }
+
   #workingModel(feature: AiFeature, model: string, env: AiEnvironment): string {
     const contributed = this.#contributedModels(feature);
     const singlePurpose = contributed.find((id) => !isTextProvider(featureProvider(feature, id)));
@@ -125,6 +135,8 @@ export class RoomAiCredentials {
     const provider = featureProvider(feature, patch.model ?? current.model);
     const ownsKey = !getProviderApiKey(env, provider) && provider !== "elevenlabs" && this.#keys.get(provider)?.ownerId === actorId;
     if (!isHost && !ownsKey) throw new Error("Only a host or this provider's key contributor can change these settings.");
+    if (patch.model !== undefined && !this.#mayUseModel(feature, patch.model, env))
+      throw new Error("This key can't use that model. Choose another one.");
     this.#features[feature] = { ...this.#features[feature], ...patch };
   }
 
