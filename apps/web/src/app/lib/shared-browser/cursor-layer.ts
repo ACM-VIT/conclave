@@ -1,5 +1,5 @@
-import type { SharedBrowserCursor, SharedBrowserPageSize } from "@conclave/meeting-core/shared-browser";
-import { fitPage, type Box, type Point } from "./page-geometry";
+import type { SharedBrowserCursor } from "@conclave/meeting-core/shared-browser";
+import type { Box, Point } from "./page-geometry";
 
 const TAG_LEFT = 12;
 const TAG_BELOW = 17;
@@ -8,6 +8,8 @@ const SHORTEST_PACE_MS = 50;
 const LONGEST_PACE_MS = 250;
 const REST_MS = 500;
 const GLIDE = 1.5;
+
+export type CursorView = { page: Box & { scale: number }; visible: Box };
 
 const clamp = (value: number, min: number, max: number) => Math.max(Math.min(value, max), min);
 
@@ -20,20 +22,21 @@ const overlaps = (left: Box, right: Box) =>
 export const placeTag = (
   tip: Point,
   tag: { width: number; height: number },
-  page: Box,
+  visible: Box,
   placed: readonly Box[],
 ): Box => {
-  const left = clamp(tip.x + TAG_LEFT, page.left, page.left + page.width - tag.width);
+  const left = clamp(tip.x + TAG_LEFT, visible.left, visible.left + visible.width - tag.width);
+  const from = clamp(tip.y, visible.top, visible.top + visible.height);
   const step = tag.height + TAG_GAP;
   const steps = [...Array(placed.length + 1).keys()];
   const tops = [
-    ...steps.map((count) => tip.y + TAG_BELOW + count * step),
-    ...steps.map((count) => tip.y - (count + 1) * step),
+    ...steps.map((count) => from + TAG_BELOW + count * step),
+    ...steps.map((count) => from - (count + 1) * step),
   ];
   const spots = tops.map((top) => ({ left, top, ...tag }));
   const isFree = (spot: Box) =>
-    spot.top >= page.top &&
-    spot.top + spot.height <= page.top + page.height &&
+    spot.top >= visible.top &&
+    spot.top + spot.height <= visible.top + visible.height &&
     !placed.some((other) => overlaps(spot, other));
   return spots.find(isFree) ?? spots[0];
 };
@@ -53,7 +56,7 @@ export class CursorLayer {
 
   constructor(
     private readonly layer: HTMLElement,
-    private readonly pageSize: () => SharedBrowserPageSize | null,
+    private readonly view: () => CursorView | null,
   ) {}
 
   show(cursors: readonly SharedBrowserCursor[]): void {
@@ -66,8 +69,9 @@ export class CursorLayer {
   }
 
   place(glideMs = 0): void {
-    const size = this.pageSize();
-    if (!size) return;
+    const view = this.view();
+    if (!view) return;
+    const { page, visible } = view;
     const elements = [...this.layer.children] as HTMLElement[];
     const drawn = elements.flatMap((element) => {
       const cursor = this.cursors.get(Number(element.dataset.cursor));
@@ -77,8 +81,6 @@ export class CursorLayer {
       delete element.dataset.presses;
       return [];
     });
-    const { clientWidth: width, clientHeight: height } = this.layer;
-    const page = fitPage({ left: 0, top: 0, width, height }, size);
     const measured = drawn.map(({ element, cursor }) => {
       const tag = element.lastElementChild as HTMLElement;
       return { element, cursor, tag, tagSize: { width: tag.offsetWidth, height: tag.offsetHeight } };
@@ -87,7 +89,7 @@ export class CursorLayer {
     for (const { element, cursor, tag, tagSize } of measured) {
       const [, x, y, presses] = cursor;
       const tip = { x: page.left + x * page.scale, y: page.top + y * page.scale };
-      const spot = placeTag(tip, tagSize, page, placed);
+      const spot = placeTag(tip, tagSize, visible, placed);
       placed.push(spot);
       const isMoving = element.hasAttribute("data-shown");
       element.style.setProperty("--glide", `${isMoving ? Math.round(glideMs) : 0}ms`);

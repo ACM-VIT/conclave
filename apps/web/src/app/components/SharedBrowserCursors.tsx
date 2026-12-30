@@ -5,6 +5,7 @@ import { avatarColor } from "@conclave/ui-tokens/web";
 import { Keyboard } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CursorLayer } from "../lib/shared-browser/cursor-layer";
+import { fitPage } from "../lib/shared-browser/page-geometry";
 import type { SharedBrowserLink } from "../lib/shared-browser/page-link";
 
 const INK = "#131316";
@@ -29,7 +30,12 @@ export default function SharedBrowserCursors({
   useEffect(() => {
     const layer = layerRef.current;
     if (!layer) return;
-    const cursors = new CursorLayer(layer, () => pageSizeRef.current);
+    const cursors = new CursorLayer(layer, () => {
+      if (!pageSizeRef.current) return null;
+      const { clientWidth: width, clientHeight: height } = layer;
+      const page = fitPage({ left: 0, top: 0, width, height }, pageSizeRef.current);
+      return { page, visible: page };
+    });
     cursorsRef.current = cursors;
     const observer = new ResizeObserver(() => cursors.place());
     observer.observe(layer);
