@@ -140,7 +140,7 @@ Deploy scripts:
 ## Documentation
 
 - Architecture decision records: [`docs/adr/README.md`](./docs/adr/README.md)
-- Operations runbooks: [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md), [`docs/ops/backups.md`](./docs/ops/backups.md), [`docs/ops/staging.md`](./docs/ops/staging.md), [`docs/ops/web-workers.md`](./docs/ops/web-workers.md), [`docs/ops/native-builds.md`](./docs/ops/native-builds.md), [`docs/ops/shared-browser.md`](./docs/ops/shared-browser.md)
+- Operations runbooks: [`docs/ops/sfu-deploys.md`](./docs/ops/sfu-deploys.md), [`docs/ops/direct-sfu-route.md`](./docs/ops/direct-sfu-route.md), [`docs/ops/backups.md`](./docs/ops/backups.md), [`docs/ops/staging.md`](./docs/ops/staging.md), [`docs/ops/web-workers.md`](./docs/ops/web-workers.md), [`docs/ops/native-builds.md`](./docs/ops/native-builds.md), [`docs/ops/shared-browser.md`](./docs/ops/shared-browser.md)
 - SFU HTTP routes: [`packages/sfu/server/http/createApp.ts`](./packages/sfu/server/http/createApp.ts); socket events: [`packages/meeting-core/src/sfu-events.ts`](./packages/meeting-core/src/sfu-events.ts)
 - Telemetry: [`docs/ops/web-workers.md`](./docs/ops/web-workers.md#telemetry)
 

@@ -7,6 +7,7 @@ import { isAiFeature } from "@conclave/ai/room-settings";
 import { aiConsentRefusal, type AiConsentCompany } from "@conclave/meeting-core/ai-consent";
 import { ROOM_AI_ENV_FIELDS } from "@conclave/ai/room-server";
 import { MAX_BROWSER_GUEST_PASSES } from "@conclave/meeting-core/guest-join-claims";
+import { roomEntryRequestSchema, type RoomEntry } from "@conclave/meeting-core/room-entry";
 import type { MediaKind } from "mediasoup/types";
 import { randomBytes } from "node:crypto";
 import cors from "cors";
@@ -70,6 +71,7 @@ import { registerScheduledWebinarRoutes } from "./scheduledWebinarRoutes.js";
 import { registerScheduledMeetingRoutes } from "./scheduledMeetingRoutes.js";
 import { bookingInvites } from "../controlPlane/inviteeCommands.js";
 import { registerSchedulingRoutes } from "./schedulingRoutes.js";
+import { readRouterCapabilities } from "../routerCapabilities.js";
 import type { SfuState } from "../state.js";
 import type { RedisPublisherHealth } from "../socket/redisPublisher.js";
 import { webinarBySlug } from "../controlPlane/webinarCommands.js";
@@ -943,6 +945,55 @@ export const createSfuApp = ({
     }
   });
 
+  const isServing = (): boolean =>
+    getSocketAdapterHealth()?.healthy !== false && state.workers.some((worker) => !worker.closed);
+
+  app.post("/routing/entries/:clientId/:roomId", async (req, res) => {
+    if (!requireSecret(req, res)) return;
+    const clientId = normalizeIdentifier(req.params.clientId);
+    const requestedRoomId = normalizeIdentifier(req.params.roomId);
+    const request = roomEntryRequestSchema.safeParse(requestBody(req));
+    if (!clientId || !requestedRoomId || !request.success) {
+      res.status(400).json({ error: "Expected a client ID, a room ID and { reserve, sharedRegistryOnly }" });
+      return;
+    }
+
+    const { reserve, sharedRegistryOnly } = request.data;
+    const { roomRegistry } = state;
+    const placesRooms = roomRegistry.mode === "redis" || !sharedRegistryOnly;
+    const accepting = placesRooms && !state.isDraining && isServing();
+    try {
+      const { roomId, channelId, clientId: resolvedClientId } = await routedRoomOf(req, clientId, requestedRoomId);
+      const assign = async () => {
+        if (!accepting || !reserve) {
+          const found = await roomRegistry.getAssignment(channelId);
+          return found?.kind === "placement" && !placesRooms ? null : found;
+        }
+        const reserved = await roomRegistry.reservePlacement({ channelId, clientId: resolvedClientId, roomId });
+        return reserved.ok ? reserved.placement : reserved.assignment;
+      };
+      const [assignment, rtpCapabilities] = await Promise.all([
+        assign(),
+        readRouterCapabilities(state),
+      ]);
+      res.set("Cache-Control", "no-store");
+      res.json({
+        roomId,
+        registryMode: roomRegistry.mode,
+        accepting,
+        draining: state.isDraining,
+        local: roomRegistry.isLocalOwner(assignment),
+        assignment,
+        directUrl: assignment ? assignment.directUrl : roomRegistry.directUrl,
+        rtpCapabilities: rtpCapabilities ? { ...rtpCapabilities } : null,
+      } satisfies RoomEntry);
+    } catch (error) {
+      Logger.warn("Room entry lookup failed", error);
+      res.set("Retry-After", "2");
+      res.status(503).json({ error: "Room registry unavailable" });
+    }
+  });
+
   app.get("/status", (req, res) => {
     if (!hasValidSecret(req, config.sfuSecret)) {
       return res.status(401).json({ error: "Unauthorized" });
@@ -951,7 +1002,7 @@ export const createSfuApp = ({
     const socketAdapter = getSocketAdapterHealth();
     return res.json({
       instanceId: config.instanceId,
-      healthy: socketAdapter?.healthy !== false && state.workers.some((worker) => !worker.closed),
+      healthy: isServing(),
       ...(socketAdapter ? { socketAdapter } : {}),
       region: config.region,
       version: config.version,

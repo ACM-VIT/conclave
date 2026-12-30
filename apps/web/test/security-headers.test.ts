@@ -97,6 +97,7 @@ describe("web security headers", () => {
     const policy = directives(
       headerMap(true, {
         SFU_URLS: "sfu-a=http://localhost:3031, sfu-b=https://sfu.example.org",
+        SFU_DIRECT_URLS: "https://sfu-direct.example.org",
         TRANSCRIPT_WORKER_URL: "https://transcribe.example.org/",
         NEXT_PUBLIC_SFU_URL: "not a url",
       }).get("Content-Security-Policy-Report-Only") ?? "",
@@ -107,6 +108,8 @@ describe("web security headers", () => {
       "ws://localhost:3031",
       "https://sfu.example.org",
       "wss://sfu.example.org",
+      "https://sfu-direct.example.org",
+      "wss://sfu-direct.example.org",
       "https://transcribe.example.org",
       "wss://transcribe.example.org",
     ]));

@@ -1,140 +1,33 @@
-import { createHash } from "node:crypto";
+import { roomEntrySchema, type RoomEntry } from "@conclave/meeting-core/room-entry";
+import type { JoinMode } from "@conclave/meeting-core/types";
 
-export type SfuAvailability = "healthy" | "draining" | "unhealthy" | "unknown";
+const ROOM_ENTRY_TIMEOUT_MS = 1_500;
+const ROOM_ENTRY_ATTEMPTS = 2;
 
-export type SfuRoutingCandidate = {
-  index: number;
+export type SfuUnavailableReason =
+  | "all-draining"
+  | "placement-unavailable"
+  | "unsafe-local-registry";
+
+export type RoutedSfu = {
   url: string;
-  availability: SfuAvailability;
-  instanceId?: string;
-  region?: string;
-  latencyMs?: number;
+  directUrl: string | null;
+  roomId: string;
+  rtpCapabilities: RoomEntry["rtpCapabilities"];
 };
 
-export type PreOwnerSfuSelection =
-  | {
-      kind: "selected";
-      candidate: SfuRoutingCandidate;
-      alternatives: SfuRoutingCandidate[];
-      availability: "healthy" | "unknown";
-    }
-  | { kind: "all-draining" }
-  | { kind: "empty" };
+export type RoutedSfuResolution =
+  | ({ ok: true } & RoutedSfu)
+  | { ok: false; reason: SfuUnavailableReason };
 
-export type SfuRoomAssignment = {
-  kind?: "owner" | "placement";
-  instanceId?: string;
-  instanceUrl?: string;
-  region?: string;
-  expiresAt?: number;
-};
-
-export type SfuPlacementResponse = {
-  registryMode?: "local" | "redis";
-  local?: boolean;
-  assignment?: SfuRoomAssignment | null;
-};
-
-export type ReservedSfuResolution =
-  | { ok: true; url: string; assignment: SfuRoomAssignment }
-  | {
-      ok: false;
-      reason: "invalid-assignment" | "unsafe-local-registry";
-    };
-
-const pickStableCandidate = (
-  candidates: readonly SfuRoutingCandidate[],
-  routingKey: string,
-): SfuRoutingCandidate | null => {
-  if (candidates.length === 0) return null;
-  if (candidates.length === 1) return candidates[0] ?? null;
-
-  const ordered = [...candidates].sort((left, right) => left.index - right.index);
-  const digest = createHash("sha256").update(routingKey).digest();
-  return ordered[digest.readUInt32BE(0) % ordered.length] ?? null;
-};
-
-const NEAR_SFU_ABSOLUTE_BAND_MS = 20;
-const NEAR_SFU_RELATIVE_BAND = 0.25;
-
-const pickLatencyAwareStableCandidate = (
-  candidates: readonly SfuRoutingCandidate[],
-  routingKey: string,
-): SfuRoutingCandidate | null => {
-  const measured = candidates.filter(
-    (candidate) =>
-      typeof candidate.latencyMs === "number" &&
-      Number.isFinite(candidate.latencyMs) &&
-      candidate.latencyMs >= 0,
-  );
-  if (measured.length === 0) {
-    return pickStableCandidate(candidates, routingKey);
-  }
-
-  const fastestLatencyMs = Math.min(
-    ...measured.map((candidate) => candidate.latencyMs as number),
-  );
-  const materialBandMs = Math.max(
-    NEAR_SFU_ABSOLUTE_BAND_MS,
-    fastestLatencyMs * NEAR_SFU_RELATIVE_BAND,
-  );
-  const near = measured.filter(
-    (candidate) =>
-      (candidate.latencyMs as number) <= fastestLatencyMs + materialBandMs,
-  );
-  return pickStableCandidate(near, routingKey);
-};
-
-const orderAlternativeCandidates = (
-  candidates: readonly SfuRoutingCandidate[],
-  selected: SfuRoutingCandidate,
-): SfuRoutingCandidate[] =>
-  candidates
-    .filter((candidate) => candidate.index !== selected.index)
-    .sort((left, right) => {
-      const leftLatency = left.latencyMs ?? Number.POSITIVE_INFINITY;
-      const rightLatency = right.latencyMs ?? Number.POSITIVE_INFINITY;
-      return leftLatency - rightLatency || left.index - right.index;
-    });
-
-export const selectPreOwnerSfu = (
-  candidates: readonly SfuRoutingCandidate[],
-  routingKey: string,
-): PreOwnerSfuSelection => {
-  const healthy = candidates.filter(
-    (candidate) => candidate.availability === "healthy",
-  );
-  const healthyCandidate = pickLatencyAwareStableCandidate(healthy, routingKey);
-  if (healthyCandidate) {
-    return {
-      kind: "selected",
-      candidate: healthyCandidate,
-      alternatives: orderAlternativeCandidates(healthy, healthyCandidate),
-      availability: "healthy",
-    };
-  }
-
-  const unknown = candidates.filter(
-    (candidate) => candidate.availability === "unknown",
-  );
-  const unknownCandidate = pickStableCandidate(unknown, routingKey);
-  if (unknownCandidate) {
-    return {
-      kind: "selected",
-      candidate: unknownCandidate,
-      alternatives: orderAlternativeCandidates(unknown, unknownCandidate),
-      availability: "unknown",
-    };
-  }
-
-  if (
-    candidates.length > 0 &&
-    candidates.every((candidate) => candidate.availability === "draining")
-  ) {
-    return { kind: "all-draining" };
-  }
-
-  return { kind: "empty" };
+type RoomEntryQuestion = {
+  candidateSfuUrls: readonly string[];
+  directSfuUrls: readonly string[];
+  secret: string;
+  clientId: string;
+  roomId: string;
+  joinMode: JoinMode;
+  reserve: boolean;
 };
 
 const normalizeHttpOrigin = (value: unknown): string | null => {
@@ -167,40 +60,95 @@ export const resolveConfiguredOwnerSfuUrl = (
   return null;
 };
 
-export const resolveReservedSfuUrl = (options: {
-  response: SfuPlacementResponse;
-  selectedCandidate: SfuRoutingCandidate;
-  candidateSfuUrls: readonly string[];
-}): ReservedSfuResolution => {
-  const { response, selectedCandidate, candidateSfuUrls } = options;
-  const assignment = response.assignment;
-  if (
-    !assignment ||
-    typeof assignment.instanceId !== "string" ||
-    !assignment.instanceId.trim()
-  ) {
-    return { ok: false, reason: "invalid-assignment" };
+class SfuRefusedRoom extends Error {
+  constructor(readonly reason: SfuUnavailableReason) {
+    super(`This SFU cannot take the room: ${reason}`);
   }
+}
 
-  if (candidateSfuUrls.length > 1 && response.registryMode !== "redis") {
-    return { ok: false, reason: "unsafe-local-registry" };
+const readEntryUrl = (
+  entry: RoomEntry,
+  askedUrl: string,
+  { candidateSfuUrls, reserve }: RoomEntryQuestion,
+): string => {
+  const { assignment } = entry;
+  if (assignment) {
+    const url =
+      resolveConfiguredOwnerSfuUrl(assignment.instanceUrl, candidateSfuUrls) ??
+      (entry.local ? askedUrl : null);
+    if (url) return url;
+    throw new SfuRefusedRoom("placement-unavailable");
   }
+  if (candidateSfuUrls.length > 1 && entry.registryMode !== "redis") {
+    throw new SfuRefusedRoom("unsafe-local-registry");
+  }
+  if (entry.accepting && !reserve) return askedUrl;
+  throw new SfuRefusedRoom(entry.draining ? "all-draining" : "placement-unavailable");
+};
 
-  const configuredAssignmentUrl = resolveConfiguredOwnerSfuUrl(
-    assignment.instanceUrl,
-    candidateSfuUrls,
+const askForEntry = async (
+  sfuUrl: string,
+  question: RoomEntryQuestion,
+  answered: AbortSignal,
+): Promise<RoutedSfu> => {
+  const { clientId, roomId, joinMode, reserve, candidateSfuUrls, secret } = question;
+  const response = await fetch(
+    `${sfuUrl}/routing/entries/${encodeURIComponent(clientId)}/` +
+      `${encodeURIComponent(roomId)}?joinMode=${joinMode}`,
+    {
+      method: "POST",
+      headers: {
+        "x-sfu-secret": secret,
+        accept: "application/json",
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ reserve, sharedRegistryOnly: candidateSfuUrls.length > 1 }),
+      cache: "no-store",
+      signal: AbortSignal.any([answered, AbortSignal.timeout(ROOM_ENTRY_TIMEOUT_MS)]),
+    },
   );
-  if (configuredAssignmentUrl) {
-    return { ok: true, url: configuredAssignmentUrl, assignment };
-  }
+  if (!response.ok) throw new Error(`Room entry failed with ${response.status}`);
+  const entry = roomEntrySchema.parse(await response.json());
+  return {
+    url: readEntryUrl(entry, sfuUrl, question),
+    directUrl: resolveConfiguredOwnerSfuUrl(entry.directUrl, question.directSfuUrls),
+    roomId: entry.roomId,
+    rtpCapabilities: entry.rtpCapabilities,
+  };
+};
 
-  if (
-    response.local === true &&
-    (!selectedCandidate.instanceId ||
-      assignment.instanceId === selectedCandidate.instanceId)
-  ) {
-    return { ok: true, url: selectedCandidate.url, assignment };
+const askEverySfu = async (question: RoomEntryQuestion): Promise<RoutedSfu> => {
+  const answered = new AbortController();
+  try {
+    return await Promise.any(
+      question.candidateSfuUrls.map((sfuUrl) => askForEntry(sfuUrl, question, answered.signal)),
+    );
+  } finally {
+    answered.abort();
   }
+};
 
-  return { ok: false, reason: "invalid-assignment" };
+const reasonFor = (refusals: readonly unknown[]): SfuUnavailableReason => {
+  const reasons = refusals.map((refusal) =>
+    refusal instanceof SfuRefusedRoom ? refusal.reason : "placement-unavailable",
+  );
+  if (reasons.includes("unsafe-local-registry")) return "unsafe-local-registry";
+  return reasons.length > 0 && reasons.every((reason) => reason === "all-draining")
+    ? "all-draining"
+    : "placement-unavailable";
+};
+
+export const findRoomSfu = async (question: RoomEntryQuestion): Promise<RoutedSfuResolution> => {
+  let refusals: readonly unknown[] = [];
+  for (let attempt = 0; attempt < ROOM_ENTRY_ATTEMPTS; attempt += 1) {
+    try {
+      return { ok: true, ...(await askEverySfu(question)) };
+    } catch (error) {
+      refusals = error instanceof AggregateError ? error.errors : [error];
+      if (refusals.every((refusal) => refusal instanceof SfuRefusedRoom)) break;
+    }
+  }
+  const reason = reasonFor(refusals);
+  console.warn(`[SFU Join] No SFU can take the room: ${reason}`);
+  return { ok: false, reason };
 };

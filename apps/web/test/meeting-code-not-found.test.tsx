@@ -36,6 +36,37 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+describe("the brand animation", () => {
+  const entering = (show: boolean) =>
+    act(async () => root.render(<MeetingEnterOverlay show={show} action="join" />));
+  const pass = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+  it("stays away from a join that takes under 0.8 seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      await entering(true);
+      await pass(799);
+      expect(host.textContent).toBe("");
+      await entering(false);
+      await pass(5000);
+      expect(host.textContent).toBe("");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows for a join that takes longer", async () => {
+    vi.useFakeTimers();
+    try {
+      await entering(true);
+      await pass(801);
+      expect(host.textContent).toBe("Joining the meeting");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("joining a meeting code that does not exist", () => {
   it("classifies the SFU's reply as a missing room", () => {
     expect(createMeetError(new Error("No room found."))).toEqual({
