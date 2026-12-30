@@ -46,6 +46,7 @@ The platforms set the limits:
 - The first picture of a person who was not received takes up to a second. The avatar is shown until then.
 - After a long time in the window, the other people come back one by one on return, for the same reason.
 - With `voip` the call is a system call on iPhone again: it is in the system's call list and controls, a phone call puts it on hold, and iOS switches the audio on through CallKit. That path did not run for half a year and the simulator cannot run it, so sound in both directions must be tried on a real iPhone before a release. Without the entry the window works, but the camera stops when the person leaves the app.
+- An iOS simulator makes no system calls. The system opens Apple's call screen for a call that is not connected after about a second. A simulator has no such screen, so it ends the call instead, which threw people out of the waiting room. The simulator therefore keeps the sound path without CallKit.
 - When a phone call takes the audio on Android, the window says "Audio paused". On an iPhone CallKit puts the call on hold, and the window says "On hold".
 - The page inside the web view tells the app its size (`shown`), so the window can take the shape of the page.
 - The iPhone simulator has no picture in picture. The iPad simulator has it, but no camera beside other apps. Both need a real phone: that the camera keeps running, that a shared page keeps updating, and how the window starts from the tile.
