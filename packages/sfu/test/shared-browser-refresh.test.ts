@@ -13,6 +13,7 @@ type BrowserServiceState = {
 const service = vi.hoisted((): BrowserServiceState => ({ sessionsGate: null, sessionsResponse: {} }));
 
 vi.mock("../server/browserServiceClient.js", () => ({
+  usesKitesurf: () => false,
   getBrowserServiceCapabilities: vi.fn(async () => ({ audio: false, video: false, provider: "chromium" })),
   describeBrowserServiceError: (error: unknown) => String(error),
   isMissingBrowserSessionError: () => false,

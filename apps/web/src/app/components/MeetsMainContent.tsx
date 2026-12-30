@@ -49,12 +49,13 @@ import ReactionOverlay from "./ReactionOverlay";
 import MeetingAppLayout from "./MeetingAppLayout";
 import PresentedApp from "./apps/PresentedApp";
 import CameraPreviewPanels from "./CameraPreviewPanels";
+import ChromiumBrowserStage from "./ChromiumBrowserStage";
 import SharedBrowserStage from "./SharedBrowserStage";
 import ScreenShareAudioPlayers from "./ScreenShareAudioPlayers";
 import SystemAudioPlayers from "./SystemAudioPlayers";
 import ParticipantVideo from "./ParticipantVideo";
 import ParticipantAudio from "./ParticipantAudio";
-import WebinarViewerChrome, {
+import WebinarViewerBar, {
   WebinarStageInviteDialog,
   WebinarWaitingCard,
 } from "./WebinarViewer";
@@ -67,7 +68,12 @@ import MeetingAnnouncer from "./MeetingAnnouncer";
 import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
-import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
+import {
+  mayUseSharedBrowser,
+  type SharedBrowserState,
+} from "@conclave/meeting-core/shared-browser";
+import type { BrowserCommand } from "../hooks/useSharedBrowser";
+import type { SharedBrowserLink } from "../lib/shared-browser/page-link";
 import type {
   AssistantOutcome,
   ConclaveAssistantApiKeyPromptState,
@@ -308,7 +314,8 @@ interface MeetsMainContentProps {
   onToggleNoGuests: () => void;
   isChatLocked: boolean;
   onToggleChatLock: () => void;
-  browserState?: BrowserState;
+  browserState?: SharedBrowserState;
+  browserLink?: SharedBrowserLink;
   isBrowserLaunching?: boolean;
   browserLaunchError?: string | null;
   browserFailedCommand?: BrowserCommand | null;
@@ -444,6 +451,8 @@ const NOTICE_CONTROLS_CLEARANCE_PX = 24;
 const BROWSER_ERROR_TITLES: Record<BrowserCommand, string> = {
   launch: "Couldn’t open the shared browser",
   navigate: "Couldn’t open that page",
+  control: "Couldn’t control the page",
+  access: "Couldn’t change who can use it",
   close: "Couldn’t close the shared browser",
 };
 const GAME_DOCK_MIN_STAGE_WIDTH = 420;
@@ -593,6 +602,7 @@ export default function MeetsMainContent({
   isChatLocked,
   onToggleChatLock,
   browserState,
+  browserLink,
   isBrowserLaunching,
   browserLaunchError,
   browserFailedCommand,
@@ -798,9 +808,53 @@ export default function MeetsMainContent({
     Boolean(ActiveMeetingApp) &&
     !isWatchHiddenLocally &&
     (!isDevPlaygroundActive || isDevPlaygroundEnabled);
-  const sharedBrowserOwnsStage = Boolean(
-    browserState?.active && browserState.noVncUrl,
+  const browserVideoStream = useMemo(() => {
+    const videoParticipant = participantsArray.find(
+      (participant) =>
+        isBrowserVideoUserId(participant.userId) &&
+        participant.screenShareStream,
+    );
+    return videoParticipant?.screenShareStream ?? null;
+  }, [participantsArray]);
+  const closeSharedBrowser = useCallback(() => void onCloseBrowser?.(), [onCloseBrowser]);
+  const sharerId = browserState?.controllerUserId ?? "";
+  const sharer = useMemo(
+    () => ({
+      id: sharerId,
+      name: sharerId ? resolveDisplayName(sharerId) : "",
+      isYou: sharerId !== "" && sharerId === currentUserId,
+    }),
+    [currentUserId, resolveDisplayName, sharerId],
   );
+  const sharedPage = browserState?.active ? browserState.page : undefined;
+  const sharedPageStage =
+    sharedPage && browserLink ? (
+      <SharedBrowserStage
+        address={browserState?.url ?? ""}
+        page={sharedPage}
+        sharer={sharer}
+        canUse={mayUseSharedBrowser(
+          { access: sharedPage.access, controllerUserId: sharerId },
+          { userId: currentUserId, isObserver: isWebinarAttendee },
+        )}
+        isHost={isAdmin && !isWebinarAttendee}
+        youId={currentUserId}
+        nameOf={resolveDisplayName}
+        link={browserLink}
+        onClose={closeSharedBrowser}
+      />
+    ) : null;
+  const chromiumStage =
+    browserState?.active && browserState.noVncUrl ? (
+      <ChromiumBrowserStage
+        noVncUrl={browserState.noVncUrl}
+        controllerName={sharer.name}
+        isLocalController={sharer.isYou}
+        browserVideoStream={browserVideoStream}
+      />
+    ) : null;
+  const sharedBrowserStage = sharedPageStage ?? chromiumStage;
+  const sharedBrowserOwnsStage = sharedBrowserStage !== null;
   const invitePhase =
     isJoined &&
     !isWebinarAttendee &&
@@ -839,6 +893,7 @@ export default function MeetsMainContent({
     promoteDelayMs: WEBINAR_SPEAKER_PROMOTE_DELAY_MS,
     minSwitchIntervalMs: WEBINAR_SPEAKER_MIN_SWITCH_INTERVAL_MS,
   });
+  const webinarViewRef = useRef<HTMLDivElement>(null);
   const webinarStageRef = useRef<HTMLDivElement>(null);
   const pipDragRef = useRef<PipDragMeta | null>(null);
   const [pipCorner, setPipCorner] = useState<PipCorner>("bottom-right");
@@ -1145,14 +1200,14 @@ export default function MeetsMainContent({
   const webinarPipCornerClass = useMemo(() => {
     switch (pipCorner) {
       case "top-left":
-        return "top-24 left-5";
+        return "top-3 left-3";
       case "top-right":
-        return "top-24 right-5";
+        return "top-3 right-3";
       case "bottom-left":
-        return "bottom-24 left-5";
+        return "bottom-3 left-3";
       case "bottom-right":
       default:
-        return "bottom-24 right-5";
+        return "bottom-3 right-3";
     }
   }, [pipCorner]);
   const handlePipPointerDown = useCallback(
@@ -1909,14 +1964,6 @@ export default function MeetsMainContent({
       ),
     [participantsArray],
   );
-  const browserVideoStream = useMemo(() => {
-    const videoParticipant = participantsArray.find(
-      (participant) =>
-        isBrowserVideoUserId(participant.userId) &&
-        participant.screenShareStream,
-    );
-    return videoParticipant?.screenShareStream ?? null;
-  }, [participantsArray]);
   const dockedPanelReserve =
     canReserveDockedPanel && isJoined && !isWebinarAttendee
       ? (isSecondaryPanelOpen ? DOCKED_PANEL_WIDTH : 0) +
@@ -2164,11 +2211,11 @@ export default function MeetsMainContent({
     isBrowserLaunching,
     showBrowserControls,
     onLaunchBrowser,
-    onNavigateBrowser,
+    onNavigateBrowser: sharedPage ? undefined : onNavigateBrowser,
     onCloseBrowser,
     hasBrowserAudio,
     isBrowserAudioMuted,
-    onToggleBrowserAudio,
+    onToggleBrowserAudio: sharedPage ? undefined : onToggleBrowserAudio,
     isWhiteboardActive,
     onOpenWhiteboard: isAdmin ? openWhiteboard : undefined,
     onCloseWhiteboard: isAdmin ? closeWhiteboard : undefined,
@@ -2616,8 +2663,8 @@ export default function MeetsMainContent({
         )
       ) : isWebinarAttendee ? (
         <div
-          ref={webinarStageRef}
-          className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0a0a0b]"
+          ref={webinarViewRef}
+          className="webinar-view relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#18181b]"
           style={{ marginRight: webinarQaReserve }}
         >
           <div
@@ -2636,45 +2683,50 @@ export default function MeetsMainContent({
             ))}
           </div>
 
-          {webinarStage && showWebinarStage ? (
-            <div className="webinar-stage-main relative min-h-0 flex-1">
-              <ParticipantVideo
-                key={webinarStage.main.participant.userId}
-                participant={webinarStage.main.participant}
-                displayName={webinarStage.main.displayName}
-                isActiveSpeaker={
-                  activeSpeakerId === webinarStage.main.participant.userId
-                }
-                disableAudio
-                hideLabel
-                videoObjectFit={webinarStage.isScreenShare ? "contain" : "cover"}
-              />
-              {webinarStage.pip ? (
-                <div
-                  className={`absolute z-30 h-28 w-44 overflow-hidden rounded-xl border border-[#fafafa]/20 bg-black/75 shadow-[0_16px_36px_rgba(0,0,0,0.5)] sm:h-32 sm:w-56 ${pipDragPosition ? "" : webinarPipCornerClass} cursor-grab active:cursor-grabbing touch-none select-none`}
-                  style={
-                    pipDragPosition
-                      ? {
-                          left: `${pipDragPosition.x}px`,
-                          top: `${pipDragPosition.y}px`,
-                          right: "auto",
-                          bottom: "auto",
-                        }
-                      : undefined
+          {sharedPageStage ? (
+            <div className="webinar-stage min-h-0 flex-1 px-4 pt-4">
+              <div className="acm-stage-frame h-full">{sharedPageStage}</div>
+            </div>
+          ) : webinarStage && showWebinarStage ? (
+            <div className="webinar-stage min-h-0 flex-1 px-4 pt-4">
+              <div ref={webinarStageRef} className="relative h-full">
+                <ParticipantVideo
+                  key={webinarStage.main.participant.userId}
+                  participant={webinarStage.main.participant}
+                  displayName={webinarStage.main.displayName}
+                  isActiveSpeaker={
+                    activeSpeakerId === webinarStage.main.participant.userId
                   }
-                  onPointerDown={handlePipPointerDown}
-                  onPointerMove={handlePipPointerMove}
-                  onPointerUp={handlePipPointerUp}
-                  onPointerCancel={handlePipPointerCancel}
-                >
-                  <ParticipantVideo
-                    key={webinarStage.pip.participant.userId}
-                    participant={webinarStage.pip.participant}
-                    displayName={webinarStage.pip.displayName}
-                    disableAudio
-                  />
-                </div>
-              ) : null}
+                  disableAudio
+                  videoObjectFit={webinarStage.isScreenShare ? "contain" : "cover"}
+                />
+                {webinarStage.pip ? (
+                  <div
+                    className={`absolute z-30 h-28 w-44 overflow-hidden rounded-xl border border-[#fafafa]/20 bg-black/75 shadow-[0_16px_36px_rgba(0,0,0,0.5)] sm:h-32 sm:w-56 ${pipDragPosition ? "" : webinarPipCornerClass} cursor-grab active:cursor-grabbing touch-none select-none`}
+                    style={
+                      pipDragPosition
+                        ? {
+                            left: `${pipDragPosition.x}px`,
+                            top: `${pipDragPosition.y}px`,
+                            right: "auto",
+                            bottom: "auto",
+                          }
+                        : undefined
+                    }
+                    onPointerDown={handlePipPointerDown}
+                    onPointerMove={handlePipPointerMove}
+                    onPointerUp={handlePipPointerUp}
+                    onPointerCancel={handlePipPointerCancel}
+                  >
+                    <ParticipantVideo
+                      key={webinarStage.pip.participant.userId}
+                      participant={webinarStage.pip.participant}
+                      displayName={webinarStage.pip.displayName}
+                      disableAudio
+                    />
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 items-center justify-center p-6">
@@ -2684,11 +2736,10 @@ export default function MeetsMainContent({
             </div>
           )}
 
-          <WebinarViewerChrome
+          <WebinarViewerBar
             title={webinarTitle}
             attendeeCount={webinarConfig?.attendeeCount ?? 0}
-            hasLiveStage={webinarStageIsLive}
-            speakerName={webinarStage?.main.displayName ?? null}
+            hasLiveStage={webinarStageIsLive || Boolean(sharedPageStage)}
             qaEnabled={isWebinarQaEnabled}
             isQaOpen={isWebinarQaOpen}
             unseenQaCount={unseenWebinarQaCount}
@@ -2697,7 +2748,7 @@ export default function MeetsMainContent({
             onToggleHand={
               onSetWebinarHandRaised ? handleToggleWebinarHand : undefined
             }
-            stageContainerRef={webinarStageRef}
+            viewRef={webinarViewRef}
             onLeave={leaveRoom}
           />
 
@@ -2786,7 +2837,7 @@ export default function MeetsMainContent({
             rejectedChange={rejectedAppChange}
           />
         </MeetingAppLayout>
-      ) : browserState?.active && browserState.noVncUrl ? (
+      ) : sharedBrowserStage ? (
         <MeetingAppLayout
           stageId="shared-browser"
           localStream={localStream}
@@ -2805,20 +2856,7 @@ export default function MeetsMainContent({
           audioPlaybackAttemptToken={participantAudioPlaybackAttempt}
           getDisplayName={resolveDisplayName}
         >
-          <SharedBrowserStage
-            noVncUrl={browserState.noVncUrl}
-            controllerName={
-              browserState.controllerUserId
-                ? resolveDisplayName(browserState.controllerUserId)
-                : ""
-            }
-            isLocalController={
-              Boolean(browserState.controllerUserId) &&
-              browserState.controllerUserId === currentUserId
-            }
-            provider={browserState.provider}
-            browserVideoStream={browserVideoStream}
-          />
+          {sharedBrowserStage}
         </MeetingAppLayout>
       ) : (
         <GridLayout

@@ -2683,6 +2683,7 @@ export default function MeetsClient({
 
   const {
     browserState,
+    browserLink,
     isAvailable: isBrowserServiceAvailable,
     isLaunching: isBrowserLaunching,
     launchError: browserLaunchError,
@@ -2693,6 +2694,7 @@ export default function MeetsClient({
     clearError: clearBrowserError,
   } = useSharedBrowser({
     socketRef: refs.socketRef,
+    sfuUrlRef: refs.sfuUrlRef,
     isAdmin: canModerateMeeting,
     isConnected: connectionState === "joined",
   });
@@ -3781,6 +3783,7 @@ export default function MeetsClient({
           if (canModerateMeeting) void socket.toggleChatLock(!isChatLocked);
         }}
         browserState={browserState}
+        browserLink={browserLink}
         isBrowserLaunching={isBrowserLaunching}
         browserLaunchError={browserLaunchError}
         browserFailedCommand={browserFailedCommand}

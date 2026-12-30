@@ -1,5 +1,5 @@
 import { ROOM_AI_ENV_FIELDS } from "@conclave/ai/room-server";
-import { parseRoomAiFeatureSettings } from "@conclave/ai/room-settings";
+import { parseRoomAiFeatureSettings, resolveAiFeatureSettings, type AiFeature } from "@conclave/ai/room-settings";
 import { createServer, type Server } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { config } from "../config/config.js";
@@ -48,34 +48,48 @@ function fixture() {
   return { socket, member, room };
 }
 
+function answerProviders(status: number, body: unknown = {}) {
+  const fetcher = vi.fn(async (_url: unknown, _init?: RequestInit) => Response.json(body, { status }));
+  vi.stubGlobal("fetch", fetcher);
+  return fetcher;
+}
+
+type Handlers = Record<string, (...args: unknown[]) => unknown>;
+
+function joined() {
+  const { socket, member, room } = fixture();
+  const emit = vi.fn();
+  registerRoomAiHandlers({
+    socket,
+    currentRoom: room,
+    currentClient: member,
+    io: { to: () => ({ emit }) },
+  } as unknown as ConnectionContext);
+  const handlers = Object.fromEntries(socket.on.mock.calls) as Handlers;
+  const configure = (data: Record<string, unknown>) =>
+    new Promise<unknown>((resolve) => { void handlers["ai:configure"]({ roomId: "room", ...data }, resolve); });
+  return { member, room, emit, handlers, configure };
+}
+
 describe("room AI credentials", () => {
   it.each([
-    ["a feature's model", {feature: "transcription", settings: {model: "saaras:v3"}}],
-    ["a key", {provider: "anthropic", apiKey: "sk-ant-notes"}],
-  ])("answers the person who saved %s before it tells the room", (_, change) => {
-    const {socket, room, member} = fixture();
+    ["a feature's model", { feature: "transcription", settings: { model: "saaras:v3" } }],
+    ["a key", { provider: "anthropic", apiKey: "sk-ant-notes" }],
+  ])("answers the person who saved %s before it tells the room", async (_, change) => {
+    answerProviders(200, { data: [] });
+    const { member, emit, handlers } = joined();
     Object.setPrototypeOf(member, Admin.prototype);
     const heard: string[] = [];
-    registerRoomAiHandlers({
-      socket,
-      currentRoom: room,
-      currentClient: member,
-      io: {to: () => ({emit: (event: string) => heard.push(event)})},
-    } as unknown as ConnectionContext);
-    const handlers = Object.fromEntries(socket.on.mock.calls) as Record<string, (...args: unknown[]) => void>;
-    handlers["ai:configure"]({roomId: "room", ...change}, (result: object) => heard.push(...Object.keys(result)));
+    emit.mockImplementation((event: string) => heard.push(event));
+    await handlers["ai:configure"]({ roomId: "room", ...change }, (result: object) => heard.push(...Object.keys(result)));
     expect(heard).toEqual(["state", "ai:changed"]);
   });
 
-  it("preserves a Chat model saved before the first Notes key contribution", () => {
-    const {socket, room, member} = fixture();
-    room.aiCredentials.configureFeature("assistant", {model: "gpt-6.1-sol"}, "host", true);
-    registerRoomAiHandlers({socket, currentRoom: room, currentClient: member, io: {to: () => ({emit: vi.fn()})}} as unknown as ConnectionContext);
-    const handlers = Object.fromEntries(socket.on.mock.calls) as Record<string, (...args: unknown[]) => void>;
-    const configure = handlers["ai:configure"];
-    const callback = vi.fn();
-    configure({roomId: "room", provider: "anthropic", apiKey: "sk-ant-notes", model: "claude-haiku-5-5"}, callback);
-    expect(callback.mock.calls[0][0]).not.toHaveProperty("error");
+  it("preserves a Chat model saved before the first Notes key contribution", async () => {
+    answerProviders(200, { data: [{ id: "claude-haiku-5-5" }] });
+    const { room, configure } = joined();
+    room.aiCredentials.configureFeature("assistant", { model: "gpt-6.1-sol" }, "host", true);
+    expect(await configure({ provider: "anthropic", apiKey: "sk-ant-notes", model: "claude-haiku-5-5" })).not.toHaveProperty("error");
     expect(room.aiCredentials.featureSettings.assistant?.model).toBe("gpt-6.1-sol");
     expect(room.aiCredentials.assistantModel).toBeNull();
   });
@@ -108,83 +122,199 @@ describe("room AI credentials", () => {
     } finally { config.gameAi.timeoutMs = previous; }
   });
 
-  it("keeps the first saved room model when concurrent key shares suggest different initial models", () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
-    vi.stubEnv("ANTHROPIC_API_KEY", "");
-    const { socket, room, member } = fixture();
-    const peerSocket = { id: "peer-socket", on: vi.fn() };
-    const peer = { id: "peer", isObserver: false, socket: peerSocket };
-    room.getClient.mockImplementation((id: string) =>
-      id === member.id ? member : id === peer.id ? peer : undefined,
-    );
-    for (const [connection, client] of [
-      [socket, member],
-      [peerSocket, peer],
-    ] as const) {
-      registerRoomAiHandlers({
-        socket: connection,
-        currentRoom: room,
-        currentClient: client,
-        io: { to: () => ({ emit: vi.fn() }) },
-      } as unknown as ConnectionContext);
-    }
-    const configure = (
-      connection: typeof socket,
-      data: Record<string, unknown>,
-    ) => {
-      const handlers = Object.fromEntries(connection.on.mock.calls) as Record<
-        string,
-        (...args: unknown[]) => void
-      >;
-      const callback = vi.fn();
-      handlers["ai:configure"]({ roomId: "room", ...data }, callback);
-      expect(callback.mock.calls[0][0]).not.toHaveProperty("error");
-    };
-    configure(socket, {
-      provider: "openai",
-      apiKey: "sk-first-fixture",
-      model: "gpt-6.2-sol",
+  it("shares a key only after its provider accepts it", async () => {
+    const { room, emit, configure } = joined();
+    answerProviders(401);
+    expect(await configure({ provider: "openai", apiKey: "sk-wrong" })).toEqual({ error: "OpenAI didn't accept this key." });
+    answerProviders(503);
+    expect(await configure({ provider: "openai", apiKey: "sk-unlucky" })).toEqual({ error: "Couldn't reach OpenAI. Try again." });
+    expect(room.aiCredentials.get("openai")).toBeUndefined();
+    expect(emit).not.toHaveBeenCalled();
+    answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
+    expect(await configure({ provider: "openai", apiKey: "sk-right" })).toMatchObject({
+      state: { openai: { source: "room", ownerId: "member" }, assistantModel: "gpt-6-luna" },
     });
-    configure(peerSocket, {
-      provider: "anthropic",
-      apiKey: "sk-ant-second-fixture",
-      model: "claude-sonnet-5-6",
-    });
+    expect(room.aiCredentials.get("openai")).toBe("sk-right");
+    expect(emit).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not send a key to a provider when the sender may not replace the saved one", async () => {
+    const fetcher = answerProviders(200, { data: [] });
+    const { room, configure } = joined();
+    room.aiCredentials.set("openai", "sk-saved", "somebody-else", false);
+    expect(await configure({ provider: "openai", apiKey: "sk-mine" })).toHaveProperty("error");
+    expect(await configure({ provider: "anthropic", apiKey: "sk-not-anthropic" })).toHaveProperty("error");
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(room.aiCredentials.get("openai")).toBe("sk-saved");
+  });
+
+  it("drops a checked key when the sender left or lost the race while it was checked", async () => {
+    const pending: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [] }))))));
+    const { room, member, configure } = joined();
+    const raced = configure({ provider: "openai", apiKey: "sk-second" });
+    room.aiCredentials.set("openai", "sk-first", "somebody-else", false);
+    pending.splice(0).forEach((finish) => finish());
+    expect(await raced).toEqual({ error: "Only the key's contributor or a host can change it." });
+    expect(room.aiCredentials.get("openai")).toBe("sk-first");
+    const departed = configure({ provider: "anthropic", apiKey: "sk-ant-late" });
+    member.isObserver = true;
+    pending.splice(0).forEach((finish) => finish());
+    expect(await departed).toEqual({ error: expect.stringContaining("connection changed") as unknown });
+    expect(room.aiCredentials.get("anthropic")).toBeUndefined();
+  });
+
+  it("keeps the latest key change when an older check finishes after it", async () => {
+    const pending = new Map<string, () => void>();
+    vi.stubGlobal("fetch", vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((resolve) => {
+      const key = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
+      pending.set(key, () => resolve(Response.json({ data: [{ id: "gpt-6.1-sol" }] })));
+    })));
+    const { room, configure } = joined();
+    room.aiCredentials.set("openai", "sk-saved", "member", false);
+
+    const removedMeanwhile = configure({ provider: "openai", apiKey: "sk-late" });
+    expect(await configure({ provider: "openai", remove: true })).not.toHaveProperty("error");
+    pending.get("sk-late")!();
+    expect(await removedMeanwhile).toEqual({ error: expect.stringContaining("changed while") as unknown });
+    expect(room.aiCredentials.get("openai")).toBeUndefined();
+
+    const older = configure({ provider: "openai", apiKey: "sk-older" });
+    const newer = configure({ provider: "openai", apiKey: "sk-newer" });
+    pending.get("sk-newer")!();
+    expect(await newer).not.toHaveProperty("error");
+    pending.get("sk-older")!();
+    expect(await older).toEqual({ error: expect.stringContaining("changed while") as unknown });
+    expect(room.aiCredentials.get("openai")).toBe("sk-newer");
+  });
+
+  it.each([
+    ["the server picks", {}, {}],
+    ["the website suggests", { model: "gpt-6-luna" }, { model: "gpt-6.1-sol" }],
+  ])("moves the model %s to one the replacement key can use", async (_, first, second) => {
+    const { room, configure } = joined();
+    answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
+    expect(await configure({ provider: "openai", apiKey: "sk-first", ...first })).toMatchObject({ state: { assistantModel: "gpt-6-luna" } });
+    answerProviders(200, { data: [{ id: "gpt-6.1-sol" }] });
+    expect(await configure({ provider: "openai", apiKey: "sk-second", ...second })).toMatchObject({ state: { assistantModel: "gpt-6.1-sol" } });
+    const chosen = await configure({ provider: "openai", model: "gpt-5.6-terra" });
+    expect(chosen).toMatchObject({ state: { assistantModel: "gpt-5.6-terra" } });
+    expect(await configure({ provider: "openai", apiKey: "sk-third", ...second })).toMatchObject({ state: { assistantModel: "gpt-5.6-terra" } });
+    expect(room.aiCredentials.get("openai")).toBe("sk-third");
+  });
+
+  it("forgets an automatic model when its key is removed", () => {
+    const keys = new RoomAiCredentials();
+    keys.set("openai", "sk-fixture", "alice", false);
+    keys.remove("openai", "alice", false);
+    expect(keys.assistantModel).toBeNull();
+    keys.set("anthropic", "sk-ant-fixture", "alice", false);
+    expect(keys.assistantModel).toBe("claude-sonnet-5-5");
+  });
+
+  it("keeps the first saved room model when concurrent key shares suggest different initial models", async () => {
+    const pending: Array<() => void> = [];
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [{ id: "gpt-6.2-sol" }, { id: "claude-sonnet-5-6" }] }))))));
+    const { room, configure } = joined();
+    const shares = [
+      configure({ provider: "openai", apiKey: "sk-first-fixture", model: "gpt-6.2-sol" }),
+      configure({ provider: "anthropic", apiKey: "sk-ant-second-fixture", model: "claude-sonnet-5-6" }),
+    ];
+    pending.splice(0).forEach((finish) => finish());
+    for (const share of await Promise.all(shares)) expect(share).not.toHaveProperty("error");
     expect(room.aiCredentials.assistantModel).toBe("gpt-6.2-sol");
-    configure(peerSocket, {
-      provider: "anthropic",
-      model: "claude-sonnet-5-6",
-    });
+    expect(await configure({ provider: "anthropic", model: "claude-sonnet-5-6" })).not.toHaveProperty("error");
     expect(room.aiCredentials.assistantModel).toBe("claude-sonnet-5-6");
   });
 
-  it("stores audio-only room keys without an automatic text selection", () => {
+  it("lets chat, notes and games use a key added for one of them", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
-    const { socket, room, member } = fixture();
-    registerRoomAiHandlers({
-      socket,
-      currentRoom: room,
-      currentClient: member,
-      io: { to: () => ({ emit: vi.fn() }) },
-    } as unknown as ConnectionContext);
-    const handlers = Object.fromEntries(socket.on.mock.calls) as Record<
-      string,
-      (...args: unknown[]) => void
-    >;
-    const callback = vi.fn();
-    handlers["ai:configure"](
-      {
-        roomId: "room",
-        provider: "openai",
-        apiKey: "sk-audio-only-fixture",
-        model: null,
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    answerProviders(200, { data: [{ id: "claude-sonnet-5-5" }] });
+    const notes = joined();
+    expect(await notes.configure({ provider: "anthropic", apiKey: "sk-ant-notes", model: null })).toMatchObject({
+      state: {
+        assistantModel: null,
+        features: Object.fromEntries(
+          ["assistant", "minutes", "questions", "games"].map((feature) => [feature, { model: "claude-sonnet-5-5" }]),
+        ),
       },
-      callback,
-    );
-    expect(callback.mock.calls[0][0]).toMatchObject({
-      state: { openai: { source: "room" }, assistantModel: null },
     });
-    expect(room.aiCredentials.get("openai")).toBe("sk-audio-only-fixture");
+    answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
+    const chat = joined();
+    expect(await chat.configure({ provider: "openai", apiKey: "sk-limited", model: "gpt-6.1-sol" })).toMatchObject({
+      state: { assistantModel: "gpt-6-luna" },
+    });
+  });
+
+  it("does not send game answers to a key that has no text model", () => {
+    const keys = new RoomAiCredentials();
+    const judge = () => resolveAiFeatureSettings({}, "answers", keys.effectiveFeatureSettings({})).model;
+    const before = judge();
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    expect(judge()).toBe(before);
+    keys.set("openai", "sk-text", "alice", false);
+    expect(judge()).toBe("gpt-6-luna");
+  });
+
+  it("stores audio-only room keys without an automatic text selection", async () => {
+    answerProviders(200, { data: [{ id: "gpt-realtime-2.1" }] });
+    for (const model of [null, undefined]) {
+      const { room, configure } = joined();
+      expect(await configure({ provider: "openai", apiKey: "sk-audio-only-fixture", model })).toMatchObject({
+        state: { openai: { source: "room" }, assistantModel: null },
+      });
+      expect(room.aiCredentials.get("openai")).toBe("sk-audio-only-fixture");
+    }
+  });
+
+  it("uses the key someone adds without a second choice", () => {
+    const keys = new RoomAiCredentials();
+    const model = (feature: AiFeature, env = {}) =>
+      resolveAiFeatureSettings({}, feature, keys.effectiveFeatureSettings(env)).model;
+    const answers = model("answers");
+    keys.set("sarvam", "speech-fixture", "alice", false);
+    expect(model("transcription")).toBe("saaras:v3");
+    expect(model("answers")).toBe(answers);
+    keys.set("openai", "sk-first", "alice", false);
+    expect(model("transcription", { OPENAI_API_KEY: "sk-deployment" })).toBe("saaras:v3");
+    expect(model("answers")).toBe("gpt-6-luna");
+    expect(model("answers", { CLOUDFLARE_AI_API_KEY: "0123456789:deployment" })).toBe(answers);
+    keys.set("typesafe", "typesafe-fixture", "alice", false);
+    expect(model("answers")).toBe("jev");
+    keys.set("anthropic", "sk-ant-second", "alice", false);
+    expect(model("minutes")).toBe("gpt-6.1-sol");
+    keys.remove("openai", "alice", false);
+    for (const feature of ["assistant", "minutes", "questions", "games"] as const) {
+      expect(model(feature)).toBe("claude-sonnet-5-5");
+    }
+  });
+
+  it("gives a feature nobody configured a model its key can use, whatever chat uses", () => {
+    const keys = new RoomAiCredentials();
+    const model = (feature: AiFeature, env = {}) =>
+      resolveAiFeatureSettings({}, feature, keys.effectiveFeatureSettings(env)).model;
+    keys.configureFeature("assistant", { model: "gpt-5.6-terra" }, "host", true);
+    keys.set("openai", "sk-first", "alice", false, {}, { textModel: "gpt-6-luna" });
+    expect(model("assistant")).toBe("gpt-5.6-terra");
+    expect(model("minutes")).toBe("gpt-6-luna");
+    expect(model("questions")).toBe("gpt-6-luna");
+    expect(model("minutes", { OPENAI_API_KEY: "sk-deployment" })).toBe("gpt-6.1-sol");
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    keys.set("anthropic", "sk-ant-second", "alice", false);
+    expect(model("minutes")).toBe("claude-sonnet-5-5");
+  });
+
+  it("never changes a model somebody chose", () => {
+    const keys = new RoomAiCredentials();
+    keys.set("sarvam", "speech-fixture", "alice", false);
+    keys.set("anthropic", "sk-ant-fixture", "alice", false);
+    keys.configureFeature("transcription", { model: "gpt-live-transcribe" }, "host", true);
+    keys.configureFeature("minutes", { model: "gpt-6-luna" }, "host", true);
+    expect(keys.effectiveFeatureSettings({})).toMatchObject({
+      transcription: { model: "gpt-live-transcribe" },
+      minutes: { model: "gpt-6-luna" },
+    });
   });
 
   it("rejects an in-flight catalog after a key changes and changes back", async () => {
@@ -405,66 +535,24 @@ describe("room AI credentials", () => {
     expect(a.get("anthropic")).toBeUndefined();
   });
 
-  it("binds socket configuration to active members and broadcasts metadata only", () => {
-    vi.stubEnv("OPENAI_API_KEY", "");
-    const { socket, room, member } = fixture();
-    const emit = vi.fn();
-    const context = {
-      socket,
-      io: { to: () => ({ emit }) },
-      currentRoom: room,
-      currentClient: member,
-    } as unknown as ConnectionContext;
-    registerRoomAiHandlers(context);
-    const handlers = Object.fromEntries(socket.on.mock.calls) as Record<
-      string,
-      (...args: unknown[]) => void
-    >;
-    const ack = vi.fn();
-    handlers["ai:configure"](
-      { roomId: "room", provider: "openai", apiKey: "sk-donation" },
-      ack,
-    );
-    expect(ack.mock.calls.at(-1)?.[0]).toMatchObject({
+  it("binds socket configuration to active members and broadcasts metadata only", async () => {
+    answerProviders(200, { data: [{ id: "gpt-6.1-sol" }] });
+    const { room, member, emit, handlers, configure } = joined();
+    expect(await configure({ provider: "openai", apiKey: "sk-donation" })).toMatchObject({
       state: { openai: { source: "room", ownerId: "member" } },
     });
     expect(JSON.stringify(emit.mock.calls)).not.toContain("sk-donation");
     expect(room.aiCredentials.get("openai")).toBe("sk-donation");
-    handlers["ai:configure"](
-      {
-        roomId: "room",
-        provider: "anthropic",
-        apiKey: "sk-ant-new",
-        model: "gpt-5.6-terra",
-      },
-      ack,
-    );
-    expect(ack.mock.calls.at(-1)?.[0]).toHaveProperty("error");
+    expect(await configure({ provider: "anthropic", apiKey: "sk-ant-new", model: "gpt-5.6-terra" })).toHaveProperty("error");
     expect(room.aiCredentials.get("anthropic")).toBeUndefined();
-    handlers["ai:configure"](
-      { roomId: "room", provider: "openai", model: "gpt-5.6-luna" },
-      ack,
-    );
-    expect(ack.mock.calls.at(-1)?.[0]).toMatchObject({
+    expect(await configure({ provider: "openai", model: "gpt-5.6-luna" })).toMatchObject({
       state: { assistantModel: "gpt-5.6-luna" },
     });
     member.isObserver = true;
-    handlers["ai:configure"](
-      { roomId: "room", provider: "openai", remove: true },
-      ack,
-    );
-    expect(ack).toHaveBeenLastCalledWith({
-      error: expect.stringContaining("Join") as unknown,
-    });
+    expect(await configure({ provider: "openai", remove: true })).toEqual({ error: expect.stringContaining("Join") as unknown });
     member.isObserver = false;
     room.getClient.mockReturnValue(undefined);
-    handlers["ai:configure"](
-      { roomId: "room", provider: "openai", remove: true },
-      ack,
-    );
-    expect(ack).toHaveBeenLastCalledWith({
-      error: expect.stringContaining("Join") as unknown,
-    });
+    expect(await configure({ provider: "openai", remove: true })).toEqual({ error: expect.stringContaining("Join") as unknown });
     expect(room.aiCredentials.get("openai")).toBe("sk-donation");
     expect(() => handlers["ai:settings"]()).not.toThrow();
   });

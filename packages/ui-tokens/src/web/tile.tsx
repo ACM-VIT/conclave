@@ -30,10 +30,17 @@ export interface AvatarProps {
   className?: string;
 }
 
+const faceNameOf = (name: string, id?: string) => name.trim() || id?.trim() || "?";
+
+const avatarSeed = (name: string, id?: string) =>
+  id?.trim() ? `${faceNameOf(name, id)}:${id.trim()}` : faceNameOf(name, id);
+
+export const avatarColor = (name: string, id?: string): string =>
+  FACEHASH_COLORS[avatarHash(avatarSeed(name, id)) % FACEHASH_COLORS.length];
+
 export function Avatar({ name, id, size = 64, className = "" }: AvatarProps) {
-  const trimmedName = name.trim();
-  const faceName = trimmedName || id?.trim() || "?";
-  const seed = id?.trim() ? `${faceName}:${id.trim()}` : faceName;
+  const faceName = faceNameOf(name, id);
+  const seed = avatarSeed(name, id);
   const numericSize = typeof size === "number" ? size : 64;
 
   const mouthVariant = avatarHash(`${seed}|mouth`) % MOUTH_SHAPES.length;

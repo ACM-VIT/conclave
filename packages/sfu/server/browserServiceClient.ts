@@ -1,9 +1,6 @@
-import {
-  KitesurfManager,
-  type BrowserAgentAction,
-  type BrowserManager,
-  type BrowserServiceConfig,
-} from "@conclave/shared-browser/kitesurf";
+import { BrowserRunApi } from "@conclave/shared-browser/kitesurf";
+import type { EngineSettings } from "./sharedBrowser/engineProtocol.js";
+import { KitesurfBrowsers } from "./sharedBrowser/kitesurfBrowsers.js";
 
 const externalServiceUrl = (): string =>
   (process.env.BROWSER_SERVICE_URL || "http://localhost:3040").replace(/\/+$/, "");
@@ -57,7 +54,14 @@ const resolveBackendMode = (): BrowserBackendMode => {
   return cloudflareCredentials() ? "kitesurf" : "service";
 };
 
-let embeddedKitesurf: BrowserManager | null = null;
+const KITESURF_CAPABILITIES: BrowserServiceCapabilities = {
+  provider: "kitesurf",
+  audio: false,
+  video: false,
+  agentic: true,
+};
+
+let kitesurfBrowsers: KitesurfBrowsers | null = null;
 let cachedCapabilities:
   | { capabilities: BrowserServiceCapabilities; expiresAt: number }
   | undefined;
@@ -75,112 +79,36 @@ export const parseBrowserInteger = (
   return Math.min(configured, maximum);
 };
 
-const getEmbeddedKitesurf = (): BrowserManager => {
-  if (embeddedKitesurf) return embeddedKitesurf;
+const kitesurfSettings = (): EngineSettings => {
   const credentials = cloudflareCredentials();
   if (!credentials) {
     throw new Error(
       "Kitesurf is not configured. Set CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_BROWSER_RUN_TOKEN.",
     );
   }
-
-  const config: Partial<BrowserServiceConfig> = {
-    provider: "kitesurf",
-    cloudflareAccountId: credentials.accountId,
-    cloudflareApiToken: credentials.apiToken,
-    cloudflareBrowserRunBaseUrl:
-      process.env.CLOUDFLARE_BROWSER_RUN_BASE_URL?.trim() || undefined,
-    cloudflareRequestTimeoutMs: parseBrowserInteger(
+  return {
+    ...credentials,
+    baseUrl: process.env.CLOUDFLARE_BROWSER_RUN_BASE_URL?.trim() || undefined,
+    timeoutMs: parseBrowserInteger(
       process.env.CLOUDFLARE_BROWSER_RUN_TIMEOUT_MS,
       15000,
       MAX_BACKEND_REQUEST_TIMEOUT_MS,
     ),
-    kitesurfKeepAliveMs: parseBrowserInteger(
-      process.env.KITESURF_KEEP_ALIVE_MS,
-      600000,
-    ),
-    kitesurfViewportWidth: parseBrowserInteger(
-      process.env.KITESURF_VIEWPORT_WIDTH,
-      1920,
-      3840,
-      800,
-    ),
-    kitesurfViewportHeight: parseBrowserInteger(
-      process.env.KITESURF_VIEWPORT_HEIGHT,
-      1080,
-      2160,
-      600,
-    ),
-    containerIdleTimeoutMs: parseBrowserInteger(
+    idleTimeoutMs: parseBrowserInteger(
       process.env.KITESURF_IDLE_TIMEOUT_MS || process.env.CONTAINER_IDLE_TIMEOUT,
       1800000,
     ),
   };
-  embeddedKitesurf = new KitesurfManager(config);
-  return embeddedKitesurf;
 };
 
-const requireString = (value: unknown, label: string): string => {
-  if (typeof value !== "string" || !value.trim()) {
-    throw new Error(`${label} is required`);
-  }
-  return value;
-};
+export const usesKitesurf = (): boolean => resolveBackendMode() === "kitesurf";
 
-const callEmbeddedKitesurf = async <T>(
+export const getKitesurfBrowsers = (): KitesurfBrowsers =>
+  (kitesurfBrowsers ??= new KitesurfBrowsers(kitesurfSettings));
+
+export const callBrowserService = async <T>(
   path: string,
-  payload: Record<string, unknown> = {},
-): Promise<T> => {
-  const manager = getEmbeddedKitesurf();
-  let result: unknown;
-
-  if (path === "/capabilities") {
-    result = { capabilities: manager.capabilities };
-  } else if (path === "/launch") {
-    result = await manager.launchBrowser({
-      roomId: requireString(payload.roomId, "roomId"),
-      url: requireString(payload.url, "url"),
-      controllerUserId:
-        typeof payload.controllerUserId === "string" ? payload.controllerUserId : undefined,
-    });
-  } else if (path === "/navigate") {
-    result = await manager.navigateTo({
-      roomId: requireString(payload.roomId, "roomId"),
-      url: requireString(payload.url, "url"),
-    });
-  } else if (path === "/close") {
-    result = await manager.closeBrowser(requireString(payload.roomId, "roomId"));
-  } else if (path === "/activity") {
-    await manager.markActivity(requireString(payload.roomId, "roomId"));
-    result = { success: true };
-  } else if (path === "/agent/observe") {
-    if (!manager.observeForAgent) throw new Error("Kitesurf agent inspection is unavailable");
-    result = {
-      observation: await manager.observeForAgent(requireString(payload.roomId, "roomId")),
-    };
-  } else if (path === "/agent/action") {
-    if (!manager.performAgentAction) throw new Error("Kitesurf agent control is unavailable");
-    if (typeof payload.action !== "object" || payload.action === null) {
-      throw new Error("A browser action is required");
-    }
-    await manager.performAgentAction(
-      requireString(payload.roomId, "roomId"),
-      payload.action as BrowserAgentAction,
-    );
-    result = { success: true };
-  } else if (path.startsWith("/sessions/")) {
-    const roomId = decodeURIComponent(path.slice("/sessions/".length));
-    result = { session: await manager.getSession(roomId) };
-  } else {
-    throw new Error(`Unsupported embedded Kitesurf operation: ${path}`);
-  }
-
-  return result as T;
-};
-
-const callExternalBrowserService = async <T>(
-  path: string,
-  options: { method?: "GET" | "POST"; payload?: Record<string, unknown> },
+  options: { method?: "GET" | "POST"; payload?: Record<string, unknown> } = {},
 ): Promise<T> => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), requestTimeoutMs());
@@ -209,26 +137,18 @@ const callExternalBrowserService = async <T>(
   }
 };
 
-export const callBrowserService = async <T>(
-  path: string,
-  options: { method?: "GET" | "POST"; payload?: Record<string, unknown> } = {},
-): Promise<T> =>
-  resolveBackendMode() === "kitesurf"
-    ? callEmbeddedKitesurf<T>(path, options.payload)
-    : callExternalBrowserService<T>(path, options);
-
 export const getBrowserServiceCapabilities = async (
   options: { verifyBackend?: boolean } = {},
 ): Promise<BrowserServiceCapabilities> => {
-  if (resolveBackendMode() === "kitesurf") {
-    const manager = getEmbeddedKitesurf();
-    if (options.verifyBackend !== false) await manager.checkHealth();
-    return manager.capabilities;
+  if (usesKitesurf()) {
+    const settings = kitesurfSettings();
+    if (options.verifyBackend !== false) await new BrowserRunApi(settings).checkHealth();
+    return KITESURF_CAPABILITIES;
   }
   try {
-    const response = await callExternalBrowserService<{
+    const response = await callBrowserService<{
       capabilities?: BrowserServiceCapabilities;
-    }>("/capabilities", {});
+    }>("/capabilities");
     if (response.capabilities) return response.capabilities;
     throw new Error("Browser service returned an invalid capabilities response");
   } catch (error) {
@@ -259,23 +179,19 @@ export const getCachedBrowserServiceCapabilities = async (): Promise<BrowserServ
 };
 
 export const describeBrowserServiceError = (error: unknown): string => {
-  const message = error instanceof Error ? error.message : "";
-  if (resolveBackendMode() === "kitesurf") {
-    if (message.includes("not configured")) {
-      return "Kitesurf is not configured on this meeting server.";
-    }
-    if (error instanceof Error && error.name === "AbortError") {
-      return "Kitesurf did not respond in time. Try again.";
-    }
-    return "Kitesurf could not start this shared browser.";
+  if (usesKitesurf()) {
+    const message = error instanceof Error ? error.message : "";
+    return message.includes("not configured")
+      ? "The shared browser is not set up on this server."
+      : "The shared browser did not start. Try again.";
   }
   return "The Chromium browser service is offline.";
 };
 
 export const shutdownBrowserBackend = async (): Promise<void> => {
-  const manager = embeddedKitesurf;
-  embeddedKitesurf = null;
+  const browsers = kitesurfBrowsers;
+  kitesurfBrowsers = null;
   cachedCapabilities = undefined;
   pendingCapabilities = undefined;
-  await manager?.shutdown();
+  await browsers?.shutdown();
 };

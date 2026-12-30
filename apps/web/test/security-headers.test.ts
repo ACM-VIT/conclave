@@ -89,7 +89,7 @@ describe("web security headers", () => {
     expect(policy.get("connect-src")).toEqual(
       expect.arrayContaining(["https://*.acmvit.in", "wss://*.acmvit.in", "https://api.openai.com"]),
     );
-    expect(policy.get("frame-src")).toEqual(expect.arrayContaining(["https://www.youtube-nocookie.com", "https://live.browser.run"]));
+    expect(policy.get("frame-src")).toEqual(["'self'", "https://www.youtube-nocookie.com", "https://www.youtube.com"]);
     expect(policy.get("worker-src")).toEqual(["'self'", "blob:"]);
   });
 

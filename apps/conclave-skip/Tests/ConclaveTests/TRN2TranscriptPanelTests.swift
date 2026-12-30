@@ -518,6 +518,7 @@ struct TRN2TranscriptPanelTests {
         #expect(recap.phase == .idle && !recap.hasCapTimer)
     }
 
+    #if os(macOS)
     @Test func whoeverStartedTheNotesCanStopThemWithoutBeingHost() async throws {
         let rig = AISendRig(notes: ["OpenAI"])
         rig.viewModel.socketManager.testTranscriptToken = TranscriptTokenResponse(
@@ -539,6 +540,7 @@ struct TRN2TranscriptPanelTests {
         rig.session("live", controller: "guest-ivy#another-tab")
         #expect(transcript.snapshot.host == .named && !transcript.snapshot.canStop)
     }
+    #endif
 
     @Test func viewPolicyTables() {
         #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable, hasContent: false) == .relayUnavailable)

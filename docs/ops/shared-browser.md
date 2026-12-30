@@ -12,7 +12,9 @@ CLOUDFLARE_ACCOUNT_ID=<account-id>
 CLOUDFLARE_BROWSER_RUN_TOKEN=<browser-run-edit-token>
 ```
 
-The default `auto` picks Kitesurf when both Cloudflare values are set (`resolveBackendMode` in `packages/sfu/server/browserServiceClient.ts`). Kitesurf has no audio or video playback and weaker site compatibility; use `SFU_BROWSER_BACKEND=chromium` for media, WebGL, logged-in sessions and sites that block automation.
+The default `auto` picks Kitesurf when both Cloudflare values are set (`resolveBackendMode` in `packages/sfu/server/browserServiceClient.ts`). The SFU opens one session per shared browser and sends the page to everyone over the meeting socket, so Cloudflare sees one connection however many people watch, and nobody gets a link to the session ([ADR 0073](../adr/0073-the-shared-browser-is-drawn-by-conclave.md)). Browsers load the page renderer and fonts from the SFU under `/browser/`. A session nobody uses ends after `KITESURF_IDLE_TIMEOUT_MS` (30 minutes).
+
+Kitesurf has no audio or video playback and weaker site compatibility; use `SFU_BROWSER_BACKEND=chromium` for media, WebGL, logged-in sessions and sites that block automation.
 
 ## Chromium on its own VM
 

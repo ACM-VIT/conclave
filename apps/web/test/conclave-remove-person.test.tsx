@@ -105,6 +105,13 @@ const hostAsks = async (question: string, body: BodyInit) => {
   await act(async () => chat.sendChat(`@Conclave ${question}`));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 };
+const answerForEveryone = (content: string) =>
+  [
+    { type: "delta", delta: content },
+    { type: "done", relay: { content, done: true } },
+  ]
+    .map(sse)
+    .join("");
 const hostAsksToRemove = (name: string, before: object[] = []) =>
   hostAsks(`remove ${name}`, [...before, { type: "remove_person", name }].map(sse).join(""));
 
@@ -265,7 +272,7 @@ describe("the card that removes someone", () => {
     expect(container.textContent).toContain("Removed Sam.");
     expect(canReport()).toBe(false);
 
-    await hostAsks("when do we ship?", [{ type: "delta", delta: "On Friday." }, { type: "done" }].map(sse).join(""));
+    await hostAsks("when do we ship?", answerForEveryone("On Friday."));
     expect(canReport()).toBe(true);
   });
 
@@ -354,7 +361,7 @@ describe("what the next question tells the AI about a removal", () => {
   });
 
   it("still tells it about an ordinary answer", async () => {
-    await hostAsks("when do we ship?", [{ type: "delta", delta: "On Friday." }, { type: "done" }].map(sse).join(""));
+    await hostAsks("when do we ship?", answerForEveryone("On Friday."));
     expect((await askNext()).history).toMatchObject([
       { content: "@Conclave when do we ship?" },
       { isAssistant: true, content: "On Friday." },

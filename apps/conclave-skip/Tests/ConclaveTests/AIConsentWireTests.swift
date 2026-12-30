@@ -57,6 +57,17 @@ struct AIConsentWireTests {
         return fields as NSDictionary
     }
 
+    @Test func aQuestionThatWasAnsweredIsNeverSentAgain() async throws {
+        for reply in ["qa.delta", "qa.final"] {
+            let rig = try await running(assistant: ["OpenAI", "Anthropic"])
+            send("qa.ask", from: rig)
+            let id = try #require(rig.worker.messages.last?["id"] as? String)
+            rig.say(["type": reply, "id": id, "question": "What did we decide?", "answer": "Monday."])
+            rig.say(["type": "consent.required", "code": "ai_consent_required", "companies": ["sarvam"], "request": "qa.ask", "requestId": id])
+            #expect(rig.worker.sent == ["qa.ask"] && rig.consent.prompt == nil, "\(reply)")
+        }
+    }
+
     @Test func thePhoneKnowsEveryCompanyTheServerCanName() throws {
         #expect(AICompany.allCases.map(\.rawValue) == (try SafetyWire.load().companies))
     }

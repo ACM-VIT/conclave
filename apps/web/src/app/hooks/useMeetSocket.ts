@@ -1393,6 +1393,7 @@ export function useMeetSocket({
 
   const {
     socketRef,
+    sfuUrlRef,
     deviceRef,
     producerTransportRef,
     consumerTransportRef,
@@ -9100,8 +9101,19 @@ export function useMeetSocket({
                     const nextReactions = snapshot.reactions?.length
                       ? snapshot.reactions
                       : undefined;
-                    if (message.reactions === nextReactions) return message;
-                    return { ...message, reactions: nextReactions };
+                    const { isMissingFromRoom } =
+                      message as AssistantChatMessage;
+                    if (
+                      message.reactions === nextReactions &&
+                      !isMissingFromRoom
+                    ) {
+                      return message;
+                    }
+                    return {
+                      ...message,
+                      reactions: nextReactions,
+                      isMissingFromRoom: false,
+                    };
                   });
 
                   const seen = new Set(
@@ -10055,6 +10067,7 @@ export function useMeetSocket({
             );
 
             socketRef.current = socket;
+            sfuUrlRef.current = socketUrl;
             onSocketReady?.(socket);
           } catch (err) {
             if (
