@@ -96,42 +96,41 @@ internal fun AIUsePage(roomAI: RoomAIPresenter, use: RoomAIUse, reservation: Pad
     val on = status == RoomAIUseStatus.on
     val canChange = roomAI.canChange(use)
     val pending = roomAI.pending == use.rawValue
-    val enabled = canChange && !pending
+    val writing = use.writingFeatures.toList()
     LazyColumn(Modifier.fillMaxSize().testTag("ai.page.${use.rawValue}"), contentPadding = reservation) {
         item("enabled", "switch") {
-            ListItem(
-                headlineContent = { ConclaveText(conclaveString("ai_on_for_everyone"), line = "ai.enabled.title") },
-                trailingContent = {
-                    if (pending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                    else Switch(checked = on, onCheckedChange = null, enabled = enabled)
-                },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.heightIn(min = 56.dp).testTag("ai.enabled")
-                    .conclaveSwitch(value = on, enabled = enabled) { next -> roomAITask { roomAI.setEnabled(use, on = next) } },
-            )
+            if (canChange) {
+                AIEnabledItem(on, pending) { next -> roomAITask { roomAI.setEnabled(use, on = next) } }
+            } else {
+                ConclaveValueRow(conclaveString(AICopy.useName(use)), conclaveString(AICopy.statusName(status)), "ai.enabled")
+            }
         }
         if (on && use == RoomAIUse.notes) {
             item("listens", "nav") {
-                AIModelItem(roomAI, use, conclaveString("ai_listens_with"), listOf(RoomAIFeatureID.transcription), enabled)
+                AIModelItem(roomAI, use, conclaveString("ai_listens_with"), listOf(RoomAIFeatureID.transcription), canChange, pending)
             }
         }
-        val writing = use.writingFeatures.toList()
         if (on && writing.isNotEmpty()) {
             item("writes", "nav") {
-                AIModelItem(roomAI, use, conclaveString(if (use == RoomAIUse.notes) "ai_writes_with" else "ai_model"), writing, enabled)
+                AIModelItem(roomAI, use, conclaveString(if (use == RoomAIUse.notes) "ai_writes_with" else "ai_model"), writing, canChange, pending)
             }
         }
-        item("note", "footer") { AIUseNote(roomAI, use, canChange) }
+        if (roomAI.failure == use.rawValue) item("failure", "footer") { AIFailureText(roomAI) }
     }
 }
 
 @Composable
-private fun AIUseNote(roomAI: RoomAIPresenter, use: RoomAIUse, canChange: Boolean) {
-    if (roomAI.failure == use.rawValue) {
-        AIFailureText(roomAI)
-    } else if (!canChange) {
-        ConclaveSectionFooter(text = conclaveString("ai_only_host"), identifier = "ai.readOnly")
-    }
+private fun AIEnabledItem(on: Boolean, pending: Boolean, onChange: (Boolean) -> Unit) {
+    ListItem(
+        headlineContent = { ConclaveText(conclaveString("ai_on_for_everyone"), line = "ai.enabled.title") },
+        trailingContent = {
+            if (pending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+            else Switch(checked = on, onCheckedChange = null)
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+        modifier = Modifier.heightIn(min = 56.dp).testTag("ai.enabled")
+            .conclaveSwitch(value = on, enabled = !pending, onValueChange = onChange),
+    )
 }
 
 @Composable
@@ -143,13 +142,20 @@ private fun AIFailureText(roomAI: RoomAIPresenter) {
 }
 
 @Composable
-private fun AIModelItem(roomAI: RoomAIPresenter, use: RoomAIUse, title: String, features: List<RoomAIFeatureID>, enabled: Boolean) {
+private fun AIModelItem(
+    roomAI: RoomAIPresenter, use: RoomAIUse, title: String, features: List<RoomAIFeatureID>, canChange: Boolean, pending: Boolean,
+) {
     val first = features.first()
     var choosing by remember { mutableStateOf(false) }
     val current = RoomAIPolicy.model(first, roomAI.state)
     val options = RoomAIPolicy.models(first, roomAI.state).toList().map { SettingsChoice(it.id, it.label) }
     val identifier = "ai.model.${first.rawValue}"
-    SettingsNavItem(title, options.firstOrNull { it.value == current }?.title ?: current, identifier, enabled = enabled) { choosing = true }
+    val value = options.firstOrNull { it.value == current }?.title ?: current
+    if (!canChange) {
+        ConclaveValueRow(title, value, identifier)
+        return
+    }
+    SettingsNavItem(title, value, identifier, enabled = !pending) { choosing = true }
     if (choosing) {
         SettingsChoiceDialog(title, options, current, "$identifier.dialog", onSelect = { model ->
             choosing = false

@@ -74,23 +74,28 @@ private struct AIUseSettings: View {
         let canChange = roomAI.canChange(use)
         let isPending = roomAI.pending == use.rawValue
         Section {
-            Toggle(isOn: Binding(get: { isOn }, set: { on in Task { await roomAI.setEnabled(use, on: on) } })) {
-                HStack(spacing: 8) {
-                    Text(ConclaveStrings.text("On for Everyone"))
-                    Spacer(minLength: 0)
-                    if isPending { ProgressView().accessibilityHidden(true) }
+            if canChange {
+                Toggle(isOn: Binding(get: { isOn }, set: { on in Task { await roomAI.setEnabled(use, on: on) } })) {
+                    HStack(spacing: 8) {
+                        Text(ConclaveStrings.text("On for Everyone"))
+                        Spacer(minLength: 0)
+                        if isPending { ProgressView().accessibilityHidden(true) }
+                    }
                 }
+                .accessibilityIdentifier("ai.enabled")
+            } else {
+                LabeledContent(AICopy.use(use), value: AICopy.status(roomAI.status(use)))
+                    .accessibilityIdentifier("ai.enabled")
             }
-            .accessibilityIdentifier("ai.enabled")
             if isOn {
                 if use == RoomAIUse.notes {
                     AIModelPicker(roomAI: roomAI, use: use, title: ConclaveStrings.text("Listens With"),
-                                  features: [RoomAIFeatureID.transcription])
+                                  features: [RoomAIFeatureID.transcription], canChange: canChange)
                 }
                 if !use.writingFeatures.isEmpty {
                     AIModelPicker(roomAI: roomAI, use: use,
                                   title: use == RoomAIUse.notes ? ConclaveStrings.text("Writes With") : ConclaveStrings.text("Model"),
-                                  features: use.writingFeatures)
+                                  features: use.writingFeatures, canChange: canChange)
                 }
             }
         } footer: {
@@ -98,12 +103,9 @@ private struct AIUseSettings: View {
                 Text(roomAI.failureText.isEmpty ? AICopy.notSaved() : roomAI.failureText)
                     .foregroundStyle(Color(uiColor: .systemRed))
                     .accessibilityIdentifier("ai.failure")
-            } else if !canChange {
-                Text(ConclaveStrings.text("Only a host can change this."))
-                    .accessibilityIdentifier("ai.readOnly")
             }
         }
-        .disabled(!canChange || isPending)
+        .disabled(isPending)
     }
 }
 
@@ -112,18 +114,26 @@ private struct AIModelPicker: View {
     let use: RoomAIUse
     let title: String
     let features: [RoomAIFeatureID]
+    let canChange: Bool
 
     var body: some View {
         if let first = features.first {
-            Picker(title, selection: Binding(get: { RoomAIPolicy.model(first, in: roomAI.state) }, set: { model in
-                Task { await roomAI.setModel(use, features: features, model: model) }
-            })) {
-                ForEach(RoomAIPolicy.models(first, in: roomAI.state)) { model in
-                    Text(model.label).tag(model.id)
+            let current = RoomAIPolicy.model(first, in: roomAI.state)
+            let models = RoomAIPolicy.models(first, in: roomAI.state)
+            if canChange {
+                Picker(title, selection: Binding(get: { current }, set: { model in
+                    Task { await roomAI.setModel(use, features: features, model: model) }
+                })) {
+                    ForEach(models) { model in
+                        Text(model.label).tag(model.id)
+                    }
                 }
+                .pickerStyle(.menu)
+                .accessibilityIdentifier("ai.model." + first.rawValue)
+            } else {
+                LabeledContent(title, value: models.first { $0.id == current }?.label ?? current)
+                    .accessibilityIdentifier("ai.model." + first.rawValue)
             }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("ai.model." + first.rawValue)
         }
     }
 }

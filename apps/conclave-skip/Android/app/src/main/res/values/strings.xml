@@ -1558,7 +1558,6 @@
     <string name="ai_writes_with">Writes with</string>
     <string name="ai_model">Model</string>
     <string name="ai_on_for_everyone">On for everyone</string>
-    <string name="ai_only_host">Only a host can change this.</string>
     <string name="ai_paste_key">Paste your %1$s key</string>
     <string name="ai_company_key">%1$s key</string>
     <string name="ai_either">%1$s or %2$s</string>

@@ -7318,9 +7318,6 @@
     "On for Everyone" : {
       "extractionState" : "manual"
     },
-    "Only a host can change this." : {
-      "extractionState" : "manual"
-    },
     "Paste your %@ key" : {
       "extractionState" : "manual"
     },
