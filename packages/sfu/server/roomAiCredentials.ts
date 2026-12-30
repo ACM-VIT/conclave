@@ -33,6 +33,8 @@ export class RoomAiCredentials {
   #assistantModel: string | null = null;
   #features: RoomAiFeatureSettings = {};
   #keyRevision = 0;
+  #lastOperation = 0;
+  #storedOperations = new Map<RoomAiProvider, number>();
 
   get keyRevision(): number {
     return this.#keyRevision;
@@ -156,6 +158,11 @@ export class RoomAiCredentials {
     this.assertOwner(provider, actorId, isHost);
   }
 
+  beginKeyCheck(provider: RoomAiProvider, apiKey: string, actorId: string, isHost: boolean): number {
+    this.assertCanSet(provider, apiKey, actorId, isHost);
+    return ++this.#lastOperation;
+  }
+
   set(
     provider: RoomAiProvider,
     input: string,
@@ -163,9 +170,13 @@ export class RoomAiCredentials {
     isHost: boolean,
     env: AiEnvironment = {},
     textModel: string | null = isTextProvider(provider) ? defaultTextModel(provider) : null,
+    operation: number = ++this.#lastOperation,
   ): void {
     const apiKey = input.trim();
     this.assertCanSet(provider, apiKey, actorId, isHost);
+    if (operation < (this.#storedOperations.get(provider) ?? 0))
+      throw new Error("This key changed while yours was checked. Try again.");
+    this.#storedOperations.set(provider, operation);
     this.#keys.set(provider, { apiKey, ownerId: actorId, textModel });
     ++this.#keyRevision;
     if (isTextProvider(provider)) this.#catalogs.delete(provider);
@@ -180,6 +191,7 @@ export class RoomAiCredentials {
 
   remove(provider: RoomAiProvider, actorId: string, isHost: boolean): void {
     this.assertOwner(provider, actorId, isHost);
+    this.#storedOperations.set(provider, ++this.#lastOperation);
     this.#keys.delete(provider);
     ++this.#keyRevision;
     if (isTextProvider(provider)) this.#catalogs.delete(provider);
@@ -215,6 +227,8 @@ export class RoomAiCredentials {
   }
 
   clear(): void {
+    const operation = ++this.#lastOperation;
+    for (const provider of ROOM_AI_PROVIDERS) this.#storedOperations.set(provider, operation);
     this.#keys.clear();
     ++this.#keyRevision;
     this.#catalogs.clear();

@@ -164,6 +164,30 @@ describe("room AI credentials", () => {
     expect(room.aiCredentials.get("anthropic")).toBeUndefined();
   });
 
+  it("keeps the latest key change when an older check finishes after it", async () => {
+    const pending = new Map<string, () => void>();
+    vi.stubGlobal("fetch", vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((resolve) => {
+      const key = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
+      pending.set(key, () => resolve(Response.json({ data: [{ id: "gpt-6.1-sol" }] })));
+    })));
+    const { room, configure } = joined();
+    room.aiCredentials.set("openai", "sk-saved", "member", false);
+
+    const removedMeanwhile = configure({ provider: "openai", apiKey: "sk-late" });
+    expect(await configure({ provider: "openai", remove: true })).not.toHaveProperty("error");
+    pending.get("sk-late")!();
+    expect(await removedMeanwhile).toEqual({ error: expect.stringContaining("changed while") as unknown });
+    expect(room.aiCredentials.get("openai")).toBeUndefined();
+
+    const older = configure({ provider: "openai", apiKey: "sk-older" });
+    const newer = configure({ provider: "openai", apiKey: "sk-newer" });
+    pending.get("sk-newer")!();
+    expect(await newer).not.toHaveProperty("error");
+    pending.get("sk-older")!();
+    expect(await older).toEqual({ error: expect.stringContaining("changed while") as unknown });
+    expect(room.aiCredentials.get("openai")).toBe("sk-newer");
+  });
+
   it("keeps the first saved room model when concurrent key shares suggest different initial models", async () => {
     const pending: Array<() => void> = [];
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [] }))))));

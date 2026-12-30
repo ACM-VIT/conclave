@@ -184,7 +184,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           room.aiCredentials.remove(provider, client.id, isHost());
         } else if (typeof data.apiKey === "string") {
           const apiKey = data.apiKey.trim();
-          room.aiCredentials.assertCanSet(provider, apiKey, client.id, isHost());
+          const operation = room.aiCredentials.beginKeyCheck(provider, apiKey, client.id, isHost());
           const check = await checkProviderKey({ provider, apiKey, env });
           const current = active();
           if (current?.room !== room || current.client !== client)
@@ -193,7 +193,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           if (check.result !== "accepted")
             throw new Error(check.result === "rejected" ? `${label} didn't accept this key.` : `Couldn't reach ${label}. Try again.`);
           const choosesModel = appliesRequestedModel();
-          room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, model === null ? null : check.model);
+          room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, model === null ? null : check.model, operation);
           if (choosesModel && typeof model === "string")
             room.aiCredentials.setModel(model, client.id, isHost(), env);
         } else if (typeof model !== "string") {
