@@ -35,6 +35,7 @@ export type PageCursorsOptions = {
   gapMs: () => number;
   isPressing: (personId: string) => boolean;
   onQuiet: (personId: string) => void;
+  onGone: (personId: string) => void;
 };
 
 const isTyping = (input: SharedBrowserInput): boolean =>
@@ -81,6 +82,7 @@ export class PageCursors {
   remove(personId: string): void {
     if (!this.people.has(personId)) return;
     this.quieten(personId);
+    this.options.onGone(personId);
     this.people.delete(personId);
     this.haveOwnersChanged = true;
     this.schedule();

@@ -12,6 +12,7 @@ import { BrowserAssets } from "./browserAssets.js";
 import { EngineLink, type OpenEngineLine } from "./engineLink.js";
 import type { EngineNews, EngineSettings } from "./engineProtocol.js";
 import { PageCursors, type PagePerson, type TellViewers } from "./pageCursors.js";
+import { PageKeys } from "./pageKeys.js";
 import { PageMouse, type PageInput } from "./pageMouse.js";
 
 const CURSOR_MESSAGES_PER_SECOND = 1_000;
@@ -40,6 +41,7 @@ type LaunchRequest = {
 };
 
 type RoomBrowser = {
+  launch: number;
   roomId: string;
   url: string;
   controllerUserId: string;
@@ -48,6 +50,7 @@ type RoomBrowser = {
   viewers: Map<string, BrowserViewer>;
   seats: Map<string, string>;
   mouse: PageMouse;
+  keys: PageKeys;
   cursors: PageCursors;
   stopFollowingSeats: () => void;
 };
@@ -65,6 +68,7 @@ export class KitesurfBrowsers {
   private readonly rooms = new Map<string, RoomBrowser>();
   private readonly engine: EngineLink;
   private seatCount = 0;
+  private launchCount = 0;
 
   constructor(
     settings: () => EngineSettings,
@@ -88,16 +92,20 @@ export class KitesurfBrowsers {
   }
 
   async launch({ channelId, size, tellViewers, onSeatsChanged, ...request }: LaunchRequest): Promise<void> {
+    const launch = (this.launchCount += 1);
     const mouse = new PageMouse();
+    const keys = new PageKeys();
     const cursors = new PageCursors({
       viewers: () => this.presentViewers(channelId),
       tell: tellViewers,
       gapMs: () => this.cursorGapMs(),
       isPressing: (personId) => mouse.isPressedBy(personId),
       onQuiet: (personId) => this.pass(channelId, mouse.release(personId)),
+      onGone: (personId) => this.pass(channelId, keys.release(personId)),
     });
     const room: RoomBrowser = {
       ...request,
+      launch,
       page: {
         status: "starting",
         title: "",
@@ -110,13 +118,14 @@ export class KitesurfBrowsers {
       viewers: new Map(),
       seats: new Map(),
       mouse,
+      keys,
       cursors,
       stopFollowingSeats: onSeatsChanged(() => cursors.review()),
     };
     this.rooms.set(channelId, room);
     room.announce("browser:state", stateOf(room));
     try {
-      await this.engine.ask({ type: "launch", room: channelId, address: room.url, size });
+      await this.engine.ask({ type: "launch", room: channelId, launch, address: room.url, size });
     } catch (error) {
       if (this.rooms.get(channelId) === room) {
         this.forget(channelId, room);
@@ -152,6 +161,7 @@ export class KitesurfBrowsers {
   input(channelId: string, person: PagePerson, inputs: SharedBrowserInput[]): void {
     const room = this.rooms.get(channelId);
     if (!room) return;
+    room.keys.follow(person.id, inputs);
     this.pass(channelId, room.mouse.take(person.id, inputs));
     room.cursors.follow(person, inputs);
   }
@@ -257,6 +267,7 @@ export class KitesurfBrowsers {
   }
 
   private hear(news: EngineNews): void {
+    if ("room" in news && this.rooms.get(news.room)?.launch !== news.launch) return;
     switch (news.type) {
       case "status":
         this.learn(news.room, { page: { status: news.status } });
@@ -264,8 +275,10 @@ export class KitesurfBrowsers {
       case "facts":
         this.learnFacts(news.room, news.facts);
         return;
+      case "rendererFile":
+        this.assets.addRenderer(news.sha256, news.compressed);
+        return;
       case "renderer":
-        if (news.compressed) this.assets.addRenderer(news.sha256, news.compressed);
         this.learn(news.room, { page: { renderer: news.sha256 } });
         return;
       case "font":
