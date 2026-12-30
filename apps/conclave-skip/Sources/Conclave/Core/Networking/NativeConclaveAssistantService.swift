@@ -21,7 +21,7 @@ struct NativeConclaveAssistantError: LocalizedError, Equatable {
     var errorDescription: String? { message }
 }
 
-struct AIConsentRefused: Error {}
+struct AssistantQuestionDropped: Error {}
 
 struct ConclaveAssistantRelayTask: Codable, Equatable {
     let id: String
@@ -170,7 +170,7 @@ enum ConclaveAssistantHistoryPolicy {
         for message in messages {
             if message.isDirect { continue }
             if message.gif != nil || message.image != nil { continue }
-            if message.sendStatus?.delivery == ChatMessageDelivery.failed { continue }
+            if message.sendStatus != nil { continue }
             if excludedIds.contains(message.id) { continue }
             let content = message.content.trimmingCharacters(in: .whitespacesAndNewlines)
             if content.isEmpty { continue }
@@ -264,17 +264,41 @@ enum NativeConclaveAssistantService {
     static func ask(
         answerId: String,
         question: String,
-        relayToken: String,
         history: [ConclaveAssistantHistoryItem],
         transcript: String = "",
         transcriptActive: Bool = false,
         consent: AIConsentPresenter,
+        authorize: () async throws -> String,
         baseURL: URL? = NativeAuthService.resolveAppBaseURL(),
         onEvent: @escaping NativeConclaveAssistantEventHandler
     ) async throws -> NativeConclaveAssistantResult {
-        guard await consent.confirmsAssistant() else { throw AIConsentRefused() }
-        let request = try makeRequest(answerId: answerId, question: question, relayToken: relayToken, history: history,
-                                      transcript: transcript, transcriptActive: transcriptActive, baseURL: baseURL)
+        var named: [AICompany] = []
+        while !Task.isCancelled {
+            let answer = await consent.confirmsAssistant(named: named.map { company in company.label })
+            if answer == AIConsentAnswer.no { throw AssistantQuestionDropped() }
+            if answer == AIConsentAnswer.neverAsked {
+                throw NativeConclaveAssistantError(message: genericFailureMessage, requiresApiKey: false)
+            }
+            let relayToken = try await authorize()
+            guard await consent.isAssistantAgreed() else { continue }
+            let agreed = await consent.agreed(AIConsentKind.assistant)
+            let body = NativeConclaveAssistantRequestBody(answerId: answerId, question: question, history: history,
+                                                          transcript: transcript, transcriptActive: transcriptActive,
+                                                          agreedCompanies: agreed.map { company in company.rawValue })
+            do {
+                return try await stream(try makeRequest(body, relayToken: relayToken, baseURL: baseURL), onEvent: onEvent)
+            } catch let refusal as AIConsentRequired {
+                named = refusal.companies
+                guard AIConsentRefusal.canAskAgain(named: named, agreed: agreed) else {
+                    throw NativeConclaveAssistantError(message: AIConsentRefusal.unsolvedMessage, requiresApiKey: false)
+                }
+            }
+        }
+        throw AssistantQuestionDropped()
+    }
+
+    private static func stream(_ request: URLRequest,
+                               onEvent: @escaping NativeConclaveAssistantEventHandler) async throws -> NativeConclaveAssistantResult {
         guard let url = request.url else {
             throw NativeConclaveAssistantError(message: "Conclave AI endpoint is not configured.", requiresApiKey: false)
         }
@@ -408,15 +432,7 @@ enum NativeConclaveAssistantService {
         return rawMessage
     }
 
-    private static func makeRequest(
-        answerId: String,
-        question: String,
-        relayToken: String,
-        history: [ConclaveAssistantHistoryItem],
-        transcript: String,
-        transcriptActive: Bool,
-        baseURL: URL?
-    ) throws -> URLRequest {
+    private static func makeRequest(_ body: NativeConclaveAssistantRequestBody, relayToken: String, baseURL: URL?) throws -> URLRequest {
         guard let url = assistantURL(baseURL: baseURL) else {
             throw NativeConclaveAssistantError(message: "Conclave AI endpoint is not configured.", requiresApiKey: false)
         }
@@ -426,19 +442,14 @@ enum NativeConclaveAssistantService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         request.setValue("Bearer \(relayToken)", forHTTPHeaderField: "Authorization")
-        request.httpBody = try JSONEncoder().encode(NativeConclaveAssistantRequestBody(
-            answerId: answerId,
-            question: question,
-            history: history,
-            transcript: transcript,
-            transcriptActive: transcriptActive
-        ))
+        request.httpBody = try JSONEncoder().encode(body)
         NativeCookieSupport.attachCookies(to: &request)
         return request
     }
 
-    private static func assistantError(from data: Data, statusCode: Int) -> NativeConclaveAssistantError {
+    private static func assistantError(from data: Data, statusCode: Int) -> Error {
         let response = try? JSONDecoder().decode(NativeConclaveAssistantErrorResponse.self, from: data)
+        if response?.code == AIConsentRefusal.code { return AIConsentRequired(companies: AIConsentRefusal.companies(in: data)) }
         let responseMessage = response?.error?.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
         let message = responseMessage?.isEmpty == false ? responseMessage : nil
         return NativeConclaveAssistantError(
@@ -454,6 +465,7 @@ struct NativeConclaveAssistantRequestBody: Codable {
     let history: [ConclaveAssistantHistoryItem]
     let transcript: String
     let transcriptActive: Bool
+    let agreedCompanies: [String]
 }
 
 struct NativeConclaveAssistantWireEvent: Decodable {

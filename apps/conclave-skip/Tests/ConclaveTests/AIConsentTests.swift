@@ -64,8 +64,8 @@ struct AIConsentTests {
         #expect(started == 1 && first.prompt == nil)
 
         let later = consent(defaults)
-        #expect(later.allowsLiveNotes(options: options(openAITranscribe, gpt), proceed: {}))
-        #expect(!later.allowsLiveNotes(options: options(sarvam, gpt), proceed: {}))
+        #expect(later.allowsLiveNotes(options: options(openAITranscribe, gpt), host: nil, proceed: {}))
+        #expect(!later.allowsLiveNotes(options: options(sarvam, gpt), host: nil, proceed: {}))
         #expect(later.prompt?.providers == ["Sarvam", "OpenAI"], "a new provider asks again and names everyone")
         #expect(!later.allowsAssistant(host: .chat, proceed: {}), "a yes to live notes is not a yes to a question")
     }
@@ -77,26 +77,14 @@ struct AIConsentTests {
         chat.onCommand = { log.append($0) }
         #expect(chat.send(text: "hello") == .dispatched && gate.prompt == nil)
         log = []
-        #expect(chat.send(text: "@Conclave summarize") == .awaitingConsent)
+        #expect(chat.send(text: "@Conclave summarize") == .held)
         #expect(log.isEmpty && gate.prompt(on: .chat)?.kind == .assistant)
         gate.cancel(id: try #require(gate.prompt).id)
         #expect(log.isEmpty)
-
-        var resumed = 0
-        #expect(chat.send(text: "@Conclave summarize", afterConsent: { resumed += 1 }) == .awaitingConsent)
-        gate.accept(id: try #require(gate.prompt).id)
-        #expect(resumed == 1 && log.isEmpty, "the composer sends its own draft again")
-        #expect(chat.send(text: "@Conclave summarize") == .dispatched && log.count == 1)
-    }
-
-    @Test func aQuestionSentWithoutAComposerResumesByItself() throws {
-        let gate = consent()
-        let chat = ChatPoliciesTests.presenter(ChatPoliciesTests.inputs([]), aiConsent: gate)
-        var log: [ChatCommandRequest] = []
-        chat.onCommand = { log.append($0) }
-        #expect(chat.send(text: "@Conclave summarize") == .awaitingConsent)
+        #expect(chat.send(text: "@Conclave summarize") == .held)
         gate.accept(id: try #require(gate.prompt).id)
         #expect(log.count == 1)
+        #expect(chat.send(text: "@Conclave summarize") == .dispatched && log.count == 2)
     }
 
     @Test func liveNotesStartOnlyAfterTheAnswerForGuestsToo() throws {
@@ -140,8 +128,8 @@ struct AIConsentTests {
         #expect(!gate.allowsAssistant(host: .stage, proceed: { Issue.record("the panel closed") }))
         gate.hostDidClose(.stage)
         var sent = 0
-        #expect(!gate.allowsAssistant(host: .transcript, proceed: { Issue.record("a second tap replaces the first") }))
-        #expect(!gate.allowsAssistant(host: .transcript, proceed: { sent += 1 }))
+        #expect(!gate.allowsAssistant(host: .transcript, key: "recap", proceed: { Issue.record("a second tap replaces the first") }))
+        #expect(!gate.allowsAssistant(host: .transcript, key: "recap", proceed: { sent += 1 }))
         await Task.yield()
         gate.applyRoom(AIConsentFixtures.room)
         #expect(sent == 1 && gate.prompt == nil)

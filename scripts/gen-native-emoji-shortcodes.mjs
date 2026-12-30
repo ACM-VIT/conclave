@@ -13,7 +13,7 @@ const outPath = resolve(
 
 const PORTED_PATTERNS = {
   SHORTCODE_PATTERN: "/:([a-z0-9_+-]{1,40}):/gi",
-  DIRECT_MESSAGE_PREFIX_PATTERN: "/^(\\s*(?:@\\S+|\\/dm\\s+\\S+))([\\s\\S]*)$/i",
+  VERBATIM_DM_RECIPIENT_PATTERN: "/^(\\s*(?:@\\S+|\\/dm\\s+\\S+))([\\s\\S]*)$/i",
 };
 
 function objectLiteral(source, name) {

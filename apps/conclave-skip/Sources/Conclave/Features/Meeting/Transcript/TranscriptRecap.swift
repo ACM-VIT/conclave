@@ -47,6 +47,7 @@ final class RecapCoordinator {
     private(set) var phase = RecapPhase.idle
 
     private(set) var isPostingBeforeEnd = false
+    private(set) var endFailure = 0
 
     private(set) var requestedAtMillis = 0.0
     private(set) var requestedAnswerId = ""
@@ -67,6 +68,7 @@ final class RecapCoordinator {
     private var capTask: Task<Void, Never>? = nil
     private var generation = 0
     private var isTimeHeld = false
+    private var failedEnds = 0
 
     init() {}
 
@@ -89,12 +91,10 @@ final class RecapCoordinator {
         requestedAnswerId = answerId
         requestedAtMillis = now()
         isPostingBeforeEnd = ending
+        endFailure = 0
         phase = RecapPhase.posting
         guard let send = sendRecap, send(answerId) else {
-            isPostingBeforeEnd = false
-            requestedAnswerId = ""
-            cancelCap()
-            setPhase(RecapPhase.failed)
+            fail()
             return false
         }
         postCount += 1
@@ -114,13 +114,17 @@ final class RecapCoordinator {
         guard !answerId.isEmpty, answerId == requestedAnswerId else { return }
         if phase != RecapPhase.posting && !isPostingBeforeEnd { return }
         if atMillis + 1.0 < requestedAtMillis { return }
+        if failed {
+            fail()
+            return
+        }
         if isPostingBeforeEnd {
             finishEnd()
             return
         }
         cancelCap()
         requestedAnswerId = ""
-        setPhase(failed ? RecapPhase.failed : RecapPhase.posted)
+        setPhase(RecapPhase.posted)
     }
 
     func holdTime(_ isHeld: Bool) {
@@ -136,12 +140,7 @@ final class RecapCoordinator {
             armCap()
             return
         }
-        if isPostingBeforeEnd {
-            finishEnd()
-            return
-        }
-        cancelCap()
-        setPhase(RecapPhase.failed)
+        fail()
     }
 
     func reset() {
@@ -150,6 +149,7 @@ final class RecapCoordinator {
         let changed = phase != RecapPhase.idle || isPostingBeforeEnd
         phase = RecapPhase.idle
         isPostingBeforeEnd = false
+        endFailure = 0
         requestedAtMillis = 0.0
         requestedAnswerId = ""
         if changed { onChange?() }
@@ -163,6 +163,17 @@ final class RecapCoordinator {
         endCount += 1
         onChange?()
         endCall?()
+    }
+
+    private func fail() {
+        if isPostingBeforeEnd {
+            failedEnds += 1
+            endFailure = failedEnds
+        }
+        cancelCap()
+        requestedAnswerId = ""
+        isPostingBeforeEnd = false
+        setPhase(RecapPhase.failed)
     }
 
     private func setPhase(_ next: RecapPhase) {

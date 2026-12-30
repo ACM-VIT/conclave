@@ -407,7 +407,7 @@ final class TranscriptFixtureDriver {
         state.sessionStatus = "live"
         state.controllerUserId = controller
         state.controllerName = TranscriptFixtureScript.name(controller)
-        state.applySessionStartedAt(TranscriptFixtureScript.baseMillis)
+        state.followNotes(roomId: TranscriptFixtureScript.roomId, status: "live", startedAtMillis: TranscriptFixtureScript.baseMillis)
         let finals = TranscriptFixtureScript.finals(count: count)
         var partials: [TranscriptSegmentModel] = []
         if let last = finals.last {

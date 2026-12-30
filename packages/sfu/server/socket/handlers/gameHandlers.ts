@@ -5,18 +5,30 @@ import { config as sfuConfig } from "../../../config/config.js";
 import { resolveAiFeatureSettings } from "@conclave/ai/room-settings";
 import type { Room } from "../../../config/classes/Room.js";
 import { GameSession, type GameMoveResult } from "../../games/engine.js";
-import { createGameDecider } from "../../games/decisions.js";
+import { createGameDecider, gameDecisionCompany } from "../../games/decisions.js";
+import {
+  agreedCompaniesSchema,
+  aiConsentRefusal,
+  type AiConsentCompany,
+} from "@conclave/meeting-core/ai-consent";
 import type { AiEnvironment } from "@conclave/ai/models";
-import { GameContentGenerationError, gameContentTopic } from "../../games/aiContent.js";
+import {
+  GameContentGenerationError,
+  gameContentCompany,
+  gameContentTopic,
+} from "../../games/aiContent.js";
 import { normalizeConfig } from "../../games/config.js";
 import { getGameCatalog, getGameModule } from "../../games/registry.js";
 import type {
   GameCatalogEntry,
+  GameConfig,
   GameEndResponse,
   GameJoinResponse,
+  GameModule,
   GameMoveData,
   GameMoveResponse,
   GamePlayer,
+  GamePublicState,
   GameStartData,
   GameStartResponse,
   GameStateResponse,
@@ -30,7 +42,6 @@ import type { Server as SocketIOServer, Socket } from "socket.io";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { respond } from "./ack.js";
-import { randomUUID } from "crypto";
 import {
   captureGameEvent,
   registerGameCatalog,
@@ -53,10 +64,9 @@ const normalizeGameId = (value: unknown): string | null => {
   return id;
 };
 
-const TEXT_TOPIC_OPTION_ID = "topic";
+const AI_FREE_TEXT_TOPIC_OPTION_ID = "topic";
 
 type PlayAnalytics = {
-  instanceId: string;
   gameId: string;
   startedAtMs: number;
   playerCount: number;
@@ -87,10 +97,37 @@ const roomGameAiEnvironment = (room: Room): AiEnvironment => ({
     : {}),
 });
 
+const questionCompanies = (
+  module: GameModule,
+  gameConfig: GameConfig,
+  aiEnvironment: AiEnvironment,
+): AiConsentCompany[] => {
+  const writer = module.generateContent ? gameContentCompany(gameConfig, aiEnvironment) : null;
+  if (!writer) return [];
+  const checker = module.checksGeneratedContent ? gameDecisionCompany(aiEnvironment) : null;
+  return checker ? [writer, checker] : [writer];
+};
+
+const answerJudge = (room: Room, session: GameSession) => {
+  if (!session.module.prepareMove) return null;
+  const aiEnvironment = roomGameAiEnvironment(room);
+  const company = gameDecisionCompany(aiEnvironment);
+  return company && session.topicMayGoTo(company) ? { company, aiEnvironment } : null;
+};
+
+const publicGameState = (room: Room, session: GameSession, now: number): GamePublicState => {
+  const judge = answerJudge(room, session);
+  return {
+    ...session.getPublicState(now),
+    instanceId: session.instanceId,
+    ...(judge ? { answersGoTo: judge.company } : {}),
+  };
+};
+
 const stableDistinctId = (room: Room, clientId: string): string =>
   analyticsDistinctId(room.userKeysById.get(clientId) ?? clientId);
 
-const buildConfigProps = (
+const buildAnalyticsConfigProperties = (
   gameId: string,
   config: Record<string, number | string> | undefined,
 ): AnalyticsProperties => {
@@ -103,7 +140,7 @@ const buildConfigProps = (
       if (typeof value === "number") props[`config_${opt.id}`] = value;
     } else if (opt.type === "select") {
       if (typeof value === "string") props[`config_${opt.id}`] = value;
-    } else if (opt.id === TEXT_TOPIC_OPTION_ID) {
+    } else if (opt.id === AI_FREE_TEXT_TOPIC_OPTION_ID) {
       props.has_topic = typeof value === "string" && value.trim().length > 0;
     } else {
       props[`has_${opt.id}`] =
@@ -179,7 +216,7 @@ const broadcastGame = (io: SocketIOServer, room: Room): void => {
   const session = syncGameSessionRoomMembership(room);
   if (!session) return;
   const now = Date.now();
-  io.to(room.channelId).emit("game:state", session.getPublicState(now));
+  io.to(room.channelId).emit("game:state", publicGameState(room, session, now));
   for (const player of session.getPlayers()) {
     const client = room.clients.get(player.id);
     if (!client) continue;
@@ -197,6 +234,10 @@ const broadcastGame = (io: SocketIOServer, room: Room): void => {
       });
     }
   }
+};
+
+export const refreshGameCompany = (io: SocketIOServer, room: Room): void => {
+  if (room.gameSession?.module.prepareMove) broadcastGame(io, room);
 };
 
 const buildVoteState = (room: Room): GameVoteState | null => {
@@ -252,7 +293,7 @@ const buildGameStateResponse = (
   const now = Date.now();
   const response: GameStateResponse = {
     active: true,
-    public: session.getPublicState(now),
+    public: publicGameState(room, session, now),
     vote,
     selfId,
   };
@@ -316,7 +357,7 @@ const maybeCaptureGameFinished = (room: Room): void => {
     distinctId: stableDistinctId(room, session.hostId),
     roomKey: room.channelId,
     properties: {
-      instance_id: play.instanceId,
+      instance_id: session.instanceId,
       game_id: play.gameId,
       player_count: play.playerCount,
       duration_ms: now - play.startedAtMs,
@@ -378,6 +419,16 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
         respond(callback, {success: false, error: "A game is already starting."});
         return;
       }
+      const aiEnvironment = roomGameAiEnvironment(room);
+      const agreed = agreedCompaniesSchema.safeParse(data?.agreedCompanies).data ?? [];
+      const refusal = aiConsentRefusal(
+        questionCompanies(module, gameConfig, aiEnvironment),
+        agreed,
+      );
+      if (refusal) {
+        respond(callback, { success: false, ...refusal });
+        return;
+      }
       const generation = new AbortController();
       room.gameGeneration = {controller: generation, requestedBy: hostId};
       try {
@@ -388,7 +439,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
             content = await module.generateContent({
               signal: generation.signal,
               players,
-              aiEnvironment: roomGameAiEnvironment(room),
+              aiEnvironment,
               config: gameConfig,
               now: Date.now(),
             });
@@ -443,6 +494,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
             hostId,
             config: gameConfig,
             content,
+            topicCompanies: gameContentTopic(gameConfig) ? agreed : null,
           });
         } catch (error) {
           Logger.error("[Games] failed to start", error);
@@ -454,7 +506,6 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
         const session = room.gameSession;
         const startedAtMs = Date.now();
         const play: PlayAnalytics = {
-          instanceId: randomUUID(),
           gameId,
           startedAtMs,
           playerCount: players.length,
@@ -467,11 +518,11 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
           distinctId: stableDistinctId(room, hostId),
           roomKey: room.channelId,
           properties: {
-            instance_id: play.instanceId,
+            instance_id: session.instanceId,
             game_id: gameId,
             player_count: play.playerCount,
             has_leaderboard: play.hasLeaderboard,
-            ...buildConfigProps(gameId, gameConfig),
+            ...buildAnalyticsConfigProperties(gameId, gameConfig),
           },
         });
 
@@ -482,7 +533,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
             distinctId: stableDistinctId(room, hostId),
             roomKey: room.channelId,
             properties: {
-              instance_id: play.instanceId,
+              instance_id: session.instanceId,
               game_id: gameId,
               candidate_count: resolvedVote.candidates.length,
               vote_count: Object.keys(resolvedVote.votes).length,
@@ -639,8 +690,11 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
       const receivedAt = Date.now();
       let verified: unknown = null;
       if (session.module.prepareMove) {
+        const judge = answerJudge(room, session);
+        const isAgreed = judge && !aiConsentRefusal([judge.company], data.agreedCompanies);
         const prepared = await session.prepareMove(playerId, data.type, data.payload, {
-          decide: createGameDecider(roomGameAiEnvironment(room)),
+          decide: isAgreed ? createGameDecider(judge.aiEnvironment) : null,
+          company: judge?.company ?? null,
           signal: new AbortController().signal,
           receivedAt,
           onError: (error) => Logger.warn("[Games] move check failed", describeDecisionError(error)),
@@ -734,7 +788,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
           distinctId: stableDistinctId(room, context.currentClient.id),
           roomKey: room.channelId,
           properties: {
-            instance_id: play.instanceId,
+            instance_id: session.instanceId,
             game_id: play.gameId,
             player_count: play.playerCount,
             duration_ms: now - play.startedAtMs,

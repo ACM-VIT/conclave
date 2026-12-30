@@ -92,10 +92,12 @@ final class MeetingShellPresenter {
         panels.afterSnapshotChanged = { [weak self] in
             self?.syncChatWithPanels()
         }
+        consent.isPanelMoving = { [weak self] in self?.panels.snapshot.isDismissing ?? false }
         consent.openHost = { [weak self] in
             guard let self else { return AIConsentHost.stage }
             if self.chatPanelIsCurrent { return AIConsentHost.chat }
-            return self.transcript.isPanelOpen ? AIConsentHost.transcript : AIConsentHost.stage
+            if self.transcript.isPanelOpen { return AIConsentHost.transcript }
+            return self.panelIsCurrent ? AIConsentHost.panel : AIConsentHost.stage
         }
     }
 
@@ -103,8 +105,10 @@ final class MeetingShellPresenter {
 
     var snapshotPublishCount: Int { publishCount }
 
+    private var panelIsCurrent: Bool { panels.snapshot.current != nil && !panels.snapshot.isDismissing }
+
     var chatPanelIsCurrent: Bool {
-        panels.snapshot.current?.panel == MeetingPanel.chat && !panels.snapshot.isDismissing
+        panels.snapshot.current?.panel == MeetingPanel.chat && panelIsCurrent
     }
 
     @ObservationIgnored private(set) var callSurfaceIsVisible = true
@@ -137,6 +141,7 @@ final class MeetingShellPresenter {
                 roomAI.hostDidClose(AIConsentHost.chat)
             }
         }
+        if panelIsCurrent { aiConsent.panelsChanged() } else { aiConsent.hostDidClose(AIConsentHost.panel) }
         guard chat.isShown != reportedChatShown else { return }
         reportedChatShown = chat.isShown
         onChatShownChanged?(chat.isShown)

@@ -35,24 +35,24 @@ struct LiveNotesToldCompaniesTests {
             viewModel.shell.aiConsent.applyRoom(try JSONDecoder().decode(RoomAIState.self, from: Data(json.utf8)))
         }
 
-        func agreeToStart(captions: String) throws -> [String] {
+        func agreeToStart(captions: String, isAccepted: Bool = true) throws -> [String] {
             let consent = viewModel.shell.aiConsent
             let options = TranscriptStartOptions(transcriptModel: captions, qaModel: LiveNotesToldCompaniesTests.gpt)
-            _ = consent.allowsLiveNotes(options: options, proceed: {})
+            _ = consent.allowsLiveNotes(options: options, host: nil, proceed: {})
             let prompt = try #require(consent.prompt)
             consent.accept(id: prompt.id)
-            #expect(consent.allowsLiveNotes(options: options, proceed: {}))
+            #expect(consent.allowsLiveNotes(options: options, host: nil, proceed: {}))
+            if isAccepted { consent.notesAccepted(prompt.providers, startedAt: 0) }
             return prompt.providers
         }
 
         func notice() -> String? {
             _ = center.applyState(viewModel.makeStageNoticeInputs(), nowMillis: 0)
-            guard let banner = center.banner, banner.kind == NoticeKind.liveNotesStarted else { return nil }
-            return banner.detail
+            return center.aiNotice?.detail
         }
 
         func tapOK() throws {
-            center.dismiss(id: try #require(center.banner).id, nowMillis: 0)
+            center.dismiss(id: try #require(center.aiNotice).id, nowMillis: 0)
             #expect(notice() == nil)
         }
     }
@@ -91,7 +91,7 @@ struct LiveNotesToldCompaniesTests {
 
     @Test func aStartThatLostToSomebodyElseStillSaysThatNotesAreOn() throws {
         let seat = Seat()
-        _ = try seat.agreeToStart(captions: Self.sarvam)
+        _ = try seat.agreeToStart(captions: Self.sarvam, isAccepted: false)
         seat.notes(captions: Self.sarvam, controller: "bob")
         #expect(seat.notice() == "Sarvam,OpenAI")
     }

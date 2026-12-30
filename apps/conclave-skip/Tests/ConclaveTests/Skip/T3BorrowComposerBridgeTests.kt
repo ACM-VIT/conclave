@@ -179,19 +179,20 @@ class T3BorrowComposerBridgeTests {
 
     @Test
     fun draftsSwitchAndSuggestionsInsertOnTheTextFieldState() {
-        val drafts = ChatDraftStore()
+        val presenter = ChatPresenter(aiConsent = AIConsentPresenter(defaults = IsolatedDefaults.make()))
+        val drafts = presenter.drafts
         drafts.setText("for avery", "room-a|avery")
         val state = TextFieldState()
-        chatSwitchDraft(state, drafts, "", false, "room-a|")
+        chatSwitchDraft(state, presenter, "", false, "room-a|")
         assertEquals("", state.text.toString())
         state.setTextAndPlaceCursorAtEnd("hello all")
 
-        chatSwitchDraft(state, drafts, "room-a|", true, "room-a|avery")
+        chatSwitchDraft(state, presenter, "room-a|", true, "room-a|avery")
         assertEquals("for avery", state.text.toString())
         assertEquals("hello all", drafts.text("room-a|"))
         assertEquals("the caret is at the end", 9, state.selection.start)
 
-        chatSwitchDraft(state, drafts, "room-a|avery", true, "room-a|robin")
+        chatSwitchDraft(state, presenter, "room-a|avery", true, "room-a|robin")
         assertEquals("for avery", state.text.toString())
         assertEquals("", drafts.text("room-a|avery"))
 
@@ -206,6 +207,27 @@ class T3BorrowComposerBridgeTests {
         assertEquals("@Conclave ", empty.text.toString())
         chatAppendInsert(empty, "")
         assertEquals("@Conclave ", empty.text.toString())
+    }
+
+    @Test
+    fun aRefusedQuestionReturnsToTheFieldOnlyWhenItIsEmpty() {
+        for (next in listOf("", "next message")) {
+            val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+            consent.applyRoom(RoomAIState(assistantModel = "claude-opus-5-5", features = null))
+            val presenter = ChatPresenter(aiConsent = consent)
+            presenter.apply(ChatInputs.make(callSession = 1, roomId = "room-a", localUserId = "you", localName = "You",
+                gate = ChatSendGate.allowed), change = ChatInputChange.policy)
+            val field = TextFieldState("@Conclave what now")
+            val key = presenter.composer.draftKey
+            assertEquals(ChatSendResult.held, presenter.send(text = field.text.toString()))
+            field.setTextAndPlaceCursorAtEnd(next)
+            chatTakeReturned(field, presenter, key)
+            assertEquals(next, field.text.toString())
+            consent.cancel(id = consent.prompt!!.id)
+            chatTakeReturned(field, presenter, key)
+            assertEquals(next.ifEmpty { "@Conclave what now" }, field.text.toString())
+            assertNull(presenter.returnedMessage)
+        }
     }
 
     @Test

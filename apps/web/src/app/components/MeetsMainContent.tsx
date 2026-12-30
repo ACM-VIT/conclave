@@ -31,6 +31,7 @@ import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
 import JoinScreen from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
+import type { ConfirmAiUse } from "../hooks/useAiConsent";
 import ControlsBar, { type ControlsBarProps } from "./ControlsBar";
 import CommandPalette from "./CommandPalette";
 import ShortcutsHelpDialog from "./ShortcutsHelpDialog";
@@ -59,21 +60,21 @@ import WebinarViewerChrome, {
 } from "./WebinarViewer";
 import { QaPanel } from "./qa/QaPanel";
 import { PollsPanel } from "./polls/PollsPanel";
+import TermsLine from "./TermsLine";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
-import MeetingInvite, { inviteFormFor, useMeetingInvite } from "./MeetingInvite";
+import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
 import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
 import type {
+  AssistantOutcome,
   ConclaveAssistantApiKeyPromptState,
 } from "../hooks/useMeetChat";
-import {
-  CONCLAVE_ASSISTANT_USER_ID,
-  type AssistantChatMessage,
-  type AssistantToolApprovalDecision,
-  type ConclaveAssistantModel,
+import type {
+  AssistantCardAnswer,
+  ConclaveAssistantModel,
 } from "../lib/conclave-assistant";
 import type {
   VideoEffectsDebugStats,
@@ -106,6 +107,7 @@ import type {
   WebinarUpdateRequest,
   PrejoinMediaHandoff,
 } from "../lib/types";
+import type { SendChatImage } from "../lib/chat-image-upload";
 import type { ReactionStore } from "../lib/reaction-store";
 import {
   formatDisplayName,
@@ -122,6 +124,7 @@ import { pollsApp } from "@conclave/apps-sdk/polls/web";
 import { qaApp } from "@conclave/apps-sdk/qa/web";
 import { hasUnseenMeetingQuestion, useMeetingQa } from "../hooks/useMeetingQa";
 import { useMeetingPolls } from "../hooks/useMeetingPolls";
+import { recapProblemText, useMeetingRecap } from "../hooks/useMeetingRecap";
 import { useReconnectHold } from "../hooks/useHeldThroughReconnect";
 import { panelAppNeedsServerUpdate } from "../lib/panel-app-availability";
 import {
@@ -130,16 +133,15 @@ import {
   GAME_DOCK_MIN_WIDTH,
 } from "./games/gameUi";
 import { useCameraAccessBlocked } from "../hooks/useCameraAccessBlocked";
+import { useIsCallStruggling } from "../hooks/useFrozenVideo";
 import { useStableSpeakerId } from "../hooks/useStableSpeakerId";
 import {
   type VideoEffectsState,
 } from "../lib/video-effects";
 import type { MeetViewSettings } from "../lib/meet-view";
 import type { MediaQualitySettings } from "../lib/media-quality-settings";
-import type {
-  ClonedTtsVoice,
-  TtsSystemVoiceOption,
-} from "../hooks/useMeetTts";
+import type { TtsSystemVoiceOption } from "../hooks/useMeetTts";
+import type { OwnVoice } from "../lib/own-voice";
 import { getRenderableParticipantVideoStream } from "../lib/participant-media";
 import { prewarmVideoEffectsAssetsDeferred } from "../lib/video-effects-lazy";
 import ReconnectInviteCodeForm from "./ReconnectInviteCodeForm";
@@ -156,6 +158,7 @@ const DevMeetToolsPanel = lazy(() => import("./DevMeetToolsPanel"));
 
 interface MeetsMainContentProps {
   roomAi: RoomAiController;
+  awaitingTopicConsent: boolean;
   mediaBlockedNotice?: ReactNode;
   errorNotice?: ReactNode;
   mediaErrorNotice?: ReactNode;
@@ -210,6 +213,7 @@ interface MeetsMainContentProps {
   onDevCameraStreamChange?: (stream: MediaStream | null) => void;
   onPrejoinMediaCommit?: (handoff: PrejoinMediaHandoff) => void;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   isMuted: boolean;
   isHandRaised: boolean;
   participants: Map<string, Participant>;
@@ -225,9 +229,10 @@ interface MeetsMainContentProps {
   ttsSystemVoices?: TtsSystemVoiceOption[];
   selectedTtsSystemVoiceUri?: string | null;
   onTtsSystemVoiceChange?: (voiceUri: string | null) => void;
-  clonedTtsVoice?: ClonedTtsVoice | null;
-  onClonedTtsVoiceChange?: (voice: ClonedTtsVoice) => void;
+  clonedTtsVoice?: OwnVoice | null;
+  onClonedTtsVoiceChange?: (voice: OwnVoice) => void;
   onClonedTtsVoiceClear?: () => void;
+  onAllowOwnVoice?: () => Promise<OwnVoice | null>;
   canCloneTtsVoice?: boolean;
   ttsVoiceOwnerName?: string;
   selectedVideoInputDeviceId?: string;
@@ -261,13 +266,13 @@ interface MeetsMainContentProps {
   chatMessages: ChatMessage[];
   chatInput: string;
   setChatInput: Dispatch<SetStateAction<string>>;
-  sendChat: (content: string, options?: SendChatMessageOptions) => void;
+  sendChat: (content: string, options?: SendChatMessageOptions) => Promise<void>;
+  askAssistant: (content: string) => Promise<AssistantOutcome>;
+  confirmAiUse: ConfirmAiUse;
+  liveNotesNotice: ReactNode;
+  voiceAssistantNotice: ReactNode;
   sendChatGif: (gif: ChatGifAttachment) => void;
-  sendChatImage: (
-    file: File,
-    caption: string,
-    onProgress?: (progress: number) => void,
-  ) => Promise<boolean>;
+  sendChatImage: SendChatImage;
   chatOverlayMessages: ChatMessage[];
   setChatOverlayMessages: Dispatch<SetStateAction<ChatMessage[]>>;
   replyTarget: ChatReplyPreview | null;
@@ -286,7 +291,7 @@ interface MeetsMainContentProps {
   onCancelAssistantApiKey: () => void;
   onAssistantToolApproval: (
     answerId: string,
-    decision: AssistantToolApprovalDecision,
+    decision: AssistantCardAnswer,
   ) => void;
   socket: Socket | null;
   setPendingUsers: Dispatch<SetStateAction<Map<string, string>>>;
@@ -347,7 +352,7 @@ interface MeetsMainContentProps {
   onToggleParticipantUnmuteAllowed: () => void;
   isParticipantVideoAllowed: boolean;
   onToggleParticipantVideoAllowed: () => void;
-  meetingRequiresInviteCode: boolean;
+  meetingConfig: MeetingConfigSnapshot;
   webinarConfig?: WebinarConfigSnapshot | null;
   webinarRole?: "attendee" | "participant" | "host" | null;
   webinarSpeakerUserId?: string | null;
@@ -455,6 +460,7 @@ const getGameDockMaxWidth = (
 
 export default function MeetsMainContent({
   isJoined,
+  awaitingTopicConsent,
   isMobile = false,
   viewSettings,
   onViewSettingsChange,
@@ -501,6 +507,7 @@ export default function MeetsMainContent({
   onDevCameraStreamChange,
   onPrejoinMediaCommit,
   isCameraOff,
+  isCameraHeldBack = false,
   isMuted,
   isHandRaised,
   participants,
@@ -517,6 +524,7 @@ export default function MeetsMainContent({
   clonedTtsVoice,
   onClonedTtsVoiceChange,
   onClonedTtsVoiceClear,
+  onAllowOwnVoice,
   canCloneTtsVoice,
   ttsVoiceOwnerName,
   selectedVideoInputDeviceId,
@@ -551,6 +559,10 @@ export default function MeetsMainContent({
   chatInput,
   setChatInput,
   sendChat,
+  askAssistant,
+  confirmAiUse,
+  liveNotesNotice,
+  voiceAssistantNotice,
   sendChatGif,
   sendChatImage,
   chatOverlayMessages,
@@ -624,7 +636,7 @@ export default function MeetsMainContent({
   onToggleParticipantUnmuteAllowed,
   isParticipantVideoAllowed,
   onToggleParticipantVideoAllowed,
-  meetingRequiresInviteCode,
+  meetingConfig,
   webinarConfig,
   webinarRole,
   webinarSpeakerUserId,
@@ -863,6 +875,7 @@ export default function MeetsMainContent({
   const [participantAudioPlaybackAttempt, setParticipantAudioPlaybackAttempt] =
     useState(0);
   const [isHostControlsOpen, setIsHostControlsOpen] = useState(false);
+  if (isHostControlsOpen && !isAdmin) setIsHostControlsOpen(false);
   const [isVideoEffectsOpen, setIsVideoEffectsOpen] = useState(false);
   const [isViewPanelOpen, setIsViewPanelOpen] = useState(false);
   const [isDeviceSettingsOpen, setIsDeviceSettingsOpen] = useState(false);
@@ -1266,7 +1279,6 @@ export default function MeetsMainContent({
     setParticipantAudioBlocked(false);
     setParticipantAudioPlaybackAttempt(0);
   }, [isJoined]);
-  const visibleParticipantCount = nonSystemParticipants.length;
   const mentionableParticipants = useMemo(
     () =>
       nonSystemParticipants
@@ -1701,13 +1713,24 @@ export default function MeetsMainContent({
   }, [isTranscriptOpen, handleToggleTranscript]);
 
   const canPostRecapToChat = !isChatLocked || isAdmin;
-  const handlePostRecap = useCallback((): boolean => {
-    if (!canPostRecapToChat) return false;
-    sendChat(
-      "@Conclave wrap up the meeting. Post a short recap: what we covered, decisions made, and action items with owners.",
-    );
-    return true;
-  }, [canPostRecapToChat, sendChat]);
+  const {
+    endStep,
+    recapOutcome,
+    isRecapSlow,
+    postRecap,
+    offerRecap,
+    cancelEnd,
+    endNow,
+    postRecapAndEnd,
+  } = useMeetingRecap({
+    roomId,
+    isJoined,
+    askAssistant,
+    canPost: canPostRecapToChat,
+    endRoom: endRoomForEveryone,
+  });
+  const recapProblem = recapProblemText(recapOutcome);
+  const isRecapWaitingInChat = recapOutcome === "needs_key" || recapOutcome === "needs_approval";
 
   const handleToggleVideoFraming = useCallback(() => {
     if (!deferVideoEffectsPreload) {
@@ -1732,7 +1755,7 @@ export default function MeetsMainContent({
   }, [sendChat]);
   const handleSendChat = useCallback(
     (content: string, options?: SendChatMessageOptions) => {
-      sendChatRef.current(content, options);
+      void sendChatRef.current(content, options);
     },
     [],
   );
@@ -1743,15 +1766,6 @@ export default function MeetsMainContent({
   const handleSendChatGif = useCallback((gif: ChatGifAttachment) => {
     sendChatGifRef.current(gif);
   }, []);
-
-  const handleSendChatImage = useCallback(
-    (
-      file: File,
-      caption: string,
-      onProgress?: (progress: number) => void,
-    ) => sendChatImage(file, caption, onProgress),
-    [sendChatImage],
-  );
 
   const handleToggleTtsDisabled = useCallback(() => {
     if (!socket) return;
@@ -1821,6 +1835,11 @@ export default function MeetsMainContent({
     toggleChat();
   }, [isChatOpen, isParticipantsOpen, setIsParticipantsOpen, toggleChat]);
 
+  const handleOpenRecapChat = useCallback(() => {
+    cancelEnd();
+    if (!isChatOpen) handleToggleChat();
+  }, [cancelEnd, handleToggleChat, isChatOpen]);
+
   const previousDockOpenRef = useRef({
     chat: isChatOpen,
     participants: isParticipantsOpen,
@@ -1860,26 +1879,15 @@ export default function MeetsMainContent({
     [onPendingUserStale, setPendingUsers],
   );
 
-  const [endFlowState, setEndFlowState] = useState<
-    "idle" | "confirm" | "posting"
-  >("idle");
-  const recapRequestedAtRef = useRef(0);
-
-  const endRoomNow = useCallback(() => {
-    setEndFlowState("idle");
-    if (!endRoomForEveryone) return;
-    void endRoomForEveryone();
-  }, [endRoomForEveryone]);
-
   const handleEndRoomForEveryone = useCallback(() => {
     if (!endRoomForEveryone) return;
     const canOfferRecap =
       canPostRecapToChat &&
       transcript.isLive &&
       transcript.allSegments.length > 0 &&
-      endFlowState === "idle";
+      endStep === "idle";
     if (canOfferRecap) {
-      setEndFlowState("confirm");
+      offerRecap();
       return;
     }
     void endRoomForEveryone();
@@ -1888,37 +1896,9 @@ export default function MeetsMainContent({
     canPostRecapToChat,
     transcript.isLive,
     transcript.allSegments.length,
-    endFlowState,
+    endStep,
+    offerRecap,
   ]);
-
-  const handlePostRecapAndEnd = useCallback(() => {
-    recapRequestedAtRef.current = Date.now();
-    if (!handlePostRecap()) {
-      endRoomNow();
-      return;
-    }
-    setEndFlowState("posting");
-  }, [endRoomNow, handlePostRecap]);
-
-  useEffect(() => {
-    if (endFlowState !== "posting") return;
-    const requestedAt = recapRequestedAtRef.current;
-    const settled = chatMessages.some((message) => {
-      if (message.userId !== CONCLAVE_ASSISTANT_USER_ID) return false;
-      if (message.timestamp < requestedAt) return false;
-      const status = (message as AssistantChatMessage).assistantStatus;
-      return status === "done" || status === "error";
-    });
-    if (settled) {
-      endRoomNow();
-    }
-  }, [chatMessages, endFlowState, endRoomNow]);
-
-  useEffect(() => {
-    if (endFlowState !== "posting") return;
-    const timer = window.setTimeout(endRoomNow, 30_000);
-    return () => window.clearTimeout(timer);
-  }, [endFlowState, endRoomNow]);
 
   const hasBrowserAudio = useMemo(
     () =>
@@ -1965,6 +1945,11 @@ export default function MeetsMainContent({
   const useSlimControls =
     !useCompactControls && isJoined && !isMobile && stageWidth < 1080;
   const isRecoveringMeeting = isJoined && connectionState !== "joined";
+  const isCallStruggling = useIsCallStruggling({
+    isRecovering: isRecoveringMeeting,
+    isAudioOnly: viewSettings.audioOnlyMode,
+    connectionStats,
+  });
   const isTerminalMeetingError =
     Boolean(meetError) && meetError?.recoverable === false;
   const canRetryRecovery = !isTerminalMeetingError && !isNetworkOffline;
@@ -2194,6 +2179,7 @@ export default function MeetsMainContent({
     hasActiveApp: Boolean(appsState.activeAppId),
     hasAppWaiting: hasPollAwaitingVote || hasUnseenQuestion,
     isToastShowing: isJoined && toasts.some(Boolean),
+    isCallStruggling,
     onToggleApps: handleToggleApps,
     isDevPlaygroundEnabled,
     isDevPlaygroundActive,
@@ -2209,7 +2195,6 @@ export default function MeetsMainContent({
     isPopoutSupported,
     onOpenPopout,
     onClosePopout,
-    meetingRequiresInviteCode,
     webinarConfig,
     webinarRole,
     webinarLink,
@@ -2331,6 +2316,11 @@ export default function MeetsMainContent({
                   </button>
                 ) : null}
                 {leaveRecoveryButton}
+                {isTerminalMeetingError && onStartNewMeeting ? (
+                  <div className="w-full">
+                    <TermsLine action="starting" />
+                  </div>
+                ) : null}
               </div>
             )}
           </section>
@@ -2356,6 +2346,8 @@ export default function MeetsMainContent({
           clearWebinarChrome={isWebinarAttendee}
           overPanel={isFullScreenPanelOpen}
         >
+          <InCallNotice show={Boolean(liveNotesNotice)}>{liveNotesNotice}</InCallNotice>
+          <InCallNotice show={Boolean(voiceAssistantNotice)}>{voiceAssistantNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaBlockedNotice)}>{mediaBlockedNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaErrorNotice)}>{mediaErrorNotice}</InCallNotice>
           <InCallNotice show={Boolean(errorNotice)}>{errorNotice}</InCallNotice>
@@ -2408,7 +2400,7 @@ export default function MeetsMainContent({
         </InCallNoticeSlot>
       ) : null}
       {isJoined && <AdminNoticePill notice={adminNotice} />}
-      {endFlowState !== "idle" ? (
+      {endStep !== "idle" ? (
         <div className="absolute inset-0 z-50 flex items-center justify-center bg-black/55 px-4">
           <div
             className="w-full max-w-[22rem] rounded-2xl border border-white/10 bg-[#18181b] p-5"
@@ -2417,33 +2409,36 @@ export default function MeetsMainContent({
             aria-modal="true"
             aria-label="End call for everyone"
           >
-            {endFlowState === "confirm" ? (
+            {endStep === "confirm" ? (
               <>
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   End call for everyone?
                 </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                  Conclave can post a recap of the meeting to chat before the
-                  call ends.
+                <p
+                  role={recapProblem ? "alert" : undefined}
+                  className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]"
+                >
+                  {recapProblem ??
+                    "Conclave can post a recap of the meeting to chat before the call ends."}
                 </p>
                 <div className="mt-4 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={handlePostRecapAndEnd}
+                    onClick={isRecapWaitingInChat ? handleOpenRecapChat : () => void postRecapAndEnd()}
                     className="w-full rounded-xl bg-[#F95F4A] px-3.5 py-2.5 text-[13px] font-medium text-white transition-opacity hover:opacity-90"
                   >
-                    Post recap and end
+                    {isRecapWaitingInChat ? "Open chat" : "Post recap and end"}
                   </button>
                   <button
                     type="button"
-                    onClick={endRoomNow}
+                    onClick={endNow}
                     className="w-full rounded-xl border border-white/10 px-3.5 py-2.5 text-[13px] font-medium text-[#fafafa] transition-colors hover:bg-white/[0.06]"
                   >
                     End without recap
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEndFlowState("idle")}
+                    onClick={cancelEnd}
                     className="w-full rounded-xl px-3.5 py-2 text-[12.5px] font-medium text-[#a1a1aa] transition-colors hover:text-[#fafafa]"
                   >
                     Cancel
@@ -2455,18 +2450,25 @@ export default function MeetsMainContent({
                 <h2 className="text-[15px] font-semibold text-[#fafafa]">
                   Posting recap
                 </h2>
-                <p className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]">
-                  Conclave is writing the recap in chat. The call ends for
-                  everyone once it lands.
+                <p
+                  role="status"
+                  className="mt-1.5 text-[12.5px] leading-relaxed text-[#a1a1aa]"
+                >
+                  {isRecapSlow ? "This is taking longer than usual. " : ""}
+                  The call ends for everyone once the recap is in chat.
                 </p>
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <span className="inline-flex items-center gap-2 text-[12px] text-[#a1a1aa]">
-                    <Loader2 size={13} className="animate-spin text-[#4F9CF9]" />
-                    Posting to chat
-                  </span>
+                <div className="mt-4 flex items-center gap-2">
+                  <Loader2 size={15} className="mr-auto animate-spin text-[#4F9CF9]" />
                   <button
                     type="button"
-                    onClick={endRoomNow}
+                    onClick={cancelEnd}
+                    className="rounded-xl px-3 py-1.5 text-[12px] font-medium text-[#a1a1aa] transition-colors hover:text-[#fafafa]"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={endNow}
                     className="rounded-xl border border-white/10 px-3 py-1.5 text-[12px] font-medium text-[#fafafa] transition-colors hover:bg-white/[0.06]"
                   >
                     End now
@@ -2605,6 +2607,10 @@ export default function MeetsMainContent({
             videoEffects={videoEffects}
             onVideoEffectsChange={onVideoEffectsChange}
             onPrejoinMediaCommit={onPrejoinMediaCommit}
+            selectedAudioInputDeviceId={selectedAudioInputDeviceId}
+            selectedVideoInputDeviceId={selectedVideoInputDeviceId}
+            onAudioInputDeviceChange={onAudioInputDeviceChange}
+            onVideoInputDeviceChange={onVideoInputDeviceChange}
             onEnterStart={onEnterMeetingStart}
           />
         )
@@ -2756,6 +2762,7 @@ export default function MeetsMainContent({
           leaveAction={isWatchActive ? watchLeaveAction : undefined}
           localStream={localStream}
           isCameraOff={isCameraOff}
+          isCameraHeldBack={isCameraHeldBack}
           isMuted={isMuted}
           isHandRaised={isHandRaised}
           participants={participants}
@@ -2784,6 +2791,7 @@ export default function MeetsMainContent({
           stageId="shared-browser"
           localStream={localStream}
           isCameraOff={isCameraOff}
+          isCameraHeldBack={isCameraHeldBack}
           isMuted={isMuted}
           isHandRaised={isHandRaised}
           participants={participants}
@@ -2817,6 +2825,7 @@ export default function MeetsMainContent({
 
           localStream={effectiveLocalStream}
           isCameraOff={effectiveIsCameraOff}
+          isCameraHeldBack={isCameraHeldBack}
           isMuted={isMuted}
           isHandRaised={isHandRaised}
           participants={participants}
@@ -2845,19 +2854,15 @@ export default function MeetsMainContent({
           sidePanelReserve={dockedPanelReserve}
           isMobile={isMobile}
           soloInvite={
-            invitePhase ? {
-              form: inviteFormFor(invitePhase),
-              render: ({ form }) => (
-                <MeetingInvite
-                  phase={invitePhase}
-                  form={form}
-                  roomId={roomId}
-                  clientId={clientId}
-                  isMobile={isMobile}
-                  onDismiss={meetingInvite.dismiss}
-                />
-              ),
-            } : null
+            invitePhase ? (
+              <MeetingInvite
+                phase={invitePhase}
+                roomId={roomId}
+                clientId={clientId}
+                isMobile={isMobile}
+                onDismiss={meetingInvite.dismiss}
+              />
+            ) : null
           }
         />
       )}
@@ -2914,6 +2919,7 @@ export default function MeetsMainContent({
 
       {isJoined && !isWebinarAttendee && isGamesOpen && !isGameActive && (
         <GamesPanel
+          awaitingTopicConsent={awaitingTopicConsent}
           rightOffset={gameDockOffset}
           dockWidth={gameDockPanelWidth}
           maxDockWidth={gameDockMaxWidth}
@@ -2947,7 +2953,7 @@ export default function MeetsMainContent({
             onInputChange={setChatInput}
             onSend={handleSendChat}
             onSendGif={handleSendChatGif}
-            onSendImage={handleSendChatImage}
+            onSendImage={sendChatImage}
             onClose={handleToggleChat}
             currentUserId={currentUserId}
             isChatLocked={isChatLocked}
@@ -2970,6 +2976,7 @@ export default function MeetsMainContent({
             onSubmitAssistantApiKey={onSubmitAssistantApiKey}
             onCancelAssistantApiKey={onCancelAssistantApiKey}
             onAssistantToolApproval={onAssistantToolApproval}
+            isCallStruggling={isCallStruggling}
           />
         </MeetingPanelBoundary>
       )}
@@ -2984,9 +2991,10 @@ export default function MeetsMainContent({
             roomAi={roomAi}
             onOpenAiSettings={roomAi ? handleOpenAiPanel : undefined}
             transcript={transcript}
+            confirmAiUse={confirmAiUse}
             onClose={handleCloseTranscript}
             initialTab={transcriptInitialTab}
-            onPostRecap={canPostRecapToChat ? handlePostRecap : undefined}
+            onPostRecap={canPostRecapToChat ? postRecap : undefined}
           />
         </MeetingPanelBoundary>
       )}
@@ -3063,6 +3071,7 @@ export default function MeetsMainContent({
         isAdmin &&
         isHostControlsOpen && (
           <MeetSettingsPanel
+            key={meetingPanelKey("host-controls", currentUserId, roomId)}
             onOpenAiSettings={roomAi ? handleOpenAiPanel : undefined}
             isRoomLocked={isRoomLocked}
             onToggleLock={onToggleLock}
@@ -3084,11 +3093,10 @@ export default function MeetsMainContent({
             }
             isParticipantVideoAllowed={isParticipantVideoAllowed}
             onToggleParticipantVideoAllowed={onToggleParticipantVideoAllowed}
-            meetingRequiresInviteCode={meetingRequiresInviteCode}
+            meetingConfig={meetingConfig}
             onGetMeetingConfig={onGetMeetingConfig}
             onUpdateMeetingConfig={onUpdateMeetingConfig}
             webinarConfig={webinarConfig}
-            webinarRole={webinarRole}
             webinarLink={webinarLink}
             onSetWebinarLink={onSetWebinarLink}
             onGetWebinarConfig={onGetWebinarConfig}
@@ -3146,6 +3154,7 @@ export default function MeetsMainContent({
                 clonedTtsVoice,
                 onClonedTtsVoiceChange,
                 onClonedTtsVoiceClear,
+                onAllowOwnVoice,
                 canCloneTtsVoice,
                 ttsVoiceOwnerName,
                 selectedVideoInputDeviceId,
@@ -3171,7 +3180,6 @@ export default function MeetsMainContent({
         <MeetViewPanel
           settings={viewSettings}
           onSettingsChange={onViewSettingsChange}
-          participantCount={visibleParticipantCount + 1}
           onClose={handleCloseViewPanel}
         />
       )}

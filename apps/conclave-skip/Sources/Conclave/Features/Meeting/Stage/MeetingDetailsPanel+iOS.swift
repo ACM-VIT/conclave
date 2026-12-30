@@ -6,7 +6,7 @@ import UIKit
 enum MeetingInfoRoute: Hashable {
     case host(PeopleRoute)
     case attendeeSettings
-    case privacyPolicy
+    case legal(LegalPage)
 }
 
 typealias MeetingDetailsWebinarLinkProvider = () async -> String?
@@ -351,10 +351,10 @@ private struct MeetingDetailsDestination: View {
         case .attendeeSettings:
 
             SettingsAttendeeList(context: SettingsContext(settings: shell.settings, link: { route in
-                route == SettingsRoute.privacy ? MeetingInfoRoute.privacyPolicy : MeetingInfoRoute.attendeeSettings
+                SettingsRoutePolicy.legalPage(route).map { MeetingInfoRoute.legal($0) } ?? MeetingInfoRoute.attendeeSettings
             }))
-        case .privacyPolicy:
-            PrivacyPolicyScreen()
+        case .legal(let page):
+            LegalPageScreen(page: page)
         }
     }
 }

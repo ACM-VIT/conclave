@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { color, radius } from "@conclave/ui-tokens";
 import { createTypedMove } from "@conclave/apps-sdk";
 import { GhostButton, HEAD_FONT, PrimaryButton, useRemaining, type GameViewProps } from "./gameUi";
+import { usePlaysWithoutAi } from "./GameAnswersConsent";
 import type { LongShotMove } from "./moves";
 
 type Tier = "obvious" | "cliche" | "solid" | "rare" | "longShot" | "pearl";
@@ -602,6 +603,8 @@ function Controls({ children }: { children: React.ReactNode }) {
   return <div style={{ display: "flex", justifyContent: "flex-end" }}>{children}</div>;
 }
 
+const LISTED_ONLY_TEXT = "Only answers on the game's list count for you.";
+
 const missText = (miss: Miss) => (miss.reason === "used" ? `${miss.text} is taken` : "Not on the list");
 
 function DiveChart({ rows, userId, winnerId }: { rows: { id: string; name: string; score: number }[]; userId: string | null; winnerId: string | null }) {
@@ -663,6 +666,7 @@ export default function LongShotGame({
   const send = createTypedMove<LongShotMove>(move);
   const remaining = useRemaining(pub.deadline, pub.serverNow);
   const [error, setError] = useState<string | null>(null);
+  const listedOnlyText = usePlaysWithoutAi() ? LISTED_ONLY_TEXT : null;
   const host = isAdmin && !readOnly;
   const fuseMode = pub.mode === "fuse";
   const openPromptRef = useRef<number | null>(null);
@@ -717,7 +721,8 @@ export default function LongShotGame({
             {fuseMode ? "Last one under" : "How deep can you go?"}
           </div>
           <div style={{ fontSize: 13.5, color: MUTED, marginTop: 10 }}>
-            {fuseMode ? "Take turns. Don't run out of air." : "Rarer answers sink you deeper."}
+            {listedOnlyText ??
+              (fuseMode ? "Take turns. Don't run out of air." : "Rarer answers sink you deeper.")}
           </div>
         </div>
         <DiveColumn points={pub.tierPoints} />
@@ -846,6 +851,9 @@ export default function LongShotGame({
     const myTurn = me.yourTurn && !readOnly;
     const missKey = pub.lastMiss && pub.lastMiss.playerId === userId ? pub.lastMiss.at : null;
     const mySeat = pub.seats.find((seat) => seat.id === userId) ?? null;
+    const missNote = pub.lastMiss
+      ? `${nameOf(pub.lastMiss.playerId, pub.lastMiss.name, userId)}: ${missText(pub.lastMiss)}`
+      : null;
     const heartNews =
       pub.lastHeart && pub.serverNow - pub.lastHeart.at < 4000
         ? `${nameOf(pub.lastHeart.playerId, pub.lastHeart.name, userId)} earned a heart`
@@ -905,9 +913,7 @@ export default function LongShotGame({
         {heartNews && !error && (!pub.lastMiss || pub.lastHeart!.at >= pub.lastMiss.at) ? (
           <Note>{heartNews}</Note>
         ) : (
-          <Note tone="miss">
-            {error ?? (pub.lastMiss ? `${nameOf(pub.lastMiss.playerId, pub.lastMiss.name, userId)}: ${missText(pub.lastMiss)}` : null)}
-          </Note>
+          <Note tone={error || missNote ? "miss" : "muted"}>{error ?? missNote ?? listedOnlyText}</Note>
         )}
 
         {pub.chain.length > 0 ? (
@@ -1031,7 +1037,7 @@ export default function LongShotGame({
             autoFocus
           />
           <div style={{ marginTop: 8 }}>
-            <Note tone="miss">{error ?? missNote}</Note>
+            <Note tone={error || missNote ? "miss" : "muted"}>{error ?? missNote ?? listedOnlyText}</Note>
           </div>
         </div>
       )}

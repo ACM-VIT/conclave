@@ -2067,6 +2067,9 @@
     "Couldn’t post the recap." : {
       "extractionState" : "manual"
     },
+    "Couldn’t post the recap. The call is still open." : {
+      "extractionState" : "manual"
+    },
     "Couldn’t raise your hand. Try again." : {
       "extractionState" : "manual"
     },
@@ -5386,6 +5389,9 @@
     "Summary" : {
       "extractionState" : "manual"
     },
+    "Support" : {
+      "extractionState" : "manual"
+    },
     "Surfaced" : {
       "extractionState" : "manual"
     },
@@ -5453,6 +5459,9 @@
     "Terms" : {
       "extractionState" : "manual"
     },
+    "Terms of Use" : {
+      "extractionState" : "manual"
+    },
     "Text Size" : {
       "extractionState" : "manual"
     },
@@ -5499,6 +5508,9 @@
       "extractionState" : "manual"
     },
     "The Imposter Escapes" : {
+      "extractionState" : "manual"
+    },
+    "The live notes go to %@ to write the minutes." : {
       "extractionState" : "manual"
     },
     "The message is included." : {
@@ -5766,6 +5778,12 @@
       "extractionState" : "manual"
     },
     "Top Right" : {
+      "extractionState" : "manual"
+    },
+    "Too many reports right now. Try again in %lld minutes, or email %@." : {
+      "extractionState" : "manual"
+    },
+    "Too many reports right now. Try again in a minute, or email %@." : {
       "extractionState" : "manual"
     },
     "Topics" : {
@@ -7135,6 +7153,33 @@
       "extractionState" : "manual"
     },
     "Mute clip" : {
+      "extractionState" : "manual"
+    },
+    "Write questions with AI?" : {
+      "extractionState" : "manual"
+    },
+    "Let AI check your answers?" : {
+      "extractionState" : "manual"
+    },
+    "Send this image?" : {
+      "extractionState" : "manual"
+    },
+    "Your topic goes to %@ to write the questions." : {
+      "extractionState" : "manual"
+    },
+    "Answers that are not on the game’s list go to %@ to be judged." : {
+      "extractionState" : "manual"
+    },
+    "%@ checks it for safety first." : {
+      "extractionState" : "manual"
+    },
+    "Play Without" : {
+      "extractionState" : "manual"
+    },
+    "Only answers on the game’s list count for you." : {
+      "extractionState" : "manual"
+    },
+    "The voice assistant is on. What you say, your name, the chat and live notes are sent to %@." : {
       "extractionState" : "manual"
     },
     "AI Providers" : {

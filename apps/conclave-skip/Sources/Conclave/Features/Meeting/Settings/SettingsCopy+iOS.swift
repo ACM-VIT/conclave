@@ -42,9 +42,11 @@ enum SettingsCopy {
         case .openLinks: return ConclaveStrings.text("Open Conclave Links")
         case .name: return ConclaveStrings.text("Name")
         case .signOut: return ConclaveStrings.text("Sign Out\u{2026}")
+        case .terms: return LegalPageCopy.title(.terms)
+        case .privacy: return LegalPageCopy.title(.privacy)
+        case .support: return LegalPageCopy.title(.support)
         case .crashReports: return ConclaveStrings.text("Share Crash Reports")
         case .exportDiagnostics: return ConclaveStrings.text("Export Diagnostics")
-        case .privacy: return ConclaveStrings.text("Privacy Policy")
         case .version: return ConclaveStrings.text("Version")
         }
     }
@@ -64,7 +66,9 @@ enum SettingsCopy {
         case .connection: return rowTitle(.connection)
         case .account: return rowTitle(.account)
         case .general: return rowTitle(.general)
+        case .terms: return rowTitle(.terms)
         case .privacy: return rowTitle(.privacy)
+        case .support: return rowTitle(.support)
         case .hostControls: return ConclaveStrings.text("Host Controls")
         case .hostInviteCode: return ConclaveStrings.text("Invite Code")
         case .hostAccessList: return ConclaveStrings.text("Access List")

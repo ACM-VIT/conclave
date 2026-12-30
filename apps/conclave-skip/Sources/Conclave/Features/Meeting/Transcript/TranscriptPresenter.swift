@@ -341,6 +341,8 @@ final class TranscriptPresenter {
 
     private(set) var announcement: TranscriptAnnouncement? = nil
 
+    private(set) var askReturns = 0
+
     private(set) var feedbackState = MeetingShellFeedbackState(session: 0, token: FeedbackToken.baseline)
 
     let feed = TranscriptFeed()
@@ -385,6 +387,7 @@ final class TranscriptPresenter {
         }
         feed.reset()
         _ = next.feedEngine.drainChanges()
+        next.localUserId = inputs.localUserId
         feed.setLocalUserId(inputs.localUserId, engine: next.feedEngine)
         feed.apply(TranscriptFeedChange.full(), engine: next.feedEngine)
         minutes.apply(next.minutes)
@@ -401,6 +404,7 @@ final class TranscriptPresenter {
         }
         inputs = next
         if previous.localUserId != next.localUserId, let state = state {
+            state.localUserId = next.localUserId
             feed.setLocalUserId(next.localUserId, engine: state.feedEngine)
         }
         if next.recap != lastRecap {
@@ -446,17 +450,20 @@ final class TranscriptPresenter {
 
     @discardableResult
     func start() -> Bool {
-        let current = snapshot
-        guard current.offersStart else { return false }
+        guard snapshot.offersStart else { return false }
+        let kind = snapshot.startKind
         let resume: () -> Void = { [weak self] in
-            _ = self?.start()
+            guard let self, self.snapshot.startKind == kind else { return }
+            self.start()
         }
         guard roomAI.hasKey(for: RoomAIUse.notes, host: AIConsentHost.transcript, carryOn: resume) else { return false }
-        let options = TranscriptStartOptions(transcriptModel: RoomAIPolicy.model(RoomAIFeatureID.transcription, in: roomAI.state),
-                                             qaModel: RoomAIPolicy.model(RoomAIFeatureID.questions, in: roomAI.state))
+        let room = roomAI.state(for: RoomAIUse.notes)
+        let lastNotes = snapshot.phase == LiveNotesPhase.idle ? nil : snapshot.providerKind
+        let options = TranscriptStartOptions(transcriptModel: RoomAIPolicy.listeningModel(in: room, lastNotes: lastNotes),
+                                             qaModel: RoomAIPolicy.model(RoomAIFeatureID.questions, in: room))
         guard aiConsent.allowsLiveNotes(options: options, host: AIConsentHost.transcript, proceed: resume) else { return false }
-        let kind = current.startKind == TranscriptStartKind.takeover ? TranscriptCommandKind.takeover : TranscriptCommandKind.start
-        let accepted = dispatch(TranscriptCommand.make(kind, options: options))
+        let command = kind == TranscriptStartKind.takeover ? TranscriptCommandKind.takeover : TranscriptCommandKind.start
+        let accepted = dispatch(TranscriptCommand.make(command, options: options))
         refresh()
         return accepted
     }
@@ -500,34 +507,46 @@ final class TranscriptPresenter {
     }
 
     @discardableResult
-    func askQuestion(_ text: String, afterConsent: (() -> Void)? = nil) -> Bool {
-        let trimmed = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
-        guard AskRowPolicy.canSend(trimmed, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link) else { return false }
-        let resume: () -> Void = afterConsent ?? { [weak self] in
-            _ = self?.askQuestion(text)
+    func askQuestion(_ text: String) -> Bool {
+        guard canSend(text) else { return false }
+        let session = inputs.callSession
+        let giveBack: () -> Void = { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            guard self.drafts.ask.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty else { return }
+            self.drafts.ask = text
+            self.askReturns += 1
         }
-        guard allowsQuestion(resume) else { return false }
-        let accepted = dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: trimmed))
-        if accepted { drafts.ask = "" }
-        return accepted
+        let isAllowed = aiConsent.allowsTranscriptQuestion(qaModel: questionModel, host: AIConsentHost.transcript, proceed: { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            if !self.canSend(text) || !self.dispatchQuestion(text) { giveBack() }
+        }, refused: giveBack)
+        guard !isAllowed || dispatchQuestion(text) else { return false }
+        drafts.ask = ""
+        return true
+    }
+
+    private var questionModel: String { state?.sessionQaModel ?? TranscriptConfiguration.defaultAssistantModel }
+
+    private func canSend(_ question: String) -> Bool {
+        AskRowPolicy.canSend(question, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link)
+    }
+
+    private func dispatchQuestion(_ text: String) -> Bool {
+        dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)))
     }
 
     @discardableResult
     func retryAsk(rowId: String) -> Bool {
         let row = ask.row(rowId)
-        guard AskRowPolicy.offersRetry(row.state), !row.question.isEmpty else { return false }
-        guard AskRowPolicy.canSend(row.question, canAsk: snapshot.canAsk, phase: snapshot.phase, link: snapshot.link) else { return false }
-        guard allowsQuestion({ [weak self] in
+        guard AskRowPolicy.offersRetry(row.state, phase: snapshot.phase), !row.question.isEmpty else { return false }
+        guard canSend(row.question) else { return false }
+        guard aiConsent.allowsTranscriptQuestion(qaModel: questionModel, host: AIConsentHost.transcript, key: "retry:" + rowId,
+                                                 proceed: { [weak self] in
             _ = self?.retryAsk(rowId: rowId)
         }) else { return false }
-        let accepted = dispatch(TranscriptCommand.make(TranscriptCommandKind.ask, text: row.question))
+        let accepted = dispatchQuestion(row.question)
         if accepted { ask.hide(rowId) }
         return accepted
-    }
-
-    private func allowsQuestion(_ resume: @escaping () -> Void) -> Bool {
-        aiConsent.allowsTranscriptQuestion(qaModel: state?.sessionQaModel ?? TranscriptConfiguration.defaultAssistantModel,
-                                           host: AIConsentHost.transcript, proceed: resume)
     }
 
     @discardableResult
@@ -548,7 +567,8 @@ final class TranscriptPresenter {
             _ = self?.postRecapToChat()
         }
         guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.transcript, carryOn: resume),
-              aiConsent.allowsAssistant(host: AIConsentHost.transcript, proceed: resume) else { return false }
+              aiConsent.allowsAssistant(host: AIConsentHost.transcript, key: AIConsentPresenter.recapKey, proceed: resume)
+        else { return false }
         return dispatch(TranscriptCommand.make(TranscriptCommandKind.postRecap))
     }
 
@@ -676,17 +696,26 @@ final class TranscriptPresenter {
                                                   token: FeedbackToken(sequence: feedbackState.token.sequence + 1, kind: kind))
     }
 
+    private func notesKeys(_ state: TranscriptState) -> [RoomAIProvider] {
+        var result: [RoomAIProvider] = []
+        if state.globalOpenAIKeyAvailable { result.append(RoomAIProvider.openai) }
+        if state.globalSarvamKeyAvailable { result.append(RoomAIProvider.sarvam) }
+        return result
+    }
+
     private func refresh() {
         guard let state = state else { return }
         let phase = state.phase
         let link = state.link
         let issue = state.issue
         let provider = TranscriptConfiguration.provider(for: state.sessionTranscriptModel)
-        let isController = !state.controllerUserId.isEmpty && state.controllerUserId == inputs.localUserId
-        let canStop = TranscriptViewPolicy.canStop(capability: state.canStop, isController: isController, phase: phase)
+        let canStop = TranscriptViewPolicy.canStop(isAllowed: state.canStop, phase: phase)
         let canPause = TranscriptViewPolicy.canPause(canStop: canStop, phase: phase)
-        let body = TranscriptViewPolicy.body(phase: phase, relay: state.relay)
-        let tabs = TranscriptViewPolicy.tabs(body: body, canAsk: state.canAsk)
+        roomAI.applyNotesKeys(notesKeys(state))
+        let offersStart = TranscriptViewPolicy.offersStart(phase: phase, canStart: state.canStart, canTakeover: state.canTakeover,
+                                                           relay: state.relay)
+        let body = TranscriptViewPolicy.body(phase: phase, relay: state.relay, hasContent: state.hasContent)
+        let tabs = TranscriptViewPolicy.tabs(body: body, phase: phase, canAsk: state.canAsk, hasQuestions: !ask.isEmpty)
         let status = TranscriptViewPolicy.status(phase: phase, link: link)
         let isViewOnly = TranscriptViewPolicy.isViewOnly(capabilitiesKnown: state.capabilitiesKnown, canStart: state.canStart,
                                                          canTakeover: state.canTakeover, canStop: canStop)
@@ -711,8 +740,7 @@ final class TranscriptPresenter {
             host: TranscriptViewPolicy.host(phase: phase, controllerName: state.controllerName ?? "",
                                             controllerUserId: state.controllerUserId, localUserId: inputs.localUserId),
             startKind: startKind, blurb: TranscriptViewPolicy.blurb(kind: startKind, isViewOnly: isViewOnly),
-            offersStart: TranscriptViewPolicy.offersStart(phase: phase, canStart: state.canStart, canTakeover: state.canTakeover,
-                                                          relay: state.relay),
+            offersStart: offersStart,
             controlsDisabled: TranscriptViewPolicy.controlsDisabled(status: status, stop: stopPhase))
         if candidate != snapshot {
             snapshot = candidate.withRevision(snapshot.revision + 1)
@@ -729,7 +757,7 @@ final class TranscriptPresenter {
         }
         if issue == TranscriptIssue.server {
             if ask.settlePending(errorText: state.issueServerText) { armAskTimer() }
-        } else if link != TranscriptLink.connected && phase != LiveNotesPhase.loading {
+        } else if phase == LiveNotesPhase.ended || (link != TranscriptLink.connected && phase != LiveNotesPhase.loading) {
             if ask.settlePending(errorText: "") { armAskTimer() }
         }
 

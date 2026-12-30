@@ -10,11 +10,13 @@ vi.mock("@/lib/auth", () => import("../src/lib/auth"));
 vi.mock("@/lib/sfu-user-auth", () => import("../src/lib/sfu-user-auth"));
 vi.mock("@/lib/sfu-admin-auth", () => ({}));
 vi.mock("@/lib/voice-upload", () => ({
-  readVoiceUpload: async () => ({
-    ok: true,
-    audio: new File(["sample"], "sample.webm"),
-    form: new Map([["consent", "true"], ["durationSeconds", "60"]]),
-  }),
+  readVoiceUpload: async () => {
+    const form = new FormData();
+    form.set("consent", "true");
+    form.set("agreedCompanies", "elevenlabs");
+    form.set("durationSeconds", "60");
+    return { ok: true, audio: new File(["sample"], "sample.webm"), form };
+  },
 }));
 
 const origin = "http://localhost:3710";

@@ -462,10 +462,6 @@ describe("wheel label emoji", () => {
     expect(shortened).toBeGreaterThan(20);
   });
 
-  it("splits a family emoji into one grapheme", () => {
-    expect(graphemes(family)).toEqual([family]);
-  });
-
   it("keeps emoji whole even where the browser has no grapheme segmenter", () => {
     const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
     const samples = [

@@ -125,9 +125,14 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
     }
 
     LaunchedEffect(composer.draftKey) {
-        chatSwitchDraft(draftState, presenter.drafts, loadedKey, hasLoaded, composer.draftKey)
+        chatSwitchDraft(draftState, presenter, loadedKey, hasLoaded, composer.draftKey)
         loadedKey = composer.draftKey
         hasLoaded = true
+        chatTakeReturned(draftState, presenter, loadedKey)
+    }
+
+    LaunchedEffect(presenter.returnedMessage) {
+        if (loadedKey == presenter.composer.draftKey) chatTakeReturned(draftState, presenter, loadedKey)
     }
 
     LaunchedEffect(draftState) {
@@ -202,18 +207,28 @@ internal fun ChatComposer(presenter: ChatPresenter, actions: ChatRowActions) {
     val sendReason = chatSendBlockReason(block, count - limit, composer.attachment)
 
     val haptics = rememberConclaveHaptics()
+    fun clearText() {
+        draftState.clearText()
+        dismissedPreviewUrl = ""
+        presenter.drafts.setText("", loadedKey)
+    }
     fun dispatch(): ChatSendResult {
         val text = draftState.text.toString()
-        val result = presenter.send(text = text, suppressEmbedsFor = dismissedPreviewUrl, afterConsent = { dispatch() })
-        if (result == ChatSendResult.dispatched) {
-            haptics.gesture(FeedbackKind.messageSent)
-            draftState.clearText()
-            dismissedPreviewUrl = ""
-            presenter.drafts.setText("", loadedKey)
-        }
+        val result = presenter.send(text = text, suppressEmbedsFor = dismissedPreviewUrl)
+        if (result == ChatSendResult.dispatched) haptics.gesture(FeedbackKind.messageSent)
+        if (result == ChatSendResult.dispatched || result == ChatSendResult.held) clearText()
         return result
     }
     val send: () -> Unit = { dispatch() }
+
+    var seenAgreedPhoto by remember { mutableIntStateOf(presenter.sentAgreedPhoto.number) }
+    LaunchedEffect(presenter.sentAgreedPhoto.number) {
+        val photo = presenter.sentAgreedPhoto
+        if (seenAgreedPhoto == photo.number) return@LaunchedEffect
+        seenAgreedPhoto = photo.number
+        haptics.gesture(FeedbackKind.messageSent)
+        if (loadedKey == photo.draftKey && draftState.text.toString() == photo.caption) clearText()
+    }
 
     val sendFromKeyboard: () -> Unit = {
         val current = presenter.composer
@@ -307,18 +322,15 @@ private fun ChatBlockedSendAnnouncer(press: Int, reason: String) {
     }
 }
 
-internal fun chatSwitchDraft(state: TextFieldState, drafts: ChatDraftStore, loadedKey: String, hasLoaded: Boolean, key: String) {
-    val stored = drafts.text(key)
-    if (hasLoaded) {
-        if (stored.isEmpty()) {
-            drafts.setText("", loadedKey)
-        } else {
-            drafts.setText(state.text.toString(), loadedKey)
-            state.setTextAndPlaceCursorAtEnd(stored)
-        }
-    } else {
-        state.setTextAndPlaceCursorAtEnd(stored)
-    }
+internal fun chatSwitchDraft(state: TextFieldState, presenter: ChatPresenter, loadedKey: String, hasLoaded: Boolean, key: String) {
+    val current = state.text.toString()
+    val next = if (hasLoaded) presenter.switchDraft(current, loadedKey, key) else presenter.drafts.text(key)
+    if (!hasLoaded || next != current) state.setTextAndPlaceCursorAtEnd(next)
+}
+
+internal fun chatTakeReturned(state: TextFieldState, presenter: ChatPresenter, key: String) {
+    val text = presenter.takeReturnedMessage(draft = state.text.toString(), key = key)
+    if (text.isNotEmpty()) state.setTextAndPlaceCursorAtEnd(text)
 }
 
 internal fun chatAppendInsert(state: TextFieldState, insert: String) {

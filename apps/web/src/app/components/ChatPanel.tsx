@@ -40,14 +40,15 @@ import {
   CHAT_IMAGE_SIZE_MESSAGE,
   CHAT_IMAGE_TYPE_MESSAGE,
   MAX_CHAT_IMAGE_BYTES,
-  findClipboardImageFile,
+  pickClipboardImagePreferringSupported,
   formatChatImageSize,
   isSupportedChatImageType,
   prepareChatImageFile,
 } from "../lib/chat-images";
+import type { SendChatImage } from "../lib/chat-image-upload";
 import {
   type AssistantChatMessage,
-  type AssistantToolApprovalDecision,
+  type AssistantCardAnswer,
   type ConclaveAssistantModel,
   CONCLAVE_ASSISTANT_NAME,
   CONCLAVE_ASSISTANT_USER_ID,
@@ -68,6 +69,7 @@ import { useAiModels } from "../hooks/useAiModels";
 import RoomAiSettings from "./RoomAiSettings";
 import { configureRoomAiForFeature, type RoomAiController } from "../hooks/useRoomAi";
 import PanelNoticeSlot from "./PanelNoticeSlot";
+import PanelHeader, { PANEL_ICON_BUTTON_CLASS } from "./PanelHeader";
 
 
 interface MentionableParticipant {
@@ -86,11 +88,7 @@ interface ChatPanelProps {
   onInputChange: (value: string) => void;
   onSend: (content: string, options?: SendChatMessageOptions) => void;
   onSendGif: (gif: ChatGifAttachment) => void;
-  onSendImage: (
-    file: File,
-    caption: string,
-    onProgress?: (progress: number) => void,
-  ) => Promise<boolean>;
+  onSendImage: SendChatImage;
   onClose: () => void;
   currentUserId: string;
   isChatLocked?: boolean;
@@ -106,7 +104,7 @@ interface ChatPanelProps {
   onCancelAssistantApiKey?: () => void;
   onAssistantToolApproval?: (
     answerId: string,
-    decision: AssistantToolApprovalDecision,
+    decision: AssistantCardAnswer,
   ) => void;
   mentionableParticipants?: MentionableParticipant[];
   replyTarget?: ChatReplyPreview | null;
@@ -120,6 +118,7 @@ interface ChatPanelProps {
   onStopTts?: () => void;
   hasClonedTtsVoice?: boolean;
   isTtsDisabled?: boolean;
+  isCallStruggling?: boolean;
 }
 
 type LocalRenderChatMessage = ChatMessage & {
@@ -165,6 +164,7 @@ function ChatPanel({
   onStopTts,
   hasClonedTtsVoice = false,
   isTtsDisabled = false,
+  isCallStruggling = false,
 }: ChatPanelProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -529,7 +529,7 @@ function ChatPanel({
 
   const handlePaste = useCallback(
     (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-      const file = findClipboardImageFile(event.clipboardData);
+      const file = pickClipboardImagePreferringSupported(event.clipboardData);
       if (!file) return;
       event.preventDefault();
       void prepareAndStageImage(file);
@@ -552,9 +552,9 @@ function ChatPanel({
       if (pendingImage) {
         isImageUploadingRef.current = true;
         setIsImageUploading(true);
-        setImageUploadProgress(1);
+        setImageUploadProgress(0);
         setImageUploadError(null);
-        const sent = await onSendImage(
+        const outcome = await onSendImage(
           pendingImage.file,
           chatInput.trim(),
           setImageUploadProgress,
@@ -562,11 +562,11 @@ function ChatPanel({
           isImageUploadingRef.current = false;
         });
         setIsImageUploading(false);
-        if (sent) {
+        if (outcome === "sent") {
           clearPendingImage();
           onInputChange("");
           setDismissedEmbedUrl(null);
-        } else {
+        } else if (outcome === "failed") {
           setImageUploadError("Couldn’t send this image. Try again.");
         }
         return;
@@ -691,31 +691,20 @@ function ChatPanel({
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full sm:w-[360px] flex-col border-l border-white/10 bg-[#18181b] animate-panel-in"
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
-      <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
-        <h2 className="text-[15px] font-semibold text-[#fafafa]">Chat</h2>
-        <div className="flex items-center gap-1">
-          {roomAi ? (
-            <button
-              type="button"
-              aria-label="Room AI settings"
-              aria-expanded={settingsOpen}
-              title="Room AI settings"
-              onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] hover:bg-white/[0.06] hover:text-white"
-            >
-              <Settings2 size={16} />
-            </button>
-          ) : null}
+      <PanelHeader title="Chat" onClose={onClose} closeLabel="Close chat" closeTitle="Close chat (Esc)">
+        {roomAi ? (
           <button
-            onClick={onClose}
-            aria-label="Close chat"
-            title="Close chat (Esc)"
-            className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
+            type="button"
+            aria-label="Room AI settings"
+            aria-expanded={settingsOpen}
+            title="Room AI settings"
+            onClick={() => (onOpenAiSettings ? onOpenAiSettings() : setSettingsOpen((open) => !open))}
+            className={PANEL_ICON_BUTTON_CLASS}
           >
-            <X size={18} strokeWidth={1.75} />
+            <Settings2 size={16} />
           </button>
-        </div>
-      </div>
+        ) : null}
+      </PanelHeader>
       <PanelNoticeSlot />
 
       {settingsOpen && roomAi ? (
@@ -1113,7 +1102,7 @@ function ChatPanel({
                   </p>
                   <p role="status" className="mt-0.5 text-[11px] text-[#a1a1aa]">
                     {formatChatImageSize(pendingImage.file.size)}
-                    {isImageUploading
+                    {isImageUploading && imageUploadProgress > 0
                       ? ` · Uploading ${imageUploadProgress}%`
                       : " · Ready to send"}
                   </p>
@@ -1202,7 +1191,7 @@ function ChatPanel({
             >
               <Paperclip size={17} strokeWidth={1.8} />
             </button>
-            <GifPicker disabled={isChatDisabled} showHint={!assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
+            <GifPicker disabled={isChatDisabled} showHint={!isCallStruggling && !assistantApiKeyPrompt.visible && !settingsOpen} onSelect={handleSendGif} />
             <textarea
               ref={textareaRef}
               value={chatInput}

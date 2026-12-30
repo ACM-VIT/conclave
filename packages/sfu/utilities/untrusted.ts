@@ -10,7 +10,7 @@ export const asRecord = (value: unknown): UntrustedRecord =>
 export const requestBody = (req: { body?: unknown }): UntrustedRecord =>
   asRecord(req.body);
 
-export const asArray = (value: unknown): readonly unknown[] | null =>
+export const asUnknownArray = (value: unknown): readonly unknown[] | null =>
   Array.isArray(value) ? (value as readonly unknown[]) : null;
 
 export const readBoolean = (

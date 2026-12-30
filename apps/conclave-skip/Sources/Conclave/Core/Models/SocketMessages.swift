@@ -185,6 +185,10 @@ struct SendChatRequest: Codable {
     }
 }
 
+struct ChatImageUploadAuthorizeRequest: Codable {
+    let agreedCompanies: [AICompany]
+}
+
 struct ChatImageUploadAuthorization: Codable {
     let token: String
     let uploadUrl: String
@@ -196,6 +200,11 @@ struct ChatImageUploadAuthorizationAck: Codable {
     let uploadUrl: String?
     let maxBytes: Int?
     let error: String?
+
+    static func authorization(from data: Data) throws -> ChatImageUploadAuthorization {
+        try AIConsentRefusal.check(data)
+        return try JSONDecoder().decode(ChatImageUploadAuthorizationAck.self, from: data).authorization()
+    }
 
     func authorization() throws -> ChatImageUploadAuthorization {
         if let error, !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -234,6 +243,10 @@ struct ConclaveAssistantRelayPacket: Codable {
     var reasoningDone: Bool? = nil
     var tasks: [ConclaveAssistantRelayTask]? = nil
     var errored: Bool? = nil
+}
+
+struct ConclaveAnswerResponse: Codable {
+    let success: Bool
 }
 
 struct SendReactionRequest: Codable {
@@ -643,6 +656,8 @@ struct GamePublicState: Codable {
     let config: [String: GameConfigValue]?
     let pendingJoiners: [GamePlayer]?
     let canJoinLate: Bool?
+    let instanceId: String?
+    let answersGoTo: String?
 }
 
 struct GamePlayerViewNotification: Codable {
@@ -679,6 +694,7 @@ struct GameStateResponse: Codable {
 struct GameStartRequest: Codable {
     let gameId: String
     let options: [String: GameConfigValue]?
+    let agreedCompanies: [AICompany]
 }
 
 struct GameVoteOpenRequest: Codable {
@@ -693,6 +709,7 @@ struct GameMoveRequest: Codable {
     let gameId: String
     let type: String
     let payload: GameJSONValue?
+    let agreedCompanies: [AICompany]
 }
 
 struct GameActionResponse: Codable {

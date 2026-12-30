@@ -7,10 +7,38 @@ final class AssistantWire: URLProtocol {
     private static let path = "/api/conclave/assistant"
     private static let lock = NSLock()
     nonisolated(unsafe) private static var bodies: [String] = []
+    nonisolated(unsafe) private static var tokens: [String] = []
+    nonisolated(unsafe) private static var refusals: [String: [String]] = [:]
     private static let isInstalled = URLProtocol.registerClass(AssistantWire.self)
 
     static func bodies(with text: String) -> [String] {
         lock.withLock { bodies.filter { $0.contains(text) } }
+    }
+
+    static func tokens(with text: String) -> [String] {
+        lock.withLock { zip(bodies, tokens).filter { $0.0.contains(text) }.map(\.1) }
+    }
+
+    static func refuse(_ text: String, with answers: [String]) {
+        lock.withLock { refusals[text] = answers }
+    }
+
+    private static func receive(_ body: String, token: String) -> String? {
+        lock.withLock {
+            bodies.append(body)
+            tokens.append(token)
+            guard let text = refusals.keys.first(where: { body.contains($0) }), refusals[text]?.isEmpty == false else { return nil }
+            return refusals[text]?.removeFirst()
+        }
+    }
+
+    private static func answer(to body: Data) -> String {
+        let question = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+        let now = (Date().timeIntervalSince1970 * 1000.0).rounded()
+        let relay: [String: Any] = ["id": question?["answerId"] ?? "", "roomId": "room-a", "channelId": "room-a", "requesterUserId": "me",
+                                    "questionMessageId": "q", "content": "Done.", "done": true, "timestamp": now, "expiresAt": now, "signature": "s"]
+        let done = (try? JSONSerialization.data(withJSONObject: ["type": "done", "relay": relay])) ?? Data()
+        return "data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: " + String(decoding: done, as: UTF8.self) + "\n\n"
     }
 
     static func install() async throws {
@@ -35,25 +63,28 @@ final class AssistantWire: URLProtocol {
             while case let count = stream.read(&buffer, maxLength: buffer.count), count > 0 { body.append(contentsOf: buffer[0..<count]) }
             stream.close()
         }
-        AssistantWire.lock.withLock { AssistantWire.bodies.append(String(decoding: body, as: UTF8.self)) }
+        let refusal = AssistantWire.receive(String(decoding: body, as: UTF8.self),
+                                            token: request.value(forHTTPHeaderField: "Authorization") ?? "")
         guard let url = request.url,
-              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
-                                             headerFields: ["Content-Type": "text/event-stream"]) else { return }
+              let response = HTTPURLResponse(url: url, statusCode: refusal == nil ? 200 : 403, httpVersion: nil,
+                                             headerFields: ["Content-Type": refusal == nil ? "text/event-stream" : "application/json"])
+        else { return }
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("data: {\"type\":\"delta\",\"delta\":\"Done.\"}\n\ndata: {\"type\":\"done\"}\n\n".utf8))
+        client?.urlProtocol(self, didLoad: Data((refusal ?? AssistantWire.answer(to: body)).utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
 }
 
 @MainActor
 final class WorkerSocket: TranscriptWebSocket {
-    private(set) var sent: [String] = []
+    private(set) var messages: [[String: Any]] = []
+
+    var sent: [String] { messages.map { $0["type"] as? String ?? "" } }
 
     override func connect(urlString: String) { onOpen?() }
     override func close() {}
     override func send(_ text: String) {
-        let message = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]
-        sent.append(message?["type"] as? String ?? "")
+        messages.append((try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any]) ?? [:])
     }
 }
 
@@ -66,6 +97,7 @@ final class AISendRig {
 
     let viewModel: MeetingViewModel
     private(set) var sockets: [WorkerSocket] = []
+    private var acceptedStart = ""
 
     var consent: AIConsentPresenter { viewModel.shell.aiConsent }
     var worker: WorkerSocket { sockets[sockets.count - 1] }
@@ -91,6 +123,9 @@ final class AISendRig {
         viewModel.state.displayName = "Me"
         viewModel.state.roomId = "room-a"
         viewModel.state.connectionState = .joined
+        viewModel.lastJoinContext = MeetingViewModel.JoinContext(
+            roomId: "room-a", displayName: "Me", socketDisplayName: nil, isHost: false, joinMode: .meeting,
+            meetingInviteCode: nil, webinarInviteCode: nil, clientId: "acme", allowRoomCreation: false, user: nil)
     }
 
     func connect() async throws {
@@ -111,11 +146,17 @@ final class AISendRig {
     }
 
     func session(_ status: String, captions: String = openAITranscribe, text: String = gpt, controller: String = "bob",
-                 hearing: Any? = nil) {
+                 hearing: Any? = nil, startedAt: Any? = nil, requestId: String? = nil) {
         var session: [String: Any] = ["status": status, "transcriptModel": captions, "qaModel": text, "transportMode": "sfu",
                                       "controller": ["userId": controller, "displayName": controller]]
         if let hearing { session["hearingModel"] = hearing }
+        if let startedAt { session["startedAt"] = startedAt }
+        session["requestId"] = requestId ?? acceptedStart
         say(["type": "snapshot", "session": session])
+    }
+
+    func accepts(_ companies: [String], startedAt: Double) {
+        say(["type": "consent.accepted", "companies": companies, "notesStartedAt": startedAt])
     }
 
     func switchesAssistantOnTheWay(to room: RoomAIState) {
@@ -134,7 +175,9 @@ final class AISendRig {
     func runNotes(captions: String = openAITranscribe, text: String = gpt) throws {
         viewModel.startTranscription(options: TranscriptStartOptions(transcriptModel: captions, qaModel: text))
         try #require(worker.sent == ["session.start"])
-        session("live", captions: captions, text: text, controller: "me")
+        acceptedStart = try #require(worker.messages[0]["requestId"] as? String)
+        accepts(consent.agreed(.liveNotes).map(\.rawValue), startedAt: 1_000)
+        session("live", captions: captions, text: text, controller: "me", startedAt: 1_000)
     }
 
     func answer(_ accepted: Bool) throws {

@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -153,7 +154,7 @@ internal fun TranscriptPage(
                         title = conclaveString("trn_relay_unavailable_title"), body = conclaveString("trn_relay_unavailable_body"),
                         icon = ConclaveIcons.ClosedCaptionFill0, identifier = "transcript.relayUnavailable",
                         modifier = Modifier.padding(top = reservation.calculateTopPadding()))
-                    TranscriptBody.startCard -> TranscriptStartCard(snapshot, reservation)
+                    TranscriptBody.startCard -> TranscriptStartCard(presenter, snapshot, reservation)
                     TranscriptBody.content -> {
                         TranscriptSessionHeader(presenter, snapshot, tab)
                         when (tab) {
@@ -312,11 +313,11 @@ private fun TranscriptSessionHeader(presenter: TranscriptPresenter, snapshot: Tr
 }
 
 @Composable
-private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot) {
+private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, insets: Dp = 16.dp) {
     val tryAgain = conclaveString("ds_try_again")
     if (snapshot.stop == StopPhase.failed) {
         ConclaveBanner(kind = ConclaveBannerKind.Error, text = conclaveString("trn_issue_stop_failed"), identifier = "transcript.stopFailed",
-            inCall = false, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            inCall = false, modifier = Modifier.padding(horizontal = insets, vertical = 8.dp),
             actions = listOf(ConclaveBannerAction(tryAgain, "transcript.stopFailed.retry") { presenter.confirmStop() }))
         return
     }
@@ -330,12 +331,12 @@ private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: Tran
     ConclaveBanner(
         kind = if (snapshot.issue == TranscriptIssue.controlsReconnecting) ConclaveBannerKind.Reconnecting else ConclaveBannerKind.Warning,
         text = text, identifier = "transcript.issue", inCall = false, maxLines = 4, actions = actions,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = insets, vertical = 8.dp),
     )
 }
 
 @Composable
-private fun TranscriptStartCard(snapshot: TranscriptSnapshot, reservation: PaddingValues) {
+private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, reservation: PaddingValues) {
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     LazyColumn(
@@ -353,6 +354,9 @@ private fun TranscriptStartCard(snapshot: TranscriptSnapshot, reservation: Paddi
                 }
                 if (snapshot.isViewOnly) TranscriptTag(conclaveString("trn_view_only"), "transcript.viewOnly")
             }
+        }
+        if (snapshot.issue != TranscriptIssue.none) {
+            item(key = "issue", contentType = "banner") { TranscriptIssueBanner(presenter, snapshot, insets = 0.dp) }
         }
     }
 }

@@ -19,6 +19,7 @@ final class ConclaveAssistantAnswer {
     var errorKind = AssistantErrorKind.none
     var reasoningStartedAt = 0.0
     var reasoningEndedAt = 0.0
+    var isInTheRoom = false
     var hasRelayed = false
     var lastRelayAt = 0.0
     var lastRelayLength = 0
@@ -30,6 +31,8 @@ final class ConclaveAssistantAnswer {
         self.question = question
         self.questionMessageId = questionMessageId
     }
+
+    var isPrivate: Bool { isAsker && isDone && !isInTheRoom }
 
     var thoughtSeconds: Int {
         guard reasoningStartedAt > 0, reasoningEndedAt >= reasoningStartedAt else { return 0 }
@@ -146,6 +149,12 @@ final class ConclaveAssistantStore {
         markChanged(immediate: true)
     }
 
+    func confirmInTheRoom(answerId: String) {
+        guard let answer = answers[answerId], answer.isAsker, !answer.isInTheRoom else { return }
+        answer.isInTheRoom = true
+        markChanged(immediate: true)
+    }
+
     func fail(answerId: String, kind: AssistantErrorKind) {
         guard let answer = answers[answerId] else { return }
         answer.errorKind = kind == AssistantErrorKind.none ? AssistantErrorKind.generic : kind
@@ -216,7 +225,7 @@ final class ConclaveAssistantStore {
         guard let answer = answers[messageId] else { return nil }
         return ChatAssistantInput(reasoning: answer.reasoning, reasoningDone: answer.reasoningDone, tasks: answer.tasks,
                                   isDone: answer.isDone, errorKind: answer.errorKind, isAsker: answer.isAsker,
-                                  thoughtSeconds: answer.thoughtSeconds)
+                                  isPrivate: answer.isPrivate, thoughtSeconds: answer.thoughtSeconds)
     }
 
     func content(forMessageId messageId: String, messageContent: String) -> String {
@@ -233,13 +242,13 @@ final class ConclaveAssistantStore {
                                             questionMessageId: answer.questionMessageId)
     }
 
-    func failedAnswerIds() -> [String] {
+    func answerIdsKeptFromAI() -> [String] {
         var result: [String] = []
         for answer in answers.values {
-            let empty = answer.isAsker && answer.isDone && answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            if answer.errorKind != AssistantErrorKind.none || empty { result.append(answer.id) }
+            let empty = answer.isAsker && answer.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if answer.errorKind != AssistantErrorKind.none || !answer.isDone || empty || answer.isPrivate { result.append(answer.id) }
         }
-        return result.sorted()
+        return result
     }
 
     func flushPending() {

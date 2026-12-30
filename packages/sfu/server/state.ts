@@ -2,7 +2,9 @@ import type { Worker } from "mediasoup/types";
 import { config as defaultConfig } from "../config/config.js";
 import { Room } from "../config/classes/Room.js";
 import type { NextMeetingLobby } from "./nextMeetingLobby.js";
-import type { WebinarLinkTarget, WebinarRoomConfig } from "./webinar.js";
+import { unscheduledCodeOf, type WebinarLinkTarget, type WebinarRoomConfig } from "./webinar.js";
+import { createWebinarCodeGuesses, type WebinarCodeGuesses } from "./webinarCodeGuesses.js";
+import { RoomEndings, WebinarLinks } from "./roomEndings.js";
 import { createMemoryBackend } from "./controlPlane/backends/memory.js";
 import { controlPlaneStore, type ControlPlaneStore } from "./controlPlane/store.js";
 import type { LeasedRoom } from "./roomLease.js";
@@ -24,19 +26,14 @@ import {
   type AppDocumentPool,
 } from "./apps/documents/pool.js";
 import { createStagingBudget, type StagingBudget } from "./apps/documents/staging.js";
+import { RateBuckets } from "./apps/authority/rate.js";
 import {
   createAppsAuthorityRuntime,
   type AppsAuthorityRuntime,
 } from "./apps/authority/index.js";
 import { planWorkers, type WorkerPlan } from "../utilities/workerPlan.js";
 
-export type EndedRoom = {
-  roomId: string;
-  clientId: string;
-  message: string;
-  endedAt: number;
-  endedBy: string;
-};
+const REPORT_BUCKETS_BEFORE_CLEANING = 1000;
 
 export type DeferredRoomWrites = {
   room: LeasedRoom;
@@ -52,10 +49,11 @@ export type SfuState = {
   // next meeting at the code shows them to its hosts.
   nextMeetingLobbies: Map<string, NextMeetingLobby>;
   workerRoomReservations: Map<number, number>;
-  endedRooms: Map<string, EndedRoom>;
+  roomEndings: RoomEndings;
   webinarConfigs: Map<string, WebinarRoomConfig>;
   webinarPublicationEpoch: number;
   webinarLinks: Map<string, WebinarLinkTarget>;
+  webinarCodeGuesses: WebinarCodeGuesses;
   controlPlane: ControlPlaneStore;
   persistenceFence: PersistenceFence;
   googleAccessTokens: Map<string, { token: string; expiresAt: number }>;
@@ -72,6 +70,7 @@ export type SfuState = {
   appChangeStaging: StagingBudget;
   /** Null when this SFU does not run authority apps. */
   appsAuthority: AppsAuthorityRuntime | null;
+  reportLimits: RateBuckets;
   isDraining: boolean;
 };
 
@@ -88,16 +87,19 @@ export const createSfuState = (options?: {
   const config = options?.config ?? defaultConfig;
   const workerPlan = planWorkers(config.workerSettings);
   const persistenceFence = createPersistenceFence();
+  const webinarConfigs: SfuState["webinarConfigs"] = new Map();
+  const roomEndings = new RoomEndings();
   return {
     workers: [],
     rooms: new Map(),
     roomCreations: new Map(),
     nextMeetingLobbies: new Map(),
     workerRoomReservations: new Map(),
-    endedRooms: new Map(),
-    webinarConfigs: new Map(),
+    roomEndings,
+    webinarConfigs,
     webinarPublicationEpoch: 0,
-    webinarLinks: new Map(),
+    webinarLinks: new WebinarLinks(roomEndings),
+    webinarCodeGuesses: createWebinarCodeGuesses(),
     controlPlane: fenceControlPlane(options?.controlPlane ?? controlPlaneStore(createMemoryBackend()), persistenceFence),
     persistenceFence,
     googleAccessTokens: new Map(),
@@ -109,6 +111,7 @@ export const createSfuState = (options?: {
     roomCommitsInFlight: new Map(),
     roomRecovery: createRoomRecoveryLedger(
       options?.roomRecoveryStore ?? createMemoryRoomRecoveryStore(),
+      (channelId) => unscheduledCodeOf(webinarConfigs.get(channelId)),
     ),
     transcriptRelays: createTranscriptRelayRegistry(config.transcriptRelay),
     workerPlan,
@@ -127,6 +130,7 @@ export const createSfuState = (options?: {
         : config.appsAuthority.enabled
           ? createAppsAuthorityRuntime()
           : null,
+    reportLimits: new RateBuckets(REPORT_BUCKETS_BEFORE_CLEANING),
     isDraining: options?.isDraining ?? config.draining,
   };
 };

@@ -159,6 +159,11 @@ struct TranscriptSegmentModel: Identifiable, Equatable {
     let isFinal: Bool
 
     var id: String { itemId }
+
+    func finished() -> TranscriptSegmentModel {
+        TranscriptSegmentModel(itemId: itemId, sequence: sequence, speakerUserId: speakerUserId, speakerDisplayName: speakerDisplayName,
+                               text: text, startMs: startMs, isFinal: true)
+    }
 }
 
 struct TranscriptGroup: Identifiable, Equatable {
@@ -320,7 +325,7 @@ final class TranscriptState {
     var sessionStatus: String = "idle" {
         didSet {
             guard oldValue != sessionStatus else { return }
-            if TranscriptPhasePolicy.isRunning(sessionStatus) { sawSessionThisCall = true }
+            if sessionStatus != "starting" && TranscriptPhasePolicy.isRunning(sessionStatus) { sawSessionThisCall = true }
             onStageInputChanged?()
             onPanelChanged?(TranscriptPanelChange.session)
         }
@@ -345,6 +350,8 @@ final class TranscriptState {
             onPanelChanged?(TranscriptPanelChange.session)
         }
     }
+    var localUserId: String = ""
+    var isController: Bool { !controllerUserId.isEmpty && controllerUserId == localUserId }
     var sessionTranscriptModel = TranscriptConfiguration.defaultTranscriptModel {
         didSet {
             guard oldValue != sessionTranscriptModel else { return }
@@ -363,7 +370,7 @@ final class TranscriptState {
     private(set) var capabilitiesKnown = false
     private(set) var canStart: Bool = false
     private(set) var canTakeover: Bool = false
-    private(set) var canStop: Bool = false
+    private(set) var canStopForOthers: Bool = false
     private(set) var canAsk: Bool = false
     private(set) var providerKeyAvailabilityKnown = false
     private(set) var globalOpenAIKeyAvailable = false
@@ -406,7 +413,9 @@ final class TranscriptState {
 
     private(set) var hasSessionSnapshot = false
 
-    private(set) var sessionStartedAtMillis: Double = 0.0
+    private(set) var notes = NotesOnPhone.none
+
+    var sessionStartedAtMillis: Double { notes.isRunning ? (notes.identity?.startedAtMillis ?? 0.0) : 0.0 }
 
     private(set) var sawSessionThisCall = false
 
@@ -418,7 +427,7 @@ final class TranscriptState {
 
     var phase: LiveNotesPhase {
         TranscriptPhasePolicy.phase(sessionStatus: sessionStatus, hasSnapshot: hasSessionSnapshot, failedAttempts: failedAttempts,
-                                    sawSession: sawSessionThisCall)
+                                    sawSession: sawSessionThisCall || notes.hasEnded)
     }
 
     var link: TranscriptLink {
@@ -466,11 +475,38 @@ final class TranscriptState {
         onPanelChanged?(TranscriptPanelChange.session)
     }
 
-    func applySessionStartedAt(_ millis: Double) {
-        guard sessionStartedAtMillis != millis else { return }
-        sessionStartedAtMillis = millis
+    func followNotes(roomId: String, status: String, startedAtMillis: Double?) {
+        let next = notes.following(roomId: roomId, status: status, startedAtMillis: startedAtMillis)
+        guard next != notes else { return }
+        let areOthers = !next.areSameNotes(as: notes)
+        notes = next
+        if areOthers {
+            forgetText()
+        } else if next.hasEnded {
+            finishOpenLines()
+            applyMinutesStatus(TranscriptMinutesStatus.idle)
+        }
         onStageInputChanged?()
         onPanelChanged?(TranscriptPanelChange.session)
+    }
+
+    private func finishOpenLines() {
+        if partials.isEmpty { return }
+        var lines = finals
+        for line in partials.values where !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append(line.finished())
+        }
+        replaceSnapshot(finals: lines, partials: [])
+    }
+
+    private func forgetText() {
+        clearSegments()
+        applyMinutes(TranscriptMinutesSnapshotModel.empty())
+        applyMinutesStatus(TranscriptMinutesStatus.idle)
+        unsentQuestionIds = []
+        if qaMessages.isEmpty { return }
+        qaMessages = []
+        onPanelChanged?(TranscriptPanelChange.ask)
     }
 
     func setLegacyPresentation(_ enabled: Bool) {
@@ -482,7 +518,19 @@ final class TranscriptState {
     func markQuestionNotSent(id: String) {
         if unsentQuestionIds.contains(id) { return }
         unsentQuestionIds.insert(id)
-        onPanelChanged?(TranscriptPanelChange.ask)
+        updateAnswer(id: id, status: .error, error: "Question could not be sent.")
+    }
+
+    func markQuestionSent(id: String) {
+        if !unsentQuestionIds.contains(id) { return }
+        unsentQuestionIds.remove(id)
+        updateAnswer(id: id, status: .streaming, error: nil)
+    }
+
+    private func updateAnswer(id: String, status: TranscriptQAStatus, error: String?) {
+        let question = qaMessages.first(where: { $0.id == id })?.content ?? ""
+        applyQuestionUpdate(id: id, question: question, answer: "", status: status, error: error,
+                            timestamp: Date().timeIntervalSince1970 * 1000.0)
     }
 
     var isLive: Bool { sessionStatus == "live" }
@@ -493,6 +541,7 @@ final class TranscriptState {
             sessionStatus == "paused" ||
             sessionStatus == "stopping"
     }
+    var canStop: Bool { canStopForOthers || isController }
     var canPause: Bool { canStop && (sessionStatus == "live" || sessionStatus == "paused") }
     var hasExportContent: Bool { !orderedSegments.isEmpty || minutes.hasContent }
 
@@ -508,7 +557,7 @@ final class TranscriptState {
         if !capabilitiesKnown { capabilitiesKnown = true }
         if canStart != start { canStart = start }
         if canTakeover != takeover { canTakeover = takeover }
-        if canStop != stop { canStop = stop }
+        if canStopForOthers != stop { canStopForOthers = stop }
         if canAsk != ask { canAsk = ask }
         onPanelChanged?(TranscriptPanelChange.session)
     }
@@ -671,7 +720,8 @@ final class TranscriptState {
     }
 
     func resetAll() {
-        clearSegments()
+        notes = NotesOnPhone.none
+        forgetText()
         connectionStatus = .idle
         applyServerSession(status: "idle")
         errorMessage = nil
@@ -682,28 +732,20 @@ final class TranscriptState {
         capabilitiesKnown = false
         canStart = false
         canTakeover = false
-        canStop = false
+        canStopForOthers = false
         canAsk = false
         providerKeyAvailabilityKnown = false
         globalOpenAIKeyAvailable = false
         globalSarvamKeyAvailable = false
-        minutes = TranscriptMinutesSnapshotModel.empty()
-        minutesStatus = .idle
-        qaMessages = []
         issue = .none
         issueServerText = ""
         relay = .unknown
         failedAttempts = 0
         hasSessionSnapshot = false
-        sessionStartedAtMillis = 0.0
         sawSessionThisCall = false
         controllerUserId = ""
-        unsentQuestionIds = []
-        updateHasContent()
         onStageInputChanged?()
         onPanelChanged?(TranscriptPanelChange.session)
-        onPanelChanged?(TranscriptPanelChange.minutes)
-        onPanelChanged?(TranscriptPanelChange.ask)
     }
 
     private func publishCaption() {

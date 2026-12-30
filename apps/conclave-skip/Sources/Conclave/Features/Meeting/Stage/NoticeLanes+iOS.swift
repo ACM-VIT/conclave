@@ -40,32 +40,38 @@ struct NoticeBannerLane: View {
 
     var body: some View {
         let geometry = stage.noticeGeometry
-        let staysAboveControls = stage.banner?.needsAnswer ?? false
-        ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
-            if staysAboveControls {
-                ViewThatFits(in: .vertical) {
-                    NoticeBannerView(stage: stage)
-                    ScrollView {
-                        NoticeBannerView(stage: stage)
-                    }
-                }
-            } else {
-                NoticeBannerView(stage: stage)
-            }
+        ViewThatFits(in: .vertical) {
+            banners
+            ScrollView { banners }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(.top, CGFloat(geometry.bannerTop))
-        .padding(.bottom, staysAboveControls ? CGFloat(geometry.toastBottom) + NoticeLaneMetrics.toastGap : 0)
+        .padding(.bottom, CGFloat(geometry.toastBottom) + NoticeLaneMetrics.toastGap)
+    }
+
+    private var banners: some View {
+        VStack(spacing: 0) {
+            ConclaveBannerLane(noticeID: stage.aiNotice?.id, identifier: "stage.aiNotice") {
+                NoticeBannerView(stage: stage, notice: stage.aiNotice)
+            }
+            ConclaveBannerLane(noticeID: stage.assistantNotice?.id, identifier: "stage.assistantNotice") {
+                NoticeBannerView(stage: stage, notice: stage.assistantNotice)
+            }
+            ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
+                NoticeBannerView(stage: stage, notice: stage.banner)
+            }
+        }
     }
 }
 
 struct NoticeBannerView: View {
     let stage: StagePresenter
+    let notice: MeetingNotice?
     @State private var expanded = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        if let notice = stage.banner {
+        if let notice {
             let card = NoticeCard(kind: NoticeCopy.bannerKind(notice), title: NoticeCopy.bannerTitle(notice),
                                   text: NoticeCopy.bannerBody(notice), announcement: NoticeCopy.bannerText(notice),
                                   actions: actions(notice),
@@ -190,6 +196,8 @@ enum NoticeCopy {
         case NoticeKind.serverRestart:
             if !notice.serverText.isEmpty { return notice.serverText }
             return ConclaveStrings.text("The meeting server is restarting. You’ll be reconnected automatically.")
+        case NoticeKind.recapFailed:
+            return ConclaveStrings.text("Couldn’t post the recap. The call is still open.")
         case NoticeKind.recapPosting:
             return ConclaveStrings.text("Conclave is writing the recap in chat. The call ends for everyone once it lands.")
         case NoticeKind.onHold:
@@ -212,6 +220,9 @@ enum NoticeCopy {
             return ConclaveStrings.format("From %@:", notice.name) + " " + notice.serverText
         case NoticeKind.liveNotesStarted:
             return AIConsentCopy.notice(notice.detail)
+        case NoticeKind.voiceAssistant:
+            return ConclaveStrings.format("The voice assistant is on. What you say, your name, the chat and live notes are sent to %@.",
+                                          AIProviderPolicy.openAI)
         case NoticeKind.catchUp:
             return ConclaveStrings.format("Catch Up Minutes %lld", notice.count)
         case NoticeKind.audioOnly:

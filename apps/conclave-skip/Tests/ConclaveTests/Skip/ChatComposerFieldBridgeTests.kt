@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import kotlinx.coroutines.CoroutineScope
@@ -99,6 +100,50 @@ class ChatComposerFieldBridgeTests {
         assertTrue("photo sits just before send", photo.right <= send.left + 1f && send.right >= field.right - 56f * density)
         assertNotNull(tagged(activity, "field").config.getOrNull(SemanticsActions.SetText))
     }
+
+    @Test fun anAgreedPhotoLeavesWhatIsWrittenForOnePersonAlone() {
+        val consent = AIConsentPresenter(defaults = IsolatedDefaults.make())
+        val chat = ChatPresenter(aiConsent = consent)
+        val sent = mutableListOf<ChatCommandRequest>()
+        chat.onCommand = { if (it.kind == ChatCommandKind.send) sent.add(it) }
+        fun photo(phase: ChatAttachmentPhase, asksAbout: List<AICompany> = emptyList()) = chat.apply(ChatInputs.make(callSession = 1,
+            roomId = "room-a", localUserId = "you", localName = "You", photosEnabled = true, gate = ChatSendGate.allowed,
+            roster = skip.lib.Array(listOf(ChatRosterEntry(userId = "you", name = "You", isPresent = true),
+                ChatRosterEntry(userId = "avery", name = "Avery Lee", isPresent = true))),
+            attachment = ChatAttachmentState(phase = phase, progress = 1.0, thumbnailKey = "file:///photo.jpg", failure = ChatFailure.none,
+                asksAbout = skip.lib.Array(asksAbout))), ChatInputChange.attachment)
+        photo(ChatAttachmentPhase.ready, listOf(AICompany.openai))
+        val activity = activity()
+        activity.setContent(runtime()) { MaterialTheme { ChatComposer(chat, ChatRowActions(chat, activity)) } }
+        settle(activity)
+        write(activity, "Our whiteboard")
+        val room = chat.composer.draftKey
+        tagged(activity, "chat.composer.field.send").config[SemanticsActions.OnClick].action!!.invoke()
+        settle(activity)
+        assertEquals(AIConsentKind.chatImages, consent.prompt?.kind)
+        consent.accept(id = consent.prompt!!.id)
+        photo(ChatAttachmentPhase.uploading)
+        chat.setPrivateTo(userId = "avery")
+        settle(activity)
+        assertEquals("the caption stays with its photo", "", written(activity))
+        write(activity, "Our whiteboard")
+        assertEquals(0, sent.size)
+
+        photo(ChatAttachmentPhase.ready)
+        settle(activity)
+        assertEquals(listOf("Our whiteboard" to ""), sent.map { it.text to it.userId })
+        assertEquals("Our whiteboard", written(activity))
+        assertEquals("avery", chat.composer.privateTo?.userId)
+        assertEquals("", chat.drafts.text(room))
+    }
+
+    private fun write(activity: ComponentActivity, text: String) {
+        tagged(activity, "chat.composer.field").config[SemanticsActions.SetText].action!!.invoke(AnnotatedString(text))
+        settle(activity)
+    }
+
+    private fun written(activity: ComponentActivity): String =
+        tagged(activity, "chat.composer.field").config[SemanticsProperties.EditableText].text
 
     private fun activity(): ComponentActivity = Robolectric.buildActivity(ComponentActivity::class.java).setup().get().also {
         activities.add(it)

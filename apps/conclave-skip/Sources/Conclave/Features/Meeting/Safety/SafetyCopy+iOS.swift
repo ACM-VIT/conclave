@@ -26,8 +26,13 @@ enum ReportCopy {
         return target.kind == ReportTargetKind.message ? text + " " + ConclaveStrings.text("The message is included.") : text
     }
 
-    static var failure: String {
-        ConclaveStrings.format("Couldn’t send the report. Email %@ instead.", ReportContact.email)
+    static func failure(waitMinutes: Int) -> String {
+        switch waitMinutes {
+        case 0: return ConclaveStrings.format("Couldn’t send the report. Email %@ instead.", ReportContact.email)
+        case 1: return ConclaveStrings.format("Too many reports right now. Try again in a minute, or email %@.", ReportContact.email)
+        default: return ConclaveStrings.format("Too many reports right now. Try again in %lld minutes, or email %@.", waitMinutes,
+                                               ReportContact.email)
+        }
     }
 }
 
@@ -37,7 +42,14 @@ enum AIConsentCopy {
     }
 
     static func title(_ kind: AIConsentKind) -> String {
-        kind == AIConsentKind.liveNotes ? ConclaveStrings.text("Live Notes") : ConclaveStrings.text("Conclave AI")
+        switch kind {
+        case .liveNotes: return ConclaveStrings.text("Live Notes")
+        case .assistant: return ConclaveStrings.text("Conclave AI")
+        case .minutes: return ConclaveStrings.text("Minutes")
+        case .gameQuestions: return ConclaveStrings.text("Write questions with AI?")
+        case .gameAnswers: return ConclaveStrings.text("Let AI check your answers?")
+        case .chatImages: return ConclaveStrings.text("Send this image?")
+        }
     }
 
     static func message(_ prompt: AIConsentPrompt) -> String {
@@ -47,11 +59,27 @@ enum AIConsentCopy {
             return ConclaveStrings.format("Live notes send everyone’s speech to %@ to write captions, notes and minutes. Everyone in the meeting is told.", names)
         case .assistant:
             return ConclaveStrings.format("Your question, the chat and the live notes go to %@ to write the answer.", names)
+        case .minutes:
+            return ConclaveStrings.format("The live notes go to %@ to write the minutes.", names)
+        case .gameQuestions:
+            return ConclaveStrings.format("Your topic goes to %@ to write the questions.", names)
+        case .gameAnswers:
+            return ConclaveStrings.format("Answers that are not on the game’s list go to %@ to be judged.", names)
+        case .chatImages:
+            return ConclaveStrings.format("%@ checks it for safety first.", names)
         }
     }
 
     static func confirm(_ kind: AIConsentKind) -> String {
-        kind == AIConsentKind.liveNotes ? ConclaveStrings.text("Start Live Notes") : ConclaveStrings.text("Continue")
+        switch kind {
+        case .liveNotes: return ConclaveStrings.text("Start Live Notes")
+        case .chatImages: return ConclaveStrings.text("Send")
+        default: return ConclaveStrings.text("Continue")
+        }
+    }
+
+    static func decline(_ kind: AIConsentKind) -> String {
+        kind == AIConsentKind.gameAnswers ? ConclaveStrings.text("Play Without") : ConclaveStrings.text("Cancel")
     }
 
     static func notice(_ encodedProviders: String) -> String {

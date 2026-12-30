@@ -37,8 +37,8 @@ class SettingsTranscriptBridgeTests {
             SettingsRowID.knockSound, SettingsRowID.handSound), call.rows(SettingsRoute.notifications).toList())
         assertEquals(listOf(SettingsRowID.name_, SettingsRowID.identity, SettingsRowID.signOut), call.rows(SettingsRoute.account).toList())
         assertEquals(listOf(SettingsRowID.appearance, SettingsRowID.alwaysShowControls, SettingsRowID.captionStyle, SettingsRowID.openLinks,
-            SettingsRowID.crashReports, SettingsRowID.exportDiagnostics, SettingsRowID.privacy, SettingsRowID.version),
-            call.rows(SettingsRoute.general).toList())
+            SettingsRowID.crashReports, SettingsRowID.exportDiagnostics, SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support,
+            SettingsRowID.version), call.rows(SettingsRoute.general).toList())
         val app = layout(SettingsScope.app, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps)
         assertEquals(listOf(SettingsRowID.noiseSuppression, SettingsRowID.mirror, SettingsRowID.cameraQuality, SettingsRowID.dataSaver,
             SettingsRowID.captions, SettingsRowID.voiceMessages, SettingsRowID.notifications, SettingsRowID.appearance,
@@ -46,8 +46,8 @@ class SettingsTranscriptBridgeTests {
             SettingsRowID.exportDiagnostics, SettingsRowID.version), app.rows(SettingsRoute.root).toList())
         val attendee = layout(SettingsScope.call, attendee = true, host = true, platform = SettingsPlatform.android,
             caps = SettingsRowCapabilities.make())
-        assertEquals(listOf(SettingsRowID.dataSaver, SettingsRowID.appearance, SettingsRowID.crashReports, SettingsRowID.privacy,
-            SettingsRowID.version), attendee.rows(SettingsRoute.root).toList())
+        assertEquals(listOf(SettingsRowID.dataSaver, SettingsRowID.appearance, SettingsRowID.crashReports, SettingsRowID.terms,
+            SettingsRowID.privacy, SettingsRowID.support, SettingsRowID.version), attendee.rows(SettingsRoute.root).toList())
     }
 
     @Test
@@ -149,7 +149,7 @@ class SettingsTranscriptBridgeTests {
 
     @Test
     fun copyMapsEveryCaseToAResourceName() {
-        val prefixes = listOf("set_", "sys_", "stg_", "ds_", "hst_", "ai_", "appearance_")
+        val prefixes = listOf("set_", "sys_", "stg_", "ds_", "hst_", "ai_", "appearance_", "pm_")
         fun valid(name: String?) = name != null && prefixes.any { name.startsWith(it) }
         for (section in SettingsSection.allCases) {
             val name = SettingsCopy.sectionName(section)

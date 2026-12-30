@@ -35,6 +35,7 @@ export type Sent = {
   error?: string;
   hostUserId: string;
   hostUserIds: string[];
+  id: string;
   isDirect?: boolean;
   kickedUserIds: string[];
   matches: unknown[];
@@ -43,13 +44,17 @@ export type Sent = {
   players: Array<{ id: string; name: string }>;
   producerId: string;
   queue: Array<{ userId: string }>;
+  requiresInviteCode: boolean;
+  roomEnded?: { roomId: string; message: string; endedBy: string };
   roomRecoveryPass: string;
   slug: string;
   state: Record<string, unknown>;
   status: string;
+  stayId: string;
   success?: boolean;
   token: string;
   userId: string;
+  users: Array<{ userId: string; stayId: string }>;
   displayName: string;
 };
 
@@ -207,9 +212,10 @@ export const closeRecordedCalls = async (): Promise<void> => {
   for (const sfu of running.splice(0)) await stopSfu(sfu);
 };
 
-const connect = async (url: string, auth: object, who: Person): Promise<Omit<Seat, "join">> => {
+const connect = async (url: string, auth: object, who: Person, from?: string): Promise<Omit<Seat, "join">> => {
   const socket = connectSocket(url, {
     auth,
+    ...(from ? { extraHeaders: { "x-forwarded-for": from } } : {}),
     transports: ["websocket"],
     forceNew: true,
     reconnection: false,
@@ -262,7 +268,14 @@ const connect = async (url: string, auth: object, who: Person): Promise<Omit<Sea
 export const sit = async (
   sfu: Sfu,
   who: Person,
-  options: { roomId: string; sessionId: string; opens?: boolean; watches?: boolean; claims?: Record<string, unknown> },
+  options: {
+    roomId: string;
+    sessionId: string;
+    opens?: boolean;
+    watches?: boolean;
+    claims?: Record<string, unknown>;
+    from?: string;
+  },
 ): Promise<Seat> => {
   const token = jwt.sign(
     {
@@ -278,7 +291,7 @@ export const sit = async (
     config.sfuSecret,
     { algorithm: "HS256" },
   );
-  const seat = await connect(sfu.url, { token }, who);
+  const seat = await connect(sfu.url, { token }, who, options.from);
   return { ...seat, join: () => seat.ask("joinRoom", { roomId: options.roomId, sessionId: options.sessionId }) };
 };
 

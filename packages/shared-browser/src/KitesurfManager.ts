@@ -9,6 +9,7 @@ import type {
     LaunchBrowserResult,
     NavigateOptions,
 } from "./types.js";
+import pageObserver from "./pageObserver.generated.json" with { type: "json" };
 import { defaultConfig } from "./types.js";
 import puppeteer, { type Browser, type Page } from "puppeteer-core";
 
@@ -141,75 +142,7 @@ export const validateAgentNavigationUrl = (value: string): URL => {
 
 const SEARCH_FORM_LANDMARK_SELECTOR = "search, [role='search']";
 
-const AGENT_OBSERVATION_SCRIPT = `(() => {
-    const MAX_TEXT_LENGTH = 12000;
-    const MAX_ELEMENTS = 120;
-    const interactiveSelector = [
-        "a[href]",
-        "button",
-        "input",
-        "textarea",
-        "select",
-        "[role='button']",
-        "[role='link']",
-        "[contenteditable='true']"
-    ].join(",");
-    const isVisible = (element) => {
-        const rect = element.getBoundingClientRect();
-        const style = window.getComputedStyle(element);
-        return rect.width > 0 && rect.height > 0 &&
-            style.visibility !== "hidden" && style.display !== "none";
-    };
-    const clean = (value, max = 180) =>
-        value?.replace(/\\s+/g, " ").trim().slice(0, max) || undefined;
-    const stateKey = Symbol.for("@conclave/shared-browser/agent-elements");
-    let agentState = globalThis[stateKey];
-    if (!agentState || !(agentState.ids instanceof WeakMap)) {
-        agentState = { ids: new WeakMap(), nextId: 1 };
-        globalThis[stateKey] = agentState;
-    }
-
-    const elements = Array.from(document.querySelectorAll(interactiveSelector))
-        .filter(isVisible)
-        .slice(0, MAX_ELEMENTS)
-        .map((element) => {
-            let id = agentState.ids.get(element);
-            if (!id) {
-                id = \`e\${agentState.nextId++}\`;
-                agentState.ids.set(element, id);
-            }
-            element.setAttribute("data-conclave-agent-id", id);
-            const form = element.form || element.closest("form");
-            const isSearchForm = Boolean(
-                form?.closest(${JSON.stringify(SEARCH_FORM_LANDMARK_SELECTOR)})
-            );
-            return {
-                id,
-                tag: element.tagName.toLowerCase(),
-                role: clean(element.getAttribute("role"), 60),
-                text: clean(element.innerText || element.textContent),
-                label: clean(
-                    element.getAttribute("aria-label") ||
-                    element.getAttribute("placeholder") ||
-                    element.getAttribute("title")
-                ),
-                href: clean(element.href, 500),
-                inputType: clean(element.type, 40),
-                formMethod: clean(form?.method?.toLowerCase(), 16),
-                isSearchForm
-            };
-        });
-
-    return {
-        url: window.location.href,
-        title: document.title,
-        text: (document.body?.innerText || "")
-            .replace(/\\s+/g, " ")
-            .trim()
-            .slice(0, MAX_TEXT_LENGTH),
-        elements
-    };
-})()`;
+const AGENT_OBSERVATION_SCRIPT = `${pageObserver}(${JSON.stringify(SEARCH_FORM_LANDMARK_SELECTOR)})`;
 
 const agentNavigationLinkScript = (selector: string): string => `(() => {
     const element = document.querySelector(${JSON.stringify(selector)});

@@ -1,3 +1,6 @@
+import type { WebRtcTransport } from "mediasoup/types";
+import type { Client } from "../../../config/classes/Client.js";
+import type { Room } from "../../../config/classes/Room.js";
 import type {
   CreateTransportResponse,
   ConnectTransportData,
@@ -36,6 +39,48 @@ const normalizeTransportId = (value: unknown): string | null => {
   return normalized;
 };
 
+const attachTransportIfSeatIsCurrent = (
+  context: ConnectionContext,
+  { room, client, transport, direction }: {
+    room: Room;
+    client: Client;
+    transport: WebRtcTransport;
+    direction: "producer" | "consumer";
+  },
+): boolean => {
+  if (
+    context.currentRoom !== room ||
+    context.currentClient !== client ||
+    room.getClient(client.id) !== client
+  ) {
+    try {
+      transport.close();
+    } catch {}
+    return false;
+  }
+
+  const slot = direction === "producer" ? "producerTransport" : "consumerTransport";
+  const previousTransport = client[slot];
+  if (previousTransport && previousTransport.id !== transport.id) {
+    if (direction === "consumer") client.closeConsumers();
+    try {
+      previousTransport.close();
+    } catch {}
+  }
+  client[slot] = transport;
+
+  const refreshCapacityProofs = () => {
+    if (context.currentRoom && context.currentClient?.[slot] === transport) {
+      context.currentRoom.refreshWebcamReceiverCapacityProofs();
+    }
+  };
+  transport.on("icestatechange", refreshCapacityProofs);
+  transport.on("dtlsstatechange", refreshCapacityProofs);
+  transport.observer.on("close", refreshCapacityProofs);
+  refreshCapacityProofs();
+  return true;
+};
+
 export const registerTransportHandlers = (context: ConnectionContext): void => {
   const { socket } = context;
 
@@ -72,36 +117,10 @@ export const registerTransportHandlers = (context: ConnectionContext): void => {
         const room = context.currentRoom;
         const client = context.currentClient;
         const transport = await room.createWebRtcTransport("producer");
-        if (
-          context.currentRoom !== room ||
-          context.currentClient !== client ||
-          room.getClient(client.id) !== client
-        ) {
-          try {
-            transport.close();
-          } catch {}
+        if (!attachTransportIfSeatIsCurrent(context, { room, client, transport, direction: "producer" })) {
           respond(callback, { error: "Left the room while creating the transport" });
           return;
         }
-        const previousTransport = client.producerTransport;
-        if (previousTransport && previousTransport.id !== transport.id) {
-          try {
-            previousTransport.close();
-          } catch {}
-        }
-        client.producerTransport = transport;
-        const refreshCapacityProofs = () => {
-          if (
-            context.currentRoom &&
-            context.currentClient?.producerTransport === transport
-          ) {
-            context.currentRoom.refreshWebcamReceiverCapacityProofs();
-          }
-        };
-        transport.on("icestatechange", refreshCapacityProofs);
-        transport.on("dtlsstatechange", refreshCapacityProofs);
-        transport.observer.on("close", refreshCapacityProofs);
-        refreshCapacityProofs();
 
         respond(callback, {
           id: transport.id,
@@ -143,37 +162,10 @@ export const registerTransportHandlers = (context: ConnectionContext): void => {
         const room = context.currentRoom;
         const client = context.currentClient;
         const transport = await room.createWebRtcTransport("consumer");
-        if (
-          context.currentRoom !== room ||
-          context.currentClient !== client ||
-          room.getClient(client.id) !== client
-        ) {
-          try {
-            transport.close();
-          } catch {}
+        if (!attachTransportIfSeatIsCurrent(context, { room, client, transport, direction: "consumer" })) {
           respond(callback, { error: "Left the room while creating the transport" });
           return;
         }
-        const previousTransport = client.consumerTransport;
-        if (previousTransport && previousTransport.id !== transport.id) {
-          client.closeConsumers();
-          try {
-            previousTransport.close();
-          } catch {}
-        }
-        client.consumerTransport = transport;
-        const refreshCapacityProofs = () => {
-          if (
-            context.currentRoom &&
-            context.currentClient?.consumerTransport === transport
-          ) {
-            context.currentRoom.refreshWebcamReceiverCapacityProofs();
-          }
-        };
-        transport.on("icestatechange", refreshCapacityProofs);
-        transport.on("dtlsstatechange", refreshCapacityProofs);
-        transport.observer.on("close", refreshCapacityProofs);
-        refreshCapacityProofs();
 
         respond(callback, {
           id: transport.id,

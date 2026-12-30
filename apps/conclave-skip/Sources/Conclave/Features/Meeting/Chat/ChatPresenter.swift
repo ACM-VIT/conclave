@@ -22,6 +22,8 @@ final class ChatPresenter {
 
     private(set) var announcement: ChatAnnouncement? = nil
 
+    private(set) var returnedMessage: ChatReturnedMessage? = nil
+
     @ObservationIgnored private let rowStore = ChatRowStore()
 
     var timeline: ChatTimelineSnapshot {
@@ -102,6 +104,9 @@ final class ChatPresenter {
 
     @ObservationIgnored private var localAttachment: ChatAttachmentState? = nil
 
+    private(set) var sentAgreedPhoto = ChatSentPhoto(number: 0, draftKey: "", caption: "")
+    @ObservationIgnored private var agreedPhoto: ChatAgreedPhoto? = nil
+
     @ObservationIgnored private var sentGifs: [String: ChatGifAttachment] = [:]
 
     @ObservationIgnored private var markdownStates: [String: StreamingMarkdownRenderState] = [:]
@@ -179,6 +184,7 @@ final class ChatPresenter {
         publishPanel()
         publishComposer()
         publishPlayback()
+        if previous.attachment != next.attachment { sendAgreedPhoto() }
     }
 
     static func destination(for panelDestination: PanelDestination) -> ChatDestination {
@@ -266,11 +272,13 @@ final class ChatPresenter {
         embedURLCache = [:]
         embedSourceCache = [:]
         localAttachment = nil
+        agreedPhoto = nil
         sentGifs = [:]
         hiddenSenderIds = []
         hiddenSenderNames = [:]
         hiddenSenderTimes = [:]
         replyRowId = ""
+        returnedMessage = nil
         privateToUserId = ""
         voiceModeOn = false
         inlineNotice = ChatFailure.none
@@ -297,7 +305,7 @@ final class ChatPresenter {
     }
 
     @discardableResult
-    func send(text: String, suppressEmbedsFor url: String = "", afterConsent: (() -> Void)? = nil) -> ChatSendResult {
+    func send(text: String, suppressEmbedsFor url: String = "") -> ChatSendResult {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let attachment = composer.attachment
         if trimmed.isEmpty && !attachment.isReady { return ChatSendResult.empty }
@@ -335,15 +343,6 @@ final class ChatPresenter {
                 photoFileURL = attachment.thumbnailKey
             }
         }
-        if route.kind == ChatRouteKind.assistant {
-            let resume: () -> Void = afterConsent ?? { [weak self] in
-                _ = self?.send(text: text, suppressEmbedsFor: url)
-            }
-            guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.chat, carryOn: resume) else {
-                return ChatSendResult.awaitingConsent
-            }
-            guard aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: resume) else { return ChatSendResult.awaitingConsent }
-        }
         var implicitTarget = ""
         if route.kind == ChatRouteKind.privateText {
             implicitTarget = privateToUserId
@@ -352,13 +351,23 @@ final class ChatPresenter {
                                                                     localUserId: inputs.localUserId,
                                                                     privateEnabled: inputs.privateEnabled)
             implicitTarget = implicit.recipient?.userId ?? ""
+            if implicit.isPrivateSyntax && implicitTarget.isEmpty && !attachment.asksAbout.isEmpty {
+                setInlineNotice(implicit.failure == ChatFailure.none ? ChatFailure.privateTargetMissing : implicit.failure)
+                return ChatSendResult.blocked
+            }
+        }
+        if !photoFileURL.isEmpty && !attachment.asksAbout.isEmpty {
+            askAboutPhoto(attachment, caption: text, wireText: route.wireText, targetUserId: implicitTarget)
+            return ChatSendResult.asked
         }
         let suppress = photoFileURL.isEmpty && ChatComposerPolicy.suppressesEmbeds(draft: trimmed, dismissedURL: url)
         flushDeferredRows()
         let reply = replyTarget
-        onCommand?(ChatCommandRequest.make(ChatCommandKind.send, rowId: reply?.id ?? "", messageId: reply?.serverId ?? "",
-                                           text: route.wireText, emoji: route.kind.rawValue, userId: implicitTarget,
-                                           fileURL: photoFileURL, flag: suppress))
+        let request = ChatCommandRequest.make(ChatCommandKind.send, rowId: reply?.id ?? "", messageId: reply?.serverId ?? "",
+                                              text: route.wireText, emoji: route.kind.rawValue, userId: implicitTarget,
+                                              fileURL: photoFileURL, flag: suppress)
+        let goesOut = route.kind != ChatRouteKind.assistant || allowsQuestion(request, text: text)
+        if goesOut { onCommand?(request) }
         if route.kind != ChatRouteKind.command {
             replyRowId = ""
 
@@ -370,7 +379,81 @@ final class ChatPresenter {
         }
         inlineNotice = ChatFailure.none
         publishComposer()
-        return ChatSendResult.dispatched
+        return goesOut ? ChatSendResult.dispatched : ChatSendResult.held
+    }
+
+    private func askAboutPhoto(_ attachment: ChatAttachmentState, caption: String, wireText: String, targetUserId: String) {
+        let session = inputs.callSession
+        let reply = replyTarget
+        let message = ChatCommandParser.parseDirectMessage(wireText)?.body ?? wireText
+        let photo = ChatAgreedPhoto(
+            caption: caption, draftKey: composer.draftKey, targetUserId: targetUserId,
+            request: ChatCommandRequest.make(ChatCommandKind.send, rowId: reply?.id ?? "", messageId: reply?.serverId ?? "",
+                                             text: targetUserId.isEmpty ? wireText : "/dm " + targetUserId + " " + message,
+                                             emoji: ChatRouteKind.publicText.rawValue, userId: targetUserId,
+                                             fileURL: attachment.thumbnailKey))
+        aiConsent.ask(AIConsentKind.chatImages, companies: attachment.asksAbout, host: AIConsentHost.chat, answered: { [weak self] answer in
+            guard answer == AIConsentAnswer.yes, let self, self.inputs.callSession == session,
+                  self.composer.attachment == attachment else { return }
+            self.agreedPhoto = photo
+            self.uploadAgain(attachment)
+        })
+    }
+
+    private func sendAgreedPhoto() {
+        guard let photo = agreedPhoto, !composer.attachment.isUploading else { return }
+        agreedPhoto = nil
+        guard composer.attachment.isReady, inputs.gate == ChatSendGate.allowed else { return }
+        if !photo.targetUserId.isEmpty && !isPresent(photo.targetUserId) {
+            setInlineNotice(ChatFailure.privateTargetLeft)
+            return
+        }
+        flushDeferredRows()
+        onCommand?(photo.request)
+        if replyRowId == photo.request.rowId { replyRowId = "" }
+        localAttachment = ChatAttachmentState.none
+        publishComposer()
+        if drafts.text(for: photo.draftKey) == photo.caption { drafts.setText("", for: photo.draftKey) }
+        sentAgreedPhoto = ChatSentPhoto(number: sentAgreedPhoto.number + 1, draftKey: photo.draftKey, caption: photo.caption)
+    }
+
+    func switchDraft(text: String, from oldKey: String, to key: String) -> String {
+        let stored = drafts.text(for: key)
+        let movesAlong = stored.isEmpty && agreedPhoto?.draftKey != oldKey
+        drafts.setText(movesAlong ? "" : text, for: oldKey)
+        return movesAlong ? text : stored
+    }
+
+    private func allowsQuestion(_ request: ChatCommandRequest, text: String) -> Bool {
+        let session = inputs.callSession
+        let draftKey = composer.draftKey
+        let giveBack: () -> Void = { [weak self] in
+            guard let self, self.inputs.callSession == session, self.returnedMessage == nil else { return }
+            self.returnedMessage = ChatReturnedMessage(draftKey: draftKey, text: text, replyRowId: request.rowId)
+        }
+        let sendAgain: () -> Void = { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            if self.inputs.gate == ChatSendGate.allowed { self.onCommand?(request) } else { giveBack() }
+        }
+        guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.chat, carryOn: { [weak self] in
+            guard let self, self.inputs.callSession == session else { return }
+            if self.aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: sendAgain, refused: giveBack) { sendAgain() }
+        }, cancelled: giveBack) else { return false }
+        return aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: sendAgain, refused: giveBack)
+    }
+
+    func takeReturnedMessage(draft: String, key: String) -> String {
+        guard let message = returnedMessage else { return "" }
+        returnedMessage = nil
+        guard message.draftKey == key else {
+            if drafts.text(for: message.draftKey).isEmpty { drafts.setText(message.text, for: message.draftKey) }
+            return ""
+        }
+        let isFree = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && replyRowId.isEmpty
+            && composer.attachment.phase == ChatAttachmentPhase.none
+        guard isFree else { return "" }
+        if !message.replyRowId.isEmpty { beginReply(rowId: message.replyRowId) }
+        return message.text
     }
 
     func sendGif(_ gif: ChatGifAttachment) {
@@ -435,6 +518,7 @@ final class ChatPresenter {
     func removeAttachment() {
         let current = composer.attachment
         if current.phase == ChatAttachmentPhase.none { return }
+        agreedPhoto = nil
         localAttachment = ChatAttachmentState.none
         onCommand?(ChatCommandRequest.make(ChatCommandKind.removeAttachment, fileURL: current.thumbnailKey))
         publishComposer()
@@ -443,6 +527,10 @@ final class ChatPresenter {
     func retryAttachment() {
         let current = composer.attachment
         if current.phase != ChatAttachmentPhase.failed { return }
+        uploadAgain(current)
+    }
+
+    private func uploadAgain(_ current: ChatAttachmentState) {
         localAttachment = ChatAttachmentState(phase: ChatAttachmentPhase.preparing, progress: -1, thumbnailKey: current.thumbnailKey,
                                               failure: ChatFailure.none)
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAttachment, fileURL: current.thumbnailKey))
@@ -543,7 +631,7 @@ final class ChatPresenter {
             self?.retryAssistant(rowId: rowId)
         }
         guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.chat, carryOn: resume),
-              aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: resume) else { return }
+              aiConsent.allowsAssistant(host: AIConsentHost.chat, key: "retry:" + rowId, proceed: resume) else { return }
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAssistant, rowId: rowId, messageId: entry.row.serverId))
     }
 
@@ -951,7 +1039,7 @@ final class ChatPresenter {
             canCopyLink: !firstLink.isEmpty,
             canRetry: message.delivery == ChatDelivery.failed && message.isRetryable,
             canDelete: message.delivery == ChatDelivery.failed,
-            canReport: !message.isOwn && !serverId.isEmpty && (message.isAssistant ? assistantDone : !message.senderId.isEmpty),
+            canReport: !message.isOwn && !serverId.isEmpty && (message.isAssistant ? assistantDone && message.assistant?.isPrivate != true : !message.senderId.isEmpty),
             canPlayVoice: VoiceMessagePolicy.canPlay(kind: kind, voiceEnabled: inputs.voiceEnabled, text: body),
             isAtReactionCap: chips.count >= ChatReactionRules.maxDistinctPerMessage,
             canHideSender: !message.isOwn && !message.isAssistant && !message.senderId.isEmpty && kind != ChatRowKind.action,

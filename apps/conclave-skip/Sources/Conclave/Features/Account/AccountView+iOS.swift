@@ -5,7 +5,7 @@ import CryptoKit
 import SwiftUI
 
 enum AccountRoute: Hashable {
-    case privacy
+    case legal(LegalPage)
     case settings(SettingsRoute)
 }
 
@@ -28,8 +28,8 @@ struct AccountView: View {
             AccountList(account: account, usesRouteLinks: true)
                 .navigationDestination(for: AccountRoute.self) { route in
                     switch route {
-                    case .privacy:
-                        PrivacyPolicyScreen()
+                    case .legal(let page):
+                        LegalPageScreen(page: page)
                     case .settings(let page):
                         if page == SettingsRoute.root {
                             SettingsAppScopeList(context: settingsContext)
@@ -107,7 +107,7 @@ struct AccountList: View {
                 }
                 Section {
                     AccountSettingsRow(usesRouteLink: usesRouteLinks)
-                    AccountPrivacyRow(usesRouteLink: usesRouteLinks)
+                    AccountLegalRows(usesRouteLink: usesRouteLinks)
                 }
                 Section {
                     AccountPendingButton(title: ConclaveStrings.text("Delete Account"), isPending: snapshot.isDeleting,
@@ -132,7 +132,7 @@ struct AccountList: View {
                                         onCommit: { name in account.setGuestName(name) })
                 Section {
                     AccountSettingsRow(usesRouteLink: usesRouteLinks)
-                    AccountPrivacyRow(usesRouteLink: usesRouteLinks)
+                    AccountLegalRows(usesRouteLink: usesRouteLinks)
                 }
             }
         }
@@ -220,22 +220,24 @@ private struct AccountSettingsRow: View {
     }
 }
 
-private struct AccountPrivacyRow: View {
+private struct AccountLegalRows: View {
     let usesRouteLink: Bool
 
     var body: some View {
-        if usesRouteLink {
-            NavigationLink(value: AccountRoute.privacy) {
-                Text(ConclaveStrings.text("Privacy Policy"))
+        ForEach(LegalPage.allCases, id: \.self) { page in
+            if usesRouteLink {
+                NavigationLink(value: AccountRoute.legal(page)) {
+                    Text(LegalPageCopy.title(page))
+                }
+                .accessibilityIdentifier("account.\(page.rawValue)")
+            } else {
+                NavigationLink {
+                    LegalPageScreen(page: page)
+                } label: {
+                    Text(LegalPageCopy.title(page))
+                }
+                .accessibilityIdentifier("account.\(page.rawValue)")
             }
-            .accessibilityIdentifier("account.privacy")
-        } else {
-            NavigationLink {
-                PrivacyPolicyScreen()
-            } label: {
-                Text(ConclaveStrings.text("Privacy Policy"))
-            }
-            .accessibilityIdentifier("account.privacy")
         }
     }
 }

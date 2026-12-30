@@ -65,7 +65,7 @@ enum SettingsRowID: String, CaseIterable, Equatable {
     case messageNotifications, callNotification, chatPreviews, knockSound, handSound
     case appearance, alwaysShowControls, haptics, captionStyle, openLinks
     case name, identity, signOut
-    case crashReports, exportDiagnostics, privacy, version
+    case crashReports, exportDiagnostics, terms, privacy, support, version
 }
 
 struct SettingsRowSection: Equatable, Identifiable {
@@ -595,7 +595,7 @@ struct SettingsLayout: Equatable {
         }
         var about: [SettingsRowID] = [SettingsRowID.crashReports]
         if capabilities.exportDiagnostics { about.append(SettingsRowID.exportDiagnostics) }
-        if !isApp { about.append(SettingsRowID.privacy) }
+        if !isApp { about += [SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support] }
         about.append(SettingsRowID.version)
         return [look, about]
     }

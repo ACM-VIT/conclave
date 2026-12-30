@@ -9,6 +9,7 @@ import {
   publisherSenderEncodingSignature,
 } from "./codec-performance.mjs";
 import { PROCESS_PERFORMANCE_VERSION } from "./process-performance.mjs";
+import { VIDEO_QUALITY_PROFILES } from "./profiles.mjs";
 
 const measurementWindow = {
   version: 1,
@@ -58,6 +59,8 @@ const decodeLimits = {
 const publisherObservations = ({
   count = 21,
   spikeIndexes = [],
+  healthyMsPerFrame = 4,
+  spikeMsPerFrame = 100,
   cpuDurationPerInterval = 0,
   omitQp = false,
 } = {}) => {
@@ -70,7 +73,8 @@ const publisherObservations = ({
     if (index > 0) {
       const frames = 15;
       framesEncoded += frames;
-      totalEncodeTime += spikeIndexes.includes(index) ? 1.5 : 0.06;
+      const msPerFrame = spikeIndexes.includes(index) ? spikeMsPerFrame : healthyMsPerFrame;
+      totalEncodeTime += (msPerFrame * frames) / 1_000;
       qpSum += 450;
       noneDuration += 0.5 - cpuDurationPerInterval;
       cpuDuration += cpuDurationPerInterval;
@@ -153,14 +157,21 @@ const binding = {
   },
 };
 
-const receiverObservations = ({ count = 21, spikeIndexes = [] } = {}) => {
+const receiverObservations = ({
+  count = 21,
+  spikeIndexes = [],
+  healthyMsPerFrame = 3,
+  spikeMsPerFrame = 1_000 / 15,
+} = {}) => {
   let framesDecoded = 1_000;
   let totalDecodeTime = 2;
   let qpSum = 25_000;
   return Array.from({ length: count }, (_, index) => {
     if (index > 0) {
-      framesDecoded += 15;
-      totalDecodeTime += spikeIndexes.includes(index) ? 1 : 0.045;
+      const frames = 15;
+      const msPerFrame = spikeIndexes.includes(index) ? spikeMsPerFrame : healthyMsPerFrame;
+      framesDecoded += frames;
+      totalDecodeTime += (msPerFrame * frames) / 1_000;
       qpSum += 375;
     }
     return {
@@ -287,7 +298,7 @@ test("extracts only the exact producer-bound sender and its encode authority", (
       codecMimeType: "video/VP9",
       expectedEncodingCount: 1,
       senderEncodingSignature: publisherSenderEncodingSignature(parameters),
-      observerStartedAtEpochMs: 10_000,
+      sampleExtractionOriginEpochMs: 10_000,
       measurementWindowId: measurementWindow.id,
     },
   );
@@ -329,6 +340,52 @@ test("a single encode spike hidden by the full average fails the maximum gate", 
   assert.equal(result.timing.intervalMaximumMsPerFrame, 100);
   assert.equal(result.passed, false);
   assert.match(result.productFailures.join("\n"), /maximum 100ms\/frame/);
+});
+
+test("the pristine ceilings pass the slowest measured room and reject one slow interval", () => {
+  const { pristine } = VIDEO_QUALITY_PROFILES;
+  const encode = (spikeIndexes) =>
+    assessPublisherCodecPerformance({
+      observations: publisherObservations({
+        healthyMsPerFrame: 4.133,
+        spikeMsPerFrame: 6.5,
+        spikeIndexes,
+      }),
+      durationMs: 10_000,
+      limits: {
+        maximumMeanMsPerFrame: pristine.maximumEncodeMeanMsPerFrame,
+        maximumP95MsPerFrame: pristine.maximumEncodeP95MsPerFrame,
+        maximumMsPerFrame: pristine.maximumEncodeMsPerFrame,
+        maximumCpuQualityLimitationRatio: pristine.maximumCpuQualityLimitationRatio,
+      },
+    });
+  const decode = (spikeIndexes) =>
+    assessReceiverCodecPerformance({
+      observations: receiverObservations({
+        healthyMsPerFrame: 3.482,
+        spikeMsPerFrame: 5.5,
+        spikeIndexes,
+      }),
+      binding,
+      startSnapshot: receiverSnapshot(),
+      endSnapshot: receiverSnapshot(),
+      durationMs: 10_000,
+      limits: {
+        maximumMeanMsPerFrame: pristine.maximumDecodeMeanMsPerFrame,
+        maximumP95MsPerFrame: pristine.maximumDecodeP95MsPerFrame,
+        maximumMsPerFrame: pristine.maximumDecodeMsPerFrame,
+      },
+    });
+
+  for (const assess of [encode, decode]) {
+    const healthy = assess([]);
+    assert.deepEqual([healthy.valid, healthy.passed], [true, true]);
+
+    const slow = assess([10]);
+    assert.deepEqual([slow.valid, slow.passed], [true, false]);
+    assert.equal(slow.productFailures.length, 1);
+    assert.match(slow.productFailures[0], /maximum/);
+  }
 });
 
 test("two encode spikes are caught by nearest-rank p95 as well as maximum", () => {

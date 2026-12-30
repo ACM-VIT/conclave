@@ -24,59 +24,100 @@ struct LiveNotesNoticeTests {
     @Test func theNoticeNamesTheProvidersAndWaitsForAnAnswer() throws {
         let center = MeetingNoticeCenter()
         _ = center.applyState(inputs(isScreenSharing: true), nowMillis: 0)
-        let notice = try #require(center.banner)
+        let notice = try #require(center.aiNotice)
         #expect(notice.kind == NoticeKind.liveNotesStarted && notice.detail == "Sarvam,Anthropic")
         #expect(notice.actions.map(\.id) == [NoticeAction.acknowledge, NoticeAction.leave])
         #expect(notice.needsAnswer && !notice.hasCloseButton && notice.expiresAtMillis == 0)
         #expect(!center.expireIfDue(nowMillis: 3_600_000))
-        #expect(center.banner?.id == notice.id, "sharing a screen does not hide it")
+        #expect(center.aiNotice?.id == notice.id && center.banner?.kind == NoticeKind.sharing)
     }
 
     @Test func okShowsItOncePerMeetingUnlessAnotherProviderGetsTheSpeech() throws {
         let stage = stage()
         stage.applyNotices(inputs())
-        let first = try #require(stage.banner)
+        let first = try #require(stage.aiNotice)
         stage.performNoticeAction(noticeId: first.id, actionId: NoticeAction.acknowledge)
-        #expect(stage.banner == nil)
+        #expect(stage.aiNotice == nil)
         for state in [LiveNotesState.paused, .live, .off, .live] { stage.applyNotices(inputs(state)) }
-        #expect(stage.banner == nil)
+        #expect(stage.aiNotice == nil)
         stage.applyNotices(inputs(providers: "OpenAI"))
-        #expect(stage.banner?.detail == "OpenAI")
+        #expect(stage.aiNotice?.detail == "OpenAI")
     }
 
-    @Test func whoeverStartedTheNotesIsNotToldAgainWhenSomeoneTakesOver() {
+    @Test func aYesCountsWhileItsNotesRunAndAnOKForTheWholeMeeting() throws {
         let center = MeetingNoticeCenter()
         _ = center.applyState(inputs(agreed: "Sarvam,Anthropic"), nowMillis: 0)
-        #expect(center.banner == nil)
-        _ = center.applyState(inputs(), nowMillis: 10)
-        #expect(center.banner == nil)
-        _ = center.applyState(inputs(providers: "OpenAI"), nowMillis: 20)
-        #expect(center.banner?.detail == "OpenAI")
+        #expect(center.aiNotice == nil)
+        _ = center.applyState(inputs(providers: "OpenAI", agreed: "Sarvam,Anthropic"), nowMillis: 10)
+        #expect(center.aiNotice?.detail == "OpenAI")
+        _ = center.applyState(inputs(), nowMillis: 20)
+        center.dismiss(id: try #require(center.aiNotice).id, nowMillis: 30)
+        _ = center.applyState(inputs(), nowMillis: 40)
+        #expect(center.aiNotice == nil)
     }
 
     @Test func leaveOnTheNoticeLeavesTheMeeting() throws {
         var leaves = 0
         let stage = stage { leaves += 1 }
         stage.applyNotices(inputs())
-        stage.performNoticeAction(noticeId: try #require(stage.banner).id, actionId: NoticeAction.leave)
+        stage.performNoticeAction(noticeId: try #require(stage.aiNotice).id, actionId: NoticeAction.leave)
         #expect(leaves == 1)
     }
 
-    @Test func aHostNoticeWaitsUntilTheAnswerIsGiven() throws {
-        let center = MeetingNoticeCenter()
-        _ = center.applyState(inputs(), nowMillis: 0)
-        _ = center.post(StageEvent.make(kind: StageEventKind.hostNotice, userId: "r1", name: "Avery", serverText: "Five minutes",
-                                        detail: "info"), nowMillis: 10)
-        let notes = try #require(center.banner)
-        #expect(notes.kind == NoticeKind.liveNotesStarted)
-        center.dismiss(id: notes.id, nowMillis: 20_000)
-        #expect(center.banner?.kind == NoticeKind.hostNotice)
+    private func busy(_ providers: String, agreed: String = "", pending: [String] = ["w1"], recovering: Bool = false) -> StageNoticeInputs {
+        StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", participantCount: 4, hasInitialPresenceSnapshot: true,
+                               isRecovering: recovering, reconnectAttempt: recovering ? 2 : 0, reconnectAttemptLimit: 5,
+                               pendingUserIds: pending, pendingFirstName: pending.isEmpty ? "" : "Sam",
+                               liveNotesProviders: providers, agreedLiveNotesProviders: agreed)
+    }
+
+    @Test func aWaitingGuestAndANewCompanyAreShownTogether() throws {
+        let stage = stage()
+        stage.applyNotices(busy("Sarvam,OpenAI", agreed: "Sarvam,OpenAI"))
+        #expect(stage.banner?.kind == NoticeKind.knock && stage.aiNotice == nil)
+        stage.applyNotices(busy("Sarvam,Anthropic,OpenAI", agreed: "Sarvam,OpenAI"))
+        let notice = try #require(stage.aiNotice)
+        #expect(notice.detail == "Sarvam,Anthropic,OpenAI" && notice.needsAnswer)
+        #expect(stage.banner?.kind == NoticeKind.knock, "the guest is still announced")
+        #expect(stage.banner?.actions.map(\.id) == [NoticeAction.view, NoticeAction.admit])
+        stage.performNoticeAction(noticeId: notice.id, actionId: NoticeAction.acknowledge)
+        #expect(stage.aiNotice == nil && stage.banner?.kind == NoticeKind.knock)
+    }
+
+    @Test func answeringTheOtherBannerLeavesTheNotice() throws {
+        var commands: [String] = []
+        let stage = stage()
+        stage.onNoticeCommand = { commands.append($0.actionId) }
+        stage.applyNotices(busy("Sarvam"))
+        stage.performNoticeAction(noticeId: try #require(stage.banner).id, actionId: NoticeAction.admit)
+        #expect(commands == [NoticeAction.admit] && stage.aiNotice?.detail == "Sarvam")
+        stage.applyNotices(busy("Sarvam", pending: []))
+        #expect(stage.banner == nil && stage.aiNotice?.detail == "Sarvam")
+    }
+
+    @Test func noOtherBannerHidesTheNotice() throws {
+        let every = StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", isOffline: true, isCaptivePortal: true,
+                                           isRecovering: true, reconnectAttempt: 2, hasServerRestartNotice: true,
+                                           isRecapPosting: true, isOnHold: true, pendingUserIds: ["w1"], pendingFirstName: "Sam",
+                                           isScreenSharing: true, shareIssue: MeetingNoticePolicy.shareIssueRestoreFailed,
+                                           shareIssueSerial: 1, liveNotesProviders: "Sarvam", catchUpMinutes: 3, isAudioOnly: true,
+                                           connectionQuality: .emergency, cameraPermissionRevoked: true,
+                                           microphonePermissionRevoked: true, showsNotificationsPrime: true)
+        for platform in [NoticePlatform.ios, NoticePlatform.android] {
+            let center = MeetingNoticeCenter(platform: platform)
+            _ = center.post(StageEvent.make(kind: StageEventKind.hostNotice, userId: "r1", name: "Avery", serverText: "Five minutes",
+                                            detail: "info"), nowMillis: 0)
+            _ = center.applyState(every, nowMillis: 10)
+            #expect(center.banner?.priority ?? 99 <= 2 && center.aiNotice?.detail == "Sarvam", "\(platform)")
+            let candidates = MeetingNoticePolicy.bannerCandidates(every, hostNotice: center.banner, currentPanel: "", platform: platform)
+            #expect(!candidates.contains { $0.kind == NoticeKind.liveNotesStarted }, "it never waits for its turn")
+        }
     }
 
     @Test func webinarAttendeesWhoCannotSpeakAreNotAsked() {
         let center = MeetingNoticeCenter()
         _ = center.applyState(inputs(isAttendee: true), nowMillis: 0)
-        #expect(center.banner == nil)
+        #expect(center.aiNotice == nil)
     }
 
     @Test func thePersonIsToldWhoGetsTheirSpeechWhenNotesAreOn() async {
@@ -104,7 +145,7 @@ struct LiveNotesNoticeTests {
         rig.worker.onClosed?("gone")
         rig.viewModel.transcriptState.recordFailedAttempts(TranscriptPhasePolicy.maxFailedAttempts)
         #expect(rig.viewModel.transcriptState.phase == .unavailable && companies(rig) == "Sarvam,OpenAI")
-        rig.viewModel.socketManager.onReconnecting?(1)
+        rig.viewModel.socketManager.onDisconnected?("transport close")
         #expect(await settle { rig.viewModel.state.connectionState == .reconnecting })
         #expect(companies(rig) == "Sarvam,OpenAI")
         try await rig.connect()
@@ -153,10 +194,93 @@ struct LiveNotesNoticeTests {
         rig.viewModel.resumeTranscription()
         try rig.answer(true)
         #expect(rig.worker.sent.last == "session.resume")
+        rig.accepts(["openai", "anthropic"], startedAt: 1_000)
         rig.session("live", controller: "me")
+        #expect(companies(rig) == "OpenAI,Anthropic" && notice(rig) == nil)
+    }
+
+    private func notice(_ rig: AISendRig) -> String? {
         let center = MeetingNoticeCenter()
         _ = center.applyState(rig.viewModel.makeStageNoticeInputs(), nowMillis: 0)
-        #expect(companies(rig) == "OpenAI,Anthropic" && center.banner == nil)
+        return center.aiNotice?.detail
+    }
+
+    private func seated(assistant: [String] = []) async throws -> AISendRig {
+        let rig = AISendRig(assistant: assistant)
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        return rig
+    }
+
+    @Test func aHostWhoResumesSomebodyElsesNotesIsNotToldAgain() async throws {
+        let rig = try await seated()
+        rig.session("paused", controller: "bob", startedAt: 1_000)
+        rig.viewModel.resumeTranscription()
+        try rig.answer(true)
+        #expect(rig.worker.sent == ["session.resume"])
+        rig.accepts(["openai"], startedAt: 1_000)
+        rig.session("live", controller: "bob", startedAt: 1_000)
+        #expect(companies(rig) == "OpenAI" && notice(rig) == nil, "they just said yes to it for these notes")
+        try await rig.serverSends(AISendRig.room(text: AISendRig.claude))
+        #expect(notice(rig) == "OpenAI,Anthropic")
+    }
+
+    @Test func aResumeThatCameSecondTakesTheNoticeAway() async throws {
+        let rig = try await seated()
+        rig.session("paused", controller: "bob", startedAt: 1_000)
+        rig.session("live", controller: "bob", startedAt: 1_000)
+        #expect(rig.viewModel.stage.aiNotice?.detail == "OpenAI")
+        rig.accepts(["openai"], startedAt: 1_000)
+        #expect(rig.viewModel.stage.aiNotice == nil, "no other message follows this one")
+    }
+
+    @Test func aYesForEarlierNotesSaysNothingAboutTheNextOnes() async throws {
+        let rig = AISendRig(notes: ["OpenAI"])
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        try rig.runNotes()
+        #expect(companies(rig) == "OpenAI" && rig.viewModel.stage.aiNotice == nil)
+        rig.session("idle", startedAt: NSNull())
+        rig.session("live", controller: "bob", startedAt: 2_000)
+        #expect(rig.viewModel.stage.aiNotice?.detail == "OpenAI", "bob started these")
+    }
+
+    @Test func whoeverStartedOrTookOverIsNotToldAgainWhenSomebodyElseTakesOver() async throws {
+        for status in ["idle", "takeover_needed"] {
+            let rig = try await seated()
+            rig.session(status, controller: "bob", startedAt: status == "idle" ? NSNull() : 1_000)
+            rig.viewModel.startTranscription()
+            try rig.answer(true)
+            rig.accepts(["openai"], startedAt: 1_000)
+            rig.session("starting", controller: "me", startedAt: 1_000)
+            rig.session("live", controller: "cai", startedAt: 1_000)
+            #expect(companies(rig) == "OpenAI" && notice(rig) == nil, "\(status)")
+        }
+    }
+
+    @Test func aYesWhoseRequestWasNotAcceptedDoesNotCount() async throws {
+        let rig = try await seated()
+        rig.viewModel.startTranscription()
+        try rig.answer(true)
+        rig.session("live", controller: "me", startedAt: 1_000)
+        #expect(notice(rig) == "OpenAI", "these notes were started from another device")
+        rig.say(["type": "error", "message": "Transcript is already controlled."])
+        rig.session("live", controller: "me", startedAt: 1_000)
+        #expect(notice(rig) == "OpenAI")
+
+        let host = try await seated()
+        host.session("paused", controller: "bob", startedAt: 1_000)
+        host.viewModel.resumeTranscription()
+        try host.answer(true)
+        host.say(["type": "error", "message": "Only the controller, host, or admin can pause."])
+        host.session("live", controller: "bob", startedAt: 1_000)
+        #expect(notice(host) == "OpenAI", "bob resumed the notes")
+    }
+
+    @Test func aYesToAChatQuestionSaysNothingAboutTheSpeech() async throws {
+        let rig = try await seated(assistant: ["OpenAI"])
+        rig.session("live", controller: "me")
+        #expect(notice(rig) == "OpenAI")
     }
 
     @Test func aStopThatTheServerRefusesDoesNotHideTheNotice() async throws {

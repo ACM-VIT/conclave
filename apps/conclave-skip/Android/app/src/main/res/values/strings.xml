@@ -291,6 +291,7 @@
     <string name="ctl_route_hearing_aid">Hearing aid</string>
 
     <string name="ctl_banner_recap">Conclave is writing the recap in chat. The call ends for everyone once it lands.</string>
+    <string name="ctl_banner_recap_failed">Couldn’t post the recap. The call is still open.</string>
     <string name="ctl_end_now">End now</string>
     <string name="ctl_toast_ending">Ending the call for everyone…</string>
     <string name="ctl_toast_end_failed">Couldn’t end the call for everyone. Try again.</string>
@@ -516,7 +517,9 @@
     <string name="pm_signed_in_with_google">Signed in with Google</string>
     <string name="pm_signed_in">Signed in</string>
     <string name="pm_sign_out">Sign out</string>
+    <string name="pm_terms_of_use">Terms of use</string>
     <string name="pm_privacy_policy">Privacy policy</string>
+    <string name="pm_support">Support</string>
     <string name="pm_view_on_web">View on the web</string>
     <string name="pm_delete_account">Delete account</string>
     <string name="pm_delete_footer">Deleting your account removes it permanently.</string>
@@ -637,6 +640,7 @@
     <string name="stg_banner_share_stalled">Your screen share isn’t sending. Return to the shared screen or share again.</string>
     <string name="stg_banner_notice_from">From %1$s:</string>
     <string name="stg_banner_live_notes">Live notes are on. What you say is sent to %1$s to write captions and notes.</string>
+    <string name="stg_banner_voice_assistant">The voice assistant is on. What you say, your name, the chat and live notes are sent to %1$s.</string>
     <plurals name="stg_banner_catch_up">
         <item quantity="one">Catch up on the last %1$d min</item>
         <item quantity="other">Catch up on the last %1$d min</item>
@@ -1433,7 +1437,6 @@
     <string name="set_sign_out_title">Sign out?</string>
     <string name="set_sign_out_host">You’ll stay in this call as a guest and lose host controls.</string>
     <string name="set_sign_out_guest">You’ll stay in this call as a guest.</string>
-    <string name="set_privacy_policy">Privacy policy</string>
     <string name="set_closed_announcement">Settings closed</string>
     <string name="set_speak_to_test">Speak to test</string>
     <string name="set_level_state">Level %1$d of %2$d</string>
@@ -1812,6 +1815,7 @@
     <string name="gm_ls_depth">Depth</string>
     <string name="gm_ls_answer">Answer</string>
     <string name="gm_ls_get_ready">Get ready</string>
+    <string name="gm_ls_listed_only">Only answers on the game’s list count for you.</string>
     <string name="gm_ls_type_answer">Type an answer</string>
     <string name="gm_ls_pass">Pass</string>
     <string name="gm_ls_dive">Dive</string>
@@ -2283,13 +2287,23 @@
     <string name="saf_report_footnote">We send this to the Conclave team with the meeting code and both people’s names and account details. %1$s is not told.</string>
     <string name="saf_report_footnote_message">The message is included.</string>
     <string name="saf_report_footnote_assistant">We send this to the Conclave team with the meeting code and your name and account details. The message is included.</string>
-    <string name="saf_send_report">Send Report</string>
+    <string name="saf_send_report">Send report</string>
     <string name="saf_report_sent">Report sent.</string>
     <string name="saf_report_failed">Couldn’t send the report. Email %1$s instead.</string>
+    <string name="saf_report_wait_minute">Too many reports right now. Try again in a minute, or email %1$s.</string>
+    <string name="saf_report_wait_minutes">Too many reports right now. Try again in %1$d minutes, or email %2$s.</string>
     <string name="saf_consent_live_notes">Live notes send everyone’s speech to %1$s to write captions, notes and minutes. Everyone in the meeting is told.</string>
     <string name="saf_consent_assistant">Your question, the chat and the live notes go to %1$s to write the answer.</string>
-    <string name="saf_start_live_notes">Start Live Notes</string>
+    <string name="saf_consent_minutes">The live notes go to %1$s to write the minutes.</string>
+    <string name="saf_start_live_notes">Start live notes</string>
     <string name="saf_continue">Continue</string>
+    <string name="saf_consent_questions_title">Write questions with AI?</string>
+    <string name="saf_consent_questions">Your topic goes to %1$s to write the questions.</string>
+    <string name="saf_consent_answers_title">Let AI check your answers?</string>
+    <string name="saf_consent_answers">Answers that are not on the game’s list go to %1$s to be judged.</string>
+    <string name="saf_consent_image_title">Send this image?</string>
+    <string name="saf_consent_image">%1$s checks it for safety first.</string>
+    <string name="saf_play_without">Play Without</string>
     <string name="saf_ok">OK</string>
     <string name="saf_terms">Terms</string>
     <string name="saf_privacy_policy">Privacy Policy</string>

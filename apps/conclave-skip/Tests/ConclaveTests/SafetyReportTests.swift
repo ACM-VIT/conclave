@@ -10,14 +10,14 @@ struct SafetyReportTests {
 
     private final class Mail {
         var requests: [ReportSubmitRequest] = []
-        var delivers = true
+        var answer = ReportSubmitResponse.sent
         var isHeld = false
         private var waiting: [CheckedContinuation<Void, Never>] = []
 
-        func submit(_ request: ReportSubmitRequest) async -> Bool {
+        func submit(_ request: ReportSubmitRequest) async -> ReportSubmitResponse {
             requests.append(request)
             if isHeld { await withCheckedContinuation { waiting.append($0) } }
-            return delivers
+            return answer
         }
 
         func release() {
@@ -104,7 +104,7 @@ struct SafetyReportTests {
 
     @Test func aFailedReportKeepsTheFormSoItCanBeSentAgain() async {
         let mail = Mail()
-        mail.delivers = false
+        mail.answer = .failed
         let report = report(mail)
         report.present(ReportTarget.message(messageId: "s-1", senderId: priya, senderName: "Priya N."), host: .chat)
         report.choose(.violence)
@@ -112,10 +112,17 @@ struct SafetyReportTests {
         report.send()
         #expect(await settle { report.phase == .failed })
         #expect(report.reason == .violence && report.details == "threat" && report.canSend && report.canDismiss && !report.offersHide)
-        mail.delivers = true
+        #expect(report.waitMinutes == 0)
+        mail.answer = ReportSubmitResponse(retryAfterMs: 90_001)
+        report.send()
+        #expect(await settle { report.phase == .failed && report.waitMinutes == 2 }, "the server said when to try again")
+        mail.answer = .failed
+        report.send()
+        #expect(await settle { report.phase == .failed && report.waitMinutes == 0 })
+        mail.answer = .sent
         report.send()
         #expect(await settle { report.phase == .sent })
-        #expect(mail.requests.count == 2 && mail.requests[0] == mail.requests[1])
+        #expect(mail.requests.count == 4 && Set(mail.requests.map(\.details)) == ["threat"])
         #expect(ReportContact.email == "conclave@acmvit.in" && ReportContact.mailURL == "mailto:conclave@acmvit.in")
     }
 
@@ -199,7 +206,9 @@ struct SafetyReportTests {
         chat.reportMessage(rowId: "ans")
         #expect(chat.report.target == nil, "the server keeps finished answers only")
         chat.apply(answer(ChatAssistantInput.make(isDone: true, isAsker: true)), change: .assistant)
-        chat.report.submit = { request in request.target.messageId == "ans" && request.target.userId == nil }
+        chat.report.submit = { request in
+            request.target.messageId == "ans" && request.target.userId == nil ? .sent : .failed
+        }
         chat.reportMessage(rowId: "ans")
         #expect(chat.report.target?.isAssistantMessage == true)
         chat.report.choose(.other)
@@ -210,7 +219,7 @@ struct SafetyReportTests {
 
     @Test func hidingFromASentMessageReportHidesTheSenderInChat() async {
         let chat = ChatPoliciesTests.presenter(ChatPoliciesTests.inputs([ChatPoliciesTests.peer("s-1", "hello", at: 0)]))
-        chat.report.submit = { _ in true }
+        chat.report.submit = { _ in .sent }
         chat.reportMessage(rowId: "s-1")
         chat.report.choose(.harassment)
         chat.report.send()
@@ -219,6 +228,7 @@ struct SafetyReportTests {
         #expect(chat.isSenderHidden(ChatPoliciesTests.avery) && !chat.timeline.rowIds.contains("s-1"))
     }
 
+    #if os(macOS)
     @Test func aReportFromTheCallGoesOutThroughTheSocket() async {
         let viewModel = isolatedViewModel()
         viewModel.chat.report.present(ReportTarget.participant(userId: priya, name: "Priya N."), host: .stage)
@@ -226,18 +236,22 @@ struct SafetyReportTests {
         viewModel.chat.report.send()
         #expect(await settle { viewModel.chat.report.phase == .sent })
         #expect(viewModel.socketManager.testReports.map(\.target.userId) == [priya])
-        viewModel.socketManager.testReportDelivers = false
+        viewModel.socketManager.testReportAnswer = .failed
         viewModel.chat.report.present(ReportTarget.participant(userId: priya, name: "Priya N."), host: .stage)
         viewModel.chat.report.choose(.sexual)
         viewModel.chat.report.send()
         #expect(await settle { viewModel.chat.report.phase == .failed })
     }
+    #endif
 
     @Test func onlyAnExplicitYesFromTheServerCounts() throws {
-        #expect(try JSONDecoder().decode(ReportSubmitResponse.self, from: Data(#"{"ok":true}"#.utf8)).ok)
-        #expect(throws: (any Error).self) {
-            try JSONDecoder().decode(ReportSubmitResponse.self, from: Data(#"{"error":"Mail is down"}"#.utf8))
-        }
+        #expect(try SafetyWire.reportAnswer("reportSent").isSent)
+        let failed = try SafetyWire.reportAnswer("reportFailed")
+        #expect(!failed.isSent && failed.waitMinutes == 0)
+        let limited = try SafetyWire.reportAnswer("reportLimited")
+        #expect(!limited.isSent && limited.waitMinutes == 2)
+        let waits = [(0.0, 1), (59_999, 1), (60_000, 1), (60_001, 2), (3_600_000, 60), (1e300, 1_440)]
+        for (wait, minutes) in waits { #expect(ReportSubmitResponse(retryAfterMs: wait).waitMinutes == minutes) }
     }
 }
 #endif

@@ -2,7 +2,7 @@ import Foundation
 
 enum SettingsRoute: String, CaseIterable, Hashable {
     case root, microphone, output, camera, cameraQuality, cameraAdvanced, screenShareQuality, screenShareAdvanced
-    case voice, voiceRecord, notifications, connection, account, general, privacy
+    case voice, voiceRecord, notifications, connection, account, general, terms, privacy, support
     case hostControls, hostInviteCode, hostAccessList, hostNotice, hostWebinar, hostAttendeeCode, hostCustomLink
     case aiProviders, aiAssistant, aiNotes, aiVoice, aiGames, aiOpenAI, aiAnthropic, aiSarvam, aiCloudflare, aiTypeSafe
 }
@@ -28,7 +28,9 @@ enum SettingsRoutePolicy {
         case .hostControls: return SettingsRoute.hostControls
         case .aiProviders: return SettingsRoute.aiProviders
         case .cameraQuality: return SettingsRoute.cameraQuality
+        case .terms: return SettingsRoute.terms
         case .privacy: return SettingsRoute.privacy
+        case .support: return SettingsRoute.support
         default: return nil
         }
     }
@@ -54,6 +56,15 @@ enum SettingsRoutePolicy {
         case .hostWebinar: return PeopleRoute.webinar
         case .hostAttendeeCode: return PeopleRoute.attendeeCode
         case .hostCustomLink: return PeopleRoute.customLink
+        default: return nil
+        }
+    }
+
+    static func legalPage(_ route: SettingsRoute) -> LegalPage? {
+        switch route {
+        case .terms: return LegalPage.terms
+        case .privacy: return LegalPage.privacy
+        case .support: return LegalPage.support
         default: return nil
         }
     }

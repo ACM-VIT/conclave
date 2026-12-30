@@ -29,7 +29,7 @@ struct S6CReviewRegressionTests {
             AudioRouteOption(id: "buds", kind: .bluetooth, name: "Buds", isConnecting: false)
         ], currentOutputId: "speaker", inputOptions: [], currentInputId: "")
         presenter.selectAudioOutput(kind: "bluetooth")
-        presenter.openPrivacyPolicy()
+        presenter.openLegalPage(.privacy)
         presenter.openAppSettings()
         presenter.setPath(Array(presenter.path.dropLast()))
         #expect(presenter.lobbyStatus == nil)

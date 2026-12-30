@@ -10,8 +10,9 @@ final class ReportPresenter {
     private(set) var reason: ReportReason? = nil
     private(set) var details = ""
     private(set) var offersHide = false
+    private(set) var waitMinutes = 0
 
-    @ObservationIgnored var submit: ((ReportSubmitRequest) async -> Bool)? = nil
+    @ObservationIgnored var submit: ((ReportSubmitRequest) async -> ReportSubmitResponse)? = nil
     @ObservationIgnored var isSenderHidden: ((String) -> Bool)? = nil
     @ObservationIgnored var hideSender: ((String) -> Void)? = nil
     @ObservationIgnored private var generation = 0
@@ -55,8 +56,8 @@ final class ReportPresenter {
         let current = generation
         let deliver = submit
         Task { @MainActor [weak self] in
-            let delivered = await deliver?(request) ?? false
-            self?.finish(generation: current, delivered: delivered)
+            let answer = await deliver?(request) ?? ReportSubmitResponse.failed
+            self?.finish(attempt: current, answer: answer)
         }
     }
 
@@ -81,10 +82,11 @@ final class ReportPresenter {
 
     private var canEdit: Bool { phase == ReportPhase.editing || phase == ReportPhase.failed }
 
-    private func finish(generation finished: Int, delivered: Bool) {
-        guard finished == generation, phase == ReportPhase.sending, let target else { return }
-        offersHide = delivered && !target.userId.isEmpty && !(isSenderHidden?(target.userId) ?? false)
-        phase = delivered ? ReportPhase.sent : ReportPhase.failed
+    private func finish(attempt: Int, answer: ReportSubmitResponse) {
+        guard attempt == generation, phase == ReportPhase.sending, let target else { return }
+        offersHide = answer.isSent && !target.userId.isEmpty && !(isSenderHidden?(target.userId) ?? false)
+        waitMinutes = answer.waitMinutes
+        phase = answer.isSent ? ReportPhase.sent : ReportPhase.failed
     }
 
     private func close() {

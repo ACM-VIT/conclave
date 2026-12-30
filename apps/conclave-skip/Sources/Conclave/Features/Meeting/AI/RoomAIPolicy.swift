@@ -125,11 +125,20 @@ enum RoomAIPolicy {
     static func model(_ feature: RoomAIFeatureID, in state: RoomAIState) -> String {
         if let chosen = feature.settings(in: state)?.model, !chosen.isEmpty { return chosen }
         switch feature {
-        case .transcription: return "gpt-live-transcribe"
+        case .transcription:
+            let hearsWithSarvam = !hasKey(RoomAIProvider.openai, in: state) && hasKey(RoomAIProvider.sarvam, in: state)
+            return hearsWithSarvam ? "saaras:v3" : "gpt-live-transcribe"
         case .voice: return "gpt-realtime-1.5"
         case .games: return state.assistantModel ?? "gpt-6-luna"
         case .assistant, .minutes, .questions: return state.assistantModel ?? "gpt-6.1-sol"
         }
+    }
+
+    static func listeningModel(in state: RoomAIState, lastNotes: TranscriptProvider?) -> String {
+        let chosen = model(RoomAIFeatureID.transcription, in: state)
+        guard let lastNotes, (state.features?.transcription?.model ?? "").isEmpty else { return chosen }
+        let company = lastNotes == TranscriptProvider.sarvam ? RoomAIProvider.sarvam : RoomAIProvider.openai
+        return hasKey(company, in: state) ? lastNotes.transcriptModel : chosen
     }
 
     static func provider(_ feature: RoomAIFeatureID, in state: RoomAIState) -> RoomAIProvider {
@@ -142,6 +151,16 @@ enum RoomAIPolicy {
 
     static func hasKey(_ provider: RoomAIProvider, in state: RoomAIState) -> Bool {
         provider.key(in: state)?.source != nil
+    }
+
+    static func adding(_ providers: [RoomAIProvider], to state: RoomAIState) -> RoomAIState {
+        let included = RoomAIKey(source: "deployment", ownerId: nil)
+        func key(_ provider: RoomAIProvider) -> RoomAIKey? {
+            providers.contains(provider) && !hasKey(provider, in: state) ? included : provider.key(in: state)
+        }
+        return RoomAIState(assistantModel: state.assistantModel, features: state.features, openai: key(RoomAIProvider.openai),
+                           anthropic: key(RoomAIProvider.anthropic), sarvam: key(RoomAIProvider.sarvam),
+                           cloudflare: key(RoomAIProvider.cloudflare), typesafe: key(RoomAIProvider.typesafe))
     }
 
     static func isEnabled(_ feature: RoomAIFeatureID, in state: RoomAIState) -> Bool {

@@ -608,7 +608,7 @@ struct JoinView: View {
             Text("This permanently deletes the signed-in account and signs you out on this device.")
         }
         .sheet(isPresented: $showPrivacyPolicySheet) {
-            PrivacyPolicyPageView(onDone: { showPrivacyPolicySheet = false })
+            LegalPageView(title: "Privacy Policy", page: LegalPage.privacy, onDone: { showPrivacyPolicySheet = false })
                 .acmColorBackground(ACMColors.bg)
         }
         .onDisappear {

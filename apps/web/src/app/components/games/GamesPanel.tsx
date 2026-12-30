@@ -3,19 +3,17 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { ExternalLink, LoaderCircle } from "lucide-react";
 import { useGame } from "@conclave/apps-sdk";
-import type { GameConfig, GameOptionSpec } from "@conclave/apps-sdk";
+import type { GameConfig, GameMoveResult, GameOptionSpec } from "@conclave/apps-sdk";
 import { color, radius } from "@conclave/ui-tokens";
 import {
-  GAME_DOCK_HEADER_CLASS,
   GAME_DOCK_PANEL_CLASS,
-  GAME_DOCK_TITLE_CLASS,
-  GameDockCloseButton,
   GameDockResizeHandle,
   GhostButton,
   HEAD_FONT,
   PrimaryButton,
 } from "./gameUi";
 import PanelNoticeSlot from "../PanelNoticeSlot";
+import PanelHeader from "../PanelHeader";
 
 type CatalogEntry = {
   id: string;
@@ -97,12 +95,14 @@ function Row({
 
 export function GamesPanel({
   onClose,
+  awaitingTopicConsent,
   rightOffset = 0,
   dockWidth,
   maxDockWidth,
   onDockWidthChange,
 }: {
   onClose: () => void;
+  awaitingTopicConsent: boolean;
   rightOffset?: number;
   dockWidth?: number;
   maxDockWidth?: number;
@@ -124,12 +124,12 @@ export function GamesPanel({
   const [error, setError] = useState<string | null>(null);
   const [configuring, setConfiguring] = useState<CatalogEntry | null>(null);
 
-  const run = async (fn: () => Promise<{ success: boolean; error?: string }>) => {
+  const run = async (fn: () => Promise<GameMoveResult>) => {
     setBusy(true);
     setError(null);
     const result = await fn();
     setBusy(false);
-    if (!result.success) setError(result.error ?? "Something went wrong");
+    if (!result.success && !result.cancelled) setError(result.error ?? "Something went wrong");
     return result.success;
   };
 
@@ -152,22 +152,14 @@ export function GamesPanel({
         maxWidth={maxDockWidth}
         onWidthChange={onDockWidthChange}
       />
-      <div className={GAME_DOCK_HEADER_CLASS}>
-        {configuring && !vote ? (
-          <button
-            type="button"
-            onClick={() => setConfiguring(null)}
-            aria-label="Back"
-            className="-ml-1 mr-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-          >
-            <svg width={18} height={18} viewBox="0 0 24 24" fill="none" aria-hidden>
-              <path d="M15 18l-6-6 6-6" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        ) : null}
-        <h2 className={GAME_DOCK_TITLE_CLASS}>{title}</h2>
-        <GameDockCloseButton onClose={onClose} label="Close games" />
-      </div>
+      <PanelHeader
+        title={title}
+        backLabel="Back"
+        onBack={configuring && !vote ? () => setConfiguring(null) : undefined}
+        onClose={onClose}
+        closeLabel="Close games"
+        closeTitle="Close games"
+      />
 
       <PanelNoticeSlot />
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
@@ -187,6 +179,7 @@ export function GamesPanel({
             key={configuring.id}
             entry={configuring}
             busy={busy}
+            awaitingTopicConsent={awaitingTopicConsent}
             readOnly={isReadOnly}
             onCancel={() => void endGame()}
             onStart={async (cfg) => {
@@ -331,12 +324,14 @@ function Segmented<T extends string | number>({
 function GameConfigView({
   entry,
   busy,
+  awaitingTopicConsent,
   readOnly,
   onStart,
   onCancel,
 }: {
   entry: CatalogEntry;
   busy: boolean;
+  awaitingTopicConsent: boolean;
   readOnly: boolean;
   onStart: (config: GameConfig) => void;
   onCancel: () => void;
@@ -355,15 +350,14 @@ function GameConfigView({
     const value = config[opt.id];
     return typeof value === "string" ? value.trim() : "";
   }, "");
-  const isGenerating =
-    busy &&
-    entry.options.some((opt) => opt.type === "text");
+  const showProgress = busy && !awaitingTopicConsent;
+  const isGenerating = entry.options.some((opt) => opt.type === "text");
   const progressLabels = useMemo(
     () => buildGenerationProgressLabels(entry, topic),
     [entry, topic],
   );
   useEffect(() => {
-    if (!busy) {
+    if (!showProgress) {
       setProgressStep(0);
       return;
     }
@@ -371,8 +365,8 @@ function GameConfigView({
       setProgressStep((step) => Math.min(step + 1, progressLabels.length - 1));
     }, GENERATION_STEP_MS);
     return () => window.clearInterval(timer);
-  }, [busy, progressLabels.length]);
-  const startLabel = busy
+  }, [showProgress, progressLabels.length]);
+  const startLabel = showProgress
     ? isGenerating
       ? progressLabels[progressStep] ?? progressLabels[progressLabels.length - 1]
       : "Starting game"
@@ -431,7 +425,7 @@ function GameConfigView({
       })}
 
       <PrimaryButton full disabled={readOnly || busy} onClick={() => onStart(config)}>
-        {busy ? (
+        {showProgress ? (
           <span className="inline-flex min-w-0 items-center justify-center gap-2">
             <LoaderCircle
               size={15}
@@ -447,7 +441,7 @@ function GameConfigView({
           startLabel
         )}
       </PrimaryButton>
-      {busy ? <GhostButton onClick={onCancel}>Cancel</GhostButton> : null}
+      {showProgress ? <GhostButton onClick={onCancel}>Cancel</GhostButton> : null}
     </div>
   );
 }

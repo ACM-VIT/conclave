@@ -273,19 +273,22 @@ private struct TranscriptPanelStartCard: View {
 
     private var card: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(TranscriptCopy.startTitle(snapshot.startKind))
-                    .font(.title2.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                if snapshot.blurb != TranscriptBlurb.none {
-                    Text(TranscriptCopy.blurb(snapshot.blurb))
-                        .font(.subheadline)
-                        .foregroundStyle(HostingTheme.secondaryText)
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(TranscriptCopy.startTitle(snapshot.startKind))
+                        .font(.title2.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    if snapshot.blurb != TranscriptBlurb.none {
+                        Text(TranscriptCopy.blurb(snapshot.blurb))
+                            .font(.subheadline)
+                            .foregroundStyle(HostingTheme.secondaryText)
+                    }
+                    if snapshot.isViewOnly { TranscriptPanelTag(title: TranscriptCopy.viewOnly) }
                 }
-                if snapshot.isViewOnly { TranscriptPanelTag(title: TranscriptCopy.viewOnly) }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("transcript.startCard.header")
+                TranscriptPanelIssueBanner(transcript: transcript, snapshot: snapshot, insets: 0)
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("transcript.startCard.header")
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -391,6 +394,7 @@ private struct TranscriptPanelTopBar: View {
 private struct TranscriptPanelIssueBanner: View {
     let transcript: TranscriptPresenter
     let snapshot: TranscriptSnapshot
+    var insets = CGFloat(DesignTokens.space16)
 
     var body: some View {
         VStack(spacing: CGFloat(DesignTokens.space8)) {
@@ -407,7 +411,7 @@ private struct TranscriptPanelIssueBanner: View {
                 }
             }
         }
-        .padding(.horizontal, CGFloat(DesignTokens.space16))
+        .padding(.horizontal, insets)
         .padding(.bottom, snapshot.issue != TranscriptIssue.none || snapshot.stop == StopPhase.failed ? CGFloat(DesignTokens.space8) : 0)
     }
 
@@ -647,6 +651,7 @@ private struct TranscriptPanelAskView: View {
             }
         }
         .onChange(of: draft) { _, value in transcript.drafts.ask = value }
+        .onChange(of: transcript.askReturns) { draft = transcript.drafts.ask }
     }
 
     private func suggest(_ text: String) {
@@ -671,7 +676,7 @@ private struct TranscriptPanelAskList: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: CGFloat(DesignTokens.space20)) {
                         ForEach(ids, id: \.self) { id in
-                            TranscriptPanelAskRow(row: thread.row(id), onRetry: { transcript.retryAsk(rowId: id) })
+                            TranscriptPanelAskRow(row: thread.row(id), phase: transcript.snapshot.phase, onRetry: { transcript.retryAsk(rowId: id) })
                                 .id(id)
                         }
                         if !TranscriptPanelPlatform.usesScrollGeometry {
@@ -792,6 +797,7 @@ private struct TranscriptPanelAskFollowLeaf: View {
 
 private struct TranscriptPanelAskRow: View {
     let row: AskRow
+    let phase: LiveNotesPhase
     let onRetry: () -> Void
 
     var body: some View {
@@ -840,6 +846,9 @@ private struct TranscriptPanelAskRow: View {
                 }
         case .error, .notSent, .timedOut:
             VStack(alignment: .leading, spacing: CGFloat(DesignTokens.space4)) {
+                if !row.answerText.isEmpty {
+                    AssistantMarkdownView(blocks: row.blocks, identifier: "transcript.ask." + row.id + ".markdown")
+                }
                 Label {
                     Text(TranscriptCopy.askState(row.state, errorText: row.errorText))
                         .lineLimit(4)
@@ -850,12 +859,14 @@ private struct TranscriptPanelAskRow: View {
                 }
                 .font(.subheadline)
                 .foregroundStyle(HostingTheme.secondaryText)
-                Button(TranscriptCopy.tryAgain, action: onRetry)
-                    .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.borderless)
-                    .tint(HostingTheme.coralText)
-                    .frame(minHeight: 44)
-                    .accessibilityIdentifier("transcript.ask." + row.id + ".retry")
+                if AskRowPolicy.offersRetry(row.state, phase: phase) {
+                    Button(TranscriptCopy.tryAgain, action: onRetry)
+                        .font(.subheadline.weight(.semibold))
+                        .buttonStyle(.borderless)
+                        .tint(HostingTheme.coralText)
+                        .frame(minHeight: 44)
+                        .accessibilityIdentifier("transcript.ask." + row.id + ".retry")
+                }
             }
             .accessibilityIdentifier("transcript.ask." + row.id + ".answer")
         }
@@ -890,7 +901,7 @@ private struct TranscriptPanelAskComposer: View {
     }
 
     private func send() {
-        if transcript.askQuestion(draft, afterConsent: send) { draft = "" }
+        if transcript.askQuestion(draft) { draft = "" }
     }
 }
 

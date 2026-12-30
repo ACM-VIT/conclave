@@ -574,8 +574,6 @@ export function buildArmSamplerExpression({
   })()`;
 }
 
-export const buildStartSamplerExpression = buildArmSamplerExpression;
-
 export function buildBeginSamplerExpression(measurementWindow) {
   const normalized = normalizeMeasurementWindow(measurementWindow);
   return `(() => {
@@ -5112,7 +5110,6 @@ function installBrowserQualityHarness(
       return { ...runtime.config };
     },
     armSampler,
-    startSampler: armSampler,
     beginSamplerWindow,
     stopSampler,
     collectPeerConnectionStats,

@@ -67,22 +67,28 @@ struct TranscriptAnnouncement: Equatable {
 }
 
 enum TranscriptViewPolicy {
-    static func body(phase: LiveNotesPhase, relay: RelayAvailability) -> TranscriptBody {
+    static func body(phase: LiveNotesPhase, relay: RelayAvailability, hasContent: Bool) -> TranscriptBody {
         switch phase {
         case .loading:
             return TranscriptBody.loading
         case .unavailable:
             return TranscriptBody.unavailable
         case .idle, .takeoverNeeded:
-            return relay == RelayAvailability.unavailable ? TranscriptBody.relayUnavailable : TranscriptBody.startCard
-        case .starting, .live, .paused, .stopping, .ended:
+            return startBody(relay)
+        case .ended:
+            return hasContent ? TranscriptBody.content : startBody(relay)
+        case .starting, .live, .paused, .stopping:
             return TranscriptBody.content
         }
     }
 
-    static func tabs(body: TranscriptBody, canAsk: Bool) -> [TranscriptTab] {
+    private static func startBody(_ relay: RelayAvailability) -> TranscriptBody {
+        relay == RelayAvailability.unavailable ? TranscriptBody.relayUnavailable : TranscriptBody.startCard
+    }
+
+    static func tabs(body: TranscriptBody, phase: LiveNotesPhase, canAsk: Bool, hasQuestions: Bool) -> [TranscriptTab] {
         if body != TranscriptBody.content { return [] }
-        if canAsk { return [TranscriptTab.transcript, TranscriptTab.ask, TranscriptTab.minutes] }
+        if canAsk && (phase != LiveNotesPhase.ended || hasQuestions) { return [TranscriptTab.transcript, TranscriptTab.ask, TranscriptTab.minutes] }
         return [TranscriptTab.transcript, TranscriptTab.minutes]
     }
 
@@ -114,9 +120,9 @@ enum TranscriptViewPolicy {
         return TranscriptHostKind.following
     }
 
-    static func canStop(capability: Bool, isController: Bool, phase: LiveNotesPhase) -> Bool {
+    static func canStop(isAllowed: Bool, phase: LiveNotesPhase) -> Bool {
         let running = phase == LiveNotesPhase.starting || phase == LiveNotesPhase.live || phase == LiveNotesPhase.paused
-        return running && (capability || isController)
+        return running && isAllowed
     }
 
     static func canPause(canStop: Bool, phase: LiveNotesPhase) -> Bool {
@@ -207,8 +213,8 @@ enum AskRowPolicy {
         state == AskRowState.thinking || state == AskRowState.streaming
     }
 
-    static func offersRetry(_ state: AskRowState) -> Bool {
-        state == AskRowState.error || state == AskRowState.notSent || state == AskRowState.timedOut
+    static func offersRetry(_ state: AskRowState, phase: LiveNotesPhase) -> Bool {
+        phase != LiveNotesPhase.ended && (state == AskRowState.error || state == AskRowState.notSent || state == AskRowState.timedOut)
     }
 
     static func canSend(_ draft: String, canAsk: Bool, phase: LiveNotesPhase, link: TranscriptLink) -> Bool {

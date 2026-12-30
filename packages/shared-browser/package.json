@@ -10,8 +10,9 @@
         "dev": "tsx watch src/server.ts",
         "start": "node dist/server.js",
         "build": "tsc",
+        "build:observer": "node scripts/build-page-observer.mjs",
         "typecheck": "tsc --noEmit",
-        "test": "tsx --test test/*.test.ts"
+        "test": "node scripts/build-page-observer.mjs --check && tsx --test test/*.test.ts"
     },
     "dependencies": {
         "cors": "^2.8.6",
@@ -25,6 +26,7 @@
         "@types/express": "^5.0.6",
         "@types/node": "^22.20.8",
         "@typescript/native": "npm:typescript@^7.1.2",
+        "esbuild": "0.28.2",
         "tsx": "^4.23.16",
         "typescript": "npm:@typescript/typescript6@^6.0.2"
     }

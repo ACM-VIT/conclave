@@ -6,6 +6,7 @@ import {
   SPEAKER_CHECK_INTERVAL_MS,
   SPEAKER_THRESHOLD,
 } from "../lib/constants";
+import { holdAudioContext } from "../lib/audio-context-hold";
 import type { AudioAnalyserEntry, Participant } from "../lib/types";
 
 interface UseMeetAudioActivityOptions {
@@ -100,9 +101,8 @@ export function useMeetAudioActivity({
       audioContextRef.current || new AudioContextConstructor();
     audioContextRef.current = audioContext;
 
-    if (audioContext.state === "suspended") {
-      audioContext.resume().catch(() => {});
-    }
+    const hold = holdAudioContext(audioContext);
+    hold.ready.catch(() => {});
 
     for (const [id, stream] of sources) {
       const streamId = stream.id;
@@ -172,6 +172,7 @@ export function useMeetAudioActivity({
 
     return () => {
       window.clearInterval(interval);
+      hold.release();
     };
   }, [
     enabled,

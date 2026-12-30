@@ -222,7 +222,7 @@ struct RoomAITests {
         var log: [ChatCommandRequest] = []
         chat.onCommand = { log.append($0) }
         keys.perform = { _ in RoomAIConfigureResponse(state: Self.room([.openai]), error: nil) }
-        #expect(chat.send(text: "@Conclave summarize") == .awaitingConsent)
+        #expect(chat.send(text: "@Conclave summarize") == .held)
         #expect(consent.prompt == nil, "the key comes first")
         let request = try #require(keys.request(on: .chat))
         request.editor.editKey(Self.openAIKey)

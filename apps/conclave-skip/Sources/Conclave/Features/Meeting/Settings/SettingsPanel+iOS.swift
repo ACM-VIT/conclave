@@ -141,7 +141,9 @@ struct SettingsPage<Route: Hashable>: View {
         case .connection: SettingsConnectionPage(settings: context.settings)
         case .voice: SettingsVoicePage(context: context)
         case .voiceRecord: SettingsVoiceRecordPage(settings: context.settings)
-        case .privacy: PrivacyPolicyScreen()
+        case .terms: LegalPageScreen(page: .terms)
+        case .privacy: LegalPageScreen(page: .privacy)
+        case .support: LegalPageScreen(page: .support)
         case .root, .camera, .notifications, .account, .general: SettingsRowList(route: route, context: context)
         case .hostControls, .hostInviteCode, .hostAccessList, .hostNotice, .hostWebinar, .hostAttendeeCode, .hostCustomLink:
             if let page = SettingsRoutePolicy.peopleRoute(route) {

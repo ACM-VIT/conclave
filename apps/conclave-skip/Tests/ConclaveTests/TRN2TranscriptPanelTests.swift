@@ -362,6 +362,7 @@ struct TRN2TranscriptPanelTests {
         let driver = TranscriptFixtureDriver(fixture: .liveFollower,
                                              presenter: TranscriptPresenter(aiConsent: AIConsentFixtures.accepted(), roomAI: keys))
         driver.state.applyCapabilities(start: true, takeover: true, stop: false, ask: true)
+        driver.state.applyProviderKeyAvailability(openAI: false, sarvam: false)
         driver.state.sessionStatus = "ended"
         let transcript = driver.presenter
         #expect(transcript.snapshot.status == .ended && transcript.snapshot.offersStart)
@@ -399,7 +400,7 @@ struct TRN2TranscriptPanelTests {
         #expect(host.leave.offersRecap && host.leave.endPhase == .idle)
     }
 
-    @Test func postRecapAndEndPostsThenEndsOnTheAnswerOrAtThirtySeconds() {
+    @Test func postRecapAndEndEndsOnTheAnswerAndNotAtThirtySeconds() {
         let host = CTL2LeaveEndTests.Harness(CTL2LeaveEndTests.joined(isAdmin: true))
         let recap = RecapCoordinator()
         let clock = Clock()
@@ -446,8 +447,17 @@ struct TRN2TranscriptPanelTests {
         capped.expireIfDue()
         #expect(ended == 0)
         capClock.millis += 1_000
+        let late = capped.requestedAnswerId
         capped.expireIfDue()
-        #expect(ended == 1 && !capped.isPostingBeforeEnd)
+        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed && capped.endFailure == 1)
+        capped.noteAssistantAnswerSettled(answerId: late, atMillis: capClock.millis + 1, failed: false)
+        #expect(ended == 0, "a recap that comes after the host was told it failed ends nothing")
+        #expect(capped.postAndEnd() && capped.endFailure == 0)
+        capped.noteAssistantAnswerSettled(answerId: capped.requestedAnswerId, atMillis: capClock.millis + 1, failed: true)
+        #expect(ended == 0 && !capped.isPostingBeforeEnd && capped.phase == .failed && capped.endFailure == 2)
+        #expect(capped.postAndEnd())
+        capped.noteAssistantAnswerSettled(answerId: capped.requestedAnswerId, atMillis: capClock.millis + 1, failed: false)
+        #expect(ended == 1 && capped.phase == .posted)
 
         let now = RecapCoordinator()
         var nowEnded = 0
@@ -459,18 +469,26 @@ struct TRN2TranscriptPanelTests {
         #expect(nowEnded == 1)
         let refused = RecapCoordinator()
         refused.sendRecap = { _ in false }
-        #expect(!refused.postAndEnd() && refused.phase == .failed)
+        #expect(!refused.postAndEnd() && refused.phase == .failed && refused.endFailure == 1)
+        #expect(!refused.postToChat() && refused.endFailure == 0, "only a recap before the end keeps a call open")
     }
 
-    @Test func aRecapTheCoreCannotSendEndsAtOnceAndEndNowNeedsPosting() {
+    @Test func aRecapTheCoreCannotSendLeavesTheCallOpenAndEndNowNeedsPosting() throws {
         let host = CTL2LeaveEndTests.Harness(CTL2LeaveEndTests.joined(isAdmin: true))
         host.controls.onRecap = { _ in false }
         host.controls.applyRecap(RecapControlsState(offersRecap: true, isPostingBeforeEnd: false))
         _ = host.controls.selectLeaveMenuItem(LeaveControlPolicy.endItemId)
         let id = host.leave.confirmationId
-        #expect(host.controls.confirmEndForEveryone(id: id, postRecap: true) == .dispatched)
-        #expect(host.endCommands == 1 && host.leave.endPhase == .ending)
+        #expect(host.controls.confirmEndForEveryone(id: id, postRecap: true) == .ignored)
+        #expect(host.endCommands == 0 && host.leave.endPhase == .idle && host.leave.offersRecap)
         #expect(host.controls.endNowDuringRecap() == .ignored)
+        host.stage.applyNotices(StageNoticeInputs.make(callSession: 1, isHost: true, recapFailure: 1))
+        let banner = try #require(host.stage.banner)
+        #expect(banner.kind == NoticeKind.recapFailed && banner.isDismissible)
+        host.stage.performNoticeAction(noticeId: banner.id, actionId: NoticeAction.retry)
+        #expect(host.leave.confirmationId != 0 && host.leave.offersRecap, "both ways to end are offered again")
+        #expect(host.controls.confirmEndForEveryone(id: host.leave.confirmationId, postRecap: false) == .dispatched)
+        #expect(host.endCommands == 1 && host.leave.endPhase == .ending)
 
         let plain = CTL2LeaveEndTests.Harness(CTL2LeaveEndTests.joined(isAdmin: true))
         plain.controls.onRecap = { _ in Issue.record("no recap without the offer"); return true }
@@ -499,15 +517,37 @@ struct TRN2TranscriptPanelTests {
         #expect(recap.phase == .idle && !recap.hasCapTimer)
     }
 
+    @Test func whoeverStartedTheNotesCanStopThemWithoutBeingHost() async throws {
+        let rig = AISendRig(notes: ["OpenAI"])
+        rig.viewModel.socketManager.testTranscriptToken = TranscriptTokenResponse(
+            roomId: "room-a", workerUrl: "http://127.0.0.1:9", token: "t", expiresAt: 0,
+            capabilities: TranscriptTokenCapabilities(start: true, takeover: true, stop: false, ask: true, relayAudio: false))
+        rig.viewModel.applyLocalJoinIdentity(SfuJoinIdentity(userKey: "guest-ivy", userId: "guest-ivy#s"), isHostHint: false)
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        let transcript = rig.viewModel.shell.transcript
+        transcript.apply(rig.viewModel.makeTranscriptInputs())
+        rig.session("live", controller: "guest-ivy#s")
+        #expect(transcript.snapshot.host == .you && transcript.snapshot.canStop && transcript.snapshot.canPause)
+        #expect(transcript.pause() && rig.worker.sent == ["session.pause"])
+        rig.session("paused", controller: "guest-ivy#s")
+        #expect(transcript.resume() && rig.worker.sent == ["session.pause", "session.resume"])
+        rig.session("paused", controller: "guest-ivy#s")
+        transcript.requestStop()
+        #expect(transcript.confirmStop() && rig.worker.sent == ["session.pause", "session.resume", "session.stop"])
+        rig.session("live", controller: "guest-ivy#another-tab")
+        #expect(transcript.snapshot.host == .named && !transcript.snapshot.canStop)
+    }
+
     @Test func viewPolicyTables() {
-        #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable) == .relayUnavailable)
-        #expect(TranscriptViewPolicy.body(phase: .takeoverNeeded, relay: .available) == .startCard)
-        #expect(TranscriptViewPolicy.body(phase: .ended, relay: .unavailable) == .content)
+        #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable, hasContent: false) == .relayUnavailable)
+        #expect(TranscriptViewPolicy.body(phase: .takeoverNeeded, relay: .available, hasContent: true) == .startCard)
+        #expect(TranscriptViewPolicy.body(phase: .ended, relay: .unavailable, hasContent: true) == .content)
         #expect(TranscriptViewPolicy.status(phase: .live, link: .reconnecting) == .reconnecting)
         #expect(TranscriptViewPolicy.status(phase: .ended, link: .reconnecting) == .ended)
         #expect(TranscriptViewPolicy.host(phase: .live, controllerName: "", controllerUserId: "", localUserId: "me") == .following)
-        #expect(TranscriptViewPolicy.canStop(capability: false, isController: true, phase: .live))
-        #expect(!TranscriptViewPolicy.canStop(capability: true, isController: false, phase: .ended))
+        #expect(TranscriptViewPolicy.canStop(isAllowed: true, phase: .live))
+        #expect(!TranscriptViewPolicy.canStop(isAllowed: true, phase: .ended))
         #expect(TranscriptAnnouncementPolicy.transition(from: .starting, to: .live) == .started)
         #expect(TranscriptAnnouncementPolicy.transition(from: .live, to: .paused) == .paused)
         #expect(TranscriptAnnouncementPolicy.transition(from: .stopping, to: .ended) == .stopped)

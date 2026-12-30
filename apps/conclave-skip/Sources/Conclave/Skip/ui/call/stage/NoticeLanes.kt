@@ -35,6 +35,7 @@ private object NoticeLaneDefaults {
 
     const val TOAST_GAP_DP = 8
     const val MAX_TOAST_WIDTH_DP = 560
+    const val MAX_BANNER_LANE_DP = 584
 }
 
 private class RetainedNotice {
@@ -53,28 +54,30 @@ internal fun NoticeLanes(stage: StagePresenter, forceScreenReader: Boolean, inst
         }
     }
     Box(modifier.fillMaxSize()) {
-        NoticeBannerLane(stage)
+        NoticeBanners(stage, Modifier.align(Alignment.TopCenter))
         NoticeBottomLanes(stage)
     }
 }
 
 @Composable
-private fun NoticeBannerLane(stage: StagePresenter) {
+private fun NoticeBanners(stage: StagePresenter, modifier: Modifier = Modifier) {
     val geometry = stage.noticeGeometry
-    val notice = stage.banner
+    Column(modifier.widthIn(max = NoticeLaneDefaults.MAX_BANNER_LANE_DP.dp)
+        .padding(top = geometry.bannerTop.dp, bottom = (geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP).dp)
+        .verticalScroll(rememberScrollState())) {
+        NoticeBannerLane(stage, stage.aiNotice, "stage.aiNotice")
+        NoticeBannerLane(stage, stage.assistantNotice, "stage.assistantNotice")
+        NoticeBannerLane(stage, stage.banner, "stage.banner")
+    }
+}
+
+@Composable
+private fun NoticeBannerLane(stage: StagePresenter, notice: MeetingNotice?, identifier: String) {
     val retained = remember { RetainedNotice() }
     if (notice != null) retained.notice = notice
-    val bottom = if (retained.notice?.needsAnswer == true) geometry.toastBottom + NoticeLaneDefaults.TOAST_GAP_DP else 0.0
-    ConclaveBannerLane(noticeId = notice?.id, identifier = "stage.banner",
-        modifier = Modifier.padding(top = geometry.bannerTop.dp, bottom = bottom.dp)) {
+    ConclaveBannerLane(noticeId = notice?.id, identifier = identifier) {
         val shown = retained.notice
-        if (shown != null) key(shown.id) {
-            if (shown.needsAnswer) {
-                Column(Modifier.verticalScroll(rememberScrollState())) { NoticeBanner(stage, shown) }
-            } else {
-                NoticeBanner(stage, shown)
-            }
-        }
+        if (shown != null) key(shown.id) { NoticeBanner(stage, shown) }
     }
 }
 
@@ -191,6 +194,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     }
     NoticeKind.serverRestart -> if (notice.serverText.isNotEmpty()) notice.serverText else conclaveString("stg_banner_server_restart")
     NoticeKind.recapPosting -> conclaveString("ctl_banner_recap")
+    NoticeKind.recapFailed -> conclaveString("ctl_banner_recap_failed")
     NoticeKind.onHold -> conclaveString("stg_banner_on_hold")
     NoticeKind.audioPaused -> conclaveString("stg_banner_audio_paused")
     NoticeKind.knock -> if (notice.count == 1 && notice.name.isNotEmpty()) conclaveString("stg_banner_knock_one", notice.name)
@@ -201,6 +205,7 @@ internal fun noticeBannerText(notice: MeetingNotice): String = when (notice.kind
     NoticeKind.hostNotice -> if (notice.name.isEmpty()) notice.serverText
         else conclaveString("stg_banner_notice_from", notice.name) + " " + notice.serverText
     NoticeKind.liveNotesStarted -> liveNotesNoticeOf(LocalContext.current, notice.detail)
+    NoticeKind.voiceAssistant -> conclaveString("stg_banner_voice_assistant", AIProviderPolicy.openAI)
     NoticeKind.catchUp -> conclavePlural("stg_banner_catch_up", notice.count, notice.count)
     NoticeKind.audioOnly -> conclaveString("stg_banner_audio_only")
     NoticeKind.veryPoorConnection -> conclaveString("stg_banner_poor_connection")

@@ -259,6 +259,10 @@ export function getEmojiForShortcode(name: string): string | undefined {
     : undefined;
 }
 
+function rescanFromClosingColon(match: RegExpExecArray): void {
+  SHORTCODE_PATTERN.lastIndex = match.index + match[0].length - 1;
+}
+
 export function replaceEmojiShortcodesInText(text: string): string {
   if (!text.includes(":")) return text;
   let result = "";
@@ -268,7 +272,7 @@ export function replaceEmojiShortcodesInText(text: string): string {
   while ((match = SHORTCODE_PATTERN.exec(text)) !== null) {
     const emoji = getEmojiForShortcode(match[1]);
     if (!emoji) {
-      SHORTCODE_PATTERN.lastIndex = match.index + match[0].length - 1;
+      rescanFromClosingColon(match);
       continue;
     }
     result += text.slice(cursor, match.index) + emoji;
@@ -286,10 +290,10 @@ export function replaceEmojiShortcodes(content: string): string {
     .join("");
 }
 
-const DIRECT_MESSAGE_PREFIX_PATTERN = /^(\s*(?:@\S+|\/dm\s+\S+))([\s\S]*)$/i;
+const VERBATIM_DM_RECIPIENT_PATTERN = /^(\s*(?:@\S+|\/dm\s+\S+))([\s\S]*)$/i;
 
 export function replaceEmojiShortcodesInMessage(content: string): string {
-  const match = content.match(DIRECT_MESSAGE_PREFIX_PATTERN);
+  const match = content.match(VERBATIM_DM_RECIPIENT_PATTERN);
   if (!match) return replaceEmojiShortcodes(content);
   return match[1] + replaceEmojiShortcodes(match[2] ?? "");
 }

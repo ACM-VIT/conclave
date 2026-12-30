@@ -309,8 +309,6 @@ final class SocketIOManager {
     var onConnected: (() -> Void)?
     var onDisconnected: ((String?) -> Void)?
     var onError: ((Error) -> Void)?
-    var onReconnecting: ((Int) -> Void)?
-    var onReconnected: (() -> Void)?
     var onReconnectFailed: (() -> Void)?
 
     var onWaitingRoomStatus: ((WaitingRoomStatusNotification) -> Void)?
@@ -394,7 +392,6 @@ final class SocketIOManager {
     var manager: SocketManager?
     var socket: SocketIOClient?
     var isIntentionalDisconnect = false
-    var didAttemptReconnect = false
     private var activeRoomId: String?
     private var activeRoomAliases: Set<String> = []
     private var pendingRoomAliases: Set<String> = []
@@ -463,6 +460,7 @@ final class SocketIOManager {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 var didResume = false
+                var isReconnecting = false
                 var timeoutWorkItem: DispatchWorkItem?
 
                 @MainActor
@@ -508,7 +506,7 @@ final class SocketIOManager {
                     guard let self, self.socket === socket else { return }
                     self.isConnected = true
                     self.connectionError = nil
-                    self.didAttemptReconnect = false
+                    isReconnecting = false
                     self.onConnected?()
                     finish(.success(()))
                 }
@@ -516,9 +514,15 @@ final class SocketIOManager {
                 socket.on(clientEvent: .disconnect) { [weak self] data, _ in
                     guard let self, self.socket === socket else { return }
                     self.isConnected = false
-                    let reason = data.first as? String
+                    let socketReason = data.first as? String
+                    let reason = socketReason == "Got Disconnect" ? "io server disconnect" : socketReason
                     if !self.isIntentionalDisconnect {
-                        self.onDisconnected?(reason)
+                        if isReconnecting, socketReason == "Reconnect Failed" {
+                            isReconnecting = false
+                            self.onReconnectFailed?()
+                        } else {
+                            self.onDisconnected?(reason)
+                        }
                     }
                     if !didResume {
                         let suffix = reason.map { ": \($0)" } ?? ""
@@ -531,31 +535,18 @@ final class SocketIOManager {
                     let error = self.socketClientError(from: data, fallback: "Socket error")
                     self.connectionError = error
                     self.onError?(error)
+                    if isReconnecting, manager.status == .connected {
+                        isReconnecting = false
+                        self.onReconnectFailed?()
+                    }
                     finish(.failure(error))
                 }
 
-                socket.on(clientEvent: .reconnectAttempt) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    let attempt = data.first as? Int ?? 0
-                    self.didAttemptReconnect = true
-                    self.onReconnecting?(attempt)
-                }
-
-                socket.on(clientEvent: .reconnect) { [weak self] _, _ in
-                    guard let self, self.socket === socket else { return }
-                    self.didAttemptReconnect = false
-                    self.onReconnected?()
-                }
-
-                socket.on(clientEvent: .statusChange) { [weak self] data, _ in
-                    guard let self, self.socket === socket else { return }
-                    guard let status = data.first as? SocketIOStatus else { return }
-                    if (status == .notConnected || status == .disconnected),
-                       self.didAttemptReconnect,
-                       !self.isIntentionalDisconnect {
-                        self.didAttemptReconnect = false
-                        self.onReconnectFailed?()
-                    }
+                socket.on(clientEvent: .reconnect) { [weak self] data, _ in
+                    guard let self, self.socket === socket, self.isConnected, !self.isIntentionalDisconnect else { return }
+                    self.isConnected = false
+                    isReconnecting = true
+                    self.onDisconnected?(data.first as? String)
                 }
 
                 socket.connect(withPayload: ["token": normalizedToken])
@@ -955,10 +946,10 @@ final class SocketIOManager {
         return response.reactions ?? []
     }
 
-    func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization {
-
-        let data = try await emit(event: SocketEvent.chatImageUploadAuthorize, payload: EmptySocketPayload())
-        return try JSONDecoder().decode(ChatImageUploadAuthorizationAck.self, from: data).authorization()
+    func authorizeChatImageUpload(agreed: [AICompany]) async throws -> ChatImageUploadAuthorization {
+        let request = ChatImageUploadAuthorizeRequest(agreedCompanies: agreed)
+        let data = try await emit(event: SocketEvent.chatImageUploadAuthorize, payload: request)
+        return try ChatImageUploadAuthorizationAck.authorization(from: data)
     }
 
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse {
@@ -976,6 +967,11 @@ final class SocketIOManager {
         if let payload = try? jsonObject(from: packet) {
             socket?.emit(SocketEvent.conclaveAnswer, payload)
         }
+    }
+
+    func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool {
+        let data = try await emitAllowingServerError(event: SocketEvent.conclaveAnswer, payload: packet)
+        return try JSONDecoder().decode(ConclaveAnswerResponse.self, from: data).success
     }
 
     func sendReaction(emoji: String?, kind: String?, value: String?, label: String?) async throws {
@@ -1304,13 +1300,14 @@ final class SocketIOManager {
         return try JSONDecoder().decode(GameStateResponse.self, from: data)
     }
 
-    func startGame(gameId: String, options: [String: GameConfigValue]? = nil) async throws -> GameActionResponse {
-        let request = GameStartRequest(gameId: gameId, options: options)
+    func startGame(gameId: String, options: [String: GameConfigValue]?, agreed: [AICompany]) async throws -> GameActionResponse {
+        let request = GameStartRequest(gameId: gameId, options: options, agreedCompanies: agreed)
         let data = try await emit(
             event: SocketEvent.gameStart,
             payload: request,
             timeoutSeconds: Self.startGameAckTimeout
         )
+        try AIConsentRefusal.check(data)
         return try JSONDecoder().decode(GameActionResponse.self, from: data)
     }
 
@@ -1324,8 +1321,8 @@ final class SocketIOManager {
         return try JSONDecoder().decode(GameActionResponse.self, from: data)
     }
 
-    func sendGameMove(gameId: String, type: String, payload: GameJSONValue? = nil) async throws -> GameMoveResponse {
-        let request = GameMoveRequest(gameId: gameId, type: type, payload: payload)
+    func sendGameMove(gameId: String, type: String, payload: GameJSONValue?, agreed: [AICompany]) async throws -> GameMoveResponse {
+        let request = GameMoveRequest(gameId: gameId, type: type, payload: payload, agreedCompanies: agreed)
         let timeoutMillis = GameMoveTiming.judgedAckTimeoutMillis(gameId: gameId, type: type)
         let timeoutSeconds = timeoutMillis.map { Double($0) / 1_000.0 } ?? 30.0
         let data = try await emit(event: SocketEvent.gameMove, payload: request, timeoutSeconds: timeoutSeconds)
@@ -1364,9 +1361,10 @@ final class SocketIOManager {
         return try JSONDecoder().decode(RoomAIConfigureResponse.self, from: data)
     }
 
-    func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
-        let data = try await emit(event: ReportSubmitRequest.event, payload: request)
-        return try JSONDecoder().decode(ReportSubmitResponse.self, from: data).ok
+    func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
+        guard isConnected else { throw SocketError.notConnected }
+        let data = try await emitAllowingServerError(event: ReportSubmitRequest.event, payload: request)
+        return try JSONDecoder().decode(ReportSubmitResponse.self, from: data)
     }
 
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse {

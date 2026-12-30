@@ -254,15 +254,14 @@ final class CallControlsPresenter {
             _ = self?.postRecapAndEnd()
         }
         guard shell.roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.stage, carryOn: resume),
-              shell.aiConsent.allowsAssistant(host: AIConsentHost.stage, proceed: resume) else {
+              shell.aiConsent.allowsAssistant(host: AIConsentHost.stage, key: AIConsentPresenter.recapKey, proceed: resume) else {
             refreshFromShell()
             return ControlTapResult.dispatched
         }
         recapRequestCount += 1
         let accepted = handler(RecapCommandKind.postAndEnd)
         refreshFromShell()
-        if !accepted { return finishRecapAndEnd() }
-        return ControlTapResult.dispatched
+        return accepted ? ControlTapResult.dispatched : ControlTapResult.ignored
     }
 
     @discardableResult

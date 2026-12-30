@@ -6,7 +6,7 @@ import {
 } from "../types.js";
 import { payloadField, requireOneOf } from "../validation.js";
 import { numberOption } from "../config.js";
-import { createRoundLoop } from "../roundLoop.js";
+import { createRoundLoop, type RoundDeadline } from "../roundLoop.js";
 import {
   GAME_CONTENT_TOPIC_OPTION,
   cleanGeneratedText,
@@ -26,7 +26,7 @@ type WyrState = {
   phase: Phase;
   index: number;
   prompts: Prompt[];
-  deadline: number;
+  deadline: RoundDeadline;
   choices: Record<string, 0 | 1>;
 };
 
@@ -150,7 +150,8 @@ const loop = createRoundLoop<WyrState>({
   ],
   reveal: {
     name: "reveal",
-    onEnter: (state) => ({ ...state, phase: "reveal", deadline: 0 }),
+    advance: "manual",
+    onEnter: (state) => ({ ...state, phase: "reveal" }),
   },
   isLastRound: (state) => state.index + 1 >= state.prompts.length,
   startNextRound: (state, ctx) => enterChoose(state, ctx, state.index + 1),
@@ -185,7 +186,7 @@ export const wouldYouRatherModule: GameModule<WyrState> = {
   description: "Pick a side, no wrong answers",
   minPlayers: 1,
   maxPlayers: 50,
-  lateJoinPhases: ["choose"],
+  seatPendingJoinersOnPhaseEntry: ["choose"],
   tickMs: 500,
   options: [
     GAME_CONTENT_TOPIC_OPTION,
@@ -244,7 +245,7 @@ export const wouldYouRatherModule: GameModule<WyrState> = {
       index: 0,
       prompts: ctx.rng
         .shuffle(promptBank.slice(0, numberOption(ctx.config, "rounds", ROUNDS_PER_GAME))),
-      deadline: 0,
+      deadline: null,
       choices: {},
     };
   },

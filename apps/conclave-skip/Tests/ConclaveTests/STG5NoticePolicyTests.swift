@@ -44,7 +44,7 @@ struct STG5NoticePolicyTests {
         return stage
     }
 
-    @Test func theBannerTableHasSeventeenRowsInPriorityOrder() {
+    @Test func theBannerTableIsInPriorityOrderWithoutTheNotice() {
         let notice = MeetingNoticePolicy.hostNoticeBanner(serial: 1, text: "Hi", level: "info", senderId: "r1", senderName: "Avery",
                                                           expiresAtMillis: 0)
         let first = StageNoticeInputs.make(callSession: 1, isHost: true, localUserId: "you", isOffline: true, isCaptivePortal: true,
@@ -57,7 +57,7 @@ struct STG5NoticePolicyTests {
         let android = MeetingNoticePolicy.bannerCandidates(first, hostNotice: notice, currentPanel: "",
                                                            platform: NoticePlatform.android)
         #expect(android.map(\.kind) == [NoticeKind.captivePortal, NoticeKind.reconnecting, NoticeKind.serverRestart,
-                                         NoticeKind.recapPosting, NoticeKind.onHold, NoticeKind.knock, NoticeKind.liveNotesStarted,
+                                         NoticeKind.recapPosting, NoticeKind.onHold, NoticeKind.knock,
                                          NoticeKind.sharing, NoticeKind.shareRestoreFailed, NoticeKind.hostNotice,
                                          NoticeKind.catchUp, NoticeKind.audioOnly, NoticeKind.permission, NoticeKind.permission,
                                          NoticeKind.notificationsOff])
@@ -73,7 +73,7 @@ struct STG5NoticePolicyTests {
             priorities.insert(candidate.priority)
             #expect(candidate.lane == .banner && candidate.expiresAtMillis == 0)
         }
-        #expect(priorities == Set(1...17))
+        #expect(priorities == Set(1...16))
         for list in [android, ios] {
             #expect(list.map(\.priority) == list.map(\.priority).sorted())
         }
@@ -230,13 +230,17 @@ struct STG5NoticePolicyTests {
         let banners: [StageFixtureState: String] = [
             .knock1: NoticeKind.knock, .offline: NoticeKind.offline, .serverRestart: NoticeKind.serverRestart,
             .onHold: NoticeKind.onHold, .audioPaused: NoticeKind.audioPaused, .shareStalled: NoticeKind.shareNotSending,
-            .hostNotice: NoticeKind.hostNotice, .hostNoticeLong: NoticeKind.hostNotice, .liveNotes: NoticeKind.liveNotesStarted,
-            .catchUp: NoticeKind.liveNotesStarted, .veryPoor: NoticeKind.veryPoorConnection,
+            .hostNotice: NoticeKind.hostNotice, .hostNoticeLong: NoticeKind.hostNotice,
+            .catchUp: NoticeKind.catchUp, .veryPoor: NoticeKind.veryPoorConnection,
             .permissionMicrophone: NoticeKind.permission,
         ]
         for (state, kind) in banners {
             #expect(StageFixtureSession(state: state).stage.banner?.kind == kind, "\(state.rawValue)")
         }
+        for state in [StageFixtureState.liveNotes, .catchUp] {
+            #expect(StageFixtureSession(state: state).stage.aiNotice?.kind == NoticeKind.liveNotesStarted, "\(state.rawValue)")
+        }
+        #expect(StageFixtureSession(state: .liveNotes).stage.banner == nil)
         let toasts: [StageFixtureState: String] = [
             .toastJoins: NoticeKind.joined, .toastHand: NoticeKind.handRaised, .toastFailure: NoticeKind.actionFailed,
             .toastChat: NoticeKind.chatPreview, .toastRoute: NoticeKind.routeChanged,

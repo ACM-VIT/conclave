@@ -135,7 +135,13 @@ interface DockEntry {
   live?: boolean;
 }
 
-function DockItem({ entry }: { entry: DockEntry }) {
+function DockItem({
+  entry,
+  buttonRef,
+}: {
+  entry: DockEntry;
+  buttonRef?: React.RefObject<HTMLButtonElement | null>;
+}) {
   const { d } = entry;
   const Icon = d.icon;
   const active = d.variant === "active";
@@ -146,6 +152,7 @@ function DockItem({ entry }: { entry: DockEntry }) {
       showWithoutHotkey={d.showTooltipWithoutHotkey}
     >
       <button
+        ref={buttonRef}
         type="button"
         onClick={d.onPress}
         aria-label={d.label}
@@ -209,19 +216,22 @@ function ActivityDock({
   activities,
   promoted,
   host,
+  chatRef,
+  activitiesRef,
   onFlyoutOpenChange,
 }: {
   core: DockEntry[];
   activities: DockEntry[];
   promoted?: DockEntry | null;
   host?: DockEntry | null;
+  chatRef: React.RefObject<HTMLButtonElement | null>;
+  activitiesRef: React.RefObject<HTMLDivElement | null>;
   onFlyoutOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     onFlyoutOpenChange?.(open);
   }, [open, onFlyoutOpenChange]);
-  const segmentRef = useRef<HTMLDivElement>(null);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const trayId = useId();
   const collapsible = activities.length > 1;
@@ -237,7 +247,7 @@ function ActivityDock({
   const scheduleClose = () => {
     cancelClose();
     closeTimer.current = setTimeout(() => {
-      const segment = segmentRef.current;
+      const segment = activitiesRef.current;
       const focused = document.activeElement;
       if (
         segment &&
@@ -259,7 +269,7 @@ function ActivityDock({
   const openFlyoutWithFocus = () => {
     openFlyout();
     requestAnimationFrame(() => {
-      segmentRef.current
+      activitiesRef.current
         ?.querySelector<HTMLButtonElement>("[data-tray] button")
         ?.focus();
     });
@@ -296,14 +306,18 @@ function ActivityDock({
         {liveAnnouncement}
       </span>
       {core.map((entry) => (
-        <DockItem key={entry.d.id} entry={entry} />
+        <DockItem
+          key={entry.d.id}
+          entry={entry}
+          buttonRef={entry.d.id === "chat" ? chatRef : undefined}
+        />
       ))}
       {activities.length > 0 && (
         <>
           {core.length > 0 && <DockDivider />}
           {collapsible ? (
             <div
-              ref={segmentRef}
+              ref={activitiesRef}
               className="relative flex items-center"
               onMouseEnter={openFlyout}
               onMouseLeave={scheduleClose}
@@ -316,7 +330,7 @@ function ActivityDock({
                 if (event.key === "Escape" && open) {
                   event.stopPropagation();
                   setOpen(false);
-                  segmentRef.current?.querySelector("button")?.focus();
+                  activitiesRef.current?.querySelector("button")?.focus();
                 }
               }}
             >
@@ -363,9 +377,11 @@ function ActivityDock({
               )}
             </div>
           ) : (
-            activities.map((entry) => (
-              <DockItem key={entry.d.id} entry={entry} />
-            ))
+            <div ref={activitiesRef} className="flex items-center">
+              {activities.map((entry) => (
+                <DockItem key={entry.d.id} entry={entry} />
+              ))}
+            </div>
           )}
         </>
       )}
@@ -381,9 +397,11 @@ function ActivityDock({
 
 
 function WatchTogetherTip({
+  anchorRef,
   cast,
   onDismiss,
 }: {
+  anchorRef: React.RefObject<HTMLElement | null>;
   cast?: { id: string; name: string }[];
   onDismiss: () => void;
 }) {
@@ -392,8 +410,7 @@ function WatchTogetherTip({
         title="Watch together"
         description={"You can now watch YouTube together on Conclave."}
         width="w-[16.5rem]"
-        className="!left-auto right-0 !translate-x-0"
-        arrowLeft="calc(100% - 5rem)"
+        anchorRef={anchorRef}
         onDismiss={onDismiss}
         visual={
           <div
@@ -661,8 +678,9 @@ function ControlsBar(props: ControlsBarProps) {
   const hasEffects = config.overflow.some(
     (row) => row.id === "effects" && !row.disabled,
   );
+  const mayShowTips = !props.isCallStruggling;
   const filtersTip = useOneTimeHint("more-filters", {
-    enabled: hasEffects,
+    enabled: mayShowTips && hasEffects,
     delay: 1800,
   });
   const hasChatControl = config.left.some(
@@ -673,6 +691,7 @@ function ControlsBar(props: ControlsBarProps) {
   );
   const gamesTip = useOneTimeHint("games-launcher", {
     enabled:
+      mayShowTips &&
       !compact &&
       hasGamesControl &&
       !props.isGamesOpen &&
@@ -680,14 +699,15 @@ function ControlsBar(props: ControlsBarProps) {
     delay: 3000,
   });
   const gifsTip = useOneTimeHint("chat-gifs", {
-    enabled: !compact && hasChatControl && !props.isChatOpen,
+    enabled:
+      mayShowTips && !compact && hasChatControl && !props.isChatOpen,
     delay: 2400,
   });
   const hasWatchControl = config.overflow.some(
     (row) => row.id === "watch" && !row.disabled,
   );
   const watchTip = useOneTimeHint("watch-together", {
-    enabled: hasWatchControl,
+    enabled: mayShowTips && hasWatchControl,
     delay: 2200,
   });
 
@@ -729,6 +749,8 @@ function ControlsBar(props: ControlsBarProps) {
     ? TRANSCRIPT_DOCK_STATE[props.transcriptStatus]
     : undefined;
   const [dockFlyoutOpen, setDockFlyoutOpen] = useState(false);
+  const chatRef = useRef<HTMLButtonElement>(null);
+  const activitiesRef = useRef<HTMLDivElement>(null);
   const panelCoachmarkVisible =
     !moreOpen &&
     !reactionsOpen &&
@@ -819,7 +841,7 @@ function ControlsBar(props: ControlsBarProps) {
   return (
     <div className="relative flex w-full items-center gap-2 px-4 py-3 sm:grid sm:grid-cols-[1fr_auto_1fr]">
       <div className="flex min-w-0 shrink-0 items-center justify-self-start">
-        {!compact && <MeetingInfoTag roomId={roomId} clientId={clientId} quietHint={inviteOnStage} />}
+        {!compact && <MeetingInfoTag roomId={roomId} clientId={clientId} quietHint={inviteOnStage || !mayShowTips} />}
       </div>
 
       <div className="flex flex-1 items-center justify-center justify-self-center gap-2.5">
@@ -928,6 +950,7 @@ function ControlsBar(props: ControlsBarProps) {
           !reactionsOpen &&
           !browserOpen ? (
             <Coachmark
+              anchorRef={moreRef}
               title="New filters to check out!"
               description="We added some more"
               onDismiss={filtersTip.dismiss}
@@ -1171,26 +1194,29 @@ function ControlsBar(props: ControlsBarProps) {
               activities={dockActivities}
               promoted={promotedEntry}
               host={hostEntry}
+              chatRef={chatRef}
+              activitiesRef={activitiesRef}
               onFlyoutOpenChange={setDockFlyoutOpen}
             />
             {panelCoachmarkVisible && watchTip.visible ? (
               <WatchTogetherTip
+                anchorRef={activitiesRef}
                 cast={props.coachAvatars}
                 onDismiss={watchTip.dismiss}
               />
             ) : panelCoachmarkVisible && gamesTip.visible ? (
               <Coachmark
+                anchorRef={activitiesRef}
                 title="Games are here!"
                 description="Start a quick room game with everyone."
                 onDismiss={gamesTip.dismiss}
               />
             ) : panelCoachmarkVisible && gifsTip.visible ? (
               <Coachmark
+                anchorRef={chatRef}
                 title="GIFs are here!"
                 description="You can send your fav reactions on Conclave"
                 onDismiss={gifsTip.dismiss}
-                arrowLeft="calc(100% - 1.25rem)"
-                className="!left-auto right-0 !translate-x-0"
               />
             ) : null}
           </div>

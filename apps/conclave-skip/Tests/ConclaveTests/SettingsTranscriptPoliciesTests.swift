@@ -56,10 +56,10 @@ struct SettingsTranscriptPoliciesTests {
 
     @Test func generalFollowsThePlatform() {
         #expect(Self.layout(Self.all).sections(.general).map { $0.rows } == [
-            [.appearance, .alwaysShowControls, .haptics], [.crashReports, .exportDiagnostics, .privacy, .version]
+            [.appearance, .alwaysShowControls, .haptics], [.crashReports, .exportDiagnostics, .terms, .privacy, .support, .version]
         ])
         #expect(Self.layout(platform: .android, Self.all).sections(.general).map { $0.rows } == [
-            [.appearance, .alwaysShowControls, .captionStyle, .openLinks], [.crashReports, .exportDiagnostics, .privacy, .version]
+            [.appearance, .alwaysShowControls, .captionStyle, .openLinks], [.crashReports, .exportDiagnostics, .terms, .privacy, .support, .version]
         ])
         #expect(!Self.layout(platform: .android, Self.none).rows(.general).contains(.openLinks))
     }
@@ -80,10 +80,10 @@ struct SettingsTranscriptPoliciesTests {
 
     @Test func attendeesKeepOnlyWhatAffectsWatching() {
         #expect(Self.layout(isAttendee: true, isHost: true, Self.none).rows() == [
-            .dataSaver, .appearance, .haptics, .crashReports, .privacy, .version
+            .dataSaver, .appearance, .haptics, .crashReports, .terms, .privacy, .support, .version
         ])
         #expect(Self.layout(isAttendee: true, platform: .android, Self.all).rows() == [
-            .dataSaver, .appearance, .alwaysShowControls, .crashReports, .exportDiagnostics, .privacy, .version
+            .dataSaver, .appearance, .alwaysShowControls, .crashReports, .exportDiagnostics, .terms, .privacy, .support, .version
         ])
     }
 
@@ -100,6 +100,7 @@ struct SettingsTranscriptPoliciesTests {
         #expect(SettingsRoutePolicy.hostRouteForPeopleRoute(rawValue: "nope") == nil)
         #expect(SettingsRoutePolicy.pathAfterHostLoss([.voice, .hostControls, .hostInviteCode]) == [.voice])
         #expect(SettingsRoutePolicy.pathAfterHostLoss([.microphone]) == [.microphone])
+        #expect(SettingsRoute.allCases.compactMap { SettingsRoutePolicy.legalPage($0) } == LegalPage.allCases)
         #expect(SettingsRoute.hostCustomLink.rawValue == "hostCustomLink")
     }
 
