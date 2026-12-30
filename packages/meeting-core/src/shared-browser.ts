@@ -68,6 +68,7 @@ export const sharedBrowserInput = z.discriminatedUnion("type", [
     text: z.string().min(1).max(SHARED_BROWSER_MAX_TEXT_LENGTH),
   }),
   z.object({ type: z.literal("selectAll") }),
+  z.object({ type: z.literal("leave") }),
 ]);
 
 export const sharedBrowserInputs = z
@@ -101,6 +102,16 @@ export type SharedBrowserState = {
   page?: SharedBrowserPage;
   roomId?: string;
 };
+
+export type SharedBrowserCursorOwner = { key: number; userId: string; color: string };
+
+export type SharedBrowserCursor = [
+  ownerKey: number,
+  x: number,
+  y: number,
+  presses: number,
+  isTyping: 0 | 1,
+];
 
 export type SharedBrowserReply = { success: true } | { error: string };
 

@@ -126,7 +126,11 @@ export class KitesurfBrowsers {
   }
 
   input(channelId: string, inputs: SharedBrowserInput[]): void {
-    this.engine.order({ type: "inputs", room: channelId, inputs });
+    this.engine.order({
+      type: "inputs",
+      room: channelId,
+      inputs: inputs.filter((input) => input.type !== "leave"),
+    });
   }
 
   touch(channelId: string): void {
