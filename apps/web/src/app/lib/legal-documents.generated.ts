@@ -319,7 +319,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "How long we keep live notes."
             },
             {
-              "text": " When someone stops live notes, we delete the text from our server at once. If nobody stops them, live notes text is always gone about 6 hours after the meeting goes quiet. People in the meeting can save their own copy before that, and we cannot delete copies saved on other people's devices."
+              "text": " When someone stops live notes, we delete the text from our server at once. If nobody stops them, live notes text is always gone about 6 hours after the meeting goes quiet. People in the meeting can save their own copy before that, and we cannot delete copies saved on other people's devices. In the phone apps, the notes stay on screen after they stop. People can still save them until they leave the meeting or new notes start."
             }
           ]
         ]
@@ -486,7 +486,7 @@ export const LEGAL_DOCUMENTS = {
         "lines": [
           [
             {
-              "text": "AI features, including live notes, can run on keys Conclave provides or on keys a person in the meeting (often the host) adds in the Room AI settings."
+              "text": "AI features, including live notes, can run on keys Conclave provides or on keys a person in the meeting (often the host) adds."
             }
           ]
         ]
@@ -514,7 +514,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "When you use your own keys."
             },
             {
-              "text": " People can set up their own keys in the Room AI settings. Our server forgets your key when the meeting closes. With your own key, your agreement with that AI company decides how it handles your data, including how long it keeps it and whether it trains on it. If someone else in the meeting supplied the key, their agreement applies instead, and we do not control what they can see in their AI account or what the AI company does with your speech or text. The live notes notice names the AI company, not whose key is used, so ask the person who turned on live notes if you want to know."
+              "text": " People can add their own keys in the Room AI settings on the website, or when they start live notes or the AI voice helper. Our server forgets your key soon after the meeting closes, if not before. On the website, your browser can also keep a voice helper key until you close the tab. With your own key, your agreement with that AI company decides how it handles your data, including how long it keeps it and whether it trains on it. If someone else in the meeting supplied the key, their agreement applies instead, and we do not control what they can see in their AI account or what the AI company does with your speech or text. The live notes notice names the AI company, not whose key is used, so ask the person who turned on live notes if you want to know."
             }
           ]
         ]
@@ -622,7 +622,7 @@ export const LEGAL_DOCUMENTS = {
             ],
             [
               {
-                "text": "Web traffic, live notes audio, scheduling and report emails, some calls, some game answers and (when used) the shared browser"
+                "text": "Web traffic, live notes audio and text, scheduling and report emails, some calls, some game answers and questions, and (when used) the shared browser"
               }
             ],
             [
@@ -1182,6 +1182,16 @@ export const LEGAL_DOCUMENTS = {
           ],
           [
             {
+              "text": "Past bookings stay in Google Calendar, yours and the other person's."
+            }
+          ],
+          [
+            {
+              "text": "A meeting you are in goes on until people leave."
+            }
+          ],
+          [
+            {
               "text": "Copies other people saved from a meeting (such as screenshots, screen recordings, chat copies or saved live notes) stay on their devices."
             }
           ],
@@ -1413,7 +1423,7 @@ export const LEGAL_DOCUMENTS = {
           [
             [
               {
-                "text": "Your own AI key in the Room AI settings"
+                "text": "Your own AI key"
               }
             ],
             [
@@ -1677,7 +1687,7 @@ export const LEGAL_DOCUMENTS = {
               "text": "Your own keys and self-hosting."
             },
             {
-              "text": " People can set up their own keys in the Room AI settings. With your own key, your agreement with that AI company decides how your data is used, and you pay its charges. Better still, you can host Conclave yourself on your own infrastructure. Keep in mind that self-hosted Conclave still sends data to an AI company if it is set up to use one."
+              "text": " People can add their own keys. With your own key, your agreement with that AI company decides how your data is used, and you pay its charges. Better still, you can host Conclave yourself on your own infrastructure. Keep in mind that self-hosted Conclave still sends data to an AI company if it is set up to use one."
             }
           ]
         ]

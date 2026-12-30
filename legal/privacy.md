@@ -51,7 +51,7 @@ While live notes are on, the audio of everyone who speaks travels from our serve
 
 Conclave shows a notice when live notes are on and names every AI company getting speech or text. If you do not want your speech sent, stay muted or leave the meeting.
 
-**How long we keep live notes.** When someone stops live notes, we delete the text from our server at once. If nobody stops them, live notes text is always gone about 6 hours after the meeting goes quiet. People in the meeting can save their own copy before that, and we cannot delete copies saved on other people's devices.
+**How long we keep live notes.** When someone stops live notes, we delete the text from our server at once. If nobody stops them, live notes text is always gone about 6 hours after the meeting goes quiet. People in the meeting can save their own copy before that, and we cannot delete copies saved on other people's devices. In the phone apps, the notes stay on screen after they stop. People can still save them until they leave the meeting or new notes start.
 
 ## Conclave AI and other AI features
 
@@ -67,11 +67,11 @@ Conclave shows a notice when live notes are on and names every AI company gettin
 
 ## AI keys, model training and hosting Conclave yourself
 
-AI features, including live notes, can run on keys Conclave provides or on keys a person in the meeting (often the host) adds in the Room AI settings.
+AI features, including live notes, can run on keys Conclave provides or on keys a person in the meeting (often the host) adds.
 
 **When a feature runs on a key Conclave provides.** The AI company may choose to use what it receives to train its models, and we do not control that.
 
-**When you use your own keys.** People can set up their own keys in the Room AI settings. Our server forgets your key when the meeting closes. With your own key, your agreement with that AI company decides how it handles your data, including how long it keeps it and whether it trains on it. If someone else in the meeting supplied the key, their agreement applies instead, and we do not control what they can see in their AI account or what the AI company does with your speech or text. The live notes notice names the AI company, not whose key is used, so ask the person who turned on live notes if you want to know.
+**When you use your own keys.** People can add their own keys in the Room AI settings on the website, or when they start live notes or the AI voice helper. Our server forgets your key soon after the meeting closes, if not before. On the website, your browser can also keep a voice helper key until you close the tab. With your own key, your agreement with that AI company decides how it handles your data, including how long it keeps it and whether it trains on it. If someone else in the meeting supplied the key, their agreement applies instead, and we do not control what they can see in their AI account or what the AI company does with your speech or text. The live notes notice names the AI company, not whose key is used, so ask the person who turned on live notes if you want to know.
 
 **Hosting Conclave yourself.** Better still, you can host Conclave yourself on your own infrastructure. Keep in mind that self-hosted Conclave still sends data to an AI company if it is set up to use one.
 
@@ -83,7 +83,7 @@ AI features, including live notes, can run on keys Conclave provides or on keys 
 | Google | Your busy times and booking events | You connect Google Calendar |
 | Google | Your IP address | Your device sets up a call, on some networks |
 | Apple | Your sign-in details | You sign in with Apple |
-| Cloudflare | Web traffic, live notes audio, scheduling and report emails, some calls, some game answers and (when used) the shared browser | You use Conclave |
+| Cloudflare | Web traffic, live notes audio and text, scheduling and report emails, some calls, some game answers and questions, and (when used) the shared browser | You use Conclave |
 | OpenAI | Speech, text and photos, as described above | An AI feature uses OpenAI |
 | Anthropic | Text, as described above | An AI feature uses Anthropic |
 | Sarvam | Speech | Live notes use Sarvam |
@@ -143,6 +143,8 @@ We do not tell the person you reported or anyone else in the meeting. We look at
 - Server logs stay for 30 days.
 - Reports and support emails stay for 1 year.
 - Meetings other people host keep your name and email address if they invited you. Email us if you want those removed.
+- Past bookings stay in Google Calendar, yours and the other person's.
+- A meeting you are in goes on until people leave.
 - Copies other people saved from a meeting (such as screenshots, screen recordings, chat copies or saved live notes) stay on their devices.
 - Sign-in cookies on your other devices stay until you sign out on each device, and local settings and recent meetings stay on your device until you clear website data or remove the app.
 - To end sign-in access at Google too, remove Conclave in your Google account settings. We end it at Apple for you, and tell you if we could not.

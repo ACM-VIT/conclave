@@ -23,12 +23,12 @@ const PAGES = [
   {
     route: "privacy",
     render: PrivacyPage,
-    approvedSha256: "21811d7a0ed7478536de1cf1c065fa127ef82bd62663e16543f626ee50e694c0",
+    approvedSha256: "def60fdb09c39c536ab210386aa0b8772f8687c1918c077cb654f9aabf2cb80e",
   },
   {
     route: "terms",
     render: TermsPage,
-    approvedSha256: "7cba19e7489db539034fac9f68b4474c257c9a5ec721d59a79391d4f4b116d57",
+    approvedSha256: "acfa5bc45ca003e3915593ee5d00619eb83489a779f374a41de20dfec0e117b1",
   },
   {
     route: "support",
