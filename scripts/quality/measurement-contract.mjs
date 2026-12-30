@@ -37,9 +37,9 @@ const CRITICAL_SOURCES = [
   "dynamic-network-runner.mjs",
   "../../apps/web/src/app/lib/network-information.ts",
   "../../apps/web/src/app/hooks/useConnectionQuality.ts",
-  "../../apps/web/public/effects/backgrounds/office-green-space.webp",
-  "../../apps/web/public/effects/backgrounds/dog-office.webp",
-  "../../apps/web/public/effects/backgrounds/rainy-cafe.webp",
+  "./fixtures/office-green-space.webp",
+  "./fixtures/dog-office.webp",
+  "./fixtures/rainy-cafe.webp",
 ];
 
 const sha256 = (value) =>

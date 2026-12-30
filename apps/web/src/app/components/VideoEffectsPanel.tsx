@@ -115,7 +115,7 @@ const CUSTOM_BACKGROUND_OUTPUT_ATTEMPTS = [
 ] as const;
 const PANEL_FONT = font.sans;
 const ICON_STROKE = 1.75;
-const SAMPLE_IMAGE = "/effects/background-thumbnails/coffee-shop.webp";
+const SAMPLE_IMAGE = "/effects/background-thumbnails/copper-kitchen.webp";
 const BLUR_SAMPLE_STYLES: Partial<Record<BackgroundEffectId, CSSProperties>> = {
   "blur-light": { filter: "blur(1.5px)", transform: "scale(1.06)" },
   "blur-strong": { filter: "blur(5px)", transform: "scale(1.2)" },
@@ -581,10 +581,8 @@ export default function VideoEffectsPanel({
       ? ["none", "blur-light", "blur-strong"].includes(option.id)
       : option.id !== "custom",
   );
-  const [plainBackgrounds, scenes] = [
-    visibleBackgrounds.filter((option) => !option.assetPath),
-    visibleBackgrounds.filter((option) => option.assetPath),
-  ];
+  const plainBackgrounds = visibleBackgrounds.filter((option) => !option.assetPath);
+  const sceneGroups = groupOptions(visibleBackgrounds.filter((option) => option.assetPath));
   const filterGroups = useMemo(() => groupOptions(FACE_FILTERS), []);
   const availableTabs = useMemo(
     () => (!showFilters ? TABS.filter((tab) => tab.id !== "filters") : TABS),
@@ -1053,103 +1051,111 @@ export default function VideoEffectsPanel({
             className={`effectspanel-scroll min-h-0 flex-1 space-y-5 overflow-y-auto py-5 ${gutterClass}`}
           >
             {activeTab === "backgrounds" ? (
-              <div className={TILE_GRID}>
-                {plainBackgrounds.map((option) => (
-                  <EffectTile
-                    key={option.id}
-                    label={option.ariaLabel ?? option.label}
-                    caption={option.id === "none" ? "None" : option.label}
-                    icon={option.id === "none" ? Ban : option.icon}
-                    image={BLUR_SAMPLE_STYLES[option.id] ? SAMPLE_IMAGE : null}
-                    imageStyle={BLUR_SAMPLE_STYLES[option.id]}
-                    selected={effects.background === option.id}
-                    busy={isOptionBusy("background", option.id, effects.background === option.id)}
-                    testId={`video-effects-background-${option.id}`}
-                    onPrewarm={() => prewarmForBackground(option.id)}
-                    onSelect={() => setBackground(option.id)}
-                  />
-                ))}
-                {cameraPermissionBlocked ? null : (
-                  <>
-                    <input
-                      ref={customBackgroundInputRef}
-                      data-testid="custom-background-input"
-                      className="hidden"
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      onChange={handleCustomBackgroundUpload}
-                    />
+              <>
+                <div className={TILE_GRID}>
+                  {plainBackgrounds.map((option) => (
                     <EffectTile
-                      label="Upload a background image"
-                      caption="Upload"
-                      icon={ImagePlus}
-                      testId="custom-background-tile"
-                      onSelect={selectCustomBackgroundUpload}
+                      key={option.id}
+                      label={option.ariaLabel ?? option.label}
+                      caption={option.id === "none" ? "None" : option.label}
+                      icon={option.id === "none" ? Ban : option.icon}
+                      image={BLUR_SAMPLE_STYLES[option.id] ? SAMPLE_IMAGE : null}
+                      imageStyle={BLUR_SAMPLE_STYLES[option.id]}
+                      selected={effects.background === option.id}
+                      busy={isOptionBusy("background", option.id, effects.background === option.id)}
+                      testId={`video-effects-background-${option.id}`}
+                      onPrewarm={() => prewarmForBackground(option.id)}
+                      onSelect={() => setBackground(option.id)}
                     />
-                    {customBackgrounds.map((background) => (
-                      <div key={background.id} className="group relative">
+                  ))}
+                  {cameraPermissionBlocked ? null : (
+                    <>
+                      <input
+                        ref={customBackgroundInputRef}
+                        data-testid="custom-background-input"
+                        className="hidden"
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        onChange={handleCustomBackgroundUpload}
+                      />
+                      <EffectTile
+                        label="Upload a background image"
+                        caption="Upload"
+                        icon={ImagePlus}
+                        testId="custom-background-tile"
+                        onSelect={selectCustomBackgroundUpload}
+                      />
+                      {customBackgrounds.map((background) => (
+                        <div key={background.id} className="group relative">
+                          <EffectTile
+                            label={`Use ${background.name}`}
+                            icon={ImagePlus}
+                            image={background.thumbnailDataUrl}
+                            selected={
+                              effects.background === "custom" && effects.customBackgroundId === background.id
+                            }
+                            busy={isOptionBusy(
+                              "background",
+                              background.id,
+                              effects.background === "custom" && effects.customBackgroundId === background.id,
+                            )}
+                            testId="custom-background-saved-tile"
+                            onSelect={() => void selectStoredCustomBackground(background)}
+                          />
+                          <RemoveImageButton
+                            name={background.name}
+                            onRemove={() => removeCustomBackground(background.id)}
+                          />
+                        </div>
+                      ))}
+                      {effects.customBackgroundDataUrl && !effects.customBackgroundId ? (
+                        <div className="group relative">
+                          <EffectTile
+                            label="Use uploaded background"
+                            icon={ImagePlus}
+                            image={effects.customBackgroundDataUrl}
+                            selected={effects.background === "custom"}
+                            busy={isOptionBusy("background", SESSION_BACKGROUND_ID, effects.background === "custom")}
+                            testId="custom-background-session-tile"
+                            onSelect={() => {
+                              void prewarmVideoEffectsAssets({
+                                segmentation: true,
+                                reason: "background:custom:session-select",
+                              });
+                              startBackgroundChoice();
+                              markPendingEffect("background", SESSION_BACKGROUND_ID);
+                              applyEffectsChange((current) => ({ ...current, background: "custom" }));
+                            }}
+                          />
+                          <RemoveImageButton
+                            name={effects.customBackgroundName || "uploaded image"}
+                            onRemove={() => removeCustomBackground(null)}
+                          />
+                        </div>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+                {sceneGroups.map(([label, options]) => (
+                  <Section key={label} label={label}>
+                    <div className={TILE_GRID}>
+                      {options.map((option) => (
                         <EffectTile
-                          label={`Use ${background.name}`}
-                          icon={ImagePlus}
-                          image={background.thumbnailDataUrl}
-                          selected={
-                            effects.background === "custom" && effects.customBackgroundId === background.id
-                          }
-                          busy={isOptionBusy(
-                            "background",
-                            background.id,
-                            effects.background === "custom" && effects.customBackgroundId === background.id,
-                          )}
-                          testId="custom-background-saved-tile"
-                          onSelect={() => void selectStoredCustomBackground(background)}
+                          key={option.id}
+                          label={option.label}
+                          icon={option.icon}
+                          image={getVideoEffectPreviewPath(option)}
+                          selected={effects.background === option.id}
+                          busy={isOptionBusy("background", option.id, effects.background === option.id)}
+                          testId={`video-effects-background-${option.id}`}
+                          onPrewarm={() => prewarmForBackground(option.id)}
+                          onSelect={() => setBackground(option.id)}
                         />
-                        <RemoveImageButton
-                          name={background.name}
-                          onRemove={() => removeCustomBackground(background.id)}
-                        />
-                      </div>
-                    ))}
-                    {effects.customBackgroundDataUrl && !effects.customBackgroundId ? (
-                      <div className="group relative">
-                        <EffectTile
-                          label="Use uploaded background"
-                          icon={ImagePlus}
-                          image={effects.customBackgroundDataUrl}
-                          selected={effects.background === "custom"}
-                          busy={isOptionBusy("background", SESSION_BACKGROUND_ID, effects.background === "custom")}
-                          testId="custom-background-session-tile"
-                          onSelect={() => {
-                            void prewarmVideoEffectsAssets({
-                              segmentation: true,
-                              reason: "background:custom:session-select",
-                            });
-                            startBackgroundChoice();
-                            markPendingEffect("background", SESSION_BACKGROUND_ID);
-                            applyEffectsChange((current) => ({ ...current, background: "custom" }));
-                          }}
-                        />
-                        <RemoveImageButton
-                          name={effects.customBackgroundName || "uploaded image"}
-                          onRemove={() => removeCustomBackground(null)}
-                        />
-                      </div>
-                    ) : null}
-                  </>
-                )}
-                {scenes.map((option) => (
-                  <EffectTile
-                    key={option.id}
-                    label={option.ariaLabel ?? option.label}
-                    icon={option.icon}
-                    image={getVideoEffectPreviewPath(option)}
-                    selected={effects.background === option.id}
-                    busy={isOptionBusy("background", option.id, effects.background === option.id)}
-                    testId={`video-effects-background-${option.id}`}
-                    onPrewarm={() => prewarmForBackground(option.id)}
-                    onSelect={() => setBackground(option.id)}
-                  />
+                      ))}
+                    </div>
+                  </Section>
                 ))}
-              </div>
+              </>
             ) : null}
 
             {activeTab === "filters"
