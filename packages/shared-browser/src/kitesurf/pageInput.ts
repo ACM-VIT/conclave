@@ -37,6 +37,8 @@ const SELECT_ALL_SCRIPT = `(() => {
 
 const DELETE_KEY = { type: "key", key: "Delete", code: "Delete", keyCode: 46, text: "", modifiers: 0 } as const;
 
+const MAX_HELD_INPUTS = 256;
+
 const commandFor = (input: Exclude<PageInput, Cut>): Command => {
     switch (input.type) {
         case "move":
@@ -100,7 +102,7 @@ export class PageInputQueue {
     private move: Move | null = null;
     private wheel: Wheel | null = null;
     private isPumping = false;
-    private held: PageInput[] | null = null;
+    private held: Exclude<PageInput, Cut>[] | null = null;
 
     constructor(
         private readonly dispatch: (command: Command) => Promise<unknown>,
@@ -109,7 +111,7 @@ export class PageInputQueue {
 
     push(input: PageInput): void {
         if (this.held) {
-            this.held.push(input);
+            this.hold(this.held, input);
         } else if (input.type === "move") {
             this.move = input;
             void this.pump();
@@ -126,8 +128,14 @@ export class PageInputQueue {
         }
     }
 
+    private hold(held: Exclude<PageInput, Cut>[], input: PageInput): void {
+        if (input.type === "cut") return;
+        if (input.type === "move" && held.at(-1)?.type === "move") held.pop();
+        if (held.length < MAX_HELD_INPUTS) held.push(input);
+    }
+
     private async cut({ text }: Cut): Promise<void> {
-        const held: PageInput[] = [];
+        const held: Exclude<PageInput, Cut>[] = [];
         this.held = held;
         const isStillSelected = await this.isSelected(text).catch(() => false);
         this.held = null;

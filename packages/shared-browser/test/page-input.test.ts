@@ -77,3 +77,17 @@ test("a cut leaves the page alone when something else is selected by then", asyn
     await answerSelection("theirs");
     assert.deepEqual(sent.map(({ params }) => params.text), ["from someone else"]);
 });
+
+test("a flood of input during a cut stays small and never queues another wait", async () => {
+    const { inputs, sent, answerSelection } = queue();
+    inputs.push({ type: "cut", text: "mine" });
+    for (let index = 0; index < 1_000; index += 1) {
+        inputs.push({ type: "cut", text: "mine" });
+        inputs.push({ type: "text", text: String(index) });
+    }
+    await answerSelection("mine");
+    assert.deepEqual(sent.slice(0, 3).map(({ params }) => params.key ?? params.text), ["Delete", "Delete", "0"]);
+    assert.ok(sent.length < 300);
+    inputs.push({ type: "text", text: "after" });
+    assert.equal(sent.at(-1)?.params.text, "after");
+});
