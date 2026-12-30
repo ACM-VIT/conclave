@@ -3,6 +3,7 @@ package conclave.module
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 
 internal fun settingsRouteForKey(key: String?): SettingsRoute {
     if (key == null) return SettingsRoute.root
@@ -17,13 +18,13 @@ internal fun SettingsPageContent(
     settings: SettingsPresenter,
     roomAI: RoomAIPresenter?,
     people: PeoplePresenter?,
-    key: String?,
+    page: String?,
     reservation: PaddingValues,
     snackbar: SnackbarHostState,
     onPush: (String) -> Unit,
     onPop: () -> Unit = {},
 ) {
-    val route = settingsRouteForKey(key)
+    val route = settingsRouteForKey(page)
     val peopleRoute = SettingsRoutePolicy.peopleRoute(route)
     val use = SettingsRoutePolicy.aiUse(route)
     val legalPage = SettingsRoutePolicy.legalPage(route)
@@ -45,6 +46,6 @@ internal fun SettingsPageContent(
             }, onPop = onPop)
         route == SettingsRoute.aiProviders && roomAI != null -> AIProvidersPage(roomAI, reservation, snackbar, onPush)
         use != null && roomAI != null -> AIUsePage(roomAI, use, reservation)
-        else -> SettingsRowList(route, settings, roomAI, reservation, snackbar, onPush)
+        else -> key(route) { SettingsRowList(route, settings, roomAI, reservation, snackbar, onPush) }
     }
 }
