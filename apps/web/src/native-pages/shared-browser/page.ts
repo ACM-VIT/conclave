@@ -5,10 +5,10 @@ import {
 } from "@conclave/meeting-core/shared-browser";
 import { CursorLayer } from "../../app/lib/shared-browser/cursor-layer";
 import { InputLine } from "../../app/lib/shared-browser/input-line";
-import { keyInput, releaseOf } from "../../app/lib/shared-browser/page-keys";
+import { planKey, releaseOf } from "../../app/lib/shared-browser/page-keys";
 import type { PainterNews, PainterOrder } from "../../app/lib/shared-browser/painter-messages";
 import type { SceneArea } from "../../app/lib/shared-browser/scene-area";
-import { connectToApp, PRESSABLE_KEYS, type AppOrder, type PressableKey } from "./app-messages";
+import { connectToApp, PRESSABLE_KEYS, type AppOrder, type KeyOrder } from "./app-messages";
 import { nameCursors } from "./cursor-names";
 import { readFrames } from "./frames";
 import { PageView } from "./page-view";
@@ -148,10 +148,12 @@ const type = (text: string) => {
   }
 };
 
-const pressKey = (key: PressableKey) => {
+const pressKey = ({ key, reach, isExtending = false }: KeyOrder) => {
   if (!canUse) return;
-  const press = keyInput(key, PRESSABLE_KEYS[key]);
-  line.push(press, releaseOf(press));
+  const [altKey, metaKey] = [reach === "word", reach === "line"];
+  const press = { key, code: key, keyCode: PRESSABLE_KEYS[key], altKey, metaKey, ctrlKey: false, shiftKey: isExtending };
+  const plan = planKey({ ...press, isAltGraph: false }, true);
+  if (plan.type === "press") line.push(plan.input, releaseOf(plan.input));
 };
 
 const follow = (order: AppOrder) => {
@@ -183,7 +185,7 @@ const follow = (order: AppOrder) => {
       type(order.text);
       return;
     case "key":
-      pressKey(order.key);
+      pressKey(order);
       return;
     case "selectAll":
       if (canUse) line.push({ type: "selectAll" });

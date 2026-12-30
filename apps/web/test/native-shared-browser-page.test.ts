@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { sharedBrowserInputs, type SharedBrowserInput } from "@conclave/meeting-core/shared-browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTROL, SHIFT } from "../src/app/lib/shared-browser/page-keys";
 import type { PainterNews, PainterOrder } from "../src/app/lib/shared-browser/painter-messages";
 import type { AppOrder, PageNews } from "../src/native-pages/shared-browser/app-messages";
 
@@ -487,6 +488,21 @@ describe("typing", () => {
       { type: "key", action: "down", key: "Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0 },
       { type: "key", action: "up", key: "Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0 },
       { type: "selectAll" },
+    ]);
+  });
+
+  it.each([
+    ["by letter while selecting", { isExtending: true }, "ArrowLeft", 37, SHIFT],
+    ["by word", { reach: "word" }, "ArrowLeft", 37, CONTROL],
+    ["by word while selecting", { reach: "word", isExtending: true }, "ArrowLeft", 37, CONTROL | SHIFT],
+    ["to the edge of the line", { reach: "line" }, "Home", 36, 0],
+    ["to the edge of the line while selecting", { reach: "line", isExtending: true }, "Home", 36, SHIFT],
+  ] as const)("moves the text cursor %s", (_name, held, key, keyCode, modifiers) => {
+    tell({ type: "key", key: "ArrowLeft", ...held });
+    const press = { type: "key", key, code: key, keyCode, text: "", modifiers };
+    expect(sent).toEqual([
+      { ...press, action: "down" },
+      { ...press, action: "up" },
     ]);
   });
 
