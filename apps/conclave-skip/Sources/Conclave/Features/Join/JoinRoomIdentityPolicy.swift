@@ -8,8 +8,9 @@ enum JoinRoomIdentityPolicy {
             return ""
         }
         for known in knownRoomIds {
-            if known.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == parsed {
-                return RecentMeetingRowPolicy.avatarSeed(roomId: known)
+            let roomId = known.trimmingCharacters(in: .whitespacesAndNewlines)
+            if roomId.lowercased() == parsed {
+                return roomId
             }
         }
         return ""
@@ -25,7 +26,7 @@ enum JoinRoomIdentityPolicy {
     }
 
     static func rejoinSeed(home: HomeSnapshot) -> String {
-        RecentMeetingRowPolicy.avatarSeed(roomId: rejoinRoomId(home: home))
+        rejoinRoomId(home: home).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     static func rejoinRoomId(home: HomeSnapshot) -> String {

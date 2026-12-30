@@ -476,6 +476,8 @@ struct PremeetingPresenterTests {
                 #expect(premeeting.home.noticeKind == .roomClosed && premeeting.outcome == nil)
             case .homeRejoin:
                 #expect(premeeting.home.rejoin != nil && premeeting.currentInputs.rejoinRoomId == PremeetingFixtureScript.roomLabel)
+            case .homeSignedIn:
+                #expect(premeeting.home.isSignedIn && premeeting.home.accountName == PremeetingFixtureScript.lobbyGuestName)
 
             case .webinarLoading, .webinarEarly, .webinarEarlyOneMinute, .webinarEarlyShort, .webinarNoCalendar, .webinarOpen,
                  .webinarNameNeeded, .webinarInviteCode, .webinarJoining, .webinarAlmostThere, .webinarToCall,

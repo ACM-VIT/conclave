@@ -20,15 +20,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -107,10 +104,12 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
     ModalBottomSheet(
         onDismissRequest = { premeeting.dismissJoinSheet() },
         sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
         modifier = Modifier.testTag("join.sheet"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = if (compactHeight) 0.dp else 24.dp),
+            modifier = Modifier.padding(horizontal = ConclaveBrandMetrics.margin).padding(bottom = if (compactHeight) 0.dp else 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Column(
@@ -119,8 +118,8 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Text(
-                    text = conclaveString("pm_join_meeting"),
-                    style = MaterialTheme.typography.titleLarge,
+                    text = conclaveString("pm_join_with_code"),
+                    style = conclaveHeadingStyle(22),
                     modifier = Modifier.semantics { heading() },
                 )
                 OutlinedTextField(
@@ -153,6 +152,8 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
                         null
                     },
                     isError = showsInvalid,
+                    shape = conclaveFieldShape,
+                    colors = conclaveFieldColors(),
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
@@ -207,16 +208,8 @@ internal fun JoinCodeSheet(premeeting: PremeetingPresenter) {
 
 @Composable
 private fun JoinConfirmButton(enabled: Boolean, onClick: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
-            onClick = onClick,
-            enabled = enabled,
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("join.confirm"),
-            colors = ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer),
-        ) {
-            Text(conclaveString("pm_join"))
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ConclaveButton(conclaveString("pm_join"), ConclaveButtonRole.Primary, "join.confirm", onClick, enabled = enabled)
         LegalAgreementLine(LegalAgreement.joining)
     }
 }
