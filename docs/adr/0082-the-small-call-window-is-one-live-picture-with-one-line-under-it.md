@@ -13,6 +13,7 @@ When a person leaves the app during a call, the phone shows the call in a small 
 - Nothing showed that I was muted, that a page was being shared, or that my audio was paused by a phone call.
 - "You're the only one here" was shown while the call was reconnecting.
 - On the iPad the window came only in the first call after the app was started.
+- On the way back to the call on the iPad, the picture jumped into the top left third of the shrinking window and the rest was black.
 
 The platforms set the limits:
 
@@ -64,6 +65,6 @@ The platforms set the limits:
 
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/PipTargetPolicy.swift`: `PipTargetPolicy`; `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/PipWindowPresenter.swift`: `PipWindowPresenter`
 - `apps/conclave-skip/Sources/Conclave/Core/Call/PipSpeakerPolicy.swift`; `apps/conclave-skip/Sources/Conclave/Core/Call/PipShapePolicy.swift`; `apps/conclave-skip/Sources/Conclave/Core/Call/PipParamsPolicy.swift`: `PipContentPolicy`, `PipStageLayoutPolicy`
-- iPhone: `apps/conclave-skip/Sources/Conclave/Core/Call/VideoCallPictureInPicture+iOS.swift`, `PipPictureLane+iOS.swift`, `PipWindowOverlay+iOS.swift` next to it; `apps/conclave-skip/Darwin/Info.plist`
+- iPhone: `apps/conclave-skip/Sources/Conclave/Core/Call/VideoCallPictureInPicture+iOS.swift`, `PipPictureLane+iOS.swift`, `PipWindowOverlay+iOS.swift`, `CallKitManager.swift` next to it; `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/PipAnchor+iOS.swift`; `apps/conclave-skip/Darwin/Info.plist`
 - Android: `apps/conclave-skip/Sources/Conclave/Skip/PipManager.kt`, `PipContent.kt` next to it; `apps/conclave-skip/Sources/Conclave/Skip/ui/call/stage/StageCanvas.kt`
 - `apps/conclave-skip/Tests/ConclaveTests/PipWindowTests.swift`
