@@ -40,6 +40,7 @@ final class ChatPresenter {
     @ObservationIgnored let report = ReportPresenter()
 
     @ObservationIgnored let aiConsent: AIConsentPresenter
+    @ObservationIgnored let roomAI: RoomAIPresenter
 
     @ObservationIgnored var onCommand: ((ChatCommandRequest) -> Void)? = nil
 
@@ -126,8 +127,9 @@ final class ChatPresenter {
     static let initialGateLineStatus = DelayedStatus(phase: DelayedStatusPhase.shown, value: ChatSendGate.notJoined.rawValue,
                                                      deadline: 0.0)
 
-    init(aiConsent: AIConsentPresenter) {
+    init(aiConsent: AIConsentPresenter, roomAI: RoomAIPresenter? = nil) {
         self.aiConsent = aiConsent
+        self.roomAI = roomAI ?? RoomAIPresenter()
         embeds.onResolved = { [weak self] _ in
             self?.embedDidResolve()
         }
@@ -337,6 +339,9 @@ final class ChatPresenter {
             let resume: () -> Void = afterConsent ?? { [weak self] in
                 _ = self?.send(text: text, suppressEmbedsFor: url)
             }
+            guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.chat, carryOn: resume) else {
+                return ChatSendResult.awaitingConsent
+            }
             guard aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: resume) else { return ChatSendResult.awaitingConsent }
         }
         var implicitTarget = ""
@@ -534,9 +539,11 @@ final class ChatPresenter {
     func retryAssistant(rowId: String) {
         let entry = rows.entry(for: rowId)
         guard let model = entry.assistant, model.canRetry else { return }
-        guard aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: { [weak self] in
+        let resume: () -> Void = { [weak self] in
             self?.retryAssistant(rowId: rowId)
-        }) else { return }
+        }
+        guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.chat, carryOn: resume),
+              aiConsent.allowsAssistant(host: AIConsentHost.chat, proceed: resume) else { return }
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAssistant, rowId: rowId, messageId: entry.row.serverId))
     }
 

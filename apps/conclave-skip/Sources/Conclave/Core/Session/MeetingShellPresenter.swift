@@ -15,6 +15,8 @@ final class MeetingShellPresenter {
 
     let aiConsent: AIConsentPresenter
 
+    let roomAI = RoomAIPresenter()
+
     let chat: ChatPresenter
 
     let settings: SettingsPresenter
@@ -84,8 +86,8 @@ final class MeetingShellPresenter {
         self.defaults = defaults
         let consent = AIConsentPresenter(defaults: defaults)
         aiConsent = consent
-        chat = ChatPresenter(aiConsent: consent)
-        transcript = TranscriptPresenter(aiConsent: consent)
+        chat = ChatPresenter(aiConsent: consent, roomAI: roomAI)
+        transcript = TranscriptPresenter(aiConsent: consent, roomAI: roomAI)
         settings = SettingsPresenter(scope: SettingsScope.call, defaults: defaults)
         panels.afterSnapshotChanged = { [weak self] in
             self?.syncChatWithPanels()
@@ -132,6 +134,7 @@ final class MeetingShellPresenter {
             if !chatPanelIsCurrent {
                 chat.report.hostDidClose(ReportHost.chat)
                 aiConsent.hostDidClose(AIConsentHost.chat)
+                roomAI.hostDidClose(AIConsentHost.chat)
             }
         }
         guard chat.isShown != reportedChatShown else { return }

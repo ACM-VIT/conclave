@@ -281,6 +281,7 @@ struct ChatPanel: View {
             .modifier(ChatFixtureBarHost())
             .modifier(ChatPhotoSheetHost(chat: chat, actions: actions))
             .modifier(ReportSheetHost(report: chat.report, host: .chat))
+            .modifier(AIKeySheetHost(roomAI: chat.roomAI, host: .chat))
             .modifier(AIConsentSheetHost(consent: chat.aiConsent, host: .chat))
             .onAppear {
                 let pages = $path
