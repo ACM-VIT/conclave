@@ -80,6 +80,7 @@ export type AdaptiveVideoReceiverLifecycleEvent =
 
 export function useMeetRefs() {
   const socketRef = useRef<Socket | null>(null);
+  const sfuUrlRef = useRef<string | null>(null);
   const deviceRef = useRef<Device | null>(null);
   const producerTransportRef = useRef<Transport | null>(null);
   const consumerTransportRef = useRef<Transport | null>(null);
@@ -160,6 +161,7 @@ export function useMeetRefs() {
 
   return {
     socketRef,
+    sfuUrlRef,
     deviceRef,
     producerTransportRef,
     consumerTransportRef,

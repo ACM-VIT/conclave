@@ -1,20 +1,69 @@
 // @vitest-environment happy-dom
-import { act } from "react";
+import type { SharedBrowserPage as PageState } from "@conclave/meeting-core/shared-browser";
+import { act, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import SharedBrowserStage, {
-  SHARED_BROWSER_LOAD_TIMEOUT_MS,
-} from "../src/app/components/SharedBrowserStage";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SharedBrowserLink } from "../src/app/lib/shared-browser/page-link";
+import type { PagePictureOptions } from "../src/app/lib/shared-browser/page-picture";
+import SharedBrowserStage from "../src/app/components/SharedBrowserStage";
 
-const LIVE_VIEW_URL = "https://live-view.invalid/ui/view?mode=tab";
-const NEXT_LIVE_VIEW_URL = "https://live-view.invalid/ui/view?mode=tab&page=2";
+const pictures = vi.hoisted(() => ({ opened: [] as PagePictureOptions[] }));
+
+vi.mock("../src/app/lib/shared-browser/page-picture", () => ({
+  showPagePicture: (options: PagePictureOptions) => {
+    pictures.opened.push(options);
+    return () => undefined;
+  },
+}));
+
+const ADDRESS = "https://en.wikipedia.org/wiki/Kite";
+const LIVE: PageState = {
+  status: "live",
+  title: "Kite - Wikipedia",
+  loading: false,
+  canGoBack: true,
+  canGoForward: false,
+  access: "everyone",
+  renderer: "a".repeat(64),
+};
 
 let container: HTMLDivElement;
 let root: Root;
+let resizeStage: () => void;
+let link: { [Key in keyof SharedBrowserLink]: ReturnType<typeof vi.fn<SharedBrowserLink[Key]>> };
+let onClose: ReturnType<typeof vi.fn<() => void>>;
 
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(notify: () => void) {
+        resizeStage = notify;
+      }
+      observe() {
+        resizeStage();
+      }
+      disconnect() {}
+      unobserve() {}
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(500);
+  vi.stubGlobal("devicePixelRatio", 2);
+  pictures.opened = [];
+  link = {
+    assetsUrl: vi.fn(() => "http://sfu.example"),
+    watch: vi.fn(() => () => undefined),
+    send: vi.fn(),
+    resize: vi.fn(),
+    copy: vi.fn(async () => ""),
+    navigate: vi.fn(async () => ({ success: true as const })),
+    control: vi.fn(async () => ({ success: true as const })),
+    setAccess: vi.fn(async () => ({ success: true as const })),
+  };
+  onClose = vi.fn();
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
@@ -28,222 +77,218 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function render(props: Partial<Parameters<typeof SharedBrowserStage>[0]> = {}) {
+type StageProps = ComponentProps<typeof SharedBrowserStage>;
+
+const render = ({ page, ...props }: Partial<Omit<StageProps, "page">> & { page?: Partial<PageState> } = {}) =>
   act(() => {
     root.render(
       <SharedBrowserStage
-        noVncUrl={LIVE_VIEW_URL}
-        controllerName="Alice"
-        isLocalController={false}
-        provider="kitesurf"
+        address={ADDRESS}
+        page={{ ...LIVE, ...page }}
+        sharer={{ id: "maya#1", name: "Maya", isYou: false }}
+        canUse
+        isHost={false}
+        link={link}
+        onClose={onClose}
         {...props}
       />,
     );
   });
-}
 
 const text = () => container.textContent ?? "";
-const pageFrame = () => container.querySelector("iframe") as HTMLIFrameElement;
-const finishLoading = () =>
-  act(() => {
-    pageFrame().dispatchEvent(new Event("load"));
-  });
+const named = (label: string) => document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
 const button = (label: string) =>
-  Array.from(container.querySelectorAll("button")).find(
-    (candidate) => candidate.textContent === label,
+  Array.from(document.querySelectorAll("button")).find(
+    (candidate) => candidate.getAttribute("aria-label") === label || candidate.textContent === label,
   );
+const click = (label: string) =>
+  act(async () => {
+    const target = button(label);
+    if (!target) throw new Error(`There is no "${label}" button`);
+    target.click();
+  });
+const showPicture = () => act(() => pictures.opened.at(-1)?.onSize({ width: 1500, height: 750 }));
+const addressBox = () => container.querySelector<HTMLInputElement>('input[aria-label="Address"]');
+const typeAddress = async (address: string) => {
+  await click(`Address: ${ADDRESS}`);
+  const box = addressBox();
+  if (!box) throw new Error("The address cannot be edited");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(box, address);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    box.form?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+};
 
-it("says who is sharing the browser", () => {
-  render();
-  expect(text()).toContain("Alice is sharing a browser");
+describe("what the stage shows", () => {
+  it("says the page is opening until there is a picture", () => {
+    render({ page: { status: "starting", renderer: null } });
+    expect(text()).toContain("Opening page");
+    expect(pictures.opened).toHaveLength(0);
 
-  render({ isLocalController: true });
-  expect(text()).toContain("You’re sharing a browser");
+    render();
+    expect(text()).toContain("Opening page");
+    showPicture();
+    expect(text()).not.toContain("Opening page");
+  });
 
-  render({ controllerName: "  " });
-  expect(text()).toContain("Shared browser");
-  expect(text()).not.toContain("is sharing");
+  it("does not mention a break that is over within a second", () => {
+    render();
+    showPicture();
+    render({ page: { status: "reconnecting" } });
+    act(() => vi.advanceTimersByTime(900));
+    render();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(text()).not.toContain("Reconnecting");
+
+    render({ page: { status: "reconnecting" } });
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(text()).toContain("Reconnecting");
+  });
+
+  it("lets the people who may use the page try again when it cannot be reached", async () => {
+    render({ page: { status: "failed" }, canUse: false });
+    expect(text()).toContain("Couldn't reach the page");
+    expect(button("Try again")).toBeUndefined();
+
+    render({ page: { status: "failed" } });
+    await click("Try again");
+    expect(link.control).toHaveBeenCalledWith("reload");
+  });
+
+  it("draws the page again when someone's own picture broke", async () => {
+    render({ canUse: false });
+    showPicture();
+    act(() => pictures.opened.at(-1)?.onFailed());
+    expect(text()).toContain("Couldn't show the page");
+
+    await click("Try again");
+    expect(pictures.opened).toHaveLength(2);
+    expect(text()).toContain("Opening page");
+    showPicture();
+    expect(text()).not.toContain("Opening page");
+  });
 });
 
-it("tells everyone the shared browser is live and who shares it", () => {
-  render({ controllerName: "Bo Sharer" });
-  const stage = container.querySelector('[role="region"]');
-  expect(stage?.getAttribute("aria-label")).toBe("Shared browser");
-  expect(text()).toContain("Bo Sharer is sharing a browser");
-  expect(text()).not.toContain("Live");
+describe("the size of the page", () => {
+  it("follows the stage of the person who shares, once it stops changing", () => {
+    render({ sharer: { id: "maya#1", name: "Maya", isYou: true } });
+    act(() => vi.advanceTimersByTime(0));
+    expect(link.resize).toHaveBeenCalledExactlyOnceWith({ width: 1500, height: 750 });
 
-  finishLoading();
-  expect(text()).toContain("Bo Sharer is sharing a browser");
-  expect(container.querySelector('[role="status"]')?.textContent).toContain("Live");
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
+    resizeStage();
+    act(() => vi.advanceTimersByTime(200));
+    resizeStage();
+    act(() => vi.advanceTimersByTime(200));
+    expect(link.resize).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(50));
+    expect(link.resize).toHaveBeenCalledTimes(2);
+    expect(link.resize).toHaveBeenLastCalledWith({ width: 1500, height: 900 });
+  });
+
+  it("is not changed by anyone else's stage", () => {
+    render();
+    act(() => vi.advanceTimersByTime(1_000));
+    expect(link.resize).not.toHaveBeenCalled();
+  });
 });
 
-it("shows the page only once it has loaded", () => {
-  render();
-  expect(text()).toContain("Loading shared browser");
-  expect(pageFrame().style.opacity).toBe("0");
-  expect(pageFrame().style.pointerEvents).toBe("none");
+describe("the bar", () => {
+  it("shows the site, the title and who is sharing", () => {
+    render();
+    expect(text()).toContain("en.wikipedia.org");
+    expect(text()).toContain("Kite - Wikipedia");
+    expect(text()).toContain("Maya is sharing");
 
-  finishLoading();
+    render({ sharer: { id: "maya#1", name: "Maya", isYou: true } });
+    expect(text()).toContain("You're sharing");
+  });
 
-  expect(text()).not.toContain("Loading shared browser");
-  expect(pageFrame().style.opacity).toBe("1");
-  expect(pageFrame().style.pointerEvents).toBe("auto");
-  expect(text()).toContain("Alice is sharing a browser");
+  it("moves through the page's history", async () => {
+    render();
+    expect(button("Forward")?.disabled).toBe(true);
+    await click("Back");
+    await click("Reload");
+    expect(link.control.mock.calls).toEqual([["back"], ["reload"]]);
+  });
+
+  it("leaves out everything a person who only watches cannot do", () => {
+    render({ canUse: false });
+    expect(container.querySelectorAll("button, input, textarea")).toHaveLength(0);
+    expect(text()).toContain("en.wikipedia.org");
+    expect(text()).toContain("Maya is sharing");
+  });
+
+  it("opens a typed site and shows it before the page answers", async () => {
+    render();
+    await typeAddress("www.example.com/a");
+    expect(link.navigate).toHaveBeenCalledWith("https://www.example.com/a");
+    expect(addressBox()).toBeNull();
+    expect(text()).toContain("example.com");
+    expect(text()).not.toContain("Kite - Wikipedia");
+
+    render({ address: "https://www.example.com/a", page: { title: "Example" } });
+    expect(text()).toContain("Example");
+  });
+
+  it("goes back to the page that is open when an address is refused", async () => {
+    link.navigate.mockResolvedValue({ error: "That address can't be opened here." });
+    render();
+    await typeAddress("10.0.0.1");
+    expect(text()).toContain("en.wikipedia.org");
+    expect(text()).toContain("Kite - Wikipedia");
+  });
+
+  it("keeps a mistyped address open and says what is wrong", async () => {
+    render();
+    await typeAddress("not a site");
+    expect(link.navigate).not.toHaveBeenCalled();
+    expect(addressBox()?.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe("URLs cannot contain spaces.");
+  });
+
+  it("leaves the address alone on Escape and keeps the key from the meeting", async () => {
+    const meetingKeys = vi.fn();
+    window.addEventListener("keydown", meetingKeys);
+    render();
+    await click(`Address: ${ADDRESS}`);
+    await act(async () => {
+      addressBox()?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    window.removeEventListener("keydown", meetingKeys);
+    expect(addressBox()).toBeNull();
+    expect(link.navigate).not.toHaveBeenCalled();
+    expect(meetingKeys).not.toHaveBeenCalled();
+  });
 });
 
-it("offers Retry when the page never loads, and loads it again", () => {
-  render();
-  const firstFrame = pageFrame();
-
-  act(() => {
-    vi.advanceTimersByTime(SHARED_BROWSER_LOAD_TIMEOUT_MS - 1);
-  });
-  expect(text()).toContain("Loading shared browser");
-
-  act(() => {
-    vi.advanceTimersByTime(1);
-  });
-  expect(text()).toContain("Couldn’t load the shared browser");
-  expect(container.querySelector('[role="alert"]')).not.toBeNull();
-
-  act(() => {
-    button("Retry")?.click();
-  });
-  expect(text()).toContain("Loading shared browser");
-  expect(text()).not.toContain("Couldn’t load");
-  expect(pageFrame()).not.toBe(firstFrame);
-
-  finishLoading();
-  expect(text()).not.toContain("Loading shared browser");
-  expect(pageFrame().style.opacity).toBe("1");
-});
-
-it("goes back to loading when the shared page changes", () => {
-  render();
-  finishLoading();
-  expect(text()).not.toContain("Loading shared browser");
-
-  render({ noVncUrl: NEXT_LIVE_VIEW_URL });
-  expect(text()).toContain("Loading shared browser");
-  expect(pageFrame().getAttribute("src")).toBe(NEXT_LIVE_VIEW_URL);
-
-  render({ noVncUrl: LIVE_VIEW_URL });
-  expect(text()).toContain("Loading shared browser");
-  expect(pageFrame().style.opacity).toBe("0");
-});
-
-it("does not carry an old timeout into a new page", () => {
-  render();
-  act(() => {
-    vi.advanceTimersByTime(SHARED_BROWSER_LOAD_TIMEOUT_MS - 1000);
-  });
-  render({ noVncUrl: NEXT_LIVE_VIEW_URL });
-  act(() => {
-    vi.advanceTimersByTime(1000);
-  });
-  expect(text()).toContain("Loading shared browser");
-  expect(text()).not.toContain("Couldn\u2019t load");
-});
-
-it("keeps the noVNC input layer over the browser video", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(
-    () => new Promise<void>(() => {}),
-  );
-  const stream = new MediaStream();
-  render({ provider: "chromium", browserVideoStream: stream });
-  const video = container.querySelector("video") as HTMLVideoElement;
-  expect(video.srcObject).toBe(stream);
-
-  const frame = pageFrame();
-  expect(frame.getAttribute("title")).toBe("Shared browser input");
-  expect(frame.getAttribute("src")).toContain("autoconnect=true&resize=scale");
-  expect(frame.style.opacity).toBe("0");
-  expect(frame.style.pointerEvents).toBe("auto");
-  expect(container.querySelector("video")).not.toBeNull();
-  expect(text()).not.toContain("Loading shared browser");
-  expect(text()).toContain("Alice is sharing a browser");
-  expect(text()).not.toContain("Live");
-
-  act(() => {
-    video.dispatchEvent(new Event("playing"));
-  });
-  expect(text()).toContain("Live");
-});
-
-it("loads the page from scratch when the browser video goes away", () => {
-  const stream = new MediaStream();
-  render({ provider: "chromium", browserVideoStream: stream });
-  const video = container.querySelector("video") as HTMLVideoElement;
-  act(() => {
-    pageFrame().dispatchEvent(new Event("load"));
-    vi.advanceTimersByTime(SHARED_BROWSER_LOAD_TIMEOUT_MS + 1);
+describe("the host's menu", () => {
+  it("is only there for hosts", () => {
+    render();
+    expect(named("Shared browser options")).toBeNull();
+    render({ isHost: true });
+    expect(named("Shared browser options")).not.toBeNull();
   });
 
-  render({ provider: "chromium", browserVideoStream: null });
+  it("keeps the page to the person who shares it", async () => {
+    render({ isHost: true });
+    await click("Shared browser options");
+    expect(button("Everyone")?.getAttribute("aria-checked")).toBe("true");
+    await click("Only Maya");
+    expect(link.setAccess).toHaveBeenCalledExactlyOnceWith("sharer");
 
-  expect(video.srcObject).toBeNull();
-  expect(container.querySelector("video")).toBeNull();
-  expect(text()).toContain("Loading shared browser");
-  expect(text()).not.toContain("Couldn\u2019t load");
-  expect(pageFrame().style.opacity).toBe("0");
-});
-
-it("keeps Reload reachable after the page loads, even if its connection later fails", () => {
-  render();
-  expect(button("Reload")).toBeUndefined();
-  finishLoading();
-  const loadedFrame = pageFrame();
-
-  const reload = button("Reload");
-  expect(reload).toBeDefined();
-  act(() => {
-    reload?.click();
+    render({ isHost: true, sharer: { id: "maya#1", name: "Maya", isYou: true }, page: { access: "sharer" } });
+    await click("Shared browser options");
+    expect(button("Only me")?.getAttribute("aria-checked")).toBe("true");
   });
 
-  expect(pageFrame()).not.toBe(loadedFrame);
-  expect(text()).toContain("Loading shared browser");
-  finishLoading();
-  expect(text()).not.toContain("Loading shared browser");
-  expect(button("Reload")).toBeDefined();
-});
-
-it("reloads the noVNC input layer over the browser video", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(
-    () => new Promise<void>(() => {}),
-  );
-  render({ provider: "chromium", browserVideoStream: new MediaStream() });
-  const inputFrame = pageFrame();
-  const video = container.querySelector("video");
-
-  act(() => {
-    button("Reload")?.click();
+  it("closes the shared browser", async () => {
+    render({ isHost: true });
+    await click("Shared browser options");
+    await click("Close");
+    expect(onClose).toHaveBeenCalledOnce();
   });
-
-  expect(pageFrame()).not.toBe(inputFrame);
-  expect(pageFrame().getAttribute("title")).toBe("Shared browser input");
-  expect(container.querySelector("video")).toBe(video);
-});
-
-it("says Live only once the current browser video plays", () => {
-  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(
-    () => new Promise<void>(() => {}),
-  );
-  const first = new MediaStream();
-  render({ provider: "chromium", browserVideoStream: first });
-  const video = container.querySelector("video") as HTMLVideoElement;
-  act(() => {
-    video.dispatchEvent(new Event("playing"));
-  });
-  expect(text()).toContain("Live");
-
-  const replacement = new MediaStream();
-  render({ provider: "chromium", browserVideoStream: replacement });
-  expect(container.querySelector("video")).toBe(video);
-  expect(video.srcObject).toBe(replacement);
-  expect(text()).not.toContain("Live");
-
-  act(() => {
-    video.dispatchEvent(new Event("playing"));
-  });
-  expect(text()).toContain("Live");
 });

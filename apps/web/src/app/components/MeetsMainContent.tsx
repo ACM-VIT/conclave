@@ -49,6 +49,7 @@ import ReactionOverlay from "./ReactionOverlay";
 import MeetingAppLayout from "./MeetingAppLayout";
 import PresentedApp from "./apps/PresentedApp";
 import CameraPreviewPanels from "./CameraPreviewPanels";
+import ChromiumBrowserStage from "./ChromiumBrowserStage";
 import SharedBrowserStage from "./SharedBrowserStage";
 import ScreenShareAudioPlayers from "./ScreenShareAudioPlayers";
 import SystemAudioPlayers from "./SystemAudioPlayers";
@@ -67,7 +68,12 @@ import MeetingAnnouncer from "./MeetingAnnouncer";
 import MeetingInvite, { useMeetingInvite } from "./MeetingInvite";
 import RoomAiPanel from "./RoomAiPanel";
 import AndroidUpsellSheet from "./AndroidUpsellSheet";
-import type { BrowserCommand, BrowserState } from "../hooks/useSharedBrowser";
+import {
+  mayUseSharedBrowser,
+  type SharedBrowserState,
+} from "@conclave/meeting-core/shared-browser";
+import type { BrowserCommand } from "../hooks/useSharedBrowser";
+import type { SharedBrowserLink } from "../lib/shared-browser/page-link";
 import type {
   AssistantOutcome,
   ConclaveAssistantApiKeyPromptState,
@@ -308,7 +314,8 @@ interface MeetsMainContentProps {
   onToggleNoGuests: () => void;
   isChatLocked: boolean;
   onToggleChatLock: () => void;
-  browserState?: BrowserState;
+  browserState?: SharedBrowserState;
+  browserLink?: SharedBrowserLink;
   isBrowserLaunching?: boolean;
   browserLaunchError?: string | null;
   browserFailedCommand?: BrowserCommand | null;
@@ -444,6 +451,8 @@ const NOTICE_CONTROLS_CLEARANCE_PX = 24;
 const BROWSER_ERROR_TITLES: Record<BrowserCommand, string> = {
   launch: "Couldn’t open the shared browser",
   navigate: "Couldn’t open that page",
+  control: "Couldn’t control the page",
+  access: "Couldn’t change who can use it",
   close: "Couldn’t close the shared browser",
 };
 const GAME_DOCK_MIN_STAGE_WIDTH = 420;
@@ -593,6 +602,7 @@ export default function MeetsMainContent({
   isChatLocked,
   onToggleChatLock,
   browserState,
+  browserLink,
   isBrowserLaunching,
   browserLaunchError,
   browserFailedCommand,
@@ -798,9 +808,51 @@ export default function MeetsMainContent({
     Boolean(ActiveMeetingApp) &&
     !isWatchHiddenLocally &&
     (!isDevPlaygroundActive || isDevPlaygroundEnabled);
-  const sharedBrowserOwnsStage = Boolean(
-    browserState?.active && browserState.noVncUrl,
+  const browserVideoStream = useMemo(() => {
+    const videoParticipant = participantsArray.find(
+      (participant) =>
+        isBrowserVideoUserId(participant.userId) &&
+        participant.screenShareStream,
+    );
+    return videoParticipant?.screenShareStream ?? null;
+  }, [participantsArray]);
+  const closeSharedBrowser = useCallback(() => void onCloseBrowser?.(), [onCloseBrowser]);
+  const sharerId = browserState?.controllerUserId ?? "";
+  const sharer = useMemo(
+    () => ({
+      id: sharerId,
+      name: sharerId ? resolveDisplayName(sharerId) : "",
+      isYou: sharerId !== "" && sharerId === currentUserId,
+    }),
+    [currentUserId, resolveDisplayName, sharerId],
   );
+  const sharedPage = browserState?.active ? browserState.page : undefined;
+  const sharedPageStage =
+    sharedPage && browserLink ? (
+      <SharedBrowserStage
+        address={browserState?.url ?? ""}
+        page={sharedPage}
+        sharer={sharer}
+        canUse={mayUseSharedBrowser(
+          { access: sharedPage.access, controllerUserId: sharerId },
+          { userId: currentUserId, isObserver: isWebinarAttendee },
+        )}
+        isHost={isAdmin && !isWebinarAttendee}
+        link={browserLink}
+        onClose={closeSharedBrowser}
+      />
+    ) : null;
+  const chromiumStage =
+    browserState?.active && browserState.noVncUrl ? (
+      <ChromiumBrowserStage
+        noVncUrl={browserState.noVncUrl}
+        controllerName={sharer.name}
+        isLocalController={sharer.isYou}
+        browserVideoStream={browserVideoStream}
+      />
+    ) : null;
+  const sharedBrowserStage = sharedPageStage ?? chromiumStage;
+  const sharedBrowserOwnsStage = sharedBrowserStage !== null;
   const invitePhase =
     isJoined &&
     !isWebinarAttendee &&
@@ -1909,14 +1961,6 @@ export default function MeetsMainContent({
       ),
     [participantsArray],
   );
-  const browserVideoStream = useMemo(() => {
-    const videoParticipant = participantsArray.find(
-      (participant) =>
-        isBrowserVideoUserId(participant.userId) &&
-        participant.screenShareStream,
-    );
-    return videoParticipant?.screenShareStream ?? null;
-  }, [participantsArray]);
   const dockedPanelReserve =
     canReserveDockedPanel && isJoined && !isWebinarAttendee
       ? (isSecondaryPanelOpen ? DOCKED_PANEL_WIDTH : 0) +
@@ -2164,11 +2208,11 @@ export default function MeetsMainContent({
     isBrowserLaunching,
     showBrowserControls,
     onLaunchBrowser,
-    onNavigateBrowser,
+    onNavigateBrowser: sharedPage ? undefined : onNavigateBrowser,
     onCloseBrowser,
     hasBrowserAudio,
     isBrowserAudioMuted,
-    onToggleBrowserAudio,
+    onToggleBrowserAudio: sharedPage ? undefined : onToggleBrowserAudio,
     isWhiteboardActive,
     onOpenWhiteboard: isAdmin ? openWhiteboard : undefined,
     onCloseWhiteboard: isAdmin ? closeWhiteboard : undefined,
@@ -2636,7 +2680,11 @@ export default function MeetsMainContent({
             ))}
           </div>
 
-          {webinarStage && showWebinarStage ? (
+          {sharedPageStage ? (
+            <div className="min-h-0 flex-1 px-4 pb-[5.25rem] pt-[5.75rem] sm:px-7">
+              <div className="acm-stage-frame h-full">{sharedPageStage}</div>
+            </div>
+          ) : webinarStage && showWebinarStage ? (
             <div className="webinar-stage-main relative min-h-0 flex-1">
               <ParticipantVideo
                 key={webinarStage.main.participant.userId}
@@ -2687,7 +2735,7 @@ export default function MeetsMainContent({
           <WebinarViewerChrome
             title={webinarTitle}
             attendeeCount={webinarConfig?.attendeeCount ?? 0}
-            hasLiveStage={webinarStageIsLive}
+            hasLiveStage={webinarStageIsLive || Boolean(sharedPageStage)}
             speakerName={webinarStage?.main.displayName ?? null}
             qaEnabled={isWebinarQaEnabled}
             isQaOpen={isWebinarQaOpen}
@@ -2786,7 +2834,7 @@ export default function MeetsMainContent({
             rejectedChange={rejectedAppChange}
           />
         </MeetingAppLayout>
-      ) : browserState?.active && browserState.noVncUrl ? (
+      ) : sharedBrowserStage ? (
         <MeetingAppLayout
           stageId="shared-browser"
           localStream={localStream}
@@ -2805,20 +2853,7 @@ export default function MeetsMainContent({
           audioPlaybackAttemptToken={participantAudioPlaybackAttempt}
           getDisplayName={resolveDisplayName}
         >
-          <SharedBrowserStage
-            noVncUrl={browserState.noVncUrl}
-            controllerName={
-              browserState.controllerUserId
-                ? resolveDisplayName(browserState.controllerUserId)
-                : ""
-            }
-            isLocalController={
-              Boolean(browserState.controllerUserId) &&
-              browserState.controllerUserId === currentUserId
-            }
-            provider={browserState.provider}
-            browserVideoStream={browserVideoStream}
-          />
+          {sharedBrowserStage}
         </MeetingAppLayout>
       ) : (
         <GridLayout
