@@ -37,7 +37,7 @@ export const isPortraitAspect = (aspect: number | null): boolean =>
   aspect !== null && aspect < 1;
 
 const LANDSCAPE_TILE_ASPECT = 16 / 9;
-const PORTRAIT_TILE_ASPECT = 3 / 4;
+const CROPPED_PORTRAIT_TILE_ASPECT = 3 / 4;
 
 export const resolveTileAspect = (
   sourceAspect: number | null,
@@ -46,7 +46,7 @@ export const resolveTileAspect = (
   if (sourceAspect === null || !(sourceAspect > 0)) return LANDSCAPE_TILE_ASPECT;
   const snapped = snapAspect(sourceAspect);
   if (!isPortraitAspect(snapped)) return LANDSCAPE_TILE_ASPECT;
-  return isFullVideoShown ? snapped : PORTRAIT_TILE_ASPECT;
+  return isFullVideoShown ? snapped : CROPPED_PORTRAIT_TILE_ASPECT;
 };
 
 export const resolveTileVideoFraming = ({
@@ -70,14 +70,14 @@ export const resolveTileVideoFraming = ({
 export const isPortraitFraming = (framing: TileVideoFraming): boolean =>
   framing === "portrait-zoom" || framing === "portrait-full";
 
-const zoomedHeightPercent = 100 / PORTRAIT_VISIBLE_HEIGHT;
+const oversizedBoxHeightPercent = 100 / PORTRAIT_VISIBLE_HEIGHT;
 
 export const PORTRAIT_ZOOM_STYLE: CSSProperties = {
   position: "absolute",
   left: 0,
   width: "100%",
-  height: `${zoomedHeightPercent}%`,
-  top: `${-(zoomedHeightPercent - 100) / 2}%`,
+  height: `${oversizedBoxHeightPercent}%`,
+  top: `${-(oversizedBoxHeightPercent - 100) / 2}%`,
   objectFit: "contain",
 };
 

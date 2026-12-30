@@ -40,7 +40,7 @@ import {
   CHAT_IMAGE_SIZE_MESSAGE,
   CHAT_IMAGE_TYPE_MESSAGE,
   MAX_CHAT_IMAGE_BYTES,
-  findClipboardImageFile,
+  pickClipboardImagePreferringSupported,
   formatChatImageSize,
   isSupportedChatImageType,
   prepareChatImageFile,
@@ -529,7 +529,7 @@ function ChatPanel({
 
   const handlePaste = useCallback(
     (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-      const file = findClipboardImageFile(event.clipboardData);
+      const file = pickClipboardImagePreferringSupported(event.clipboardData);
       if (!file) return;
       event.preventDefault();
       void prepareAndStageImage(file);
