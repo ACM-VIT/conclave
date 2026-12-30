@@ -5,9 +5,7 @@ import UIKit
 
 enum DiagnosticsCopy {
     static var rowTitle: String { ConclaveStrings.text("Export Diagnostics") }
-    static var footer: String {
-        ConclaveStrings.text("Creates a file without names, messages or meeting codes that you can send to support.")
-    }
+    static var footer: String { ConclaveStrings.text("No names, messages or meeting codes") }
     static var shareTitle: String { ConclaveStrings.text("Conclave diagnostics") }
     static var failure: String { ConclaveStrings.text("Couldn\u{2019}t create the diagnostics file.") }
     static var tryAgain: String { ConclaveStrings.text("Try Again") }
@@ -27,13 +25,11 @@ struct DiagnosticsExportRow: View {
                 Text(DiagnosticsCopy.rowTitle)
                 Text(DiagnosticsCopy.footer)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(HostingTheme.secondaryText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .disabled(presenter.phase == DiagnosticsExportPhase.exporting)
-        .accessibilityLabel(Text(DiagnosticsCopy.rowTitle))
-        .accessibilityHint(Text(DiagnosticsCopy.footer))
         .accessibilityIdentifier("settings.row.exportDiagnostics")
         .background(DiagnosticsShareAnchor(box: anchor))
         .onChange(of: presenter.readyRevision) {
@@ -56,7 +52,7 @@ struct DiagnosticsExportRow: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(DiagnosticsCopy.failure)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(HostingTheme.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(DiagnosticsCopy.tryAgain) {
                     showsFailure = false

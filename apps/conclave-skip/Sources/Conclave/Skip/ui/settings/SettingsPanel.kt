@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 @Composable
 internal fun SettingsPage(
     settings: SettingsPresenter,
+    roomAI: RoomAIPresenter,
     people: PeoplePresenter?,
     panels: PanelCoordinator,
     request: PanelRequest,
@@ -76,7 +77,7 @@ internal fun SettingsPage(
     SettingsRoleLeaf(settings, pages, onClose)
     SettingsBackgroundLeaf(settings)
     InCallPage(
-        title = conclaveString(SettingsCopy.pageTitleName(route)),
+        title = settingsPageTitle(route),
         variant = variant,
         appearance = appearance,
         hasComposer = false,
@@ -93,8 +94,8 @@ internal fun SettingsPage(
     ) { reservation ->
 
         CompositionLocalProvider(LocalSettingsPresentationId provides request.presentationID) {
-            SettingsPageContent(settings, people, top, reservation, snackbar, onPush = { pages?.push(it) },
-                onOpenTranscript = { panels.present(MeetingPanel.transcript, from = PanelInvoker.settings) })
+            SettingsPageContent(settings, roomAI, people, top, reservation, snackbar, onPush = { pages?.push(it) },
+                onPop = { pages?.pop() })
         }
     }
 }
@@ -185,7 +186,7 @@ internal fun AppSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier
         topBar = {
             TopAppBar(
                 title = {
-                    Text(conclaveString(SettingsCopy.pageTitleName(route)), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(settingsPageTitle(route), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.semantics { heading() })
                 },
                 navigationIcon = {
@@ -205,7 +206,7 @@ internal fun AppSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier
         val reservation = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp)
         Box(Modifier.fillMaxSize().padding(body), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.fillMaxSize().widthIn(max = 640.dp)) {
-                SettingsPageContent(settings, null, top, reservation, snackbar, onPush = { stack.add(it) })
+                SettingsPageContent(settings, null, null, top, reservation, snackbar, onPush = { stack.add(it) })
             }
         }
     }
@@ -215,7 +216,7 @@ internal fun AppSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier
 internal fun SettingsAttendeeContent(settings: SettingsPresenter, reservation: PaddingValues, snackbar: SnackbarHostState,
                                      onOpenPrivacy: () -> Unit) {
     LaunchedEffect(Unit) { settings.refreshPreferences() }
-    SettingsRootList(settings, reservation, snackbar, onPush = { key ->
+    SettingsRowList(SettingsRoute.root, settings, null, reservation, snackbar, onPush = { key ->
         if (key == SettingsRoute.privacy.rawValue) onOpenPrivacy()
     })
 }

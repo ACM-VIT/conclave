@@ -1,9 +1,10 @@
 import Foundation
 
 enum SettingsRoute: String, CaseIterable, Hashable {
-    case root, output, microphone, cameraQuality, cameraAdvanced, screenShareQuality, screenShareAdvanced, connection
-    case voice, voiceRecord, privacy
+    case root, microphone, output, camera, cameraQuality, cameraAdvanced, screenShareQuality, screenShareAdvanced
+    case voice, voiceRecord, notifications, connection, account, general, privacy
     case hostControls, hostInviteCode, hostAccessList, hostNotice, hostWebinar, hostAttendeeCode, hostCustomLink
+    case aiProviders, aiAssistant, aiNotes, aiVoice, aiGames, aiOpenAI, aiAnthropic, aiSarvam, aiCloudflare, aiTypeSafe
 }
 
 enum SettingsRoutePolicy {
@@ -13,8 +14,23 @@ enum SettingsRoutePolicy {
         return []
     }
 
-    static func scrollsToAudio(destination: PanelDestination) -> Bool {
-        destination == PanelDestination.settingsAudio
+    static func rowRoute(_ row: SettingsRowID) -> SettingsRoute? {
+        switch row {
+        case .microphone: return SettingsRoute.microphone
+        case .output: return SettingsRoute.output
+        case .camera: return SettingsRoute.camera
+        case .screenSharing: return SettingsRoute.screenShareQuality
+        case .voiceMessages: return SettingsRoute.voice
+        case .notifications: return SettingsRoute.notifications
+        case .connection: return SettingsRoute.connection
+        case .account: return SettingsRoute.account
+        case .general: return SettingsRoute.general
+        case .hostControls: return SettingsRoute.hostControls
+        case .aiProviders: return SettingsRoute.aiProviders
+        case .cameraQuality: return SettingsRoute.cameraQuality
+        case .privacy: return SettingsRoute.privacy
+        default: return nil
+        }
     }
 
     static func hostRoute(_ page: PeopleRoute) -> SettingsRoute {
@@ -51,25 +67,33 @@ enum SettingsRoutePolicy {
         return hostRoute(page)
     }
 
-    static func isAvailable(_ route: SettingsRoute, canUsePersonalVoice: Bool) -> Bool {
-        switch route {
-        case .root, .output, .microphone, .voice, .privacy:
-            return true
-        case .voiceRecord:
-            return canUsePersonalVoice
-        case .cameraQuality, .cameraAdvanced, .screenShareQuality, .screenShareAdvanced, .connection:
-            return true
-        case .hostControls, .hostInviteCode, .hostAccessList, .hostNotice, .hostWebinar, .hostAttendeeCode, .hostCustomLink:
-            return true
+    static func aiUseRoute(_ use: RoomAIUse) -> SettingsRoute {
+        switch use {
+        case .assistant: return SettingsRoute.aiAssistant
+        case .notes: return SettingsRoute.aiNotes
+        case .voice: return SettingsRoute.aiVoice
+        case .games: return SettingsRoute.aiGames
         }
     }
 
-    static func advancedRoute(for route: SettingsRoute) -> SettingsRoute? {
-        switch route {
-        case .cameraQuality: return SettingsRoute.cameraAdvanced
-        case .screenShareQuality: return SettingsRoute.screenShareAdvanced
-        default: return nil
+    static func aiUse(_ route: SettingsRoute) -> RoomAIUse? {
+        for use in RoomAIUse.allCases where aiUseRoute(use) == route { return use }
+        return nil
+    }
+
+    static func aiProviderRoute(_ provider: RoomAIProvider) -> SettingsRoute {
+        switch provider {
+        case .openai: return SettingsRoute.aiOpenAI
+        case .anthropic: return SettingsRoute.aiAnthropic
+        case .sarvam: return SettingsRoute.aiSarvam
+        case .cloudflare: return SettingsRoute.aiCloudflare
+        case .typesafe: return SettingsRoute.aiTypeSafe
         }
+    }
+
+    static func aiProvider(_ route: SettingsRoute) -> RoomAIProvider? {
+        for provider in RoomAIProvider.allCases where aiProviderRoute(provider) == route { return provider }
+        return nil
     }
 
     static func pathAfterHostLoss(_ path: [SettingsRoute]) -> [SettingsRoute] {

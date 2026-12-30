@@ -350,8 +350,9 @@ private struct MeetingDetailsDestination: View {
             MeetingDetailsHostPage(route: page, people: people)
         case .attendeeSettings:
 
-            SettingsAttendeeList(settings: shell.settings,
-                                 link: { route in route == SettingsRoute.privacy ? MeetingInfoRoute.privacyPolicy : nil })
+            SettingsAttendeeList(context: SettingsContext(settings: shell.settings, link: { route in
+                route == SettingsRoute.privacy ? MeetingInfoRoute.privacyPolicy : MeetingInfoRoute.attendeeSettings
+            }))
         case .privacyPolicy:
             PrivacyPolicyScreen()
         }

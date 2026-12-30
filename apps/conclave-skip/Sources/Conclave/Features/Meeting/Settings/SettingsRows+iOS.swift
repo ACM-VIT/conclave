@@ -3,33 +3,263 @@ import AVKit
 import SwiftUI
 import UIKit
 
-struct SettingsRouteOutputRow: View {
-    let owner: AudioRouteOwner
+struct ConclaveRowLabel: View {
+    let title: String
+    let symbol: String?
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let route = owner.route
-        LabeledContent {
-            HStack(spacing: 8) {
-                Text(LobbyAudioCopy.routeName(kind: route.routeKind.rawValue, name: route.routeName))
-                    .foregroundStyle(HostingTheme.secondaryText)
-                    .lineLimit(2)
-                SettingsRoutePicker(onDismiss: { owner.noteSystemRoutePickerDismissed() })
-                    .frame(width: 44, height: 44)
-                    .accessibilityIdentifier("settings.output.picker")
+        HStack(spacing: 14) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.body.weight(.medium))
+                    .frame(width: 26)
+                    .accessibilityHidden(true)
             }
-        } label: {
-            Text(SettingsCopy.rowTitle(.output))
+            Text(title)
         }
-        .accessibilityIdentifier("settings.row.output")
+        .foregroundStyle(isEnabled ? Color.primary : Color(uiColor: .tertiaryLabel))
     }
 }
 
-struct SettingsMicrophoneValueRow: View {
-    let owner: AudioRouteOwner
+struct ConclaveValueRowStyle: LabeledContentStyle {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func makeBody(configuration: Configuration) -> some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            LabeledContent(configuration)
+        } else {
+            HStack(spacing: 12) {
+                configuration.label
+                    .layoutPriority(1)
+                Spacer(minLength: 0)
+                configuration.content
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+struct SettingsRowView<Route: Hashable>: View {
+    let row: SettingsRowID
+    let showsSymbol: Bool
+    let context: SettingsContext<Route>
 
     var body: some View {
-        let route = owner.route
-        LabeledContent(SettingsCopy.rowTitle(.microphone), value: SettingsRouteNames.inputName(route))
+        if let route = SettingsRoutePolicy.rowRoute(row) {
+            NavigationLink(value: context.link(route)) {
+                LabeledContent {
+                    SettingsRowValue(row: row, settings: context.settings, roomAI: context.roomAI)
+                } label: {
+                    ConclaveRowLabel(title: SettingsCopy.rowTitle(row), symbol: showsSymbol ? SettingsRowSymbols.symbol(row) : nil)
+                }
+                .labeledContentStyle(ConclaveValueRowStyle())
+            }
+            .disabled(row == SettingsRowID.hostControls && context.settings.general.isRecovering)
+            .accessibilityIdentifier("settings.row." + row.rawValue)
+        } else {
+            SettingsControlRow(row: row, settings: context.settings)
+        }
+    }
+}
+
+enum SettingsRowSymbols {
+    static func symbol(_ row: SettingsRowID) -> String? {
+        switch row {
+        case .microphone: return ConclaveSymbols.mic
+        case .output: return ConclaveSymbols.speakerWave2
+        case .camera: return ConclaveSymbols.video
+        case .screenSharing: return ConclaveSymbols.rectangleOnRectangle
+        case .voiceMessages: return ConclaveSymbols.waveform
+        case .notifications: return ConclaveSymbols.bell
+        case .connection: return ConclaveSymbols.wifi
+        case .account: return ConclaveSymbols.personCropCircle
+        case .general: return ConclaveSymbols.gearshape
+        case .hostControls: return ConclaveSymbols.personBadgeShieldCheckmarkFill
+        case .aiProviders: return ConclaveSymbols.sparkles
+        default: return nil
+        }
+    }
+}
+
+private struct SettingsRowValue: View {
+    let row: SettingsRowID
+    let settings: SettingsPresenter
+    let roomAI: RoomAIPresenter?
+
+    var body: some View {
+        switch row {
+        case .microphone: Text(SettingsRouteNames.inputName(settings.routeOwner.route))
+        case .output: Text(SettingsRouteNames.outputName(settings.routeOwner.route))
+        case .camera: Text(SettingsCopy.cameraFacing(settings.video.cameraFacing))
+        case .cameraQuality: Text(SettingsCopy.cameraPreset(settings.video.effectiveCameraPreset))
+        case .screenSharing: Text(SettingsCopy.screenSharePreset(settings.video.screenSharePreset))
+        case .voiceMessages: Text(HostText.onOff(settings.chat.playsVoiceMessages))
+        case .connection: Text(SettingsCopy.connectionValue(settings.general.connection))
+        case .account: Text(settings.account.savedDisplayName)
+        case .hostControls:
+            if settings.general.isRecovering { Text(ConclaveStrings.text("Reconnecting")) }
+        case .aiProviders:
+            if let roomAI, roomAI.isKnown { Text(AICopy.connected(roomAI.state)) }
+        default: EmptyView()
+        }
+    }
+}
+
+private struct SettingsControlRow: View {
+    let row: SettingsRowID
+    let settings: SettingsPresenter
+
+    var body: some View {
+        let video = settings.video
+        let chat = settings.chat
+        let general = settings.general
+        switch row {
+        case .noiseSuppression:
+            toggle(settings.audio.noiseSuppressionOn) { settings.setNoiseSuppression($0) }
+                .disabled(settings.audio.noiseSuppression == SettingsCapability.unavailable)
+        case .cameraFacing:
+            SettingsLivePreviewCard(settings: settings)
+                .listRowInsets(EdgeInsets())
+            SettingsCameraFacingRow(settings: settings, video: video)
+        case .mirror:
+            toggle(video.mirrorsSelfView) { settings.setMirrorsSelfView($0) }
+                .disabled(video.isAudioOnly)
+        case .dataSaver:
+            toggle(video.dataSaverOn) { settings.setDataSaver($0) }
+                .disabled(video.systemDataSaverOn)
+        case .captions: toggle(chat.captionsOn) { settings.setCaptions($0) }
+        case .chatPreviews: toggle(chat.showsChatPreviews) { settings.setShowsChatPreviews($0) }
+        case .knockSound: toggle(general.knockSoundOn) { settings.setKnockSound($0) }
+        case .handSound: toggle(general.handSoundOn) { settings.setHandSound($0) }
+        case .alwaysShowControls: toggle(general.alwaysShowControls) { settings.setAlwaysShowControls($0) }
+        case .haptics: toggle(general.hapticsOn) { settings.setHaptics($0) }
+        case .crashReports: toggle(general.shareCrashReports) { settings.setShareCrashReports($0) }
+        case .messageNotifications: MessageNotificationsRow(notifications: SystemNotifications.shared)
+        case .appearance: AppearanceSettingRow()
+        case .name:
+            if let editor = settings.nameEditor {
+                SettingsNameRow(settings: settings, editor: editor, canEdit: settings.account.canEditName)
+            } else {
+                LabeledContent(SettingsCopy.rowTitle(.name), value: settings.account.savedDisplayName)
+            }
+        case .identity: SettingsIdentityRow(account: settings.account)
+        case .signOut: SettingsSignOutRow(settings: settings)
+        case .exportDiagnostics: DiagnosticsExportRow(presenter: DiagnosticsExportPresenter.shared)
+        case .version:
+            LabeledContent(SettingsCopy.rowTitle(.version), value: MeetingDetailsCopy.versionText())
+                .textSelection(.enabled)
+                .accessibilityIdentifier("settings.row.version")
+        default: EmptyView()
+        }
+    }
+
+    private func toggle(_ isOn: Bool, set: @escaping (Bool) -> Void) -> some View {
+        Toggle(SettingsCopy.rowTitle(row), isOn: Binding(get: { isOn }, set: { set($0) }))
+            .accessibilityIdentifier("settings.row." + row.rawValue)
+    }
+}
+
+private struct SettingsCameraFacingRow: View {
+    let settings: SettingsPresenter
+    let video: SettingsVideo
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        LabeledContent(SettingsCopy.rowTitle(.cameraFacing)) {
+            if dynamicTypeSize.isAccessibilitySize {
+                picker.pickerStyle(.menu)
+            } else {
+                picker.pickerStyle(.segmented).fixedSize()
+            }
+        }
+        .disabled(!video.canFlipCamera || video.isFlipInFlight)
+        .onChange(of: video.flipFailed) { _, failed in
+            if failed { SettingsTaskLifetime.announce(SettingsCopy.flipFailed()) }
+        }
+        .accessibilityIdentifier("settings.row.cameraFacing")
+    }
+
+    private var picker: some View {
+        Picker(SettingsCopy.rowTitle(.cameraFacing),
+               selection: Binding(get: { video.cameraFacing }, set: { settings.setCameraFacing(front: $0 == "front") })) {
+            Text(SettingsCopy.cameraFacing("front")).tag("front")
+            Text(SettingsCopy.cameraFacing("back")).tag("back")
+        }
+        .labelsHidden()
+    }
+}
+
+private struct SettingsSignOutRow: View {
+    let settings: SettingsPresenter
+    @State private var confirms = false
+
+    var body: some View {
+        let account = settings.account
+        Button(role: .destructive) {
+            confirms = true
+        } label: {
+            LabeledContent {
+                if account.signOutPending { ProgressView() }
+            } label: {
+                Text(SettingsCopy.rowTitle(.signOut)).foregroundStyle(Color(uiColor: .systemRed))
+            }
+        }
+        .disabled(account.signOutPending)
+        .accessibilityIdentifier("settings.row.signOut")
+        .confirmationDialog(ConclaveStrings.text("Sign Out?"), isPresented: $confirms, titleVisibility: .visible) {
+            Button(ConclaveStrings.text("Sign Out"), role: .destructive) { settings.signOut() }
+            Button(ConclaveStrings.text("Cancel"), role: .cancel) {}
+        } message: {
+            Text(SettingsCopy.signOutMessage(isHost: account.isHost))
+        }
+    }
+}
+
+struct SettingsRowNotes: View {
+    let rows: [SettingsRowID]
+    let settings: SettingsPresenter
+
+    var body: some View {
+        if rows.contains(SettingsRowID.name) {
+            if let editor = settings.nameEditor {
+                SettingsNameStatus(settings: settings, editor: editor, account: settings.account)
+            } else if let reason = SettingsCopy.nameReason(settings.account.nameReason) {
+                Text(reason)
+            }
+        } else if rows.contains(SettingsRowID.messageNotifications) {
+            MessageNotificationsFooter(notifications: SystemNotifications.shared)
+        } else {
+            let notes = notes
+            if !notes.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(notes, id: \.self) { note in Text(note) }
+                }
+                .accessibilityIdentifier("settings.notes")
+            }
+        }
+    }
+
+    private var notes: [String] {
+        let video = settings.video
+        var result: [String] = []
+        if rows.contains(SettingsRowID.noiseSuppression), let note = SettingsCopy.reason(settings.audio.noiseSuppressionReason) {
+            result.append(note)
+        }
+        if rows.contains(SettingsRowID.cameraFacing) {
+            if let note = SettingsCopy.reason(video.flipReason) { result.append(note) }
+            if video.flipFailed { result.append(SettingsCopy.flipFailed()) }
+        }
+        if rows.contains(SettingsRowID.cameraQuality), video.qualityCappedByHost,
+           let note = SettingsCopy.reason(SettingsReason.hostQualityCap) {
+            result.append(note)
+        }
+        if rows.contains(SettingsRowID.dataSaver), video.systemDataSaverOn,
+           let note = SettingsCopy.reason(SettingsReason.systemDataSaver) {
+            result.append(note)
+        }
+        return result
     }
 }
 
@@ -39,6 +269,29 @@ enum SettingsRouteNames {
             return input.name
         }
         return route.inputs.first?.name ?? ""
+    }
+
+    static func outputName(_ route: AudioRouteSnapshot) -> String {
+        LobbyAudioCopy.routeName(kind: route.routeKind.rawValue, name: route.routeName)
+    }
+}
+
+struct SettingsRouteOutputRow: View {
+    let owner: AudioRouteOwner
+
+    var body: some View {
+        LabeledContent {
+            HStack(spacing: 8) {
+                Text(SettingsRouteNames.outputName(owner.route))
+                    .lineLimit(2)
+                SettingsRoutePicker(onDismiss: { owner.noteSystemRoutePickerDismissed() })
+                    .frame(width: 44, height: 44)
+                    .accessibilityIdentifier("settings.output.picker")
+            }
+        } label: {
+            Text(ConclaveStrings.text("Output"))
+        }
+        .accessibilityIdentifier("settings.output.route")
     }
 }
 
@@ -59,12 +312,12 @@ struct SettingsTestSoundRow: View {
                     }
                 }
             } label: {
-                Text(SettingsCopy.rowTitle(.testSound))
+                Text(ConclaveStrings.text("Play Test Sound"))
             }
         }
         .disabled(playing)
         .accessibilityValue(playing ? ConclaveStrings.text("Playing") : "")
-        .accessibilityIdentifier("settings.row.testSound")
+        .accessibilityIdentifier("settings.output.testSound")
     }
 }
 
@@ -209,20 +462,16 @@ struct SettingsIdentityRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if let guest = SettingsCopy.accountKind(account.account) {
-                Text(guest)
-            } else {
-                Text(account.accountName.isEmpty ? account.accountEmail : account.accountName)
-                if !account.accountEmail.isEmpty && !account.accountName.isEmpty {
-                    Text(account.accountEmail)
-                        .font(.footnote)
-                        .foregroundStyle(HostingTheme.secondaryText)
-                }
-                if let provider = SettingsCopy.providerLine(account.accountProvider) {
-                    Text(provider)
-                        .font(.footnote)
-                        .foregroundStyle(HostingTheme.secondaryText)
-                }
+            Text(account.accountName.isEmpty ? account.accountEmail : account.accountName)
+            if !account.accountEmail.isEmpty && !account.accountName.isEmpty {
+                Text(account.accountEmail)
+                    .font(.footnote)
+                    .foregroundStyle(HostingTheme.secondaryText)
+            }
+            if let provider = SettingsCopy.providerLine(account.accountProvider) {
+                Text(provider)
+                    .font(.footnote)
+                    .foregroundStyle(HostingTheme.secondaryText)
             }
         }
         .accessibilityElement(children: .combine)

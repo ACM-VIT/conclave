@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -30,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -37,61 +41,68 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
-internal enum class SettingsItemKind { Header, Row, Footer, Card, Appearance }
+internal enum class SettingsItemKind { Header, Divider, Row, Card }
 
 internal data class SettingsListItem(val key: String, val kind: SettingsItemKind, val section: SettingsSection, val row: SettingsRowID? = null)
 
-internal fun settingsListItems(sections: List<SettingsRowSection>, appearanceInList: Boolean = false): List<SettingsListItem> {
+internal fun settingsListItems(sections: List<SettingsRowSection>): List<SettingsListItem> {
     val items = mutableListOf<SettingsListItem>()
-    var placedAppearance = !appearanceInList
-    for (section in sections) {
-        if (!placedAppearance && section.section == SettingsSection.about) {
-            items.add(SettingsListItem("appearance", SettingsItemKind.Appearance, SettingsSection.general))
-            placedAppearance = true
+    for ((index, group) in sections.withIndex()) {
+        if (SettingsCopy.sectionName(group.section) != null) {
+            items.add(SettingsListItem("h:${group.id}", SettingsItemKind.Header, group.section))
+        } else if (index > 0) {
+            items.add(SettingsListItem("d:${group.id}", SettingsItemKind.Divider, group.section))
         }
-        items.add(SettingsListItem("h:${section.id}", SettingsItemKind.Header, section.section))
-        var hasFooter = false
-        for (row in section.rows) {
-            if (row == SettingsRowID.cameraFacing) {
-                items.add(SettingsListItem("c:preview", SettingsItemKind.Card, section.section))
-            }
-            items.add(SettingsListItem("r:${row.rawValue}", SettingsItemKind.Row, section.section, row))
-            if (row == SettingsRowID.knockSound || row == SettingsRowID.cameraQuality) hasFooter = true
+        for (row in group.rows) {
+            if (row == SettingsRowID.cameraFacing) items.add(SettingsListItem("c:preview", SettingsItemKind.Card, group.section))
+            items.add(SettingsListItem("r:${row.rawValue}", SettingsItemKind.Row, group.section, row))
         }
-        if (!placedAppearance && section.section == SettingsSection.general) {
-            items.add(SettingsListItem("appearance", SettingsItemKind.Appearance, SettingsSection.general))
-            placedAppearance = true
-        }
-        if (hasFooter) items.add(SettingsListItem("f:${section.id}", SettingsItemKind.Footer, section.section))
     }
-    if (!placedAppearance) items.add(SettingsListItem("appearance", SettingsItemKind.Appearance, SettingsSection.general))
     return items
 }
 
+internal fun settingsRowIcon(row: SettingsRowID): ImageVector? = when (row) {
+    SettingsRowID.microphone -> ConclaveIcons.MicFill0
+    SettingsRowID.output -> ConclaveIcons.VolumeUpFill0
+    SettingsRowID.camera -> ConclaveIcons.VideocamFill0
+    SettingsRowID.screenSharing -> ConclaveIcons.PresentToAllFill0
+    SettingsRowID.voiceMessages -> ConclaveIcons.GraphicEqFill0
+    SettingsRowID.notifications -> ConclaveIcons.NotificationsFill0
+    SettingsRowID.connection -> ConclaveIcons.WifiFill0
+    SettingsRowID.account -> ConclaveIcons.AccountCircleFill0
+    SettingsRowID.general -> ConclaveIcons.SettingsFill0
+    SettingsRowID.hostControls -> ConclaveIcons.ShieldPersonFill0
+    SettingsRowID.aiProviders -> ConclaveIcons.AutoAwesomeFill0
+    else -> null
+}
+
 @Composable
-internal fun SettingsRootList(
+internal fun SettingsRowList(
+    route: SettingsRoute,
     settings: SettingsPresenter,
+    roomAI: RoomAIPresenter?,
     reservation: PaddingValues,
     snackbar: SnackbarHostState,
     onPush: (String) -> Unit,
-    onOpenTranscript: (() -> Unit)? = null,
 ) {
-    val sections = settings.sections
-    val inCall = settings.scope == SettingsScope.call
-    val items = remember(sections, inCall) { settingsListItems(sections.toList(), appearanceInList = inCall) }
+    val layout = settings.layout
+    val items = remember(layout, route) { settingsListItems(layout.sections(route).toList()) }
     var confirmSignOut by remember { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize().testTag("settings.root"), contentPadding = reservation) {
-        if (!inCall) item("appearance:top", contentType = "appearance") { AppearanceSettingRow() }
+    LazyColumn(Modifier.fillMaxSize().testTag("settings.${route.rawValue}"), contentPadding = reservation) {
         items(items, key = { it.key }, contentType = { it.kind }) { item ->
             when (item.kind) {
-                SettingsItemKind.Header -> ConclaveSectionHeader(title = conclaveString(SettingsCopy.sectionName(item.section)),
+                SettingsItemKind.Header -> ConclaveSectionHeader(title = conclaveString(SettingsCopy.sectionName(item.section) ?: "set_title"),
                     identifier = "settings.header.${item.section.rawValue}")
-                SettingsItemKind.Footer -> SettingsSectionFooterItem(settings, item.section)
+                SettingsItemKind.Divider -> SettingsGroupDivider()
                 SettingsItemKind.Card -> LivePreviewCard(settings, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                SettingsItemKind.Appearance -> AppearanceSettingRow()
                 SettingsItemKind.Row -> {
-                    val row = item.row
-                    if (row != null) SettingsRootRow(settings, row, onPush, onOpenTranscript, onSignOut = { confirmSignOut = true })
+                    val row = item.row ?: return@items
+                    val next = SettingsRoutePolicy.rowRoute(row)
+                    if (next == null) {
+                        SettingsControlItem(settings, row, onSignOut = { confirmSignOut = true })
+                    } else {
+                        SettingsRouteItem(settings, roomAI, row, showsIcon = item.section != SettingsSection.plain) { onPush(next.rawValue) }
+                    }
                 }
             }
         }
@@ -102,170 +113,132 @@ internal fun SettingsRootList(
 }
 
 @Composable
-private fun SettingsRootRow(
-    settings: SettingsPresenter,
-    row: SettingsRowID,
-    onPush: (String) -> Unit,
-    onOpenTranscript: (() -> Unit)?,
-    onSignOut: () -> Unit,
-) {
+internal fun SettingsGroupDivider() {
+    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun SettingsRouteItem(settings: SettingsPresenter, roomAI: RoomAIPresenter?, row: SettingsRowID, showsIcon: Boolean, onClick: () -> Unit) {
+    SettingsNavItem(
+        title = conclaveString(SettingsCopy.rowName(row)),
+        supporting = settingsRowValue(settings, roomAI, row),
+        identifier = "settings.row.${row.rawValue}",
+        enabled = row != SettingsRowID.hostControls || !settings.general.isRecovering,
+        icon = if (showsIcon) settingsRowIcon(row) else null,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun settingsRowValue(settings: SettingsPresenter, roomAI: RoomAIPresenter?, row: SettingsRowID): String? = when (row) {
+    SettingsRowID.output -> {
+        val route = settings.routeOwner.route
+        if (route.routeName.isNotEmpty()) route.routeName else conclaveString(LobbyRouteRows.resourceName(route.routeKind.rawValue))
+    }
+    SettingsRowID.camera -> conclaveString(if (settings.video.cameraFacing == "back") "set_back" else "set_front")
+    SettingsRowID.cameraQuality -> conclaveString(SettingsCopy.cameraPresetName(settings.video.effectiveCameraPreset))
+    SettingsRowID.screenSharing -> conclaveString(SettingsCopy.screenSharePresetName(settings.video.screenSharePreset))
+    SettingsRowID.voiceMessages -> settingsOnOff(settings.chat.playsVoiceMessages)
+    SettingsRowID.connection -> conclaveString(SettingsCopy.connectionName(settings.general.connection))
+    SettingsRowID.account -> settings.account.savedDisplayName.ifEmpty { null }
+    SettingsRowID.hostControls -> if (settings.general.isRecovering) conclaveString("set_reconnecting") else null
+    SettingsRowID.aiProviders -> if (roomAI != null && roomAI.isKnown) aiConnectedNames(roomAI.state) else null
+    else -> null
+}
+
+@Composable
+internal fun settingsOnOff(on: Boolean): String = conclaveString(if (on) "stg_on" else "stg_off")
+
+@Composable
+private fun SettingsControlItem(settings: SettingsPresenter, row: SettingsRowID, onSignOut: () -> Unit) {
     val tag = "settings.row.${row.rawValue}"
+    val title = conclaveString(SettingsCopy.rowName(row))
     when (row) {
-        SettingsRowID.output -> SettingsOutputRow(settings.routeOwner, tag) { onPush(SettingsRoute.output.rawValue) }
-        SettingsRowID.microphone -> SettingsNavItem(conclaveString(SettingsCopy.rowName(row)),
-            conclaveString("set_test_microphone_detail"), tag) { onPush(SettingsRoute.microphone.rawValue) }
-        SettingsRowID.noiseSuppression -> {
-            val audio = settings.audio
-            val reason = SettingsCopy.reasonName(audio.noiseSuppressionReason)
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), audio.noiseSuppressionOn, tag,
-                enabled = audio.noiseSuppression == SettingsCapability.available,
-                supporting = conclaveString("set_noise_suppression_detail"),
-                secondary = if (reason != null) conclaveString(reason) else null) { settings.setNoiseSuppression(it) }
-        }
-        SettingsRowID.testSound -> SettingsTestSoundItem(settings, tag)
+        SettingsRowID.noiseSuppression -> SettingsNoiseSuppressionItem(settings)
         SettingsRowID.cameraFacing -> SettingsFacingItem(settings, tag)
-        SettingsRowID.captions -> {
-            val chat = settings.chat
-            Column {
-                SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), chat.captionsOn, tag,
-                    supporting = conclaveString("set_captions_detail")) { settings.setCaptions(it) }
-                if (chat.liveNotes == LiveNotesState.off && onOpenTranscript != null) {
-                    SettingsNavItem(conclaveString("set_live_notes"), null, "settings.captions.liveNotes", onClick = onOpenTranscript)
-                }
-            }
-        }
-        SettingsRowID.captionStyle -> SettingsNavItem(conclaveString("set_caption_style"), conclaveString("set_caption_style_detail"), tag) {
-            NativeExternalHandoff.openSettings(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
-        }
-        SettingsRowID.chatPreviews -> {
-            val chat = settings.chat
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), chat.showsChatPreviews, tag) { settings.setShowsChatPreviews(it) }
-        }
-        SettingsRowID.playVoiceMessages -> {
-            val chat = settings.chat
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), chat.playsVoiceMessages, tag) { settings.setPlaysVoiceMessages(it) }
-        }
-        SettingsRowID.voiceMessages -> {
-            val chat = settings.chat
-            SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), conclaveString(SettingsCopy.voiceKindName(chat.effectiveVoiceKind)), tag) {
-                onPush(SettingsRoute.voice.rawValue)
-            }
-        }
-        SettingsRowID.hostControls -> {
-            val general = settings.general
-            val reason = SettingsCopy.reasonName(general.hostReason)
-            SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), if (reason != null) conclaveString(reason) else null, tag,
-                enabled = !general.isRecovering) { onPush(SettingsRoute.hostControls.rawValue) }
-        }
-        SettingsRowID.knockSound -> {
-            val general = settings.general
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), general.knockSoundOn, tag) { settings.setKnockSound(it) }
-        }
-        SettingsRowID.handSound -> {
-            val general = settings.general
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), general.handSoundOn, tag) { settings.setHandSound(it) }
-        }
-        SettingsRowID.connection -> {
-            val general = settings.general
-            SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), conclaveString(SettingsCopy.connectionName(general.connection)), tag) {
-                onPush(SettingsRoute.connection.rawValue)
-            }
-        }
         SettingsRowID.mirror -> {
             val video = settings.video
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), video.mirrorsSelfView, tag, enabled = !video.isAudioOnly,
-                supporting = conclaveString("set_mirror_detail")) { settings.setMirrorsSelfView(it) }
+            SettingsSwitchItem(title, video.mirrorsSelfView, tag, enabled = !video.isAudioOnly) { settings.setMirrorsSelfView(it) }
         }
-        SettingsRowID.cameraQuality -> {
-            val video = settings.video
-            SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), conclaveString(SettingsCopy.cameraPresetName(video.effectiveCameraPreset)), tag) {
-                onPush(SettingsRoute.cameraQuality.rawValue)
-            }
+        SettingsRowID.dataSaver -> SettingsDataSaverItem(settings)
+        SettingsRowID.captions -> SettingsSwitchItem(title, settings.chat.captionsOn, tag) { settings.setCaptions(it) }
+        SettingsRowID.captionStyle -> SettingsNavItem(title, null, tag) {
+            NativeExternalHandoff.openSettings(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
         }
-        SettingsRowID.screenShareQuality -> {
-            val video = settings.video
-            SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), conclaveString(SettingsCopy.screenSharePresetName(video.screenSharePreset)), tag) {
-                onPush(SettingsRoute.screenShareQuality.rawValue)
-            }
-        }
-        SettingsRowID.dataSaver -> {
-            val video = settings.video
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), video.dataSaverOn, tag, enabled = !video.systemDataSaverOn,
-                supporting = conclaveString("set_data_saver_detail"),
-                secondary = if (video.systemDataSaverOn) conclaveString("set_system_data_saver") else null) { settings.setDataSaver(it) }
-        }
+        SettingsRowID.chatPreviews -> SettingsSwitchItem(title, settings.chat.showsChatPreviews, tag) { settings.setShowsChatPreviews(it) }
+        SettingsRowID.knockSound -> SettingsSwitchItem(title, settings.general.knockSoundOn, tag) { settings.setKnockSound(it) }
+        SettingsRowID.handSound -> SettingsSwitchItem(title, settings.general.handSoundOn, tag) { settings.setHandSound(it) }
         SettingsRowID.messageNotifications -> MessageNotificationsItem(tag)
         SettingsRowID.callNotification -> CallNotificationStatusItem(tag)
+        SettingsRowID.appearance -> AppearanceSettingRow()
+        SettingsRowID.alwaysShowControls ->
+            SettingsSwitchItem(title, settings.general.alwaysShowControls, tag) { settings.setAlwaysShowControls(it) }
         SettingsRowID.openLinks -> SettingsOpenLinksItem(settings, tag)
-        SettingsRowID.alwaysShowControls -> {
-            val general = settings.general
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), general.alwaysShowControls, tag) { settings.setAlwaysShowControls(it) }
-        }
         SettingsRowID.name_ -> SettingsNameItem(settings, tag)
         SettingsRowID.identity -> SettingsIdentityItem(settings, tag)
         SettingsRowID.signOut -> {
             val account = settings.account
             ListItem(
-                headlineContent = { ConclaveText(conclaveString("set_sign_out"), line = "$tag.title", color = MaterialTheme.colorScheme.error) },
+                headlineContent = { ConclaveText(title, line = "$tag.title", color = MaterialTheme.colorScheme.error) },
                 supportingContent = if (account.signOutPending) { { ConclaveText(conclaveString("ds_in_progress"), line = "$tag.value") } } else null,
                 colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.heightIn(min = 56.dp).testTag(tag).clickable(enabled = !account.signOutPending, role = Role.Button,
                     onClick = onSignOut),
             )
         }
-        SettingsRowID.privacy -> SettingsNavItem(conclaveString(SettingsCopy.rowName(row)), null, tag) { onPush(SettingsRoute.privacy.rawValue) }
         SettingsRowID.version -> {
             val context = LocalContext.current
             val version = remember { meetingDetailsVersionName(context) }
-            ConclaveValueRow(title = conclaveString("set_version"), value = version, identifier = tag)
+            ConclaveValueRow(title = title, value = version, identifier = tag)
         }
-        SettingsRowID.crashReports -> {
-            val general = settings.general
-            SettingsSwitchItem(conclaveString(SettingsCopy.rowName(row)), general.shareCrashReports, tag) { settings.setShareCrashReports(it) }
-        }
+        SettingsRowID.crashReports -> SettingsSwitchItem(title, settings.general.shareCrashReports, tag) { settings.setShareCrashReports(it) }
         SettingsRowID.exportDiagnostics -> DiagnosticsExportItem(DiagnosticsExportPresenter.shared, tag)
-        SettingsRowID.haptics, SettingsRowID.effects -> Unit
+        else -> Unit
     }
 }
 
 @Composable
-private fun SettingsSectionFooterItem(settings: SettingsPresenter, section: SettingsSection) {
-    val identifier = "settings.footer.${section.rawValue}"
-    if (section != SettingsSection.video) {
-        ConclaveSectionFooter(text = conclaveString("set_host_sounds_detail"), identifier = identifier)
-        return
-    }
+internal fun SettingsNoiseSuppressionItem(settings: SettingsPresenter) {
+    val audio = settings.audio
+    val reason = SettingsCopy.reasonName(audio.noiseSuppressionReason)
+    SettingsSwitchItem(conclaveString(SettingsCopy.rowName(SettingsRowID.noiseSuppression)), audio.noiseSuppressionOn,
+        "settings.row.noiseSuppression", enabled = audio.noiseSuppression == SettingsCapability.available,
+        note = if (reason != null) conclaveString(reason) else null) { settings.setNoiseSuppression(it) }
+}
+
+@Composable
+internal fun SettingsDataSaverItem(settings: SettingsPresenter) {
     val video = settings.video
-    if (video.qualityCappedByHost) {
-        ConclaveSectionFooter(text = conclaveString("set_host_quality_cap"), identifier = "$identifier.hostQualityCap")
-    }
+    SettingsSwitchItem(conclaveString(SettingsCopy.rowName(SettingsRowID.dataSaver)), video.dataSaverOn, "settings.row.dataSaver",
+        enabled = !video.systemDataSaverOn,
+        note = if (video.systemDataSaverOn) conclaveString("set_system_data_saver") else null) { settings.setDataSaver(it) }
 }
 
 @Composable
-internal fun SettingsNavItem(title: String, supporting: String?, identifier: String, enabled: Boolean = true, onClick: () -> Unit) {
+internal fun SettingsNavItem(
+    title: String, supporting: String?, identifier: String, enabled: Boolean = true, icon: ImageVector? = null,
+    valueColor: Color = Color.Unspecified, onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val off = scheme.onSurface.copy(alpha = ConclaveDisabledOpacity.android.toFloat())
     ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        supportingContent = if (supporting != null) { { ConclaveText(supporting, line = "$identifier.value") } } else null,
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+        headlineContent = { ConclaveText(title, line = "$identifier.title", color = if (enabled) scheme.onSurface else off) },
+        supportingContent = if (supporting != null) { { ConclaveText(supporting, line = "$identifier.value", color = valueColor) } } else null,
+        leadingContent = if (icon != null) {
+            { Icon(icon, contentDescription = null, tint = if (enabled) scheme.onSurfaceVariant else off) }
+        } else null,
+        colors = ListItemDefaults.colors(containerColor = scheme.surface),
         modifier = Modifier.heightIn(min = 56.dp).testTag(identifier).clickable(enabled = enabled, role = Role.Button, onClick = onClick),
     )
 }
 
 @Composable
 internal fun SettingsSwitchItem(
-    title: String, checked: Boolean, identifier: String, enabled: Boolean = true, supporting: String? = null,
-    secondary: String? = null, onCheckedChange: (Boolean) -> Unit,
+    title: String, checked: Boolean, identifier: String, enabled: Boolean = true, note: String? = null, onCheckedChange: (Boolean) -> Unit,
 ) {
     ListItem(
         headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        supportingContent = if (supporting != null || secondary != null) {
-            {
-                Column {
-                    if (supporting != null) ConclaveText(supporting, line = "$identifier.supporting")
-                    if (secondary != null) ConclaveText(secondary, line = "$identifier.reason")
-                }
-            }
-        } else null,
+        supportingContent = if (note != null) { { ConclaveText(note, line = "$identifier.note") } } else null,
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
@@ -274,14 +247,7 @@ internal fun SettingsSwitchItem(
 }
 
 @Composable
-private fun SettingsOutputRow(owner: AudioRouteOwner, identifier: String, onClick: () -> Unit) {
-    val route = owner.route
-    val name = if (route.routeName.isNotEmpty()) route.routeName else conclaveString(LobbyRouteRows.resourceName(route.routeKind.rawValue))
-    SettingsNavItem(conclaveString("set_audio_output"), name, identifier, onClick = onClick)
-}
-
-@Composable
-private fun SettingsTestSoundItem(settings: SettingsPresenter, identifier: String) {
+internal fun SettingsTestSoundItem(settings: SettingsPresenter, identifier: String) {
     val playing = settings.audio.speakerTest == SpeakerTestPhase.playing
     val playingText = conclaveString("set_playing")
     ListItem(
@@ -329,14 +295,9 @@ private fun SettingsFacingItem(settings: SettingsPresenter, identifier: String) 
 private fun SettingsOpenLinksItem(settings: SettingsPresenter, identifier: String) {
     val general = settings.general
     val context = LocalContext.current
-    Column {
-        SettingsNavItem(conclaveString("sys_links_title"), conclaveString(SettingsCopy.linkVerificationName(general.linkVerification)), identifier) {
-            if (Build.VERSION.SDK_INT >= 31) {
-                NativeExternalHandoff.openSettings(Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:" + context.packageName)))
-            }
-        }
-        if (general.linkVerification != LinkVerification.verified) {
-            ConclaveSectionFooter(text = conclaveString("sys_links_footer"), identifier = "$identifier.footer")
+    SettingsNavItem(conclaveString("sys_links_title"), conclaveString(SettingsCopy.linkVerificationName(general.linkVerification)), identifier) {
+        if (Build.VERSION.SDK_INT >= 31) {
+            NativeExternalHandoff.openSettings(Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, Uri.parse("package:" + context.packageName)))
         }
     }
 }
@@ -382,12 +343,11 @@ private fun SettingsNameItem(settings: SettingsPresenter, identifier: String) {
 @Composable
 private fun SettingsIdentityItem(settings: SettingsPresenter, identifier: String) {
     val account = settings.account
-    val guest = SettingsCopy.accountKindName(account.account)
     val provider = SettingsCopy.providerName(account.accountProvider)
-    val headline = if (guest != null) conclaveString(guest) else if (account.accountName.isNotEmpty()) account.accountName else account.accountEmail
+    val headline = if (account.accountName.isNotEmpty()) account.accountName else account.accountEmail
     val lines = mutableListOf<String>()
-    if (guest == null && account.accountName.isNotEmpty() && account.accountEmail.isNotEmpty()) lines.add(account.accountEmail)
-    if (guest == null && provider != null) lines.add(conclaveString(provider))
+    if (account.accountName.isNotEmpty() && account.accountEmail.isNotEmpty()) lines.add(account.accountEmail)
+    if (provider != null) lines.add(conclaveString(provider))
     ListItem(
         headlineContent = { ConclaveText(headline, line = "$identifier.title") },
         supportingContent = if (lines.isNotEmpty()) { { ConclaveText(lines.joinToString("\n"), line = "$identifier.value") } } else null,

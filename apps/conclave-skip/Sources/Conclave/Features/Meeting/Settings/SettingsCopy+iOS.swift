@@ -4,71 +4,84 @@ import Foundation
 enum SettingsCopy {
     static func panelTitle() -> String { ConclaveStrings.text("Settings") }
 
-    static func sectionTitle(_ section: SettingsSection) -> String {
+    static func sectionTitle(_ section: SettingsSection) -> String? {
         switch section {
-        case .audio: return ConclaveStrings.text("Audio")
-        case .video: return ConclaveStrings.text("Video")
-        case .captions: return ConclaveStrings.text("Captions")
-        case .chat: return ConclaveStrings.text("Chat")
-        case .host: return ConclaveStrings.text("Host")
-        case .general: return ConclaveStrings.text("General")
-        case .account: return ConclaveStrings.text("Account")
-        case .about: return ConclaveStrings.text("About")
+        case .plain: return nil
+        case .you: return ConclaveStrings.text("Just You")
+        case .everyone: return ConclaveStrings.text("Everyone in the Meeting")
         }
     }
 
     static func rowTitle(_ row: SettingsRowID) -> String {
         switch row {
-        case .output: return ConclaveStrings.text("Output")
         case .microphone: return ConclaveStrings.text("Microphone")
+        case .output: return ConclaveStrings.text("Sound")
+        case .camera, .cameraFacing: return ConclaveStrings.text("Camera")
+        case .screenSharing: return ConclaveStrings.text("Screen Sharing")
+        case .voiceMessages: return ConclaveStrings.text("Voice Messages")
+        case .notifications: return ConclaveStrings.text("Notifications")
+        case .connection: return ConclaveStrings.text("Connection")
+        case .account, .identity: return ConclaveStrings.text("Account")
+        case .general: return ConclaveStrings.text("General")
+        case .hostControls: return ConclaveStrings.text("Host Controls")
+        case .aiProviders: return ConclaveStrings.text("AI Providers")
         case .noiseSuppression: return ConclaveStrings.text("Noise Suppression")
-        case .testSound: return ConclaveStrings.text("Play Test Sound")
-        case .cameraFacing: return ConclaveStrings.text("Camera")
         case .mirror: return ConclaveStrings.text("Mirror My Video")
         case .cameraQuality: return ConclaveStrings.text("Camera Quality")
-        case .screenShareQuality: return ConclaveStrings.text("Screen Share Quality")
         case .dataSaver: return ConclaveStrings.text("Data Saver")
-        case .effects: return ConclaveStrings.text("Effects")
         case .captions: return ConclaveStrings.text("Captions")
-        case .captionStyle: return ConclaveStrings.text("Caption Style")
-        case .chatPreviews: return ConclaveStrings.text("Show Chat Previews")
-        case .playVoiceMessages: return ConclaveStrings.text("Play Voice Messages")
-        case .voiceMessages: return ConclaveStrings.text("Voice Messages")
-        case .hostControls: return ConclaveStrings.text("Host Controls")
+        case .messageNotifications: return ConclaveStrings.text("Private Messages and Mentions")
+        case .callNotification: return ConclaveStrings.text("Call Notification")
+        case .chatPreviews: return ConclaveStrings.text("Chat Previews")
         case .knockSound: return ConclaveStrings.text("Sound for Join Requests")
         case .handSound: return ConclaveStrings.text("Sound for Raised Hands")
-        case .connection: return ConclaveStrings.text("Connection")
-        case .messageNotifications: return ConclaveStrings.text("Message Notifications")
-        case .callNotification: return ConclaveStrings.text("Call Notification")
-        case .openLinks: return ConclaveStrings.text("Open Conclave Links")
+        case .appearance: return ConclaveStrings.text("Appearance")
         case .alwaysShowControls: return ConclaveStrings.text("Always Show Controls")
         case .haptics: return ConclaveStrings.text("Haptics")
+        case .captionStyle: return ConclaveStrings.text("Caption Style")
+        case .openLinks: return ConclaveStrings.text("Open Conclave Links")
         case .name: return ConclaveStrings.text("Name")
-        case .identity: return ConclaveStrings.text("Account")
-        case .signOut: return ConclaveStrings.text("Sign Out…")
-        case .privacy: return ConclaveStrings.text("Privacy Policy")
+        case .signOut: return ConclaveStrings.text("Sign Out\u{2026}")
         case .crashReports: return ConclaveStrings.text("Share Crash Reports")
         case .exportDiagnostics: return ConclaveStrings.text("Export Diagnostics")
+        case .privacy: return ConclaveStrings.text("Privacy Policy")
         case .version: return ConclaveStrings.text("Version")
         }
     }
 
     static func pageTitle(_ route: SettingsRoute) -> String {
         switch route {
-        case .root: return ConclaveStrings.text("Settings")
-        case .output: return ConclaveStrings.text("Output")
-        case .microphone: return ConclaveStrings.text("Microphone")
-        case .cameraQuality: return ConclaveStrings.text("Camera Quality")
-        case .cameraAdvanced: return ConclaveStrings.text("Advanced")
-        case .screenShareQuality: return ConclaveStrings.text("Share Quality")
-        case .screenShareAdvanced: return ConclaveStrings.text("Advanced")
-        case .connection: return ConclaveStrings.text("Connection")
-        case .voice: return ConclaveStrings.text("Voice Messages")
+        case .root: return panelTitle()
+        case .microphone: return rowTitle(.microphone)
+        case .output: return rowTitle(.output)
+        case .camera: return rowTitle(.camera)
+        case .cameraQuality: return rowTitle(.cameraQuality)
+        case .screenShareQuality: return rowTitle(.screenSharing)
+        case .cameraAdvanced, .screenShareAdvanced: return ConclaveStrings.text("Advanced")
+        case .voice: return rowTitle(.voiceMessages)
         case .voiceRecord: return ConclaveStrings.text("Record Voice")
-        case .privacy: return ConclaveStrings.text("Privacy Policy")
-        case .hostControls, .hostInviteCode, .hostAccessList, .hostNotice, .hostAttendeeCode, .hostCustomLink:
-            return ConclaveStrings.text("Host Controls")
-        case .hostWebinar: return ConclaveStrings.text("Webinar Settings")
+        case .notifications: return rowTitle(.notifications)
+        case .connection: return rowTitle(.connection)
+        case .account: return rowTitle(.account)
+        case .general: return rowTitle(.general)
+        case .privacy: return rowTitle(.privacy)
+        case .hostControls: return ConclaveStrings.text("Host Controls")
+        case .hostInviteCode: return ConclaveStrings.text("Invite Code")
+        case .hostAccessList: return ConclaveStrings.text("Access List")
+        case .hostNotice: return ConclaveStrings.text("Send a Notice")
+        case .hostWebinar: return ConclaveStrings.text("Webinar")
+        case .hostAttendeeCode: return ConclaveStrings.text("Attendee Code")
+        case .hostCustomLink: return ConclaveStrings.text("Link Ending")
+        case .aiProviders: return rowTitle(.aiProviders)
+        case .aiAssistant: return AICopy.use(.assistant)
+        case .aiNotes: return AICopy.use(.notes)
+        case .aiVoice: return AICopy.use(.voice)
+        case .aiGames: return AICopy.use(.games)
+        case .aiOpenAI: return RoomAIProvider.openai.label
+        case .aiAnthropic: return RoomAIProvider.anthropic.label
+        case .aiSarvam: return RoomAIProvider.sarvam.label
+        case .aiCloudflare: return RoomAIProvider.cloudflare.label
+        case .aiTypeSafe: return RoomAIProvider.typesafe.label
         }
     }
 
@@ -83,11 +96,8 @@ enum SettingsCopy {
         case .appliesNextJoin: return ConclaveStrings.text("Applies the next time you join.")
         case .permissionDenied: return ConclaveStrings.text("Microphone access is off.")
         case .cameraInUse, .cameraMultitasking, .cameraInBackground: return ConclaveStrings.text("Camera paused")
-        case .unmuteToTest: return ConclaveStrings.text("Unmute to test your microphone.")
-        case .guest:
-            return ConclaveStrings.text("Sign in to create a personal voice for voice messages. Until then, messages use the system voice.")
-        case .notInAppYet:
-            return ConclaveStrings.text("Personal voices aren\u{2019}t available in the app yet. Messages use the system voice.")
+        case .unmuteToTest: return ConclaveStrings.text("Unmute to Test")
+        case .guest, .notInAppYet: return nil
         }
     }
 
@@ -139,27 +149,11 @@ enum SettingsCopy {
         }
     }
 
-    static func accountKind(_ kind: AccountKind) -> String? {
-        switch kind {
-        case .none: return nil
-        case .guest: return ConclaveStrings.text("Guest")
-        case .signedIn: return nil
-        }
-    }
-
     static func providerLine(_ provider: String) -> String? {
         switch provider {
         case "apple": return ConclaveStrings.text("Signed in with Apple")
         case "google": return ConclaveStrings.text("Signed in with Google")
         default: return nil
-        }
-    }
-
-    static func notificationPermission(_ permission: NotificationPermission) -> String {
-        switch permission {
-        case .notDetermined, .granted:
-            return ConclaveStrings.text("Get notified about private messages and mentions while you\u{2019}re in another app.")
-        case .denied: return ConclaveStrings.text("Notifications are off for Conclave.")
         }
     }
 
@@ -185,14 +179,6 @@ enum SettingsCopy {
         ConclaveStrings.text("This is how voice messages sound with this voice.")
     }
 
-    static func audioFooter() -> String {
-        ConclaveStrings.text("Noise suppression applies to your microphone in the meeting. The test follows it.")
-    }
-
-    static func captionsFooter() -> String {
-        ConclaveStrings.text("Captions show on the stage while live notes are on. To change how captions look, open Settings, then Accessibility, then Subtitles & Captioning.")
-    }
-
     static func cameraPreset(_ rawValue: String) -> String {
         switch NativeCameraQualityPreset(rawValue: rawValue) ?? NativeCameraQualityPreset.auto {
         case .auto: return ConclaveStrings.text("Auto")
@@ -203,12 +189,16 @@ enum SettingsCopy {
         }
     }
 
-    static func cameraPresetDetail(_ rawValue: String) -> String {
+    static func limits(_ limits: CameraLimitsModel) -> String {
+        [resolution(limits.resolution), frameRate(limits.frameRate)].joined(separator: ", ")
+    }
+
+    static func cameraPresetDetail(_ rawValue: String, custom: CameraLimitsModel) -> String {
         switch NativeCameraQualityPreset(rawValue: rawValue) ?? NativeCameraQualityPreset.auto {
         case .auto: return ConclaveStrings.text("720p at 30 fps")
         case .highDefinition: return ConclaveStrings.text("1080p at 30 fps")
         case .studio: return ConclaveStrings.text("1080p at up to 60 fps")
-        case .custom: return ConclaveStrings.text("Your advanced limits")
+        case .custom: return limits(custom)
         case .dataSaver: return ConclaveStrings.text("360p at 20 fps")
         }
     }
@@ -222,12 +212,12 @@ enum SettingsCopy {
         }
     }
 
-    static func screenSharePresetDetail(_ rawValue: String) -> String {
+    static func screenSharePresetDetail(_ rawValue: String, custom: CameraLimitsModel) -> String {
         switch NativeScreenShareQualityPreset(rawValue: rawValue) ?? NativeScreenShareQualityPreset.auto {
         case .auto: return ConclaveStrings.text("Balanced")
         case .presentation: return ConclaveStrings.text("Crisp text")
         case .motion: return ConclaveStrings.text("Smooth video")
-        case .custom: return ConclaveStrings.text("Your advanced limits")
+        case .custom: return limits(custom)
         }
     }
 
@@ -273,22 +263,14 @@ enum SettingsCopy {
         }
     }
 
-    static func videoFooter() -> String {
-        ConclaveStrings.text("Mirroring changes only your view. Data Saver lowers the video you send and receive.")
+    static func cameraQualityNote(_ video: SettingsVideo) -> String? {
+        if video.dataSaverOn { return ConclaveStrings.text("Data Saver is on.") }
+        if video.qualityCappedByHost { return reason(SettingsReason.hostQualityCap) }
+        return nil
     }
 
-    static func cameraQualityFooter(_ video: SettingsVideo) -> String {
-        if video.dataSaverOn { return ConclaveStrings.text("Data Saver is on, so video is sent at up to 360p.") }
-        if video.qualityCappedByHost { return ConclaveStrings.text("The host limited video quality for this meeting.") }
-        return ConclaveStrings.text("Conclave can go below this when your connection or device is under pressure.")
-    }
-
-    static func shareQualityFooter() -> String {
-        ConclaveStrings.text("Changes apply to an active share right away.")
-    }
-
-    static func shareDeviceAudioFooter() -> String {
-        ConclaveStrings.text("Shares sound from apps that allow it. Your call audio is never included.")
+    static func flipFailed() -> String {
+        ConclaveStrings.text("Couldn\u{2019}t switch cameras. Try again.")
     }
 
     static func previewStatus(_ state: PreviewState) -> String? {
@@ -310,16 +292,6 @@ enum SettingsCopy {
         }
     }
 
-    static func connectionSummary(_ label: ConnectionQualityLabel) -> String {
-        switch label {
-        case .measuring: return ConclaveStrings.text("Measuring your connection")
-        case .good: return ConclaveStrings.text("Your connection looks good.")
-        case .fair: return ConclaveStrings.text("Your connection is a little unstable.")
-        case .poor, .veryPoor: return ConclaveStrings.text("Your connection is struggling. Quality is reduced automatically.")
-        case .unavailable: return ConclaveStrings.text("Connection details aren\u{2019}t available right now.")
-        }
-    }
-
     static func milliseconds(_ value: Int) -> String {
         ConclaveStrings.format("%lld ms", value)
     }
@@ -328,8 +300,5 @@ enum SettingsCopy {
         (percent / 100.0).formatted(.percent.precision(.fractionLength(0...1)))
     }
 
-    static func noData() -> String {
-        ConclaveStrings.text("No data yet")
-    }
 }
 #endif

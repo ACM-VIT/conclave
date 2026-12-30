@@ -22,25 +22,33 @@ internal fun settingsRouteForKey(key: String?): SettingsRoute {
 }
 
 @Composable
+internal fun settingsPageTitle(route: SettingsRoute): String {
+    val provider = SettingsRoutePolicy.aiProvider(route)
+    if (provider != null) return provider.label
+    return conclaveString(SettingsCopy.pageTitleName(route))
+}
+
+@Composable
 internal fun SettingsPageContent(
     settings: SettingsPresenter,
+    roomAI: RoomAIPresenter?,
     people: PeoplePresenter?,
     key: String?,
     reservation: PaddingValues,
     snackbar: SnackbarHostState,
     onPush: (String) -> Unit,
-    onOpenTranscript: (() -> Unit)? = null,
+    onPop: () -> Unit = {},
 ) {
     val route = settingsRouteForKey(key)
     val peopleRoute = SettingsRoutePolicy.peopleRoute(route)
+    val use = SettingsRoutePolicy.aiUse(route)
+    val provider = SettingsRoutePolicy.aiProvider(route)
     when {
-        route == SettingsRoute.root -> SettingsRootList(settings, reservation, snackbar, onPush, onOpenTranscript)
         route == SettingsRoute.output -> SettingsOutputPage(settings, reservation)
         route == SettingsRoute.microphone -> SettingsMicrophonePage(settings, reservation)
         route == SettingsRoute.voice -> SettingsVoicePage(settings, reservation, snackbar, onPush)
         route == SettingsRoute.voiceRecord -> SettingsVoiceRecordPage(settings, reservation)
         route == SettingsRoute.privacy -> SettingsPrivacyPage(reservation)
-
         route == SettingsRoute.cameraQuality -> SettingsCameraQualityPage(settings, reservation, onPush)
         route == SettingsRoute.cameraAdvanced -> SettingsAdvancedPage(settings, reservation, isScreenShare = false)
         route == SettingsRoute.screenShareQuality -> SettingsShareQualityPage(settings, reservation, onPush)
@@ -50,8 +58,11 @@ internal fun SettingsPageContent(
             onPush = { raw ->
                 val next = SettingsRoutePolicy.hostRouteForPeopleRoute(rawValue = raw)
                 if (next != null) onPush(next.rawValue)
-            })
-        else -> LazyColumn(Modifier.fillMaxSize().testTag("settings.page.${route.rawValue}"), contentPadding = reservation) {}
+            }, onPop = onPop)
+        route == SettingsRoute.aiProviders && roomAI != null -> AIProvidersPage(roomAI, reservation, onPush)
+        use != null && roomAI != null -> AIUsePage(roomAI, use, reservation)
+        provider != null && roomAI != null -> AIProviderPage(roomAI, provider, reservation)
+        else -> SettingsRowList(route, settings, roomAI, reservation, snackbar, onPush)
     }
 }
 

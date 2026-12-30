@@ -20,17 +20,17 @@ internal fun MessageNotificationsItem(identifier: String) {
     LaunchedEffect(Unit) { notifications.refreshStatus() }
     val off = snapshot.offersOpenSettings
     val channelOff = !off && snapshot.permission == NotificationPermissionState.granted && !snapshot.messagesChannelEnabled
-    val supporting = when {
-        off -> "sys_notif_off"
-        channelOff -> "sys_notif_messages_channel_off"
-        else -> "set_message_notifications_desc"
+    val note = when {
+        off -> conclaveString("sys_notif_off")
+        channelOff -> conclaveString("sys_notif_messages_channel_off")
+        else -> null
     }
     SettingsSwitchItem(
         conclaveString("set_message_notifications"),
         snapshot.messageNotificationsOn,
         identifier,
         enabled = !snapshot.isRequesting && !off,
-        supporting = conclaveString(supporting),
+        note = note,
     ) { on -> notifications.setMessageNotifications(on) }
     if (off || channelOff) {
         SettingsNavItem(conclaveString("ds_open_settings"), null, "$identifier.openSettings") {

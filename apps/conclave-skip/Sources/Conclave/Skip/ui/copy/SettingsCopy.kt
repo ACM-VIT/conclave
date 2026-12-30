@@ -1,70 +1,75 @@
 package conclave.module
 
 internal object SettingsCopy {
-    fun sectionName(section: SettingsSection): String = when (section) {
-        SettingsSection.audio -> "set_audio"
-        SettingsSection.video -> "set_video"
-        SettingsSection.captions -> "set_captions"
-        SettingsSection.chat -> "set_chat"
-        SettingsSection.host -> "set_host"
-        SettingsSection.general -> "set_general"
-        SettingsSection.account -> "set_account"
-        SettingsSection.about -> "set_about"
+    fun sectionName(section: SettingsSection): String? = when (section) {
+        SettingsSection.plain -> null
+        SettingsSection.you -> "set_just_you"
+        SettingsSection.everyone -> "set_everyone"
     }
 
     fun rowName(row: SettingsRowID): String = when (row) {
-        SettingsRowID.output -> "set_audio_output"
-        SettingsRowID.microphone -> "set_test_microphone"
+        SettingsRowID.microphone -> "set_microphone"
+        SettingsRowID.output -> "set_sound"
+        SettingsRowID.camera, SettingsRowID.cameraFacing -> "set_camera"
+        SettingsRowID.screenSharing -> "set_screen_sharing"
+        SettingsRowID.voiceMessages -> "set_voice_messages"
+        SettingsRowID.notifications -> "set_notifications"
+        SettingsRowID.connection -> "set_connection"
+        SettingsRowID.account, SettingsRowID.identity -> "set_account"
+        SettingsRowID.general -> "set_general"
+        SettingsRowID.hostControls -> "set_host_controls"
+        SettingsRowID.aiProviders -> "ai_providers"
         SettingsRowID.noiseSuppression -> "set_noise_suppression"
-        SettingsRowID.testSound -> "set_play_test_sound"
-        SettingsRowID.cameraFacing -> "set_camera"
         SettingsRowID.mirror -> "set_mirror"
         SettingsRowID.cameraQuality -> "set_camera_quality"
-        SettingsRowID.screenShareQuality -> "set_screen_share_quality"
         SettingsRowID.dataSaver -> "set_data_saver"
-        SettingsRowID.effects -> "set_effects"
         SettingsRowID.captions -> "set_captions"
-        SettingsRowID.captionStyle -> "set_caption_style"
-        SettingsRowID.chatPreviews -> "set_chat_previews"
-        SettingsRowID.playVoiceMessages -> "set_play_voice_messages"
-        SettingsRowID.voiceMessages -> "set_voice_messages"
-        SettingsRowID.hostControls -> "set_host_controls"
-        SettingsRowID.knockSound -> "set_knock_sound"
-        SettingsRowID.handSound -> "set_hand_sound"
-        SettingsRowID.connection -> "set_connection"
         SettingsRowID.messageNotifications -> "set_message_notifications"
         SettingsRowID.callNotification -> "sys_call_notif_title"
-        SettingsRowID.openLinks -> "sys_links_title"
+        SettingsRowID.chatPreviews -> "set_chat_previews"
+        SettingsRowID.knockSound -> "set_knock_sound"
+        SettingsRowID.handSound -> "set_hand_sound"
+        SettingsRowID.appearance -> "appearance_title"
         SettingsRowID.alwaysShowControls -> "set_always_show_controls"
         SettingsRowID.haptics -> "set_haptics"
+        SettingsRowID.captionStyle -> "set_caption_style"
+        SettingsRowID.openLinks -> "sys_links_title"
         SettingsRowID.name_ -> "set_name"
-        SettingsRowID.identity -> "set_account"
         SettingsRowID.signOut -> "set_sign_out"
-        SettingsRowID.privacy -> "set_privacy_policy"
         SettingsRowID.crashReports -> "set_crash_reports"
         SettingsRowID.exportDiagnostics -> "sys_diag_export"
+        SettingsRowID.privacy -> "set_privacy_policy"
         SettingsRowID.version -> "set_version"
     }
 
     fun pageTitleName(route: SettingsRoute): String = when (route) {
         SettingsRoute.root -> "set_title"
-        SettingsRoute.output -> "set_audio_output"
-        SettingsRoute.microphone -> "set_microphone_title"
+        SettingsRoute.microphone -> "set_microphone"
+        SettingsRoute.output -> "set_sound"
+        SettingsRoute.camera -> "set_camera"
         SettingsRoute.cameraQuality -> "set_camera_quality"
-        SettingsRoute.cameraAdvanced -> "set_advanced"
-        SettingsRoute.screenShareQuality -> "set_share_quality_title"
-        SettingsRoute.screenShareAdvanced -> "set_advanced"
-        SettingsRoute.connection -> "set_connection"
+        SettingsRoute.screenShareQuality -> "set_screen_sharing"
+        SettingsRoute.cameraAdvanced, SettingsRoute.screenShareAdvanced -> "set_advanced"
         SettingsRoute.voice -> "set_voice_messages"
         SettingsRoute.voiceRecord -> "set_record_voice_title"
+        SettingsRoute.notifications -> "set_notifications"
+        SettingsRoute.connection -> "set_connection"
+        SettingsRoute.account -> "set_account"
+        SettingsRoute.general -> "set_general"
         SettingsRoute.privacy -> "set_privacy_policy"
         SettingsRoute.hostControls, SettingsRoute.hostInviteCode, SettingsRoute.hostAccessList, SettingsRoute.hostNotice,
         SettingsRoute.hostWebinar, SettingsRoute.hostAttendeeCode, SettingsRoute.hostCustomLink ->
             hostPageTitleName(SettingsRoutePolicy.peopleRoute(route)?.rawValue)
+        SettingsRoute.aiAssistant -> AICopy.useName(RoomAIUse.assistant)
+        SettingsRoute.aiNotes -> AICopy.useName(RoomAIUse.notes)
+        SettingsRoute.aiVoice -> AICopy.useName(RoomAIUse.voice)
+        SettingsRoute.aiGames -> AICopy.useName(RoomAIUse.games)
+        SettingsRoute.aiProviders, SettingsRoute.aiOpenAI, SettingsRoute.aiAnthropic, SettingsRoute.aiSarvam,
+        SettingsRoute.aiCloudflare, SettingsRoute.aiTypeSafe -> "ai_providers"
     }
 
     fun reasonName(reason: SettingsReason): String? = when (reason) {
-        SettingsReason.none -> null
+        SettingsReason.none, SettingsReason.guest, SettingsReason.notInAppYet -> null
         SettingsReason.reconnecting -> "set_available_when_reconnected"
         SettingsReason.audioOnly -> "set_audio_only_reason"
         SettingsReason.systemDataSaver -> "set_system_data_saver"
@@ -74,8 +79,6 @@ internal object SettingsCopy {
         SettingsReason.permissionDenied -> "set_mic_permission_off"
         SettingsReason.cameraInUse, SettingsReason.cameraMultitasking, SettingsReason.cameraInBackground -> "stg_camera_paused"
         SettingsReason.unmuteToTest -> "set_unmute_to_test"
-        SettingsReason.guest -> "set_voice_guest"
-        SettingsReason.notInAppYet -> "set_voice_not_in_app"
     }
 
     fun nameReasonName(reason: SettingsReason): String? =
@@ -110,11 +113,6 @@ internal object SettingsCopy {
         PersonalVoicePhase.deleting -> "ds_in_progress"
     }
 
-    fun accountKindName(kind: AccountKind): String? = when (kind) {
-        AccountKind.none, AccountKind.signedIn -> null
-        AccountKind.guest -> "set_guest"
-    }
-
     fun providerName(provider: String): String? = when (provider) {
         "apple" -> "set_signed_in_apple"
         "google" -> "set_signed_in_google"
@@ -134,10 +132,10 @@ internal object SettingsCopy {
         else -> "set_preset_auto"
     }
 
-    fun cameraPresetDetailName(rawValue: String): String = when (NativeCameraQualityPreset.init(rawValue = rawValue)) {
+    fun cameraPresetDetailName(rawValue: String): String? = when (NativeCameraQualityPreset.init(rawValue = rawValue)) {
         NativeCameraQualityPreset.highDefinition -> "set_preset_hd_detail"
         NativeCameraQualityPreset.studio -> "set_preset_studio_detail"
-        NativeCameraQualityPreset.custom -> "set_preset_custom_detail"
+        NativeCameraQualityPreset.custom -> null
         NativeCameraQualityPreset.dataSaver -> "set_preset_data_saver_detail"
         else -> "set_preset_auto_detail"
     }
@@ -149,10 +147,10 @@ internal object SettingsCopy {
         else -> "set_preset_auto"
     }
 
-    fun screenSharePresetDetailName(rawValue: String): String = when (NativeScreenShareQualityPreset.init(rawValue = rawValue)) {
+    fun screenSharePresetDetailName(rawValue: String): String? = when (NativeScreenShareQualityPreset.init(rawValue = rawValue)) {
         NativeScreenShareQualityPreset.presentation -> "set_share_presentation_detail"
         NativeScreenShareQualityPreset.motion -> "set_share_motion_detail"
-        NativeScreenShareQualityPreset.custom -> "set_preset_custom_detail"
+        NativeScreenShareQualityPreset.custom -> null
         else -> "set_share_auto_detail"
     }
 
@@ -179,10 +177,10 @@ internal object SettingsCopy {
         else -> "set_balance_both"
     }
 
-    fun cameraQualityFooterName(dataSaverOn: Boolean, qualityCappedByHost: Boolean): String = when {
+    fun cameraQualityNoteName(dataSaverOn: Boolean, qualityCappedByHost: Boolean): String? = when {
         dataSaverOn -> "set_quality_data_saver"
         qualityCappedByHost -> "set_host_quality_cap"
-        else -> "set_quality_footer"
+        else -> null
     }
 
     fun previewStatusName(state: PreviewState): String? = when (state) {
@@ -198,13 +196,5 @@ internal object SettingsCopy {
         SettingsReason.permissionDenied -> "set_camera_access_off"
         SettingsReason.audioOnly -> "set_audio_only_reason"
         else -> null
-    }
-
-    fun connectionSummaryName(label: ConnectionQualityLabel): String = when (label) {
-        ConnectionQualityLabel.measuring -> "set_connection_measuring"
-        ConnectionQualityLabel.good -> "set_connection_good"
-        ConnectionQualityLabel.fair -> "set_connection_fair"
-        ConnectionQualityLabel.poor, ConnectionQualityLabel.veryPoor -> "set_connection_poor"
-        ConnectionQualityLabel.unavailable -> "set_connection_unavailable"
     }
 }

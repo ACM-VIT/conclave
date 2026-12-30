@@ -10,7 +10,6 @@ final class IOSMicTestAudio {
     private var failed = false
     private var preparing = false
     private var generation = 0
-    private var gain = 1.0
 
     var hasPermission: Bool { AVAudioSession.sharedInstance().recordPermission == .granted }
 
@@ -88,18 +87,13 @@ final class IOSMicTestAudio {
             guard succeeded else { self.failed = true; return }
             do {
                 let player = try AVAudioPlayer(contentsOf: output)
-                player.volume = NativeRuntimeConfig.playbackVolume(Float(self.gain / 2))
+                player.volume = NativeRuntimeConfig.playbackVolume(1)
                 self.player = player
                 if !player.play() { self.failed = true }
             } catch {
                 self.failed = true
             }
         }
-    }
-
-    func setGain(_ gain: Double) {
-        self.gain = min(2, max(0, gain))
-        player?.volume = NativeRuntimeConfig.playbackVolume(Float(self.gain / 2))
     }
 
     func stop() {

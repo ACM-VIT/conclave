@@ -21,35 +21,41 @@ class SettingsTranscriptBridgeTests {
         return UserDefaults(platformValue = prefs)
     }
 
-    private fun rows(scope: SettingsScope, attendee: Boolean, host: Boolean, platform: SettingsPlatform,
-                     caps: SettingsRowCapabilities): List<SettingsRowID> =
-        SettingsRowPolicy.rows(SettingsRowPolicy.sections(scope = scope, isAttendee = attendee, isHost = host, platform = platform,
-            capabilities = caps)).toList()
+    private fun layout(scope: SettingsScope, attendee: Boolean, host: Boolean, platform: SettingsPlatform,
+                       caps: SettingsRowCapabilities): SettingsLayout =
+        SettingsLayout(scope = scope, isAttendee = attendee, isHost = host, platform = platform, capabilities = caps)
 
     @Test
     fun rowSetsMatchTheSwiftVectors() {
-        val caps = SettingsRowCapabilities.make(hostAlertSounds = true, hasAccountIdentity = true, isSignedIn = true)
-        assertEquals(listOf(SettingsRowID.output, SettingsRowID.microphone, SettingsRowID.noiseSuppression, SettingsRowID.testSound,
-            SettingsRowID.cameraFacing, SettingsRowID.captions, SettingsRowID.captionStyle, SettingsRowID.chatPreviews,
-            SettingsRowID.playVoiceMessages, SettingsRowID.voiceMessages, SettingsRowID.hostControls, SettingsRowID.knockSound,
-            SettingsRowID.handSound, SettingsRowID.connection, SettingsRowID.alwaysShowControls, SettingsRowID.name_,
-            SettingsRowID.identity, SettingsRowID.signOut, SettingsRowID.privacy, SettingsRowID.crashReports, SettingsRowID.version),
-            rows(SettingsScope.call, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps))
-        assertEquals(listOf(SettingsRowID.noiseSuppression, SettingsRowID.captions, SettingsRowID.captionStyle, SettingsRowID.chatPreviews,
-            SettingsRowID.playVoiceMessages, SettingsRowID.voiceMessages, SettingsRowID.alwaysShowControls, SettingsRowID.privacy,
-            SettingsRowID.crashReports, SettingsRowID.version),
-            rows(SettingsScope.app, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps))
-        assertEquals(listOf(SettingsRowID.privacy, SettingsRowID.crashReports, SettingsRowID.version),
-            rows(SettingsScope.call, attendee = true, host = true, platform = SettingsPlatform.android, caps = caps))
-        assertEquals(listOf(SettingsRowID.haptics, SettingsRowID.privacy, SettingsRowID.crashReports, SettingsRowID.version),
-            rows(SettingsScope.call, attendee = true, host = false, platform = SettingsPlatform.ios, caps = caps))
+        val caps = SettingsRowCapabilities.make(screenSharing = true, hostAlertSounds = true, messageNotifications = true,
+            callNotificationStatus = true, linkVerification = true, exportDiagnostics = true, isSignedIn = true)
+        val call = layout(SettingsScope.call, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps)
+        assertEquals(listOf(SettingsRowID.microphone, SettingsRowID.output, SettingsRowID.camera, SettingsRowID.screenSharing,
+            SettingsRowID.voiceMessages, SettingsRowID.notifications, SettingsRowID.connection, SettingsRowID.account,
+            SettingsRowID.general, SettingsRowID.hostControls, SettingsRowID.aiProviders), call.rows(SettingsRoute.root).toList())
+        assertEquals(listOf(SettingsRowID.messageNotifications, SettingsRowID.callNotification, SettingsRowID.chatPreviews,
+            SettingsRowID.knockSound, SettingsRowID.handSound), call.rows(SettingsRoute.notifications).toList())
+        assertEquals(listOf(SettingsRowID.name_, SettingsRowID.identity, SettingsRowID.signOut), call.rows(SettingsRoute.account).toList())
+        assertEquals(listOf(SettingsRowID.appearance, SettingsRowID.alwaysShowControls, SettingsRowID.captionStyle, SettingsRowID.openLinks,
+            SettingsRowID.crashReports, SettingsRowID.exportDiagnostics, SettingsRowID.privacy, SettingsRowID.version),
+            call.rows(SettingsRoute.general).toList())
+        val app = layout(SettingsScope.app, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps)
+        assertEquals(listOf(SettingsRowID.noiseSuppression, SettingsRowID.mirror, SettingsRowID.cameraQuality, SettingsRowID.dataSaver,
+            SettingsRowID.captions, SettingsRowID.voiceMessages, SettingsRowID.notifications, SettingsRowID.appearance,
+            SettingsRowID.alwaysShowControls, SettingsRowID.captionStyle, SettingsRowID.openLinks, SettingsRowID.crashReports,
+            SettingsRowID.exportDiagnostics, SettingsRowID.version), app.rows(SettingsRoute.root).toList())
+        val attendee = layout(SettingsScope.call, attendee = true, host = true, platform = SettingsPlatform.android,
+            caps = SettingsRowCapabilities.make())
+        assertEquals(listOf(SettingsRowID.dataSaver, SettingsRowID.appearance, SettingsRowID.crashReports, SettingsRowID.privacy,
+            SettingsRowID.version), attendee.rows(SettingsRoute.root).toList())
     }
 
     @Test
     fun routesMapDestinationsAndHostPages() {
         assertEquals(listOf(SettingsRoute.voice), SettingsRoutePolicy.initialPath(destination = PanelDestination.settingsVoice).toList())
         assertTrue(SettingsRoutePolicy.initialPath(destination = PanelDestination.none).isEmpty)
-        assertTrue(SettingsRoutePolicy.scrollsToAudio(destination = PanelDestination.settingsAudio))
+        assertEquals(SettingsRoute.aiNotes, SettingsRoutePolicy.aiUseRoute(RoomAIUse.notes))
+        assertEquals(RoomAIProvider.sarvam, SettingsRoutePolicy.aiProvider(SettingsRoute.aiSarvam))
         assertEquals(SettingsRoute.hostInviteCode, SettingsRoutePolicy.hostRouteForPeopleRoute(rawValue = "inviteCode"))
         assertEquals(PeopleRoute.notice, SettingsRoutePolicy.peopleRoute(SettingsRoute.hostNotice))
         assertNull(SettingsRoutePolicy.peopleRoute(SettingsRoute.voice))
@@ -143,14 +149,18 @@ class SettingsTranscriptBridgeTests {
 
     @Test
     fun copyMapsEveryCaseToAResourceName() {
-        val prefixes = listOf("set_", "sys_", "stg_", "ds_", "hst_")
+        val prefixes = listOf("set_", "sys_", "stg_", "ds_", "hst_", "ai_", "appearance_")
         fun valid(name: String?) = name != null && prefixes.any { name.startsWith(it) }
-        for (section in SettingsSection.allCases) assertTrue(valid(SettingsCopy.sectionName(section)))
+        for (section in SettingsSection.allCases) {
+            val name = SettingsCopy.sectionName(section)
+            if (section == SettingsSection.plain) assertNull(name) else assertTrue(section.rawValue, valid(name))
+        }
         for (row in SettingsRowID.allCases) assertTrue(row.rawValue, valid(SettingsCopy.rowName(row)))
         for (route in SettingsRoute.allCases) assertTrue(route.rawValue, valid(SettingsCopy.pageTitleName(route)))
         for (reason in SettingsReason.allCases) {
             val name = SettingsCopy.reasonName(reason)
-            if (reason == SettingsReason.none) assertNull(name) else assertTrue(reason.rawValue, valid(name))
+            if (reason in listOf(SettingsReason.none, SettingsReason.guest, SettingsReason.notInAppYet)) assertNull(reason.rawValue, name)
+            else assertTrue(reason.rawValue, valid(name))
         }
         for (kind in VoiceKind.allCases) assertTrue(valid(SettingsCopy.voiceKindName(kind)))
         for (label in ConnectionQualityLabel.allCases) assertTrue(valid(SettingsCopy.connectionName(label)))
@@ -163,17 +173,23 @@ class SettingsTranscriptBridgeTests {
     }
 
     @Test
-    fun listItemsCarryHeadersRowsAndTheHostSoundsFooter() {
-        val sections = SettingsRowPolicy.sections(scope = SettingsScope.call, isAttendee = false, isHost = true,
-            platform = SettingsPlatform.android, capabilities = SettingsRowCapabilities.make(hostAlertSounds = true)).toList()
-        val items = settingsListItems(sections)
-        assertEquals("h:audio", items.first().key)
-        assertTrue(items.any { it.key == "f:host" })
-        assertEquals(items.size, items.map { it.key }.toSet().size)
-        assertTrue(items.none { it.kind == SettingsItemKind.Appearance })
-        val inCall = settingsListItems(sections, appearanceInList = true).map { it.key }
-        val appearance = inCall.indexOf("appearance")
-        assertTrue(appearance > inCall.indexOf("h:general"))
-        assertEquals("h:account", inCall[appearance + 1])
+    fun liveNotesAskForTheListenerFirst() {
+        assertEquals("ai_listens_with", AICopy.notesStepName(RoomAIUse.notes, listOf(RoomAIProvider.openai, RoomAIProvider.sarvam)))
+        assertEquals("ai_writes_with", AICopy.notesStepName(RoomAIUse.notes, listOf(RoomAIProvider.openai, RoomAIProvider.anthropic)))
+        assertNull(AICopy.notesStepName(RoomAIUse.voice, listOf(RoomAIProvider.openai)))
+    }
+
+    @Test
+    fun listItemsPutAHeaderOverNamedGroupsAndADividerBetweenUnnamedOnes() {
+        val caps = SettingsRowCapabilities.make(hostAlertSounds = true, messageNotifications = true)
+        val host = layout(SettingsScope.call, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps)
+        val root = settingsListItems(host.sections(SettingsRoute.root).toList())
+        assertEquals(2, root.count { it.kind == SettingsItemKind.Header })
+        assertEquals(SettingsItemKind.Header, root.first().kind)
+        assertTrue(root.none { it.kind == SettingsItemKind.Divider })
+        val notifications = settingsListItems(host.sections(SettingsRoute.notifications).toList())
+        assertEquals(listOf(SettingsItemKind.Row, SettingsItemKind.Divider, SettingsItemKind.Row, SettingsItemKind.Divider,
+            SettingsItemKind.Row, SettingsItemKind.Row), notifications.map { it.kind })
+        for (items in listOf(root, notifications)) assertEquals(items.size, items.map { it.key }.toSet().size)
     }
 }

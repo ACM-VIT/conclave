@@ -4,11 +4,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
@@ -19,7 +17,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
@@ -29,10 +26,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 
 @Composable
 internal fun SettingsOutputPage(settings: SettingsPresenter, reservation: PaddingValues) {
@@ -61,9 +56,8 @@ internal fun SettingsOutputPage(settings: SettingsPresenter, reservation: Paddin
                 }
             })
         }
-        item(key = "footer", contentType = "footer") {
-            ConclaveSectionFooter(text = conclaveString("set_output_footer"), identifier = "settings.output.footer")
-        }
+        item(key = "divider", contentType = "divider") { SettingsGroupDivider() }
+        item(key = "testSound", contentType = "action") { SettingsTestSoundItem(settings, "settings.output.testSound") }
     }
 }
 
@@ -75,6 +69,8 @@ internal fun SettingsMicrophonePage(settings: SettingsPresenter, reservation: Pa
     }
     val audio = settings.audio
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.microphone"), contentPadding = reservation) {
+        item(key = "noiseSuppression", contentType = "switch") { SettingsNoiseSuppressionItem(settings) }
+        item(key = "divider", contentType = "divider") { SettingsGroupDivider() }
         item(key = "level", contentType = "level") {
             when {
                 audio.micPhase == MicTestPhase.recording -> ListItem(
@@ -88,8 +84,10 @@ internal fun SettingsMicrophonePage(settings: SettingsPresenter, reservation: Pa
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
                 )
                 audio.isMuted -> ListItem(
-                    headlineContent = { ConclaveText(conclaveString("set_speak_to_test"), line = "settings.mic.level.title") },
-                    supportingContent = { ConclaveText(conclaveString("set_unmute_to_test"), line = "settings.mic.unmuteToTest") },
+                    headlineContent = {
+                        ConclaveText(conclaveString("set_unmute_to_test"), line = "settings.mic.unmuteToTest",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier.testTag("settings.mic.level"),
                 )
@@ -104,10 +102,6 @@ internal fun SettingsMicrophonePage(settings: SettingsPresenter, reservation: Pa
         }
         if (audio.canRecordMicTest) {
             item(key = "record", contentType = "action") { SettingsRecordReplayItem(settings, audio) }
-            item(key = "gain", contentType = "gain") { SettingsTestGainItem(settings, audio) }
-            item(key = "gainFooter", contentType = "footer") {
-                ConclaveSectionFooter(text = conclaveString("set_test_gain_detail"), identifier = "settings.mic.gain.footer")
-            }
         }
     }
 }
@@ -151,28 +145,12 @@ private fun SettingsRecordReplayItem(settings: SettingsPresenter, audio: Setting
             MicTestPhase.recording -> "set_stop"
             else -> "set_record_replay"
         }), line = "settings.mic.recordReplay.title") },
-        supportingContent = {
-            ConclaveText(if (busy && phaseName != null) conclaveString(phaseName) else conclaveString("set_record_replay_detail"),
-                line = "settings.mic.recordReplay.value")
-        },
+        supportingContent = if (busy && phaseName != null) {
+            { ConclaveText(conclaveString(phaseName), line = "settings.mic.recordReplay.value") }
+        } else null,
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.heightIn(min = 56.dp).testTag("settings.mic.recordReplay").clickable(role = Role.Button) {
             if (busy) settings.micSampleFinished() else settings.recordMicSample()
         },
-    )
-}
-
-@Composable
-private fun SettingsTestGainItem(settings: SettingsPresenter, audio: SettingsAudio) {
-    val state = conclaveString("set_test_gain_state", String.format(Locale.getDefault(), "%.1f", audio.testGain))
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("set_test_gain"), line = "settings.mic.gain.title") },
-        supportingContent = {
-            Column(Modifier.fillMaxWidth()) {
-                Slider(value = audio.testGain.toFloat(), onValueChange = { settings.setTestGain(it.toDouble()) }, valueRange = 0f..2f, steps = 19,
-                    modifier = Modifier.semantics { stateDescription = state }.testTag("settings.mic.gain"))
-            }
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
     )
 }

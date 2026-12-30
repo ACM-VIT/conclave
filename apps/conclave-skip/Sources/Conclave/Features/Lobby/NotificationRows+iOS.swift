@@ -70,9 +70,8 @@ struct MessageNotificationsRow: View {
 
     var body: some View {
         let snapshot = notifications.snapshot
-        Toggle(ConclaveStrings.text("Message Notifications"), isOn: isOn)
+        Toggle(SettingsCopy.rowTitle(.messageNotifications), isOn: isOn)
             .disabled(snapshot.isRequesting || snapshot.offersOpenSettings)
-            .accessibilityHint(NotificationRowsCopy.messagesFooter(snapshot))
             .accessibilityIdentifier("settings.row.messageNotifications")
             .task { notifications.refreshStatus() }
         if snapshot.offersOpenSettings {
@@ -92,8 +91,10 @@ struct MessageNotificationsFooter: View {
     let notifications: SystemNotifications
 
     var body: some View {
-        Text(NotificationRowsCopy.messagesFooter(notifications.snapshot))
-            .accessibilityIdentifier("settings.row.messageNotifications.footer")
+        if notifications.snapshot.offersOpenSettings {
+            Text(ConclaveStrings.text("Notifications are off for Conclave."))
+                .accessibilityIdentifier("settings.row.messageNotifications.footer")
+        }
     }
 }
 
@@ -107,13 +108,6 @@ enum NotificationRowsCopy {
             return ConclaveStrings.text("We’ll notify you when you’re let in.")
         }
         return ""
-    }
-
-    static func messagesFooter(_ snapshot: NotificationsSnapshot) -> String {
-        if snapshot.offersOpenSettings {
-            return ConclaveStrings.text("Notifications are off for Conclave.")
-        }
-        return ConclaveStrings.text("Get notified about private messages and mentions while you’re in another app.")
     }
 }
 #endif
