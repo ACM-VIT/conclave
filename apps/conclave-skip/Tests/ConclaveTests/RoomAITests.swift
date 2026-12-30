@@ -1,0 +1,236 @@
+#if !SKIP
+import Foundation
+import Testing
+@testable import Conclave
+
+@MainActor
+struct RoomAITests {
+    private static let openAIKey = "sk-abcdefghijklmnop"
+    private static let anthropicKey = "sk-ant-abcdefghijklmnop"
+    private static let sarvamKey = "sk_abcdefghijklmnop"
+
+    private static func room(_ keys: [RoomAIProvider], owner: String = "me", features: RoomAIFeatures? = nil) -> RoomAIState {
+        func key(_ provider: RoomAIProvider) -> RoomAIKey? {
+            keys.contains(provider) ? RoomAIKey(source: "room", ownerId: owner) : nil
+        }
+        return RoomAIState(features: features, openai: key(.openai), anthropic: key(.anthropic), sarvam: key(.sarvam),
+                           cloudflare: key(.cloudflare), typesafe: key(.typesafe))
+    }
+
+    private static func presenter(_ state: RoomAIState? = RoomAIState(), isHost: Bool = false) -> RoomAIPresenter {
+        let presenter = RoomAIPresenter()
+        presenter.apply(RoomAIInputs.make(callSession: 1, userId: "me", isHost: isHost))
+        if let state { presenter.applyRoom(state) }
+        return presenter
+    }
+
+    @Test func theServerStateDecodesWithKeysAndFeatures() throws {
+        let json = #"{"openai":{"source":"deployment"},"anthropic":{"source":"room","ownerId":"bob"},"sarvam":{"source":null},"# +
+            #""cloudflare":{"source":null},"typesafe":{"source":null},"assistantModel":"claude-opus-5-5","# +
+            #""features":{"games":{"enabled":false},"voice":{"model":"gpt-realtime-1.5"}}}"#
+        let state = try JSONDecoder().decode(RoomAIState.self, from: Data(json.utf8))
+        #expect(RoomAIPolicy.keyStatus(.openai, in: state, userId: "me") == .included)
+        #expect(RoomAIPolicy.keyStatus(.anthropic, in: state, userId: "me") == .added)
+        #expect(RoomAIPolicy.keyStatus(.anthropic, in: state, userId: "bob") == .mine)
+        #expect(RoomAIPolicy.keyStatus(.sarvam, in: state, userId: "me") == .missing)
+        #expect(RoomAIPolicy.status(.games, in: state) == .off && RoomAIPolicy.status(.voice, in: state) == .on)
+        #expect(RoomAIPolicy.connected(in: state) == "OpenAI, Anthropic")
+    }
+
+    @Test func aFeatureNeedsAKeyFromTheCompanyItsModelComesFrom() {
+        #expect(RoomAIPolicy.status(.assistant, in: RoomAIState()) == .needsKey)
+        #expect(RoomAIPolicy.status(.notes, in: Self.room([.openai])) == .on)
+        #expect(RoomAIPolicy.missingKeyProviders(.voice, in: Self.room([.anthropic])) == [.openai])
+        let sarvamNotes = RoomAIFeatures(transcription: RoomAIFeature(model: "saaras:v3", enabled: nil))
+        #expect(RoomAIPolicy.missingKeyProviders(.notes, in: Self.room([.sarvam], features: sarvamNotes)) == [.openai, .anthropic],
+                "the written notes still need a writer")
+        let claude = RoomAIFeatures(assistant: RoomAIFeature(model: "claude-sonnet-5-5", enabled: nil))
+        #expect(RoomAIPolicy.status(.assistant, in: Self.room([.anthropic], features: claude)) == .on)
+        #expect(RoomAIPolicy.status(.assistant, in: Self.room([.openai], features: claude)) == .needsKey)
+    }
+
+    @Test func onlyTheOwnerOfAKeyOrAHostCanTakeItAway() {
+        let mine = Self.room([.openai])
+        #expect(RoomAIPolicy.canRemoveKey(.openai, in: mine, userId: "me", isHost: false))
+        #expect(!RoomAIPolicy.canRemoveKey(.openai, in: mine, userId: "bob", isHost: false))
+        #expect(RoomAIPolicy.canRemoveKey(.openai, in: mine, userId: "bob", isHost: true))
+        let included = RoomAIState(openai: RoomAIKey(source: "deployment", ownerId: nil))
+        #expect(!RoomAIPolicy.canRemoveKey(.openai, in: included, userId: "me", isHost: true))
+    }
+
+    @Test func modelsAreTheOnesWithAKeyPlusTheOneInUse() {
+        #expect(RoomAIPolicy.models(.assistant, in: Self.room([.anthropic])).map(\.id)
+                == ["gpt-6.1-sol", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-1"])
+        let other = RoomAIFeatures(assistant: RoomAIFeature(model: "gpt-7-preview", enabled: nil))
+        #expect(RoomAIPolicy.models(.assistant, in: Self.room([.openai], features: other)).first?.id == "gpt-7-preview")
+        #expect(RoomAIPolicy.models(.transcription, in: Self.room([.openai, .sarvam])).map(\.label) == ["OpenAI", "Sarvam"])
+    }
+
+    @Test func pastingAKeyPicksItsCompany() {
+        let editor = RoomAIKeyEditor(choices: [.openai, .sarvam])
+        #expect(editor.provider == .openai && !editor.canSubmit)
+        editor.editKey("  " + Self.sarvamKey + "\n")
+        #expect(editor.provider == .sarvam && editor.canSubmit && editor.begin())
+        #expect(!editor.begin(), "one check at a time")
+    }
+
+    @Test func aKeyThatCannotWorkFailsBeforeItIsSent() {
+        let one = RoomAIKeyEditor(choices: [.openai])
+        one.editKey(Self.anthropicKey)
+        #expect(!one.begin() && one.problem == .otherCompany)
+        one.editKey("hello")
+        #expect(one.problem == .none && !one.begin() && one.problem == .notAKey)
+        let notes = RoomAIKeyEditor(choices: [.openai, .sarvam])
+        notes.editKey(Self.anthropicKey)
+        #expect(!notes.begin() && notes.problem == .notForThis)
+        let cloudflare = RoomAIKeyEditor(choices: [.cloudflare])
+        cloudflare.editKey("token")
+        #expect(!cloudflare.canSubmit)
+        cloudflare.editAccountId("no spaces please")
+        #expect(!cloudflare.begin() && cloudflare.problem == .account)
+        cloudflare.editAccountId("0123456789abcdef")
+        #expect(cloudflare.begin())
+    }
+
+    @Test func aRefusedKeyStaysInTheFieldWithTheReason() async {
+        let presenter = Self.presenter()
+        presenter.perform = { _ in RoomAIConfigureResponse(state: nil, error: "OpenAI didn't accept this key.") }
+        let editor = presenter.editor(for: .openai)
+        editor.editKey(Self.openAIKey)
+        #expect(await !presenter.addKey(editor))
+        #expect(editor.problem == .refused && editor.refusal == "OpenAI didn't accept this key." && editor.key == Self.openAIKey)
+        presenter.perform = { _ in RoomAIConfigureResponse.unanswered }
+        #expect(await !presenter.addKey(editor) && editor.problem == .notSaved)
+        presenter.perform = { command in
+            #expect(command.payload(roomId: "abc") == RoomAIConfigureRequest(roomId: "abc", provider: "openai", apiKey: Self.openAIKey,
+                                                                             remove: nil, feature: nil, settings: nil))
+            return RoomAIConfigureResponse(state: Self.room([.openai]), error: nil)
+        }
+        #expect(await presenter.addKey(editor))
+        #expect(editor.key.isEmpty && presenter.keyStatus(.openai) == .mine)
+    }
+
+    @Test func theFormAsksForTheSecondKeyBeforeItCarriesOn() async throws {
+        let presenter = Self.presenter()
+        var states = [
+            Self.room([.sarvam], features: RoomAIFeatures(transcription: RoomAIFeature(model: "saaras:v3", enabled: nil))),
+            Self.room([.sarvam, .openai], features: RoomAIFeatures(transcription: RoomAIFeature(model: "saaras:v3", enabled: nil)))
+        ]
+        presenter.perform = { _ in RoomAIConfigureResponse(state: states.removeFirst(), error: nil) }
+        var carriedOn = 0
+        #expect(!presenter.hasKey(for: .notes, host: .transcript, carryOn: { carriedOn += 1 }))
+        let first = try #require(presenter.request(on: .transcript))
+        #expect(first.editor.choices == [.openai, .sarvam] && presenter.request(on: .chat) == nil)
+        first.editor.editKey(Self.sarvamKey)
+        await presenter.addRequestedKey()
+        let second = try #require(presenter.request)
+        #expect(second.id == first.id && second.editor.choices == [.openai, .anthropic])
+        second.editor.editKey(Self.openAIKey)
+        await presenter.addRequestedKey()
+        #expect(presenter.request == nil && carriedOn == 0)
+        presenter.requestDidClose()
+        presenter.requestDidClose()
+        #expect(carriedOn == 1)
+    }
+
+    @Test func aKeyFromTheOtherCompanyMovesTheFeatureToIt() async throws {
+        let presenter = Self.presenter(RoomAIState(features: RoomAIFeatures(assistant: RoomAIFeature(model: "claude-opus-5-5", enabled: nil))))
+        var sent: [RoomAICommandKind] = []
+        presenter.perform = { command in
+            sent.append(command.kind)
+            let model = command.kind == .setModel ? command.model : "claude-opus-5-5"
+            let features = RoomAIFeatures(assistant: RoomAIFeature(model: model, enabled: nil))
+            return RoomAIConfigureResponse(state: Self.room([.openai], features: features), error: nil)
+        }
+        #expect(!presenter.hasKey(for: .assistant, host: .chat, carryOn: {}))
+        let request = try #require(presenter.request)
+        request.editor.editKey(Self.openAIKey)
+        await presenter.addRequestedKey()
+        #expect(sent == [.addKey, .setModel] && presenter.request == nil && presenter.status(.assistant) == .on)
+    }
+
+    @Test func aKeyFromSomeoneElseClosesTheFormAndCarriesOn() throws {
+        let presenter = Self.presenter()
+        var carriedOn = 0
+        #expect(!presenter.hasKey(for: .assistant, host: .chat, carryOn: { carriedOn += 1 }))
+        presenter.applyRoom(Self.room([.openai], owner: "bob"))
+        #expect(presenter.request == nil)
+        presenter.requestDidClose()
+        #expect(carriedOn == 1)
+    }
+
+    @Test func closingTheFormOrItsPanelForgetsTheTap() throws {
+        let presenter = Self.presenter()
+        #expect(!presenter.hasKey(for: .assistant, host: .chat, carryOn: { Issue.record("the form was closed") }))
+        presenter.cancelRequest(id: try #require(presenter.request).id)
+        presenter.requestDidClose()
+        #expect(!presenter.hasKey(for: .notes, host: .transcript, carryOn: { Issue.record("the panel closed") }))
+        presenter.hostDidClose(.chat)
+        #expect(presenter.request != nil)
+        presenter.hostDidClose(.transcript)
+        presenter.requestDidClose()
+        #expect(presenter.request == nil)
+    }
+
+    @Test func beforeTheStateArrivesTheServerDecides() {
+        #expect(Self.presenter(nil).hasKey(for: .assistant, host: .chat, carryOn: {}))
+    }
+
+    @Test func aSwitchThatFailsSaysSoAndTheNextTryClearsIt() async {
+        let presenter = Self.presenter(Self.room([.openai]), isHost: true)
+        presenter.perform = { _ in RoomAIConfigureResponse(state: nil, error: "Only a host can change this.") }
+        await presenter.setEnabled(.games, on: false)
+        #expect(presenter.failure == "games" && presenter.failureText == "Only a host can change this." && presenter.pending.isEmpty)
+        presenter.perform = { command in
+            #expect(command.payload(roomId: "abc").settings == RoomAIFeature(model: nil, enabled: false))
+            return RoomAIConfigureResponse(state: Self.room([.openai], features: RoomAIFeatures(games: RoomAIFeature(model: nil, enabled: false))),
+                                           error: nil)
+        }
+        await presenter.setEnabled(.games, on: false)
+        #expect(presenter.status(.games) == .off && presenter.failure.isEmpty)
+    }
+
+    @Test func theWritingModelChangesForNotesAndAnswersTogether() async {
+        let presenter = Self.presenter(Self.room([.openai]), isHost: true)
+        var changed: [String] = []
+        presenter.perform = { command in
+            changed.append(command.feature.rawValue + " " + command.model)
+            return RoomAIConfigureResponse(state: presenter.state, error: nil)
+        }
+        await presenter.setModel(.notes, features: RoomAIUse.notes.writingFeatures, model: "gpt-6-astra")
+        #expect(changed == ["minutes gpt-6-astra", "questions gpt-6-astra"])
+    }
+
+    @Test func aNewCallForgetsTheLastOne() async {
+        let presenter = Self.presenter()
+        let editor = presenter.editor(for: .openai)
+        editor.editKey(Self.openAIKey)
+        presenter.perform = { _ in
+            presenter.apply(RoomAIInputs.make(callSession: 2, userId: "me", isHost: false))
+            return RoomAIConfigureResponse(state: Self.room([.openai]), error: nil)
+        }
+        #expect(await !presenter.addKey(editor))
+        #expect(!presenter.isKnown && presenter.keyStatus(.openai) == .missing && presenter.editor(for: .openai).key.isEmpty)
+    }
+
+    @Test func theAssistantWaitsForAKeyThenForConsentThenSends() async throws {
+        let keys = Self.presenter()
+        let consent = AIConsentPresenter(defaults: IsolatedDefaults.make())
+        consent.applyRoom(RoomAIState())
+        let chat = ChatPresenter(aiConsent: consent, roomAI: keys)
+        chat.apply(ChatPoliciesTests.inputs([]), change: .messages)
+        var log: [ChatCommandRequest] = []
+        chat.onCommand = { log.append($0) }
+        keys.perform = { _ in RoomAIConfigureResponse(state: Self.room([.openai]), error: nil) }
+        #expect(chat.send(text: "@Conclave summarize") == .awaitingConsent)
+        #expect(consent.prompt == nil, "the key comes first")
+        let request = try #require(keys.request(on: .chat))
+        request.editor.editKey(Self.openAIKey)
+        await keys.addRequestedKey()
+        keys.requestDidClose()
+        #expect(log.isEmpty)
+        consent.accept(id: try #require(consent.prompt(on: .chat)).id)
+        #expect(log.count == 1)
+    }
+}
+#endif

@@ -105,6 +105,7 @@ final class SocketIOManager {
     var testReportDelivers = true
     var testTranscriptToken: TranscriptTokenResponse?
     var testRoomAI: (@MainActor () async throws -> RoomAIState)?
+    var testConfigureRoomAI: (@MainActor (RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse)?
     var testConclaveAuthorization: (@MainActor () async throws -> ConclaveAuthorizeResponse)?
     var testRelayTokens: [String] = []
 
@@ -382,6 +383,11 @@ final class SocketIOManager {
     func getRoomAIState() async throws -> RoomAIState {
         if let testRoomAI { return try await testRoomAI() }
         return RoomAIState(assistantModel: nil, features: nil)
+    }
+
+    func configureRoomAI(_ request: RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse {
+        guard let testConfigureRoomAI else { return RoomAIConfigureResponse.unanswered }
+        return try await testConfigureRoomAI(request)
     }
     func submitReport(_ request: ReportSubmitRequest) async throws -> Bool {
         testReports.append(request)

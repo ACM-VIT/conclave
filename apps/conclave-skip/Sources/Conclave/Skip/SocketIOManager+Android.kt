@@ -1306,6 +1306,11 @@ internal class SocketIOManager {
         return JSONDecoder().decode(RoomAISettingsResponse::class, from = data).state
     }
 
+    internal suspend fun configureRoomAI(request: RoomAIConfigureRequest): RoomAIConfigureResponse {
+        val data = emitAllowingServerError(RoomAIConfigureRequest.event, request)
+        return JSONDecoder().decode(RoomAIConfigureResponse::class, from = data)
+    }
+
     internal suspend fun submitReport(request: ReportSubmitRequest): Boolean {
         val data = emit(ReportSubmitRequest.event, request)
         return JSONDecoder().decode(ReportSubmitResponse::class, from = data).ok

@@ -239,6 +239,7 @@ final class SocketIOManager {
     func cancelGameVote() async throws -> GameActionResponse { fatalError() }
     func getTranscriptToken() async throws -> TranscriptTokenResponse { fatalError() }
     func getRoomAIState() async throws -> RoomAIState { fatalError() }
+    func configureRoomAI(_ request: RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse { fatalError() }
     func submitReport(_ request: ReportSubmitRequest) async throws -> Bool { fatalError() }
     func getTranscriptSfuRelayStatus() async throws -> TranscriptSfuRelayStatusResponse { fatalError() }
     func startTranscriptSfuRelay(relayStartToken: String) async throws -> TranscriptSfuRelayStartResponse { fatalError() }
