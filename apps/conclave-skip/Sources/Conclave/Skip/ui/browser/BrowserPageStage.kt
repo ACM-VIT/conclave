@@ -91,9 +91,10 @@ internal fun BrowserPageStage(page: BrowserPagePresenter, onShowVideo: () -> Uni
     val density = LocalDensity.current.density
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     SideEffect { page.onTapped = onTapped }
-    DisposableEffect(page, lifecycle) {
+    val isInPip = PipController.inPipMode
+    DisposableEffect(page, lifecycle, isInPip) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_START) page.setOnScreen(true)
+            if (event == Lifecycle.Event.ON_START) page.setOnScreen(!isInPip)
             if (event == Lifecycle.Event.ON_STOP) page.setOnScreen(false)
         }
         lifecycle.addObserver(observer)

@@ -10,11 +10,15 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.view.ActionMode
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
+import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputConnectionWrapper
 import android.view.inputmethod.InputMethodManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
@@ -44,6 +48,7 @@ internal class BrowserPageHost(
 ) : FrameLayout(activityContext), BrowserPageSurface {
     private val field = BrowserKeyboardField(activityContext, page)
     private var web: WebView? = null
+    private var assets: BrowserPageAssets? = null
     private var editMenu: ActionMode? = null
     private var key = ""
 
@@ -63,6 +68,7 @@ internal class BrowserPageHost(
             removeWeb()
             if (key.isNotEmpty()) showWeb(model)
         }
+        assets?.sfuURL = model.assetsURL
         if (field.setShown(isTyping)) editMenu?.finish()
     }
 
@@ -76,6 +82,7 @@ internal class BrowserPageHost(
         editMenu?.finish()
         val old = web ?: return
         web = null
+        assets = null
         removeView(old)
         old.stopLoading()
         old.destroy()
@@ -87,7 +94,9 @@ internal class BrowserPageHost(
             post { page.pageEnded(key = pageKey) }
             return
         }
-        val next = makeWeb(pageKey, BrowserPageAssets(activityContext.applicationContext, page.frames, model.assetsURL))
+        val source = BrowserPageAssets(activityContext.applicationContext, page.frames, pageKey, model.assetsURL)
+        assets = source
+        val next = makeWeb(pageKey, source)
         val origins = setOf(BrowserPageAddress.androidOrigin)
         WebViewCompat.addWebMessageListener(next, BrowserPageAddress.pagePort, origins) { _, message, _, _, reply ->
             val text = message.data ?: return@addWebMessageListener
@@ -98,7 +107,7 @@ internal class BrowserPageHost(
             }
         }
         WebViewCompat.addWebMessageListener(next, BrowserPageAddress.inputPort, origins) { _, message, _, _, _ ->
-            page.heardInput(message.data ?: "", key = pageKey)
+            message.data?.let { page.heardInput(it, key = pageKey) }
         }
         web = next
         addView(next, 0, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -207,7 +216,9 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
         imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_FLAG_NO_FULLSCREEN or
             EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         addTextChangedListener(this)
-        setOnEditorActionListener { _, _, _ ->
+        setOnEditorActionListener { _, _, event ->
+            if (event != null && event.action != KeyEvent.ACTION_DOWN) return@setOnEditorActionListener true
+            sendTyped()
             page.send(skip.lib.arrayOf(BrowserPageOrder.key(BrowserPageKey.enter)))
             startAgain()
             true
@@ -237,7 +248,31 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
     override fun onTextChanged(text: CharSequence?, start: Int, before: Int, count: Int) {}
 
     override fun afterTextChanged(text: Editable?) {
-        if (isRestarting) return
+        if (!isRestarting && !(text != null && isComposing(text) && writesWithCandidates())) sendTyped()
+    }
+
+    override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection? {
+        val connection = super.onCreateInputConnection(outAttrs) ?: return null
+        return object : InputConnectionWrapper(connection, true) {
+            override fun finishComposingText(): Boolean = super.finishComposingText().also { sendTyped() }
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        setShown(false)
+        super.onDetachedFromWindow()
+    }
+
+    private fun isComposing(text: Editable) = BaseInputConnection.getComposingSpanStart(text) >= 0
+
+    private fun writesWithCandidates(): Boolean {
+        val keyboard = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val language = keyboard?.currentInputMethodSubtype?.let { it.languageTag.ifEmpty { it.locale } } ?: return false
+        return language.take(2).lowercase() in COMPOSED_LANGUAGES
+    }
+
+    private fun sendTyped() {
+        if (isRestarting || !isShown) return
         val typed = text.toString()
         page.send(BrowserTyping.orders(BrowserTyping.change(from = sent, to = typed)))
         sent = typed
@@ -254,16 +289,17 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
 
     private companion object {
         const val LONGEST_KEPT = 400
+        val COMPOSED_LANGUAGES = setOf("zh", "ja", "ko")
     }
 }
 
-internal class BrowserPageAssets(private val context: Context, private val frames: BrowserFrameQueue, private val sfuURL: String) {
+internal class BrowserPageAssets(private val context: Context, private val frames: BrowserFrameQueue, private val pageKey: String, @Volatile var sfuURL: String) {
     fun answer(request: WebResourceRequest): WebResourceResponse {
         val url = request.url
         if (url.scheme + "://" + url.host != BrowserPageAddress.androidOrigin) return refused()
         return when (val wanted = BrowserPageAddress.request(path = url.path ?: "")) {
             is BrowserPageRequest.PageCase -> body("text/html", context.assets.open(BrowserPageAddress.resource + ".html"))
-            is BrowserPageRequest.NextFrameCase -> body("application/octet-stream", NextFrameStream(frames))
+            is BrowserPageRequest.NextFrameCase -> body("application/octet-stream", NextFrameStream(frames, pageKey))
             is BrowserPageRequest.AssetCase -> {
                 val source = BrowserPageAddress.assetURL(sfuURL = sfuURL, path = wanted.associated0) ?: return refused()
                 body(BrowserPageAddress.mimeType(path = wanted.associated0), AssetStream(client(context), source))
@@ -307,16 +343,14 @@ private abstract class LateStream : InputStream() {
     }
 }
 
-private class NextFrameStream(frames: BrowserFrameQueue) : LateStream() {
+private class NextFrameStream(private val frames: BrowserFrameQueue, pageKey: String) : LateStream() {
     private val frame = CompletableFuture<ByteArray>()
-
-    init {
-        frames.next { next -> frame.complete(next?.body?.platformValue ?: ByteArray(0)) }
-    }
+    private val ticket = frames.next(for_ = pageKey) { next -> frame.complete(next?.body?.platformValue ?: ByteArray(0)) }
 
     override fun open(): InputStream = ByteArrayInputStream(frame.get())
 
     override fun close() {
+        frames.cancel(ticket)
         frame.complete(ByteArray(0))
         super.close()
     }

@@ -21,6 +21,8 @@ import org.robolectric.annotation.Config
 import skip.foundation.Data
 import skip.foundation.JSONDecoder
 
+private const val FRAME_PAGE = "renderer#0"
+
 @RunWith(RobolectricTestRunner::class)
 @Config(manifest = Config.NONE, sdk = [28])
 class SharedBrowserPageBridgeTests {
@@ -46,7 +48,9 @@ class SharedBrowserPageBridgeTests {
     }
 
     private fun assets(frames: BrowserFrameQueue = BrowserFrameQueue(), sfuURL: String = "") =
-        BrowserPageAssets(RuntimeEnvironment.getApplication(), frames, sfuURL)
+        BrowserPageAssets(RuntimeEnvironment.getApplication(), frames, FRAME_PAGE, sfuURL)
+
+    private fun openFrames() = BrowserFrameQueue().also { it.open(for_ = FRAME_PAGE) }
 
     private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
 
@@ -61,7 +65,7 @@ class SharedBrowserPageBridgeTests {
     }
 
     @Test fun aFrameReachesTheWebViewWithItsNumberInFrontAndItsBytesUntouched() {
-        val frames = BrowserFrameQueue()
+        val frames = openFrames()
         val response = assets(frames).answer(request("https://appassets.androidplatform.net/frames/next"))
         val read = CompletableFuture<ByteArray>()
         thread { read.complete(response.data.readBytes()) }
@@ -76,12 +80,21 @@ class SharedBrowserPageBridgeTests {
     }
 
     @Test fun closingTheStreamReleasesTheWaitingRequest() {
-        val frames = BrowserFrameQueue()
+        val frames = openFrames()
         val response = assets(frames).answer(request("https://appassets.androidplatform.net/frames/next"))
         val read = CompletableFuture<ByteArray>()
         thread { read.complete(response.data.readBytes()) }
         frames.clear()
         assertEquals(0, read.get(5, TimeUnit.SECONDS).size)
+    }
+
+    @Test fun aRequestTheWebViewDroppedLeavesTheFrameForTheNextOne() {
+        val frames = openFrames()
+        val source = assets(frames)
+        source.answer(request("https://appassets.androidplatform.net/frames/next")).data.close()
+        frames.offer(Data(platformValue = bytes(7))) { }
+        val next = source.answer(request("https://appassets.androidplatform.net/frames/next"))
+        assertArrayEquals(bytes(0, 0, 0, 1, 7), next.data.readBytes())
     }
 
     @Test fun thePageGetsTheRendererFromTheServerAndNothingElse() {

@@ -39,7 +39,7 @@ type Gesture =
   | { kind: "drag"; start: Point; last: Point; axis: Axis; samples: Sample[] }
   | { kind: "hold"; start: Point }
   | { kind: "select"; last: Point }
-  | { kind: "pinch"; middle: Point; spread: number };
+  | { kind: "pinch"; middle: Point; scalePerSpread: number };
 
 const distance = (left: Point, right: Point) => Math.hypot(left.x - right.x, left.y - right.y);
 
@@ -212,7 +212,7 @@ export const attachTouchInput = ({
     gesture = {
       kind: "pinch",
       middle: { x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 },
-      spread: Math.max(distance(one, two), 1),
+      scalePerSpread: view.shown.scale / Math.max(distance(one, two), 1),
     };
   };
 
@@ -247,9 +247,8 @@ export const attachTouchInput = ({
     if (gesture.kind === "pinch") {
       const [one, two] = [...fingers.values()];
       const middle = { x: (one.x + two.x) / 2, y: (one.y + two.y) / 2 };
-      const spread = Math.max(distance(one, two), 1);
-      view.zoom((view.shown.scale * spread) / gesture.spread, gesture.middle, middle);
-      gesture = { kind: "pinch", middle, spread };
+      view.zoom(gesture.scalePerSpread * Math.max(distance(one, two), 1), gesture.middle, middle);
+      gesture.middle = middle;
       onMoved(false);
       return;
     }

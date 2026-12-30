@@ -394,23 +394,36 @@ struct SharedBrowserPageTests {
 
 struct SharedBrowserFrameTests {
     private static let message = Data([75, 0, 1, 255, 10, 13, 0])
+    private static let page = "renderer#0"
+
+    private func openQueue() -> BrowserFrameQueue {
+        let queue = BrowserFrameQueue()
+        queue.open(for: Self.page)
+        return queue
+    }
 
     @Test func framesReachThePageInOrderWithTheirBytesUntouched() {
-        let queue = BrowserFrameQueue()
+        let queue = openQueue()
         var taken: [Data] = []
-        queue.next { if let frame = $0 { taken.append(frame.body) } }
+        func read() {
+            queue.next(for: Self.page) { frame in
+                if let frame { taken.append(frame.body) }
+                return true
+            }
+        }
+        read()
         queue.offer(Self.message) { _ in }
         queue.offer(Data([1])) { _ in }
         #expect(taken == [Data([0, 0, 0, 1]) + Self.message])
-        queue.next { if let frame = $0 { taken.append(frame.body) } }
+        read()
         #expect(taken.last == Data([0, 0, 0, 2, 1]))
     }
 
     @Test func theServerIsAnsweredOnceAndOnlyAfterThePageHasDrawn() {
-        let queue = BrowserFrameQueue()
+        let queue = openQueue()
         var answers: [Bool] = []
         queue.offer(Self.message) { answers.append($0) }
-        queue.next { _ in }
+        queue.next(for: Self.page) { _ in true }
         #expect(answers.isEmpty)
         queue.drawn(id: 1, isDrawn: true)
         queue.drawn(id: 1, isDrawn: false)
@@ -418,11 +431,15 @@ struct SharedBrowserFrameTests {
     }
 
     @Test func aStreamThatEndsReleasesTheWaitingPageAndForgetsItsFrames() {
-        let queue = BrowserFrameQueue()
+        let queue = openQueue()
         var answers: [Bool] = []
         var released = 0
-        queue.next { if $0 == nil { released += 1 } }
-        queue.next { if $0 == nil { released += 1 } }
+        for _ in 0..<2 {
+            queue.next(for: Self.page) { frame in
+                if frame == nil { released += 1 }
+                return true
+            }
+        }
         #expect(released == 1, "a second reader takes the place of the first")
         queue.clear()
         #expect(released == 2)
@@ -431,8 +448,50 @@ struct SharedBrowserFrameTests {
         queue.drawn(id: 1, isDrawn: true)
         #expect(answers.isEmpty)
         var next: BrowserFrame? = nil
-        queue.next { next = $0 }
+        queue.next(for: Self.page) {
+            next = $0
+            return true
+        }
         #expect(next == nil)
+    }
+
+    @Test func aFrameNobodyTookGoesToTheNextReaderAheadOfLaterOnes() {
+        let queue = openQueue()
+        var given: [Int] = []
+        let stopped = queue.next(for: Self.page) { frame in
+            given.append(frame?.id ?? 0)
+            return true
+        }
+        queue.cancel(stopped)
+        queue.next(for: Self.page) { _ in false }
+        queue.offer(Self.message) { _ in }
+        queue.offer(Self.message) { _ in }
+        #expect(given.isEmpty)
+        for _ in 0..<2 {
+            queue.next(for: Self.page) { frame in
+                given.append(frame?.id ?? 0)
+                return true
+            }
+        }
+        #expect(given == [1, 2])
+    }
+
+    @Test func aPageThatWasReplacedNeitherTakesAFrameNorPushesOutTheNewPage() {
+        let queue = openQueue()
+        queue.open(for: "renderer#1")
+        var given: [Int] = []
+        queue.next(for: "renderer#1") { frame in
+            given.append(frame?.id ?? 0)
+            return true
+        }
+        var old: [Int] = []
+        queue.next(for: Self.page) { frame in
+            old.append(frame?.id ?? 0)
+            return true
+        }
+        #expect(old == [0])
+        queue.offer(Self.message) { _ in }
+        #expect(given == [1])
     }
 }
 
@@ -516,7 +575,10 @@ struct SharedBrowserCallTests {
 
         var body: Data? = nil
         session.browserPage.setOnScreen(true)
-        session.browserPage.frames.next { body = $0?.body }
+        session.browserPage.frames.next(for: session.browserPage.model.pageKey) {
+            body = $0?.body
+            return true
+        }
         viewModel.socketManager.onBrowserFrame?(Data([9, 8])) { _ in }
         #expect(body?.suffix(2) == Data([9, 8]))
 

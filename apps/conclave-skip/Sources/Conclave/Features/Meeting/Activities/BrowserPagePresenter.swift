@@ -396,6 +396,7 @@ final class BrowserPagePresenter {
             let couldUse = model.canUse
             let wasSharing = model.isYouSharing
             model = next
+            frames.open(for: next.pageKey)
             if next.canUse != couldUse || next.isYouSharing != wasSharing {
                 tell(BrowserPageOrder.use(canUse: next.canUse, isSharer: next.isYouSharing))
             }

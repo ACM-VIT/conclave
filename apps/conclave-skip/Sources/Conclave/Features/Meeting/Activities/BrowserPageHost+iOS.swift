@@ -29,6 +29,7 @@ final class BrowserPageHost: UIView, BrowserPageSurface {
     private let page: BrowserPagePresenter
     private let field: BrowserKeyboardField
     private var web: WKWebView?
+    private var assets: BrowserPageAssets?
     private var key = ""
     private lazy var editMenu = UIEditMenuInteraction(delegate: nil)
     private let heldFeedback = UIImpactFeedbackGenerator(style: .medium)
@@ -70,6 +71,7 @@ final class BrowserPageHost: UIView, BrowserPageSurface {
             removeWeb()
             if !key.isEmpty { web = makeWeb(model) }
         }
+        assets?.sfuURL = model.assetsURL
         if isTyping != field.isFirstResponder {
             DispatchQueue.main.async { [self] in
                 _ = page.isTyping ? field.becomeFirstResponder() : field.resignFirstResponder()
@@ -124,8 +126,9 @@ final class BrowserPageHost: UIView, BrowserPageSurface {
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.preferences.isTextInteractionEnabled = false
         configuration.dataDetectorTypes = []
-        configuration.setURLSchemeHandler(BrowserPageAssets(frames: page.frames, sfuURL: model.assetsURL),
-                                          forURLScheme: BrowserPageAddress.iosScheme)
+        let assets = BrowserPageAssets(frames: page.frames, pageKey: model.pageKey, sfuURL: model.assetsURL)
+        self.assets = assets
+        configuration.setURLSchemeHandler(assets, forURLScheme: BrowserPageAddress.iosScheme)
         for name in [BrowserPageAddress.pagePort, BrowserPageAddress.inputPort] {
             configuration.userContentController.add(self, contentWorld: .page, name: name)
         }
@@ -150,6 +153,7 @@ final class BrowserPageHost: UIView, BrowserPageSurface {
         web.stopLoading()
         web.removeFromSuperview()
         self.web = nil
+        assets = nil
     }
 }
 
@@ -288,11 +292,14 @@ final class BrowserPageAssets: NSObject, WKURLSchemeHandler {
     }(), delegate: BrowserAssetRedirects(), delegateQueue: nil)
 
     private let frames: BrowserFrameQueue
-    private let sfuURL: String
+    private let pageKey: String
+    var sfuURL: String
     private var waiting: [ObjectIdentifier: WKURLSchemeTask] = [:]
+    private var frameTickets: [ObjectIdentifier: Int] = [:]
 
-    init(frames: BrowserFrameQueue, sfuURL: String) {
+    init(frames: BrowserFrameQueue, pageKey: String, sfuURL: String) {
         self.frames = frames
+        self.pageKey = pageKey
         self.sfuURL = sfuURL
     }
 
@@ -305,12 +312,14 @@ final class BrowserPageAssets: NSObject, WKURLSchemeHandler {
             let file = Bundle.module.url(forResource: BrowserPageAddress.resource, withExtension: "html")
             answer(id, file.flatMap { try? Data(contentsOf: $0) }, type: "text/html; charset=utf-8")
         case .nextFrame:
-            frames.next { [weak self] frame in
-                self?.answer(id, frame.map(\.body) ?? Data(), type: "application/octet-stream")
+            let ticket = frames.next(for: pageKey) { [weak self] frame in
+                self?.answer(id, frame.map(\.body) ?? Data(), type: "application/octet-stream") ?? false
             }
+            if waiting[id] != nil { frameTickets[id] = ticket }
         case .asset(let path):
             guard let address = BrowserPageAddress.assetURL(sfuURL: sfuURL, path: path), let source = URL(string: address) else {
-                return answer(id, nil, type: "")
+                answer(id, nil, type: "")
+                return
             }
             Self.store.dataTask(with: source) { [weak self] data, response, _ in
                 let isGood = (response as? HTTPURLResponse)?.statusCode == 200 && (data?.count ?? 0) <= Self.largestAsset
@@ -324,16 +333,21 @@ final class BrowserPageAssets: NSObject, WKURLSchemeHandler {
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
-        waiting[ObjectIdentifier(task)] = nil
+        let id = ObjectIdentifier(task)
+        waiting[id] = nil
+        if let ticket = frameTickets.removeValue(forKey: id) { frames.cancel(ticket) }
     }
 
-    private func answer(_ id: ObjectIdentifier, _ body: Data?, type: String) {
+    @discardableResult
+    private func answer(_ id: ObjectIdentifier, _ body: Data?, type: String) -> Bool {
+        frameTickets[id] = nil
         guard let task = waiting.removeValue(forKey: id), let url = task.request.url,
               let response = HTTPURLResponse(url: url, statusCode: body == nil ? 404 : 200, httpVersion: "HTTP/1.1",
-                                             headerFields: ["Content-Type": type, "Cache-Control": "no-store"]) else { return }
+                                             headerFields: ["Content-Type": type, "Cache-Control": "no-store"]) else { return false }
         task.didReceive(response)
         task.didReceive(body ?? Data())
         task.didFinish()
+        return true
     }
 }
 

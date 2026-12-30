@@ -11,38 +11,53 @@ struct BrowserFrame {
     }
 }
 
+struct BrowserFrameReader {
+    let ticket: Int
+    let take: (BrowserFrame?) -> Bool
+}
+
 final class BrowserFrameQueue {
     private let lock = NSLock()
+    private var pageKey = ""
     private var waiting: [BrowserFrame] = []
     private var answers: [Int: (Bool) -> Void] = [:]
-    private var reader: ((BrowserFrame?) -> Void)? = nil
+    private var reader: BrowserFrameReader? = nil
+    private var isDelivering = false
+    private var stream = 0
     private var lastId = 0
+    private var lastTicket = 0
 
     func offer(_ message: Data, answer: @escaping (Bool) -> Void) {
         lock.lock()
         lastId += 1
-        let frame = BrowserFrame(id: lastId, message: message)
-        answers[frame.id] = answer
-        let ready = reader
-        reader = nil
-        if ready == nil { waiting.append(frame) }
+        waiting.append(BrowserFrame(id: lastId, message: message))
+        answers[lastId] = answer
         lock.unlock()
-        ready?(frame)
+        deliver()
     }
 
-    func next(_ deliver: @escaping (BrowserFrame?) -> Void) {
+    @discardableResult
+    func next(for key: String, take: @escaping (BrowserFrame?) -> Bool) -> Int {
         lock.lock()
-        let replaced = reader
-        reader = nil
-        var frame: BrowserFrame? = nil
-        if waiting.isEmpty {
-            reader = deliver
-        } else {
-            frame = waiting.removeFirst()
+        if key != pageKey {
+            lock.unlock()
+            _ = take(nil)
+            return 0
         }
+        lastTicket += 1
+        let ticket = lastTicket
+        let replaced = reader
+        reader = BrowserFrameReader(ticket: ticket, take: take)
         lock.unlock()
-        replaced?(nil)
-        if let frame { deliver(frame) }
+        if let replaced { _ = replaced.take(nil) }
+        deliver()
+        return ticket
+    }
+
+    func cancel(_ ticket: Int) {
+        lock.lock()
+        if reader?.ticket == ticket { reader = nil }
+        lock.unlock()
     }
 
     func drawn(id: Int, isDrawn: Bool) {
@@ -53,14 +68,42 @@ final class BrowserFrameQueue {
         answer?(isDrawn)
     }
 
+    func open(for key: String) {
+        lock.lock()
+        let isSame = key == pageKey
+        pageKey = key
+        lock.unlock()
+        if !isSame { clear() }
+    }
+
     func clear() {
         lock.lock()
         let left = reader
         reader = nil
         waiting = []
         answers = [:]
+        stream += 1
         lock.unlock()
-        left?(nil)
+        if let left { _ = left.take(nil) }
+    }
+
+    private func deliver() {
+        lock.lock()
+        guard !isDelivering, !waiting.isEmpty, let ready = reader else {
+            lock.unlock()
+            return
+        }
+        isDelivering = true
+        reader = nil
+        let frame = waiting.removeFirst()
+        let from = stream
+        lock.unlock()
+        let isTaken = ready.take(frame)
+        lock.lock()
+        isDelivering = false
+        if !isTaken && from == stream { waiting.insert(frame, at: 0) }
+        lock.unlock()
+        deliver()
     }
 }
 

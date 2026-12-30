@@ -246,6 +246,21 @@ describe("touch", () => {
     expect(sent).toEqual([]);
   });
 
+  it("zooms in and out of the fitted size when the fingers move a little at a time", () => {
+    point("pointerdown", 180, 300);
+    point("pointerdown", 220, 300, { id: 2 });
+    for (let step = 1; step <= 160; step += 1) {
+      point("pointermove", 180 - step / 4, 300);
+      point("pointermove", 220 + step / 4, 300, { id: 2 });
+    }
+    expect(shown().scale).toBeCloseTo(FIT * 3, 5);
+    for (let step = 159; step >= 0; step -= 1) {
+      point("pointermove", 180 - step / 4, 300);
+      point("pointermove", 220 + step / 4, 300, { id: 2 });
+    }
+    expect(shown().scale).toBeCloseTo(FIT, 5);
+  });
+
   it("selects text when a held finger moves, then asks for the menu", () => {
     const from = pageAt(100, 300);
     const to = pageAt(200, 300);

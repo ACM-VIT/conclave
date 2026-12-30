@@ -1226,7 +1226,8 @@ internal class SocketIOManager {
     }
 
     internal fun sendBrowserInput(inputs: String) {
-        if (shouldEmitFireAndForget()) socket?.emit(SocketEvent.browserInput, JSONArray(inputs))
+        val list = runCatching { JSONArray(inputs) }.getOrNull() ?: return
+        if (shouldEmitFireAndForget()) socket?.emit(SocketEvent.browserInput, list)
     }
 
     internal fun resizeBrowser(width: Int, height: Int) {
