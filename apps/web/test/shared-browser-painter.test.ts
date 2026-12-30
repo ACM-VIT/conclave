@@ -146,6 +146,25 @@ it("shows the page without a font that is slow, then draws it again when it come
   expect(engine.copies[1]?.fonts).toEqual(["/fonts/big.ttf"]);
 });
 
+it("asks for a font again after it could not be loaded", async () => {
+  await painter.paint(frame("scene zero", { isReset: true }));
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  engine.wantedFonts = ["/fonts/late.ttf"];
+  answer = async () => new Response("busy", { status: 503 });
+  const drawing = painter.paint(frame("scene one", { isReset: true, sceneId: 2 }, "text"));
+  for (let second = 0; second < 10; second += 1) {
+    await vi.advanceTimersByTimeAsync(1_000);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  await expect(drawing).resolves.toBe(true);
+  expect(engine.copies[1]?.fonts).toEqual([]);
+
+  answer = async () => new Response("font");
+  await vi.advanceTimersByTimeAsync(15_000);
+  await vi.waitFor(() => expect(engine.copies[1]?.fonts).toEqual(["/fonts/late.ttf"]));
+  expect(engine.drawn.at(-1)).toBe("scene one");
+});
+
 it("asks for everything again after a failed drawing and gives up at the third", async () => {
   engine.isBroken = true;
   await expect(painter.paint(frame("scene one", { isReset: true }))).resolves.toBe(false);
