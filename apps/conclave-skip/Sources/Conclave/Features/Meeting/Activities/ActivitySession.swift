@@ -13,6 +13,8 @@ final class ActivitySession {
 
     @ObservationIgnored let browser: BrowserStagePresenter
 
+    @ObservationIgnored let browserPage: BrowserPagePresenter
+
     @ObservationIgnored let answersConsent: GameAnswersConsent
 
     private(set) var appCardPhase: ActivityCardPhase = ActivityCardPhase.opening
@@ -27,6 +29,7 @@ final class ActivitySession {
         self.games = GameStagePresenter()
         self.appHost = AppHostPresenter()
         self.browser = BrowserStagePresenter()
+        self.browserPage = BrowserPagePresenter()
         self.answersConsent = GameAnswersConsent(consent: shell.aiConsent)
         answersConsent.onListedOnlyChanged = { [weak self] listedOnly in
             self?.games.setCountsListedOnly(listedOnly)
@@ -100,6 +103,7 @@ final class ActivitySession {
         answersConsent.reset()
         appHost.reset()
         browser.reset()
+        browserPage.reset()
         if appCardPhase != ActivityCardPhase.opening { appCardPhase = ActivityCardPhase.opening }
         if browserCardPhase != ActivityCardPhase.opening { browserCardPhase = ActivityCardPhase.opening }
     }

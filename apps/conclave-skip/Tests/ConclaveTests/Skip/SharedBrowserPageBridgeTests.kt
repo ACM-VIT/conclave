@@ -1,0 +1,176 @@
+package conclave.module
+
+import android.net.Uri
+import android.webkit.WebResourceRequest
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import skip.foundation.Data
+import skip.foundation.JSONDecoder
+
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [28])
+class SharedBrowserPageBridgeTests {
+    private val renderer = "a".repeat(64)
+
+    private fun page(status: SharedBrowserStatus = SharedBrowserStatus.live, access: SharedBrowserAccess = SharedBrowserAccess.everyone) =
+        SharedBrowserPageState(status = status, title = "Example", loading = false, canGoBack = true, canGoForward = false, access = access,
+            renderer = renderer)
+
+    private fun inputs(connected: Boolean = true, host: Boolean = false, sharing: Boolean = false, page: SharedBrowserPageState = page(),
+        pointers: skip.lib.Array<BrowserPointer> = skip.lib.arrayOf()) =
+        BrowserPageInputs(callSession = 1, isActive = true, isConnected = connected, isHost = host, isObserver = false,
+            address = "https://www.example.com/docs", sharerName = "Avery", isYouSharing = sharing, page = page,
+            pointers = pointers, assetsURL = "https://sfu.example")
+
+    private fun request(url: String): WebResourceRequest = object : WebResourceRequest {
+        override fun getUrl(): Uri = Uri.parse(url)
+        override fun isForMainFrame() = false
+        override fun isRedirect() = false
+        override fun hasGesture() = false
+        override fun getMethod() = "GET"
+        override fun getRequestHeaders() = emptyMap<String, String>()
+    }
+
+    private fun assets(frames: BrowserFrameQueue = BrowserFrameQueue(), sfuURL: String = "") =
+        BrowserPageAssets(RuntimeEnvironment.getApplication(), frames, sfuURL)
+
+    private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+    @Test fun theServersStateIsRead() {
+        val json = "{\"active\":true,\"url\":\"https://example.com/\",\"controllerUserId\":\"person_1\",\"provider\":\"kitesurf\"," +
+            "\"roomId\":\"r\",\"page\":{\"status\":\"reconnecting\",\"title\":\"Example Domain\",\"loading\":true,\"canGoBack\":true," +
+            "\"canGoForward\":false,\"access\":\"sharer\",\"renderer\":\"$renderer\"}}"
+        val state = JSONDecoder().decode(BrowserStateNotification::class, from = Data(platformValue = json.toByteArray(Charsets.UTF_8)))
+        assertNull(state.noVncUrl)
+        assertEquals(SharedBrowserPageState(status = SharedBrowserStatus.reconnecting, title = "Example Domain", loading = true,
+            canGoBack = true, canGoForward = false, access = SharedBrowserAccess.sharer, renderer = renderer), state.page)
+    }
+
+    @Test fun aFrameReachesTheWebViewWithItsNumberInFrontAndItsBytesUntouched() {
+        val frames = BrowserFrameQueue()
+        val response = assets(frames).answer(request("https://appassets.androidplatform.net/frames/next"))
+        val read = CompletableFuture<ByteArray>()
+        thread { read.complete(response.data.readBytes()) }
+        Thread.sleep(50)
+        assertFalse("the web view waits for the next frame", read.isDone)
+        var answer: Boolean? = null
+        frames.offer(Data(platformValue = bytes(75, 0, 1, 255, 10, 13, 0))) { answer = it }
+        assertArrayEquals(bytes(0, 0, 0, 1, 75, 0, 1, 255, 10, 13, 0), read.get(5, TimeUnit.SECONDS))
+        assertNull("nothing is acknowledged before it is drawn", answer)
+        frames.drawn(id = 1, isDrawn = true)
+        assertEquals(true, answer)
+    }
+
+    @Test fun closingTheStreamReleasesTheWaitingRequest() {
+        val frames = BrowserFrameQueue()
+        val response = assets(frames).answer(request("https://appassets.androidplatform.net/frames/next"))
+        val read = CompletableFuture<ByteArray>()
+        thread { read.complete(response.data.readBytes()) }
+        frames.clear()
+        assertEquals(0, read.get(5, TimeUnit.SECONDS).size)
+    }
+
+    @Test fun thePageGetsTheRendererFromTheServerAndNothingElse() {
+        ServerSocket(0, 5, InetAddress.getLoopbackAddress()).use { server ->
+            val asked = CompletableFuture<String>()
+            thread {
+                server.accept().use { socket ->
+                    asked.complete(socket.getInputStream().bufferedReader().readLine())
+                    socket.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc".toByteArray())
+                }
+            }
+            val assets = assets(sfuURL = "http://127.0.0.1:${server.localPort}/?token=secret")
+            val wasm = assets.answer(request("https://appassets.androidplatform.net/browser/renderer/$renderer.wasm"))
+            assertEquals("application/wasm", wasm.mimeType)
+            assertArrayEquals("abc".toByteArray(), wasm.data.readBytes())
+            assertEquals("GET /browser/renderer/$renderer.wasm HTTP/1.1", asked.get(5, TimeUnit.SECONDS))
+            for (url in listOf("https://appassets.androidplatform.net/health", "https://example.com/frames/next",
+                "http://appassets.androidplatform.net/frames/next", "https://appassets.androidplatform.net/browser/fonts/%2e%2e%2fstate")) {
+                assertEquals(url, 404, assets.answer(request(url)).statusCode)
+            }
+        }
+    }
+
+    @Test fun whatTheKeyboardDidBecomesTextAndKeys() {
+        val start = BrowserTyping.guardText
+        fun typed(before: String, after: String): List<BrowserPageOrder> =
+            BrowserTyping.orders(BrowserTyping.change(from = before, to = after)).toList()
+        val backspace = BrowserPageOrder.key(BrowserPageKey.backspace)
+        assertEquals(listOf(BrowserPageOrder.text("h")), typed(start, start + "h"))
+        assertEquals(listOf(backspace, backspace, BrowserPageOrder.text("he ")), typed(start + "teh", start + "the "))
+        assertEquals(listOf(backspace), typed(start, ""))
+        assertEquals(listOf(BrowserPageOrder.text("one"), BrowserPageOrder.key(BrowserPageKey.enter), BrowserPageOrder.text("two")),
+            typed(start, start + "one\ntwo"))
+        assertEquals("one emoji is one key", listOf(backspace), typed(start + "a\uD83D\uDC4D", start + "a"))
+        assertEquals(listOf(BrowserPageOrder.text("\uD83D\uDC4D\u00E9")), typed(start + "a", start + "a\uD83D\uDC4D\u00E9"))
+    }
+
+    @Test fun onlyMeLeavesOthersWithoutControlsAndTheHostWithTheMenu() {
+        val presenter = BrowserPagePresenter()
+        val commands = mutableListOf<BrowserPageCommand>()
+        presenter.onCommand = { commands.add(it) }
+        presenter.setOnScreen(true)
+        presenter.apply(inputs(host = true, page = page(access = SharedBrowserAccess.sharer)))
+        assertEquals(1, commands.size)
+        assertTrue(commands.first() is BrowserPageCommand.WatchCase)
+        assertFalse(presenter.model.canUse || presenter.model.canGoBack || presenter.open("example.org"))
+        presenter.setAccess(SharedBrowserAccess.everyone)
+        assertEquals(BrowserPageCommand.setAccess(SharedBrowserAccess.everyone), commands.last())
+        presenter.apply(inputs(sharing = true, page = page(access = SharedBrowserAccess.sharer)))
+        assertTrue(presenter.model.canUse && presenter.open("example.org"))
+        assertEquals(BrowserPageCommand.navigate("https://example.org"), commands.last())
+        assertEquals("example.org", presenter.model.site)
+    }
+
+    @Test fun cursorsReachThePageWithNamesAndColoursOfTheTiles() {
+        val list = JSONObject("{\"owners\":[{\"key\":7,\"userId\":\"person_maya\"}]}").toString()
+        val owner = JSONDecoder().decode(SharedBrowserCursorOwners::class, from = Data(platformValue = list.toByteArray(Charsets.UTF_8))).owners[0]
+        assertEquals(SharedBrowserCursorOwner(key = 7, userId = "person_maya"), owner)
+        val pointer = BrowserPointer.make(key = owner.key, name = "Maya", userId = owner.userId)
+        val tile = ConclaveAvatarIdentity.make(name = "Maya", id = "person_maya").fill
+        assertEquals("rgb(${(tile shr 16) and 255}, ${(tile shr 8) and 255}, ${tile and 255})", pointer.color)
+
+        val presenter = BrowserPagePresenter()
+        val orders = mutableListOf<JSONObject>()
+        presenter.setOnScreen(true)
+        presenter.apply(inputs(pointers = skip.lib.arrayOf(pointer)))
+        presenter.pageStarted(key = presenter.model.pageKey) { orders.add(JSONObject(it)) }
+        val told = orders.first { it.getString("type") == "cursorOwners" }.getJSONArray("owners").getJSONObject(0)
+        assertEquals("Maya", told.getString("name"))
+        assertEquals(7, told.getInt("key"))
+        presenter.showCursors("[[7,640,480,1,0]]")
+        assertEquals(640, orders.last().getJSONArray("cursors").getJSONArray(0).getInt(1))
+        presenter.cut()
+        presenter.copyAnswered("a \"word\"", isCut = true)
+        assertEquals("a \"word\"", orders.last { it.getString("type") == "cut" }.getString("text"))
+    }
+
+    @Test fun eachStateHasItsWords() {
+        val presenter = BrowserPagePresenter()
+        presenter.setOnScreen(true)
+        presenter.apply(inputs())
+        assertEquals("br_opening", browserPageNoticeResource(presenter.model.notice))
+        presenter.heard("{\"type\":\"shown\"}", key = presenter.model.pageKey)
+        assertNull(browserPageNoticeResource(presenter.model.notice))
+        assertEquals("br_copied", browserPageChipResource(presenter.model, BrowserPageNote.copied))
+        assertFalse(presenter.open("two words"))
+        assertEquals("br_err_spaces", browserPageChipResource(presenter.model, BrowserPageNote.copied))
+        presenter.clearProblem()
+        presenter.apply(inputs(page = page(SharedBrowserStatus.failed)))
+        assertEquals("br_unreachable", browserPageNoticeResource(presenter.model.notice))
+    }
+}

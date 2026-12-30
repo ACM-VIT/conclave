@@ -127,6 +127,13 @@ internal object SocketEvent {
 
     val browserGetCapabilities = SfuClientEvent.browserGetCapabilities.rawValue
     val browserActivity = SfuClientEvent.browserActivity.rawValue
+    val browserWatch = SfuClientEvent.browserWatch.rawValue
+    val browserUnwatch = SfuClientEvent.browserUnwatch.rawValue
+    val browserInput = SfuClientEvent.browserInput.rawValue
+    val browserResize = SfuClientEvent.browserResize.rawValue
+    val browserControl = SfuClientEvent.browserControl.rawValue
+    val browserSetAccess = SfuClientEvent.browserSetAccess.rawValue
+    val browserCopy = SfuClientEvent.browserCopy.rawValue
     val appsOpen = SfuClientEvent.appsOpen.rawValue
     val appsClose = SfuClientEvent.appsClose.rawValue
     val appsLock = SfuClientEvent.appsLock.rawValue
@@ -212,6 +219,9 @@ internal object SocketEvent {
     val webinarStageInviteUsed = SfuServerEvent.webinarStageInviteUsed.rawValue
     val browserState = SfuServerEvent.browserState.rawValue
     val browserClosed = SfuServerEvent.browserClosed.rawValue
+    val browserFrame = SfuServerEvent.browserFrame.rawValue
+    val browserCursorOwners = SfuServerEvent.browserCursorOwners.rawValue
+    val browserCursors = SfuServerEvent.browserCursors.rawValue
     val appsState = SfuServerEvent.appsState.rawValue
     val appsYjsServerUpdate = SfuServerEvent.appsYjsUpdate.rawValue
     val appsServerAwareness = SfuServerEvent.appsAwareness.rawValue
@@ -283,6 +293,9 @@ internal class SocketIOManager {
     internal var onWebinarStageInviteUsed: ((WebinarStageInviteUsedNotification) -> Unit)? = null
     internal var onBrowserState: ((BrowserStateNotification) -> Unit)? = null
     internal var onBrowserClosed: ((BrowserClosedNotification) -> Unit)? = null
+    internal var onBrowserFrame: ((Data, (Boolean) -> Unit) -> Unit)? = null
+    internal var onBrowserCursorOwners: ((skip.lib.Array<SharedBrowserCursorOwner>) -> Unit)? = null
+    internal var onBrowserCursors: ((String) -> Unit)? = null
     internal var onAppsState: ((AppsStateNotification) -> Unit)? = null
     internal var onAppsYjsUpdate: ((AppsYjsUpdateNotification) -> Unit)? = null
     internal var onAppsAwareness: ((AppsAwarenessNotification) -> Unit)? = null
@@ -1199,6 +1212,38 @@ internal class SocketIOManager {
 
     internal suspend fun closeBrowser() {
         emitAckOnly(SocketEvent.browserClose, timeoutMs = SharedBrowserTimeouts.commandAckMillis.toLong())
+    }
+
+    internal val connectedSfuURL: String
+        get() = activeSfuURL ?: ""
+
+    internal suspend fun watchBrowser() {
+        emitAckOnly(SocketEvent.browserWatch)
+    }
+
+    internal fun unwatchBrowser() {
+        if (shouldEmitFireAndForget()) socket?.emit(SocketEvent.browserUnwatch)
+    }
+
+    internal fun sendBrowserInput(inputs: String) {
+        if (shouldEmitFireAndForget()) socket?.emit(SocketEvent.browserInput, JSONArray(inputs))
+    }
+
+    internal fun resizeBrowser(width: Int, height: Int) {
+        if (shouldEmitFireAndForget()) socket?.emit(SocketEvent.browserResize, JSONObject().put("width", width).put("height", height))
+    }
+
+    internal suspend fun controlBrowser(action: String) {
+        emit(SocketEvent.browserControl, SharedBrowserControlRequest(action = action))
+    }
+
+    internal suspend fun setBrowserAccess(access: SharedBrowserAccess) {
+        emit(SocketEvent.browserSetAccess, SharedBrowserAccessRequest(access = access))
+    }
+
+    internal suspend fun copyFromBrowser(): String {
+        val data = emitAckOnly(SocketEvent.browserCopy)
+        return JSONDecoder().decode(SharedBrowserSelection::class, from = data).text ?: ""
     }
 
     internal fun sendBrowserActivity() {
@@ -3907,6 +3952,26 @@ internal class SocketIOManager {
             val notification = decode<BrowserStateNotification>(args.firstOrNull()) ?: return@Listener
             if (!eventRoomIdMatchesActiveOrPending(notification.roomId)) return@Listener
             onBrowserState?.invoke(notification)
+        })
+
+        socket.on(SocketEvent.browserFrame, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val message = args.firstOrNull() as? ByteArray ?: return@Listener
+            val ack = args.lastOrNull() as? io.socket.client.Ack ?: return@Listener
+            onBrowserFrame?.invoke(Data(platformValue = message)) { isDrawn -> ack.call(isDrawn) }
+        })
+
+        socket.on(SocketEvent.browserCursorOwners, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val list = JSONObject().put("owners", args.firstOrNull())
+            val owners = decode<SharedBrowserCursorOwners>(list)?.owners ?: return@Listener
+            onBrowserCursorOwners?.invoke(owners)
+        })
+
+        socket.on(SocketEvent.browserCursors, Emitter.Listener { args ->
+            if (this.socket !== socket) return@Listener
+            val cursors = args.firstOrNull() as? JSONArray ?: return@Listener
+            onBrowserCursors?.invoke(cursors.toString())
         })
 
         socket.on(SocketEvent.browserClosed, Emitter.Listener { args ->

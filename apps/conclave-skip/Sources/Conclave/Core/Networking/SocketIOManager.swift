@@ -168,6 +168,13 @@ private enum SocketEvent {
 
     static let browserGetCapabilities = SfuClientEvent.browserGetCapabilities.rawValue
     static let browserActivity = SfuClientEvent.browserActivity.rawValue
+    static let browserWatch = SfuClientEvent.browserWatch.rawValue
+    static let browserUnwatch = SfuClientEvent.browserUnwatch.rawValue
+    static let browserInput = SfuClientEvent.browserInput.rawValue
+    static let browserResize = SfuClientEvent.browserResize.rawValue
+    static let browserControl = SfuClientEvent.browserControl.rawValue
+    static let browserSetAccess = SfuClientEvent.browserSetAccess.rawValue
+    static let browserCopy = SfuClientEvent.browserCopy.rawValue
     static let appsOpen = SfuClientEvent.appsOpen.rawValue
     static let appsClose = SfuClientEvent.appsClose.rawValue
     static let appsLock = SfuClientEvent.appsLock.rawValue
@@ -253,6 +260,9 @@ private enum SocketEvent {
     static let webinarStageInviteUsed = SfuServerEvent.webinarStageInviteUsed.rawValue
     static let browserState = SfuServerEvent.browserState.rawValue
     static let browserClosed = SfuServerEvent.browserClosed.rawValue
+    static let browserFrame = SfuServerEvent.browserFrame.rawValue
+    static let browserCursorOwners = SfuServerEvent.browserCursorOwners.rawValue
+    static let browserCursors = SfuServerEvent.browserCursors.rawValue
     static let appsState = SfuServerEvent.appsState.rawValue
     static let appsYjsServerUpdate = SfuServerEvent.appsYjsUpdate.rawValue
     static let appsServerAwareness = SfuServerEvent.appsAwareness.rawValue
@@ -340,6 +350,9 @@ final class SocketIOManager {
     var onWebinarStageInviteUsed: ((WebinarStageInviteUsedNotification) -> Void)?
     var onBrowserState: ((BrowserStateNotification) -> Void)?
     var onBrowserClosed: ((BrowserClosedNotification) -> Void)?
+    var onBrowserFrame: ((Data, @escaping (Bool) -> Void) -> Void)?
+    var onBrowserCursorOwners: (([SharedBrowserCursorOwner]) -> Void)?
+    var onBrowserCursors: ((String) -> Void)?
     var onAppsState: ((AppsStateNotification) -> Void)?
     var onAppsYjsUpdate: ((AppsYjsUpdateNotification) -> Void)?
     var onAppsAwareness: ((AppsAwarenessNotification) -> Void)?
@@ -1211,13 +1224,50 @@ final class SocketIOManager {
                                   timeoutSeconds: SharedBrowserTimeouts.seconds(SharedBrowserTimeouts.commandAckMillis))
     }
 
+    var connectedSfuURL: String { activeSfuURL ?? "" }
+
+    func watchBrowser() async throws {
+        _ = try await emitAckOnly(event: SocketEvent.browserWatch)
+    }
+
+    func unwatchBrowser() {
+        emitToBrowser(SocketEvent.browserUnwatch)
+    }
+
+    func sendBrowserInput(_ inputs: String) {
+        guard let list = try? JSONSerialization.jsonObject(with: Data(inputs.utf8)) as? [[String: Any]] else { return }
+        emitToBrowser(SocketEvent.browserInput, list)
+    }
+
+    func resizeBrowser(width: Int, height: Int) {
+        guard let size = try? jsonObject(from: SharedBrowserPageSize(width: width, height: height)) else { return }
+        emitToBrowser(SocketEvent.browserResize, size)
+    }
+
+    func controlBrowser(_ action: String) async throws {
+        _ = try await emit(event: SocketEvent.browserControl, payload: SharedBrowserControlRequest(action: action))
+    }
+
+    func setBrowserAccess(_ access: SharedBrowserAccess) async throws {
+        _ = try await emit(event: SocketEvent.browserSetAccess, payload: SharedBrowserAccessRequest(access: access))
+    }
+
+    func copyFromBrowser() async throws -> String {
+        let data = try await emitAckOnly(event: SocketEvent.browserCopy)
+        return try JSONDecoder().decode(SharedBrowserSelection.self, from: data).text ?? ""
+    }
+
     func sendBrowserActivity() {
+        emitToBrowser(SocketEvent.browserActivity)
+    }
+
+    private func emitToBrowser(_ event: String, _ payload: SocketData...) {
         guard SocketFireAndForgetEmitPolicy.shouldEmit(
             isConnected: isConnected,
             activeRoomId: activeRoomId,
             hasSocket: socket != nil
         ) else { return }
-        socket?.emit(SocketEvent.browserActivity)
+        socket?.emit(event, with: payload, completion: nil)
     }
 
     func getAppsState() async throws -> AppsStateNotification {
@@ -2643,6 +2693,23 @@ final class SocketIOManager {
                   let notification = self.decode(BrowserStateNotification.self, from: first),
                   self.eventRoomIdMatchesActiveOrPending(notification.roomId) else { return }
             self.onBrowserState?(notification)
+        }
+
+        socket.on(SocketEvent.browserFrame) { [weak self] data, ack in
+            guard let self, self.socket === socket, let message = data.first as? Data else { return }
+            self.onBrowserFrame?(message) { isDrawn in ack.with(isDrawn) }
+        }
+
+        socket.on(SocketEvent.browserCursorOwners) { [weak self] data, _ in
+            guard let self, let first = data.first, self.socket === socket,
+                  let owners = self.decode([SharedBrowserCursorOwner].self, from: first) else { return }
+            self.onBrowserCursorOwners?(owners)
+        }
+
+        socket.on(SocketEvent.browserCursors) { [weak self] data, _ in
+            guard let self, self.socket === socket, let cursors = data.first as? [Any],
+                  let list = try? JSONSerialization.data(withJSONObject: cursors) else { return }
+            self.onBrowserCursors?(String(decoding: list, as: UTF8.self))
         }
 
         socket.on(SocketEvent.browserClosed) { [weak self] data, _ in

@@ -44,6 +44,9 @@ final class SocketIOManager {
     var onWebinarStageInviteUsed: ((WebinarStageInviteUsedNotification) -> Void)?
     var onBrowserState: ((BrowserStateNotification) -> Void)?
     var onBrowserClosed: ((BrowserClosedNotification) -> Void)?
+    var onBrowserFrame: ((Data, @escaping (Bool) -> Void) -> Void)?
+    var onBrowserCursorOwners: (([SharedBrowserCursorOwner]) -> Void)?
+    var onBrowserCursors: ((String) -> Void)?
     var onAppsState: ((AppsStateNotification) -> Void)?
     var onAppsYjsUpdate: ((AppsYjsUpdateNotification) -> Void)?
     var onAppsAwareness: ((AppsAwarenessNotification) -> Void)?
@@ -220,6 +223,14 @@ final class SocketIOManager {
     func navigateBrowser(url: String) async throws -> LaunchBrowserResponse { fatalError() }
     func closeBrowser() async throws { fatalError() }
     func sendBrowserActivity() { fatalError() }
+    var connectedSfuURL: String { fatalError() }
+    func watchBrowser() async throws { fatalError() }
+    func unwatchBrowser() { fatalError() }
+    func sendBrowserInput(_ inputs: String) { fatalError() }
+    func resizeBrowser(width: Int, height: Int) { fatalError() }
+    func controlBrowser(_ action: String) async throws { fatalError() }
+    func setBrowserAccess(_ access: SharedBrowserAccess) async throws { fatalError() }
+    func copyFromBrowser() async throws -> String { fatalError() }
     func getAppsState() async throws -> AppsStateNotification { fatalError() }
     func openApp(_ appId: String, expectedRevision: Int?, expectedRoomId: String?) async throws -> AppsOpenResponse { fatalError() }
     func closeApp(expectedRevision: Int?, expectedRoomId: String?) async throws -> AppsCloseResponse { fatalError() }

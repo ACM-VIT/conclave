@@ -36,6 +36,9 @@ struct ActivityStageCard: View {
                     AnyView(ActivityStageHeader(kind: kind, stage: stage, session: session, stacked: compact))
                 })
                 .modifier(KeyboardOverlapAvoidance(keyboardTopY: keyboard.keyboardTopY))
+            } else if kind == ActivityKind.browser.rawValue, let session, session.browserPage.model.isActive {
+                BrowserPageStage(page: session.browserPage, keyboardTopY: keyboard.keyboardTopY,
+                                 onShowVideo: { stage.setShowsVideoOverActivity(true) })
             } else {
                 VStack(spacing: 0) {
                     ActivityStageHeader(kind: kind, stage: stage, session: session)

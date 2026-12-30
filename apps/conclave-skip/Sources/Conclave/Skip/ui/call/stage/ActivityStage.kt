@@ -63,6 +63,8 @@ private fun ActivityStageCardContent(kind: String, stage: StagePresenter, sessio
             Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom))) {
                 ChessSceneBody(session.games, cardHeader = { compact -> ActivityStageHeader(kind, stage, session, compact) })
             }
+        } else if (activityStageKind(kind) == ActivityKind.browser && session != null && session.browserPage.model.isActive) {
+            BrowserPageStage(session.browserPage, onShowVideo = { stage.setShowsVideoOverActivity(true) })
         } else {
             Column(Modifier.fillMaxSize()) {
                 ActivityStageHeader(kind, stage, session)

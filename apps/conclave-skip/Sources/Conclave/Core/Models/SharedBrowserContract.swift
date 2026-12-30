@@ -16,6 +16,59 @@ struct BrowserCapabilitiesResponse: Codable, Equatable {
     }
 }
 
+enum SharedBrowserStatus: String, Codable, CaseIterable, Equatable {
+    case starting, live, reconnecting, failed
+}
+
+enum SharedBrowserAccess: String, Codable, CaseIterable, Equatable {
+    case everyone, sharer
+}
+
+struct SharedBrowserPageState: Codable, Equatable {
+    let status: SharedBrowserStatus
+    let title: String
+    let loading: Bool
+    let canGoBack: Bool
+    let canGoForward: Bool
+    let access: SharedBrowserAccess
+    let renderer: String?
+
+    static let empty = SharedBrowserPageState(status: SharedBrowserStatus.starting, title: "", loading: false, canGoBack: false,
+                                              canGoForward: false, access: SharedBrowserAccess.everyone, renderer: nil)
+}
+
+struct SharedBrowserPageSize: Codable, Equatable {
+    let width: Int
+    let height: Int
+}
+
+struct SharedBrowserControlRequest: Codable, Equatable {
+    let action: String
+}
+
+struct SharedBrowserAccessRequest: Codable, Equatable {
+    let access: SharedBrowserAccess
+}
+
+struct SharedBrowserSelection: Codable, Equatable {
+    let text: String?
+}
+
+struct SharedBrowserCursorOwner: Codable, Equatable {
+    let key: Int
+    let userId: String
+}
+
+struct SharedBrowserCursorOwners: Codable, Equatable {
+    let owners: [SharedBrowserCursorOwner]
+}
+
+enum SharedBrowserAccessPolicy {
+    static func mayUse(access: SharedBrowserAccess, isYouSharing: Bool, isObserver: Bool) -> Bool {
+        return !isObserver && (access == SharedBrowserAccess.everyone || isYouSharing)
+    }
+}
+
 enum SharedBrowserTimeouts {
 
     static let capabilitiesAckMillis = 22000
@@ -27,6 +80,12 @@ enum SharedBrowserTimeouts {
     static let heartbeatMillis = 30000
 
     static let firstFrameMillis = 20000
+
+    static let watchAgainMillis = 2000
+
+    static let sayReconnectingMillis = 1000
+
+    static let keepWatchingMillis = 5000
 
     static func seconds(_ millis: Int) -> Double {
         return Double(millis) / 1000.0
@@ -53,12 +112,7 @@ enum BrowserHeartbeatPolicy {
 }
 
 enum BrowserProviderPolicy {
-    static let kitesurf = "kitesurf"
     static let chromium = "chromium"
-
-    static func isKitesurf(_ provider: String) -> Bool {
-        return provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == kitesurf
-    }
 
     static func isChromium(_ provider: String) -> Bool {
         let value = provider.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
