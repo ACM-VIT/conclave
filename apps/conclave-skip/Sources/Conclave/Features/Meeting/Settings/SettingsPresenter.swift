@@ -55,24 +55,24 @@ enum SettingsPlatform: String, CaseIterable, Equatable {
 }
 
 enum SettingsSection: String, CaseIterable, Equatable {
-    case audio, video, captions, chat, host, general, account, about
+    case plain, you, everyone
 }
 
 enum SettingsRowID: String, CaseIterable, Equatable {
-    case output, microphone, noiseSuppression, testSound
-    case cameraFacing, mirror, cameraQuality, screenShareQuality, dataSaver, effects
-    case captions, captionStyle
-    case chatPreviews, playVoiceMessages, voiceMessages
-    case hostControls, knockSound, handSound
-    case connection, messageNotifications, callNotification, openLinks, alwaysShowControls, haptics
+    case microphone, output, camera, screenSharing, voiceMessages, notifications, connection, account, general
+    case hostControls, aiProviders
+    case noiseSuppression, cameraFacing, mirror, cameraQuality, dataSaver, captions
+    case messageNotifications, callNotification, chatPreviews, knockSound, handSound
+    case appearance, alwaysShowControls, haptics, captionStyle, openLinks
     case name, identity, signOut
-    case terms, privacy, support, crashReports, exportDiagnostics, version
+    case crashReports, exportDiagnostics, terms, privacy, support, version
 }
 
 struct SettingsRowSection: Equatable, Identifiable {
-    let id: String
     let section: SettingsSection
     let rows: [SettingsRowID]
+
+    var id: String { section.rawValue + "." + (rows.first?.rawValue ?? "") }
 }
 
 enum SettingsPreferenceID: String, CaseIterable, Equatable {
@@ -200,14 +200,12 @@ struct SettingsAudio: Equatable {
     let canRecordMicTest: Bool
     let micPhase: MicTestPhase
     let isMuted: Bool
-
-    let testGain: Double
     var recordingSecondsLeft: Int = 5
 
     static let empty = SettingsAudio(revision: 0, noiseSuppressionOn: true, noiseSuppression: SettingsCapability.available,
                                      noiseSuppressionReason: SettingsReason.none, speakerTest: SpeakerTestPhase.idle,
                                      micTest: SettingsCapability.available, micTestReason: SettingsReason.none,
-                                     canRecordMicTest: false, micPhase: MicTestPhase.idle, isMuted: true, testGain: 1.0)
+                                     canRecordMicTest: false, micPhase: MicTestPhase.idle, isMuted: true)
 }
 
 struct CameraLimitsModel: Equatable {
@@ -321,7 +319,6 @@ struct SettingsGeneral: Equatable {
 
     let hapticsOn: Bool
     let connection: ConnectionQualityLabel
-    let lowBandwidth: Bool
     let isRecovering: Bool
 
     let messageNotificationsOn: Bool
@@ -336,7 +333,7 @@ struct SettingsGeneral: Equatable {
     static let empty = SettingsGeneral(revision: 0, scope: SettingsScope.call, isAttendee: false, showsHostSection: false,
                                        hostReason: SettingsReason.none, hostAlertSoundsAvailable: false, knockSoundOn: false,
                                        handSoundOn: false, alwaysShowControls: false, hapticsOn: true,
-                                       connection: ConnectionQualityLabel.measuring, lowBandwidth: false, isRecovering: false,
+                                       connection: ConnectionQualityLabel.measuring, isRecovering: false,
                                        messageNotificationsOn: false, notificationPermission: NotificationPermission.notDetermined,
                                        callNotificationEnabled: true, linkVerification: LinkVerification.unknown,
                                        canExportDiagnostics: false)
@@ -380,7 +377,6 @@ struct SettingsInputs: Equatable {
     let flipFailed: Bool
     let liveNotes: LiveNotesState
     let connection: ConnectionQualityLabel
-    let lowBandwidth: Bool
     let savedDisplayName: String
     let isRenameDisabled: Bool
     let account: AccountKind
@@ -426,7 +422,7 @@ struct SettingsInputs: Equatable {
                      isCameraOff: Bool = true, isAudioOnly: Bool = false, isFrontCamera: Bool = true,
                      canFlipCamera: Bool = false, isFlipInFlight: Bool = false, flipFailed: Bool = false,
                      liveNotes: LiveNotesState = LiveNotesState.off,
-                     connection: ConnectionQualityLabel = ConnectionQualityLabel.measuring, lowBandwidth: Bool = false,
+                     connection: ConnectionQualityLabel = ConnectionQualityLabel.measuring,
                      savedDisplayName: String = "", isRenameDisabled: Bool = false, account: AccountKind = AccountKind.none,
                      accountName: String = "", accountEmail: String = "", accountProvider: String = "",
                      canRecordMicTest: Bool = false, noiseSuppressionLive: Bool = false, hostAlertSoundsAvailable: Bool = false,
@@ -443,7 +439,7 @@ struct SettingsInputs: Equatable {
                        isRecovering: isRecovering, isOffline: isOffline, isMuted: isMuted, isCameraOff: isCameraOff,
                        isAudioOnly: isAudioOnly, isFrontCamera: isFrontCamera, canFlipCamera: canFlipCamera,
                        isFlipInFlight: isFlipInFlight, flipFailed: flipFailed, liveNotes: liveNotes, connection: connection,
-                       lowBandwidth: lowBandwidth, savedDisplayName: savedDisplayName, isRenameDisabled: isRenameDisabled,
+                       savedDisplayName: savedDisplayName, isRenameDisabled: isRenameDisabled,
                        account: account, accountName: accountName, accountEmail: accountEmail,
                        accountProvider: accountProvider, canRecordMicTest: canRecordMicTest,
                        noiseSuppressionLive: noiseSuppressionLive, hostAlertSoundsAvailable: hostAlertSoundsAvailable,
@@ -472,7 +468,7 @@ enum SettingsCommandKind: String, CaseIterable, Equatable {
 
     case startMicTest, stopMicTest
 
-    case recordMicSample, replayMicSample, cancelMicSample, setTestGain
+    case recordMicSample, replayMicSample, cancelMicSample
 
     case showSystemMicModes
 
@@ -499,125 +495,118 @@ struct SettingsCommand: Equatable {
 }
 
 struct SettingsRowCapabilities: Equatable {
-    let noiseSuppression: Bool
-    let mirror: Bool
-    let cameraQuality: Bool
-    let screenShareQuality: Bool
-    let dataSaver: Bool
-    let effects: Bool
+    let screenSharing: Bool
     let hostAlertSounds: Bool
     let messageNotifications: Bool
     let callNotificationStatus: Bool
     let linkVerification: Bool
     let exportDiagnostics: Bool
     let attendeeChromeAutoHides: Bool
-    let hasAccountIdentity: Bool
     let isSignedIn: Bool
 
-    static func make(noiseSuppression: Bool = true, mirror: Bool = false, cameraQuality: Bool = false,
-                     screenShareQuality: Bool = false, dataSaver: Bool = false, effects: Bool = false,
-                     hostAlertSounds: Bool = false, messageNotifications: Bool = false, callNotificationStatus: Bool = false,
-                     linkVerification: Bool = false, exportDiagnostics: Bool = false, attendeeChromeAutoHides: Bool = false,
-                     hasAccountIdentity: Bool = false, isSignedIn: Bool = false) -> SettingsRowCapabilities {
-        SettingsRowCapabilities(noiseSuppression: noiseSuppression, mirror: mirror, cameraQuality: cameraQuality,
-                                screenShareQuality: screenShareQuality, dataSaver: dataSaver, effects: effects,
-                                hostAlertSounds: hostAlertSounds, messageNotifications: messageNotifications,
-                                callNotificationStatus: callNotificationStatus, linkVerification: linkVerification,
-                                exportDiagnostics: exportDiagnostics, attendeeChromeAutoHides: attendeeChromeAutoHides,
-                                hasAccountIdentity: hasAccountIdentity, isSignedIn: isSignedIn)
+    static func make(screenSharing: Bool = false, hostAlertSounds: Bool = false, messageNotifications: Bool = false,
+                     callNotificationStatus: Bool = false, linkVerification: Bool = false, exportDiagnostics: Bool = false,
+                     attendeeChromeAutoHides: Bool = false,
+                     isSignedIn: Bool = false) -> SettingsRowCapabilities {
+        SettingsRowCapabilities(screenSharing: screenSharing, hostAlertSounds: hostAlertSounds,
+                                messageNotifications: messageNotifications, callNotificationStatus: callNotificationStatus,
+                                linkVerification: linkVerification, exportDiagnostics: exportDiagnostics,
+                                attendeeChromeAutoHides: attendeeChromeAutoHides,
+                                isSignedIn: isSignedIn)
     }
 }
 
-enum SettingsRowPolicy {
-    static func sections(scope: SettingsScope, isAttendee: Bool, isHost: Bool, platform: SettingsPlatform,
-                         capabilities: SettingsRowCapabilities) -> [SettingsRowSection] {
-        let inCall = scope == SettingsScope.call
-        let attendee = inCall && isAttendee
-        let participant = inCall && !isAttendee
-        let android = platform == SettingsPlatform.android
-        var result: [SettingsRowSection] = []
+struct SettingsLayout: Equatable {
+    let scope: SettingsScope
+    let isAttendee: Bool
+    let isHost: Bool
+    let platform: SettingsPlatform
+    let capabilities: SettingsRowCapabilities
 
-        var audio: [SettingsRowID] = []
-        if participant {
-            audio.append(SettingsRowID.output)
-            audio.append(SettingsRowID.microphone)
+    private var isApp: Bool { scope == SettingsScope.app }
+    private var isWatching: Bool { !isApp && isAttendee }
+    private var isAndroid: Bool { platform == SettingsPlatform.android }
+
+    func sections(_ route: SettingsRoute = SettingsRoute.root) -> [SettingsRowSection] {
+        switch route {
+        case .root: return isApp || isWatching ? plain(rootGroups + generalGroups) : meetingSections
+        case .camera: return plain([[SettingsRowID.cameraFacing, SettingsRowID.mirror, SettingsRowID.cameraQuality]])
+        case .notifications: return plain(notificationGroups)
+        case .account: return plain(accountGroups)
+        case .general: return plain(generalGroups)
+        default: return []
         }
-        if !attendee && capabilities.noiseSuppression { audio.append(SettingsRowID.noiseSuppression) }
-        if participant { audio.append(SettingsRowID.testSound) }
-        result = appended(result, SettingsSection.audio, audio)
-
-        var video: [SettingsRowID] = []
-        if participant { video.append(SettingsRowID.cameraFacing) }
-        if !attendee && capabilities.mirror { video.append(SettingsRowID.mirror) }
-        if !attendee && capabilities.cameraQuality { video.append(SettingsRowID.cameraQuality) }
-        if participant && capabilities.screenShareQuality { video.append(SettingsRowID.screenShareQuality) }
-        if capabilities.dataSaver { video.append(SettingsRowID.dataSaver) }
-        if participant && capabilities.effects { video.append(SettingsRowID.effects) }
-        result = appended(result, SettingsSection.video, video)
-
-        var captions: [SettingsRowID] = []
-        if !attendee {
-            captions.append(SettingsRowID.captions)
-            if android { captions.append(SettingsRowID.captionStyle) }
-        }
-        result = appended(result, SettingsSection.captions, captions)
-
-        var chat: [SettingsRowID] = []
-        if !attendee {
-            chat.append(SettingsRowID.chatPreviews)
-            chat.append(SettingsRowID.playVoiceMessages)
-            chat.append(SettingsRowID.voiceMessages)
-        }
-        result = appended(result, SettingsSection.chat, chat)
-
-        var host: [SettingsRowID] = []
-        if participant && isHost {
-            host.append(SettingsRowID.hostControls)
-            if capabilities.hostAlertSounds {
-                host.append(SettingsRowID.knockSound)
-                host.append(SettingsRowID.handSound)
-            }
-        }
-        result = appended(result, SettingsSection.host, host)
-
-        var general: [SettingsRowID] = []
-        if participant { general.append(SettingsRowID.connection) }
-        if !attendee && capabilities.messageNotifications { general.append(SettingsRowID.messageNotifications) }
-        if !attendee && android && capabilities.callNotificationStatus { general.append(SettingsRowID.callNotification) }
-        if !attendee && android && capabilities.linkVerification { general.append(SettingsRowID.openLinks) }
-        if !attendee || capabilities.attendeeChromeAutoHides { general.append(SettingsRowID.alwaysShowControls) }
-        if !android { general.append(SettingsRowID.haptics) }
-        result = appended(result, SettingsSection.general, general)
-
-        var account: [SettingsRowID] = []
-        if participant {
-            account.append(SettingsRowID.name)
-            if capabilities.hasAccountIdentity { account.append(SettingsRowID.identity) }
-            if capabilities.isSignedIn { account.append(SettingsRowID.signOut) }
-        }
-        result = appended(result, SettingsSection.account, account)
-
-        var about: [SettingsRowID] = [SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support, SettingsRowID.crashReports]
-        if capabilities.exportDiagnostics { about.append(SettingsRowID.exportDiagnostics) }
-        about.append(SettingsRowID.version)
-        result = appended(result, SettingsSection.about, about)
-        return result
     }
 
-    static func rows(_ sections: [SettingsRowSection]) -> [SettingsRowID] {
+    func rows(_ route: SettingsRoute = SettingsRoute.root) -> [SettingsRowID] {
         var result: [SettingsRowID] = []
-        for section in sections {
+        for section in sections(route) {
             for row in section.rows { result.append(row) }
         }
         return result
     }
 
-    private static func appended(_ result: [SettingsRowSection], _ section: SettingsSection,
-                                 _ rows: [SettingsRowID]) -> [SettingsRowSection] {
-        if rows.isEmpty { return result }
-        var next = result
-        next.append(SettingsRowSection(id: section.rawValue, section: section, rows: rows))
-        return next
+    private var meetingSections: [SettingsRowSection] {
+        var you: [SettingsRowID] = [SettingsRowID.microphone, SettingsRowID.output, SettingsRowID.camera]
+        if capabilities.screenSharing { you.append(SettingsRowID.screenSharing) }
+        you.append(SettingsRowID.captions)
+        you.append(SettingsRowID.voiceMessages)
+        you.append(SettingsRowID.notifications)
+        you.append(SettingsRowID.connection)
+        you.append(SettingsRowID.account)
+        you.append(SettingsRowID.general)
+        var everyone: [SettingsRowID] = []
+        if isHost { everyone.append(SettingsRowID.hostControls) }
+        everyone.append(SettingsRowID.aiProviders)
+        return [SettingsRowSection(section: SettingsSection.you, rows: you),
+                SettingsRowSection(section: SettingsSection.everyone, rows: everyone)]
+    }
+
+    private var rootGroups: [[SettingsRowID]] {
+        if isWatching { return [[SettingsRowID.dataSaver]] }
+        return [[SettingsRowID.noiseSuppression, SettingsRowID.mirror, SettingsRowID.cameraQuality, SettingsRowID.dataSaver,
+                 SettingsRowID.captions],
+                [SettingsRowID.voiceMessages, SettingsRowID.notifications]]
+    }
+
+    private var notificationGroups: [[SettingsRowID]] {
+        var rows: [SettingsRowID] = []
+        if capabilities.messageNotifications { rows.append(SettingsRowID.messageNotifications) }
+        if isAndroid && capabilities.callNotificationStatus { rows.append(SettingsRowID.callNotification) }
+        rows.append(SettingsRowID.chatPreviews)
+        if !isApp && isHost && capabilities.hostAlertSounds {
+            rows.append(SettingsRowID.knockSound)
+            rows.append(SettingsRowID.handSound)
+        }
+        return [rows]
+    }
+
+    private var accountGroups: [[SettingsRowID]] {
+        if !capabilities.isSignedIn { return [[SettingsRowID.name]] }
+        return [[SettingsRowID.name, SettingsRowID.identity], [SettingsRowID.signOut]]
+    }
+
+    private var generalGroups: [[SettingsRowID]] {
+        var look: [SettingsRowID] = [SettingsRowID.appearance]
+        if !isWatching || capabilities.attendeeChromeAutoHides { look.append(SettingsRowID.alwaysShowControls) }
+        if !isAndroid { look.append(SettingsRowID.haptics) }
+        if isAndroid && !isWatching {
+            look.append(SettingsRowID.captionStyle)
+            if capabilities.linkVerification { look.append(SettingsRowID.openLinks) }
+        }
+        var about: [SettingsRowID] = [SettingsRowID.crashReports]
+        if capabilities.exportDiagnostics { about.append(SettingsRowID.exportDiagnostics) }
+        if !isApp { about += [SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support] }
+        about.append(SettingsRowID.version)
+        return [look, about]
+    }
+
+    private func plain(_ groups: [[SettingsRowID]]) -> [SettingsRowSection] {
+        var result: [SettingsRowSection] = []
+        for rows in groups where !rows.isEmpty {
+            result.append(SettingsRowSection(section: SettingsSection.plain, rows: rows))
+        }
+        return result
     }
 }
 
@@ -947,7 +936,7 @@ final class SettingsPresenter {
     private(set) var general: SettingsGeneral = SettingsGeneral.empty
     private(set) var account: SettingsAccount = SettingsAccount.empty
 
-    private(set) var sections: [SettingsRowSection] = []
+    private(set) var layout: SettingsLayout
 
     let micLevel = MicLevelMeter()
     let recorder = VoiceRecorderModel()
@@ -981,7 +970,6 @@ final class SettingsPresenter {
     @ObservationIgnored private var micPhase: MicTestPhase = MicTestPhase.idle
     @ObservationIgnored private var micRunToken = 0
     @ObservationIgnored private var micRunning = false
-    @ObservationIgnored private var testGain = 1.0
     @ObservationIgnored private var recordingSecondsLeft = 5
     @ObservationIgnored private var micPermissionDenied = false
     @ObservationIgnored private var signOutPending = false
@@ -1014,6 +1002,8 @@ final class SettingsPresenter {
         self.platform = platform
         self.defaults = defaults
         self.prefs = SettingsPreferenceValues.read(defaults: defaults)
+        self.layout = SettingsLayout(scope: scope, isAttendee: false, isHost: false, platform: platform,
+                                     capabilities: SettingsRowCapabilities.make())
         rebuild()
     }
 
@@ -1190,15 +1180,6 @@ final class SettingsPresenter {
         micPermissionDenied = permissionDenied
         micLevel.update(level)
         rebuildAudio()
-    }
-
-    func setTestGain(_ value: Double) {
-        guard audio.canRecordMicTest else { return }
-        let clamped = value < 0 ? 0.0 : (value > 2 ? 2.0 : value)
-        guard clamped != testGain else { return }
-        testGain = clamped
-        rebuildAudio()
-        dispatch(SettingsCommand.make(SettingsCommandKind.setTestGain, number: clamped))
     }
 
     @discardableResult
@@ -1625,7 +1606,6 @@ final class SettingsPresenter {
         micPermissionDenied = false
         signOutGeneration += 1
         signOutPending = false
-        testGain = 1.0
         recorder.reset()
         personalVoice = PersonalVoicePhase.unavailable
         stopPreview()
@@ -1697,31 +1677,23 @@ final class SettingsPresenter {
         rebuildChat()
         rebuildGeneral()
         rebuildAccount()
-        rebuildSections()
+        rebuildLayout()
     }
 
-    private func rebuildSections() {
-
+    private func rebuildLayout() {
         let capabilities = SettingsRowCapabilities.make(
-            noiseSuppression: audio.noiseSuppression != SettingsCapability.hidden,
-            mirror: true,
-            cameraQuality: true,
-            screenShareQuality: inputs.isScreenShareSupported,
-            dataSaver: true,
-
-            effects: EffectsAvailabilityPolicy.showsPanelEntry(EffectsAvailabilityPolicy.production(canShowSystemVideoEffects: false)),
+            screenSharing: inputs.isScreenShareSupported,
             hostAlertSounds: inputs.hostAlertSoundsAvailable,
             messageNotifications: inputs.messageNotificationsAvailable,
             callNotificationStatus: inputs.callNotificationStatusAvailable,
             linkVerification: inputs.linkVerificationAvailable,
             exportDiagnostics: inputs.canExportDiagnostics,
             attendeeChromeAutoHides: inputs.attendeeChromeAutoHides,
-            hasAccountIdentity: inputs.account != AccountKind.none,
             isSignedIn: inputs.account == AccountKind.signedIn
         )
-        let next = SettingsRowPolicy.sections(scope: scope, isAttendee: inputs.isAttendee, isHost: inputs.isHost,
-                                              platform: platform, capabilities: capabilities)
-        if next != sections { sections = next }
+        let next = SettingsLayout(scope: scope, isAttendee: inputs.isAttendee, isHost: inputs.isHost, platform: platform,
+                                  capabilities: capabilities)
+        if next != layout { layout = next }
     }
 
     private func makeAudio(revision: Int) -> SettingsAudio {
@@ -1737,7 +1709,6 @@ final class SettingsPresenter {
             canRecordMicTest: inCall && inputs.canRecordMicTest,
             micPhase: micPhase,
             isMuted: inputs.isMuted,
-            testGain: testGain,
             recordingSecondsLeft: recordingSecondsLeft
         )
     }
@@ -1849,7 +1820,6 @@ final class SettingsPresenter {
             alwaysShowControls: prefs.alwaysShowControls,
             hapticsOn: prefs.hapticsOn,
             connection: inputs.connection,
-            lowBandwidth: inputs.lowBandwidth,
             isRecovering: inputs.isRecovering || inputs.isOffline,
             messageNotificationsOn: inputs.messageNotificationsOn
                 && inputs.notificationPermission == NotificationPermission.granted,

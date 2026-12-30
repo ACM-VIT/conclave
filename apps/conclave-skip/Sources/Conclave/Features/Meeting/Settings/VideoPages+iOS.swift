@@ -2,39 +2,18 @@
 import SwiftUI
 import UIKit
 
-struct SettingsVideoPage<Route: Hashable>: View {
-    let route: SettingsRoute
-    let settings: SettingsPresenter
-    let link: (SettingsRoute) -> Route?
+struct SettingsCameraQualityPage<Route: Hashable>: View {
+    let context: SettingsContext<Route>
 
     var body: some View {
-        switch route {
-        case .cameraQuality:
-            SettingsCameraQualityPage(settings: settings, link: link)
-        case .cameraAdvanced:
-            SettingsAdvancedPage(settings: settings, isScreenShare: false)
-        case .screenShareQuality:
-            SettingsShareQualityPage(settings: settings, link: link)
-        case .screenShareAdvanced:
-            SettingsAdvancedPage(settings: settings, isScreenShare: true)
-        default:
-            SettingsConnectionPage(settings: settings)
-        }
-    }
-}
-
-private struct SettingsCameraQualityPage<Route: Hashable>: View {
-    let settings: SettingsPresenter
-    let link: (SettingsRoute) -> Route?
-
-    var body: some View {
+        let settings = context.settings
         let video = settings.video
         Form {
             Section {
                 Picker(SettingsCopy.rowTitle(.cameraQuality),
                        selection: Binding(get: { video.cameraPreset }, set: { settings.setCameraPreset($0) })) {
                     ForEach(video.presets, id: \.self) { preset in
-                        SettingsOptionLabel(title: SettingsCopy.cameraPreset(preset), detail: SettingsCopy.cameraPresetDetail(preset))
+                        SettingsOptionLabel(title: SettingsCopy.cameraPreset(preset), detail: SettingsCopy.cameraPresetDetail(preset, custom: video.custom))
                             .tag(preset)
                     }
                 }
@@ -43,84 +22,62 @@ private struct SettingsCameraQualityPage<Route: Hashable>: View {
                 .disabled(video.dataSaverOn)
                 .accessibilityIdentifier("settings.quality.presets")
             } footer: {
-                Text(SettingsCopy.cameraQualityFooter(video))
-                    .accessibilityIdentifier("settings.quality.footer")
+                if let note = SettingsCopy.cameraQualityNote(video) {
+                    Text(note).accessibilityIdentifier("settings.quality.footer")
+                }
             }
-            if let value = link(SettingsRoute.cameraAdvanced) {
+            if video.cameraPreset == NativeCameraQualityPreset.custom.rawValue {
                 Section {
-                    NavigationLink(value: value) {
-                        LabeledContent(ConclaveStrings.text("Advanced"), value: SettingsCopy.resolution(video.custom.resolution))
+                    NavigationLink(value: context.link(SettingsRoute.cameraAdvanced)) {
+                        Text(ConclaveStrings.text("Advanced"))
                     }
                     .disabled(video.dataSaverOn)
                     .accessibilityIdentifier("settings.quality.advanced")
                 }
             }
-            Section {
-                Button(ConclaveStrings.text("Restore Recommended Settings")) {
-                    settings.restoreRecommendedQuality()
-                }
-                .accessibilityIdentifier("settings.quality.restore")
-            }
         }
         .formStyle(.grouped)
-        .navigationTitle(SettingsCopy.pageTitle(.cameraQuality))
-        .navigationBarTitleDisplayMode(.inline)
-        .tint(HostingTheme.coralText)
         .accessibilityIdentifier("settings.page.cameraQuality")
     }
 }
 
-private struct SettingsShareQualityPage<Route: Hashable>: View {
-    let settings: SettingsPresenter
-    let link: (SettingsRoute) -> Route?
+struct SettingsShareQualityPage<Route: Hashable>: View {
+    let context: SettingsContext<Route>
 
     var body: some View {
+        let settings = context.settings
         let video = settings.video
         Form {
             Section {
-                Picker(SettingsCopy.rowTitle(.screenShareQuality),
+                Picker(SettingsCopy.rowTitle(.screenSharing),
                        selection: Binding(get: { video.screenSharePreset }, set: { settings.setScreenSharePreset($0) })) {
                     ForEach(video.screenSharePresets, id: \.self) { preset in
                         SettingsOptionLabel(title: SettingsCopy.screenSharePreset(preset),
-                                            detail: SettingsCopy.screenSharePresetDetail(preset))
+                                            detail: SettingsCopy.screenSharePresetDetail(preset, custom: video.screenShareCustom))
                             .tag(preset)
                     }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
                 .accessibilityIdentifier("settings.share.presets")
-            } footer: {
-                Text(SettingsCopy.shareQualityFooter())
-            }
-            if let value = link(SettingsRoute.screenShareAdvanced) {
-                Section {
-                    NavigationLink(value: value) {
-                        LabeledContent(ConclaveStrings.text("Advanced"), value: SettingsCopy.resolution(video.screenShareCustom.resolution))
-                    }
-                    .accessibilityIdentifier("settings.share.advanced")
-                }
-            }
-            Section {
-                Button(ConclaveStrings.text("Restore Recommended Settings")) {
-                    settings.restoreRecommendedScreenShare()
-                }
-                .accessibilityIdentifier("settings.share.restore")
             }
             if video.canShareDeviceAudio {
-
                 Section {
                     Toggle(ConclaveStrings.text("Share Device Audio"),
                            isOn: Binding(get: { video.shareDeviceAudioOn }, set: { settings.setShareDeviceAudio($0) }))
                         .accessibilityIdentifier("settings.share.deviceAudio")
-                } footer: {
-                    Text(SettingsCopy.shareDeviceAudioFooter())
+                }
+            }
+            if video.screenSharePreset == NativeScreenShareQualityPreset.custom.rawValue {
+                Section {
+                    NavigationLink(value: context.link(SettingsRoute.screenShareAdvanced)) {
+                        Text(ConclaveStrings.text("Advanced"))
+                    }
+                    .accessibilityIdentifier("settings.share.advanced")
                 }
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(SettingsCopy.pageTitle(.screenShareQuality))
-        .navigationBarTitleDisplayMode(.inline)
-        .tint(HostingTheme.coralText)
         .accessibilityIdentifier("settings.page.screenShareQuality")
     }
 }
@@ -139,7 +96,7 @@ private struct SettingsOptionLabel: View {
     }
 }
 
-private struct SettingsAdvancedPage: View {
+struct SettingsAdvancedPage: View {
     let settings: SettingsPresenter
     let isScreenShare: Bool
 
@@ -191,16 +148,15 @@ private struct SettingsAdvancedPage: View {
             }
             Section {
                 SettingsBitrateRow(settings: settings, limits: limits, isScreenShare: isScreenShare)
-            } footer: {
-                if isScreenShare {
-                    Text(SettingsCopy.shareQualityFooter())
+            }
+            Section {
+                Button(ConclaveStrings.text("Reset")) {
+                    if isScreenShare { settings.restoreRecommendedScreenShare() } else { settings.restoreRecommendedQuality() }
                 }
+                .accessibilityIdentifier("settings.advanced.reset")
             }
         }
         .formStyle(.grouped)
-        .navigationTitle(SettingsCopy.pageTitle(isScreenShare ? .screenShareAdvanced : .cameraAdvanced))
-        .navigationBarTitleDisplayMode(.inline)
-        .tint(HostingTheme.coralText)
         .accessibilityIdentifier(isScreenShare ? "settings.page.screenShareAdvanced" : "settings.page.cameraAdvanced")
     }
 }
@@ -239,55 +195,37 @@ private struct SettingsBitrateRow: View {
     }
 }
 
-private struct SettingsConnectionPage: View {
+struct SettingsConnectionPage: View {
     let settings: SettingsPresenter
 
     var body: some View {
         let general = settings.general
+        let video = settings.video
         Form {
             Section {
                 LabeledContent {
-                    Text(SettingsCopy.connectionValue(general.connection))
-                } label: {
-                    Label {
-                        Text(ConclaveStrings.text("Connection Quality"))
-                    } icon: {
+                    HStack(spacing: 6) {
                         Image(systemName: SettingsConnectionGlyph.symbol(general.connection))
                             .foregroundStyle(SettingsConnectionGlyph.tint(general.connection))
+                            .accessibilityHidden(true)
+                        Text(general.isRecovering ? ConclaveStrings.text("Reconnecting") : SettingsCopy.connectionValue(general.connection))
                     }
+                } label: {
+                    Text(ConclaveStrings.text("Quality"))
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("settings.connection.quality")
-                Text(SettingsCopy.connectionSummary(general.connection))
-                    .foregroundStyle(HostingTheme.secondaryText)
-                    .accessibilityIdentifier("settings.connection.summary")
-            }
-            if general.lowBandwidth {
-                Section {
-                    Label(ConclaveStrings.text("Low bandwidth. Audio is being prioritized."),
-                          systemImage: ConclaveSymbols.wifiExclamationmark)
-                        .accessibilityIdentifier("settings.connection.lowBandwidth")
-                }
-            }
-            Section {
-                SettingsConnectionDetails(stats: settings.stats)
-            } header: {
-                Text(ConclaveStrings.text("Details"))
+                Toggle(SettingsCopy.rowTitle(.dataSaver),
+                       isOn: Binding(get: { video.dataSaverOn }, set: { settings.setDataSaver($0) }))
+                    .disabled(video.systemDataSaverOn)
+                    .accessibilityIdentifier("settings.row.dataSaver")
             } footer: {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(ConclaveStrings.text("These details describe your connection only."))
-                    if general.isRecovering {
-                        Text(ConclaveStrings.text("Reconnecting"))
-                            .accessibilityIdentifier("settings.connection.reconnecting")
-                    }
-                }
+                SettingsRowNotes(rows: [SettingsRowID.dataSaver], settings: settings)
             }
+            SettingsConnectionDetails(stats: settings.stats)
         }
         .formStyle(.grouped)
-        .navigationTitle(SettingsCopy.pageTitle(.connection))
-        .navigationBarTitleDisplayMode(.inline)
         .task {
-
             await settings.stats.observe()
         }
         .accessibilityIdentifier("settings.page.connection")
@@ -299,23 +237,27 @@ private struct SettingsConnectionDetails: View {
 
     var body: some View {
         let values = stats.values
-        Group {
-            SettingsStatRow(title: ConclaveStrings.text("Latency"),
-                            value: values.latencyMillis.map { SettingsCopy.milliseconds($0) }, identifier: "latency")
-            SettingsStatRow(title: ConclaveStrings.text("Packet Loss"),
-                            value: values.packetLossPercent.map { SettingsCopy.packetLoss($0) }, identifier: "packetLoss")
-            SettingsStatRow(title: ConclaveStrings.text("Jitter"),
-                            value: values.jitterMillis.map { SettingsCopy.milliseconds($0) }, identifier: "jitter")
-            SettingsStatRow(title: ConclaveStrings.text("Video Bitrate"),
-                            value: values.videoBitrateKbps.map { SettingsCopy.bitrate($0) }, identifier: "videoBitrate")
-            SettingsStatRow(title: ConclaveStrings.text("Video Codec"),
-                            value: values.videoCodec.isEmpty ? nil : values.videoCodec, identifier: "videoCodec")
-            SettingsStatRow(title: ConclaveStrings.text("Audio Bitrate"),
-                            value: values.audioBitrateKbps.map { SettingsCopy.bitrate($0) }, identifier: "audioBitrate")
-            SettingsStatRow(title: ConclaveStrings.text("Upload"),
-                            value: values.uploadKbps.map { SettingsCopy.bitrate($0) }, identifier: "upload")
-            SettingsStatRow(title: ConclaveStrings.text("Download"),
-                            value: values.downloadKbps.map { SettingsCopy.bitrate($0) }, identifier: "download")
+        if values != ConnectionStatsValues.empty {
+            Section {
+                SettingsStatRow(title: ConclaveStrings.text("Latency"),
+                                value: values.latencyMillis.map { SettingsCopy.milliseconds($0) }, identifier: "latency")
+                SettingsStatRow(title: ConclaveStrings.text("Packet Loss"),
+                                value: values.packetLossPercent.map { SettingsCopy.packetLoss($0) }, identifier: "packetLoss")
+                SettingsStatRow(title: ConclaveStrings.text("Jitter"),
+                                value: values.jitterMillis.map { SettingsCopy.milliseconds($0) }, identifier: "jitter")
+                SettingsStatRow(title: ConclaveStrings.text("Video Bitrate"),
+                                value: values.videoBitrateKbps.map { SettingsCopy.bitrate($0) }, identifier: "videoBitrate")
+                SettingsStatRow(title: ConclaveStrings.text("Video Codec"),
+                                value: values.videoCodec.isEmpty ? nil : values.videoCodec, identifier: "videoCodec")
+                SettingsStatRow(title: ConclaveStrings.text("Audio Bitrate"),
+                                value: values.audioBitrateKbps.map { SettingsCopy.bitrate($0) }, identifier: "audioBitrate")
+                SettingsStatRow(title: ConclaveStrings.text("Upload"),
+                                value: values.uploadKbps.map { SettingsCopy.bitrate($0) }, identifier: "upload")
+                SettingsStatRow(title: ConclaveStrings.text("Download"),
+                                value: values.downloadKbps.map { SettingsCopy.bitrate($0) }, identifier: "download")
+            } header: {
+                Text(ConclaveStrings.text("Details"))
+            }
         }
     }
 }
@@ -326,9 +268,11 @@ private struct SettingsStatRow: View {
     let identifier: String
 
     var body: some View {
-        LabeledContent(title, value: value ?? SettingsCopy.noData())
-            .monospacedDigit()
-            .accessibilityIdentifier("settings.connection." + identifier)
+        if let value {
+            LabeledContent(title, value: value)
+                .monospacedDigit()
+                .accessibilityIdentifier("settings.connection." + identifier)
+        }
     }
 }
 

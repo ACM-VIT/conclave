@@ -200,6 +200,10 @@ enum WebinarStageInvitePolicy {
     }
 }
 
+enum WebinarSlugNote: String, CaseIterable, Equatable {
+    case none, endsCurrentLink, tooShort
+}
+
 enum WebinarSettingsPolicy {
 
     static let slugLimit = 32
@@ -218,8 +222,13 @@ enum WebinarSettingsPolicy {
         return result
     }
 
-    static func canSaveSlug(_ draft: String, isPending: Bool, isBlocked: Bool) -> Bool {
-        HostControlsPolicy.isValidSlug(draft) && !isPending && !isBlocked
+    static func canSaveSlug(_ draft: String, current: String, isPending: Bool, isBlocked: Bool) -> Bool {
+        slugNote(draft, current: current) == WebinarSlugNote.endsCurrentLink && !isPending && !isBlocked
+    }
+
+    static func slugNote(_ draft: String, current: String) -> WebinarSlugNote {
+        if draft == current { return WebinarSlugNote.none }
+        return HostControlsPolicy.isValidSlug(draft) ? WebinarSlugNote.endsCurrentLink : WebinarSlugNote.tooShort
     }
 
     static func showsCapacityError(_ text: String) -> Bool {

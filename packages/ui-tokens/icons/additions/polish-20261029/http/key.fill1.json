@@ -1,0 +1,115 @@
+{
+  "id": "key.fill1",
+  "source_revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
+  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/key/materialsymbolsrounded/key_fill1_24px.svg",
+  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/key/materialsymbolsrounded/key_fill1_24px.svg",
+  "http_status": 200,
+  "headers": [
+    [
+      "Connection",
+      "close"
+    ],
+    [
+      "Content-Length",
+      "451"
+    ],
+    [
+      "Cache-Control",
+      "max-age=300"
+    ],
+    [
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    ],
+    [
+      "Content-Type",
+      "image/svg+xml"
+    ],
+    [
+      "ETag",
+      "\"19308b8eef4804f4de7f89a9e30cdb28c615928ded9cea2f2fcfaf96740ae68b\""
+    ],
+    [
+      "Strict-Transport-Security",
+      "max-age=31536000"
+    ],
+    [
+      "X-Content-Type-Options",
+      "nosniff"
+    ],
+    [
+      "X-Frame-Options",
+      "deny"
+    ],
+    [
+      "X-XSS-Protection",
+      "1; mode=block"
+    ],
+    [
+      "X-GitHub-Request-Id",
+      "0D04:3C3A1C:9C514:C6768:6B34AB0D"
+    ],
+    [
+      "x-github-edge-region",
+      "westus3"
+    ],
+    [
+      "Accept-Ranges",
+      "bytes"
+    ],
+    [
+      "Date",
+      "Wed, 30 Dec 2026 06:56:14 GMT"
+    ],
+    [
+      "Via",
+      "1.1 varnish"
+    ],
+    [
+      "X-Served-By",
+      "cache-fjr990023-FJR"
+    ],
+    [
+      "X-Cache",
+      "MISS"
+    ],
+    [
+      "X-Cache-Hits",
+      "0"
+    ],
+    [
+      "X-Timer",
+      "S1798613774.873551,VS0,VE302"
+    ],
+    [
+      "Vary",
+      "Authorization,Accept-Encoding"
+    ],
+    [
+      "Access-Control-Allow-Origin",
+      "*"
+    ],
+    [
+      "Cross-Origin-Resource-Policy",
+      "cross-origin"
+    ],
+    [
+      "X-Fastly-Request-ID",
+      "fc2aa968c31c5e7e4234de4048ce8761676424bd"
+    ],
+    [
+      "Expires",
+      "Wed, 30 Dec 2026 07:01:14 GMT"
+    ],
+    [
+      "Source-Age",
+      "0"
+    ]
+  ],
+  "started_at": "2026-12-30T06:56:13.876418+00:00",
+  "completed_at": "2026-12-30T06:56:14.225000+00:00",
+  "sha256": "764108781342a699fcd39694dede584cec80310af0e84f2ce87b09fbbd2a8d67",
+  "bytes": 451,
+  "body_file": "assets/symbols/web/key/materialsymbolsrounded/key_fill1_24px.svg",
+  "historical_status": "fresh_pinned_acquisition"
+}

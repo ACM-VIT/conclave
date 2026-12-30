@@ -17,18 +17,10 @@ internal object TranscriptCopy {
         TranscriptStartKind.takeover -> "trn_resume_notes"
     }
 
-    fun blurb(blurb: TranscriptBlurb): String = when (blurb) {
+    fun blurb(blurb: TranscriptBlurb): String? = when (blurb) {
+        TranscriptBlurb.none -> null
         TranscriptBlurb.turnOn -> "trn_blurb_turn_on"
-        TranscriptBlurb.takeoverCovered -> "trn_blurb_takeover_covered"
-        TranscriptBlurb.takeoverBringKey -> "trn_blurb_takeover_key"
         TranscriptBlurb.viewOnly -> "trn_blurb_view_only"
-    }
-
-    fun coverage(coverage: KeyCoverage): String = when (coverage) {
-        KeyCoverage.unknown -> "trn_checking_keys"
-        KeyCoverage.covered -> "trn_coverage_covered"
-        KeyCoverage.sarvamNeedsOpenAI -> "trn_coverage_sarvam"
-        KeyCoverage.needsKeys -> "trn_coverage_keys"
     }
 
     fun status(status: TranscriptStatusKind): String? = when (status) {
@@ -119,9 +111,7 @@ internal object TranscriptCopy {
     val allNames: List<String> = listOf(
         "trn_title", "trn_tab_transcript", "trn_tab_ask", "trn_tab_minutes", "trn_more_actions", "trn_export", "trn_copy",
         "trn_post_recap", "trn_stop_menu", "trn_kicker", "trn_beta", "trn_turn_on", "trn_pick_up", "trn_blurb_turn_on",
-        "trn_blurb_takeover_covered", "trn_blurb_takeover_key", "trn_blurb_view_only", "trn_view_only", "trn_show_options",
-        "trn_hide_options", "trn_provider", "trn_assistant", "trn_provider_key", "trn_assistant_key", "trn_coverage_covered",
-        "trn_coverage_sarvam", "trn_coverage_keys", "trn_checking_keys", "trn_start", "trn_resume_notes", "trn_starting",
+        "trn_blurb_view_only", "trn_view_only", "trn_start", "trn_resume_notes", "trn_starting",
         "trn_status_live", "trn_status_paused", "trn_status_stopping", "trn_status_reconnecting", "trn_status_ended",
         "trn_hosted_you", "trn_hosted_by", "trn_following", "trn_pause", "trn_resume", "trn_stop", "trn_stop_title",
         "trn_stop_message", "trn_stop_confirm", "trn_listening_title", "trn_listening_body", "trn_resumed_at", "trn_speaker",

@@ -12,10 +12,30 @@ struct RoomAIFeatures: Codable, Equatable {
     let minutes: RoomAIFeature?
     let questions: RoomAIFeature?
     let transcription: RoomAIFeature?
+    let voice: RoomAIFeature?
+    let games: RoomAIFeature?
+
+    init(assistant: RoomAIFeature? = nil, minutes: RoomAIFeature? = nil, questions: RoomAIFeature? = nil,
+         transcription: RoomAIFeature? = nil, voice: RoomAIFeature? = nil, games: RoomAIFeature? = nil) {
+        self.assistant = assistant
+        self.minutes = minutes
+        self.questions = questions
+        self.transcription = transcription
+        self.voice = voice
+        self.games = games
+    }
 }
 
 struct RoomAIKey: Codable, Equatable {
     let source: String?
+    let ownerId: String?
+    let model: String?
+
+    init(source: String?, ownerId: String?, model: String? = nil) {
+        self.source = source
+        self.ownerId = ownerId
+        self.model = model
+    }
 }
 
 struct RoomAIState: Codable, Equatable {
@@ -24,12 +44,21 @@ struct RoomAIState: Codable, Equatable {
 
     let assistantModel: String?
     let features: RoomAIFeatures?
-    var openai: RoomAIKey? = nil
-    var sarvam: RoomAIKey? = nil
+    let openai: RoomAIKey?
+    let anthropic: RoomAIKey?
+    let sarvam: RoomAIKey?
+    let cloudflare: RoomAIKey?
+    let typesafe: RoomAIKey?
 
-    func hasKey(_ provider: TranscriptProvider) -> Bool {
-        let key = provider == TranscriptProvider.sarvam ? sarvam : openai
-        return key?.source != nil
+    init(assistantModel: String? = nil, features: RoomAIFeatures? = nil, openai: RoomAIKey? = nil, anthropic: RoomAIKey? = nil,
+         sarvam: RoomAIKey? = nil, cloudflare: RoomAIKey? = nil, typesafe: RoomAIKey? = nil) {
+        self.assistantModel = assistantModel
+        self.features = features
+        self.openai = openai
+        self.anthropic = anthropic
+        self.sarvam = sarvam
+        self.cloudflare = cloudflare
+        self.typesafe = typesafe
     }
 }
 

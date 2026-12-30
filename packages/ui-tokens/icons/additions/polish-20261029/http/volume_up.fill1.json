@@ -1,0 +1,115 @@
+{
+  "id": "volume_up.fill1",
+  "source_revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
+  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/volume_up/materialsymbolsrounded/volume_up_fill1_24px.svg",
+  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/volume_up/materialsymbolsrounded/volume_up_fill1_24px.svg",
+  "http_status": 200,
+  "headers": [
+    [
+      "Connection",
+      "close"
+    ],
+    [
+      "Content-Length",
+      "523"
+    ],
+    [
+      "Cache-Control",
+      "max-age=300"
+    ],
+    [
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    ],
+    [
+      "Content-Type",
+      "image/svg+xml"
+    ],
+    [
+      "ETag",
+      "\"bca0f42f2ba3f4e320a4256b6261304fd56a8c5b704c978c23734d4f7ddd9ffc\""
+    ],
+    [
+      "Strict-Transport-Security",
+      "max-age=31536000"
+    ],
+    [
+      "X-Content-Type-Options",
+      "nosniff"
+    ],
+    [
+      "X-Frame-Options",
+      "deny"
+    ],
+    [
+      "X-XSS-Protection",
+      "1; mode=block"
+    ],
+    [
+      "X-GitHub-Request-Id",
+      "5B56:3C3DC5:9A1D3:C32E3:6B34A94B"
+    ],
+    [
+      "x-github-edge-region",
+      "westus3"
+    ],
+    [
+      "Accept-Ranges",
+      "bytes"
+    ],
+    [
+      "Date",
+      "Wed, 30 Dec 2026 06:56:12 GMT"
+    ],
+    [
+      "Via",
+      "1.1 varnish"
+    ],
+    [
+      "X-Served-By",
+      "cache-fjr990026-FJR"
+    ],
+    [
+      "X-Cache",
+      "HIT"
+    ],
+    [
+      "X-Cache-Hits",
+      "0"
+    ],
+    [
+      "X-Timer",
+      "S1798613772.932267,VS0,VE319"
+    ],
+    [
+      "Vary",
+      "Authorization,Accept-Encoding"
+    ],
+    [
+      "Access-Control-Allow-Origin",
+      "*"
+    ],
+    [
+      "Cross-Origin-Resource-Policy",
+      "cross-origin"
+    ],
+    [
+      "X-Fastly-Request-ID",
+      "4d8db0e9f5d720f021974455b186cda9dc3c4d48"
+    ],
+    [
+      "Expires",
+      "Wed, 30 Dec 2026 07:01:12 GMT"
+    ],
+    [
+      "Source-Age",
+      "0"
+    ]
+  ],
+  "started_at": "2026-12-30T06:56:11.934663+00:00",
+  "completed_at": "2026-12-30T06:56:12.302254+00:00",
+  "sha256": "62300695b3e149d7f61f74721bea9e36876158c88248eb3fda6c80a2891b889d",
+  "bytes": 523,
+  "body_file": "assets/symbols/web/volume_up/materialsymbolsrounded/volume_up_fill1_24px.svg",
+  "historical_status": "fresh_pinned_acquisition"
+}

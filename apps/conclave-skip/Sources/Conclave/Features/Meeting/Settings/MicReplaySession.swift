@@ -60,7 +60,6 @@ protocol MicTestAudioDriver: AnyObject {
     var level: Double { get }
     func record(noiseSuppression: Bool)
     func play()
-    func setGain(_ gain: Double)
     func stop()
 }
 
@@ -105,12 +104,6 @@ final class MicTestAudio: MicTestAudioDriver {
     func play() {
         #if SKIP || os(iOS)
         native.play()
-        #endif
-    }
-
-    func setGain(_ gain: Double) {
-        #if SKIP || os(iOS)
-        native.setGain(gain)
         #endif
     }
 

@@ -77,9 +77,9 @@
     "check:native-game-fixtures": "pnpm -C packages/sfu exec tsx scripts/capture-long-shot-fixtures.ts --check && pnpm -C packages/sfu exec tsx scripts/capture-wordle-native-fixtures.ts --check",
     "generate:native-game-fixtures": "pnpm -C packages/sfu exec tsx scripts/capture-long-shot-fixtures.ts && pnpm -C packages/sfu exec tsx scripts/capture-wordle-native-fixtures.ts",
     "check:native-safety-fixture": "node packages/meeting-core/scripts/gen-safety-fixture.mjs --check && pnpm -C packages/sfu exec tsx scripts/capture-room-ai-fixtures.ts --check",
-    "generate:native-icons": "python3 -B packages/ui-tokens/scripts/gen-native-icons.py",
-    "check:native-icons": "python3 -B packages/ui-tokens/scripts/gen-native-icons.py --check",
-    "test:native-icons": "python3 -B packages/ui-tokens/scripts/gen-native-icons.test.py",
+    "generate:native-icons": "python3 -B packages/ui-tokens/scripts/gen-native-icons.py && python3 -B packages/ui-tokens/scripts/gen-company-logos.py",
+    "check:native-icons": "python3 -B packages/ui-tokens/scripts/gen-native-icons.py --check && python3 -B packages/ui-tokens/scripts/gen-company-logos.py --check",
+    "test:native-icons": "python3 -B packages/ui-tokens/scripts/gen-native-icons.test.py && python3 -B packages/ui-tokens/scripts/gen-company-logos.test.py",
     "check:native-tokens": "node packages/ui-tokens/scripts/gen-native-tokens.mjs --check",
     "test:native-tokens": "node --test packages/ui-tokens/scripts/gen-native-tokens.test.mjs"
   },

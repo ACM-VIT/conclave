@@ -4,15 +4,12 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -23,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -56,8 +52,8 @@ internal fun SettingsVoiceRecordPage(settings: SettingsPresenter, reservation: P
     val scheme = MaterialTheme.colorScheme
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.voiceRecord"), contentPadding = reservation) {
         item(key = "script", contentType = "script") {
-            Surface(color = scheme.surfaceContainerLow, shape = MaterialTheme.shapes.medium,
-                modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Surface(color = scheme.groupedRow, shape = GroupedRowGroupShape,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ConclaveText(conclaveString("set_read_naturally"), line = "settings.recorder.scriptTitle",
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
@@ -67,7 +63,7 @@ internal fun SettingsVoiceRecordPage(settings: SettingsPresenter, reservation: P
         }
         if (phase == PersonalVoicePhase.recording) {
             item(key = "paused", contentType = "note") {
-                ConclaveSectionFooter(text = conclaveString("set_mic_paused_recording"), identifier = "settings.recorder.paused")
+                GroupedRowFooter(text = conclaveString("set_mic_paused_recording"), identifier = "settings.recorder.paused")
             }
         }
         item(key = "progress", contentType = "progress") {
@@ -141,11 +137,11 @@ private fun SettingsVoiceRecorderControls(settings: SettingsPresenter, phase: Pe
 @Composable
 private fun SettingsVoiceConsentItem(settings: SettingsPresenter, recorder: VoiceRecorderModel) {
     val consent = recorder.consent
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("set_voice_consent"), line = "settings.recorder.consent.title") },
-        leadingContent = { Checkbox(checked = consent, onCheckedChange = null) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.testTag("settings.recorder.consent")
-            .toggleable(value = consent, role = Role.Checkbox, onValueChange = { settings.setVoiceConsent(it) }),
-    )
+    GroupedRowGroup(margin = 0.dp) {
+        GroupedRow(
+            Modifier.testTag("settings.recorder.consent")
+                .toggleable(value = consent, role = Role.Checkbox, onValueChange = { settings.setVoiceConsent(it) }),
+            leading = { Checkbox(checked = consent, onCheckedChange = null) },
+        ) { GroupedRowText(conclaveString("set_voice_consent"), "settings.recorder.consent") }
+    }
 }

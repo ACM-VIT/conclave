@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -28,11 +26,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +45,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
@@ -164,31 +161,28 @@ internal fun InCallPage(
             contentWindowInsets = if (sidePane) WindowInsets.safeDrawing.only(sidePaneSides) else WindowInsets.safeDrawing,
             snackbarHost = { if (!hasComposer) snackbarHost() },
             topBar = {
-                TopAppBar(
-                    title = {
-                        Column {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("panel.title").focusRequester(titleFocus).focusable().semantics { heading() })
-                            if (!subtitle.isNullOrEmpty()) {
-                                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(subtitleIdentifier))
-                            }
+                val barInsets = if (sidePane) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End)
+                    else TopAppBarDefaults.windowInsets
+                ConclavePageTitleBar(
+                    title = title,
+                    navigationIcon = { PanelNavigationIcon(title, navigation, navigate) },
+                    titleModifier = Modifier.testTag("panel.title").focusRequester(titleFocus).focusable(),
+                    windowInsets = barInsets,
+                    actions = actions,
+                    subtitle = {
+                        if (!subtitle.isNullOrEmpty()) {
+                            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(subtitleIdentifier))
                         }
                     },
-                    navigationIcon = { PanelNavigationIcon(title, navigation, navigate) },
-                    actions = actions,
-                    windowInsets = if (sidePane) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End)
-                        else TopAppBarDefaults.windowInsets,
                 )
             },
         ) { insets ->
 
             val edgeToEdgeBottom = lazyList && !hasComposer
-            val bottomInset = if (edgeToEdgeBottom) insets.calculateBottomPadding() else 0.dp
-            val bodyPadding = if (edgeToEdgeBottom) {
-                PaddingValues(start = insets.calculateStartPadding(layoutDirection), top = insets.calculateTopPadding(),
-                    end = insets.calculateEndPadding(layoutDirection), bottom = 0.dp)
-            } else insets
+            val scaffoldBottom by remember(insets) { derivedStateOf { insets.calculateBottomPadding() } }
+            val bottomInset = if (edgeToEdgeBottom) scaffoldBottom else 0.dp
+            val bodyPadding = if (edgeToEdgeBottom) remember(insets) { PaddingAboveBottom(insets) } else insets
 
             val tileClearance = if (tileVisible) miniTileReservationDp(landscape, true).dp else 0.dp
             val reservation = inCallPageReservation(contentMode, landscape, tileVisible && !hasComposer, hasComposer, bottomInset)
