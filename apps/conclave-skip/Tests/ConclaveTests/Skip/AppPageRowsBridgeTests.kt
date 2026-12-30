@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.TextLayoutResult
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -49,24 +50,36 @@ class AppPageRowsBridgeTests {
     private fun bounds(tag: String): List<Rect> =
         stage.nodes().filter { it.config.getOrNull(SemanticsProperties.TestTag) == tag }.map { it.boundsInRoot }
 
+    private fun titleLines(titles: List<String>): List<List<Int>> = titles.map { title ->
+        val node = stage.nodes(merged = false).first { it.config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text == title }
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+        (0 until layouts[0].lineCount).map { layouts[0].getLineEnd(it, visibleEnd = true) }
+    }
+
     @Test fun videoRowsStayWhereTheyAreWhileTheirButtonsChange() {
         val videos = (4..longTitle.length step 4).map { WatchVideoModel(id = "v$it", title = longTitle.take(it), channel = "Journey") }
         var model by mutableStateOf(watch())
-        stage.show { Column { videos.forEach { AppWatchVideoRow(host, model, it) } } }
+        stage.show { GroupedRowGroup { videos.forEach { AppWatchVideoRow(host, model, it) } } }
         val before = bounds("app.watch.video")
+        val lines = titleLines(videos.map { it.title })
+        assertTrue("no long title $lines", lines.any { it.size == 2 })
         assertEquals(videos.size, before.size)
         assertEquals(videos.map { "[app_watch_play_now]" }, buttons())
         model = watch(pending = "playNow:v4")
         stage.settle()
         assertEquals(before, bounds("app.watch.video"))
+        assertEquals(lines, titleLines(videos.map { it.title }))
         assertEquals(videos.size - 1, buttons().size)
         model = watch(videoId = "playing")
         stage.settle()
         assertEquals(before, bounds("app.watch.video"))
+        assertEquals(lines, titleLines(videos.map { it.title }))
         assertEquals(videos.flatMap { listOf("[app_watch_add_to_queue]", "[ds_more_options]") }, buttons())
         model = watch(videoId = "playing", pending = "enqueue:v4")
         stage.settle()
         assertEquals(before, bounds("app.watch.video"))
+        assertEquals(lines, titleLines(videos.map { it.title }))
         assertEquals((videos.size - 1) * 2, buttons().size)
     }
 
