@@ -525,9 +525,6 @@ const requestTransport = (
     });
   });
 
-const isScreenShareAppData = (appData: unknown): boolean =>
-  typeof appData === "object" && appData !== null && "type" in appData && appData.type === "screen";
-
 type ConsumerVideoFlowSnapshot = {
   framesDecoded: number | null;
   bytesReceived: number | null;
@@ -4213,9 +4210,7 @@ export function useMeetSocket({
           callback: (data: { id: string }) => void,
           errback: (error: Error) => void,
         ) => {
-          const reservedId = isScreenShareAppData(appData)
-            ? undefined
-            : takeReservedProducerId(transport, kind);
+          const reservedId = takeReservedProducerId(transport, kind, appData);
           const published = new Promise<string>((resolve, reject) => {
             const settleProduce = startSocketAckTimeout("produce", reject);
             socket.emit(

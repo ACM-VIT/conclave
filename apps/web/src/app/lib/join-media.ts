@@ -26,6 +26,7 @@ type Publication = {
 };
 
 const publications = new WeakMap<Transport, Publication>();
+const awaitsConfirmation = new WeakSet<object>();
 
 export const reserveProducerIds = (transport: Transport, ids: ReservedProducerIds): void => {
   publications.set(transport, { reservedIds: { ...ids }, unconfirmed: new Map() });
@@ -34,7 +35,9 @@ export const reserveProducerIds = (transport: Transport, ids: ReservedProducerId
 export const takeReservedProducerId = (
   transport: Transport,
   kind: "audio" | "video",
+  appData: unknown,
 ): string | undefined => {
+  if (typeof appData !== "object" || appData === null || !awaitsConfirmation.has(appData)) return undefined;
   const reservedIds = publications.get(transport)?.reservedIds;
   const id = reservedIds?.[kind];
   delete reservedIds?.[kind];
@@ -54,7 +57,9 @@ export const produceConfirmed = async (
   transport: Transport,
   options: Parameters<Transport["produce"]>[0],
 ): Promise<Producer> => {
-  const producer = await transport.produce(options);
+  const appData = { ...options?.appData };
+  awaitsConfirmation.add(appData);
+  const producer = await transport.produce({ ...options, appData });
   const unconfirmed = publications.get(transport)?.unconfirmed;
   const confirmation = unconfirmed?.get(producer.id);
   if (!confirmation) return producer;
