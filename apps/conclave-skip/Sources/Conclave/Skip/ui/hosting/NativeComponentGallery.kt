@@ -907,7 +907,7 @@ private fun GalleryRowSpecimen(row: NativeGalleryComponentRow, state: NativeComp
                 haptics = haptics, onGesture = { _, decision -> state.recordControl(decision) })
         }
         ComponentGalleryCatalog.toggleRowID ->
-            ConclaveToggleRow(state.text(conclaveString("native_gallery_noise_suppression")), state.noiseSuppression, row.id,
+            GroupedSwitchRow(state.text(conclaveString("native_gallery_noise_suppression")), state.noiseSuppression, row.id,
                 onCheckedChange = { state.noiseSuppression = it })
 
         ComponentGalleryCatalog.rowPersonID ->
@@ -918,7 +918,7 @@ private fun GalleryRowSpecimen(row: NativeGalleryComponentRow, state: NativeComp
         ComponentGalleryCatalog.rowPersonWaitingID ->
             ConclaveWaitingPersonRow(state.text(conclaveString("native_gallery_name_sam")), row.id, avatarPaletteIndex = 9,
                 onDeny = {}, onAdmit = {})
-        else -> ConclaveValueRow(state.text(conclaveString("native_gallery_room")), ComponentGalleryCatalog.sampleRoomCode, row.id)
+        else -> GroupedValueRow(state.text(conclaveString("native_gallery_room")), ComponentGalleryCatalog.sampleRoomCode, row.id)
     }
 }
 
