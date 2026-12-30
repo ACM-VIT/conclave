@@ -154,8 +154,8 @@ private struct AIModelPicker: View {
     var body: some View {
         if let first = features.first {
             let current = RoomAIPolicy.model(first, in: roomAI.state)
-            let models = RoomAIPolicy.models(first, in: roomAI.state)
-            if roomAI.canChange(features) {
+            let models = roomAI.models(first)
+            if roomAI.canChooseModel(features) {
                 Picker(title, selection: Binding(get: { current }, set: { model in
                     Task { await roomAI.setModel(use, features: features, model: model) }
                 })) {

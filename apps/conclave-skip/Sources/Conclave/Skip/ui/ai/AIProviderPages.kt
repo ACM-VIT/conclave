@@ -72,7 +72,7 @@ private fun AIUseRow(roomAI: RoomAIPresenter, use: RoomAIUse, onOpen: () -> Unit
     val pending = roomAI.pending == use.rawValue
     var asked by remember { mutableStateOf(on) }
     GroupedSplitSwitchRow(title, RoomAIPolicy.workers(use, roomAI.state(use)), checked = if (pending) asked else on, identifier = identifier,
-        icon = AICopy.useIcon(use), onClick = onOpen, enabled = roomAI.pending.isEmpty(), pending = pending) { next ->
+        icon = AICopy.useIcon(use), onClick = onOpen, enabled = pending || roomAI.pending.isEmpty(), pending = pending) { next ->
         asked = next
         roomAITask { roomAI.setEnabled(use, on = next) }
     }
@@ -184,10 +184,10 @@ private fun AIModelItem(
     val first = features.first()
     var choosing by remember { mutableStateOf(false) }
     val current = RoomAIPolicy.model(first, roomAI.state)
-    val options = RoomAIPolicy.models(first, roomAI.state).toList().map { SettingsChoice(it.id, it.label) }
+    val options = roomAI.models(first).toList().map { SettingsChoice(it.id, it.label) }
     val identifier = "ai.model.${first.rawValue}"
     val value = options.firstOrNull { it.value == current }?.title ?: current
-    if (!roomAI.canChange(skip.lib.Array(features))) {
+    if (!roomAI.canChooseModel(skip.lib.Array(features))) {
         GroupedValueRow(title, value, identifier)
         return
     }

@@ -59,11 +59,11 @@ struct RoomAITests {
     }
 
     @Test func modelsAreTheOnesWithAKeyPlusTheOneInUse() {
-        #expect(RoomAIPolicy.models(.assistant, in: Self.room([.anthropic])).map(\.id)
+        #expect(RoomAIPolicy.models(.assistant, in: Self.room([.anthropic]), userId: "me", isHost: true).map(\.id)
                 == ["gpt-6.1-sol", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-1"])
         let other = RoomAIFeatures(assistant: RoomAIFeature(model: "gpt-7-preview", enabled: nil))
-        #expect(RoomAIPolicy.models(.assistant, in: Self.room([.openai], features: other)).first?.id == "gpt-7-preview")
-        #expect(RoomAIPolicy.models(.transcription, in: Self.room([.openai, .sarvam])).map(\.label) == ["OpenAI", "Sarvam"])
+        #expect(RoomAIPolicy.models(.assistant, in: Self.room([.openai], features: other), userId: "me", isHost: true).first?.id == "gpt-7-preview")
+        #expect(RoomAIPolicy.models(.transcription, in: Self.room([.openai, .sarvam]), userId: "me", isHost: true).map(\.label) == ["OpenAI", "Sarvam"])
     }
 
     @Test func eachUseNamesTheModelOrCompanyThatDoesTheWork() {
@@ -184,8 +184,8 @@ struct RoomAITests {
     @Test func whoeverGaveTheListeningKeyCanStopTheNotesButNotChangeTheWriter() {
         let captionsOnly = RoomAIFeatures(minutes: RoomAIFeature(model: nil, enabled: false), questions: RoomAIFeature(model: nil, enabled: false))
         let presenter = Self.presenter(Self.room([.sarvam], features: captionsOnly))
-        #expect(presenter.status(.notes) == .on && presenter.canChange(.notes) && presenter.canChange([.transcription]))
-        #expect(!presenter.canChange(RoomAIUse.notes.writingFeatures))
+        #expect(presenter.status(.notes) == .on && presenter.canChange(.notes) && presenter.canChooseModel([.transcription]))
+        #expect(!presenter.canChooseModel(RoomAIUse.notes.writingFeatures))
         #expect(!Self.presenter(Self.room([.sarvam], owner: "bob", features: captionsOnly)).canChange(.notes))
     }
 
@@ -431,6 +431,69 @@ struct RoomAITests {
         await keys.addRequestedKey()
         keys.requestDidClose()
         #expect(log.count == 1)
+    }
+
+    @Test func aGuestChoosesOnlyModelsTheirOwnKeyCanRun() {
+        let claude = RoomAIFeatures(assistant: RoomAIFeature(model: "claude-opus-5-5", enabled: nil))
+        let mixed = RoomAIState(features: claude, openai: RoomAIKey(source: "room", ownerId: "me"),
+                                anthropic: RoomAIKey(source: "room", ownerId: "bob"))
+        let guest = Self.presenter(mixed)
+        #expect(!guest.canChange(.assistant) && guest.canChooseModel([.assistant]))
+        #expect(guest.models(.assistant).map(\.id) == ["gpt-6.1-sol", "gpt-6-luna", "gpt-6-astra", "claude-opus-5-5"])
+        let included = Self.presenter(RoomAIState(openai: RoomAIKey(source: "deployment", ownerId: nil)))
+        #expect(!included.canChooseModel([.assistant]) && included.models(.assistant).map(\.id) == ["gpt-6.1-sol"])
+        let stuck = Self.presenter(Self.room([.openai], features: claude))
+        #expect(stuck.status(.assistant) == .needsKey && stuck.showsSettings(.assistant), "their own key can take over")
+    }
+
+    @Test func aTypedKeyIsForgottenOnceSomeoneElseAddsThatCompany() throws {
+        let presenter = Self.presenter()
+        presenter.openKey(.openai, on: .panel)
+        let typed = try #require(presenter.request).editor
+        typed.editKey(Self.openAIKey)
+        presenter.applyRoom(Self.room([.openai], owner: "bob"))
+        #expect(try #require(presenter.request).editor !== typed)
+        presenter.applyRoom(RoomAIState())
+        presenter.openKey(.openai, on: .panel)
+        #expect(try #require(presenter.request).editor.key.isEmpty)
+    }
+
+    @Test func aModelThatCannotFollowTheKeySaysSoAndTheNextTryFinishes() async throws {
+        let claude = RoomAIFeatures(assistant: RoomAIFeature(model: "claude-opus-5-5", enabled: nil))
+        let presenter = Self.presenter(RoomAIState(features: claude))
+        presenter.openKey(for: .assistant, on: .panel)
+        let editor = try #require(presenter.request).editor
+        editor.editKey(Self.openAIKey)
+        var refuses = true
+        presenter.perform = { command in
+            if command.kind == .addKey { return RoomAIConfigureResponse(state: Self.room([.openai], features: claude), error: nil) }
+            if refuses { return RoomAIConfigureResponse(state: nil, error: "Try again.") }
+            let moved = RoomAIFeatures(assistant: RoomAIFeature(model: command.model, enabled: nil))
+            return RoomAIConfigureResponse(state: Self.room([.openai], features: moved), error: nil)
+        }
+        await presenter.addRequestedKey()
+        #expect(presenter.request?.editor === editor && editor.problem == .refused && editor.refusal == "Try again.")
+        refuses = false
+        await presenter.addRequestedKey()
+        #expect(presenter.request == nil && presenter.status(.assistant) == .on)
+    }
+
+    @Test func everyQuestionAskedBeforeTheRoomIsKnownIsSentOnceTheKeyIsIn() async throws {
+        let keys = Self.presenter(nil)
+        let consent = AIConsentPresenter(defaults: AIConsentFixtures.acceptedDefaults())
+        let chat = ChatPresenter(aiConsent: consent, roomAI: keys)
+        chat.apply(ChatPoliciesTests.inputs([]), change: .messages)
+        var texts: [String] = []
+        chat.onCommand = { texts.append($0.text) }
+        keys.perform = { _ in RoomAIConfigureResponse(state: Self.room([.openai]), error: nil) }
+        #expect(chat.send(text: "@Conclave one") == .held && chat.send(text: "@Conclave two") == .held)
+        keys.applyRoom(RoomAIState())
+        consent.applyRoom(RoomAIState())
+        #expect(texts.isEmpty && chat.returnedMessage == nil)
+        try #require(keys.request(on: .chat)).editor.editKey(Self.openAIKey)
+        await keys.addRequestedKey()
+        keys.requestDidClose()
+        #expect(texts == ["@Conclave one", "@Conclave two"])
     }
 }
 #endif
