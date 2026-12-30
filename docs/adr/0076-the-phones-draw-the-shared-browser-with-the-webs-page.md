@@ -23,6 +23,8 @@ The bar, the menu, the keyboard and every state around the picture are native. A
 
 One finger scrolls the shared page once the picture itself has no further to go. A tap that is not for the page, because it misses the picture or the person can only watch, shows or hides the call controls like a tap on a video. Two fingers zoom, which moves only this person's picture. A double tap zooms to a readable size and back. Opening the keyboard zooms to the place last tapped, and closing it undoes that.
 
+A mouse or trackpad presses, drags and lets go on the page at once, through the `MouseInput` the website uses. For someone who can only watch it moves the picture, like a finger.
+
 Other people's cursors are drawn in the page, by the layer the website uses. The app adds only what the page cannot know: the name and the avatar colour the call already shows for each person. Your own cursor is left out. A list of positions goes from the socket to the page as it arrived, so a move causes no work in SwiftUI or Compose. A name keeps its size while the picture is zoomed. When its cursor is outside the visible part, the name waits at the nearest edge. A finger never sends `leave`, because lifting it does not mean the person has left the page. A mouse or trackpad does.
 
 Cut is offered only while the keyboard is open, since a page without a text field has nothing to delete. The app copies first and asks the page to delete that same text only when the copy has arrived.
@@ -50,7 +52,7 @@ The app stops watching five seconds after the page leaves the screen or the app 
 
 ## Code
 
-- `apps/web/src/native-pages/shared-browser/page.ts`; `apps/web/src/native-pages/shared-browser/touch-input.ts`: `attachTouchInput`; `apps/web/src/native-pages/shared-browser/page-view.ts`: `PageView`; `apps/web/src/app/lib/shared-browser/cursor-layer.ts`: `CursorLayer`; `apps/web/scripts/build-native-shared-browser.mjs`
+- `apps/web/src/native-pages/shared-browser/page.ts`; `apps/web/src/native-pages/shared-browser/touch-input.ts`: `attachTouchInput`; `apps/web/src/native-pages/shared-browser/page-view.ts`: `PageView`; `apps/web/src/app/lib/shared-browser/cursor-layer.ts`: `CursorLayer`; `apps/web/src/app/lib/shared-browser/mouse-input.ts`: `MouseInput`; `apps/web/scripts/build-native-shared-browser.mjs`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Activities/BrowserPagePresenter.swift`: `BrowserPagePresenter`; `apps/conclave-skip/Sources/Conclave/Features/Meeting/Activities/BrowserPageBridge.swift`: `BrowserFrameQueue`, `BrowserPageAddress`, `BrowserTyping`, `BrowserPointer`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Activities/BrowserPageHost+iOS.swift`: `BrowserPageAssets`; `apps/conclave-skip/Sources/Conclave/Skip/ui/browser/BrowserPageHost.kt`: `BrowserPageAssets`
 - `apps/web/test/native-shared-browser-page.test.ts`; `apps/conclave-skip/Tests/ConclaveTests/SharedBrowserPageTests.swift`; `apps/conclave-skip/Tests/ConclaveTests/Skip/SharedBrowserPageBridgeTests.kt`
