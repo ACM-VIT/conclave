@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,8 +17,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.Switch
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -39,7 +36,7 @@ internal fun HostPageContent(people: PeoplePresenter, route: String, reservation
         PeopleRoute.inviteCode.rawValue -> InviteCodePage(people, reservation, snackbar)
         PeopleRoute.accessList.rawValue -> AccessListPage(people, reservation, snackbar)
         PeopleRoute.notice.rawValue -> NoticeComposerPage(people, reservation, snackbar)
-        PeopleRoute.webinar.rawValue -> WebinarSettingsPage(people, reservation, snackbar, onPush, onPop)
+        PeopleRoute.webinar.rawValue -> WebinarSettingsPage(people, reservation, snackbar, onPush)
         PeopleRoute.attendeeCode.rawValue -> AttendeeCodePage(people, reservation, snackbar, onPop)
         PeopleRoute.customLink.rawValue -> CustomLinkPage(people, reservation, snackbar, onPop)
         else -> HostControlsContent(people, reservation, onPush, focusAccess)
@@ -52,37 +49,35 @@ internal fun hostPageTitleName(route: String?): String = when (route) {
     PeopleRoute.inviteCode.rawValue -> "hst_invite_title"
     PeopleRoute.accessList.rawValue -> "hst_access_title"
     PeopleRoute.notice.rawValue -> "hst_send_notice"
-    PeopleRoute.webinar.rawValue -> "hst_webinar_settings"
+    PeopleRoute.webinar.rawValue -> "hst_webinar"
     PeopleRoute.attendeeCode.rawValue -> "hst_attendee_code_title"
-    PeopleRoute.customLink.rawValue -> "hst_custom_link"
+    PeopleRoute.customLink.rawValue -> "hst_link_ending"
     else -> "hst_title"
 }
 
-internal enum class HostItemKind { Loading, Header, Bulk, Policy, InviteCode, Link, Footer, End }
+internal enum class HostItemKind { Loading, Blocked, Header, Divider, Bulk, Policy, Link, End }
 
 internal data class HostListItem(val key: String, val kind: HostItemKind, val value: String = "")
 
 internal fun hostListItems(snapshot: HostControlsSnapshot): List<HostListItem> {
     val items = mutableListOf<HostListItem>()
     if (snapshot.isConfigLoading) items.add(HostListItem("loading", HostItemKind.Loading))
-    items.add(HostListItem("h:everyone", HostItemKind.Header, "hst_everyone"))
-    for (row in snapshot.visibleBulk()) items.add(HostListItem("b:${row.bulk.rawValue}", HostItemKind.Bulk, row.bulk.rawValue))
+    if (snapshot.blockedReason != MeetingBlockedReason.none.rawValue) {
+        items.add(HostListItem("blocked", HostItemKind.Blocked, snapshot.blockedReason))
+    }
     items.add(HostListItem("h:access", HostItemKind.Header, "hst_access"))
     for (policy in HostPolicyID.accessRows) items.add(HostListItem("p:${policy.rawValue}", HostItemKind.Policy, policy.rawValue))
-    items.add(HostListItem("inviteCode", HostItemKind.InviteCode, PeopleRoute.inviteCode.rawValue))
+    items.add(HostListItem("inviteCode", HostItemKind.Link, PeopleRoute.inviteCode.rawValue))
     items.add(HostListItem("accessList", HostItemKind.Link, PeopleRoute.accessList.rawValue))
-    items.add(HostListItem("h:media", HostItemKind.Header, "hst_media"))
+    items.add(HostListItem("h:peopleCan", HostItemKind.Header, "hst_people_can"))
     for (policy in HostPolicyID.mediaRows) items.add(HostListItem("p:${policy.rawValue}", HostItemKind.Policy, policy.rawValue))
-    items.add(HostListItem("f:media", HostItemKind.Footer, "hst_media_footer"))
-    items.add(HostListItem("h:chat", HostItemKind.Header, "hst_chat"))
     for (policy in HostPolicyID.chatRows) items.add(HostListItem("p:${policy.rawValue}", HostItemKind.Policy, policy.rawValue))
-    items.add(HostListItem("h:notice", HostItemKind.Header, "hst_notice"))
+    items.add(HostListItem("d:webinar", HostItemKind.Divider))
+    items.add(HostListItem("webinar", HostItemKind.Link, PeopleRoute.webinar.rawValue))
+    items.add(HostListItem("d:actions", HostItemKind.Divider))
+    for (row in snapshot.visibleBulk()) items.add(HostListItem("b:${row.bulk.rawValue}", HostItemKind.Bulk, row.bulk.rawValue))
     items.add(HostListItem("notice", HostItemKind.Link, PeopleRoute.notice.rawValue))
-    items.add(HostListItem("f:notice", HostItemKind.Footer, "hst_notice_footer"))
-    items.add(HostListItem("h:webinar", HostItemKind.Header, "hst_webinar"))
-    items.add(HostListItem("p:${HostPolicyID.webinarMode.rawValue}", HostItemKind.Policy, HostPolicyID.webinarMode.rawValue))
-    if (snapshot.webinar.enabled) items.add(HostListItem("webinar", HostItemKind.Link, PeopleRoute.webinar.rawValue))
-    items.add(HostListItem("f:webinar", HostItemKind.Footer, "hst_webinar_footer"))
+    items.add(HostListItem("d:end", HostItemKind.Divider))
     items.add(HostListItem("end", HostItemKind.End))
     return items
 }
@@ -109,7 +104,11 @@ internal fun HostControlsContent(people: PeoplePresenter, reservation: PaddingVa
             when (item.kind) {
                 HostItemKind.Loading -> ConclaveLoadingStatus(identifier = "host.loading", label = conclaveString("hst_loading"))
                 HostItemKind.Header -> ConclaveSectionHeader(title = conclaveString(item.value), identifier = "host.${item.key}")
-                HostItemKind.Footer -> ConclaveSectionFooter(text = conclaveString(item.value), identifier = "host.${item.key}")
+                HostItemKind.Divider -> SettingsGroupDivider()
+                HostItemKind.Blocked -> {
+                    val reason = hostReasonOf(LocalContext.current, item.value)
+                    if (reason != null) ConclaveSectionFooter(text = reason, identifier = "host.blocked")
+                }
                 HostItemKind.Bulk -> {
                     val row = HostBulkID.init(rawValue = item.value)?.let { snapshot.bulkRow(it) }
                     if (row != null) HostBulkRowItem(people, row)
@@ -118,7 +117,6 @@ internal fun HostControlsContent(people: PeoplePresenter, reservation: PaddingVa
                     val policy = HostPolicyID.init(rawValue = item.value)
                     if (policy != null) HostPolicySwitchRow(people, policy)
                 }
-                HostItemKind.InviteCode -> HostInviteCodeRow(people, snapshot, onPush)
                 HostItemKind.Link -> HostLinkRow(people, snapshot, item.value, onPush)
                 HostItemKind.End -> HostEndRow(people, snapshot)
             }
@@ -129,69 +127,23 @@ internal fun HostControlsContent(people: PeoplePresenter, reservation: PaddingVa
 @Composable
 private fun HostLinkRow(people: PeoplePresenter, snapshot: HostControlsSnapshot, route: String, onPush: (String) -> Unit) {
     val identifier = "host.$route"
-    val title = when (route) {
-        PeopleRoute.inviteCode.rawValue -> conclaveString("hst_invite_code")
-        PeopleRoute.accessList.rawValue -> conclaveString("hst_access_list")
-        PeopleRoute.notice.rawValue -> conclaveString("hst_send_notice")
-        else -> conclaveString("hst_webinar_settings")
+    when (route) {
+        PeopleRoute.inviteCode.rawValue -> SettingsNavItem(conclaveString("hst_invite_code"),
+            conclaveString(if (snapshot.access.requiresCode) "stg_on" else "stg_off"), identifier,
+            icon = ConclaveIcons.KeyFill0) { onPush(route) }
+        PeopleRoute.accessList.rawValue -> {
+            val access = snapshot.access
+            SettingsNavItem(conclaveString("hst_access_list"),
+                if (access.allowedCount == 0 && access.blockedCount == 0) conclaveString("hst_none")
+                else conclaveString("hst_access_summary", access.allowedCount, access.blockedCount),
+                identifier, icon = ConclaveIcons.GroupFill0) { onPush(route) }
+        }
+        PeopleRoute.webinar.rawValue -> SettingsNavItem(conclaveString("hst_webinar"),
+            conclaveString(if (snapshot.webinar.enabled) "stg_on" else "stg_off"), identifier, icon = ConclaveIcons.PodcastsFill0) {
+            onPush(route)
+        }
+        else -> SettingsNavItem(conclaveString("hst_send_notice"), null, identifier, icon = ConclaveIcons.CampaignFill0) { onPush(route) }
     }
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        supportingContent = when (route) {
-            PeopleRoute.accessList.rawValue -> {
-                {
-                    val access = snapshot.access
-                    val text = if (access.allowedCount == 0 && access.blockedCount == 0) conclaveString("hst_none")
-                        else conclaveString("hst_access_summary", access.allowedCount, access.blockedCount)
-                    ConclaveText(text, line = "$identifier.value")
-                }
-            }
-            PeopleRoute.webinar.rawValue -> { { HostWatchingValue(people.host) } }
-            else -> null
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier).clickable(role = Role.Button) { onPush(route) },
-    )
-}
-
-@Composable
-private fun HostInviteCodeRow(people: PeoplePresenter, snapshot: HostControlsSnapshot, onPush: (String) -> Unit) {
-    val identifier = "host.${PeopleRoute.inviteCode.rawValue}"
-    val scheme = MaterialTheme.colorScheme
-    val on = snapshot.access.requiresCode
-    val busy = snapshot.inviteCodePhase == HostFieldPhase.sending
-    val blocked = snapshot.blockedReason != MeetingBlockedReason.none.rawValue
-    val supporting = when (HostInviteCodePolicy.status(requiresCode = on, knownCode = people.host.knownInviteCode)) {
-        HostInviteCodeStatus.off -> conclaveString("hst_code_off_detail")
-        HostInviteCodeStatus.onKnown -> conclaveString("hst_code_value", people.host.knownInviteCode)
-        HostInviteCodeStatus.onUnknown -> conclaveString("hst_code_on_detail")
-    }
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("hst_invite_code"), line = "$identifier.title") },
-        supportingContent = { ConclaveText(supporting, line = "$identifier.value") },
-        trailingContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                VerticalDivider(Modifier.height(32.dp), color = scheme.outlineVariant)
-                Switch(
-                    checked = on,
-                    onCheckedChange = { next ->
-                        if (next) onPush(PeopleRoute.inviteCode.rawValue) else people.host.requestClearMeetingInviteCode()
-                    },
-                    enabled = !busy && !blocked,
-                    modifier = Modifier.testTag("$identifier.switch"),
-                )
-            }
-        },
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.heightIn(min = 64.dp).testTag(identifier)
-            .clickable(role = Role.Button) { onPush(PeopleRoute.inviteCode.rawValue) },
-    )
-}
-
-@Composable
-private fun HostWatchingValue(host: HostControlsPresenter) {
-    val count = host.attendeeCount
-    ConclaveText(conclavePlural("hst_watching", count, count), line = "host.webinar.watching")
 }
 
 @Composable

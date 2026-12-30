@@ -50,7 +50,7 @@ struct PPL4HostControlsTests {
         #expect(log.commands.first?.flag == true)
 
         #expect(host.setPolicy(.lockMeeting, on: false) == .ignored)
-        #expect(host.setPolicy(.allowGuests, on: true) == .ignored)
+        #expect(host.setPolicy(.blockGuests, on: false) == .ignored)
         people.finish(try #require(log.tickets.first), HostActionResult.failed(.rejectedByServer))
         let failed = host.snapshot.policy(.lockMeeting)
         #expect(failed?.isPending == false)

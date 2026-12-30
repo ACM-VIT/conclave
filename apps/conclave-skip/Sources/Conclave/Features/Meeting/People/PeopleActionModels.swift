@@ -96,7 +96,7 @@ enum PeopleCommandKind: String, CaseIterable, Equatable {
     case admit, deny, admitAll, denyAll, mute, turnOffCamera, stopScreenShare, stopScreenAudio, remove, block
     case makeCoHost, makeHost, moveToAudience, bringOnStage, cancelStageInvite, changeName
     case setPolicy, bulk, setMeetingInviteCode, clearMeetingInviteCode, refreshAccessLists, allowKey, blockKey, unblockKey, revokeKey
-    case sendNotice, setMaxAttendees, setAttendeeCode, clearAttendeeCode, setLinkSlug, clearLinkSlug, generateLink, rotateLink
+    case sendNotice, setMaxAttendees, setAttendeeCode, clearAttendeeCode, setLinkSlug, generateLink, rotateLink
     case qaSubmit, qaUpvote, qaModerate, declineStage
 }
 

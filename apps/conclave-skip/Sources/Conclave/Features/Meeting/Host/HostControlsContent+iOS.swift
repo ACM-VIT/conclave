@@ -43,12 +43,12 @@ private struct HostControlsForm<Route: Hashable>: View {
                     .accessibilityIdentifier("host.loading")
                 }
             }
-            Section {
-                ForEach(snapshot.visibleBulk()) { row in
-                    HostBulkRowView(people: people, row: row)
+            if let reason = HostText.reason(snapshot.blockedReason) {
+                Section {
+                    Text(reason)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("host.blocked")
                 }
-            } header: {
-                Text(ConclaveStrings.text("Everyone"))
             }
             Section {
                 ForEach(HostPolicyID.accessRows, id: \.self) { policy in
@@ -56,91 +56,63 @@ private struct HostControlsForm<Route: Hashable>: View {
                 }
                 NavigationLink(value: link(PeopleRoute.inviteCode)) {
                     LabeledContent {
-                        Text(HostText.inviteCodeValue(requiresCode: snapshot.access.requiresCode,
-                                                      knownCode: people.host.knownInviteCode))
-                            .monospaced(!people.host.knownInviteCode.isEmpty && snapshot.access.requiresCode)
+                        Text(HostText.onOff(snapshot.access.requiresCode))
                     } label: {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(ConclaveStrings.text("Invite Code"))
-                            Text(snapshot.access.requiresCode ? ConclaveStrings.text("People enter a code to join")
-                                 : ConclaveStrings.text("Anyone with the link can join"))
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
+                        ConclaveRowLabel(title: ConclaveStrings.text("Invite Code"), symbol: ConclaveSymbols.key)
                     }
                 }
                 .accessibilityIdentifier("host.inviteCode")
                 NavigationLink(value: link(PeopleRoute.accessList)) {
-                    LabeledContent(ConclaveStrings.text("Access List"), value: HostText.accessSummary(snapshot.access))
+                    LabeledContent {
+                        Text(HostText.accessSummary(snapshot.access))
+                    } label: {
+                        ConclaveRowLabel(title: ConclaveStrings.text("Access List"), symbol: ConclaveSymbols.person2)
+                    }
                 }
                 .accessibilityIdentifier("host.accessList")
             } header: {
-                Text(ConclaveStrings.text("Meeting Access"))
+                Text(ConclaveStrings.text("Access"))
             }
             .id(HostControlsAnchor.access)
             Section {
-                ForEach(HostPolicyID.mediaRows, id: \.self) { policy in
+                ForEach(HostPolicyID.mediaRows + HostPolicyID.chatRows, id: \.self) { policy in
                     HostPolicyToggleRow(people: people, policy: policy)
                 }
             } header: {
-                Text(ConclaveStrings.text("Participant Media"))
-            } footer: {
-                Text(ConclaveStrings.text("Turning these off also mutes microphones or stops cameras that are on. Hosts aren\u{2019}t affected."))
+                Text(ConclaveStrings.text("People Can"))
             }
             Section {
-                ForEach(HostPolicyID.chatRows, id: \.self) { policy in
-                    HostPolicyToggleRow(people: people, policy: policy)
+                NavigationLink(value: link(PeopleRoute.webinar)) {
+                    LabeledContent {
+                        Text(HostText.onOff(snapshot.webinar.enabled))
+                    } label: {
+                        ConclaveRowLabel(title: ConclaveStrings.text("Webinar"), symbol: ConclaveSymbols.dotRadiowavesLeftAndRight)
+                    }
                 }
-            } header: {
-                Text(ConclaveStrings.text("Chat and Messages"))
+                .accessibilityIdentifier("host.webinar")
             }
             Section {
+                ForEach(snapshot.visibleBulk()) { row in
+                    HostBulkRowView(people: people, row: row)
+                }
                 NavigationLink(value: link(PeopleRoute.notice)) {
-                    Text(ConclaveStrings.text("Send a Notice"))
+                    ConclaveRowLabel(title: ConclaveStrings.text("Send a Notice"), symbol: ConclaveSymbols.megaphone)
                 }
                 .accessibilityIdentifier("host.notice")
-            } header: {
-                Text(ConclaveStrings.text("Notice"))
-            } footer: {
-                Text(ConclaveStrings.text("Notices appear at the top of everyone\u{2019}s screen for 60 seconds."))
-            }
-            Section {
-                HostPolicyToggleRow(people: people, policy: HostPolicyID.webinarMode)
-                if snapshot.webinar.enabled {
-                    NavigationLink(value: link(PeopleRoute.webinar)) {
-                        LabeledContent {
-                            HostWatchingValue(host: people.host)
-                        } label: {
-                            Text(ConclaveStrings.text("Webinar Settings"))
-                        }
-                    }
-                    .accessibilityIdentifier("host.webinar")
-                }
-            } header: {
-                Text(ConclaveStrings.text("Webinar"))
-            } footer: {
-                Text(ConclaveStrings.text("Webinar mode lets people watch from the webinar link without joining the call."))
             }
             Section {
                 HostEndRow(people: people, snapshot: snapshot)
             }
         }
         .formStyle(.grouped)
+        .labeledContentStyle(ConclaveValueRowStyle())
+        .tint(HostingTheme.coralText)
         .accessibilityIdentifier("host.controls")
     }
 }
 
 enum HostControlsAnchor {
     static let access = "host.section.access"
-}
-
-private struct HostWatchingValue: View {
-    let host: HostControlsPresenter
-
-    var body: some View {
-        Text(ConclaveStrings.format("%lld watching", host.attendeeCount))
-            .monospacedDigit()
-    }
 }
 
 private struct HostEndRow: View {
@@ -159,7 +131,14 @@ private struct HostEndRow: View {
                 people.host.requestEndForEveryone()
             } label: {
                 HStack(spacing: 8) {
-                    Text(ending ? ConclaveStrings.text("Ending\u{2026}") : ConclaveStrings.text("End Call for Everyone\u{2026}"))
+                    HStack(spacing: 14) {
+                        Image(systemName: ConclaveSymbols.phoneDownFill)
+                            .font(.body.weight(.medium))
+                            .frame(width: 26)
+                            .accessibilityHidden(true)
+                        Text(ending ? ConclaveStrings.text("Ending\u{2026}") : ConclaveStrings.text("End Call for Everyone\u{2026}"))
+                    }
+                    .foregroundStyle(Color(uiColor: .systemRed))
                     Spacer(minLength: 0)
                     if ending { ProgressView().accessibilityHidden(true) }
                 }

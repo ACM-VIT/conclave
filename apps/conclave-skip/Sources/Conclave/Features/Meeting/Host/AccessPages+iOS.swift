@@ -9,11 +9,7 @@ struct HostCodePageModel {
     let knownCode: String
     let saving: Bool
     let fieldID: String
-    let introTitle: String
-    let introBody: String
-    let onTitle: String
-    let turnOn: String
-    let turnOff: String
+    let consequence: String
     let confirmation: PeopleConfirmationKind
     let shareText: String
 }
@@ -32,11 +28,7 @@ struct InviteCodePage: View {
                 tag: "host.inviteCode", pageTag: "host.page.inviteCode", title: ConclaveStrings.text("Invite Code"),
                 requiresCode: snapshot.access.requiresCode, knownCode: known,
                 saving: snapshot.inviteCodePhase == HostFieldPhase.sending, fieldID: HostFieldID.inviteCode,
-                introTitle: ConclaveStrings.text("Ask for a Code to Join"),
-                introBody: ConclaveStrings.text("Everyone who joins needs this code, even with the meeting link."),
-                onTitle: ConclaveStrings.text("Invite Code Is On"),
-                turnOn: ConclaveStrings.text("Turn On Invite Code"),
-                turnOff: ConclaveStrings.text("Turn Off Invite Code\u{2026}"),
+                consequence: ConclaveStrings.text("New people can\u{2019}t join without this code."),
                 confirmation: PeopleConfirmationKind.clearInviteCode,
                 shareText: link.isEmpty ? ConclaveStrings.format("Conclave invite code: %@", known)
                     : ConclaveStrings.format("Join my Conclave meeting: %@\nInvite code: %@", link, known)),
@@ -73,23 +65,16 @@ struct HostCodePage: View {
         let canSave = HostControlsPolicy.canSaveInviteCode(text, isPending: model.saving, isBlocked: blocked)
             && !HostInviteCodePolicy.isUnchanged(text, knownCode: model.knownCode)
         Form {
-            Section {
-                switch status {
-                case .off:
-                    HostCodeIntro(title: model.introTitle, detail: model.introBody)
-                case .onKnown:
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(ConclaveStrings.text("Current Code"))
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Text(model.knownCode)
-                            .font(.system(.title, design: .monospaced).weight(.semibold))
-                            .kerning(2)
-                            .textSelection(.enabled)
-                            .accessibilityIdentifier(model.tag + ".current")
-                    }
-                    .padding(.vertical, 4)
-                    .accessibilityElement(children: .combine)
+            if status == HostInviteCodeStatus.onKnown {
+                Section {
+                    Text(model.knownCode)
+                        .font(.system(.title, design: .monospaced).weight(.semibold))
+                        .kerning(2)
+                        .textSelection(.enabled)
+                        .padding(.vertical, 4)
+                        .accessibilityLabel(model.title)
+                        .accessibilityValue(model.knownCode)
+                        .accessibilityIdentifier(model.tag + ".current")
                     Button {
                         copy(model.knownCode)
                     } label: {
@@ -103,14 +88,11 @@ struct HostCodePage: View {
                         Label(ConclaveStrings.text("Share Code"), systemImage: ConclaveSymbols.squareAndArrowUp)
                     }
                     .accessibilityIdentifier(model.tag + ".share")
-                case .onUnknown:
-                    HostCodeIntro(title: model.onTitle,
-                                  detail: ConclaveStrings.text("The current code was set earlier or by another host. Set a new one to see and share it."))
                 }
             }
             Section {
                 HStack(spacing: 12) {
-                    TextField(status == .off ? ConclaveStrings.text("Code") : ConclaveStrings.text("New Code"), text: $text)
+                    TextField(status == .off ? ConclaveStrings.text("Type a Code") : ConclaveStrings.text("Type a New Code"), text: $text)
                         .font(.body.monospaced())
                         .textInputAutocapitalization(.characters)
                         .autocorrectionDisabled()
@@ -131,14 +113,14 @@ struct HostCodePage: View {
                 }
                 HostInlineFailureLine(people: people, sourceKey: model.fieldID)
             } footer: {
-                Text(ConclaveStrings.text("Short codes are easier to read out and type."))
+                Text(model.consequence)
             }
             Section {
                 Button {
                     save(canSave)
                 } label: {
                     HStack(spacing: 8) {
-                        Text(status == .off ? model.turnOn : ConclaveStrings.text("Save New Code"))
+                        Text(status == .off ? ConclaveStrings.text("Turn On") : ConclaveStrings.text("Change Code"))
                             .fontWeight(.semibold)
                         Spacer(minLength: 0)
                         if model.saving { ProgressView().accessibilityHidden(true) }
@@ -154,7 +136,7 @@ struct HostCodePage: View {
             }
             if status != .off {
                 Section {
-                    Button(model.turnOff, role: .destructive) { onClear() }
+                    Button(ConclaveStrings.text("Turn Off\u{2026}"), role: .destructive) { onClear() }
                         .disabled(model.saving || blocked)
                         .modifier(HostRowConfirmation(people: people, kinds: [model.confirmation]))
                         .accessibilityIdentifier(model.tag + ".remove")
@@ -210,23 +192,6 @@ struct HostCodePage: View {
     }
 }
 
-private struct HostCodeIntro: View {
-    let title: String
-    let detail: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.headline)
-            Text(detail)
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 struct AccessListPage: View {
     let people: PeoplePresenter
     @State private var keyDraft = ""
@@ -240,7 +205,7 @@ struct AccessListPage: View {
         let valid = HostControlsPolicy.normalizedAccessKey(keyDraft) != nil
         List {
             Section {
-                TextField(ConclaveStrings.text("User Key or Email"), text: $keyDraft)
+                TextField(ConclaveStrings.text("Email or User Key"), text: $keyDraft)
                     .keyboardType(.emailAddress)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -268,12 +233,10 @@ struct AccessListPage: View {
                         .accessibilityIdentifier("host.access.block")
                 }
                 HostInlineFailureLine(people: people, sourceKey: HostFieldID.accessKey)
-            } footer: {
-                Text(ConclaveStrings.text("Allowed people skip the waiting room, even when the meeting is locked. Blocked people can\u{2019}t join and are removed if they\u{2019}re here."))
             }
             Section {
                 if access.allowed.isEmpty {
-                    Text(ConclaveStrings.text("No one is on the allow list."))
+                    Text(ConclaveStrings.text("No One"))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(access.allowed, id: \.self) { key in
@@ -302,7 +265,7 @@ struct AccessListPage: View {
             }
             Section {
                 if access.blocked.isEmpty {
-                    Text(ConclaveStrings.text("No one is blocked."))
+                    Text(ConclaveStrings.text("No One"))
                         .foregroundStyle(.secondary)
                 }
                 ForEach(access.blocked, id: \.self) { key in

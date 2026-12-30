@@ -19,31 +19,50 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 internal fun hostPolicyTitleOf(context: Context, raw: String): String = when (raw) {
     HostPolicyID.lockMeeting.rawValue -> conclaveStringOf(context, "hst_lock")
-    HostPolicyID.allowGuests.rawValue -> conclaveStringOf(context, "hst_allow_guests")
+    HostPolicyID.blockGuests.rawValue -> conclaveStringOf(context, "hst_block_guests")
     HostPolicyID.allowUnmute.rawValue -> conclaveStringOf(context, "hst_allow_unmute")
     HostPolicyID.allowVideo.rawValue -> conclaveStringOf(context, "hst_allow_video")
     HostPolicyID.allowChat.rawValue -> conclaveStringOf(context, "hst_allow_chat")
-    HostPolicyID.directMessages.rawValue -> conclaveStringOf(context, "hst_private_messages")
-    HostPolicyID.photos.rawValue -> conclaveStringOf(context, "hst_photos")
-    HostPolicyID.readAloud.rawValue -> conclaveStringOf(context, "hst_voice_messages")
-    HostPolicyID.reactions.rawValue -> conclaveStringOf(context, "hst_reactions")
+    HostPolicyID.directMessages.rawValue -> conclaveStringOf(context, "hst_allow_private_messages")
+    HostPolicyID.photos.rawValue -> conclaveStringOf(context, "hst_allow_images")
+    HostPolicyID.readAloud.rawValue -> conclaveStringOf(context, "hst_allow_voice_messages")
+    HostPolicyID.reactions.rawValue -> conclaveStringOf(context, "hst_allow_reactions")
     HostPolicyID.webinarMode.rawValue -> conclaveStringOf(context, "hst_webinar_mode")
     HostPolicyID.webinarPublic.rawValue -> conclaveStringOf(context, "hst_public")
-    HostPolicyID.webinarLocked.rawValue -> conclaveStringOf(context, "hst_lock_attendees")
+    HostPolicyID.webinarLocked.rawValue -> conclaveStringOf(context, "hst_stop_attendees")
     HostPolicyID.webinarQa.rawValue -> conclaveStringOf(context, "hst_attendee_qa")
     else -> conclaveStringOf(context, "ppl_host_controls")
 }
 
-internal fun hostPolicyDetailOf(context: Context, raw: String): String? = when (raw) {
-    HostPolicyID.lockMeeting.rawValue -> conclaveStringOf(context, "hst_lock_detail")
-    HostPolicyID.allowGuests.rawValue -> conclaveStringOf(context, "hst_guests_detail")
-    else -> null
+internal fun hostPolicyRowOf(context: Context, policy: HostPolicyID): String = when (policy) {
+    HostPolicyID.allowUnmute -> conclaveStringOf(context, "hst_can_unmute")
+    HostPolicyID.allowVideo -> conclaveStringOf(context, "hst_can_video")
+    HostPolicyID.allowChat -> conclaveStringOf(context, "hst_can_chat")
+    HostPolicyID.directMessages -> conclaveStringOf(context, "hst_can_message_privately")
+    HostPolicyID.photos -> conclaveStringOf(context, "hst_can_send_images")
+    HostPolicyID.readAloud -> conclaveStringOf(context, "hst_can_read_aloud")
+    HostPolicyID.reactions -> conclaveStringOf(context, "hst_can_react")
+    else -> hostPolicyTitleOf(context, policy.rawValue)
+}
+
+internal fun hostPolicyIcon(policy: HostPolicyID, on: Boolean): ImageVector? = when (policy) {
+    HostPolicyID.lockMeeting -> if (on) ConclaveIcons.LockFill1 else ConclaveIcons.LockOpenFill0
+    HostPolicyID.blockGuests -> ConclaveIcons.PersonRemoveFill0
+    HostPolicyID.allowUnmute -> ConclaveIcons.MicFill0
+    HostPolicyID.allowVideo -> ConclaveIcons.VideocamFill0
+    HostPolicyID.allowChat -> ConclaveIcons.ChatBubbleFill0
+    HostPolicyID.directMessages -> ConclaveIcons.AccountCircleFill0
+    HostPolicyID.photos -> ConclaveIcons.ImageFill0
+    HostPolicyID.readAloud -> ConclaveIcons.VolumeUpFill0
+    HostPolicyID.reactions -> ConclaveIcons.AddReactionFill0
+    HostPolicyID.webinarMode, HostPolicyID.webinarPublic, HostPolicyID.webinarLocked, HostPolicyID.webinarQa -> null
 }
 
 internal fun hostReasonOf(context: Context, raw: String): String? = when (raw) {
@@ -72,18 +91,16 @@ internal fun HostPolicySwitchRow(people: PeoplePresenter, policy: HostPolicyID) 
     val row = people.host.snapshot.policy(policy) ?: return
     val shown = row.shownOn
     val enabled = row.isEnabled && !row.isPending
-    val reason = hostReasonOf(context, row.reason)
-    val detail = hostPolicyDetailOf(context, policy.rawValue)
     val updating = conclaveString("hst_updating")
     val identifier = "host.policy.${policy.rawValue}"
+    val name = hostPolicyRowOf(context, policy)
+    val spokenName = hostPolicyTitleOf(context, policy.rawValue)
+    val icon = hostPolicyIcon(policy, shown)
     ListItem(
-        headlineContent = { ConclaveText(hostPolicyTitleOf(context, policy.rawValue), line = "$identifier.title") },
-        supportingContent = when {
-            row.isPending -> { { ConclaveText(updating, line = "$identifier.pending") } }
-            reason != null -> { { ConclaveText(reason, line = "$identifier.reason") } }
-            detail != null -> { { ConclaveText(detail, line = "$identifier.detail") } }
-            else -> null
-        },
+        headlineContent = { ConclaveText(name, line = "$identifier.title") },
+        leadingContent = if (icon != null) {
+            { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else null,
         trailingContent = {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (row.isPending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -93,18 +110,19 @@ internal fun HostPolicySwitchRow(people: PeoplePresenter, policy: HostPolicyID) 
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
             .conclaveSwitch(value = shown, enabled = enabled) { people.host.setPolicy(policy, on = it) }
-            .semantics { if (row.isPending) stateDescription = updating },
+            .semantics {
+                if (spokenName != name) contentDescription = spokenName
+                if (row.isPending) stateDescription = updating
+            },
     )
 }
 
 @Composable
 internal fun HostBulkRowItem(people: PeoplePresenter, row: HostBulkRow) {
     val context = LocalContext.current
-    val reason = hostReasonOf(context, row.reason)
     val identifier = "host.bulk.${row.bulk.rawValue}"
     ListItem(
         headlineContent = { ConclaveText(hostBulkTitleOf(context, row), line = "$identifier.title") },
-        supportingContent = if (reason == null) null else { { ConclaveText(reason, line = "$identifier.reason") } },
         leadingContent = { Icon(hostBulkIcon(row.bulk), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
         trailingContent = if (row.isPending) { { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } } else null,
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
