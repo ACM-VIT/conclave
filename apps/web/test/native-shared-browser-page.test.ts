@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { sharedBrowserInputs, type SharedBrowserInput } from "@conclave/meeting-core/shared-browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONTROL, SHIFT } from "../src/app/lib/shared-browser/page-keys";
 import type { PainterNews, PainterOrder } from "../src/app/lib/shared-browser/painter-messages";
 import type { AppOrder, PageNews } from "../src/native-pages/shared-browser/app-messages";
 
@@ -13,7 +14,7 @@ const TAG = { width: 60, height: 20 };
 const SHA = "c".repeat(64);
 const CAN_USE: AppOrder = { type: "use", canUse: true, isSharer: false };
 
-type Finger = { id?: number; at?: number; pointerType?: string };
+type Finger = { id?: number; at?: number } & PointerEventInit;
 
 let told: PageNews[];
 let sent: SharedBrowserInput[];
@@ -42,8 +43,9 @@ const pageAt = (x: number, y: number) => {
   return { x: Math.round((x - left) / scale), y: Math.round((y - top) / scale) };
 };
 
-const point = (type: string, x: number, y: number, { id = 1, at, pointerType = "touch" }: Finger = {}) => {
-  const event = new PointerEvent(type, { pointerId: id, pointerType, clientX: x, clientY: y, bubbles: true, cancelable: true });
+const point = (type: string, x: number, y: number, { id = 1, at, pointerType = "touch", ...held }: Finger = {}) => {
+  const where = { pointerId: id, pointerType, clientX: x, clientY: y };
+  const event = new PointerEvent(type, { ...held, ...where, bubbles: true, cancelable: true });
   Object.defineProperty(event, "timeStamp", { value: at ?? performance.now() });
   stage().dispatchEvent(event);
 };
@@ -386,6 +388,110 @@ describe("a mouse or trackpad", () => {
     expect(ofType("leave")).toHaveLength(1);
   });
 
+  const MOUSE_DOWN = { ...MOUSE, button: 0, buttons: 1 };
+  const kinds = () => sent.map(({ type }) => type);
+
+  const click = (x: number, y: number, held: PointerEventInit = {}) => {
+    point("pointerdown", x, y, { ...MOUSE_DOWN, ...held });
+    point("pointerup", x, y, { ...MOUSE, ...held, buttons: 0 });
+  };
+
+  it("drags on the page and does not scroll or move the picture", () => {
+    const before = shown();
+    point("pointerdown", 100, 300, MOUSE_DOWN);
+    expect(sent).toEqual([
+      { type: "down", ...pageAt(100, 300), button: "left", buttons: 1, clickCount: 1, modifiers: 0 },
+    ]);
+    for (let step = 1; step <= 10; step += 1) {
+      point("pointermove", 100 + step * 10, 300, { ...MOUSE, buttons: 1 });
+      vi.advanceTimersByTime(20);
+    }
+    point("pointerup", 200, 300, MOUSE);
+    expect(ofType("move").every(({ buttons }) => buttons === 1)).toBe(true);
+    expect(ofType("move").at(-1)).toMatchObject(pageAt(200, 300));
+    expect(sent.at(-1)).toMatchObject({ type: "up", ...pageAt(200, 300), button: "left", buttons: 0 });
+    vi.advanceTimersByTime(1_000);
+    expect(kinds().filter((kind) => kind !== "move")).toEqual(["down", "up"]);
+    expect(shown()).toEqual(before);
+    expect(told.some(({ type }) => type === "held" || type === "menu")).toBe(false);
+  });
+
+  it("keeps a drag that goes off the page until the button is up", () => {
+    point("pointerdown", 100, 300, MOUSE_DOWN);
+    point("pointermove", 100, FIT_TOP - 40, { ...MOUSE, buttons: 1 });
+    point("pointerleave", 100, 0, { ...MOUSE, buttons: 1 });
+    vi.advanceTimersByTime(50);
+    expect(kinds()).toEqual(["down", "move"]);
+    point("pointerup", 100, 0, MOUSE);
+    expect(sent.at(-1)).toMatchObject({ type: "up", y: 0 });
+    point("pointermove", 100, 0, MOUSE);
+    expect(sent.at(-1)).toEqual({ type: "leave" });
+  });
+
+  it("clicks at once, counts a double click, and passes the right button and held keys on", () => {
+    click(200, 300);
+    expect(kinds()).toEqual(["down", "up"]);
+    click(201, 300);
+    click(300, 300, { button: 2, buttons: 2, shiftKey: true });
+    click(320, 320, { metaKey: true });
+    expect(ofType("down").map(({ button, clickCount, modifiers }) => [button, clickCount, modifiers])).toEqual([
+      ["left", 1, 0],
+      ["left", 2, 0],
+      ["right", 1, SHIFT],
+      ["left", 1, CONTROL],
+    ]);
+    vi.advanceTimersByTime(300);
+    expect(shown().scale).toBe(FIT);
+  });
+
+  it("is where the keyboard zooms to after a click, but not after a drag", () => {
+    point("pointerdown", 100, 300, MOUSE_DOWN);
+    point("pointermove", 200, 300, { ...MOUSE, buttons: 1 });
+    point("pointermove", 101, 300, { ...MOUSE, buttons: 1 });
+    point("pointerup", 101, 300, MOUSE);
+    tell({ type: "typing", isTyping: true });
+    expect(shown().scale).toBe(FIT);
+    tell({ type: "typing", isTyping: false });
+    click(300, 400);
+    tell({ type: "typing", isTyping: true });
+    expect(shown().scale).toBe(0.8);
+  });
+
+  it("moves only the picture of someone who can only watch, and still shows the call controls", () => {
+    tell({ type: "use", canUse: false, isSharer: false });
+    point("pointerdown", 200, 300, MOUSE_DOWN);
+    point("pointermove", 200, 200, { ...MOUSE, buttons: 1 });
+    point("pointerup", 200, 200, MOUSE);
+    vi.advanceTimersByTime(1_000);
+    click(200, 300);
+    vi.advanceTimersByTime(300);
+    expect(sent).toEqual([]);
+    expect(told.at(-1)).toEqual({ type: "tapped" });
+  });
+
+  it("lets go of the button when the right to use the page ends", () => {
+    point("pointerdown", 100, 300, MOUSE_DOWN);
+    tell({ type: "use", canUse: false, isSharer: false });
+    expect(sent.at(-1)).toMatchObject({ type: "up", button: "left" });
+    point("pointerup", 100, 300, MOUSE);
+    expect(ofType("up")).toHaveLength(1);
+  });
+
+  it("and a finger do not press at the same time", () => {
+    point("pointerdown", 100, 300, MOUSE_DOWN);
+    point("pointerdown", 200, 300, { id: 2 });
+    point("pointermove", 200, 200, { id: 2 });
+    point("pointerup", 200, 200, { id: 2 });
+    point("pointerup", 100, 300, MOUSE);
+    point("pointerdown", 200, 300, { id: 2 });
+    point("pointerdown", 100, 300, MOUSE_DOWN);
+    point("pointerup", 100, 300, MOUSE);
+    point("pointercancel", 200, 300, { id: 2 });
+    vi.advanceTimersByTime(300);
+    expect(kinds()).toEqual(["down", "up"]);
+    expect(shown().scale).toBe(FIT);
+  });
+
   it("does not take a finger that lifts for a pointer that left", () => {
     tap(200, 300);
     point("pointerleave", 200, 300);
@@ -487,6 +593,21 @@ describe("typing", () => {
       { type: "key", action: "down", key: "Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0 },
       { type: "key", action: "up", key: "Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0 },
       { type: "selectAll" },
+    ]);
+  });
+
+  it.each([
+    ["by letter while selecting", { isExtending: true }, "ArrowLeft", 37, SHIFT],
+    ["by word", { reach: "word" }, "ArrowLeft", 37, CONTROL],
+    ["by word while selecting", { reach: "word", isExtending: true }, "ArrowLeft", 37, CONTROL | SHIFT],
+    ["to the edge of the line", { reach: "line" }, "Home", 36, 0],
+    ["to the edge of the line while selecting", { reach: "line", isExtending: true }, "Home", 36, SHIFT],
+  ] as const)("moves the text cursor %s", (_name, held, key, keyCode, modifiers) => {
+    tell({ type: "key", key: "ArrowLeft", ...held });
+    const press = { type: "key", key, code: key, keyCode, text: "", modifiers };
+    expect(sent).toEqual([
+      { ...press, action: "down" },
+      { ...press, action: "up" },
     ]);
   });
 

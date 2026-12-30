@@ -28,6 +28,13 @@ final class NativePanelHostAdapter {
 
     var capturedSheet: NativePanelPresentation? { sheetClosing ?? sheetItem }
 
+    func stageCoverage(_ state: PanelSnapshot, window: PanelWindow, isAccessibilitySize: Bool) -> PanelStageCoverage {
+        guard let current = state.current, !state.isDismissing || state.pending != nil else { return .none }
+        let presentation = PanelPresentationPolicy.resolve(current, window: window, platform: .iOS,
+                                                            isAccessibilitySize: isAccessibilitySize)
+        return PanelPresentationPolicy.coverage(presentation, detent: detent)
+    }
+
     func synchronize(_ coordinator: PanelCoordinator) {
         synchronize(coordinator, style: style)
     }

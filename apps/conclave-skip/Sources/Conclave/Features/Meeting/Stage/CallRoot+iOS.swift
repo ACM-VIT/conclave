@@ -40,7 +40,7 @@ struct CallRoot: View {
     var body: some View {
         ZStack {
             StageCanvas(stage: stage, renderers: renderers, chrome: chromeVisibility)
-
+                .modifier(StageCoverReader(panels: shell.panels, adapter: panelHost, window: window))
                 .peopleStageConfirmations(people)
                 .modifier(AIKeySheetHost(roomAI: shell.roomAI, host: .stage))
                 .modifier(AIConsentSheetHost(consent: shell.aiConsent, host: .stage))
@@ -198,6 +198,18 @@ struct NoticeLaneSuspensionReporter: View {
     }
 }
 
+struct StageCoverReader: ViewModifier {
+    let panels: PanelCoordinator
+    let adapter: NativePanelHostAdapter
+    let window: PanelWindow
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    func body(content: Content) -> some View {
+        let coverage = adapter.stageCoverage(panels.snapshot, window: window, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
+        content.environment(\.isStageCovered, coverage == .full)
+    }
+}
+
 struct StageVisibilityReporter: View {
     let stage: StagePresenter
     let panels: PanelCoordinator
@@ -208,10 +220,7 @@ struct StageVisibilityReporter: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var coverage: String {
-        guard let current = panels.snapshot.current else { return StageVisibilityPolicy.coverageNone }
-        let presentation = PanelPresentationPolicy.resolve(current, window: window, platform: PanelPlatform.iOS,
-                                                            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize)
-        return PanelPresentationPolicy.coverage(presentation, detent: adapter.detent).rawValue
+        adapter.stageCoverage(panels.snapshot, window: window, isAccessibilitySize: dynamicTypeSize.isAccessibilitySize).rawValue
     }
 
     var body: some View {
