@@ -44,13 +44,11 @@ internal fun CallNotificationStatusItem(identifier: String) {
     val notifications = SystemNotifications.shared
     val snapshot = notifications.snapshot
     LaunchedEffect(Unit) { notifications.refreshStatus() }
-    val on = snapshot.callNotificationOn
-    SettingsNavItem(
-        conclaveString("sys_call_notif_title"),
-        conclaveString(if (on) "sys_call_notif_on" else "sys_call_notif_off"),
-        identifier,
-        enabled = !on,
-    ) {
+    if (snapshot.callNotificationOn) {
+        ConclaveValueRow(conclaveString("sys_call_notif_title"), conclaveString("sys_call_notif_on"), identifier)
+        return
+    }
+    SettingsNavItem(conclaveString("sys_call_notif_title"), conclaveString("sys_call_notif_off"), identifier) {
         val channel = if (snapshot.permission == NotificationPermissionState.granted) NotificationChannelMigrationPolicy.channelId else ""
         notifications.openSystemSettings(channel = channel)
     }
