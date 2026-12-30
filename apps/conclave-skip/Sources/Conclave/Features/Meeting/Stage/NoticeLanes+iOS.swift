@@ -54,6 +54,9 @@ struct NoticeBannerLane: View {
             ConclaveBannerLane(noticeID: stage.aiNotice?.id, identifier: "stage.aiNotice") {
                 NoticeBannerView(stage: stage, notice: stage.aiNotice)
             }
+            ConclaveBannerLane(noticeID: stage.assistantNotice?.id, identifier: "stage.assistantNotice") {
+                NoticeBannerView(stage: stage, notice: stage.assistantNotice)
+            }
             ConclaveBannerLane(noticeID: stage.banner?.id, identifier: "stage.banner") {
                 NoticeBannerView(stage: stage, notice: stage.banner)
             }
@@ -217,6 +220,9 @@ enum NoticeCopy {
             return ConclaveStrings.format("From %@:", notice.name) + " " + notice.serverText
         case NoticeKind.liveNotesStarted:
             return AIConsentCopy.notice(notice.detail)
+        case NoticeKind.voiceAssistant:
+            return ConclaveStrings.format("The voice assistant is on. What you say, your name, the chat and live notes are sent to %@.",
+                                          AIProviderPolicy.openAI)
         case NoticeKind.catchUp:
             return ConclaveStrings.format("Catch Up Minutes %lld", notice.count)
         case NoticeKind.audioOnly:

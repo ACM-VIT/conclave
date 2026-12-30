@@ -96,6 +96,7 @@ final class SocketIOManager {
 
     var testSendChatError: Error?
     var testSendChatResponse: ChatMessage?
+    private(set) var testSentChats: [String] = []
 
     var testLastSendSuppressedEmbeds = false
     var testChatReactionError: Error?
@@ -104,6 +105,9 @@ final class SocketIOManager {
     var testReportAnswer = ReportSubmitResponse.sent
     var testTranscriptToken: TranscriptTokenResponse?
     var testRoomAI: (@MainActor () async throws -> RoomAIState)?
+    var testAck: (@MainActor (String, Data) async throws -> Data)?
+    var testGameCatalog: [GameCatalogEntry] = []
+    var testGameState = GameStateResponse(active: false, publicState: nil, view: nil, vote: nil)
     var testConclaveAuthorization: (@MainActor () async throws -> ConclaveAuthorizeResponse)?
     var testRelayedAnswers: [ConclaveAssistantRelayPacket] = []
     var testPostedAnswers: [ConclaveAssistantRelayPacket] = []
@@ -189,6 +193,7 @@ final class SocketIOManager {
     func closeProducer(producerId: String) async throws { }
 
     func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false) async throws -> ChatMessage {
+        testSentChats.append(content)
         if let error = testSendChatError { throw error }
         testLastSendSuppressedEmbeds = suppressEmbeds
         if let response = testSendChatResponse { return response }
@@ -200,7 +205,12 @@ final class SocketIOManager {
         if let error = testChatReactionError { throw error }
         return testChatReactionResult ?? []
     }
-    func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization {
+    func authorizeChatImageUpload(agreed: [AICompany]) async throws -> ChatImageUploadAuthorization {
+        if let testAck {
+            let request = ChatImageUploadAuthorizeRequest(agreedCompanies: agreed)
+            let data = try await testAck("chat:imageUploadAuthorize", JSONEncoder().encode(request))
+            return try ChatImageUploadAuthorizationAck.authorization(from: data)
+        }
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse {
@@ -352,21 +362,31 @@ final class SocketIOManager {
     }
     func sendAppYjsUpdate(appId: String, update: Data) { }
     func sendAppAwareness(appId: String, awarenessUpdate: Data, clientId: Int? = nil) { }
-    func getGameCatalog() async throws -> [GameCatalogEntry] { [] }
+    func getGameCatalog() async throws -> [GameCatalogEntry] { testGameCatalog }
     func getGameState() async throws -> GameStateResponse {
-        GameStateResponse(active: false, publicState: nil, view: nil, vote: nil)
+        try await testCallGate?("getGameState")
+        return testGameState
     }
-    func startGame(gameId: String, options: [String: GameConfigValue]? = nil) async throws -> GameActionResponse {
-        GameActionResponse(success: true, gameId: gameId, error: nil)
+    func startGame(gameId: String, options: [String: GameConfigValue]?, agreed: [AICompany]) async throws -> GameActionResponse {
+        guard let testAck else { return GameActionResponse(success: true, gameId: gameId, error: nil) }
+        let request = GameStartRequest(gameId: gameId, options: options, agreedCompanies: agreed)
+        let data = try await testAck("game:start", JSONEncoder().encode(request))
+        try await testCallGate?("startGame")
+        try AIConsentRefusal.check(data)
+        return try JSONDecoder().decode(GameActionResponse.self, from: data)
     }
     func endGame() async throws -> GameActionResponse {
-        GameActionResponse(success: true, gameId: nil, error: nil)
+        try await testCallGate?("endGame")
+        return GameActionResponse(success: true, gameId: nil, error: nil)
     }
     func joinGame() async throws -> GameActionResponse {
         GameActionResponse(success: true, gameId: nil, error: nil)
     }
-    func sendGameMove(gameId: String, type: String, payload: GameJSONValue? = nil) async throws -> GameMoveResponse {
-        GameMoveResponse(success: true, error: nil)
+    func sendGameMove(gameId: String, type: String, payload: GameJSONValue?, agreed: [AICompany]) async throws -> GameMoveResponse {
+        guard let testAck else { return GameMoveResponse(success: true, error: nil) }
+        let request = GameMoveRequest(gameId: gameId, type: type, payload: payload, agreedCompanies: agreed)
+        let data = try await testAck("game:move", JSONEncoder().encode(request))
+        return try JSONDecoder().decode(GameMoveResponse.self, from: data)
     }
     func openGameVote(candidateIds: [String]? = nil) async throws -> GameActionResponse {
         GameActionResponse(success: true, gameId: nil, error: nil)

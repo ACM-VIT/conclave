@@ -160,7 +160,7 @@ final class SocketIOManager {
 
     func sendChat(content: String, gif: ChatGifAttachment? = nil, image: ChatImageAttachment? = nil, recipient: String? = nil, replyTo: ChatReplyPreview? = nil, suppressEmbeds: Bool = false) async throws -> ChatMessage { fatalError() }
     func toggleChatReaction(messageId: String, emoji: String) async throws -> [ChatMessageReaction] { fatalError() }
-    func authorizeChatImageUpload() async throws -> ChatImageUploadAuthorization { fatalError() }
+    func authorizeChatImageUpload(agreed: [AICompany]) async throws -> ChatImageUploadAuthorization { fatalError() }
     func requestConclaveAuthorization(answerId: String, questionMessageId: String) async throws -> ConclaveAuthorizeResponse { fatalError() }
     func relayConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) { fatalError() }
     func postConclaveAnswer(_ packet: ConclaveAssistantRelayPacket) async throws -> Bool { fatalError() }
@@ -229,10 +229,10 @@ final class SocketIOManager {
     func sendAppAwareness(appId: String, awarenessUpdate: Data, clientId: Int? = nil) { fatalError() }
     func getGameCatalog() async throws -> [GameCatalogEntry] { fatalError() }
     func getGameState() async throws -> GameStateResponse { fatalError() }
-    func startGame(gameId: String, options: [String: GameConfigValue]? = nil) async throws -> GameActionResponse { fatalError() }
+    func startGame(gameId: String, options: [String: GameConfigValue]?, agreed: [AICompany]) async throws -> GameActionResponse { fatalError() }
     func endGame() async throws -> GameActionResponse { fatalError() }
     func joinGame() async throws -> GameActionResponse { fatalError() }
-    func sendGameMove(gameId: String, type: String, payload: GameJSONValue? = nil) async throws -> GameMoveResponse { fatalError() }
+    func sendGameMove(gameId: String, type: String, payload: GameJSONValue?, agreed: [AICompany]) async throws -> GameMoveResponse { fatalError() }
     func openGameVote(candidateIds: [String]? = nil) async throws -> GameActionResponse { fatalError() }
     func castGameVote(gameId: String) async throws -> GameActionResponse { fatalError() }
     func cancelGameVote() async throws -> GameActionResponse { fatalError() }

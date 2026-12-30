@@ -307,19 +307,22 @@ struct GameStageInputs: Equatable {
     let isHost: Bool
     let isRecovering: Bool
 
+    let instanceId: String
+    let answersGoTo: String
+
     let receivedAtMillis: Double
 
     static func make(callSession: Int = 0, isActive: Bool = false, gameId: String = "", name: String = "", phase: String = "",
                      players: [GamePlayerInput] = [], pendingJoiners: [GamePlayerInput] = [], isFinished: Bool = false,
                      canJoinLate: Bool = false, config: [ActivityOptionValue] = [], options: [ActivityOptionInput] = [],
                      minPlayers: Int = 1, publicViewJSON: String = "", playerViewJSON: String = "", selfId: String = "",
-                     localPlayerId: String = "", isHost: Bool = false, isRecovering: Bool = false,
-                     receivedAtMillis: Double = 0) -> GameStageInputs {
+                     localPlayerId: String = "", isHost: Bool = false, isRecovering: Bool = false, instanceId: String = "",
+                     answersGoTo: String = "", receivedAtMillis: Double = 0) -> GameStageInputs {
         GameStageInputs(callSession: callSession, isActive: isActive, gameId: gameId, name: name, phase: phase, players: players,
                         pendingJoiners: pendingJoiners, isFinished: isFinished, canJoinLate: canJoinLate, config: config,
                         options: options, minPlayers: minPlayers, publicViewJSON: publicViewJSON, playerViewJSON: playerViewJSON,
                         selfId: selfId, localPlayerId: localPlayerId, isHost: isHost, isRecovering: isRecovering,
-                        receivedAtMillis: receivedAtMillis)
+                        instanceId: instanceId, answersGoTo: answersGoTo, receivedAtMillis: receivedAtMillis)
     }
 
     var localId: String { selfId.isEmpty ? localPlayerId : selfId }

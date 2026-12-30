@@ -20,6 +20,8 @@ final class GameStagePresenter {
 
     private(set) var longShotDraft: String = ""
 
+    private(set) var countsListedOnly = false
+
     @ObservationIgnored var onCommand: ((GameStageCommand) -> Void)? = nil
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
         try? await Task.sleep(nanoseconds: UInt64(max(0.0, millis) * 1_000_000.0))
@@ -157,6 +159,10 @@ final class GameStagePresenter {
         if !rematchPending { return }
         rematchPending = false
         rebuild()
+    }
+
+    func setCountsListedOnly(_ next: Bool) {
+        if next != countsListedOnly { countsListedOnly = next }
     }
 
     func send(_ intent: GameMoveIntent) -> ActivityTapResult {

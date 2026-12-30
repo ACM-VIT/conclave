@@ -122,6 +122,28 @@ final class ActivitiesPresenter {
         if let current = setup { publishSetup(current.gameId) }
     }
 
+    func isWaiting(for command: ActivitiesCommandKind) -> Bool {
+        switch command {
+        case .startGame: return awaitingLiveKind == ActivityKind.game.rawValue
+        case .endGame: return endPendingKind == ActivityKind.game.rawValue
+        case .castVote: return !pendingVoteId.isEmpty
+        default: return false
+        }
+    }
+
+    func startWithdrawn() {
+        if awaitingLiveKind == ActivityKind.game.rawValue { awaitingLiveKind = "" }
+        guard setupPhase == SetupPhase.starting || setupPhase == SetupPhase.slow else { return }
+        setupPhase = SetupPhase.idle
+        cancelSlowTimer()
+        publishSetup(setupGameId)
+    }
+
+    func holdSlowStart(_ isHeld: Bool) {
+        guard setupPhase == SetupPhase.starting else { return }
+        if isHeld { cancelSlowTimer() } else { startSlowTimer() }
+    }
+
     func appStageChangeCancelled(isClosing: Bool) {
         if isClosing {
             if endPendingKind == ActivityKind.app.rawValue { endPendingKind = "" }

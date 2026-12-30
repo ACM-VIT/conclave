@@ -360,6 +360,14 @@ describe("room AI credentials", () => {
       "supported",
     );
     keys.setModel("claude-opus-5-5", "host", true);
+    expect(keys.status({}).assistantModel).toBe("claude-opus-5-5");
+  });
+
+  it("preserves the selected assistant model after its key is removed", () => {
+    const keys = new RoomAiCredentials();
+    keys.set("openai", "sk-fixture", "bob", false);
+    keys.set("anthropic", "sk-ant-fixture", "alice", false);
+    keys.setModel("claude-opus-5-5", "alice", false);
     keys.remove("anthropic", "alice", false);
     expect(keys.assistantModel).toBe("claude-opus-5-5");
     keys.clear();

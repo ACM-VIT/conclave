@@ -144,6 +144,10 @@ struct ChatComposer: View {
         .onChange(of: chat.returnedMessage) { _, message in
             if message != nil { takeReturnedMessage() }
         }
+        .onChange(of: chat.sentAgreedPhoto) { _, photo in
+            sentMessages += 1
+            if loadedKey == photo.draftKey && text == photo.caption { clearText() }
+        }
         .task(id: text) {
 
             try? await Task.sleep(nanoseconds: UInt64(ChatDraftStore.writeDelayMillis * 1_000_000))
@@ -237,17 +241,7 @@ struct ChatComposer: View {
 
     private func switchDraft(to key: String) {
         guard key != loadedKey || !hasLoaded else { return }
-        let stored = chat.drafts.text(for: key)
-        if hasLoaded {
-            if stored.isEmpty {
-                chat.drafts.setText("", for: loadedKey)
-            } else {
-                chat.drafts.setText(text, for: loadedKey)
-                text = stored
-            }
-        } else {
-            text = stored
-        }
+        text = hasLoaded ? chat.switchDraft(text: text, from: loadedKey, to: key) : chat.drafts.text(for: key)
         loadedKey = key
         hasLoaded = true
     }
@@ -332,12 +326,14 @@ struct ChatComposer: View {
     private func dispatchSend() -> ChatSendResult {
         let result = chat.send(text: text, suppressEmbedsFor: dismissedPreviewURL)
         if result == ChatSendResult.dispatched { sentMessages += 1 }
-        if result == ChatSendResult.dispatched || result == ChatSendResult.held {
-            text = ""
-            dismissedPreviewURL = ""
-            chat.drafts.setText("", for: loadedKey)
-        }
+        if result == ChatSendResult.dispatched || result == ChatSendResult.held { clearText() }
         return result
+    }
+
+    private func clearText() {
+        text = ""
+        dismissedPreviewURL = ""
+        chat.drafts.setText("", for: loadedKey)
     }
 
     private func takeReturnedMessage() {

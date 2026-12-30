@@ -54,6 +54,8 @@ const fixture = {
     agreedCompaniesSchema.parse(list),
   ),
   assistantRefusal: aiConsentRefusalSchema.parse(refusal),
+  gameQuestionsRefusal: aiConsentRefusalSchema.parse(aiConsentRefusal(["openai", "cloudflare"], [])),
+  chatImagesRefusal: aiConsentRefusalSchema.parse(aiConsentRefusal(["openai"], [])),
   notesRefusals: notesConsentRefusalSchema.shape.request.options.map((request) =>
     notesConsentRefusalSchema.parse({
       ...notes,

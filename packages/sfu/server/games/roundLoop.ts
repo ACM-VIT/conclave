@@ -18,12 +18,14 @@ export type CollectPhase<S> = {
 type RevealPhase<S> = {
   name: string;
   onEnter: (state: S, ctx: GameContext) => S;
-};
+} & ({ advance: "timed"; durationMs: number } | { advance: "manual" });
+
+export type RoundDeadline = number | null;
 
 export type RoundLoopSpec<S> = {
   getPhase: (state: S) => string;
-  getDeadline: (state: S) => number;
-  withDeadline: (state: S, deadline: number) => S;
+  getDeadline: (state: S) => RoundDeadline;
+  withDeadline: (state: S, deadline: RoundDeadline) => S;
   collectPhases: CollectPhase<S>[];
   reveal: RevealPhase<S>;
   isLastRound: (state: S) => boolean;
@@ -36,6 +38,17 @@ export const createRoundLoop = <S>(spec: RoundLoopSpec<S>) => {
   for (const phase of spec.collectPhases) {
     collectPhaseByName.set(phase.name, phase);
   }
+
+  const enterReveal = (state: S, ctx: GameContext): S =>
+    spec.withDeadline(
+      spec.reveal.onEnter(state, ctx),
+      spec.reveal.advance === "timed" ? ctx.now + spec.reveal.durationMs : null,
+    );
+
+  const isDue = (state: S, ctx: GameContext): boolean => {
+    const deadline = spec.getDeadline(state);
+    return deadline !== null && ctx.now >= deadline;
+  };
 
   const recordAction = (state: S, ctx: GameContext): S => {
     const phase = collectPhaseByName.get(spec.getPhase(state));
@@ -55,14 +68,13 @@ export const createRoundLoop = <S>(spec: RoundLoopSpec<S>) => {
     if (collectIndex >= 0) {
       const phase = spec.collectPhases[collectIndex];
       const settled = allActivePlayersActed(ctx, (playerId) => phase.hasActed(state, playerId));
-      if (ctx.now < spec.getDeadline(state) && !settled) return state;
+      if (!isDue(state, ctx) && !settled) return state;
       const next = spec.collectPhases[collectIndex + 1];
-      return next ? next.onEnter(state, ctx) : spec.reveal.onEnter(state, ctx);
+      return next ? next.onEnter(state, ctx) : enterReveal(state, ctx);
     }
 
     if (phaseName === spec.reveal.name) {
-      const deadline = spec.getDeadline(state);
-      if (ctx.now < deadline || deadline <= 0) return state;
+      if (!isDue(state, ctx)) return state;
       if (spec.isLastRound(state)) return spec.toResults(state);
       return spec.startNextRound(state, ctx);
     }

@@ -107,9 +107,19 @@ export type GameBackgroundTask = {
 
 export type GameBackgroundResult = { value: unknown };
 
-type LateJoinPhasesResolver<S> = {
+type SeatingPhasesResolver<S> = {
   bivarianceHack(state: S, ctx: GameContext): string[];
 }["bivarianceHack"];
+
+export type GameScoreboardRow = { id: string; name: string; score: number };
+
+type PublicView<S, View> = {
+  publicView(state: S, ctx: GameContext): View;
+};
+
+type ScoredGame<S> = { hasLeaderboard: true } & PublicView<S, { scoreboard: GameScoreboardRow[] }>;
+
+type UnscoredGame<S> = { hasLeaderboard?: false } & PublicView<S, unknown>;
 
 export type GameModule<S = unknown> = {
   id: string;
@@ -119,8 +129,7 @@ export type GameModule<S = unknown> = {
   maxPlayers: number;
   tickMs?: number;
   options?: GameOptionSpec[];
-  hasLeaderboard?: boolean;
-  lateJoinPhases?: string[] | LateJoinPhasesResolver<S>;
+  seatPendingJoinersOnPhaseEntry?: string[] | SeatingPhasesResolver<S>;
   spectatable?: boolean;
 
   generateContent?(ctx: GameContentContext): Promise<unknown | null>;
@@ -133,10 +142,9 @@ export type GameModule<S = unknown> = {
   onTick?(state: S, ctx: GameContext, background?: GameBackgroundResult | null): S;
 
   getPhase(state: S): string;
-  publicView(state: S, ctx: GameContext): unknown;
   playerView(state: S, playerId: string, ctx: GameContext): unknown;
   isFinished?(state: S): boolean;
-};
+} & (ScoredGame<S> | UnscoredGame<S>);
 
 export class GameMoveError extends Error {
   constructor(message: string) {

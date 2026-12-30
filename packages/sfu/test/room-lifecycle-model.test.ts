@@ -1571,7 +1571,7 @@ const checkRooms = (
       if (!(client instanceof Admin) || client.isObserver || !client.socket.connected) continue;
       const seatContext = getSocketContext(client.socket);
       if (
-        !seatContext?.adminHandlersRegistered ||
+        !seatContext?.adminListenersBound ||
         seatContext.currentClient !== client ||
         seatContext.currentRoom !== room
       ) {

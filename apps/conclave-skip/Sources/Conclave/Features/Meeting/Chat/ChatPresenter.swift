@@ -103,6 +103,9 @@ final class ChatPresenter {
 
     @ObservationIgnored private var localAttachment: ChatAttachmentState? = nil
 
+    private(set) var sentAgreedPhoto = ChatSentPhoto(number: 0, draftKey: "", caption: "")
+    @ObservationIgnored private var agreedPhoto: ChatAgreedPhoto? = nil
+
     @ObservationIgnored private var sentGifs: [String: ChatGifAttachment] = [:]
 
     @ObservationIgnored private var markdownStates: [String: StreamingMarkdownRenderState] = [:]
@@ -179,6 +182,7 @@ final class ChatPresenter {
         publishPanel()
         publishComposer()
         publishPlayback()
+        if previous.attachment != next.attachment { sendAgreedPhoto() }
     }
 
     static func destination(for panelDestination: PanelDestination) -> ChatDestination {
@@ -266,6 +270,7 @@ final class ChatPresenter {
         embedURLCache = [:]
         embedSourceCache = [:]
         localAttachment = nil
+        agreedPhoto = nil
         sentGifs = [:]
         hiddenSenderIds = []
         hiddenSenderNames = [:]
@@ -344,6 +349,14 @@ final class ChatPresenter {
                                                                     localUserId: inputs.localUserId,
                                                                     privateEnabled: inputs.privateEnabled)
             implicitTarget = implicit.recipient?.userId ?? ""
+            if implicit.isPrivateSyntax && implicitTarget.isEmpty && !attachment.asksAbout.isEmpty {
+                setInlineNotice(implicit.failure == ChatFailure.none ? ChatFailure.privateTargetMissing : implicit.failure)
+                return ChatSendResult.blocked
+            }
+        }
+        if !photoFileURL.isEmpty && !attachment.asksAbout.isEmpty {
+            askAboutPhoto(attachment, caption: text, wireText: route.wireText, targetUserId: implicitTarget)
+            return ChatSendResult.asked
         }
         let suppress = photoFileURL.isEmpty && ChatComposerPolicy.suppressesEmbeds(draft: trimmed, dismissedURL: url)
         flushDeferredRows()
@@ -365,6 +378,48 @@ final class ChatPresenter {
         inlineNotice = ChatFailure.none
         publishComposer()
         return goesOut ? ChatSendResult.dispatched : ChatSendResult.held
+    }
+
+    private func askAboutPhoto(_ attachment: ChatAttachmentState, caption: String, wireText: String, targetUserId: String) {
+        let session = inputs.callSession
+        let reply = replyTarget
+        let message = ChatCommandParser.parseDirectMessage(wireText)?.body ?? wireText
+        let photo = ChatAgreedPhoto(
+            caption: caption, draftKey: composer.draftKey, targetUserId: targetUserId,
+            request: ChatCommandRequest.make(ChatCommandKind.send, rowId: reply?.id ?? "", messageId: reply?.serverId ?? "",
+                                             text: targetUserId.isEmpty ? wireText : "/dm " + targetUserId + " " + message,
+                                             emoji: ChatRouteKind.publicText.rawValue, userId: targetUserId,
+                                             fileURL: attachment.thumbnailKey))
+        aiConsent.ask(AIConsentKind.chatImages, companies: attachment.asksAbout, host: AIConsentHost.chat, answered: { [weak self] answer in
+            guard answer == AIConsentAnswer.yes, let self, self.inputs.callSession == session,
+                  self.composer.attachment == attachment else { return }
+            self.agreedPhoto = photo
+            self.uploadAgain(attachment)
+        })
+    }
+
+    private func sendAgreedPhoto() {
+        guard let photo = agreedPhoto, !composer.attachment.isUploading else { return }
+        agreedPhoto = nil
+        guard composer.attachment.isReady, inputs.gate == ChatSendGate.allowed else { return }
+        if !photo.targetUserId.isEmpty && !isPresent(photo.targetUserId) {
+            setInlineNotice(ChatFailure.privateTargetLeft)
+            return
+        }
+        flushDeferredRows()
+        onCommand?(photo.request)
+        if replyRowId == photo.request.rowId { replyRowId = "" }
+        localAttachment = ChatAttachmentState.none
+        publishComposer()
+        if drafts.text(for: photo.draftKey) == photo.caption { drafts.setText("", for: photo.draftKey) }
+        sentAgreedPhoto = ChatSentPhoto(number: sentAgreedPhoto.number + 1, draftKey: photo.draftKey, caption: photo.caption)
+    }
+
+    func switchDraft(text: String, from oldKey: String, to key: String) -> String {
+        let stored = drafts.text(for: key)
+        let movesAlong = stored.isEmpty && agreedPhoto?.draftKey != oldKey
+        drafts.setText(movesAlong ? "" : text, for: oldKey)
+        return movesAlong ? text : stored
     }
 
     private func allowsQuestion(_ request: ChatCommandRequest, text: String) -> Bool {
@@ -456,6 +511,7 @@ final class ChatPresenter {
     func removeAttachment() {
         let current = composer.attachment
         if current.phase == ChatAttachmentPhase.none { return }
+        agreedPhoto = nil
         localAttachment = ChatAttachmentState.none
         onCommand?(ChatCommandRequest.make(ChatCommandKind.removeAttachment, fileURL: current.thumbnailKey))
         publishComposer()
@@ -464,6 +520,10 @@ final class ChatPresenter {
     func retryAttachment() {
         let current = composer.attachment
         if current.phase != ChatAttachmentPhase.failed { return }
+        uploadAgain(current)
+    }
+
+    private func uploadAgain(_ current: ChatAttachmentState) {
         localAttachment = ChatAttachmentState(phase: ChatAttachmentPhase.preparing, progress: -1, thumbnailKey: current.thumbnailKey,
                                               failure: ChatFailure.none)
         onCommand?(ChatCommandRequest.make(ChatCommandKind.retryAttachment, fileURL: current.thumbnailKey))

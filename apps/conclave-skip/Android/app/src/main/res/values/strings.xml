@@ -641,6 +641,7 @@
     <string name="stg_banner_share_stalled">Your screen share isn’t sending. Return to the shared screen or share again.</string>
     <string name="stg_banner_notice_from">From %1$s:</string>
     <string name="stg_banner_live_notes">Live notes are on. What you say is sent to %1$s to write captions and notes.</string>
+    <string name="stg_banner_voice_assistant">The voice assistant is on. What you say, your name, the chat and live notes are sent to %1$s.</string>
     <plurals name="stg_banner_catch_up">
         <item quantity="one">Catch up on the last %1$d min</item>
         <item quantity="other">Catch up on the last %1$d min</item>
@@ -1812,6 +1813,7 @@
     <string name="gm_ls_depth">Depth</string>
     <string name="gm_ls_answer">Answer</string>
     <string name="gm_ls_get_ready">Get ready</string>
+    <string name="gm_ls_listed_only">Only answers on the game’s list count for you.</string>
     <string name="gm_ls_type_answer">Type an answer</string>
     <string name="gm_ls_pass">Pass</string>
     <string name="gm_ls_dive">Dive</string>
@@ -2330,6 +2332,13 @@
     <string name="saf_consent_minutes">The live notes go to %1$s to write the minutes.</string>
     <string name="saf_start_live_notes">Start live notes</string>
     <string name="saf_continue">Continue</string>
+    <string name="saf_consent_questions_title">Write questions with AI?</string>
+    <string name="saf_consent_questions">Your topic goes to %1$s to write the questions.</string>
+    <string name="saf_consent_answers_title">Let AI check your answers?</string>
+    <string name="saf_consent_answers">Answers that are not on the game’s list go to %1$s to be judged.</string>
+    <string name="saf_consent_image_title">Send this image?</string>
+    <string name="saf_consent_image">%1$s checks it for safety first.</string>
+    <string name="saf_play_without">Play Without</string>
     <string name="saf_ok">OK</string>
     <string name="saf_terms">Terms</string>
     <string name="saf_privacy_policy">Privacy Policy</string>

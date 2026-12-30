@@ -314,22 +314,16 @@ const performBulkMediaClosure = (options: {
   return { affectedUsers, affectedProducers, users };
 };
 
-export const registerAdminHandlers = (
+export const bindAdminListenersOncePerSocket = (
   context: ConnectionContext,
   options: { roomId: string },
 ): void => {
   const { socket, io, state } = context;
 
-  // Idempotent per socket. joinRoom (incl. the in-place room-switch path) and
-  // both host-promotion paths can each invoke this on the SAME live socket;
-  // binding twice would stack duplicate socket.on listeners so every admin
-  // action (kick / end-room / promote) fires N times and listeners leak. The
-  // single bound set always acts on the CURRENT room; the handlers resolve it
-  // live from the (per-socket, mutated-in-place) context via ensureAdminRoom.
-  if (context.adminHandlersRegistered) {
+  if (context.adminListenersBound) {
     return;
   }
-  context.adminHandlersRegistered = true;
+  context.adminListenersBound = true;
 
   const onHostAction = ((command: HostCommand, handler: (...args: unknown[]) => unknown) => {
     const answerOnceWritten = (args: unknown[]): unknown => {

@@ -382,7 +382,7 @@ describe("long shot fuse", () => {
   });
 
   it("does not allow joining mid-game in fuse mode", () => {
-    const resolver = longShotModule.lateJoinPhases as (s: unknown, c: GameContext) => string[];
+    const resolver = longShotModule.seatPendingJoinersOnPhaseEntry as (s: unknown, c: GameContext) => string[];
     expect(resolver(started(), context(0, { config: fuseConfig }))).toEqual([]);
   });
 });

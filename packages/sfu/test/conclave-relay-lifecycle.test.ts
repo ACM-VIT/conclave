@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Server as SocketIOServer } from "socket.io";
 import {
-  interruptActiveConclaveAnswers,
+  interruptUnfinishedConclaveAnswers,
   trackConclaveAnswerPacket,
-  type ActiveConclaveAnswers,
+  type UnfinishedConclaveAnswers,
 } from "../server/socket/conclaveRelayLifecycle.js";
 
 type Emitted = { channelId: string; event: string; payload: unknown };
@@ -25,14 +25,14 @@ describe("Conclave relay lifecycle", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-07-11T12:00:00.000Z"));
     const { io, emitted } = fakeIo();
-    const activeAnswers: ActiveConclaveAnswers = new Map();
+    const unfinishedAnswers: UnfinishedConclaveAnswers = new Map();
 
-    trackConclaveAnswerPacket(activeAnswers, {
+    trackConclaveAnswerPacket(unfinishedAnswers, {
       id: "answer-1",
       channelId: "room:one",
       done: false,
     });
-    interruptActiveConclaveAnswers(io, activeAnswers);
+    interruptUnfinishedConclaveAnswers(io, unfinishedAnswers);
 
     expect(emitted).toEqual([
       {
@@ -49,40 +49,40 @@ describe("Conclave relay lifecycle", () => {
         },
       },
     ]);
-    expect(activeAnswers.size).toBe(0);
+    expect(unfinishedAnswers.size).toBe(0);
     vi.useRealTimers();
   });
 
   it("does not interrupt an answer that already relayed a done packet", () => {
     const { io, emitted } = fakeIo();
-    const activeAnswers: ActiveConclaveAnswers = new Map();
+    const unfinishedAnswers: UnfinishedConclaveAnswers = new Map();
 
-    trackConclaveAnswerPacket(activeAnswers, {
+    trackConclaveAnswerPacket(unfinishedAnswers, {
       id: "answer-1",
       channelId: "room:one",
       done: false,
     });
-    trackConclaveAnswerPacket(activeAnswers, {
+    trackConclaveAnswerPacket(unfinishedAnswers, {
       id: "answer-1",
       channelId: "room:one",
       done: true,
     });
-    interruptActiveConclaveAnswers(io, activeAnswers);
+    interruptUnfinishedConclaveAnswers(io, unfinishedAnswers);
 
     expect(emitted).toEqual([]);
   });
 
   it("clears active answers so repeated cleanup cannot emit duplicates", () => {
     const { io, emitted } = fakeIo();
-    const activeAnswers: ActiveConclaveAnswers = new Map();
+    const unfinishedAnswers: UnfinishedConclaveAnswers = new Map();
 
-    trackConclaveAnswerPacket(activeAnswers, {
+    trackConclaveAnswerPacket(unfinishedAnswers, {
       id: "answer-1",
       channelId: "room:one",
       done: false,
     });
-    interruptActiveConclaveAnswers(io, activeAnswers);
-    interruptActiveConclaveAnswers(io, activeAnswers);
+    interruptUnfinishedConclaveAnswers(io, unfinishedAnswers);
+    interruptUnfinishedConclaveAnswers(io, unfinishedAnswers);
 
     expect(emitted).toHaveLength(1);
   });

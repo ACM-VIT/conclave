@@ -15,7 +15,7 @@ import {
   type CreateScheduledMeetingOptions,
 } from "../scheduledMeetings.js";
 import {
-  applyEventTypeInput,
+  applyEventTypePatch,
   applyProfileUpdate,
   bookingBlocksInterval,
   calendarSummary,
@@ -35,6 +35,7 @@ import {
   type BusyInterval,
   type CalendarGrantInput,
   type CalendarTokenPatch,
+  type EventTypePatch,
   type ProfileIdentity,
   type ProfileUpdate,
 } from "../scheduling.js";
@@ -285,7 +286,7 @@ export const setHostHours =
   };
 
 export const createHostEventType =
-  (profileId: string, input: Partial<SchedulingEventType>): Command<SchedulingEventType> =>
+  (profileId: string, input: EventTypePatch): Command<SchedulingEventType> =>
   (tx) => {
     const profile = tx.get("profile", profileId);
     if (!profile) return fail("not_found", PROFILE_NOT_FOUND);
@@ -303,14 +304,14 @@ export const updateHostEventType =
   (
     profileId: string,
     id: string,
-    input: Partial<SchedulingEventType>,
+    input: EventTypePatch,
   ): Command<SchedulingEventType> =>
   (tx) => {
     const current = tx.get("eventType", id);
     if (!current || current.value.profileId !== profileId) {
       return fail("not_found", EVENT_TYPE_NOT_FOUND);
     }
-    const eventType = applyEventTypeInput(current.value, input, {
+    const eventType = applyEventTypePatch(current.value, input, {
       now: tx.now,
       isSlugTaken: (candidate) => {
         const owner = tx.owner("eventSlug", uniqueKeys.eventSlug(profileId, candidate));

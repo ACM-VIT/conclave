@@ -28,7 +28,11 @@ import kotlinx.coroutines.launch
 internal fun AIConsentSheetHost(consent: AIConsentPresenter, host: AIConsentHost) {
     val prompt = consent.prompt(on = host) ?: return
     key(prompt.id) {
-        if (host == AIConsentHost.stage) HostingTheme(inCall = true) { AIConsentSheet(consent, prompt) } else AIConsentSheet(consent, prompt)
+        if (host == AIConsentHost.stage || host == AIConsentHost.panel) {
+            HostingTheme(inCall = true) { AIConsentSheet(consent, prompt) }
+        } else {
+            AIConsentSheet(consent, prompt)
+        }
     }
 }
 
@@ -59,7 +63,7 @@ private fun AIConsentSheet(consent: AIConsentPresenter, prompt: AIConsentPrompt)
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("aiConsent.message"))
             ConclaveButton(title = aiConsentConfirmOf(context, prompt.kind), role = ConclaveButtonRole.Primary, identifier = "aiConsent.accept",
                 onClick = { hideThen { consent.accept(id = prompt.id) } }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-            ConclaveButton(title = conclaveString("ds_cancel"), role = ConclaveButtonRole.Text, identifier = "aiConsent.cancel",
+            ConclaveButton(title = aiConsentDeclineOf(context, prompt.kind), role = ConclaveButtonRole.Text, identifier = "aiConsent.cancel",
                 onClick = { hideThen { consent.cancel(id = prompt.id) } }, modifier = Modifier.fillMaxWidth())
         }
     }

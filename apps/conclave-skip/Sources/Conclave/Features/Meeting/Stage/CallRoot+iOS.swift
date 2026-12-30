@@ -99,6 +99,11 @@ struct CallPanelContent: View {
     @Environment(\.conclaveSystemColorScheme) private var systemScheme
 
     var body: some View {
+        panel.modifier(AIConsentSheetHost(consent: shell.aiConsent, host: .panel))
+    }
+
+    @ViewBuilder
+    private var panel: some View {
         if presentation.request.panel == .meetingInfo, let stage {
 
             MeetingDetailsPanel(stage: stage, shell: shell, people: people, adapter: adapter, presentation: presentation,

@@ -39,7 +39,7 @@ private struct AIConsentSheet: View {
                     }
                     .frame(maxWidth: .infinity)
                     Button(role: .cancel) { consent.cancel(id: prompt.id) } label: {
-                        Text(ConclaveStrings.text("Cancel"))
+                        Text(AIConsentCopy.decline(prompt.kind))
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
                     }

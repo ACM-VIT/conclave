@@ -1,0 +1,161 @@
+{
+  "generatedBy": "packages/sfu/scripts/capture-room-ai-fixtures.ts",
+  "states": {
+    "deploymentKeys": {
+      "openai": {
+        "source": "deployment"
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": "deployment"
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null
+    },
+    "noKeys": {
+      "openai": {
+        "source": null
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": null
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null
+    },
+    "hostKey": {
+      "openai": {
+        "source": "room",
+        "ownerId": "host"
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": null
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": "gpt-6.1-sol"
+    },
+    "sarvamCaptions": {
+      "openai": {
+        "source": null
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": "deployment"
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null,
+      "features": {
+        "transcription": {
+          "model": "saaras:v3"
+        }
+      }
+    },
+    "sarvamCaptionsWithoutKeys": {
+      "openai": {
+        "source": null
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": null
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null,
+      "features": {
+        "transcription": {
+          "model": "saaras:v3"
+        }
+      }
+    },
+    "onlySarvamKey": {
+      "openai": {
+        "source": null
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": "deployment"
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null,
+      "features": {
+        "minutes": {
+          "enabled": false
+        },
+        "questions": {
+          "enabled": false
+        }
+      }
+    },
+    "captionsOnly": {
+      "openai": {
+        "source": null
+      },
+      "anthropic": {
+        "source": null
+      },
+      "sarvam": {
+        "source": "deployment"
+      },
+      "cloudflare": {
+        "source": null
+      },
+      "typesafe": {
+        "source": null
+      },
+      "assistantModel": null,
+      "features": {
+        "transcription": {
+          "model": "saaras:v3"
+        },
+        "minutes": {
+          "enabled": false
+        },
+        "questions": {
+          "enabled": false
+        }
+      }
+    }
+  }
+}

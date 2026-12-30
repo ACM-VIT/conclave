@@ -20,6 +20,49 @@ enum RelayAvailability: String, CaseIterable, Equatable {
     case unknown, available, unavailable
 }
 
+struct NotesIdentity: Equatable {
+    let roomId: String
+    let startedAtMillis: Double
+}
+
+enum NotesOnPhone: Equatable {
+    case none
+    case running(NotesIdentity)
+    case ended(NotesIdentity)
+
+    var identity: NotesIdentity? {
+        switch self {
+        case .none: return nil
+        case .running(let notes): return notes
+        case .ended(let notes): return notes
+        }
+    }
+
+    var isRunning: Bool {
+        if case .running = self { return true }
+        return false
+    }
+
+    var hasEnded: Bool {
+        if case .ended = self { return true }
+        return false
+    }
+
+    func areSameNotes(as earlier: NotesOnPhone) -> Bool {
+        if identity != earlier.identity { return false }
+        return !(isRunning && earlier.hasEnded && identity?.startedAtMillis == 0.0)
+    }
+
+    func following(roomId: String, status: String, startedAtMillis: Double?) -> NotesOnPhone {
+        if status != "idle" {
+            let runningSince = isRunning ? identity?.startedAtMillis : nil
+            return NotesOnPhone.running(NotesIdentity(roomId: roomId, startedAtMillis: startedAtMillis ?? runningSince ?? 0.0))
+        }
+        guard let known = identity, known.roomId == roomId else { return NotesOnPhone.none }
+        return NotesOnPhone.ended(known)
+    }
+}
+
 enum LiveNotesPolicy {
 
     static func stageState(phase: LiveNotesPhase, link: TranscriptLink, issue: TranscriptIssue) -> LiveNotesState {

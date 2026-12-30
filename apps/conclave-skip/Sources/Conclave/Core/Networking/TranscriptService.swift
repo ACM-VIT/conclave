@@ -381,6 +381,9 @@ final class TranscriptService {
 
     private static func newRequestId() -> String { UUID().uuidString.lowercased() }
 
+    private static let notesTextTypes: Set<String> = ["segment.delta", "segment.final", "partials.reset", "minutes.updated", "minutes.status",
+                                                      "qa.delta", "qa.final"]
+
     private func handleMessage(_ text: String, generation: Int) {
         guard generation == openGeneration, !didRequestClose else { return }
         guard let data = text.data(using: .utf8),
@@ -394,6 +397,7 @@ final class TranscriptService {
             state.errorMessage = nil
         }
 
+        if Self.notesTextTypes.contains(type) && !state.notes.isRunning { return }
         switch type {
         case "snapshot":
             state.markSessionSnapshot()
@@ -401,16 +405,7 @@ final class TranscriptService {
             if let session = envelope["session"] as? [String: Any] {
                 applySession(session)
             }
-            let finals = (envelope["segments"] as? [[String: Any]] ?? []).compactMap { Self.parseSegment($0) }
-            let partials = (envelope["partials"] as? [[String: Any]] ?? []).compactMap { Self.parseSegment($0) }
-            state.replaceSnapshot(finals: finals, partials: partials)
-            if let minutes = envelope["minutes"] as? [String: Any] {
-                state.applyMinutes(Self.parseMinutes(minutes, fallbackModel: state.sessionQaModel))
-            }
-            if let rawStatus = envelope["minutesStatus"] as? String,
-               let status = TranscriptMinutesStatus(rawValue: rawStatus) {
-                state.applyMinutesStatus(status)
-            }
+            if state.notes.isRunning { replaceText(envelope) }
         case "session.state", "handoff.requested":
             applyProviderKeyAvailability(envelope)
             if let session = envelope["session"] as? [String: Any] {
@@ -462,6 +457,19 @@ final class TranscriptService {
             pendingRelayStart = false
         default:
             break
+        }
+    }
+
+    private func replaceText(_ snapshot: [String: Any]) {
+        let finals = (snapshot["segments"] as? [[String: Any]] ?? []).compactMap { Self.parseSegment($0) }
+        let partials = (snapshot["partials"] as? [[String: Any]] ?? []).compactMap { Self.parseSegment($0) }
+        state.replaceSnapshot(finals: finals, partials: partials)
+        if let minutes = snapshot["minutes"] as? [String: Any] {
+            state.applyMinutes(Self.parseMinutes(minutes, fallbackModel: state.sessionQaModel))
+        }
+        if let rawStatus = snapshot["minutesStatus"] as? String,
+           let status = TranscriptMinutesStatus(rawValue: rawStatus) {
+            state.applyMinutesStatus(status)
         }
     }
 
@@ -539,12 +547,8 @@ final class TranscriptService {
            state.sessionQaModel != qaModel {
             state.sessionQaModel = qaModel
         }
-        if let startedAt = Self.doubleValue(session["startedAt"]) {
-            state.applySessionStartedAt(startedAt)
-        } else if let status = session["status"] as? String, status == "idle" {
-            state.applySessionStartedAt(0.0)
-        }
         if let status = session["status"] as? String, !status.isEmpty {
+            state.followNotes(roomId: roomId, status: status, startedAtMillis: Self.doubleValue(session["startedAt"]))
             state.applyServerSession(status: status, hearingModel: session["hearingModel"] as? String)
             consent.applyNotes(NotesMoment(startedAt: state.sessionStartedAtMillis, status: status))
             if status == "error" || status == "idle" {
@@ -590,7 +594,7 @@ final class TranscriptService {
     }
 
     private func applyQuestionEnvelope(_ envelope: [String: Any], status: TranscriptQAStatus) {
-        guard let id = envelope["id"] as? String, !id.isEmpty else { return }
+        guard let id = envelope["id"] as? String, state.qaMessages.contains(where: { $0.id == id }) else { return }
         let question = (envelope["question"] as? String) ?? ""
         let answer = (envelope["answer"] as? String) ?? ""
         let error = envelope["error"] as? String

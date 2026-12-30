@@ -12,7 +12,7 @@ import { createSfuApp } from "../server/http/createApp.js";
 import { LocalRoomRegistry } from "../server/roomRegistry.js";
 import type { SfuAuthPayload } from "../server/socket/auth.js";
 import { createConnectionContext } from "../server/socket/context.js";
-import { registerAdminHandlers } from "../server/socket/handlers/adminHandlers.js";
+import { bindAdminListenersOncePerSocket } from "../server/socket/handlers/adminHandlers.js";
 import { registerJoinRoomHandler } from "../server/socket/handlers/joinRoom.js";
 import { createSfuState } from "../server/state.js";
 import { getOrCreateWebinarRoomConfig, setCustomWebinarLinkSlug } from "../server/webinar.js";
@@ -85,7 +85,7 @@ const makeHarness = ({
   const context = createConnectionContext(io, actorSocket.socket, state);
   context.currentRoom = room;
   context.currentClient = actor;
-  registerAdminHandlers(context, { roomId: room.id });
+  bindAdminListenersOncePerSocket(context, { roomId: room.id });
   const invoke = (event: string, data: unknown) => {
     const handler = actorSocket.handlers.get(event);
     if (!handler) throw new Error(`Missing handler: ${event}`);

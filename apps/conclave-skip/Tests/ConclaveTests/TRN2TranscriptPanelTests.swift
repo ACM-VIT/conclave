@@ -292,9 +292,9 @@ struct TRN2TranscriptPanelTests {
         presenter.select(.minutes)
         presenter.select(.ask)
         #expect(presenter.drafts.ask == "half a question")
-        presenter.drafts.providerKey = "sk-test"
+        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk-test", sarvam: "")
         presenter.panelDidClose()
-        #expect(presenter.drafts.ask == "half a question" && presenter.drafts.providerKey.isEmpty, "keys clear on close")
+        #expect(presenter.drafts.ask == "half a question" && presenter.drafts.typedKeys == .none, "keys clear on close")
     }
 
     @Test func minutesSectionsStatusAndRefresh() throws {
@@ -344,16 +344,19 @@ struct TRN2TranscriptPanelTests {
     }
 
     @Test func keyCoverageFollowsTheWebStartCard() {
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: false, openAICovered: true, sarvamCovered: true) == .unknown)
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: true, openAICovered: true, sarvamCovered: false) == .covered)
-        #expect(TranscriptKeyPolicy.coverage(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true) == .sarvamNeedsOpenAI)
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: true, openAICovered: false, sarvamCovered: true) == .needsKeys)
-        #expect(!TranscriptKeyPolicy.hasRequiredKeys(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true,
-                                                     providerKey: "", assistantKey: " "))
-        #expect(TranscriptKeyPolicy.hasRequiredKeys(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true,
-                                                    providerKey: "", assistantKey: "sk"))
-        let options = TranscriptKeyPolicy.options(provider: .sarvam, assistantModel: "gpt-5.6-luna", openAICovered: false,
-                                                  sarvamCovered: true, providerKey: "unused", assistantKey: "sk")
+        func keys(known: Bool = true, openAI: Bool, sarvam: Bool) -> TranscriptKeys {
+            TranscriptKeys.make(isKnown: known, workerHasOpenAI: openAI, workerHasSarvam: sarvam, room: AIConsentFixtures.room,
+                                qaModel: "gpt-5.6-luna")
+        }
+        let onlySarvam = keys(openAI: false, sarvam: true)
+        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(known: false, openAI: true, sarvam: true)) == .unknown)
+        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(openAI: true, sarvam: false)) == .covered)
+        #expect(TranscriptKeyPolicy.coverage(picked: .sarvam, keys: onlySarvam) == .sarvamNeedsOpenAI)
+        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: onlySarvam) == .needsKeys)
+        #expect(!TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: " ", sarvam: "")))
+        #expect(TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: "sk", sarvam: "")))
+        let options = TranscriptKeyPolicy.options(picked: .sarvam, assistantModel: "gpt-5.6-luna", keys: onlySarvam,
+                                                  typed: TranscriptTypedKeys(openAI: "sk", sarvam: "unused"))
         #expect(options.apiKey == nil && options.assistantApiKey == "sk" && options.transcriptModel == "saaras:v3"
                 && options.qaModel == "gpt-5.6-luna")
         #expect(TranscriptKeyPolicy.optionsStartExpanded(.needsKeys) && !TranscriptKeyPolicy.optionsStartExpanded(.covered))
@@ -362,9 +365,9 @@ struct TRN2TranscriptPanelTests {
     @Test func startUsesTheOptionsAndClearsTheKeys() {
         let driver = fixture(.idle)
         let presenter = driver.presenter
-        presenter.drafts.providerKey = "sk"
+        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk", sarvam: "")
         #expect(presenter.start(options: TranscriptStartOptions()))
-        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live && presenter.drafts.providerKey.isEmpty)
+        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live && presenter.drafts.typedKeys == .none)
         #expect(presenter.announcement?.kind == .started)
         let takeover = fixture(.takeover)
         #expect(takeover.presenter.start(options: TranscriptStartOptions(apiKey: "sk")))
@@ -515,15 +518,37 @@ struct TRN2TranscriptPanelTests {
         #expect(recap.phase == .idle && !recap.hasCapTimer)
     }
 
+    @Test func whoeverStartedTheNotesCanStopThemWithoutBeingHost() async throws {
+        let rig = AISendRig(notes: ["OpenAI"])
+        rig.viewModel.socketManager.testTranscriptToken = TranscriptTokenResponse(
+            roomId: "room-a", workerUrl: "http://127.0.0.1:9", token: "t", expiresAt: 0,
+            capabilities: TranscriptTokenCapabilities(start: true, takeover: true, stop: false, ask: true, relayAudio: false))
+        rig.viewModel.applyLocalJoinIdentity(SfuJoinIdentity(userKey: "guest-ivy", userId: "guest-ivy#s"), isHostHint: false)
+        try await rig.connect()
+        try await rig.serverSends(AISendRig.room())
+        let transcript = rig.viewModel.shell.transcript
+        transcript.apply(rig.viewModel.makeTranscriptInputs())
+        rig.session("live", controller: "guest-ivy#s")
+        #expect(transcript.snapshot.host == .you && transcript.snapshot.canStop && transcript.snapshot.canPause)
+        #expect(transcript.pause() && rig.worker.sent == ["session.pause"])
+        rig.session("paused", controller: "guest-ivy#s")
+        #expect(transcript.resume() && rig.worker.sent == ["session.pause", "session.resume"])
+        rig.session("paused", controller: "guest-ivy#s")
+        transcript.requestStop()
+        #expect(transcript.confirmStop() && rig.worker.sent == ["session.pause", "session.resume", "session.stop"])
+        rig.session("live", controller: "guest-ivy#another-tab")
+        #expect(transcript.snapshot.host == .named && !transcript.snapshot.canStop)
+    }
+
     @Test func viewPolicyTables() {
-        #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable) == .relayUnavailable)
-        #expect(TranscriptViewPolicy.body(phase: .takeoverNeeded, relay: .available) == .startCard)
-        #expect(TranscriptViewPolicy.body(phase: .ended, relay: .unavailable) == .content)
+        #expect(TranscriptViewPolicy.body(phase: .idle, relay: .unavailable, hasContent: false) == .relayUnavailable)
+        #expect(TranscriptViewPolicy.body(phase: .takeoverNeeded, relay: .available, hasContent: true) == .startCard)
+        #expect(TranscriptViewPolicy.body(phase: .ended, relay: .unavailable, hasContent: true) == .content)
         #expect(TranscriptViewPolicy.status(phase: .live, link: .reconnecting) == .reconnecting)
         #expect(TranscriptViewPolicy.status(phase: .ended, link: .reconnecting) == .ended)
         #expect(TranscriptViewPolicy.host(phase: .live, controllerName: "", controllerUserId: "", localUserId: "me") == .following)
-        #expect(TranscriptViewPolicy.canStop(capability: false, isController: true, phase: .live))
-        #expect(!TranscriptViewPolicy.canStop(capability: true, isController: false, phase: .ended))
+        #expect(TranscriptViewPolicy.canStop(isAllowed: true, phase: .live))
+        #expect(!TranscriptViewPolicy.canStop(isAllowed: true, phase: .ended))
         #expect(TranscriptAnnouncementPolicy.transition(from: .starting, to: .live) == .started)
         #expect(TranscriptAnnouncementPolicy.transition(from: .live, to: .paused) == .paused)
         #expect(TranscriptAnnouncementPolicy.transition(from: .stopping, to: .ended) == .stopped)

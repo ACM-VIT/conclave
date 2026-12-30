@@ -64,7 +64,7 @@ const normalizeGameId = (value: unknown): string | null => {
   return id;
 };
 
-const TEXT_TOPIC_OPTION_ID = "topic";
+const AI_FREE_TEXT_TOPIC_OPTION_ID = "topic";
 
 type PlayAnalytics = {
   gameId: string;
@@ -127,7 +127,7 @@ const publicGameState = (room: Room, session: GameSession, now: number): GamePub
 const stableDistinctId = (room: Room, clientId: string): string =>
   analyticsDistinctId(room.userKeysById.get(clientId) ?? clientId);
 
-const buildConfigProps = (
+const buildAnalyticsConfigProperties = (
   gameId: string,
   config: Record<string, number | string> | undefined,
 ): AnalyticsProperties => {
@@ -140,7 +140,7 @@ const buildConfigProps = (
       if (typeof value === "number") props[`config_${opt.id}`] = value;
     } else if (opt.type === "select") {
       if (typeof value === "string") props[`config_${opt.id}`] = value;
-    } else if (opt.id === TEXT_TOPIC_OPTION_ID) {
+    } else if (opt.id === AI_FREE_TEXT_TOPIC_OPTION_ID) {
       props.has_topic = typeof value === "string" && value.trim().length > 0;
     } else {
       props[`has_${opt.id}`] =
@@ -522,7 +522,7 @@ export const registerGameHandlers = (context: ConnectionContext): void => {
             game_id: gameId,
             player_count: play.playerCount,
             has_leaderboard: play.hasLeaderboard,
-            ...buildConfigProps(gameId, gameConfig),
+            ...buildAnalyticsConfigProperties(gameId, gameConfig),
           },
         });
 

@@ -7444,6 +7444,33 @@
     },
     "Mute clip" : {
       "extractionState" : "manual"
+    },
+    "Write questions with AI?" : {
+      "extractionState" : "manual"
+    },
+    "Let AI check your answers?" : {
+      "extractionState" : "manual"
+    },
+    "Send this image?" : {
+      "extractionState" : "manual"
+    },
+    "Your topic goes to %@ to write the questions." : {
+      "extractionState" : "manual"
+    },
+    "Answers that are not on the game’s list go to %@ to be judged." : {
+      "extractionState" : "manual"
+    },
+    "%@ checks it for safety first." : {
+      "extractionState" : "manual"
+    },
+    "Play Without" : {
+      "extractionState" : "manual"
+    },
+    "Only answers on the game’s list count for you." : {
+      "extractionState" : "manual"
+    },
+    "The voice assistant is on. What you say, your name, the chat and live notes are sent to %@." : {
+      "extractionState" : "manual"
     }
   },
   "version" : "1.0"

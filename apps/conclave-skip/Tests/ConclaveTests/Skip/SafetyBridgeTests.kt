@@ -326,6 +326,109 @@ class SafetyBridgeTests {
         assertTrue("nobody agreed to the new notes", agreed(notes).isEmpty())
     }
 
+    @Test fun stoppedNotesKeepTheirWordsUntilOtherNotesStart() {
+        val notes = Notes()
+        val worker = notes.sockets[0]
+        val transcript = TranscriptPresenter(aiConsent = notes.consent)
+        transcript.bind(state = notes.state)
+        val firstNotes = 1_766_500_000_000L
+        val laterNotes = firstNotes + 900_000L
+        fun segment(id: String, sequence: Int, text: String) = JSONObject().put("itemId", id).put("sequence", sequence)
+            .put("speakerUserId", "avery").put("speakerDisplayName", "Avery").put("text", text).put("startMs", firstNotes).put("isFinal", true)
+        fun send(type: String, fields: JSONObject.() -> Unit) = worker.onMessage?.invoke(JSONObject().put("type", type).apply(fields).toString())
+        fun session(status: String, startedAt: Long?) = JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe")
+            .put("qaModel", "gpt-5.6-terra").put("controller", JSONObject.NULL).put("startedAt", startedAt ?: JSONObject.NULL)
+        fun minutes(summary: String) = JSONObject().put("summary", summary).put("updatedAt", 5)
+        fun snapshot(status: String, startedAt: Long?, segments: List<JSONObject>, summary: String) = send("snapshot") {
+            put("session", session(status, startedAt)).put("segments", JSONArray(segments)).put("partials", JSONArray())
+                .put("minutes", minutes(summary)).put("minutesStatus", "idle")
+        }
+        fun shown() = transcript.feed.rowIds.toList().map { transcript.feed.row(it).text }
+        val labels = TranscriptExportLabels(title = "T", summary = "Summary", topics = "", decisions = "", actionItems = "",
+            openQuestions = "", followUps = "", transcript = "Transcript", speaker = "Speaker")
+
+        snapshot("idle", null, emptyList(), "")
+        assertEquals(TranscriptBody.startCard, transcript.snapshot.body)
+        snapshot("live", firstNotes, listOf(segment("a", 4, "Ship on Friday.")), "The team ships on Friday.")
+        send("segment.delta") {
+            put("delta", JSONObject().put("itemId", "b").put("sequence", 5).put("text", "And the deck").put("startMs", firstNotes)
+                .put("speaker", JSONObject().put("userId", "avery").put("displayName", "Avery")))
+        }
+        snapshot("idle", null, emptyList(), "")
+        assertEquals(LiveNotesPhase.ended, transcript.snapshot.phase)
+        assertEquals(TranscriptBody.content, transcript.snapshot.body)
+        assertEquals(listOf(TranscriptTab.transcript, TranscriptTab.minutes), transcript.snapshot.tabs.toList())
+        assertEquals(listOf("Ship on Friday. And the deck"), shown())
+        assertEquals("The team ships on Friday.", transcript.minutes.summary)
+        val file = transcript.exportFile(labels = labels, timeLabel = { _ -> "10:41" })
+        assertTrue(file.content.contains("- 10:41 Avery: And the deck") && file.content.contains("The team ships on Friday."))
+        assertFalse(AskRowPolicy.offersRetry(AskRowState.error, phase = transcript.snapshot.phase))
+        send("segment.final") { put("segment", segment("late", 6, "Too late.")) }
+        assertEquals(listOf("Ship on Friday. And the deck"), shown())
+
+        send("session.state") { put("session", session("starting", laterNotes)) }
+        assertTrue(shown().isEmpty())
+        assertFalse(transcript.snapshot.hasContent)
+        send("segment.final") { put("segment", segment("a", 1, "A new topic.")) }
+        assertEquals(listOf("A new topic."), shown())
+        assertFalse(transcript.minutes.hasContent)
+    }
+
+    @Test fun theServersKeysLetNotesStartAndStartAgainAfterTheyEnd() {
+        val notes = Notes()
+        val worker = notes.sockets[0]
+        val transcript = TranscriptPresenter(aiConsent = notes.consent)
+        notes.state.setRelay(RelayAvailability.available)
+        transcript.bind(state = notes.state)
+        transcript.onCommand = { command ->
+            notes.service.startTranscription(options = command.options)
+            true
+        }
+        fun start() = transcript.start(options = TranscriptKeyPolicy.options(picked = TranscriptProvider.openAI, assistantModel = "gpt-5.6-terra",
+            keys = transcript.snapshot.keys, typed = TranscriptTypedKeys.none))
+        fun key(source: Any) = JSONObject().put("source", source)
+        fun ready() = TranscriptKeyPolicy.hasRequiredKeys(picked = TranscriptProvider.openAI, keys = transcript.snapshot.keys,
+            typed = TranscriptTypedKeys.none)
+        fun session(status: String) = worker.onMessage?.invoke(JSONObject().put("type", "snapshot")
+            .put("session", JSONObject().put("status", status).put("transcriptModel", "gpt-live-transcribe").put("qaModel", "gpt-5.6-terra"))
+            .put("globalOpenAiKeyAvailable", false)
+            .put("globalProviderKeysAvailable", JSONObject().put("openai", false).put("anthropic", false).put("sarvam", false)).toString())
+
+        session("idle")
+        assertEquals("the room's settings are not here yet", KeyCoverage.unknown, transcript.snapshot.coverage)
+        assertFalse(transcript.snapshot.needsProviderKey)
+        notes.wire.push("ai:changed", JSONObject().put("openai", key(JSONObject.NULL)).put("sarvam", key("deployment")))
+        assertEquals(KeyCoverage.needsKeys, transcript.snapshot.coverage)
+        assertFalse(ready())
+        notes.wire.push("ai:changed", JSONObject().put("openai", key("deployment")).put("sarvam", key(JSONObject.NULL)))
+        assertEquals(KeyCoverage.covered, transcript.snapshot.coverage)
+        assertTrue(ready())
+        start()
+        notes.yes()
+        assertEquals(listOf("session.start"), worker.sent)
+
+        session("live")
+        session("idle")
+        assertEquals(LiveNotesPhase.ended, transcript.snapshot.phase)
+        assertTrue(ready())
+        assertTrue(start())
+        assertEquals(listOf("session.start", "session.start"), worker.sent)
+        assertTrue("no key goes along", worker.messages.none { it.has("apiKey") || it.has("assistantApiKey") })
+        session("live")
+        session("idle")
+
+        notes.wire.push("ai:changed", room(captions = "saaras:v3").put("sarvam", key("room")).put("openai", key(JSONObject.NULL)))
+        assertEquals("the room's caption model decides", KeyCoverage.sarvamNeedsOpenAI, transcript.snapshot.coverage)
+        assertEquals("sarvam", transcript.snapshot.keys.provider(picked = TranscriptProvider.openAI).rawValue)
+
+        val typed = TranscriptTypedKeys.none.typing("sk-host", provider = TranscriptProvider.openAI)
+        notes.wire.push("ai:changed", room(captions = "saaras:v3").put("sarvam", key(JSONObject.NULL)).put("openai", key("room")))
+        assertFalse("an OpenAI key is no key for Sarvam", TranscriptKeyPolicy.hasRequiredKeys(picked = TranscriptProvider.openAI,
+            keys = transcript.snapshot.keys, typed = typed))
+        assertNull(TranscriptKeyPolicy.options(picked = TranscriptProvider.openAI, assistantModel = "gpt-5.6-terra",
+            keys = transcript.snapshot.keys, typed = typed).apiKey)
+    }
+
     @Test fun aRefusedQuestionIsRepeatedWithANewPermitAfterAYes() {
         val refusal = JSONObject().put("code", "ai_consent_required").put("error", "Agree first.")
             .put("companies", JSONArray(listOf("anthropic"))).toString()
