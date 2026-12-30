@@ -424,6 +424,22 @@ struct TRN2TranscriptPanelTests {
         #expect(!relay.presenter.start() && relay.presenter.callLog.isEmpty)
     }
 
+    @Test func startSendsTheModelTheRoomWritesWith() throws {
+        let host = RoomAIKey(source: "host", ownerId: nil)
+        let room = RoomAIState(assistantModel: "claude-opus-5-5", anthropic: host, sarvam: host)
+        let consent = AIConsentFixtures.accepted()
+        let keys = RoomAIPresenter()
+        consent.applyRoom(room)
+        keys.applyRoom(room)
+        let driver = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: consent, roomAI: keys))
+        var sent: TranscriptStartOptions? = nil
+        driver.presenter.onCommand = { sent = $0.options; return true }
+        #expect(driver.presenter.start())
+        let options = try #require(sent)
+        #expect(options.transcriptModel == "saaras:v3" && options.qaModel == "claude-opus-5-5")
+        #expect(AIProviderPolicy.liveNotes(room: room, options: options) == ["Sarvam", "Anthropic"])
+    }
+
     @Test func startingAgainAfterSomeoneElsesNotesAsksForAKeyAndCarriesOn() async throws {
         let keys = RoomAIPresenter()
         keys.applyRoom(RoomAIState())

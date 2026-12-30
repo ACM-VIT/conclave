@@ -321,12 +321,13 @@ final class ConclaveTests: XCTestCase {
             apiKey: "  provider-key  ",
             assistantApiKey: "   ",
             transcriptModel: "saaras:v3",
-            qaModel: "unknown-model"
+            qaModel: " claude-opus-5-5 "
         )
         XCTAssertEqual(options.apiKey, "provider-key")
         XCTAssertNil(options.assistantApiKey)
         XCTAssertEqual(options.transcriptModel, "saaras:v3")
-        XCTAssertEqual(options.qaModel, TranscriptConfiguration.defaultAssistantModel)
+        XCTAssertEqual(options.qaModel, "claude-opus-5-5")
+        XCTAssertEqual(TranscriptStartOptions(qaModel: " ").qaModel, TranscriptConfiguration.defaultAssistantModel)
     }
 
     @MainActor
