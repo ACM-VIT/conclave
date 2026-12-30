@@ -167,6 +167,28 @@ struct RoomAITests {
         #expect(try #require(presenter.request).editor.canSubmit == false && presenter.request?.editor.isBusy == false)
     }
 
+    @Test func aRefusedKeyIsForgottenWhenItsSheetIsAlreadyClosed() async throws {
+        let presenter = Self.presenter()
+        presenter.openKey(.openai, on: .panel)
+        let first = try #require(presenter.request)
+        first.editor.editKey(Self.openAIKey)
+        presenter.perform = { _ in
+            presenter.cancelRequest(id: first.id)
+            return RoomAIConfigureResponse(state: nil, error: "OpenAI didn't accept this key.")
+        }
+        await presenter.addRequestedKey()
+        presenter.openKey(.openai, on: .panel)
+        #expect(try #require(presenter.request).editor.key.isEmpty)
+    }
+
+    @Test func whoeverGaveTheListeningKeyCanStopTheNotesButNotChangeTheWriter() {
+        let captionsOnly = RoomAIFeatures(minutes: RoomAIFeature(model: nil, enabled: false), questions: RoomAIFeature(model: nil, enabled: false))
+        let presenter = Self.presenter(Self.room([.sarvam], features: captionsOnly))
+        #expect(presenter.status(.notes) == .on && presenter.canChange(.notes) && presenter.canChange([.transcription]))
+        #expect(!presenter.canChange(RoomAIUse.notes.writingFeatures))
+        #expect(!Self.presenter(Self.room([.sarvam], owner: "bob", features: captionsOnly)).canChange(.notes))
+    }
+
     @Test func aClosedSheetForgetsTheKeyInIt() throws {
         let presenter = Self.presenter()
         presenter.openKey(for: .assistant, on: .panel)
@@ -389,6 +411,25 @@ struct RoomAITests {
         keys.requestDidClose()
         #expect(log.isEmpty)
         consent.accept(id: try #require(consent.prompt(on: .chat)).id)
+        #expect(log.count == 1)
+    }
+
+    @Test func aQuestionAskedBeforeTheRoomIsKnownStillWaitsForAKey() async throws {
+        let keys = Self.presenter(nil)
+        let consent = AIConsentPresenter(defaults: IsolatedDefaults.make())
+        let chat = ChatPresenter(aiConsent: consent, roomAI: keys)
+        chat.apply(ChatPoliciesTests.inputs([]), change: .messages)
+        var log: [ChatCommandRequest] = []
+        chat.onCommand = { log.append($0) }
+        keys.perform = { _ in RoomAIConfigureResponse(state: Self.room([.openai]), error: nil) }
+        #expect(chat.send(text: "@Conclave summarize") == .held)
+        keys.applyRoom(RoomAIState())
+        consent.applyRoom(RoomAIState())
+        consent.accept(id: try #require(consent.prompt(on: .chat)).id)
+        #expect(log.isEmpty)
+        try #require(keys.request(on: .chat)).editor.editKey(Self.openAIKey)
+        await keys.addRequestedKey()
+        keys.requestDidClose()
         #expect(log.count == 1)
     }
 }

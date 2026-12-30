@@ -209,8 +209,8 @@ enum RoomAIPolicy {
         isHost || keyStatus(provider(feature, in: state), in: state, userId: userId) == RoomAIKeyStatus.mine
     }
 
-    static func canChange(_ use: RoomAIUse, in state: RoomAIState, userId: String, isHost: Bool) -> Bool {
-        for feature in use.features {
+    static func canChange(_ features: [RoomAIFeatureID], in state: RoomAIState, userId: String, isHost: Bool) -> Bool {
+        for feature in features {
             if !canChange(feature, in: state, userId: userId, isHost: isHost) { return false }
         }
         return true

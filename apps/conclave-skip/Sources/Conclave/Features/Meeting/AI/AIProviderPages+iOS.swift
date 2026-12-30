@@ -116,12 +116,12 @@ private struct AIUseSettings: View {
             if isOn {
                 if use == RoomAIUse.notes {
                     AIModelPicker(roomAI: roomAI, use: use, title: ConclaveStrings.text("Listens With"),
-                                  features: [RoomAIFeatureID.transcription], canChange: canChange)
+                                  features: [RoomAIFeatureID.transcription])
                 }
                 if !use.writingFeatures.isEmpty {
                     AIModelPicker(roomAI: roomAI, use: use,
                                   title: use == RoomAIUse.notes ? ConclaveStrings.text("Writes With") : ConclaveStrings.text("Model"),
-                                  features: use.writingFeatures, canChange: canChange)
+                                  features: use.writingFeatures)
                 }
             }
         } footer: {
@@ -150,13 +150,12 @@ private struct AIModelPicker: View {
     let use: RoomAIUse
     let title: String
     let features: [RoomAIFeatureID]
-    let canChange: Bool
 
     var body: some View {
         if let first = features.first {
             let current = RoomAIPolicy.model(first, in: roomAI.state)
             let models = RoomAIPolicy.models(first, in: roomAI.state)
-            if canChange {
+            if roomAI.canChange(features) {
                 Picker(title, selection: Binding(get: { current }, set: { model in
                     Task { await roomAI.setModel(use, features: features, model: model) }
                 })) {

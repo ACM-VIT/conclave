@@ -147,13 +147,12 @@ internal fun AIUsePage(roomAI: RoomAIPresenter, use: RoomAIUse, reservation: Pad
             }
             if (on && use == RoomAIUse.notes) {
                 row("listens", "nav") {
-                    AIModelItem(roomAI, use, conclaveString("ai_listens_with"), listOf(RoomAIFeatureID.transcription), canChange, pending)
+                    AIModelItem(roomAI, use, conclaveString("ai_listens_with"), listOf(RoomAIFeatureID.transcription), pending)
                 }
             }
             if (on && writing.isNotEmpty()) {
                 row("writes", "nav") {
-                    AIModelItem(roomAI, use, conclaveString(if (use == RoomAIUse.notes) "ai_writes_with" else "ai_model"), writing, canChange,
-                        pending)
+                    AIModelItem(roomAI, use, conclaveString(if (use == RoomAIUse.notes) "ai_writes_with" else "ai_model"), writing, pending)
                 }
             }
         }
@@ -180,7 +179,7 @@ private fun AIFailureText(roomAI: RoomAIPresenter) {
 
 @Composable
 private fun AIModelItem(
-    roomAI: RoomAIPresenter, use: RoomAIUse, title: String, features: List<RoomAIFeatureID>, canChange: Boolean, pending: Boolean,
+    roomAI: RoomAIPresenter, use: RoomAIUse, title: String, features: List<RoomAIFeatureID>, pending: Boolean,
 ) {
     val first = features.first()
     var choosing by remember { mutableStateOf(false) }
@@ -188,7 +187,7 @@ private fun AIModelItem(
     val options = RoomAIPolicy.models(first, roomAI.state).toList().map { SettingsChoice(it.id, it.label) }
     val identifier = "ai.model.${first.rawValue}"
     val value = options.firstOrNull { it.value == current }?.title ?: current
-    if (!canChange) {
+    if (!roomAI.canChange(skip.lib.Array(features))) {
         GroupedValueRow(title, value, identifier)
         return
     }

@@ -212,7 +212,11 @@ final class RoomAIPresenter {
     }
 
     func canChange(_ use: RoomAIUse) -> Bool {
-        RoomAIPolicy.canChange(use, in: state, userId: inputs.userId, isHost: inputs.isHost)
+        canChange([use.switchFeature])
+    }
+
+    func canChange(_ features: [RoomAIFeatureID]) -> Bool {
+        RoomAIPolicy.canChange(features, in: state, userId: inputs.userId, isHost: inputs.isHost)
     }
 
     func showsSettings(_ use: RoomAIUse) -> Bool {
@@ -318,7 +322,7 @@ final class RoomAIPresenter {
             }
         }
         editor.finish(response)
-        if editor.isAccepted { release(editor) }
+        if editor.isAccepted || request?.editor !== editor { release(editor) }
     }
 
     func addRequestedKey() async {
