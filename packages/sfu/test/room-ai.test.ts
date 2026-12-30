@@ -132,7 +132,7 @@ describe("room AI credentials", () => {
     expect(emit).not.toHaveBeenCalled();
     answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
     expect(await configure({ provider: "openai", apiKey: "sk-right" })).toMatchObject({
-      state: { openai: { source: "room", ownerId: "member" }, assistantModel: "gpt-6-luna" },
+      state: { openai: { source: "room", ownerId: "member", model: "gpt-6-luna" }, assistantModel: "gpt-6-luna" },
     });
     expect(room.aiCredentials.get("openai")).toBe("sk-right");
     expect(emit).toHaveBeenCalledTimes(1);

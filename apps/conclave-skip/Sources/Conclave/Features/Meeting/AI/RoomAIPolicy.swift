@@ -190,10 +190,9 @@ enum RoomAIPolicy {
         var result: [RoomAIModelChange] = []
         for feature in use.features where isEnabled(feature, in: state) && feature.keyProviders.contains(provider) {
             if hasKey(RoomAIPolicy.provider(feature, in: state), in: state) { continue }
-            let options = feature == RoomAIFeatureID.transcription ? listeningModels : writingModels
-            if let option = options.first(where: { $0.provider == provider }) {
-                result.append(RoomAIModelChange(feature: feature, model: option.id))
-            }
+            let model = feature == RoomAIFeatureID.transcription
+                ? listeningModels.first(where: { $0.provider == provider })?.id : provider.key(in: state)?.model
+            if let model { result.append(RoomAIModelChange(feature: feature, model: model)) }
         }
         return result
     }

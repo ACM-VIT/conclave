@@ -241,14 +241,12 @@ export class RoomAiCredentials {
     const features = this.effectiveFeatureSettings(env);
     return {
       ...Object.fromEntries(
-        ROOM_AI_PROVIDERS.map((provider) => [
-          provider,
-          getProviderApiKey(env, provider)
-            ? { source: "deployment" }
-            : this.#keys.has(provider)
-              ? { source: "room", ownerId: this.#keys.get(provider)!.ownerId }
-              : { source: null },
-        ]),
+        ROOM_AI_PROVIDERS.map((provider) => {
+          if (getProviderApiKey(env, provider)) return [provider, { source: "deployment" }];
+          const key = this.#keys.get(provider);
+          if (!key) return [provider, { source: null }];
+          return [provider, { source: "room", ownerId: key.ownerId, ...(key.textModel ? { model: key.textModel } : {}) }];
+        }),
       ),
       assistantModel,
       ...(Object.keys(features).length ? { features } : {}),

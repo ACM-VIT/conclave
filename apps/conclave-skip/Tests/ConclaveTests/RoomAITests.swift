@@ -9,9 +9,10 @@ struct RoomAITests {
     private static let anthropicKey = "sk-ant-abcdefghijklmnop"
     private static let sarvamKey = "sk_abcdefghijklmnop"
 
-    private static func room(_ keys: [RoomAIProvider], owner: String = "me", features: RoomAIFeatures? = nil) -> RoomAIState {
+    private static func room(_ keys: [RoomAIProvider], owner: String = "me", features: RoomAIFeatures? = nil,
+                             model: String? = "gpt-6-luna") -> RoomAIState {
         func key(_ provider: RoomAIProvider) -> RoomAIKey? {
-            keys.contains(provider) ? RoomAIKey(source: "room", ownerId: owner) : nil
+            keys.contains(provider) ? RoomAIKey(source: "room", ownerId: owner, model: model) : nil
         }
         return RoomAIState(features: features, openai: key(.openai), anthropic: key(.anthropic), sarvam: key(.sarvam),
                            cloudflare: key(.cloudflare), typesafe: key(.typesafe))
@@ -279,11 +280,11 @@ struct RoomAITests {
         #expect(carriedOn == 1)
     }
 
-    @Test func aKeyFromTheOtherCompanyMovesTheFeatureToIt() async throws {
+    @Test func aKeyFromTheOtherCompanyMovesTheFeatureToAModelTheKeyCanRun() async throws {
         let presenter = Self.presenter(RoomAIState(features: RoomAIFeatures(assistant: RoomAIFeature(model: "claude-opus-5-5", enabled: nil))))
-        var sent: [RoomAICommandKind] = []
+        var sent: [String] = []
         presenter.perform = { command in
-            sent.append(command.kind)
+            sent.append(command.kind.rawValue + " " + command.model)
             let model = command.kind == .setModel ? command.model : "claude-opus-5-5"
             let features = RoomAIFeatures(assistant: RoomAIFeature(model: model, enabled: nil))
             return RoomAIConfigureResponse(state: Self.room([.openai], features: features), error: nil)
@@ -292,7 +293,21 @@ struct RoomAITests {
         let request = try #require(presenter.request)
         request.editor.editKey(Self.openAIKey)
         await presenter.addRequestedKey()
-        #expect(sent == [.addKey, .setModel] && presenter.request == nil && presenter.status(.assistant) == .on)
+        #expect(sent == ["addKey ", "setModel gpt-6-luna"] && presenter.request == nil && presenter.status(.assistant) == .on)
+    }
+
+    @Test func aKeyThatCannotWriteLeavesTheWritingWhereItWas() async throws {
+        let claude = RoomAIFeatures(assistant: RoomAIFeature(model: "claude-opus-5-5", enabled: nil))
+        let presenter = Self.presenter(RoomAIState(features: claude))
+        presenter.openKey(for: .assistant, on: .chat)
+        try #require(presenter.request).editor.editKey(Self.openAIKey)
+        var sent: [RoomAICommandKind] = []
+        presenter.perform = { command in
+            sent.append(command.kind)
+            return RoomAIConfigureResponse(state: Self.room([.openai], features: claude, model: nil), error: nil)
+        }
+        await presenter.addRequestedKey()
+        #expect(sent == [.addKey] && presenter.request?.editor.choices == [.openai, .anthropic])
     }
 
     @Test func aKeyFromSomeoneElseClosesTheFormAndCarriesOn() throws {

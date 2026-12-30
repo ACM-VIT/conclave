@@ -40,7 +40,8 @@
     "hostKey": {
       "openai": {
         "source": "room",
-        "ownerId": "host"
+        "ownerId": "host",
+        "model": "gpt-6.1-sol"
       },
       "anthropic": {
         "source": null
