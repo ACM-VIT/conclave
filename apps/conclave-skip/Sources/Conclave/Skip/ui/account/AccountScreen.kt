@@ -236,8 +236,8 @@ private fun AccountProfileItem(snapshot: AccountSnapshot) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     GroupedRow(Modifier.testTag("account.profile"), leading = { ConclaveAvatar(snapshot.name, snapshot.avatarSeed, ConclaveAvatarSize.row) }) {
         Text(providerLine, style = MaterialTheme.typography.labelMedium, color = quiet)
-        Text(snapshot.name, style = MaterialTheme.typography.bodyLarge)
-        if (showsEmail) Text(email, style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Text(snapshot.name, style = groupedRowTitleStyle)
+        if (showsEmail) Text(email, style = groupedRowValueStyle, color = quiet)
     }
 }
 

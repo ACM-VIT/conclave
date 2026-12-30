@@ -168,9 +168,9 @@ private fun LayoutMaxTilesItem(layout: LayoutPanelPresenter, stored: Int, phoneC
     val title = conclaveString("lay_max_tiles")
     GroupedRow(Modifier.testTag("layout.maxTiles")) {
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            ConclaveText(title, line = "layout.maxTiles.title", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            ConclaveText(title, line = "layout.maxTiles.title", style = groupedRowTitleStyle, modifier = Modifier.weight(1f))
             ConclaveText(String.format(Locale.getDefault(), "%d", value), line = "layout.maxTiles.value",
-                style = rememberTabular(MaterialTheme.typography.bodyLarge))
+                style = rememberTabular(groupedRowTitleStyle))
         }
         Slider(
             value = value.toFloat(),

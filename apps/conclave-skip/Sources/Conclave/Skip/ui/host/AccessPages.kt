@@ -127,7 +127,7 @@ internal fun HostCodePage(
     }
     val reason = hostReasonOf(context, snapshot.blockedReason)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(16.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
             .testTag(model.pageTag),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -269,7 +269,7 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
                             keyDraft = it
                             host.drafts.accessKey = it
                         },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth()
                             .widthIn(max = AccessFieldMaxWidth).testTag("host.access.field"),
                         enabled = !blocked,
                         label = { ConclaveText(conclaveString("hst_key_label"), line = "host.access.field.label") },
@@ -307,7 +307,7 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
                     }
                     AccessItemKind.Empty -> GroupedRow {
                         ConclaveText(conclaveString("hst_no_one"), line = "host.access.${item.value}.empty",
-                            style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                            style = groupedRowTitleStyle, color = scheme.onSurfaceVariant)
                     }
                     AccessItemKind.Allowed -> AccessKeyRow(
                         title = accessTitle(item.value, access),

@@ -120,14 +120,14 @@ internal fun SettingsMicrophonePage(settings: SettingsPresenter, reservation: Pa
 
 @Composable
 private fun SettingsMicTestItem(settings: SettingsPresenter, audio: SettingsAudio) {
-    val title = MaterialTheme.typography.bodyLarge
+    val title = groupedRowTitleStyle
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     when {
         audio.micPhase == MicTestPhase.recording -> GroupedRow(leading = { GroupedRowIcon(ConclaveIcons.GraphicEqFill0) },
             trailing = { SettingsLevelMeter(settings.micLevel.segments, Modifier.width(100.dp)) }) {
             ConclaveText(conclaveString("set_keep_speaking", audio.recordingSecondsLeft), line = "settings.mic.countdown", style = title)
             ConclaveText(conclaveString("set_mic_paused_recording"), line = "settings.mic.paused",
-                style = MaterialTheme.typography.bodyMedium, color = quiet)
+                style = groupedRowValueStyle, color = quiet)
         }
         audio.micPhase == MicTestPhase.unavailable -> GroupedRow(leading = { GroupedRowIcon(ConclaveIcons.MicOffFill1) }) {
             ConclaveText(conclaveString(if (audio.micTestReason == SettingsReason.permissionDenied) "set_mic_permission_off"

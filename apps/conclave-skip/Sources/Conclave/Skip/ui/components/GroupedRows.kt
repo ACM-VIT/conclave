@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 private val RowGap = 2.dp
 private val GroupMargin = 16.dp
@@ -159,13 +160,19 @@ internal fun GroupedRowIcon(icon: ImageVector, tint: Color = MaterialTheme.color
     }
 }
 
+internal val groupedRowTitleStyle: TextStyle
+    @Composable get() = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp)
+
+internal val groupedRowValueStyle: TextStyle
+    @Composable get() = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp)
+
 @Composable
 internal fun GroupedRowText(
     title: String, identifier: String, value: String? = null, enabled: Boolean = true,
     titleColor: Color = MaterialTheme.colorScheme.onSurface, valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    valueStyle: TextStyle = MaterialTheme.typography.bodyMedium, valueLine: String = "$identifier.value",
+    valueStyle: TextStyle = groupedRowValueStyle, valueLine: String = "$identifier.value",
 ) {
-    ConclaveText(title, line = "$identifier.title", style = MaterialTheme.typography.bodyLarge,
+    ConclaveText(title, line = "$identifier.title", style = groupedRowTitleStyle,
         color = MaterialTheme.colorScheme.dimmed(titleColor, enabled))
     if (value != null) ConclaveText(value, line = valueLine, style = valueStyle, color = valueColor)
 }

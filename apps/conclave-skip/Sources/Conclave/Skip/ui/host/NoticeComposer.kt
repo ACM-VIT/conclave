@@ -85,7 +85,7 @@ internal fun NoticeComposerPage(people: PeoplePresenter, reservation: PaddingVal
         ConclaveSegmentModel(id = HostNoticeLevel.error, title = conclaveString("hst_level_urgent"), isEnabled = !sending),
     )
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(16.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
             .testTag("host.page.notice"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

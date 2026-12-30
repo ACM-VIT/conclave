@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +85,8 @@ internal fun ConclavePageTitleBar(
             title = { expanded ->
                 Text(title, style = if (expanded) large else small, maxLines = if (expanded) TitleMaxLines else 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = (if (expanded) expandedModifier else collapsedModifier).semantics { heading() })
+                    modifier = if (expanded) expandedModifier.semantics { heading() }.padding(bottom = TitleSpaceBelow)
+                    else collapsedModifier.semantics { heading() })
             },
             navigationIcon = navigationIcon,
             actions = actions,

@@ -228,7 +228,7 @@ private fun SettingsFacingItem(settings: SettingsPresenter, identifier: String) 
     GroupedRow(Modifier.testTag(identifier), leading = settingsRowIcon(SettingsRowID.cameraFacing)?.let { { GroupedRowIcon(it) } }) {
         GroupedRowText(conclaveString("set_camera"), identifier)
         ConclaveSegmentedRow(options = options, selectedId = video.cameraFacing, identifier = "$identifier.picker",
-            modifier = Modifier.padding(vertical = 8.dp),
+            modifier = Modifier.padding(top = 6.dp, bottom = if (reason == null) 0.dp else 6.dp),
             onSelect = { id ->
                 if (settings.setCameraFacing(front = id == "front") == ControlTapResult.dispatched) {
                     haptics.gesture(FeedbackKind.selectionChanged)
@@ -236,7 +236,7 @@ private fun SettingsFacingItem(settings: SettingsPresenter, identifier: String) 
             },
             haptics = silent)
         if (reason != null) {
-            ConclaveText(conclaveString(reason), line = "$identifier.reason", style = MaterialTheme.typography.bodyMedium,
+            ConclaveText(conclaveString(reason), line = "$identifier.reason", style = groupedRowValueStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

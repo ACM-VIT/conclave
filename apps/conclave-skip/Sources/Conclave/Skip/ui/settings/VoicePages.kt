@@ -140,7 +140,7 @@ private fun SettingsPersonalVoiceItems(settings: SettingsPresenter, chat: Settin
             val name = SettingsCopy.personalVoicePhaseName(chat.personalVoice)
             GroupedRow(trailing = { GroupedRowSpinner(shown = true) }) {
                 ConclaveText(if (name != null) conclaveString(name) else "", line = "settings.voice.pending",
-                    style = MaterialTheme.typography.bodyLarge)
+                    style = groupedRowTitleStyle)
             }
         }
         PersonalVoicePhase.unavailable -> Unit

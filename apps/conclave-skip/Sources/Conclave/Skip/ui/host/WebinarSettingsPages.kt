@@ -138,7 +138,7 @@ internal fun WebinarSettingsPage(people: PeoplePresenter, reservation: PaddingVa
                         pending = snapshot.isFieldPending(HostFieldID.capacity), onClick = { showsCapacityDialog = true }, trailing = {
                             if (snapshot.isFieldPending(HostFieldID.capacity)) GroupedRowSpinner(shown = true)
                             else ConclaveText(snapshot.webinar.maxAttendees.toString(), line = "webinar.capacity.value",
-                                style = rememberTabular(MaterialTheme.typography.bodyLarge), color = scheme.onSurface)
+                                style = rememberTabular(groupedRowTitleStyle), color = scheme.onSurface)
                         })
                 }
                 WebinarItemKind.Link -> {
@@ -264,7 +264,7 @@ internal fun CustomLinkPage(people: PeoplePresenter, reservation: PaddingValues,
             WebinarSlugNote.tooShort -> conclaveString("hst_slug_rule")
         }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(16.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
             .testTag("host.page.customLink"),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

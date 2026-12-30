@@ -367,6 +367,6 @@ private fun SettingsStatItem(title: String, value: String?, identifier: String) 
     if (value == null) return
     GroupedRow(Modifier.testTag("settings.connection.$identifier"), trailing = {
         ConclaveText(value, line = "settings.connection.$identifier.value",
-            style = rememberTabular(MaterialTheme.typography.bodyMedium), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            style = rememberTabular(groupedRowValueStyle), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }) { GroupedRowText(title, "settings.connection.$identifier") }
 }
