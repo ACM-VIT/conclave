@@ -165,7 +165,7 @@ internal class BrowserPageHost(
             override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
                 if (page.isTyping) menu.add(Menu.NONE, android.R.id.cut, 0, android.R.string.cut)
                 menu.add(Menu.NONE, android.R.id.copy, 1, android.R.string.copy)
-                if (clipboard()?.hasPrimaryClip() == true) menu.add(Menu.NONE, android.R.id.paste, 2, android.R.string.paste)
+                if (context.clipboard()?.hasPrimaryClip() == true) menu.add(Menu.NONE, android.R.id.paste, 2, android.R.string.paste)
                 menu.add(Menu.NONE, android.R.id.selectAll, 3, android.R.string.selectAll)
                 return true
             }
@@ -173,12 +173,7 @@ internal class BrowserPageHost(
             override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean = false
 
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-                when (item.itemId) {
-                    android.R.id.cut -> page.cut()
-                    android.R.id.copy -> page.copy()
-                    android.R.id.paste -> pasteClipboard()
-                    android.R.id.selectAll -> page.send(skip.lib.arrayOf(BrowserPageOrder.selectAll()))
-                }
+                page.edit(item.itemId, context)
                 mode.finish()
                 return true
             }
@@ -194,11 +189,24 @@ internal class BrowserPageHost(
     }
 
     fun pasteClipboard() {
-        val text = clipboard()?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context) ?: return
-        page.paste(text.toString())
+        page.edit(android.R.id.paste, context)
     }
+}
 
-    private fun clipboard(): ClipboardManager? = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+private fun Context.clipboard(): ClipboardManager? = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+
+private fun BrowserPagePresenter.edit(action: Int, context: Context): Boolean {
+    when (action) {
+        android.R.id.cut -> cut()
+        android.R.id.copy -> copy()
+        android.R.id.paste -> {
+            val copied = context.clipboard()?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)
+            if (copied != null) paste(copied.toString())
+        }
+        android.R.id.selectAll -> send(skip.lib.arrayOf(BrowserPageOrder.selectAll()))
+        else -> return false
+    }
+    return true
 }
 
 @SuppressLint("AppCompatCustomView", "ViewConstructor")
@@ -226,6 +234,18 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val arrow = arrowKey(keyCode) ?: return super.onKeyDown(keyCode, event)
         press(arrow)
+        return true
+    }
+
+    override fun onKeyShortcut(keyCode: Int, event: KeyEvent): Boolean {
+        val action = if (event.hasModifiers(KeyEvent.META_CTRL_ON)) shortcutAction(keyCode) else null
+        return if (action == null) super.onKeyShortcut(keyCode, event) else onTextContextMenuItem(action)
+    }
+
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        sendTyped()
+        if (!page.edit(id, context)) return super.onTextContextMenuItem(id)
+        startAgain()
         return true
     }
 
@@ -306,6 +326,14 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
             KeyEvent.KEYCODE_DPAD_UP -> BrowserPageKey.arrowUp
             KeyEvent.KEYCODE_DPAD_RIGHT -> BrowserPageKey.arrowRight
             KeyEvent.KEYCODE_DPAD_DOWN -> BrowserPageKey.arrowDown
+            else -> null
+        }
+
+        fun shortcutAction(keyCode: Int): Int? = when (keyCode) {
+            KeyEvent.KEYCODE_A -> android.R.id.selectAll
+            KeyEvent.KEYCODE_C -> android.R.id.copy
+            KeyEvent.KEYCODE_V -> android.R.id.paste
+            KeyEvent.KEYCODE_X -> android.R.id.cut
             else -> null
         }
     }
