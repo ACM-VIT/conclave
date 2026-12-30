@@ -512,6 +512,17 @@ struct SharedBrowserCallTests {
                                                                          provider: nil, roomId: nil))
         #expect(await settle { viewModel.state.browserCursorOwners.isEmpty })
     }
+
+    @Test func aWebinarAttendeeSeesTheStreamedPageButNotAnOlderBrowser() async {
+        let viewModel = call()
+        viewModel.state.webinarRole = "attendee"
+        viewModel.socketManager.onBrowserState?(notice(page: pageState()))
+        #expect(await settle { viewModel.stage.kind == .browser })
+        #expect(await settle { viewModel.activitySession.browserPage.model.isActive })
+        #expect(!viewModel.activitySession.browserPage.model.canUse && !viewModel.activitySession.browserPage.model.isHost)
+        viewModel.socketManager.onBrowserState?(notice(noVncUrl: "https://b.example/vnc.html"))
+        #expect(await settle { viewModel.stage.kind == .attendeeWaiting })
+    }
 }
 #endif
 #endif

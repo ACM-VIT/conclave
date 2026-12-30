@@ -8417,7 +8417,7 @@ final class MeetingViewModel {
             activeAppId: state.activeAppId ?? "",
 
             activeAppName: state.activeAppId ?? "",
-            isBrowserActive: state.isBrowserActive,
+            isBrowserActive: state.isBrowserActive && (!state.isWebinarAttendee || state.browserPage != nil),
             isGameActive: stageGamePresence,
             gameName: stageGameName,
             screenShareUserId: presenter,
