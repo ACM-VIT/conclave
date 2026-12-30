@@ -46,11 +46,6 @@ struct ConclaveChatBubble<Content: View>: View {
             .tint(ConclaveBubbleColors.link(tone))
             .background(ConclaveBubbleColors.fill(tone), in: shape)
             .clipShape(shape)
-            .overlay {
-                if tone.hasBorder {
-                    shape.strokeBorder(Color(uiColor: .separator), lineWidth: 1)
-                }
-            }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(identifier)
     }

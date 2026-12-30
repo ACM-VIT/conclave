@@ -135,9 +135,9 @@ test("the app palette changes with light and dark while calls keep their own dar
     [0xFFF95F4A, 0xFFFFFFFF, 0xFFF95F4A, 0xFFFFFFFF]);
   assert.deepEqual([inCall.primary, inCall.onPrimaryContainer, inCall.inversePrimary, inCall.surfaceContainerLow,
     inCall.surfaceContainerHigh, inCall.surfaceContainerHighest, inCall.onSurfaceVariant, inCall.outlineVariant,
-    inCall.secondaryContainer], [0xFFFF7D66, 0xFF0A0A0B, 0xFFB94333, 0xFF131316, 0xFF232327, 0xFF2E2E33, 0xFFA1A1AA,
+    inCall.secondaryContainer], [0xFFFF7D66, 0xFFFFFFFF, 0xFFB94333, 0xFF131316, 0xFF232327, 0xFF2E2E33, 0xFFA1A1AA,
     0xFF3F3F46, 0xFF3F3F46]);
-  assert.deepEqual([native.ios.inCall.coralText, native.ios.inCall.onCoral], [0xFFFF7D66, 0xFF0A0A0B]);
+  assert.deepEqual([native.ios.inCall.coralText, native.ios.inCall.onCoral], [0xFFFF7D66, 0xFFFFFFFF]);
 });
 
 function channels(argb) {

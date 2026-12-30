@@ -3,7 +3,6 @@ package conclave.module
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -116,17 +115,14 @@ private fun AssistantHeader(row: ChatRowModel, model: AssistantRowModel, actions
 private fun AssistantBubble(row: ChatRowModel, model: AssistantRowModel, actions: ChatRowActions) {
     val scheme = MaterialTheme.colorScheme
     val failed = model.showsError
-    val border = if (failed) Modifier.border(1.dp, scheme.error, conclaveBubbleShape(isOwn = false, isFollowUp = false, hasFollower = false))
-        else Modifier
     var reasoningChoice by remember(row.id) { mutableStateOf<Boolean?>(null) }
     var stepsChoice by remember(row.id) { mutableStateOf<Boolean?>(null) }
     val automatic = model.state != AssistantRowState.done
     val workingSpinner: @Composable () -> Unit = { AssistantSpinner() }
     ConclaveChatBubble(
-        tone = if (failed) ConclaveBubbleTone.peer else ConclaveBubbleTone.privateMessage,
+        tone = ConclaveBubbleTone.peer,
         isOwn = false,
         identifier = "chat.row.${row.id}.bubble",
-        modifier = border,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (model.state == AssistantRowState.thinking) AssistantThinkingLine()

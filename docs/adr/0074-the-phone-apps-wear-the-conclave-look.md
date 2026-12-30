@@ -15,11 +15,15 @@ Three things about the platforms get in the way of doing that in the obvious man
 
 ## Decision
 
-**Colours.** `nativeApp` in `packages/ui-tokens/src/tokens.ts` holds the look once, light and dark, and the generator writes it for both platforms. Screens read it through the existing theme, so Settings and Account get the colours without a change. The in-call palette is a list of its own and did not change.
+**Colours.** `nativeApp` in `packages/ui-tokens/src/tokens.ts` holds the look once, light and dark, and the generator writes it for both platforms. Screens read it through the existing theme, so Settings and Account get the colours without a change. The in-call palette is a list of its own. It shares the coral and the white on it, so a coral button looks the same before and during a call.
 
 On the iPhone a colour learns that it is in a call from a trait, `ConclaveInCallTrait`, which the call root sets. Checking for dark is not enough any more.
 
-White on the coral button is 3.1 to 1. That passes for large bold text only, so the label is bold, 17 points at the default text size, and nothing small is ever white on coral. With Increase Contrast on, the button uses a deeper coral.
+White on the coral button is 3.1 to 1. That passes for large bold text only, so the label is bold, 17 points at the default text size. With Increase Contrast on, the button uses a deeper coral.
+
+Your own chat messages are the exception: 16 points on Android and 17 on the iPhone, white on coral, in medium weight. Black passed the contrast rule, but the owner asked for the look of the website, where they are white too. In a call the iPhone still writes them in black when Increase Contrast is on.
+
+**Private messages.** A private message has the same bubble as any other. The line above it, with a lock and the name, says who can read it. It used to have an outline, which turned a short word into an empty looking circle.
 
 **Logo.** `gen-native-icons.py` owns the wordmark and the camera, like every other brand asset (ADR 0007). On Android `conclaveArt` loads the drawing with the app's own light or dark setting. The wordmark is an image with the name "Conclave", and it is the heading of home.
 

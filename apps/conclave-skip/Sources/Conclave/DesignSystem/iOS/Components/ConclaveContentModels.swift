@@ -164,12 +164,9 @@ enum ConclaveBubbleTone: String, CaseIterable {
 
     case peer
 
-    case privateMessage
-
     case answer
 
     var usesCoralFill: Bool { self == .own }
-    var hasBorder: Bool { self == .privateMessage }
 }
 
 struct ConclaveBubbleCorners: Equatable {
@@ -186,7 +183,7 @@ enum ConclaveBubbleGeometry {
 
     static let androidTailRadius = DesignTokens.radiusBubbleTailAndroid
 
-    static let horizontalPadding = DesignTokens.space12
+    static let horizontalPadding = DesignTokens.space16
     static let verticalPadding = DesignTokens.space8
 
     static let maxWidthFraction = 0.8

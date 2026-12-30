@@ -145,15 +145,15 @@ internal fun TranscriptPage(
             Column(Modifier.fillMaxSize()) {
                 when (snapshot.body) {
                     TranscriptBody.loading -> ConclaveLoadingStatus("transcript.loading", label = conclaveString("trn_loading"),
-                        modifier = Modifier.padding(top = reservation.calculateTopPadding()))
+                        modifier = Modifier.fillMaxSize().padding(reservation))
                     TranscriptBody.unavailable -> ConclaveErrorStatus(
                         title = conclaveString("trn_unavailable_title"), body = conclaveString("trn_unavailable_body"),
                         icon = ConclaveIcons.ErrorFill1, identifier = "transcript.unavailable", onRetry = { presenter.retryConnection() },
-                        modifier = Modifier.padding(top = reservation.calculateTopPadding()))
+                        modifier = Modifier.fillMaxSize().padding(reservation))
                     TranscriptBody.relayUnavailable -> ConclaveEmptyStatus(
                         title = conclaveString("trn_relay_unavailable_title"), body = conclaveString("trn_relay_unavailable_body"),
                         icon = ConclaveIcons.ClosedCaptionFill0, identifier = "transcript.relayUnavailable",
-                        modifier = Modifier.padding(top = reservation.calculateTopPadding()))
+                        modifier = Modifier.fillMaxSize().padding(reservation))
                     TranscriptBody.startCard -> TranscriptStartCard(presenter, snapshot, reservation)
                     TranscriptBody.content -> {
                         TranscriptSessionHeader(presenter, snapshot, tab)
