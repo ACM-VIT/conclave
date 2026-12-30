@@ -343,6 +343,19 @@ struct SharedBrowserPageTests {
         rig.clock.finish()
     }
 
+    @Test func aTapThatIsNotForThePageReachesTheCall() {
+        let rig = Rig()
+        var taps = 0
+        rig.page.onTapped = { taps += 1 }
+        rig.page.apply(inputs())
+        rig.startPage()
+        rig.page.heard(#"{"type":"tapped"}"#, key: "another page")
+        #expect(taps == 0)
+        rig.page.heard(#"{"type":"tapped"}"#, key: rig.page.model.pageKey)
+        #expect(taps == 1)
+        rig.clock.finish()
+    }
+
     @Test func pastedTextGoesToThePageAsText() {
         let rig = Rig()
         rig.page.apply(inputs())

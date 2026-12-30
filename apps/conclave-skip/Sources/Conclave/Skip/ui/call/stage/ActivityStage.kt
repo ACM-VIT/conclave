@@ -64,7 +64,11 @@ private fun ActivityStageCardContent(kind: String, stage: StagePresenter, sessio
                 ChessSceneBody(session.games, cardHeader = { compact -> ActivityStageHeader(kind, stage, session, compact) })
             }
         } else if (activityStageKind(kind) == ActivityKind.browser && session != null && session.browserPage.model.isActive) {
-            BrowserPageStage(session.browserPage, onShowVideo = { stage.setShowsVideoOverActivity(true) })
+            val chrome = LocalStageChromeVisibility.current
+            BrowserPageStage(session.browserPage, onShowVideo = { stage.setShowsVideoOverActivity(true) }, onTapped = {
+                stage.stageTapped()
+                chrome?.send(ChromeVisibilityEvent.tap)
+            })
         } else {
             Column(Modifier.fillMaxSize()) {
                 ActivityStageHeader(kind, stage, session)

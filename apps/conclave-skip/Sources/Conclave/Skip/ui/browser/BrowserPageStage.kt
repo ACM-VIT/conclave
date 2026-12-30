@@ -38,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -85,10 +86,11 @@ private const val WIDE_BAR_DP = 480
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun BrowserPageStage(page: BrowserPagePresenter, onShowVideo: () -> Unit) {
+internal fun BrowserPageStage(page: BrowserPagePresenter, onShowVideo: () -> Unit, onTapped: () -> Unit) {
     val model = page.model
     val density = LocalDensity.current.density
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    SideEffect { page.onTapped = onTapped }
     DisposableEffect(page, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) page.setOnScreen(true)

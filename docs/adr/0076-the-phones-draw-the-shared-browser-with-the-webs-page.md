@@ -21,7 +21,7 @@ The page can reach its own origin and nothing else. The app answers four paths t
 
 The bar, the menu, the keyboard and every state around the picture are native. A hidden field holds the keyboard. What changed in it becomes text and key presses, so autocorrect, dictation and swipe typing work without the page taking part. The web view never takes the focus on Android. A touch on the page would otherwise move the keyboard from that field to the web view, and what is typed would be lost.
 
-One finger scrolls the shared page once the picture itself has no further to go. Two fingers zoom, which moves only this person's picture. A double tap zooms to a readable size and back. Opening the keyboard zooms to the place last tapped, and closing it undoes that.
+One finger scrolls the shared page once the picture itself has no further to go. A tap that is not for the page, because it misses the picture or the person can only watch, shows or hides the call controls like a tap on a video. Two fingers zoom, which moves only this person's picture. A double tap zooms to a readable size and back. Opening the keyboard zooms to the place last tapped, and closing it undoes that.
 
 Other people's cursors are drawn in the page, by the layer the website uses. The app adds only what the page cannot know: the name and the avatar colour the call already shows for each person. Your own cursor is left out. A list of positions goes from the socket to the page as it arrived, so a move causes no work in SwiftUI or Compose. A name keeps its size while the picture is zoomed. When its cursor is outside the visible part, the name waits at the nearest edge. A finger never sends `leave`, because lifting it does not mean the person has left the page. A mouse or trackpad does.
 
@@ -37,7 +37,7 @@ The app stops watching five seconds after the page leaves the screen or the app 
 - A single tap reaches the page 250 ms late, because it could be the first half of a double tap.
 - When a phone shares, the page takes the shape of the phone's stage. People on laptops then see a tall page with space on both sides.
 - On Android the page needs `WEB_MESSAGE_LISTENER`. An older system web view shows the failed state.
-- Moving cursors cost about 4% of one core in the app and as much in the web view, measured on an iPhone simulator. One or two people made no difference.
+- Moving cursors cost about 4% of one core in the app and 4% in the web view on an iPhone simulator, and about 20% and 8% on an Android emulator. A second person adds almost nothing.
 - Webinar attendees see the page on phones as well. The older Chromium browser is still hidden from them, since its link gives control.
 - The Chromium browser keeps the web view and the video layer it had.
 

@@ -39,6 +39,7 @@ export type PageNews =
   | { type: "shown" }
   | { type: "failed" }
   | ({ type: "resize" } & SharedBrowserPageSize)
+  | { type: "tapped" }
   | { type: "held" }
   | ({ type: "menu" } & Point);
 

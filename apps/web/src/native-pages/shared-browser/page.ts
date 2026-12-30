@@ -78,6 +78,7 @@ const touch = attachTouchInput({
     typing.aim(point);
     showView(true);
   },
+  onTappedPast: () => app.tell({ type: "tapped" }),
   onHeld: () => app.tell({ type: "held" }),
   onMenu: ({ x, y }) => app.tell({ type: "menu", x, y }),
 });

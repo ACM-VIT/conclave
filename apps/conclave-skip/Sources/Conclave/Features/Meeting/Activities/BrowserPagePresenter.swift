@@ -91,6 +91,7 @@ final class BrowserPagePresenter {
 
     @ObservationIgnored let frames = BrowserFrameQueue()
     @ObservationIgnored var onCommand: ((BrowserPageCommand) -> Void)? = nil
+    @ObservationIgnored var onTapped: (() -> Void)? = nil
     @ObservationIgnored var onHeld: (() -> Void)? = nil
     @ObservationIgnored var onMenu: ((Double, Double) -> Void)? = nil
     @ObservationIgnored var onCopied: ((String) -> Void)? = nil
@@ -197,6 +198,8 @@ final class BrowserPagePresenter {
             if inputs.isYouSharing, let width = news.width, let height = news.height {
                 onCommand?(BrowserPageCommand.resize(width: Int(width), height: Int(height)))
             }
+        case "tapped":
+            onTapped?()
         case "held":
             onHeld?()
         case "menu":

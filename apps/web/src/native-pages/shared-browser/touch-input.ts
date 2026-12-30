@@ -20,6 +20,7 @@ export type TouchInputOptions = {
   canUse: () => boolean;
   onMoved: (isGlide: boolean) => void;
   onTapped: (point: Point) => void;
+  onTappedPast: () => void;
   onHeld: () => void;
   onMenu: (at: Point) => void;
 };
@@ -59,6 +60,7 @@ export const attachTouchInput = ({
   canUse,
   onMoved,
   onTapped,
+  onTappedPast,
   onHeld,
   onMenu,
 }: TouchInputOptions): TouchInput => {
@@ -166,7 +168,10 @@ export const attachTouchInput = ({
   const click = (place: Point) => {
     firstTap = null;
     const point = isUsable(place) ? view.pointAt(place) : null;
-    if (!point) return;
+    if (!point) {
+      onTappedPast();
+      return;
+    }
     onTapped(point);
     line.push(move(point, 0), mouse("down", point), mouse("up", point));
   };

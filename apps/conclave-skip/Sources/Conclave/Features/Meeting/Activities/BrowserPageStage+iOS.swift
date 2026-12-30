@@ -6,6 +6,7 @@ struct BrowserPageStage: View {
     let page: BrowserPagePresenter
     let keyboardTopY: CGFloat?
     let onShowVideo: () -> Void
+    let onTapped: () -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -22,7 +23,10 @@ struct BrowserPageStage: View {
                     page.setStage(width: Double(size.width), height: Double(size.height))
                 }
         }
-        .onAppear { page.setOnScreen(scenePhase != .background) }
+        .onAppear {
+            page.onTapped = onTapped
+            page.setOnScreen(scenePhase != .background)
+        }
         .onDisappear { page.setOnScreen(false) }
         .onChange(of: scenePhase) { _, phase in page.setOnScreen(phase != .background) }
         .onChange(of: model.notice) { _, notice in

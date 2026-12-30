@@ -280,6 +280,24 @@ describe("touch", () => {
     expect(shown().scale).toBe(0.8);
   });
 
+  it("gives the app a tap that is not for the page", () => {
+    const taps = () => told.filter(({ type }) => type === "tapped").length;
+    tap(200, 300);
+    vi.advanceTimersByTime(300);
+    expect(taps()).toBe(0);
+    tap(200, 5);
+    vi.advanceTimersByTime(300);
+    expect(taps()).toBe(1);
+    tell({ type: "use", canUse: false, isSharer: false });
+    tap(200, 300);
+    vi.advanceTimersByTime(300);
+    expect(taps()).toBe(2);
+    tap(200, 300);
+    tap(200, 300);
+    vi.advanceTimersByTime(300);
+    expect(taps()).toBe(2);
+  });
+
   it("lets go of a selection when the right to use the page ends", () => {
     point("pointerdown", 100, 300);
     vi.advanceTimersByTime(600);
