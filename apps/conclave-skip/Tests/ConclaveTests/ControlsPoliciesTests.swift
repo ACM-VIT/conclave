@@ -84,7 +84,7 @@ struct ControlsPoliciesTests {
     static func models(_ kinds: [CallControlKind]) -> [CallControlModel] {
         kinds.map { kind in
             CallControlModel(id: kind.rawValue, kind: kind, isOn: false, visual: .on, isBlocked: false, isPending: false,
-                             reason: .none, reasonName: "", appliesAfterReconnect: false, badgeCount: 0, showsDot: false,
+                             reason: .none, reasonName: "", appliesAfterReconnect: false, badgeCount: 0, badgeMeaning: .none,
                              hasShortcut: false)
         }
     }
@@ -190,7 +190,7 @@ struct ControlsPoliciesTests {
         func gesture(_ kind: CallControlKind, _ isOn: Bool) -> FeedbackKind? {
             ControlBarPolicy.gestureKind(CallControlModel(id: kind.rawValue, kind: kind, isOn: isOn, visual: .on, isBlocked: false,
                                                           isPending: false, reason: .none, reasonName: "", appliesAfterReconnect: false,
-                                                          badgeCount: 0, showsDot: false, hasShortcut: false))
+                                                          badgeCount: 0, badgeMeaning: .none, hasShortcut: false))
         }
         #expect(gesture(.microphone, true) == .micOff && gesture(.microphone, false) == .micOn)
         #expect(gesture(.camera, true) == .cameraOff && gesture(.camera, false) == .cameraOn)
@@ -344,19 +344,52 @@ struct ControlsPoliciesTests {
     @Test func badgesFollowTheRoleAndTheComposition() {
 
         let compactHost = Harness(Self.joined(isAdmin: true, unreadChatCount: 120, pendingUsersCount: 3))
-        #expect(compactHost.model(.more)?.badgeCount == 3 && compactHost.model(.more)?.showsDot == false)
-        #expect(compactHost.model(.chat)?.badgeCount == 120)
+        #expect(compactHost.model(.more)?.badgeCount == 3 && compactHost.model(.more)?.badgeMeaning == .waiting)
+        #expect(compactHost.model(.chat)?.badgeCount == 120 && compactHost.model(.chat)?.badgeMeaning == .unread)
         #expect(ConclaveBadgeCount.isCapped(120))
         let wideHost = Harness(Self.joined(isAdmin: true, pendingUsersCount: 3), width: .regular, height: .regular, isPhone: false)
-        #expect(wideHost.model(.participants)?.badgeCount == 3 && wideHost.model(.more)?.badgeCount == 0)
+        #expect(wideHost.model(.participants)?.badgeCount == 3 && wideHost.model(.participants)?.badgeMeaning == .waiting)
+        #expect(wideHost.model(.more)?.badgeCount == 0)
 
         let guest = Harness(Self.joined(pendingUsersCount: 3))
-        #expect(guest.model(.more)?.badgeCount == 0)
+        #expect(guest.model(.more)?.badgeCount == 0 && guest.model(.more)?.badgeMeaning == CallControlBadgeMeaning.none)
 
-        let attention = Harness(Self.joined()) { shell in CallControlsInputs.fromShell(shell, moreAttention: true) }
-        #expect(attention.model(.more)?.showsDot == true)
-        let both = Harness(Self.joined(isAdmin: true, pendingUsersCount: 2)) { shell in CallControlsInputs.fromShell(shell, moreAttention: true) }
-        #expect(both.model(.more)?.badgeCount == 2 && both.model(.more)?.showsDot == false)
+        let attendee = Harness(Self.joined(isWebinarAttendee: true)) { shell in
+            CallControlsInputs.fromShell(shell, isWebinarQaEnabled: true, webinarQaUnseen: 2, hasOpenVote: true, liveNotes: .needsAttention)
+        }
+        #expect(attendee.model(.qa)?.badgeCount == 2 && attendee.model(.qa)?.badgeMeaning == .new)
+        #expect(attendee.model(.more) == nil && attendee.controls.more.sections.isEmpty)
+    }
+
+    @Test func moreAddsUpEverythingThatWaitsBehindIt() {
+        let vote = Harness(Self.joined()) { shell in CallControlsInputs.fromShell(shell, hasOpenVote: true) }
+        #expect(vote.model(.more)?.badgeCount == 1 && vote.model(.more)?.badgeMeaning == .new)
+        let notes = Harness(Self.joined()) { shell in CallControlsInputs.fromShell(shell, liveNotes: .needsAttention) }
+        #expect(notes.model(.more)?.badgeCount == 1 && notes.model(.more)?.badgeMeaning == .new)
+        for quiet in [LiveNotesState.off, .live, .paused] {
+            let calm = Harness(Self.joined()) { shell in CallControlsInputs.fromShell(shell, liveNotes: quiet) }
+            #expect(calm.model(.more)?.badgeCount == 0)
+        }
+
+        let all = Harness(Self.joined(isAdmin: true, unreadChatCount: 4, pendingUsersCount: 3)) { shell in
+            CallControlsInputs.fromShell(shell, webinarQaUnseen: 2, isWebinarEnabled: true, hasOpenVote: true, liveNotes: .needsAttention)
+        }
+        #expect(all.model(.more)?.badgeCount == 3 + 2 + 1 + 1 && all.model(.more)?.badgeMeaning == .new)
+        #expect(all.model(.chat)?.badgeCount == 4)
+        all.controls.setOverflow(ids: ["chat"])
+        #expect(all.model(.more)?.badgeCount == 3 + 4 + 2 + 1 + 1)
+
+        let guest = Harness(Self.joined(pendingUsersCount: 3)) { shell in
+            CallControlsInputs.fromShell(shell, webinarQaUnseen: 2, isWebinarEnabled: true)
+        }
+        #expect(guest.model(.more)?.badgeCount == 0)
+    }
+
+    @Test func aWideBarCountsWaitingPeopleOnMoreOnlyAfterParticipantsMovedThere() {
+        let wide = Harness(Self.joined(isAdmin: true, pendingUsersCount: 3), width: .regular, height: .regular, isPhone: false)
+        #expect(wide.model(.more)?.badgeCount == 0)
+        wide.controls.setOverflow(ids: ["participants"])
+        #expect(wide.model(.more)?.badgeCount == 3 && wide.model(.more)?.badgeMeaning == .waiting)
     }
 
     @Test func leaveSnapshotFollowsS1AndLeaveStaysAvailable() {

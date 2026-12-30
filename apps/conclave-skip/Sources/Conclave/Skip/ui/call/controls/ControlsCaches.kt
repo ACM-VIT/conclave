@@ -11,7 +11,7 @@ internal data class CallControlUi(
     val reasonName: String,
     val appliesAfterReconnect: Boolean,
     val badgeCount: Int,
-    val showsDot: Boolean,
+    val badgeMeaning: CallControlBadgeMeaning,
     val hasShortcut: Boolean,
     val gesture: FeedbackKind?,
 ) {
@@ -19,7 +19,7 @@ internal data class CallControlUi(
         id == model.id && kind == model.kind && isOn == model.isOn && visual == model.visual && isBlocked == model.isBlocked &&
             isPending == model.isPending && reason == model.reason && reasonName == model.reasonName &&
             appliesAfterReconnect == model.appliesAfterReconnect && badgeCount == model.badgeCount &&
-            showsDot == model.showsDot && hasShortcut == model.hasShortcut
+            badgeMeaning == model.badgeMeaning && hasShortcut == model.hasShortcut
 
     val isLeaving: Boolean get() = reason == ControlBlockedReason.leaving
 
@@ -35,7 +35,7 @@ internal data class CallControlUi(
             reasonName = model.reasonName,
             appliesAfterReconnect = model.appliesAfterReconnect,
             badgeCount = model.badgeCount,
-            showsDot = model.showsDot,
+            badgeMeaning = model.badgeMeaning,
             hasShortcut = model.hasShortcut,
             gesture = ControlBarPolicy.gestureKind(model),
         )

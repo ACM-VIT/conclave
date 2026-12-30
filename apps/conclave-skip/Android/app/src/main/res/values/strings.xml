@@ -305,11 +305,10 @@
         <item quantity="one">%1$d waiting to join</item>
         <item quantity="other">%1$d waiting to join</item>
     </plurals>
-    <plurals name="ctl_qa_new">
+    <plurals name="ctl_new_count">
         <item quantity="one">%1$d new</item>
         <item quantity="other">%1$d new</item>
     </plurals>
-    <string name="ctl_new_activity">New activity</string>
     <string name="ctl_applies_after_reconnect">Applies when reconnected</string>
     <string name="ctl_mic_paused">Paused</string>
     <string name="ctl_reason_on_hold">On hold</string>

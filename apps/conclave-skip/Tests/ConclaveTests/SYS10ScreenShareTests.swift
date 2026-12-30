@@ -279,7 +279,7 @@ struct SYS10ScreenShareTests {
                                    reason: ControlBlockedReason = ControlBlockedReason.none) -> CallControlModel {
         CallControlModel(id: kind.rawValue, kind: kind, isOn: isOn, visual: ControlBarPolicy.visual(kind: kind, isOn: isOn),
                          isBlocked: isBlocked, isPending: isPending, reason: reason, reasonName: "", appliesAfterReconnect: false,
-                         badgeCount: 0, showsDot: false, hasShortcut: false)
+                         badgeCount: 0, badgeMeaning: .none, hasShortcut: false)
     }
 
     private static func pickerMode(_ model: CallControlModel, composition: ControlBarComposition = ControlBarComposition.wide,

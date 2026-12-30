@@ -597,11 +597,22 @@ final class CallControlsPresenter {
     }
 
     private func recompute() {
-        var candidate = ControlBarPolicy.bar(inputs: inputs, layout: layout, revision: bar.revision)
-
-        if ControlBarPolicy.chatMovedWithUnread(inputs: inputs, overflowIds: overflowIds) {
-            candidate = ControlBarPolicy.withMoreDot(candidate)
+        let reactionsCandidate = ReactionPalettePolicy.snapshot(inputs: inputs, artShipped: ReactionPalettePolicy.artShipped,
+                                                                revision: reactions.revision)
+        if reactionsCandidate != reactions {
+            reactions = reactionsCandidate.withRevision(reactions.revision + 1)
         }
+        let composition = layout.composition
+        if !(inputs.row(MeetingControlID.hand)?.isPending ?? false) {
+            handIntent = MeetingActionDirection.none
+        }
+        let moreCandidate = MoreMenuPolicy.snapshot(inputs: inputs, composition: composition, overflowIds: overflowIds,
+                                                    reactions: reactions, revision: more.revision, handIntent: handIntent)
+        if moreCandidate != more {
+            more = moreCandidate.withRevision(more.revision + 1)
+        }
+        let candidate = ControlBarPolicy.bar(inputs: inputs, layout: layout, revision: bar.revision,
+                                             moreBadge: MoreMenuPolicy.badge(more))
         if candidate != bar {
             bar = candidate.withRevision(bar.revision + 1)
             barPublishCount += 1
@@ -629,20 +640,6 @@ final class CallControlsPresenter {
             stage.setTransientChrome(id: ChromeAutoHidePolicy.endDialog, open: leaveState.confirmationId != 0)
         }
 
-        let reactionsCandidate = ReactionPalettePolicy.snapshot(inputs: inputs, artShipped: ReactionPalettePolicy.artShipped,
-                                                                revision: reactions.revision)
-        if reactionsCandidate != reactions {
-            reactions = reactionsCandidate.withRevision(reactions.revision + 1)
-        }
-        let composition = layout.composition
-        if !(inputs.row(MeetingControlID.hand)?.isPending ?? false) {
-            handIntent = MeetingActionDirection.none
-        }
-        let moreCandidate = MoreMenuPolicy.snapshot(inputs: inputs, composition: composition, overflowIds: overflowIds,
-                                                    reactions: reactions, revision: more.revision, handIntent: handIntent)
-        if moreCandidate != more {
-            more = moreCandidate.withRevision(more.revision + 1)
-        }
         let metricsCandidate = MoreMenuPolicy.metrics(more)
         if metricsCandidate != moreMetrics {
             moreMetrics = metricsCandidate

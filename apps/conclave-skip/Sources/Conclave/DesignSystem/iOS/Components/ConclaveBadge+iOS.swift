@@ -23,15 +23,6 @@ struct ConclaveCountBadge: View {
     }
 }
 
-struct ConclaveDotBadge: View {
-    var body: some View {
-        Circle()
-            .fill(HostingTheme.coralFill)
-            .frame(width: 8, height: 8)
-            .accessibilityHidden(true)
-    }
-}
-
 struct ConclaveTag: View {
     let tag: ConclavePersonTag
 
