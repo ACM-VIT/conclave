@@ -68,6 +68,7 @@ export const attachTouchInput = ({
   let holdTimer: ReturnType<typeof setTimeout> | undefined;
   let firstTap: { at: Point; timer: ReturnType<typeof setTimeout> } | null = null;
   let coastFrame = 0;
+  let isPointing = false;
 
   const placeOf = ({ clientX, clientY }: MouseEvent): Point => {
     const { left, top } = stage.getBoundingClientRect();
@@ -147,6 +148,21 @@ export const attachTouchInput = ({
     firstTap = null;
   };
 
+  const leave = () => {
+    if (isPointing) line.push({ type: "leave" });
+    isPointing = false;
+  };
+
+  const hover = (place: Point) => {
+    const point = isUsable(place) ? view.pointAt(place) : null;
+    if (!point) {
+      leave();
+      return;
+    }
+    isPointing = true;
+    line.push(move(point, 0));
+  };
+
   const click = (place: Point) => {
     firstTap = null;
     const point = isUsable(place) ? view.pointAt(place) : null;
@@ -219,8 +235,9 @@ export const attachTouchInput = ({
   });
 
   listen("pointermove", (event) => {
-    if (!fingers.has(event.pointerId) || !gesture) return;
     const place = placeOf(event);
+    if (event.pointerType === "mouse" && fingers.size === 0) hover(place);
+    if (!fingers.has(event.pointerId) || !gesture) return;
     fingers.set(event.pointerId, place);
     if (gesture.kind === "pinch") {
       const [one, two] = [...fingers.values()];
@@ -289,6 +306,9 @@ export const attachTouchInput = ({
 
   listen("pointerup", (event) => lift(event, false));
   listen("pointercancel", (event) => lift(event, true));
+  listen("pointerleave", (event) => {
+    if (event.pointerType === "mouse") leave();
+  });
   listen("contextmenu", (event) => event.preventDefault());
   listen("wheel", (event) => {
     event.preventDefault();
@@ -316,6 +336,7 @@ export const attachTouchInput = ({
       stopCoast();
       forgetFirstTap();
       release();
+      leave();
       listeners.abort();
     },
   };

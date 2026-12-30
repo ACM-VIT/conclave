@@ -9,10 +9,11 @@ const STAGE = { width: 400, height: 600 };
 const FIT = STAGE.width / PAGE.width;
 const FIT_TOP = (STAGE.height - PAGE.height * FIT) / 2;
 const SLOP = 10;
+const TAG = { width: 60, height: 20 };
 const SHA = "c".repeat(64);
 const CAN_USE: AppOrder = { type: "use", canUse: true, isSharer: false };
 
-type Finger = { id?: number; at?: number };
+type Finger = { id?: number; at?: number; pointerType?: string };
 
 let told: PageNews[];
 let sent: SharedBrowserInput[];
@@ -37,8 +38,8 @@ const pageAt = (x: number, y: number) => {
   return { x: Math.round((x - left) / scale), y: Math.round((y - top) / scale) };
 };
 
-const point = (type: string, x: number, y: number, { id = 1, at }: Finger = {}) => {
-  const event = new PointerEvent(type, { pointerId: id, clientX: x, clientY: y, bubbles: true, cancelable: true });
+const point = (type: string, x: number, y: number, { id = 1, at, pointerType = "touch" }: Finger = {}) => {
+  const event = new PointerEvent(type, { pointerId: id, pointerType, clientX: x, clientY: y, bubbles: true, cancelable: true });
   Object.defineProperty(event, "timeStamp", { value: at ?? performance.now() });
   stage().dispatchEvent(event);
 };
@@ -102,6 +103,8 @@ beforeEach(async () => {
   Object.assign(HTMLElement.prototype, { setPointerCapture: () => undefined });
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(STAGE.width);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => (isTaller ? 800 : STAGE.height));
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(TAG.width);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(TAG.height);
   vi.stubGlobal("devicePixelRatio", 3);
   window.conclaveBrowserPage = { postMessage: (message) => told.push(JSON.parse(message)) };
   window.conclaveBrowserInput = {
@@ -286,6 +289,114 @@ describe("touch", () => {
   });
 });
 
+describe("a mouse or trackpad", () => {
+  const MOUSE = { pointerType: "mouse" };
+
+  beforeEach(() => {
+    showPage();
+    tell(CAN_USE);
+  });
+
+  it("points at the page 20 times a second and says when it leaves", () => {
+    for (let step = 0; step < 100; step += 1) {
+      point("pointermove", 100 + step, 300, MOUSE);
+      vi.advanceTimersByTime(10);
+    }
+    expect(ofType("move").length).toBeGreaterThan(15);
+    expect(ofType("move").length).toBeLessThanOrEqual(21);
+    expect(ofType("move").every(({ buttons }) => buttons === 0)).toBe(true);
+    point("pointermove", 100, FIT_TOP - 20, MOUSE);
+    expect(sent.at(-1)).toEqual({ type: "leave" });
+    point("pointerleave", 100, 0, MOUSE);
+    expect(ofType("leave")).toHaveLength(1);
+  });
+
+  it("does not take a finger that lifts for a pointer that left", () => {
+    tap(200, 300);
+    point("pointerleave", 200, 300);
+    vi.advanceTimersByTime(300);
+    expect(ofType("up")).toHaveLength(1);
+    expect(ofType("leave")).toHaveLength(0);
+  });
+});
+
+describe("other people's cursors", () => {
+  const MAYA = { key: 1, name: "Maya", color: "#ff5eae" };
+  const SAM = { key: 2, name: "Sam Rivera", color: "#6366f1" };
+  const layer = () => document.querySelector<HTMLElement>(".cursors")!;
+  const cursor = (name: string) =>
+    [...layer().children].find(({ textContent }) => textContent === name) as HTMLElement;
+  const offset = (element: Element) =>
+    ((element as HTMLElement).style.transform.match(/-?[\d.]+(?=px)/g) ?? []).map(Number);
+  const tip = (name: string) => {
+    const [left, top] = offset(layer());
+    const [x, y] = offset(cursor(name));
+    return { x: left + x, y: top + y };
+  };
+  const tag = (name: string) => {
+    const [x, y] = offset(cursor(name).querySelector(".tag")!);
+    return { x: tip(name).x + x, y: tip(name).y + y };
+  };
+  const expectOnScreen = (name: string) => {
+    const { x, y } = tag(name);
+    expect(x).toBeGreaterThanOrEqual(-1);
+    expect(y).toBeGreaterThanOrEqual(-1);
+    expect(x + TAG.width).toBeLessThanOrEqual(STAGE.width + 1);
+    expect(y + TAG.height).toBeLessThanOrEqual(STAGE.height + 1);
+  };
+
+  beforeEach(() => {
+    showPage();
+    tell({ type: "cursorOwners", owners: [MAYA, SAM] });
+  });
+
+  it("stand where they point, in their owner's colour and out of a screen reader's way", () => {
+    tell({ type: "cursors", cursors: [[1, 640, 480, 0, 0]] });
+    expect(tip("Maya").x).toBeCloseTo(200, 0);
+    expect(tip("Maya").y).toBeCloseTo(300, 0);
+    expect(cursor("Maya").style.getPropertyValue("--color")).toBe(MAYA.color);
+    expect(cursor("Maya").hasAttribute("data-shown")).toBe(true);
+    expect(cursor("Sam Rivera").hasAttribute("data-shown")).toBe(false);
+    expect(layer().getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("move with the picture and keep their size when it is zoomed", () => {
+    tell({ type: "cursors", cursors: [[1, 640, 480, 0, 0]] });
+    tap(200, 300);
+    vi.advanceTimersByTime(100);
+    tap(200, 300);
+    expect(shown().scale).toBeGreaterThan(FIT * 1.9);
+    const { left, top, scale } = shown();
+    expect(tip("Maya").x).toBeCloseTo(left + 640 * scale, -0.5);
+    expect(tip("Maya").y).toBeCloseTo(top + 480 * scale, -0.5);
+    expect(`${layer().style.transform}${cursor("Maya").style.transform}`).not.toContain("scale");
+
+    const before = tip("Maya");
+    drag([200, 300], [140, 300]);
+    expect(tip("Maya").x).toBeCloseTo(before.x - (60 - SLOP), -0.5);
+  });
+
+  it("keep their name on the screen when they point past its edge", () => {
+    tell({ type: "zoom", isIn: true });
+    tell({ type: "zoom", isIn: true });
+    tell({ type: "zoom", isIn: true });
+    tell({ type: "cursors", cursors: [[1, 0, 0, 0, 0], [2, 1_279, 959, 0, 0]] });
+    expect(tip("Maya").x).toBeLessThan(0);
+    expect(tip("Sam Rivera").x).toBeGreaterThan(STAGE.width);
+    expectOnScreen("Maya");
+    expectOnScreen("Sam Rivera");
+  });
+
+  it("take a new name in place and go with their owner", () => {
+    tell({ type: "cursors", cursors: [[1, 640, 480, 0, 1], [2, 10, 10, 0, 0]] });
+    const maya = cursor("Maya");
+    tell({ type: "cursorOwners", owners: [{ ...MAYA, name: "Maya Lopez" }] });
+    expect(cursor("Maya Lopez")).toBe(maya);
+    expect(maya.hasAttribute("data-shown") && maya.hasAttribute("data-typing")).toBe(true);
+    expect(layer().children).toHaveLength(1);
+  });
+});
+
 describe("typing", () => {
   beforeEach(() => {
     showPage();
@@ -302,6 +413,11 @@ describe("typing", () => {
       { type: "key", action: "up", key: "Backspace", code: "Backspace", keyCode: 8, text: "", modifiers: 0 },
       { type: "selectAll" },
     ]);
+  });
+
+  it("cuts only what was copied", () => {
+    tell({ type: "cut", text: "a word" });
+    expect(sent).toEqual([{ type: "cut", text: "a word" }]);
   });
 
   it("brings the tapped place into reading size while typing and puts the page back after", () => {

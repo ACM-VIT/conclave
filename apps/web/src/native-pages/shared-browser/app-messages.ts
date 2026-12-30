@@ -1,4 +1,8 @@
-import type { SharedBrowserInput, SharedBrowserPageSize } from "@conclave/meeting-core/shared-browser";
+import type {
+  SharedBrowserCursor,
+  SharedBrowserInput,
+  SharedBrowserPageSize,
+} from "@conclave/meeting-core/shared-browser";
 import type { Point } from "../../app/lib/shared-browser/page-geometry";
 
 export const PRESSABLE_KEYS = {
@@ -14,6 +18,8 @@ export const PRESSABLE_KEYS = {
 
 export type PressableKey = keyof typeof PRESSABLE_KEYS;
 
+export type CursorOwner = { key: number; name: string; color: string };
+
 export type AppOrder =
   | { type: "use"; canUse: boolean; isSharer: boolean }
   | { type: "stage"; width: number; height: number }
@@ -21,6 +27,9 @@ export type AppOrder =
   | { type: "text"; text: string }
   | { type: "key"; key: PressableKey }
   | { type: "selectAll" }
+  | { type: "cut"; text: string }
+  | { type: "cursorOwners"; owners: CursorOwner[] }
+  | { type: "cursors"; cursors: SharedBrowserCursor[] }
   | { type: "zoom"; isIn: boolean }
   | { type: "scroll"; isDown: boolean };
 

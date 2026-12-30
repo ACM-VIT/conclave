@@ -43,6 +43,16 @@ export class PageView {
     };
   }
 
+  get visible(): Box {
+    const { left, top, width, height } = this.shown;
+    const from = { left: Math.max(-left, 0), top: Math.max(-top, 0) };
+    return {
+      ...from,
+      width: Math.min(width, this.stage.width - left) - from.left,
+      height: Math.min(height, this.stage.height - top) - from.top,
+    };
+  }
+
   get readingScale(): number {
     return clamp(this.fitScale * 2, READING_SCALE, MAX_READING_SCALE);
   }

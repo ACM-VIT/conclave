@@ -3,10 +3,12 @@ import {
   SHARED_BROWSER_MAX_TEXT_LENGTH,
   type SharedBrowserPageSize,
 } from "@conclave/meeting-core/shared-browser";
+import { CursorLayer } from "../../app/lib/shared-browser/cursor-layer";
 import { InputLine } from "../../app/lib/shared-browser/input-line";
 import { keyInput, releaseOf } from "../../app/lib/shared-browser/page-keys";
 import type { PainterNews, PainterOrder } from "../../app/lib/shared-browser/painter-messages";
 import { connectToApp, PRESSABLE_KEYS, type AppOrder, type PressableKey } from "./app-messages";
+import { nameCursors } from "./cursor-names";
 import { readFrames } from "./frames";
 import { PageView } from "./page-view";
 import { attachTouchInput } from "./touch-input";
@@ -21,12 +23,19 @@ const SCROLL_STEP = 0.8;
 const app = connectToApp();
 const stage = document.createElement("div");
 const canvas = document.createElement("canvas");
-stage.append(canvas);
+const pointers = document.createElement("div");
+stage.className = "stage";
+pointers.className = "cursors";
+pointers.setAttribute("aria-hidden", "true");
+stage.append(canvas, pointers);
 document.body.append(stage);
 
 const view = new PageView();
 const typing = new TypingZoom(view);
 const line = new InputLine(app.send);
+const cursors = new CursorLayer(pointers, () =>
+  view.isReady ? { page: { ...view.shown, left: 0, top: 0 }, visible: view.visible } : null,
+);
 
 let canUse = false;
 let isSharer = false;
@@ -39,7 +48,10 @@ const showView = (isGlide: boolean) => {
   if (!view.isReady) return;
   const { left, top, scale } = view.shown;
   canvas.classList.toggle("gliding", isGlide);
+  pointers.classList.toggle("gliding", isGlide);
   canvas.style.transform = `translate3d(${left}px, ${top}px, 0) scale(${scale})`;
+  pointers.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+  cursors.place();
 };
 
 const tellSize = () => {
@@ -125,6 +137,17 @@ const follow = (order: AppOrder) => {
       return;
     case "selectAll":
       if (canUse) line.push({ type: "selectAll" });
+      return;
+    case "cut":
+      if (canUse) line.push({ type: "cut", text: order.text });
+      return;
+    case "cursorOwners":
+      nameCursors(pointers, order.owners);
+      cursors.place();
+      return;
+    case "cursors":
+      pointers.classList.remove("gliding");
+      cursors.show(order.cursors);
   }
 };
 
