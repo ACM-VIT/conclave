@@ -74,6 +74,8 @@ it("closes a page whose launch took too long, so the room can share again", asyn
     size: { width: 1280, height: 720 },
     controllerUserId: "host",
     announce: () => undefined,
+    tellViewers: () => undefined,
+    onSeatsChanged: () => () => undefined,
   });
   const failure = expect(launching).rejects.toThrow("did not answer in time");
   await vi.advanceTimersByTimeAsync(60_000);

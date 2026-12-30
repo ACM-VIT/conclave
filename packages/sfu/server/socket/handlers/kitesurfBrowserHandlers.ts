@@ -61,6 +61,9 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
     return takeToken(socket, event, limit) ? seat : { error: TOO_MANY };
   };
 
+  const isSeated = ({ client, room }: Seat): boolean =>
+    socket.connected && context.currentRoom === room && room.getClient(client.id) === client;
+
   const mayUse = ({ client, channelId }: Seat): boolean => {
     const browser = getKitesurfBrowsers().state(channelId);
     return Boolean(
@@ -130,6 +133,9 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
         size: FIRST_PAGE_SIZE,
         controllerUserId: client.id,
         announce: (event: "browser:state" | "browser:closed", notice: unknown) => void io.to(channelId).emit(event, notice),
+        tellViewers: (viewerIds: string[], event: "browser:cursorOwners" | "browser:cursors", news: unknown) =>
+          void io.local.to(viewerIds).emit(event, news),
+        onSeatsChanged: (listener) => room.onLifecycle(listener),
       });
       Logger.success(`Browser launched in room ${room.id}`);
       respond(ack, { success: true });
@@ -205,7 +211,12 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
     RATE_LIMITS.sharedBrowserInput,
     mayUse,
     NOT_ALLOWED,
-    ({ channelId }, inputs) => getKitesurfBrowsers().input(channelId, inputs),
+    (seat, inputs) =>
+      getKitesurfBrowsers().input(
+        seat.channelId,
+        { id: socket.id, userId: seat.client.id, mayUse: () => isSeated(seat) && mayUse(seat) },
+        inputs,
+      ),
   );
 
   socket.on("browser:copy", async (ack?: Ack<SharedBrowserSelection>) => {
@@ -227,12 +238,12 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
       respond(ack, seat);
       return;
     }
-    const { client, room, channelId } = seat;
     stopWatching();
-    watchedChannelId = channelId;
-    getKitesurfBrowsers().watch(channelId, {
+    watchedChannelId = seat.channelId;
+    getKitesurfBrowsers().watch(seat.channelId, {
       id: socket.id,
-      isPresent: () => socket.connected && context.currentRoom === room && room.getClient(client.id) === client,
+      isPresent: () => isSeated(seat),
+      isReady: () => socket.conn.transport.writable,
       show: (message, onDrawn) => {
         socket
           .compress(false)
@@ -245,7 +256,10 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
   });
 
   socket.on("browser:unwatch", stopWatching);
-  socket.on("disconnect", stopWatching);
+  socket.on("disconnect", () => {
+    stopWatching();
+    if (context.currentRoom) getKitesurfBrowsers().depart(context.currentRoom.channelId, socket.id);
+  });
 
   socket.on("browser:getState", (ack?: (state: SharedBrowserState) => void) => {
     const room = context.currentRoom;

@@ -1,6 +1,7 @@
 import type { SharedBrowserInput } from "@conclave/meeting-core/shared-browser";
 
 const FLUSH_MS = 16;
+const POINT_EVERY_MS = 50;
 const MAX_WHEEL = 10_000;
 
 const withinLimit = (delta: number) => Math.min(Math.max(delta, -MAX_WHEEL), MAX_WHEEL);
@@ -25,9 +26,12 @@ const join = (
   return null;
 };
 
+const isPointing = (input: SharedBrowserInput) => input.type === "move" && input.buttons === 0;
+
 export class InputLine {
   private waiting: SharedBrowserInput[] = [];
-  private timer: ReturnType<typeof setTimeout> | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private sentAt = Number.NEGATIVE_INFINITY;
 
   constructor(private readonly send: (inputs: SharedBrowserInput[]) => void) {}
 
@@ -38,16 +42,22 @@ export class InputLine {
       else this.waiting.push(limitWheel(input));
     }
     if (inputs.some(({ type }) => type !== "move" && type !== "wheel")) this.flush();
-    else this.timer ??= setTimeout(() => this.flush(), FLUSH_MS);
+    else this.flushSoon();
   }
 
   close(): void {
     this.flush();
   }
 
+  private flushSoon(): void {
+    const gap = this.waiting.every(isPointing) ? POINT_EVERY_MS : FLUSH_MS;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), Math.max(0, this.sentAt + gap - performance.now()));
+  }
+
   private flush(): void {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = null;
+    clearTimeout(this.timer);
+    this.sentAt = performance.now();
     const inputs = this.waiting;
     this.waiting = [];
     if (inputs.length > 0) this.send(inputs);

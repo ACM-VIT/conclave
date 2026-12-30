@@ -1,6 +1,8 @@
 import type {
   SharedBrowserAccess,
   SharedBrowserAction,
+  SharedBrowserCursor,
+  SharedBrowserCursorOwner,
   SharedBrowserInput,
   SharedBrowserPageSize,
   SharedBrowserReply,
@@ -10,9 +12,15 @@ import type { Socket } from "socket.io-client";
 
 export type FrameListener = (message: ArrayBuffer, onDrawn: (isDrawn: boolean) => void) => void;
 
+export type CursorListener = {
+  onOwners: (owners: SharedBrowserCursorOwner[]) => void;
+  onCursors: (cursors: SharedBrowserCursor[]) => void;
+};
+
 export type SharedBrowserLink = {
   assetsUrl: () => string | null;
   watch: (onFrame: FrameListener) => () => void;
+  watchCursors: (listener: CursorListener) => () => void;
   send: (inputs: SharedBrowserInput[]) => void;
   resize: (size: SharedBrowserPageSize) => void;
   copy: () => Promise<string>;
@@ -65,6 +73,15 @@ export const createSharedBrowserLink = (
         clearTimeout(timer);
         line.off("browser:frame", onFrame);
         line.emit("browser:unwatch");
+      };
+    },
+    watchCursors: ({ onOwners, onCursors }) => {
+      const line = socket();
+      line?.on("browser:cursorOwners", onOwners);
+      line?.on("browser:cursors", onCursors);
+      return () => {
+        line?.off("browser:cursorOwners", onOwners);
+        line?.off("browser:cursors", onCursors);
       };
     },
     send: (inputs) => tell("browser:input", inputs),
