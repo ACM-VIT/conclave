@@ -12,7 +12,7 @@ A banner lies at the top of the stage. With an activity open, that is where the 
 While an activity is open on Android, a banner goes where the activity is not:
 
 - On an upright phone it lies over the row of tiles under the activity. Messages at the bottom move up above it, so it stays where it is when one arrives.
-- On a wide screen the tiles are a narrow column, so it lies in the empty middle of the top bar, between the buttons there, with its own buttons next to the text to stay as low as the bar.
+- On a wide screen the tiles are a narrow column, so it lies in the empty middle of the top bar, between the buttons there, with its own buttons next to the text to stay as low as the bar. When a long meeting name leaves less than 320 dp there, it lies over the name too.
 
 It lies on top of the stage in both places, so nothing moves when it comes or goes.
 

@@ -7,6 +7,7 @@ import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -43,6 +44,7 @@ private object NoticeLaneDefaults {
     const val TOAST_GAP_DP = 8
     const val MAX_TOAST_WIDTH_DP = 560
     const val MAX_BANNER_LANE_DP = 584
+    const val MIN_BANNER_WIDTH_DP = 320
 }
 
 private class RetainedNotice {
@@ -96,11 +98,14 @@ private fun TopBarGap(chrome: StageChromeVisibilityState, bar: StageChromeSnapsh
     val gap = DesignTokens.space8.dp
     val edge = DesignTokens.space12.dp
     val buttonsBeforeLast = listOf(bar.nowPlaying != null, bar.canFlipCamera).count { it }
-    Box(
+    BoxWithConstraints(
         Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-            .padding(start = edge + button + gap + chrome.capsuleWidth, end = edge + button + (gap + button) * buttonsBeforeLast),
+            .padding(start = edge + button + gap, end = edge + button + (gap + button) * buttonsBeforeLast),
         contentAlignment = Alignment.TopCenter,
-    ) { content() }
+    ) {
+        val besideName = maxWidth - chrome.capsuleWidth >= NoticeLaneDefaults.MIN_BANNER_WIDTH_DP.dp
+        Box(Modifier.padding(start = if (besideName) chrome.capsuleWidth else 0.dp)) { content() }
+    }
 }
 
 @Composable

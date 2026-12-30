@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -95,8 +96,26 @@ class NoticeBannerPlacementTests {
         assertApart(bounds("stage.activity"), bounds(banner))
     }
 
-    private fun openCall(state: StageFixtureState = StageFixtureState.gameTrivia6, prepare: (StagePresenter) -> Unit = {}) {
-        session = StageFixtureSession(state = state)
+    @Test
+    @Config(qualifiers = "w673dp-h841dp")
+    fun aBannerNextToALongMeetingNameHasRoomForItsWords() {
+        openCall(roomLabel = "The very long name of the weekly planning meeting for everyone")
+        val card = bounds("stage.activity.game")
+        assertTrue("short name ${bounds("stage.capsule")}", bounds("stage.capsule").width > 300f)
+
+        showBanner()
+
+        assertTrue("narrow banner ${bounds(banner)}", bounds(banner).width >= 320f)
+        assertApart(card, bounds(banner))
+        for (control in listOf("stage.minimize", "stage.route")) assertApart(bounds(control), bounds(banner))
+    }
+
+    private fun openCall(
+        state: StageFixtureState = StageFixtureState.gameTrivia6, roomLabel: String = StageFixtureScript.roomLabel,
+        prepare: (StagePresenter) -> Unit = {},
+    ) {
+        session = StageFixtureSession(state = state,
+            initialInputs = StageFixtureScript.copy(StageFixtureScript.inputs(state), roomLabel = roomLabel))
         prepare(session.stage)
         activity.setContent(runtime()) {
             CallRoot(shell = session.shell, stage = session.stage, renderers = StageRenderers.probes(session.renderers, session.pattern),
