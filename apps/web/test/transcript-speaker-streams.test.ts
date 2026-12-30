@@ -297,6 +297,7 @@ describe("OpenAI: every person has a stream of their own", () => {
     await settle();
 
     expect(rig.shown()).toContainEqual(["ada", `The launch is on Friday ${GAP}`]);
+    expect(await rig.restartedTexts()).toContain(`The launch is on Friday ${GAP}`);
   });
 
   it("moves a person to a fresh stream between turns before the hour OpenAI allows is over", async () => {

@@ -2312,7 +2312,10 @@ export class TranscriptRoom {
     const replays: Held[] = this.owedReplays().flatMap((line) => {
       const audio = this.audio.ownedBy(line.id);
       if (audio.length === 0 || (line.isAudioCut && line.text.trim())) {
-        this.endUnfinishedLines([line], "A waiting line lost audio it had to replay", null);
+        if (this.endUnfinishedLines([line], "A waiting line lost audio it had to replay", null)) {
+          this.persistInBackground();
+          this.scheduleMinutes();
+        }
         return [];
       }
       return [{ arrival: audio[0].sequence - 0.75, speaker: audio[0].speaker, line, audio }];
