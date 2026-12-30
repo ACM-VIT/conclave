@@ -13,6 +13,7 @@ export type CaretKey = {
 
 const NEARBY = 64;
 const MARKS = 24;
+const ROW = 400;
 
 export const byColumn: Measure = (_line, offsets) => offsets.map((x) => ({ row: 0, x }));
 
@@ -67,23 +68,43 @@ const marksBetween = (line: string, low: number, high: number): number[] => {
     return high > low ? [...marks, high] : marks;
 };
 
-const nearest = (line: string, goal: Place, measure: Measure): number => {
-    let low = 0;
-    let high = line.length;
+const firstWhere = (
+    line: string,
+    from: number,
+    to: number,
+    isPast: (place: Place) => boolean,
+    measure: Measure,
+): number | undefined => {
+    let low = from;
+    let high = to;
     for (;;) {
         const offsets = marksBetween(line, low, high);
-        const places = measure(line, offsets);
-        const past = places.findIndex(({ row, x }) => row > goal.row || (row === goal.row && x >= goal.x));
-        if (past === -1) return high;
+        const past = measure(line, offsets).findIndex(isPast);
+        if (past === -1) return undefined;
         if (past === 0) return low;
-        const [before, after] = [places[past - 1], places[past]];
-        const isExact = high - low <= MARKS || offsets.length === 2;
+        if (high - low <= MARKS || offsets.length === 2) return offsets[past];
         low = offsets[past - 1];
         high = offsets[past];
-        if (!isExact) continue;
-        if (before.row !== goal.row) return high;
-        return after.row !== goal.row || goal.x - before.x < after.x - goal.x ? low : high;
     }
+};
+
+const nearest = (line: string, goal: Place, measure: Measure): number => {
+    const start = firstWhere(line, 0, line.length, ({ row }) => row >= goal.row, measure) ?? line.length;
+    const isBelow = ({ row }: Place) => row > goal.row;
+    const next =
+        firstWhere(line, start, Math.min(start + ROW, line.length), isBelow, measure) ??
+        firstWhere(line, Math.min(start + ROW, line.length), line.length, isBelow, measure);
+    const end = next === undefined ? line.length : characterBefore(line, next);
+    if (goal.x === -Infinity) return start;
+    if (goal.x === Infinity) return end;
+    const [first, last] = measure(line, [start, end]);
+    const way = last.x < first.x ? -1 : 1;
+    const after = firstWhere(line, start, end, ({ x }) => way * x >= way * goal.x, measure);
+    if (after === undefined) return end;
+    if (after === start) return start;
+    const before = characterBefore(line, after);
+    const [left, right] = measure(line, [before, after]);
+    return Math.abs(goal.x - left.x) < Math.abs(right.x - goal.x) ? before : after;
 };
 
 type Line = { start: number; end: number; text: string };

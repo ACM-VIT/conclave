@@ -27,8 +27,24 @@ const TEXT_STYLES = [
     "tab-size",
     "direction",
 ];
-const END_MARK = "\u200b";
+const LEFT_TO_RIGHT_MARK = "\u200e";
+const RIGHT_TO_LEFT_MARK = "\u200f";
 const LINE_HEIGHT = 4;
+const NEARBY = 64;
+const LETTER = /[\p{L}\p{N}]/gu;
+const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
+const letterBefore = (text: string, at: number): string | undefined =>
+    text.slice(Math.max(0, at - NEARBY), at).match(LETTER)?.at(-1);
+
+const runsLeft = (text: string, at: number, isRightToLeft: boolean): boolean => {
+    const isLeftward = (letter: string | undefined) => (letter ? RIGHT_TO_LEFT.test(letter) : isRightToLeft);
+    const before = isLeftward(letterBefore(text, at));
+    if (at === text.length) return before;
+    const after = text.slice(at, at + NEARBY).match(LETTER)?.[0];
+    if (after && text.startsWith(after, at)) return isLeftward(after);
+    return before === isLeftward(after) ? before : isRightToLeft;
+};
 
 const isField = (target: EventTarget | undefined): target is Field =>
     (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== null;
@@ -66,7 +82,8 @@ const byRow =
     (field: HTMLTextAreaElement): Measure =>
     (line, offsets) => {
         const { host, box, isRightToLeft, rowHeight } = copyOf(field);
-        const text = line + END_MARK;
+        const endsLeftward = runsLeft(line, line.length, isRightToLeft);
+        const text = line + (endsLeftward ? RIGHT_TO_LEFT_MARK : LEFT_TO_RIGHT_MARK);
         const ends = offsets.map((offset) => characterAfter(text, offset));
         const marks = offsets.map((offset, index) => {
             const mark = document.createElement("span");
@@ -78,10 +95,11 @@ const byRow =
         document.documentElement.append(host);
         try {
             const origin = box.getBoundingClientRect();
-            return marks.map((mark) => {
+            return marks.map((mark, index) => {
                 const { top, left, right, height } = mark.getBoundingClientRect();
                 if (height === 0) throw new Error("The browser did not lay out the text");
-                return { row: Math.floor((top - origin.top) / rowHeight), x: isRightToLeft ? origin.right - right : left - origin.left };
+                const edge = runsLeft(line, offsets[index], isRightToLeft) ? right : left;
+                return { row: Math.floor((top - origin.top) / rowHeight), x: edge - origin.left };
             });
         } finally {
             host.remove();
@@ -97,10 +115,10 @@ const measured = <T>(field: Field, act: (measure: Measure) => T): T => {
     }
 };
 
-let lastMove: { field: Field; caret: Caret } | null = null;
+let lastMove: { field: Field; value: string; caret: Caret } | null = null;
 
 const goalOf = (field: Field, { focus }: Caret): number | undefined =>
-    lastMove?.field === field && lastMove.caret.focus === focus ? lastMove.caret.x : undefined;
+    lastMove?.field === field && lastMove.value === field.value && lastMove.caret.focus === focus ? lastMove.caret.x : undefined;
 
 const afterThePage = (event: KeyboardEvent, act: (isPrevented: boolean) => void): void => {
     const finish = () => {
@@ -126,7 +144,7 @@ const inField = (event: KeyboardEvent, field: Field): void => {
             if (!next) return;
             event.preventDefault();
             place(field, next);
-            lastMove = { field, caret: next };
+            lastMove = { field, value, caret: next };
         });
         return;
     }

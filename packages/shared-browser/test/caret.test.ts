@@ -102,7 +102,7 @@ test("a row in a long paragraph is found with few marks", () => {
         measure,
     );
     assert.equal(next?.focus, at + 8);
-    assert.ok(layouts <= 6);
+    assert.ok(layouts <= 9, `${layouts} layouts`);
 });
 
 test("up and down belong to the page in a box with one line", () => {

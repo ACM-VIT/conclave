@@ -133,17 +133,32 @@ test("the cursor moves over wrapped rows as Chrome moves it, give or take a char
     assert.equal(await page.$eval("html", (html) => html.children.length), 2);
 });
 
-test("the cursor keeps its place in text that runs from right to left", { skip: skipWithoutChrome }, async (t) => {
-    const line = "שלום עולם טוב מאוד";
-    const { page, press } = await openShared(
-        t,
-        `<textarea dir="rtl" style="width: 400px; height: 100px; font: 16px sans-serif">${line}\n${line}</textarea>`,
-    );
-    await putCursor(page, 7);
-    press("ArrowDown", 40);
-    await becomes(fieldState(page), `${line}\n${line}|${line.length + 8}-${line.length + 8}`);
-    press("ArrowUp", 38);
-    await becomes(fieldState(page), `${line}\n${line}|7-7`);
+const LINE_PAIRS = [
+    ["Hebrew in a Hebrew field", "rtl", "שלום עולם טוב מאוד", "שלום עולם טוב מאוד"],
+    ["English in a Hebrew field", "rtl", "one two three four", "one two three four"],
+    ["Hebrew in an English field", "ltr", "שלום עולם טוב מאוד", "שלום עולם טוב מאוד"],
+    ["English above Hebrew", "rtl", "one two three four", "שלום עולם טוב מאוד"],
+] as const;
+
+test("Up and Down keep the column whichever way the text runs", { skip: skipWithoutChrome }, async (t) => {
+    const { url, page, press } = await openShared(t, `<textarea style="width: 400px; height: 100px; font: 16px sans-serif"></textarea>`);
+    const untouched = await (await launchChrome(t)).newPage();
+    await untouched.goto(url);
+    for (const [name, direction, first, second] of LINE_PAIRS) {
+        const value = `${first}\n${second}`;
+        for (const each of [page, untouched]) {
+            await each.$eval("textarea", (field, way, text) => ((field.dir = way), (field.value = text)), direction, value);
+            await putCursor(each, 7);
+        }
+        for (const [key, keyCode] of [["ArrowDown", 40], ["ArrowUp", 38]] as const) {
+            await untouched.keyboard.press(key);
+            press(key, keyCode);
+            const [expected] = await selectionOf(untouched)();
+            const isNear = ([at]: number[]) => Math.abs(at - expected) <= 1;
+            const now = await settled(selectionOf(page), isNear);
+            assert.ok(isNear(now), `${name}, ${key}: ${now} and not ${expected}`);
+        }
+    }
 });
 
 test("a page that handles a word delete keeps the cursor it chose", { skip: skipWithoutChrome }, async (t) => {
