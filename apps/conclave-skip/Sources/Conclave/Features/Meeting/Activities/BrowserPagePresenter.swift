@@ -105,6 +105,8 @@ final class BrowserPagePresenter {
     @ObservationIgnored private var hasPicture = false
     @ObservationIgnored private var isUndrawable = false
     @ObservationIgnored private var isOnScreen = false
+    @ObservationIgnored private var toldTakesInput = false
+    @ObservationIgnored private var toldIsSharer = false
     @ObservationIgnored private var hasLastedReconnecting = false
     @ObservationIgnored private var isWatching = false
     @ObservationIgnored private var watch = 0
@@ -178,7 +180,7 @@ final class BrowserPagePresenter {
     func pageStarted(key: String, post: @escaping (String) -> Void) {
         if key != model.pageKey { return }
         tellPage = post
-        tell(BrowserPageOrder.use(canUse: model.canUse, isSharer: inputs.isYouSharing))
+        tellUse()
         if stageWidth > 0.0 { tell(BrowserPageOrder.stage(width: stageWidth, height: stageHeight)) }
         if isTyping { tell(BrowserPageOrder.typing(true)) }
         tell(BrowserPageOrder.cursorOwners(inputs.pointers))
@@ -211,7 +213,7 @@ final class BrowserPagePresenter {
     }
 
     func heardInput(_ text: String, key: String) {
-        if key == model.pageKey && model.canUse { onCommand?(BrowserPageCommand.input(text)) }
+        if key == model.pageKey && takesInput { onCommand?(BrowserPageCommand.input(text)) }
     }
 
     func pageEnded(key: String) {
@@ -298,14 +300,14 @@ final class BrowserPagePresenter {
     }
 
     func setTyping(_ isOn: Bool) {
-        let types = isOn && model.canUse
+        let types = isOn && takesInput
         if types == isTyping { return }
         isTyping = types
         tell(BrowserPageOrder.typing(types))
     }
 
     func send(_ orders: [BrowserPageOrder]) {
-        if !model.canUse { return }
+        if !takesInput { return }
         for order in orders { tell(order) }
     }
 
@@ -314,11 +316,11 @@ final class BrowserPagePresenter {
     }
 
     func copy() {
-        if model.canUse { onCommand?(BrowserPageCommand.copy(isCut: false, browser: browser)) }
+        if takesInput { onCommand?(BrowserPageCommand.copy(isCut: false, browser: browser)) }
     }
 
     func cut() {
-        if model.canUse { onCommand?(BrowserPageCommand.copy(isCut: true, browser: browser)) }
+        if takesInput { onCommand?(BrowserPageCommand.copy(isCut: true, browser: browser)) }
     }
 
     func showCursors(_ list: String) {
@@ -393,15 +395,11 @@ final class BrowserPagePresenter {
         settleReconnecting()
         let next = makeModel()
         if next != model {
-            let couldUse = model.canUse
-            let wasSharing = model.isYouSharing
             model = next
             frames.open(for: next.pageKey)
-            if next.canUse != couldUse || next.isYouSharing != wasSharing {
-                tell(BrowserPageOrder.use(canUse: next.canUse, isSharer: next.isYouSharing))
-            }
         }
-        if !model.canUse { setTyping(false) }
+        if takesInput != toldTakesInput || model.isYouSharing != toldIsSharer { tellUse() }
+        if !takesInput { setTyping(false) }
         let wantsFrames = inputs.isActive && inputs.isConnected && isOnScreen && !isUndrawable && !model.pageKey.isEmpty
         if wantsFrames {
             startWatching()
@@ -409,6 +407,16 @@ final class BrowserPagePresenter {
             stopWatching()
         }
         settlePictureTimer()
+    }
+
+    private var takesInput: Bool {
+        return model.canUse && inputs.isConnected
+    }
+
+    private func tellUse() {
+        toldTakesInput = takesInput
+        toldIsSharer = model.isYouSharing
+        tell(BrowserPageOrder.use(canUse: toldTakesInput, isSharer: toldIsSharer))
     }
 
     private func startWatching() {
