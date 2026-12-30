@@ -432,12 +432,13 @@ struct TRN2TranscriptPanelTests {
         consent.applyRoom(room)
         keys.applyRoom(room)
         let driver = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: consent, roomAI: keys))
+        driver.state.applyProviderKeyAvailability(openAI: false, sarvam: false)
         var sent: TranscriptStartOptions? = nil
         driver.presenter.onCommand = { sent = $0.options; return true }
         #expect(driver.presenter.start())
         let options = try #require(sent)
         #expect(options.transcriptModel == "saaras:v3" && options.qaModel == "claude-opus-5-5")
-        #expect(AIProviderPolicy.liveNotes(room: room, options: options) == ["Sarvam", "Anthropic"])
+        #expect(AIProviderPolicy.startingLiveNotes(room: room, options: options) == ["Sarvam", "Anthropic"])
     }
 
     @Test func startingAgainAfterSomeoneElsesNotesAsksForAKeyAndCarriesOn() async throws {
