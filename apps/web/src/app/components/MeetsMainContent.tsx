@@ -55,7 +55,7 @@ import ScreenShareAudioPlayers from "./ScreenShareAudioPlayers";
 import SystemAudioPlayers from "./SystemAudioPlayers";
 import ParticipantVideo from "./ParticipantVideo";
 import ParticipantAudio from "./ParticipantAudio";
-import WebinarViewerChrome, {
+import WebinarViewerBar, {
   WebinarStageInviteDialog,
   WebinarWaitingCard,
 } from "./WebinarViewer";
@@ -891,6 +891,7 @@ export default function MeetsMainContent({
     promoteDelayMs: WEBINAR_SPEAKER_PROMOTE_DELAY_MS,
     minSwitchIntervalMs: WEBINAR_SPEAKER_MIN_SWITCH_INTERVAL_MS,
   });
+  const webinarViewRef = useRef<HTMLDivElement>(null);
   const webinarStageRef = useRef<HTMLDivElement>(null);
   const pipDragRef = useRef<PipDragMeta | null>(null);
   const [pipCorner, setPipCorner] = useState<PipCorner>("bottom-right");
@@ -1197,14 +1198,14 @@ export default function MeetsMainContent({
   const webinarPipCornerClass = useMemo(() => {
     switch (pipCorner) {
       case "top-left":
-        return "top-24 left-5";
+        return "top-3 left-3";
       case "top-right":
-        return "top-24 right-5";
+        return "top-3 right-3";
       case "bottom-left":
-        return "bottom-24 left-5";
+        return "bottom-3 left-3";
       case "bottom-right":
       default:
-        return "bottom-24 right-5";
+        return "bottom-3 right-3";
     }
   }, [pipCorner]);
   const handlePipPointerDown = useCallback(
@@ -2660,8 +2661,8 @@ export default function MeetsMainContent({
         )
       ) : isWebinarAttendee ? (
         <div
-          ref={webinarStageRef}
-          className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#0a0a0b]"
+          ref={webinarViewRef}
+          className="webinar-view relative flex min-h-0 flex-1 flex-col overflow-hidden bg-[#18181b]"
           style={{ marginRight: webinarQaReserve }}
         >
           <div
@@ -2681,48 +2682,49 @@ export default function MeetsMainContent({
           </div>
 
           {sharedPageStage ? (
-            <div className="min-h-0 flex-1 px-4 pb-[5.25rem] pt-[5.75rem] sm:px-7">
+            <div className="webinar-stage min-h-0 flex-1 px-4 pt-4">
               <div className="acm-stage-frame h-full">{sharedPageStage}</div>
             </div>
           ) : webinarStage && showWebinarStage ? (
-            <div className="webinar-stage-main relative min-h-0 flex-1">
-              <ParticipantVideo
-                key={webinarStage.main.participant.userId}
-                participant={webinarStage.main.participant}
-                displayName={webinarStage.main.displayName}
-                isActiveSpeaker={
-                  activeSpeakerId === webinarStage.main.participant.userId
-                }
-                disableAudio
-                hideLabel
-                videoObjectFit={webinarStage.isScreenShare ? "contain" : "cover"}
-              />
-              {webinarStage.pip ? (
-                <div
-                  className={`absolute z-30 h-28 w-44 overflow-hidden rounded-xl border border-[#fafafa]/20 bg-black/75 shadow-[0_16px_36px_rgba(0,0,0,0.5)] sm:h-32 sm:w-56 ${pipDragPosition ? "" : webinarPipCornerClass} cursor-grab active:cursor-grabbing touch-none select-none`}
-                  style={
-                    pipDragPosition
-                      ? {
-                          left: `${pipDragPosition.x}px`,
-                          top: `${pipDragPosition.y}px`,
-                          right: "auto",
-                          bottom: "auto",
-                        }
-                      : undefined
+            <div className="webinar-stage min-h-0 flex-1 px-4 pt-4">
+              <div ref={webinarStageRef} className="relative h-full">
+                <ParticipantVideo
+                  key={webinarStage.main.participant.userId}
+                  participant={webinarStage.main.participant}
+                  displayName={webinarStage.main.displayName}
+                  isActiveSpeaker={
+                    activeSpeakerId === webinarStage.main.participant.userId
                   }
-                  onPointerDown={handlePipPointerDown}
-                  onPointerMove={handlePipPointerMove}
-                  onPointerUp={handlePipPointerUp}
-                  onPointerCancel={handlePipPointerCancel}
-                >
-                  <ParticipantVideo
-                    key={webinarStage.pip.participant.userId}
-                    participant={webinarStage.pip.participant}
-                    displayName={webinarStage.pip.displayName}
-                    disableAudio
-                  />
-                </div>
-              ) : null}
+                  disableAudio
+                  videoObjectFit={webinarStage.isScreenShare ? "contain" : "cover"}
+                />
+                {webinarStage.pip ? (
+                  <div
+                    className={`absolute z-30 h-28 w-44 overflow-hidden rounded-xl border border-[#fafafa]/20 bg-black/75 shadow-[0_16px_36px_rgba(0,0,0,0.5)] sm:h-32 sm:w-56 ${pipDragPosition ? "" : webinarPipCornerClass} cursor-grab active:cursor-grabbing touch-none select-none`}
+                    style={
+                      pipDragPosition
+                        ? {
+                            left: `${pipDragPosition.x}px`,
+                            top: `${pipDragPosition.y}px`,
+                            right: "auto",
+                            bottom: "auto",
+                          }
+                        : undefined
+                    }
+                    onPointerDown={handlePipPointerDown}
+                    onPointerMove={handlePipPointerMove}
+                    onPointerUp={handlePipPointerUp}
+                    onPointerCancel={handlePipPointerCancel}
+                  >
+                    <ParticipantVideo
+                      key={webinarStage.pip.participant.userId}
+                      participant={webinarStage.pip.participant}
+                      displayName={webinarStage.pip.displayName}
+                      disableAudio
+                    />
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : (
             <div className="flex min-h-0 flex-1 items-center justify-center p-6">
@@ -2732,11 +2734,10 @@ export default function MeetsMainContent({
             </div>
           )}
 
-          <WebinarViewerChrome
+          <WebinarViewerBar
             title={webinarTitle}
             attendeeCount={webinarConfig?.attendeeCount ?? 0}
             hasLiveStage={webinarStageIsLive || Boolean(sharedPageStage)}
-            speakerName={webinarStage?.main.displayName ?? null}
             qaEnabled={isWebinarQaEnabled}
             isQaOpen={isWebinarQaOpen}
             unseenQaCount={unseenWebinarQaCount}
@@ -2745,7 +2746,7 @@ export default function MeetsMainContent({
             onToggleHand={
               onSetWebinarHandRaised ? handleToggleWebinarHand : undefined
             }
-            stageContainerRef={webinarStageRef}
+            viewRef={webinarViewRef}
             onLeave={leaveRoom}
           />
 
