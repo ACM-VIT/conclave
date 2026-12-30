@@ -68,6 +68,7 @@ struct EffectsLobbySheet: View {
             if detent != .large { detent = .height(CGFloat(height)) }
         }
         .presentationDetents([short, .large], selection: $detent)
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .presentationBackgroundInteraction(.enabled(upThrough: short))
         .presentationCompactAdaptation(horizontal: .automatic, vertical: .sheet)
         .task {

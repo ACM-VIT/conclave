@@ -121,6 +121,7 @@ struct JoinCodeSheet: View {
             .modifier(JoinConfirmBar(isVisible: !confirmsInForm, bar: JoinConfirmButton(isValid: isValid, action: submit)))
         }
         .presentationDetents([.medium, .large], selection: $detent)
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .presentationDragIndicator(.visible)
         .onChange(of: isFocused) {
             if isFocused {
