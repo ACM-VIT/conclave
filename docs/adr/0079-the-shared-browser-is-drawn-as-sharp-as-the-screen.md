@@ -13,6 +13,8 @@ To hide this, the page was laid out up to 1.5 times as wide as the stage. That m
 
 The commands are shapes and glyphs, so they can be drawn at any size. Before each drawing, `cutScene` copies the commands and changes two things: the position and size of every command, and the size of the picture. A picture can then be any part of the page at any scale.
 
+The sizes of blurs and shadows stay as they came, because the renderer scales them with the position of the command. Checked on 2026-12-30 with the real renderer, on a page with a blur, two kinds of shadow and gradients: drawn at twice the size and scaled back, it differs from the original by 0.1% on average, and a part of it at three times by 0.3%, at the edges of letters and shapes. The renderer is not in this repository, so the tests cannot repeat this.
+
 `cutScene` has to know the length of every command to find the next one. It accepts the two wire versions it knows, 18 and 19. For any other version, or a command it does not know, the page is drawn as before, at one pixel per point.
 
 The page is drawn with as many pixels as the screen has for it. A phone that is zoomed in gets a second picture of only the visible part, laid over the first. The first stays underneath, so moving the page never shows a gap. The second is asked for again once the page has rested for 120 ms.
