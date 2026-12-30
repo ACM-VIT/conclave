@@ -86,6 +86,7 @@ const byRow =
     (line, offsets) => {
         const { host, box, style, rowHeight } = copyOf(field);
         const isRightToLeft = isLineRightToLeft(line, style);
+        const mayRunLeft = isRightToLeft || RIGHT_TO_LEFT.test(line);
         const endsInSpace = /\s$/.test(line);
         const text = endsInSpace ? line : line + (isRightToLeft ? RIGHT_TO_LEFT_MARK : LEFT_TO_RIGHT_MARK);
         const last = characterBefore(text, text.length);
@@ -110,7 +111,7 @@ const byRow =
                 const mark = marks.get(Math.min(offset, last)) as HTMLElement;
                 const { top, left, right, height } = mark.getBoundingClientRect();
                 if (height === 0) throw new Error("The browser did not lay out the text");
-                const isRightEdge = endsInSpace && offset > last ? !isRightToLeft : runsLeft(line, offset, isRightToLeft);
+                const isRightEdge = endsInSpace && offset > last ? !isRightToLeft : mayRunLeft && runsLeft(line, offset, isRightToLeft);
                 return { row: Math.floor((top - origin.top) / rowHeight), x: (isRightEdge ? right : left) - origin.left };
             });
         } finally {

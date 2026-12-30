@@ -91,7 +91,7 @@ test("a row in a long paragraph is found with few marks", () => {
     let layouts = 0;
     const measure: Measure = (line, offsets) => {
         layouts += 1;
-        assert.ok(offsets.length <= 402);
+        assert.ok(offsets.length <= 52);
         return inBoxOf(8)(line, offsets);
     };
     const at = 14 * 1_500;
@@ -102,7 +102,7 @@ test("a row in a long paragraph is found with few marks", () => {
         measure,
     );
     assert.equal(next?.focus, at + 8);
-    assert.ok(layouts <= 9, `${layouts} layouts`);
+    assert.ok(layouts <= 6, `${layouts} layouts`);
 });
 
 test("up and down belong to the page in a box with one line", () => {

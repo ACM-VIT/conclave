@@ -13,7 +13,6 @@ export type CaretKey = {
 
 const NEARBY = 64;
 const MARKS = 24;
-const ROW = 400;
 
 export const byColumn: Measure = (_line, offsets) => offsets.map((x) => ({ row: 0, x }));
 
@@ -58,9 +57,9 @@ const lineEnd = (value: string, at: number): number => {
     return end === -1 ? value.length : end;
 };
 
-const marksBetween = (line: string, low: number, high: number, count: number): number[] => {
+const marksBetween = (line: string, low: number, high: number): number[] => {
     const marks = [low];
-    const step = Math.max(1, (high - low) / count);
+    const step = Math.max(1, (high - low) / MARKS);
     for (let at = low + step; at < high; at += step) {
         const mark = characterAt(line, Math.floor(at));
         if (mark > marks[marks.length - 1]) marks.push(mark);
@@ -68,49 +67,54 @@ const marksBetween = (line: string, low: number, high: number, count: number): n
     return high > low ? [...marks, high] : marks;
 };
 
-const firstWhere = (
-    line: string,
-    from: number,
-    to: number,
-    isPast: (place: Place) => boolean,
-    measure: Measure,
-): number | undefined => {
-    let low = from;
-    let high = to;
-    for (;;) {
-        const offsets = marksBetween(line, low, high, MARKS);
-        const past = measure(line, offsets).findIndex(isPast);
-        if (past === -1) return undefined;
-        if (past === 0) return low;
-        if (high - low <= MARKS || offsets.length === 2) return offsets[past];
-        low = offsets[past - 1];
-        high = offsets[past];
-    }
-};
+const survey = (line: string, measure: Measure, at = 0) => {
+    const known = new Map<number, Place>();
+    const learn = (offsets: number[]): Place[] => {
+        const missing = [...new Set(offsets)].filter((offset) => !known.has(offset)).sort((one, other) => one - other);
+        if (missing.length > 0) measure(line, missing).forEach((place, index) => known.set(missing[index], place));
+        return offsets.map((offset) => known.get(offset) as Place);
+    };
+    const [here, last] = learn([at, line.length, ...marksBetween(line, 0, line.length)]);
 
-const closest = (line: string, from: number, to: number, goalX: number, measure: Measure): number => {
-    let low = from;
-    let high = to;
-    for (;;) {
-        const offsets = marksBetween(line, low, high, ROW);
-        const gaps = measure(line, offsets).map(({ x }) => Math.abs(x - goalX));
-        const best = gaps.lastIndexOf(Math.min(...gaps));
-        if (high - low <= ROW) return offsets[best];
-        low = offsets[Math.max(0, best - 1)];
-        high = offsets[Math.min(offsets.length - 1, best + 1)];
-    }
-};
+    const rowStarts = (rows: number[]): number[] => {
+        for (;;) {
+            const gaps = rows.map((row) => {
+                const isAbove = (offset: number) => (known.get(offset) as Place).row < row;
+                const offsets = [...known.keys()];
+                const low = Math.max(-1, ...offsets.filter(isAbove));
+                const high = Math.min(Infinity, ...offsets.filter((offset) => !isAbove(offset)));
+                return { low, high };
+            });
+            const unread = gaps
+                .flatMap(({ low, high }) => (low === -1 || high === Infinity ? [] : marksBetween(line, low, high)))
+                .filter((offset) => !known.has(offset));
+            if (unread.length === 0) return gaps.map(({ high }) => high);
+            learn(unread);
+        }
+    };
 
-const nearest = (line: string, goal: Place, measure: Measure): number => {
-    const start = firstWhere(line, 0, line.length, ({ row }) => row >= goal.row, measure) ?? line.length;
-    const isBelow = ({ row }: Place) => row > goal.row;
-    const next =
-        firstWhere(line, start, Math.min(start + ROW, line.length), isBelow, measure) ??
-        firstWhere(line, Math.min(start + ROW, line.length), line.length, isBelow, measure);
-    const end = next === undefined ? line.length : characterBefore(line, next);
-    if (goal.x === -Infinity) return start;
-    if (goal.x === Infinity) return end;
-    return closest(line, start, end, goal.x, measure);
+    const rowEnd = (nextStart: number): number =>
+        nextStart === Infinity ? line.length : characterBefore(line, nextStart);
+
+    return {
+        here,
+        last,
+        startOf: (row: number): number => rowStarts([row])[0],
+        endOf: (row: number): number => rowEnd(rowStarts([row + 1])[0]),
+        closest: ({ row, x }: Place): number => {
+            const [start, nextStart] = rowStarts([row, row + 1]);
+            let low = start;
+            let high = rowEnd(nextStart);
+            for (;;) {
+                const offsets = marksBetween(line, low, high);
+                const gaps = learn(offsets).map((place) => Math.abs(place.x - x));
+                const best = gaps.lastIndexOf(Math.min(...gaps));
+                if (high - low <= MARKS) return offsets[best];
+                low = offsets[Math.max(0, best - 1)];
+                high = offsets[Math.min(offsets.length - 1, best + 1)];
+            }
+        },
+    };
 };
 
 type Line = { start: number; end: number; text: string };
@@ -121,35 +125,37 @@ const lineAt = (value: string, at: number): Line => {
     return { start, end, text: value.slice(start, end) };
 };
 
-const rowEdge = (value: string, at: number, x: number, measure: Measure): number => {
+const rowStart = (value: string, at: number, measure: Measure): number => {
     const { start, text } = lineAt(value, at);
-    const [{ row }] = measure(text, [at - start]);
-    return start + nearest(text, { row, x }, measure);
+    const rows = survey(text, measure, at - start);
+    return start + rows.startOf(rows.here.row);
 };
 
-const rowStart = (value: string, at: number, measure: Measure): number => rowEdge(value, at, -Infinity, measure);
-
-const rowEnd = (value: string, at: number, measure: Measure): number => rowEdge(value, at, Infinity, measure);
+const rowEnd = (value: string, at: number, measure: Measure): number => {
+    const { start, text } = lineAt(value, at);
+    const rows = survey(text, measure, at - start);
+    return start + rows.endOf(rows.here.row);
+};
 
 const rowAbove = (value: string, at: number, goalX: number | undefined, measure: Measure) => {
     const { start, text } = lineAt(value, at);
-    const [here] = measure(text, [at - start]);
-    const x = goalX ?? here.x;
-    if (here.row > 0) return { focus: start + nearest(text, { row: here.row - 1, x }, measure), x };
+    const rows = survey(text, measure, at - start);
+    const x = goalX ?? rows.here.x;
+    if (rows.here.row > 0) return { focus: start + rows.closest({ row: rows.here.row - 1, x }), x };
     if (start === 0) return { focus: 0, x };
     const above = lineAt(value, start - 1);
-    const [{ row }] = measure(above.text, [above.text.length]);
-    return { focus: above.start + nearest(above.text, { row, x }, measure), x };
+    const rowsAbove = survey(above.text, measure);
+    return { focus: above.start + rowsAbove.closest({ row: rowsAbove.last.row, x }), x };
 };
 
 const rowBelow = (value: string, at: number, goalX: number | undefined, measure: Measure) => {
     const { start, end, text } = lineAt(value, at);
-    const [here, last] = measure(text, [at - start, text.length]);
-    const x = goalX ?? here.x;
-    if (here.row < last.row) return { focus: start + nearest(text, { row: here.row + 1, x }, measure), x };
+    const rows = survey(text, measure, at - start);
+    const x = goalX ?? rows.here.x;
+    if (rows.here.row < rows.last.row) return { focus: start + rows.closest({ row: rows.here.row + 1, x }), x };
     if (end === value.length) return { focus: end, x };
     const below = lineAt(value, end + 1);
-    return { focus: below.start + nearest(below.text, { row: 0, x }, measure), x };
+    return { focus: below.start + survey(below.text, measure).closest({ row: 0, x }), x };
 };
 
 const destination = (
