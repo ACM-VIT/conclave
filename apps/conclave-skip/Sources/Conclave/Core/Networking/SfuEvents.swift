@@ -188,6 +188,8 @@ enum SfuServerEvent: String {
     case browserState = "browser:state"
     case browserClosed = "browser:closed"
     case browserFrame = "browser:frame"
+    case browserCursorOwners = "browser:cursorOwners"
+    case browserCursors = "browser:cursors"
     case appsState = "apps:state"
     case appsYjsUpdate = "apps:yjs:update"
     case appsAwareness = "apps:awareness"

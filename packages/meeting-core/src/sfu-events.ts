@@ -242,6 +242,8 @@ export const SFU_EVENTS = {
     browserState: "browser:state",
     browserClosed: "browser:closed",
     browserFrame: "browser:frame",
+    browserCursorOwners: "browser:cursorOwners",
+    browserCursors: "browser:cursors",
 
     // Apps SDK
     appsState: "apps:state",
