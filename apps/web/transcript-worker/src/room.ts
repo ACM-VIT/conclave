@@ -2071,11 +2071,11 @@ export class TranscriptRoom {
     line.text = told;
     if (!line.text.trim()) return;
     const segment = this.lineSegment(line, now);
-    if (line.text !== shownBefore) this.persistInBackground();
     this.broadcast({
       type: "segment.delta",
       delta: this.toSegmentDelta(segment, delta, now),
     });
+    if (line.text !== shownBefore) this.persistInBackground();
   }
 
   private async applyLineFinal(

@@ -90,6 +90,18 @@ describe("OpenAI: every person has a stream of their own", () => {
     expect(shown()).toEqual([["ada", "Ada said that."], ["grace", "Grace said this."]]);
   });
 
+  it("sends a live word to people before it saves it", async () => {
+    const { talk, lane, shown, saves, restartedTexts } = await startNotes();
+    await talk(1_000, ada);
+    const shownWhenSaving: unknown[] = [];
+    saves.before = async () => void shownWhenSaving.push(shown());
+    (await lane(ada)).emit(openAiDelta("item_1", "Good morning"));
+    await settle();
+
+    expect(shownWhenSaving).toEqual([[["ada", "Good morning"]]]);
+    expect(await restartedTexts()).toEqual(["Good morning"]);
+  });
+
   it("shows words while the person is still talking, in one line that only grows", async () => {
     const { talk, lane, endTurn, shown, textsShownFor } = await startNotes();
     await talk(1_000, ada);
