@@ -265,7 +265,7 @@ internal fun GroupedSplitSwitchRow(
                 }
                 .padding(start = RowSpacing, end = 16.dp),
             contentAlignment = Alignment.Center,
-        ) { ConclaveSwitch(checked, pending = pending) }
+        ) { ConclaveSwitch(checked, enabled, pending) }
     }
 }
 

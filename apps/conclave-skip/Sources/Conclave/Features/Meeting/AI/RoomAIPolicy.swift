@@ -174,10 +174,14 @@ enum RoomAIPolicy {
         return []
     }
 
-    static func canUseAnotherKey(_ use: RoomAIUse, in state: RoomAIState) -> Bool {
+    private static func canChoose(_ provider: RoomAIProvider, in state: RoomAIState, userId: String, isHost: Bool) -> Bool {
+        isHost ? hasKey(provider, in: state) : keyStatus(provider, in: state, userId: userId) == RoomAIKeyStatus.mine
+    }
+
+    static func canUseAnotherKey(_ use: RoomAIUse, in state: RoomAIState, userId: String, isHost: Bool) -> Bool {
         for feature in use.features where isEnabled(feature, in: state) {
             if hasKey(provider(feature, in: state), in: state) { continue }
-            if feature.keyProviders.contains(where: { hasKey($0, in: state) }) { return true }
+            if feature.keyProviders.contains(where: { canChoose($0, in: state, userId: userId, isHost: isHost) }) { return true }
         }
         return false
     }
@@ -209,9 +213,10 @@ enum RoomAIPolicy {
         isHost || keyStatus(provider(feature, in: state), in: state, userId: userId) == RoomAIKeyStatus.mine
     }
 
-    static func canChange(_ features: [RoomAIFeatureID], in state: RoomAIState, userId: String, isHost: Bool) -> Bool {
+    static func canChooseModel(_ features: [RoomAIFeatureID], in state: RoomAIState, userId: String, isHost: Bool) -> Bool {
+        if isHost { return true }
         for feature in features {
-            if !canChange(feature, in: state, userId: userId, isHost: isHost) { return false }
+            if !feature.keyProviders.contains(where: { canChoose($0, in: state, userId: userId, isHost: false) }) { return false }
         }
         return true
     }
@@ -227,11 +232,11 @@ enum RoomAIPolicy {
         return names.joined(separator: ", ")
     }
 
-    static func models(_ feature: RoomAIFeatureID, in state: RoomAIState) -> [RoomAIModel] {
+    static func models(_ feature: RoomAIFeatureID, in state: RoomAIState, userId: String, isHost: Bool) -> [RoomAIModel] {
         let current = model(feature, in: state)
         var result: [RoomAIModel] = []
         for option in feature == RoomAIFeatureID.transcription ? listeningModels : writingModels {
-            if option.id == current || hasKey(option.provider, in: state) { result.append(option) }
+            if option.id == current || canChoose(option.provider, in: state, userId: userId, isHost: isHost) { result.append(option) }
         }
         if !result.contains(where: { $0.id == current }) {
             result.insert(RoomAIModel(id: current, label: current, provider: provider(feature, in: state)), at: 0)
@@ -249,7 +254,8 @@ enum RoomAIPolicy {
 
     private static func modelLabel(_ feature: RoomAIFeatureID, in state: RoomAIState) -> String {
         let current = model(feature, in: state)
-        return models(feature, in: state).first(where: { $0.id == current })?.label ?? current
+        let known = feature == RoomAIFeatureID.transcription ? listeningModels : writingModels
+        return known.first(where: { $0.id == current })?.label ?? current
     }
 }
 

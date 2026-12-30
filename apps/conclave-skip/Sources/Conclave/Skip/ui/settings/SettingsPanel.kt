@@ -19,7 +19,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
@@ -194,9 +193,7 @@ internal fun AppSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier
         val reservation = PaddingValues(bottom = bottomInset + 16.dp)
         Box(Modifier.fillMaxSize().padding(body), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.fillMaxSize().widthIn(max = 640.dp)) {
-                key(title) {
-                    SettingsPageContent(settings, null, null, top, reservation, snackbar, onPush = { stack.add(it) })
-                }
+                SettingsPageContent(settings, null, null, top, reservation, snackbar, onPush = { stack.add(it) })
             }
         }
     }

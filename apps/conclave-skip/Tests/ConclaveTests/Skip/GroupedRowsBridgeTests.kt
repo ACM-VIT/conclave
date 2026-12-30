@@ -1,16 +1,24 @@
 package conclave.module
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.unit.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -134,5 +142,42 @@ class GroupedRowsBridgeTests {
         stage.settle()
         assertEquals(bar, stage.tagged("bar").boundsInRoot)
         assertEquals(first.left, stage.tagged("title").boundsInRoot.left)
+    }
+
+    @Test fun goingBackInsideAPanelDoesNotStartItsRequestsAgain() {
+        var page by mutableStateOf("Activities")
+        var starts = 0
+        stage.show {
+            InCallPage(title = page, variant = InCallPageVariant.Overlay, hasComposer = false, miniTile = null, onClose = {}, onMounted = {},
+                onDisposed = {}, contentMode = InCallPageContent.lazyList) {
+                LaunchedEffect(Unit) { starts += 1 }
+                Text(page)
+            }
+        }
+        stage.settle()
+        page = "Whiteboard"
+        stage.settle()
+        page = "Activities"
+        stage.settle()
+        assertEquals(1, starts)
+    }
+
+    @Test fun aSettingsPageOpensAtItsTop() {
+        val settings = SettingsPresenter(scope = SettingsScope.call, platform = SettingsPlatform.android,
+            defaults = skip.foundation.UserDefaults(suiteName = "settings-page-top"))
+        var page by mutableStateOf<String?>(null)
+        stage.show {
+            Box(Modifier.height(200.dp)) {
+                SettingsPageContent(settings, null, null, page, PaddingValues(0.dp), remember { SnackbarHostState() }, onPush = {})
+            }
+        }
+        fun position(route: SettingsRoute) =
+            stage.tagged("settings.${route.rawValue}").config[SemanticsProperties.VerticalScrollAxisRange].value()
+        stage.tagged("settings.root").config[SemanticsActions.ScrollBy].action!!.invoke(0f, 300f)
+        stage.settle()
+        assertTrue(position(SettingsRoute.root) > 0f)
+        page = SettingsRoute.general.rawValue
+        stage.settle()
+        assertEquals(0f, position(SettingsRoute.general))
     }
 }

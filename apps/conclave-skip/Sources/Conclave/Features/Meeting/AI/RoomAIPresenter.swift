@@ -157,6 +157,11 @@ struct RoomAIKeyRequest: Identifiable {
     let status: RoomAIKeyStatus
 }
 
+private struct RoomAIWaitingAction {
+    let carryOn: () -> Void
+    let cancelled: () -> Void
+}
+
 @MainActor
 @Observable
 final class RoomAIPresenter {
@@ -172,8 +177,7 @@ final class RoomAIPresenter {
     @ObservationIgnored var perform: ((RoomAICommand) async -> RoomAIConfigureResponse)? = nil
     @ObservationIgnored var personName: ((String) -> String?)? = nil
     @ObservationIgnored private var editors: [String: RoomAIKeyEditor] = [:]
-    @ObservationIgnored private var waitingAction: (() -> Void)? = nil
-    @ObservationIgnored private var cancelledAction: (() -> Void)? = nil
+    @ObservationIgnored private var waiting: [RoomAIWaitingAction] = []
     @ObservationIgnored private var carriesOnWhenClosed = false
     @ObservationIgnored private var nextId = 0
 
@@ -212,15 +216,20 @@ final class RoomAIPresenter {
     }
 
     func canChange(_ use: RoomAIUse) -> Bool {
-        canChange([use.switchFeature])
+        RoomAIPolicy.canChange(use.switchFeature, in: state, userId: inputs.userId, isHost: inputs.isHost)
     }
 
-    func canChange(_ features: [RoomAIFeatureID]) -> Bool {
-        RoomAIPolicy.canChange(features, in: state, userId: inputs.userId, isHost: inputs.isHost)
+    func canChooseModel(_ features: [RoomAIFeatureID]) -> Bool {
+        RoomAIPolicy.canChooseModel(features, in: state, userId: inputs.userId, isHost: inputs.isHost)
+    }
+
+    func models(_ feature: RoomAIFeatureID) -> [RoomAIModel] {
+        RoomAIPolicy.models(feature, in: state, userId: inputs.userId, isHost: inputs.isHost)
     }
 
     func showsSettings(_ use: RoomAIUse) -> Bool {
-        status(use) != RoomAIUseStatus.needsKey || (canChange(use) && RoomAIPolicy.canUseAnotherKey(use, in: state(for: use)))
+        status(use) != RoomAIUseStatus.needsKey
+            || RoomAIPolicy.canUseAnotherKey(use, in: state(for: use), userId: inputs.userId, isHost: inputs.isHost)
     }
 
     func canRemoveKey(_ provider: RoomAIProvider) -> Bool {
@@ -257,9 +266,8 @@ final class RoomAIPresenter {
                 cancelled: @escaping () -> Void = {}) -> Bool {
         if !isKnown { return true }
         if missingKeyProviders(use).isEmpty { return true }
-        openKey(for: use, on: host)
-        waitingAction = next
-        cancelledAction = cancelled
+        if request?.use != use || request?.host != host { openKey(for: use, on: host) }
+        waiting.append(RoomAIWaitingAction(carryOn: next, cancelled: cancelled))
         return false
     }
 
@@ -287,22 +295,20 @@ final class RoomAIPresenter {
     }
 
     private func abandonRequest() {
-        let cancelled = cancelledAction
+        let given = waiting
         if let current = request { release(current.editor) }
         request = nil
-        waitingAction = nil
-        cancelledAction = nil
+        waiting = []
         carriesOnWhenClosed = false
-        cancelled?()
+        for action in given { action.cancelled() }
     }
 
     func requestDidClose() {
         guard request == nil, carriesOnWhenClosed else { return }
-        let next = waitingAction
+        let ready = waiting
         carriesOnWhenClosed = false
-        waitingAction = nil
-        cancelledAction = nil
-        next?()
+        waiting = []
+        for action in ready { action.carryOn() }
     }
 
     func hostDidClose(_ host: AIConsentHost) {
@@ -315,10 +321,11 @@ final class RoomAIPresenter {
         let command = RoomAICommand.make(RoomAICommandKind.addKey, provider: editor.provider,
                                          apiKey: RoomAIKeyPolicy.credential(provider: editor.provider, key: editor.key,
                                                                             accountId: editor.accountId))
-        let response = await send(command, session: session)
+        var response = await send(command, session: session)
         if let use, response.state != nil, inputs.callSession == session {
             for change in RoomAIPolicy.modelsToUse(editor.provider, for: use, in: state(for: use)) {
-                _ = await send(RoomAICommand.make(RoomAICommandKind.setModel, feature: change.feature, model: change.model), session: session)
+                response = await send(RoomAICommand.make(RoomAICommandKind.setModel, feature: change.feature, model: change.model), session: session)
+                if response.state == nil { break }
             }
         }
         editor.finish(response)
@@ -351,6 +358,7 @@ final class RoomAIPresenter {
         if isOver {
             closeRequest(current)
         } else if status != current.status || current.editor.isAccepted {
+            release(current.editor)
             show(current, editor: editor(for: provider), status: status)
         }
     }
