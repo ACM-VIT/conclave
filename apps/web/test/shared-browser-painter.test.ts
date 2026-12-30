@@ -15,6 +15,7 @@ const engine = vi.hoisted(() => ({
   scenes: [] as Uint8Array[],
   wantedFonts: [] as string[],
   isBroken: false,
+  isSilent: false,
   drawMs: 0,
   now: 0,
 }));
@@ -36,6 +37,7 @@ vi.mock("../src/app/lib/shared-browser/scene-renderer", () => ({
     }
     draw(scene: Uint8Array, show: (picture: Picture) => void) {
       if (engine.isBroken) throw new Error("unreachable");
+      if (engine.isSilent) return false;
       const { width, height, name } = readScene(scene);
       engine.drawn.push(name);
       engine.scenes.push(scene);
@@ -66,7 +68,7 @@ const pictures = {
 const wasm = () => new Response(EMPTY_MODULE, { headers: { "Content-Type": "application/wasm" } });
 
 beforeEach(() => {
-  Object.assign(engine, { copies: [], drawn: [], scenes: [], wantedFonts: [], isBroken: false, drawMs: 0, now: 0 });
+  Object.assign(engine, { copies: [], drawn: [], scenes: [], wantedFonts: [], isBroken: false, isSilent: false, drawMs: 0, now: 0 });
   requests = [];
   answer = async (path) => (path.endsWith(".wasm") ? wasm() : new Response("font"));
   vi.stubGlobal("fetch", (url: string) => {
@@ -286,15 +288,15 @@ it("draws the page exactly as it came after the renderer failed at a sharp pictu
   expect(shown.filter((line) => line.startsWith("page"))).toEqual(Array(3).fill("page 1280x800 in 1280x800"));
 });
 
-it("drops the close-up and asks for the page again when drawing a page at rest fails", async () => {
+it.each(["isBroken", "isSilent"] as const)("drops the close-up and asks for the page again when drawing a page at rest fails: %s", async (failure) => {
   const room = { width: 1280, height: 800 };
   painter.lookAt({ room, closeUp: { left: 0, top: 0, width: 400, height: 300, scale: 2 } });
   await painter.paint(frame("scene one", { isReset: true }));
   expect(shown.at(-1)).toBe("close-up in 800x600");
-  engine.isBroken = true;
+  engine[failure] = true;
   painter.lookAt({ room, closeUp: { left: 0, top: 0, width: 200, height: 150, scale: 4 } });
   await vi.waitFor(() => expect(shown.slice(-2)).toEqual(["no close-up", "lost"]));
-  engine.isBroken = false;
+  engine[failure] = false;
   await expect(painter.paint(frame("scene two", { sceneId: 2 }))).resolves.toBe(false);
   await expect(painter.paint(frame("scene two", { isReset: true, sceneId: 2 }))).resolves.toBe(true);
 });

@@ -157,7 +157,7 @@ export class ScenePainter {
     const closeUp = look?.closeUp && isOnPage(look.closeUp, page) ? withinLimits(look.closeUp) : null;
     this.detail = isMoving && look ? this.smoothDetail(pixelsIn(whole) + (closeUp ? pixelsIn(closeUp) : 0)) : 1;
     if (this.detail < 1) this.sharpenTimer = setTimeout(() => this.drawAgain(), SHARPEN_AFTER_MS);
-    if (!this.drawPage(scenes, scene.bytes, withDetail(whole, this.detail))) return false;
+    this.drawPage(scenes, scene.bytes, withDetail(whole, this.detail));
     if (!closeUp || !this.drawCloseUp(scenes, scene.bytes, withDetail(closeUp, this.detail))) this.frame.hideCloseUp();
     return true;
   }
@@ -170,26 +170,26 @@ export class ScenePainter {
     return MOVING_DETAIL.find(isSmooth) ?? Math.min(...MOVING_DETAIL);
   }
 
-  private drawPage(scenes: SceneRenderer, scene: Uint8Array, area: SceneArea): boolean {
-    if (this.shown?.scene === scene && this.shown.scale === area.scale) return true;
-    const isDrawn = this.timed(area, () =>
+  private drawPage(scenes: SceneRenderer, scene: Uint8Array, area: SceneArea): void {
+    if (this.shown?.scene === scene && this.shown.scale === area.scale) return;
+    this.timed(area, () =>
       scenes.draw(area.scale === 1 ? scene : (cutScene(scene, area) ?? scene), (picture) => this.frame.showPage(picture, sceneSize(scene))),
     );
-    this.shown = isDrawn ? { scene, scale: area.scale } : null;
-    return isDrawn;
+    this.shown = { scene, scale: area.scale };
   }
 
   private drawCloseUp(scenes: SceneRenderer, scene: Uint8Array, area: SceneArea): boolean {
     const cut = cutScene(scene, area);
-    return !!cut && this.timed(area, () => scenes.draw(cut, (picture) => this.frame.showCloseUp(picture, area)));
+    if (!cut) return false;
+    this.timed(area, () => scenes.draw(cut, (picture) => this.frame.showCloseUp(picture, area)));
+    return true;
   }
 
-  private timed(area: SceneArea, draw: () => boolean): boolean {
+  private timed(area: SceneArea, draw: () => boolean): void {
     const startedAt = performance.now();
-    const isDrawn = draw();
+    if (!draw()) throw new Error("The renderer drew nothing");
     const msPerPixel = (performance.now() - startedAt) / pixelsIn(area);
     this.msPerPixel = this.msPerPixel === 0 ? msPerPixel : (this.msPerPixel + msPerPixel) / 2;
-    return isDrawn;
   }
 
   private drawAgain(): void {
