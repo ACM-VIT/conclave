@@ -8,6 +8,7 @@ import { resolveCorsOrigins } from "../cors.js";
 import { isRedisTransientError } from "../redisErrors.js";
 import type { SfuState } from "../state.js";
 import { attachSocketAuth } from "./auth.js";
+import { limitEarlySockets } from "./earlySockets.js";
 import { registerConnectionHandlers } from "./registerConnectionHandlers.js";
 import { guardRedisPublisher, type RedisPublisherHealth } from "./redisPublisher.js";
 
@@ -50,6 +51,7 @@ export const createSfuSocketServer = (
   });
 
   attachSocketAuth(io, { config: options.config });
+  limitEarlySockets(io);
   registerConnectionHandlers(io, options.state);
 
   return io;

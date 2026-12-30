@@ -147,6 +147,7 @@
   "server/socket/conclaveRelayLifecycle.ts",
   "server/socket/context.ts",
   "server/socket/createSocketServer.ts",
+  "server/socket/earlySockets.ts",
   "server/socket/guardListeners.ts",
   "server/socket/handlers/ack.ts",
   "server/socket/handlers/adminHandlers.ts",
