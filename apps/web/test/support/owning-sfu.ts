@@ -4,8 +4,11 @@ const roomOf = (input: string): string =>
 export const owningSfu = (rooms: Record<string, string> = {}) =>
   async (input: string): Promise<Response> =>
     Response.json({
-      local: true,
       roomId: rooms[roomOf(input)] ?? roomOf(input),
-      owner: { instanceUrl: "http://localhost:3031" },
+      registryMode: "local",
+      accepting: true,
       draining: false,
+      local: true,
+      assignment: { instanceId: "sfu", instanceUrl: "http://localhost:3031" },
+      rtpCapabilities: { codecs: [] },
     });

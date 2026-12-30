@@ -190,6 +190,7 @@ struct ENT9WebinarLandingTests {
             }
             #expect(WebinarLandingPolicy.refetches(status) == [.loading, .early, .openNow, .waitingForHost].contains(status), "\(status)")
             #expect(WebinarLandingPolicy.isJoining(status) == (status == .joining || status == .almostThere))
+            #expect(WebinarLandingPolicy.showsTopBar(status) == [.loading, .early, .openNow, .failed].contains(status), "\(status)")
             #expect(WebinarLandingPolicy.announces(status) == [.openNow, .waitingForHost, .ended, .cancelled].contains(status))
         }
     }

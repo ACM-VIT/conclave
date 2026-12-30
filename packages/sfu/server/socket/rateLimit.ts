@@ -184,6 +184,8 @@ export const RATE_LIMITS = {
   consumerControlBatch: { capacity: 8, refillPerSec: 2 },
   // Shared browser controls proxy to a separate service; keep them coalesced.
   sharedBrowserControl: { capacity: 10, refillPerSec: 2 },
+  sharedBrowserInput: { capacity: 180, refillPerSec: 120 },
+  sharedBrowserWatch: { capacity: 10, refillPerSec: 0.5 },
   // Capability checks may reach a managed browser API. Allow reconnect retries,
   // but keep custom clients from turning readiness into an outbound request loop.
   sharedBrowserCapabilities: { capacity: 3, refillPerSec: 1 / 30 },

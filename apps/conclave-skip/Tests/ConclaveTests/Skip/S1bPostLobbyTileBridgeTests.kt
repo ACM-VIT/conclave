@@ -20,9 +20,9 @@ class S1bPostLobbyTileBridgeTests {
     private val epsilon = 0.001f
 
     private fun previous(width: Dp, visibleHeight: Dp, compact: Boolean): Dp {
-        val minimum = if (compact) 180.dp else 280.dp
-        val maximum = if (compact) 320.dp else 420.dp
-        val natural = if (compact) width * (9f / 16f) else width
+        val minimum = if (compact) 180.dp else 240.dp
+        val maximum = if (compact) 320.dp else 400.dp
+        val natural = width * (if (compact) 9f / 16f else 296f / 353f)
         val upper = (visibleHeight * (if (compact) 0.75f else 0.58f)).coerceIn(minimum, maximum)
         return natural.coerceIn(minimum, upper)
     }
@@ -46,7 +46,7 @@ class S1bPostLobbyTileBridgeTests {
     }
 
     @Test
-    fun portraitKeepsTheOldFormulaForEveryBand() {
+    fun portraitIgnoresTheBand() {
         for (width in widths) for (height in heights) {
             val expected = previous(width.dp, height.dp, compact = false)
             assertEquals("portrait $width x $height, no band", expected,

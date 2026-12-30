@@ -64,6 +64,7 @@ function BarButton({ d, size = 48 }: { d: ControlDescriptor; size?: number }) {
       badge={d.badge}
       label={d.label}
       disabled={d.disabled}
+      loading={d.loading}
       onClick={d.onPress}
     />
   );

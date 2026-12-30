@@ -80,6 +80,7 @@ export type AdaptiveVideoReceiverLifecycleEvent =
 
 export function useMeetRefs() {
   const socketRef = useRef<Socket | null>(null);
+  const sfuUrlRef = useRef<string | null>(null);
   const deviceRef = useRef<Device | null>(null);
   const producerTransportRef = useRef<Transport | null>(null);
   const consumerTransportRef = useRef<Transport | null>(null);
@@ -128,7 +129,7 @@ export function useMeetRefs() {
     (options?: ReconnectRequest) => void | Promise<void>
   >(async () => {});
   const connectSocketRef = useRef<
-    ((roomId: string, options?: { sfuUrlOverride?: string }) => Promise<unknown>) | null
+    ((roomId: string, options?: { sfuUrlOverride?: string }) => Promise<Socket>) | null
   >(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioAnalyserMapRef = useRef<Map<string, AudioAnalyserEntry>>(
@@ -160,6 +161,7 @@ export function useMeetRefs() {
 
   return {
     socketRef,
+    sfuUrlRef,
     deviceRef,
     producerTransportRef,
     consumerTransportRef,

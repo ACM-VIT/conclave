@@ -76,7 +76,6 @@ export interface NavigateOptions {
 
 export interface BrowserServiceConfig {
     port: number;
-    provider: BrowserProvider;
     dockerImageName: string;
     noVncPortStart: number;
     noVncPortEnd: number;
@@ -89,13 +88,6 @@ export interface BrowserServiceConfig {
     audioTargetHost?: string;
     videoTargetHost?: string;
     serviceToken?: string;
-    cloudflareAccountId?: string;
-    cloudflareApiToken?: string;
-    cloudflareBrowserRunBaseUrl?: string;
-    cloudflareRequestTimeoutMs: number;
-    kitesurfKeepAliveMs: number;
-    kitesurfViewportWidth: number;
-    kitesurfViewportHeight: number;
 }
 
 export interface BrowserManager {
@@ -108,8 +100,6 @@ export interface BrowserManager {
     getSession(roomId: string): Promise<BrowserSession | undefined>;
     getAllSessions(): BrowserSession[];
     markActivity(roomId: string): Promise<void>;
-    observeForAgent?(roomId: string): Promise<BrowserAgentObservation>;
-    performAgentAction?(roomId: string, action: BrowserAgentAction): Promise<void>;
     shutdown(): Promise<void>;
 }
 
@@ -166,23 +156,8 @@ if (parsedNoVncPortEnd < noVncPortStart) {
     );
 }
 
-const parseBrowserProvider = (): BrowserProvider => {
-    const value = process.env.BROWSER_PROVIDER?.trim().toLowerCase();
-    if (!value || value === "chromium") {
-        return "chromium";
-    }
-    if (value === "kitesurf") {
-        return "kitesurf";
-    }
-    console.warn(
-        `[Config] Ignoring invalid BROWSER_PROVIDER=${JSON.stringify(value)}; using chromium`,
-    );
-    return "chromium";
-};
-
 export const defaultConfig: BrowserServiceConfig = {
     port: servicePort,
-    provider: parseBrowserProvider(),
     dockerImageName: process.env.BROWSER_IMAGE_NAME || "conclave-browser:latest",
     noVncPortStart,
     noVncPortEnd,
@@ -208,28 +183,4 @@ export const defaultConfig: BrowserServiceConfig = {
         process.env.SFU_HOST ||
         undefined,
     serviceToken: process.env.BROWSER_SERVICE_TOKEN || undefined,
-    cloudflareAccountId: process.env.CLOUDFLARE_ACCOUNT_ID || undefined,
-    cloudflareApiToken:
-        process.env.CLOUDFLARE_BROWSER_RUN_TOKEN ||
-        process.env.CLOUDFLARE_API_TOKEN ||
-        undefined,
-    cloudflareBrowserRunBaseUrl:
-        process.env.CLOUDFLARE_BROWSER_RUN_BASE_URL || undefined,
-    cloudflareRequestTimeoutMs: parseIntegerEnv(
-        "CLOUDFLARE_BROWSER_RUN_TIMEOUT_MS",
-        15000,
-        { min: 1000, max: 120000 },
-    ),
-    kitesurfKeepAliveMs: parseIntegerEnv("KITESURF_KEEP_ALIVE_MS", 600000, {
-        min: 60000,
-        max: 600000,
-    }),
-    kitesurfViewportWidth: parseIntegerEnv("KITESURF_VIEWPORT_WIDTH", 1920, {
-        min: 800,
-        max: 3840,
-    }),
-    kitesurfViewportHeight: parseIntegerEnv("KITESURF_VIEWPORT_HEIGHT", 1080, {
-        min: 600,
-        max: 2160,
-    }),
 };

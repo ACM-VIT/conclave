@@ -1,4 +1,4 @@
-# 0076. Android settings rows take their shape from their place
+# 0078. Android settings rows take their shape from their place
 
 - Status: Accepted
 - Date: 2026-12-30

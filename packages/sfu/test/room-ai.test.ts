@@ -164,9 +164,57 @@ describe("room AI credentials", () => {
     expect(room.aiCredentials.get("anthropic")).toBeUndefined();
   });
 
+  it("keeps the latest key change when an older check finishes after it", async () => {
+    const pending = new Map<string, () => void>();
+    vi.stubGlobal("fetch", vi.fn((_url: unknown, init?: RequestInit) => new Promise<Response>((resolve) => {
+      const key = new Headers(init?.headers).get("authorization")?.replace("Bearer ", "") ?? "";
+      pending.set(key, () => resolve(Response.json({ data: [{ id: "gpt-6.1-sol" }] })));
+    })));
+    const { room, configure } = joined();
+    room.aiCredentials.set("openai", "sk-saved", "member", false);
+
+    const removedMeanwhile = configure({ provider: "openai", apiKey: "sk-late" });
+    expect(await configure({ provider: "openai", remove: true })).not.toHaveProperty("error");
+    pending.get("sk-late")!();
+    expect(await removedMeanwhile).toEqual({ error: expect.stringContaining("changed while") as unknown });
+    expect(room.aiCredentials.get("openai")).toBeUndefined();
+
+    const older = configure({ provider: "openai", apiKey: "sk-older" });
+    const newer = configure({ provider: "openai", apiKey: "sk-newer" });
+    pending.get("sk-newer")!();
+    expect(await newer).not.toHaveProperty("error");
+    pending.get("sk-older")!();
+    expect(await older).toEqual({ error: expect.stringContaining("changed while") as unknown });
+    expect(room.aiCredentials.get("openai")).toBe("sk-newer");
+  });
+
+  it.each([
+    ["the server picks", {}, {}],
+    ["the website suggests", { model: "gpt-6-luna" }, { model: "gpt-6.1-sol" }],
+  ])("moves the model %s to one the replacement key can use", async (_, first, second) => {
+    const { room, configure } = joined();
+    answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
+    expect(await configure({ provider: "openai", apiKey: "sk-first", ...first })).toMatchObject({ state: { assistantModel: "gpt-6-luna" } });
+    answerProviders(200, { data: [{ id: "gpt-6.1-sol" }] });
+    expect(await configure({ provider: "openai", apiKey: "sk-second", ...second })).toMatchObject({ state: { assistantModel: "gpt-6.1-sol" } });
+    const chosen = await configure({ provider: "openai", model: "gpt-5.6-terra" });
+    expect(chosen).toMatchObject({ state: { assistantModel: "gpt-5.6-terra" } });
+    expect(await configure({ provider: "openai", apiKey: "sk-third", ...second })).toMatchObject({ state: { assistantModel: "gpt-5.6-terra" } });
+    expect(room.aiCredentials.get("openai")).toBe("sk-third");
+  });
+
+  it("forgets an automatic model when its key is removed", () => {
+    const keys = new RoomAiCredentials();
+    keys.set("openai", "sk-fixture", "alice", false);
+    keys.remove("openai", "alice", false);
+    expect(keys.assistantModel).toBeNull();
+    keys.set("anthropic", "sk-ant-fixture", "alice", false);
+    expect(keys.assistantModel).toBe("claude-sonnet-5-5");
+  });
+
   it("keeps the first saved room model when concurrent key shares suggest different initial models", async () => {
     const pending: Array<() => void> = [];
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [] }))))));
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [{ id: "gpt-6.2-sol" }, { id: "claude-sonnet-5-6" }] }))))));
     const { room, configure } = joined();
     const shares = [
       configure({ provider: "openai", apiKey: "sk-first-fixture", model: "gpt-6.2-sol" }),
@@ -177,6 +225,36 @@ describe("room AI credentials", () => {
     expect(room.aiCredentials.assistantModel).toBe("gpt-6.2-sol");
     expect(await configure({ provider: "anthropic", model: "claude-sonnet-5-6" })).not.toHaveProperty("error");
     expect(room.aiCredentials.assistantModel).toBe("claude-sonnet-5-6");
+  });
+
+  it("lets chat, notes and games use a key added for one of them", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    answerProviders(200, { data: [{ id: "claude-sonnet-5-5" }] });
+    const notes = joined();
+    expect(await notes.configure({ provider: "anthropic", apiKey: "sk-ant-notes", model: null })).toMatchObject({
+      state: {
+        assistantModel: null,
+        features: Object.fromEntries(
+          ["assistant", "minutes", "questions", "games"].map((feature) => [feature, { model: "claude-sonnet-5-5" }]),
+        ),
+      },
+    });
+    answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
+    const chat = joined();
+    expect(await chat.configure({ provider: "openai", apiKey: "sk-limited", model: "gpt-6.1-sol" })).toMatchObject({
+      state: { assistantModel: "gpt-6-luna" },
+    });
+  });
+
+  it("does not send game answers to a key that has no text model", () => {
+    const keys = new RoomAiCredentials();
+    const judge = () => resolveAiFeatureSettings({}, "answers", keys.effectiveFeatureSettings({})).model;
+    const before = judge();
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    expect(judge()).toBe(before);
+    keys.set("openai", "sk-text", "alice", false);
+    expect(judge()).toBe("gpt-6-luna");
   });
 
   it("stores audio-only room keys without an automatic text selection", async () => {
@@ -210,6 +288,21 @@ describe("room AI credentials", () => {
     for (const feature of ["assistant", "minutes", "questions", "games"] as const) {
       expect(model(feature)).toBe("claude-sonnet-5-5");
     }
+  });
+
+  it("gives a feature nobody configured a model its key can use, whatever chat uses", () => {
+    const keys = new RoomAiCredentials();
+    const model = (feature: AiFeature, env = {}) =>
+      resolveAiFeatureSettings({}, feature, keys.effectiveFeatureSettings(env)).model;
+    keys.configureFeature("assistant", { model: "gpt-5.6-terra" }, "host", true);
+    keys.set("openai", "sk-first", "alice", false, {}, { textModel: "gpt-6-luna" });
+    expect(model("assistant")).toBe("gpt-5.6-terra");
+    expect(model("minutes")).toBe("gpt-6-luna");
+    expect(model("questions")).toBe("gpt-6-luna");
+    expect(model("minutes", { OPENAI_API_KEY: "sk-deployment" })).toBe("gpt-6.1-sol");
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    keys.set("anthropic", "sk-ant-second", "alice", false);
+    expect(model("minutes")).toBe("claude-sonnet-5-5");
   });
 
   it("never changes a model somebody chose", () => {

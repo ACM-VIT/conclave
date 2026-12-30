@@ -56,6 +56,7 @@ afterEach(async () => {
   await closeRecordedCalls();
   await mail.stop();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 

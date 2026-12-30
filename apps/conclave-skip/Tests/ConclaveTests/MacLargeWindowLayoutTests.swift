@@ -50,6 +50,20 @@ struct MacLargeWindowLayoutTests {
                 == PremeetingLayoutPolicy.minimumMargin)
     }
 
+    @Test func homeButtonsSitSideBySideOnlyWhenBothLabelsFit() {
+        #expect(!PremeetingLayoutPolicy.pairsHomeActions(width: 320))
+        #expect(!PremeetingLayoutPolicy.pairsHomeActions(width: 440))
+        #expect(PremeetingLayoutPolicy.pairsHomeActions(width: 667))
+        #expect(PremeetingLayoutPolicy.pairsHomeActions(width: 1032))
+    }
+
+    @Test func theCentredLogoStepsAsideInsteadOfSittingUnderANotice() {
+        #expect(PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 560, noticeHeight: 0, markHeight: 183))
+        #expect(PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 560, noticeHeight: 120, markHeight: 183))
+        #expect(!PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 560, noticeHeight: 200, markHeight: 183))
+        #expect(!PremeetingLayoutPolicy.emptyMarkFits(availableHeight: 160, noticeHeight: 0, markHeight: 183))
+    }
+
     @Test func lobbyPreviewAndSettingsShareOneBoundedComposition() {
         let full = PremeetingLayoutPolicy.lobbyPreviewMaxWidth + PremeetingLayoutPolicy.lobbySpacing + PremeetingLayoutPolicy.lobbyColumnWidth
         #expect(PremeetingLayoutPolicy.lobbyCompositionWidth(width: 1980) == full)

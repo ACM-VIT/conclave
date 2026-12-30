@@ -42,8 +42,8 @@ struct LobbyStatusSection: View {
                 }
             }
         }
-        .padding(.horizontal, 32)
-        .padding(.bottom, rows.isEmpty && slotLine == nil ? 0 : 16)
+        .padding(.horizontal, 20)
+        .padding(.top, rows.isEmpty && slotLine == nil ? 0 : 8)
         .onChange(of: rows) { previous, next in
             guard settled else { return }
             for row in next where !previous.contains(row) {
@@ -273,7 +273,7 @@ enum LobbyStatusCopy {
         case .failedUnknown:
             return status.intent == .newMeeting ? ConclaveStrings.text("Couldn\u{2019}t start") : ConclaveStrings.text("Couldn\u{2019}t join")
         case .waitingStandard:
-            return ConclaveStrings.text("Hang tight.")
+            return ConclaveStrings.text("Someone in the meeting will let you in")
         case .waitingLocked:
             return ConclaveStrings.text("This meeting is locked")
         case .waitingNoHost:

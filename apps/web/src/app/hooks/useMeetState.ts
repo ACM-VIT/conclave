@@ -45,6 +45,7 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     (next: SetStateAction<boolean>) => setDeviceOff(deviceIntents, "video", next),
     [deviceIntents],
   );
+  const [isPublishingJoinMedia, setIsPublishingJoinMedia] = useState(false);
   const [isScreenSharing, setIsScreenSharing] = useState(false);
   const [isHandRaised, setIsHandRaised] = useState(false);
   const [activeScreenShareId, setActiveScreenShareId] = useState<string | null>(
@@ -122,6 +123,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   return {
     connectionState,
     setConnectionState,
+    isPublishingJoinMedia,
+    setIsPublishingJoinMedia,
     roomId,
     setRoomId,
     isMuted,

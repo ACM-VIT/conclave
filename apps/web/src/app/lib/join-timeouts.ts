@@ -1,1 +1,2 @@
 export const JOIN_ROOM_ACK_TIMEOUT_MS = 15_000;
+export const EARLY_JOIN_ROOM_ACK_TIMEOUT_MS = 4_000;

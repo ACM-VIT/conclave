@@ -68,7 +68,7 @@ internal fun ConclavePageTitleBar(
     windowInsets: WindowInsets = TopAppBarDefaults.windowInsets, actions: @Composable RowScope.() -> Unit = {},
 ) {
     val surface = MaterialTheme.colorScheme.surface
-    val large = MaterialTheme.typography.headlineMedium
+    val large = conclaveHeadingStyle(26)
     val small = MaterialTheme.typography.titleLarge
     val measurer = rememberTextMeasurer(cacheSize = 1)
     val density = LocalDensity.current

@@ -160,7 +160,7 @@ struct TypographyHapticsGalleryContractsTests {
         #expect(abs(ratio(DesignTokens.ink, DesignTokens.coral) - 6.374) < 0.001)
         #expect(abs(ratio(DesignTokens.neutralWhite, DesignTokens.coral) - 3.105) < 0.001)
         #expect(abs(ratio(DesignTokens.coralBright, DesignTokens.neutralZinc700) - 4.166) < 0.001)
-        #expect(abs(ratio(DesignTokens.coralDeep, DesignTokens.neutralLight4) - 4.551) < 0.001)
+        #expect(abs(ratio(DesignTokens.coralDeep, DesignTokens.neutralLight4) - 4.815) < 0.001)
 
         #expect(abs(ratio(DesignTokens.iosInCallTextTertiary, DesignTokens.ink) - 6.279) < 0.001)
 
@@ -188,8 +188,7 @@ struct TypographyHapticsGalleryContractsTests {
             if pair.requirement == .forbiddenText { #expect(ratio < 4.5, "\(pair.id) is labeled not for text") }
         }
         let forbidden = pairs.filter { $0.requirement == .forbiddenText }.map { $0.id }
-        #expect(forbidden == ["contrast.coral.white", "contrast.accentDark.white", "contrast.accentDarkHighContrast.white",
-                              "contrast.coralBright.zinc700"])
+        #expect(forbidden == ["contrast.accentDark.white", "contrast.accentDarkHighContrast.white", "contrast.coralBright.zinc700"])
 
         #expect(pairs.filter { $0.requirement == .decorative }.map { $0.id } == ["contrast.inCallBorder.ink", "contrast.inCallBorderHighContrast.ink",
                                                                                   "contrast.gameBoard.squares"])

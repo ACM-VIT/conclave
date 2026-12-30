@@ -5,22 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,126 +22,117 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+internal data class EntryStatusWords(val title: String, val line: String, val lineKind: LobbyStatusLineKind)
 
 @Composable
-internal fun EntryStatusBlock(premeeting: PremeetingPresenter, status: LobbyStatusUi) {
+internal fun rememberEntryStatusWords(premeeting: PremeetingPresenter, status: LobbyStatusUi): EntryStatusWords {
     val snapshot = premeeting.lobbyStatus?.takeIf { it.routeId == status.routeId }
     val isSignedIn = premeeting.lobbyIdentity?.takeIf { it.routeId == status.routeId }?.isSignedIn ?: false
     val lineKind = if (snapshot != null) LobbyStatusPolicy.line(status = snapshot, isSignedIn = isSignedIn) else LobbyStatusLineKind.none
-    val lineText = entryStatusLineText(lineKind, status)
-    Box(Modifier.fillMaxWidth()) {
-        if (entryStatusSideBySide()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                EntryStatusContent(premeeting, status, snapshot, isSignedIn, lineKind, lineText,
-                    actionSlot = Modifier.weight(1f), lineSlot = Modifier.weight(1f))
-            }
-        } else {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                EntryStatusContent(premeeting, status, snapshot, isSignedIn, lineKind, lineText)
-            }
-        }
-
-        EntryStatusAnnouncer(premeeting, status, lineText)
-    }
-}
-
-@Composable
-private fun EntryStatusContent(
-    premeeting: PremeetingPresenter,
-    status: LobbyStatusUi,
-    snapshot: LobbyStatusSnapshot?,
-    isSignedIn: Boolean,
-    lineKind: LobbyStatusLineKind,
-    lineText: String,
-    actionSlot: Modifier = Modifier,
-    lineSlot: Modifier = Modifier,
-) {
-    val failed = status.mode == LobbyMode.failed
     val pendingKind = if (snapshot != null) LobbyStatusPolicy.pendingKind(status = snapshot) else LobbyPendingKind.none
-    val enabled = if (snapshot != null) LobbyStatusPolicy.primaryEnabled(status = snapshot, isSignedIn = isSignedIn) else false
-    val pending = status.mode == LobbyMode.connecting || status.mode == LobbyMode.waiting || status.isPrimaryPending
-    val title = if (failed) conclaveString("ds_try_again") else when (pendingKind) {
+    val title = if (status.mode == LobbyMode.failed) conclaveString("ds_try_again") else when (pendingKind) {
         LobbyPendingKind.joining -> conclaveString("pm_joining")
         LobbyPendingKind.starting -> conclaveString("pm_starting")
         LobbyPendingKind.reconnecting -> conclaveString("pm_reconnecting")
         LobbyPendingKind.asking -> conclaveString("pm_asking_to_join")
         else -> lobbyPrimaryTitle(status.intent)
     }
+    return EntryStatusWords(title = title, line = entryStatusLineText(lineKind, status), lineKind = lineKind)
+}
+
+@Composable
+internal fun EntryStatusBlock(premeeting: PremeetingPresenter, status: LobbyStatusUi, modifier: Modifier = Modifier) {
+    val snapshot = premeeting.lobbyStatus?.takeIf { it.routeId == status.routeId }
+    val isSignedIn = premeeting.lobbyIdentity?.takeIf { it.routeId == status.routeId }?.isSignedIn ?: false
+    val words = rememberEntryStatusWords(premeeting, status)
+    val failed = status.mode == LobbyMode.failed
+    val enabled = if (snapshot != null) LobbyStatusPolicy.primaryEnabled(status = snapshot, isSignedIn = isSignedIn) else false
+    val pending = status.isBusy || status.isPrimaryPending
     val retryFocus = remember { FocusRequester() }
     var settled by remember(status.routeId) { mutableStateOf(false) }
     LaunchedEffect(status.routeId) { settled = true }
-    var failedEntryLine by remember(status.routeId, failed) { mutableStateOf(if (failed) lineText else null) }
-    LaunchedEffect(lineText) { if (lineText != failedEntryLine) failedEntryLine = null }
+    var failedEntryLine by remember(status.routeId, failed) { mutableStateOf(if (failed) words.line else null) }
+    LaunchedEffect(words.line) { if (words.line != failedEntryLine) failedEntryLine = null }
+    LaunchedEffect(status.routeId, failed) {
+        if (failed) runCatching { retryFocus.requestFocus() }
+    }
     val agreement = LegalLinks.agreement(lobbyIntent = status.intent)
-    Column(actionSlot, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val line: @Composable (Modifier) -> Unit = { slot ->
+        EntryStatusLine(
+            text = words.line,
+            icon = entryStatusLineIcon(words.lineKind),
+            identifier = entryStatusLineIdentifier(words.lineKind, status.mode),
+            announces = settled && words.line != failedEntryLine && entryStatusLineAnnounces(words.lineKind, status.mode),
+            modifier = slot,
+        )
+    }
+    val button: @Composable () -> Unit = {
         EntryPrimaryButton(
-            title = title,
+            title = words.title,
             enabled = enabled,
             pending = pending,
             identifier = if (failed) "lobby.retry" else "lobby.primary",
             modifier = Modifier.focusRequester(retryFocus),
         ) { if (failed) premeeting.retryJoin() else premeeting.startOrJoin() }
-        if (agreement != null) LegalAgreementLine(agreement)
     }
-    LaunchedEffect(status.routeId, failed) {
-        if (failed) runCatching { retryFocus.requestFocus() }
-    }
-    if (lineKind != LobbyStatusLineKind.none && lineText.isNotEmpty()) {
-        Box(lineSlot) {
-            EntryStatusLine(
-                text = lineText,
-                icon = entryStatusLineIcon(lineKind),
-                identifier = entryStatusLineIdentifier(lineKind, status.mode),
-                announces = settled && lineText != failedEntryLine && entryStatusLineAnnounces(lineKind, status.mode),
-            )
+    if (entryStatusSideBySide()) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                line(Modifier.fillMaxWidth())
+                if (agreement != null) LegalAgreementLine(agreement)
+            }
+            Box(Modifier.weight(1f)) { button() }
+        }
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            line(Modifier.fillMaxWidth())
+            button()
+            if (agreement != null) LegalAgreementLine(agreement)
         }
     }
 }
 
 @Composable
-private fun EntryStatusLine(text: String, icon: ImageVector?, identifier: String, announces: Boolean) {
+private fun EntryStatusLine(text: String, icon: ImageVector?, identifier: String, announces: Boolean, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
+    val style = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp)
     val limited = LocalDensity.current.fontScale <= 1.3f
-    CompositionLocalProvider(LocalContentColor provides scheme.onSurfaceVariant) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.testTag(identifier),
-        ) {
-            if (icon != null) {
-                Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-            Text(
-                text,
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                maxLines = if (limited) LobbyStatusPolicy.lineMaxLines else Int.MAX_VALUE,
-                overflow = if (limited) TextOverflow.Ellipsis else TextOverflow.Clip,
-                modifier = if (announces) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
-            )
+    if (text.isEmpty()) {
+        if (limited) Text("", style = style, modifier = modifier.clearAndSetSemantics { })
+        return
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        modifier = modifier.testTag(identifier),
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
         }
+        Text(
+            text,
+            style = style,
+            color = scheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            maxLines = if (limited) LobbyStatusPolicy.lineMaxLines else Int.MAX_VALUE,
+            overflow = if (limited) TextOverflow.Ellipsis else TextOverflow.Clip,
+            modifier = if (announces) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier,
+        )
     }
 }
 
@@ -162,33 +145,16 @@ internal fun EntryPrimaryButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val inProgress = conclaveString("ds_in_progress")
     val haptics = rememberConclaveHaptics()
-    val colors = ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer)
-    Button(
-        onClick = {
-            haptics.gesture(FeedbackKind.primaryActionPressed)
-            onClick()
-        },
-        enabled = enabled && !pending,
-        colors = if (pending) colors.copy(disabledContainerColor = colors.containerColor, disabledContentColor = colors.contentColor)
-            else colors.copy(disabledContainerColor = colors.disabledContainerColor.compositeOver(scheme.surface)),
-        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(identifier)
-            .semantics { if (pending) stateDescription = inProgress },
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-            if (pending) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-                Spacer(Modifier.width(8.dp))
-            }
-            Text(title, textAlign = TextAlign.Center)
-        }
-    }
+    ConclaveButton(title, ConclaveButtonRole.Primary, identifier, modifier = modifier, enabled = enabled, pending = pending, onClick = {
+        haptics.gesture(FeedbackKind.primaryActionPressed)
+        onClick()
+    })
 }
 
 @Composable
-private fun EntryStatusAnnouncer(premeeting: PremeetingPresenter, status: LobbyStatusUi, failureLine: String) {
+internal fun EntryStatusAnnouncer(premeeting: PremeetingPresenter, status: LobbyStatusUi) {
+    val failureLine = rememberEntryStatusWords(premeeting, status).line
     val context = LocalContext.current
     var previous by remember(status.routeId) { mutableStateOf(status.mode) }
     var announcement by remember(status.routeId) { mutableStateOf("") }

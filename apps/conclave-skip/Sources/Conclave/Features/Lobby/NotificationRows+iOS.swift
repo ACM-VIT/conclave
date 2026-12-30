@@ -44,7 +44,7 @@ struct AdmissionNotifyRow: View {
                     .accessibilityIdentifier("lobby.notify.toggle")
             }
             if snapshot.offersOpenSettings {
-                LobbyGroupedDivider()
+                ConclaveCardDivider()
                 LobbyGroupedRow {
                     Button(ConclaveStrings.text("Open Settings")) { notifications.openSystemSettings(channel: "") }
                         .buttonStyle(.borderless)

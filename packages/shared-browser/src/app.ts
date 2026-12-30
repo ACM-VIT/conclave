@@ -3,7 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import cors from "cors";
 import type { ServiceSecurity } from "./serviceSecurity.js";
 import { currentDeployId, SHARED_BROWSER_SERVICE } from "./serviceIdentity.js";
-import type { AudioTarget, BrowserAgentAction, BrowserManager } from "./types.js";
+import type { AudioTarget, BrowserManager } from "./types.js";
 
 // Express types `req.body` as `any`; narrow it once at the boundary so every
 // field is validated before it reaches the container manager.
@@ -66,39 +66,6 @@ const decodeRtpTargets = (
         return { ok: false, error: "Invalid videoTarget" };
     }
     return { ok: true, audioTarget, videoTarget };
-};
-
-const readAgentAction = (value: unknown): BrowserAgentAction | undefined => {
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
-    const action = value as Record<string, unknown>;
-    if (action.type === "click" && typeof action.elementId === "string") {
-        return { type: "click", elementId: action.elementId };
-    }
-    if (
-        action.type === "type" &&
-        typeof action.elementId === "string" &&
-        typeof action.text === "string"
-    ) {
-        return {
-            type: "type",
-            elementId: action.elementId,
-            text: action.text,
-            submit: action.submit === true,
-        };
-    }
-    if (action.type === "scroll" && (action.direction === "up" || action.direction === "down")) {
-        return { type: "scroll", direction: action.direction };
-    }
-    if (action.type === "navigate" && typeof action.url === "string") {
-        return { type: "navigate", url: action.url };
-    }
-    if (
-        action.type === "wait" &&
-        (action.durationMs === undefined || typeof action.durationMs === "number")
-    ) {
-        return { type: "wait", durationMs: action.durationMs };
-    }
-    return undefined;
 };
 
 export const createApp = (browserManager: BrowserManager, security: ServiceSecurity): Express => {
@@ -267,48 +234,6 @@ export const createApp = (browserManager: BrowserManager, security: ServiceSecur
         } catch (error) {
             res.status(502).json({
                 error: error instanceof Error ? error.message : "Failed to keep session alive",
-            });
-        }
-    });
-
-    app.post("/agent/observe", async (req, res) => {
-        const roomId = readString(requestBody(req), "roomId");
-        if (!roomId) {
-            res.status(400).json({ error: "roomId is required" });
-            return;
-        }
-        if (!browserManager.observeForAgent) {
-            res.status(409).json({ error: "The active browser provider does not support agents" });
-            return;
-        }
-        try {
-            const observation = await browserManager.observeForAgent(roomId);
-            res.json({ observation });
-        } catch (error) {
-            res.status(502).json({
-                error: error instanceof Error ? error.message : "Failed to inspect the browser",
-            });
-        }
-    });
-
-    app.post("/agent/action", async (req, res) => {
-        const body = requestBody(req);
-        const roomId = readString(body, "roomId");
-        const action = readAgentAction(body.action);
-        if (!roomId || !action) {
-            res.status(400).json({ error: "roomId and a valid action are required" });
-            return;
-        }
-        if (!browserManager.performAgentAction) {
-            res.status(409).json({ error: "The active browser provider does not support agents" });
-            return;
-        }
-        try {
-            await browserManager.performAgentAction(roomId, action);
-            res.json({ success: true });
-        } catch (error) {
-            res.status(502).json({
-                error: error instanceof Error ? error.message : "Browser action failed",
             });
         }
     });

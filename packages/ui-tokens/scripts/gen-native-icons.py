@@ -37,6 +37,19 @@ DRAWABLES = Path('apps/conclave-skip/Android/app/src/main/res/drawable')
 BRAND = ICON / 'brand'
 BRAND_MARK = BRAND / 'conclave-mark.svg'
 BRAND_MARK_SHA = '11adbf4b28b321b0d18008d146a5f83c266c30a92c9dd2cc9131bbadc91ea135'
+LOGO_TONES = ('light', 'dark')
+LOGO_SHA = {
+    'conclave-camera-dark.svg': '28e81fbf2b15207a6181db6d6799b7493bdb9942a8540e9bc6547235f3661539',
+    'conclave-camera-light.svg': '56ec687d6c2314fa448fff1b07b8ad99bb57e4616aac70adefc9c33a2c5df792',
+    'conclave-wordmark-dark.svg': 'b0487b0acfa49d05e3e521b18ab4627bd43ca93267cc7fac16fc100603b26431',
+    'conclave-wordmark-light.svg': 'd612b240fb33df91f9e54f49c6ce94d632dbc9e91c6ea23f90aa05a9aaadff8b',
+}
+LOGOS = (('wordmark', 138), ('camera', 220))
+SPLASH_VIEWPORT = 1152
+DRAWABLES_NIGHT = DRAWABLES.with_name('drawable-night')
+LOGO_DRAWABLES = {'light': DRAWABLES, 'dark': DRAWABLES_NIGHT}
+CATALOG = Path('apps/conclave-skip/Darwin/Assets.xcassets')
+LOGO_IMAGESETS = {'wordmark': CATALOG / 'ConclaveWordmark.imageset', 'camera': CATALOG / 'ConclaveCamera.imageset'}
 APP_ICON = Path('apps/conclave-skip/Darwin/AppIcon.icon')
 CALLKIT_ICON = Path('apps/conclave-skip/Darwin/Assets.xcassets/CallKitIcon.imageset')
 TOKEN_COLORS = Path('apps/conclave-skip/Android/app/src/main/res/values/colors.xml')
@@ -200,10 +213,41 @@ def parse_brand_mark(data, asset='brand/conclave-mark.svg'):
     Only absolute M, C, L, H, V and Z appear. The first closed subpath is the diamond; the others are the
     "acm" letters, which evenodd knocks out. Path text is kept verbatim so every output stays traceable.
     """
-    require(len(data) <= MAX_BYTES and b'&' not in data, 'brand mark exceeds bound or uses references',
+    def root(attrs):
+        return attrs == BRAND_ROOT
+
+    def path(attrs):
+        return (set(attrs) == {'fill-rule', 'clip-rule', 'd', 'fill'}
+                and attrs['fill-rule'] == attrs['clip-rule'] == 'evenodd')
+
+    _, paths = brand_svg(data, asset, root, path, 1)
+    (outline, fill), = paths
+    subpaths = closed_subpaths(outline, asset)
+    require(len(subpaths) >= 2, 'brand path must be the diamond, then the letters', 'E_PATH', asset=asset)
+    return {'fill': fill, 'subpaths': subpaths}
+
+
+def parse_logo(data, asset='brand/logo.svg'):
+    def root(attrs):
+        return (set(attrs) == {'xmlns', 'viewBox'} and attrs['xmlns'] == BRAND_ROOT['xmlns']
+                and re.fullmatch('0 0 [1-9][0-9]{0,3} [1-9][0-9]{0,3}', attrs['viewBox']) is not None)
+
+    def path(attrs):
+        return set(attrs) == {'d', 'fill'}
+
+    attrs, paths = brand_svg(data, asset, root, path, 2)
+    for outline, _ in paths:
+        closed_subpaths(outline, asset)
+    width, height = (int(n) for n in attrs['viewBox'].split()[2:])
+    (edge, edge_fill), (face, face_fill) = paths
+    return {'size': (width, height), 'edge': edge, 'edge_fill': edge_fill, 'face': face, 'face_fill': face_fill}
+
+
+def brand_svg(data, asset, root_allowed, path_allowed, count):
+    require(len(data) <= MAX_BYTES and b'&' not in data, 'brand artwork exceeds bound or uses references',
             'E_SVG_PROFILE', asset=asset)
     parser = expat.ParserCreate()
-    stack, paths = [], []
+    stack, roots, paths = [], [], []
 
     def fail(*_):
         raise IconError('E_SVG_PROFILE', 'DTD, entity, PI, comment, CDATA or XML declaration forbidden',
@@ -211,14 +255,13 @@ def parse_brand_mark(data, asset='brand/conclave-mark.svg'):
 
     def start(name, attrs):
         if not stack:
-            require(name == 'svg' and attrs == BRAND_ROOT, 'unexpected brand SVG root or attributes',
+            require(name == 'svg' and root_allowed(attrs), 'unexpected brand SVG root or attributes',
                     'E_SVG_PROFILE', asset=asset, offset=parser.CurrentByteIndex)
+            roots.append(attrs)
         else:
-            require(stack == ['svg'] and name == 'path' and not paths
-                    and set(attrs) == {'fill-rule', 'clip-rule', 'd', 'fill'}
-                    and attrs['fill-rule'] == attrs['clip-rule'] == 'evenodd'
+            require(stack == ['svg'] and name == 'path' and len(paths) < count and path_allowed(attrs)
                     and re.fullmatch('#[0-9A-F]{6}', attrs['fill']) is not None,
-                    'expected one evenodd path with a solid hex fill', 'E_SVG_PROFILE', asset=asset,
+                    'expected flat paths with solid hex fills', 'E_SVG_PROFILE', asset=asset,
                     offset=parser.CurrentByteIndex)
             paths.append((attrs['d'], attrs['fill']))
         stack.append(name)
@@ -237,8 +280,11 @@ def parse_brand_mark(data, asset='brand/conclave-mark.svg'):
         parser.Parse(data, True)
     except expat.ExpatError as error:
         raise IconError('E_SVG_PROFILE', str(error), asset=asset, offset=parser.ErrorByteIndex) from error
-    require(len(paths) == 1, 'missing brand path', 'E_SVG_PROFILE', asset=asset)
-    path, fill = paths[0]
+    require(len(paths) == count, 'missing brand path', 'E_SVG_PROFILE', asset=asset)
+    return roots[0], paths
+
+
+def closed_subpaths(path, asset):
     pos = 0
     while pos < len(path):
         if path[pos] in BRAND_COMMANDS or path[pos] in ' ,':
@@ -249,9 +295,9 @@ def parse_brand_mark(data, asset='brand/conclave-mark.svg'):
                 'E_PATH', asset=asset, offset=pos)
         pos = match.end()
     subpaths = ['M' + part for part in path.split('M')[1:]]
-    require(path.startswith('M') and len(subpaths) >= 2 and all(s.endswith('Z') and s.count('Z') == 1 for s in subpaths),
-            'brand path must be closed subpaths: the diamond, then the letters', 'E_PATH', asset=asset)
-    return {'fill': fill, 'subpaths': subpaths}
+    require(path.startswith('M') and all(s.endswith('Z') and s.count('Z') == 1 for s in subpaths),
+            'brand path must be closed subpaths', 'E_PATH', asset=asset)
+    return subpaths
 
 
 def tokens(path, asset):
@@ -709,36 +755,101 @@ def path_data(ops, asset):
 
 
 def drawable_source(name, comment, size, viewport, path, fill, group=None, even_odd=False):
+    return layered_drawable(name, comment, (size, size), (viewport, viewport), [(path, fill)], group, even_odd)
+
+
+def layered_drawable(name, comment, size, viewport, layers, group=None, even_odd=False):
     drawable_name(name)
     text(comment, '/drawables/' + name)
-    require(re.fullmatch('#[0-9A-F]{8}', fill) is not None and '"' not in path, 'unsafe drawable attribute', 'E_ID',
-            asset=name)
-    attributes = [f'android:fillColor="{fill}"'] + (['android:fillType="evenOdd"'] if even_odd else [])
+    require(all(re.fullmatch('#[0-9A-F]{8}', fill) is not None and '"' not in path for path, fill in layers),
+            'unsafe drawable attribute', 'E_ID', asset=name)
     indent = '        ' if group else '    '
-    body = (f'{indent}<path\n' + ''.join(f'{indent}    {a}\n' for a in attributes)
-            + f'{indent}    android:pathData="{path}" />\n')
+    body = ''
+    for path, fill in layers:
+        attributes = [f'android:fillColor="{fill}"'] + (['android:fillType="evenOdd"'] if even_odd else [])
+        body += (f'{indent}<path\n' + ''.join(f'{indent}    {a}\n' for a in attributes)
+                 + f'{indent}    android:pathData="{path}" />\n')
     if group:
         body = ('    <group\n' + ''.join(f'        android:{k}="{v}"\n' for k, v in group[:-1])
                 + f'        android:{group[-1][0]}="{group[-1][1]}">\n' + body + '    </group>\n')
     return (f'<?xml version="1.0" encoding="utf-8"?>\n<!-- {GENERATED_MARK}; do not edit. -->\n<!-- {comment} -->\n'
             '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
-            f'    android:width="{size}dp"\n    android:height="{size}dp"\n'
-            f'    android:viewportWidth="{viewport}"\n    android:viewportHeight="{viewport}">\n'
+            f'    android:width="{size[0]}dp"\n    android:height="{size[1]}dp"\n'
+            f'    android:viewportWidth="{viewport[0]}"\n    android:viewportHeight="{viewport[1]}">\n'
             + body + '</vector>\n').encode()
 
 
 def brand_mark(root):
+    return parse_brand_mark(brand_input(root, BRAND_MARK.name, BRAND_MARK_SHA))
+
+
+def brand_input(root, name, sha):
     folder = safe(root, BRAND)
-    require(listed(folder) == {BRAND_MARK.name}, 'missing or unexpected brand input', 'E_INPUT', asset=str(BRAND))
-    data = safe(root, BRAND_MARK).read_bytes()
-    require(digest(data) == BRAND_MARK_SHA, 'changed brand mark', 'E_HASH', asset=str(BRAND_MARK))
-    return parse_brand_mark(data)
+    require(listed(folder) == {BRAND_MARK.name, *LOGO_SHA}, 'missing or unexpected brand input', 'E_INPUT',
+            asset=str(BRAND))
+    data = safe(root, BRAND / name).read_bytes()
+    require(digest(data) == sha, 'changed brand artwork', 'E_HASH', asset=str(BRAND / name))
+    return data
+
+
+def brand_logo(root, name):
+    tones = {}
+    for tone in LOGO_TONES:
+        source = f'conclave-{name}-{tone}.svg'
+        tones[tone] = parse_logo(brand_input(root, source, LOGO_SHA[source]), 'brand/' + source)
+    light, dark = (tones[tone] for tone in LOGO_TONES)
+    require(all(light[k] == dark[k] for k in ('size', 'edge', 'edge_fill', 'face')) and light['face_fill'] != dark['face_fill'],
+            'light and dark logos must differ only in the letter colour', 'E_INPUT', asset=name)
+    return tones
+
+
+def natural_height(width, viewport):
+    return path_number(Fraction(round(Fraction(width * viewport[1], viewport[0]) * 100), 100), 'logo')
+
+
+def logo_layers(logo):
+    return [(logo['edge'], '#FF' + logo['edge_fill'][1:]), (logo['face'], '#FF' + logo['face_fill'][1:])]
+
+
+def logo_drawables(root, generator_sha):
+    outputs = {}
+    for name, width in LOGOS:
+        for tone, logo in brand_logo(root, name).items():
+            source = f'conclave-{name}-{tone}.svg'
+            comment = f'From {(BRAND / source).as_posix()} SHA256 {LOGO_SHA[source]}; generator SHA256 {generator_sha}.'
+            viewport = logo['size']
+            outputs[LOGO_DRAWABLES[tone] / f'conclave_{name}.xml'] = layered_drawable(
+                f'conclave_{name}', comment, (width, natural_height(width, viewport)), viewport, logo_layers(logo))
+            if name == 'camera':
+                offsets = [path_number(Fraction(SPLASH_VIEWPORT - side, 2), name) for side in viewport]
+                outputs[LOGO_DRAWABLES[tone] / 'conclave_splash.xml'] = layered_drawable(
+                    'conclave_splash', comment, (288, 288), (SPLASH_VIEWPORT, SPLASH_VIEWPORT), logo_layers(logo),
+                    (('translateX', offsets[0]), ('translateY', offsets[1])))
+    return outputs
+
+
+def logo_imagesets(root):
+    outputs = {}
+    for name, width in LOGOS:
+        folder = LOGO_IMAGESETS[name]
+        images = []
+        for tone, logo in brand_logo(root, name).items():
+            viewport = logo['size']
+            filename = f'{folder.stem}-{tone}.svg'
+            paths = ''.join(f'<path fill="{fill}" d="{path}"/>' for path, fill in
+                            ((logo['edge'], logo['edge_fill']), (logo['face'], logo['face_fill'])))
+            outputs[folder / filename] = (
+                f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{natural_height(width, viewport)}" '
+                f'viewBox="0 0 {viewport[0]} {viewport[1]}">{paths}</svg>\n').encode()
+            images.append({'filename': filename, 'idiom': 'universal'} | (
+                {'appearances': [{'appearance': 'luminosity', 'value': 'dark'}]} if tone == 'dark' else {}))
+        outputs[folder / 'Contents.json'] = catalog_contents(images, {'preserves-vector-representation': True})
+    return outputs
 
 
 def app_drawables(root, m, generator_sha):
     """S70 SX8 and 11 d app-module drawables: SC20 action glyphs from the selected Material artwork, the
-    letterless status icon and the adaptive launcher layers, resolved by name. No wordmark is emitted: the mark
-    is not "Conclave" lettering, so S10 R2 keeps its plain-title fallback until owner-approved lettering exists."""
+    letterless status icon and the adaptive launcher layers, resolved by name."""
     outputs = {}
     by_id = {a['id']: a for a in m['artwork']}
     for name, artwork in SYSTEM_DRAWABLES:
@@ -927,7 +1038,9 @@ def generate(root):
         ANDROID_LICENSE: full_license,
     }
     outputs.update(app_drawables(root, m, generator_sha))
+    outputs.update(logo_drawables(root, generator_sha))
     outputs.update(darwin_brand_assets(root, brand_mark(root)))
+    outputs.update(logo_imagesets(root))
     for rel, data in outputs.items():
         if rel not in (IOS_LICENSE, ANDROID_LICENSE):
             decoded = data.decode('utf-8')
@@ -938,17 +1051,18 @@ def generate(root):
 
 def publish(root, outputs, check=False):
     extras = []
-    for folder in [ANDROID, IOS, APP_ICON, CALLKIT_ICON]:
+    for folder in [ANDROID, IOS, APP_ICON, CALLKIT_ICON, *LOGO_IMAGESETS.values()]:
         path = safe(root, folder)
         if path.exists():
             extras += [str(p.relative_to(root)) for p in path.rglob('*')
                        if (p.is_file() or p.is_symlink()) and p.name not in IGNORED_NAMES
                        and p.relative_to(root) not in outputs]
-    drawables = safe(root, DRAWABLES)
-    if drawables.exists():
-        extras += [str(p.relative_to(root)) for p in sorted(drawables.glob('*.xml'))
-                   if p.is_file() and p.relative_to(root) not in outputs
-                   and GENERATED_MARK.encode() in p.read_bytes()[:512]]
+    for folder in [DRAWABLES, DRAWABLES_NIGHT]:
+        drawables = safe(root, folder)
+        if drawables.exists():
+            extras += [str(p.relative_to(root)) for p in sorted(drawables.glob('*.xml'))
+                       if p.is_file() and p.relative_to(root) not in outputs
+                       and GENERATED_MARK.encode() in p.read_bytes()[:512]]
     require(not extras, 'extra generated outputs: ' + str(extras), 'E_OUTPUT_DRIFT')
     changed = []
     for rel, data in outputs.items():

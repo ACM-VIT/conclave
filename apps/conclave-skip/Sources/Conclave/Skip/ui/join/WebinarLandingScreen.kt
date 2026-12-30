@@ -10,35 +10,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,14 +47,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WebinarLandingScreen(premeeting: PremeetingPresenter, key: PremeetingKey.WebinarLandingKey, onBack: () -> Unit) {
     val routeId = key.routeId
@@ -77,24 +66,37 @@ internal fun WebinarLandingScreen(premeeting: PremeetingPresenter, key: Premeeti
     val joining = snapshot != null && WebinarLandingPolicy.isJoining(snapshot.status)
     BackHandler(enabled = joining) { onBack() }
     val snackbarHostState = remember { SnackbarHostState() }
-    val scheme = MaterialTheme.colorScheme
     Scaffold(
-        topBar = { WebinarTopBar(premeeting, joining, onBack) },
+        topBar = {
+            if (WebinarLandingPolicy.showsTopBar(snapshot?.status ?: WebinarLandingStatus.loading)) {
+                ConclaveTopBar(leading = { ConclaveBackButton(toCall = false, onClick = onBack, identifier = "webinar.back") })
+            }
+        },
         bottomBar = { WebinarPrimaryBar(premeeting, routeId) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        containerColor = scheme.surface,
+        containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         modifier = Modifier.dismissKeyboardOnInteraction().testTag("webinar"),
     ) { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            if (snapshot == null || snapshot.status == WebinarLandingStatus.loading) {
-                ConclaveLoadingStatus(identifier = "webinar.loading", label = conclaveString("pm_loading_webinar"))
-            } else {
-                WebinarHeader(snapshot.tag, snapshot.title, snapshot.hostName)
-                WebinarStatusContent(premeeting, snapshot, snackbarHostState)
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
+            when {
+                snapshot == null || snapshot.status == WebinarLandingStatus.loading ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ConclaveLoadingStatus(identifier = "webinar.loading", label = conclaveString("pm_loading_webinar"))
+                    }
+                joining || snapshot.status == WebinarLandingStatus.waitingForHost -> WebinarProgress(premeeting, snapshot)
+                snapshot.status == WebinarLandingStatus.early || snapshot.status == WebinarLandingStatus.openNow ->
+                    Column(
+                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth()
+                            .widthIn(max = PremeetingLayoutPolicy.homeContentMaxWidth.dp).fillMaxWidth()
+                            .padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        WebinarHeader(snapshot.tag, snapshot.title, snapshot.hostName)
+                        if (snapshot.status == WebinarLandingStatus.early) WebinarEarlyContent(premeeting, snapshot, snackbarHostState)
+                        else WebinarOpenContent(premeeting, snapshot)
+                    }
+                else -> WebinarStatusMessage(premeeting, snapshot)
             }
             WebinarAnnouncer(routeId, snapshot?.status)
         }
@@ -117,42 +119,23 @@ private fun WebinarLifecycleEffect(premeeting: PremeetingPresenter) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun WebinarTopBar(premeeting: PremeetingPresenter, joining: Boolean, onBack: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    TopAppBar(
-        navigationIcon = {
-            if (joining) {
-                IconButton(onClick = { premeeting.cancelJoin() }, modifier = Modifier.testTag("webinar.cancel")) {
-                    Icon(ConclaveIcons.CloseFill0, contentDescription = conclaveString("pm_cancel_joining"))
-                }
-            } else {
-                ConclaveBackButton(toCall = false, onClick = onBack, identifier = "webinar.back")
-            }
-        },
-        title = { Text(conclaveString("pm_webinar_title"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.surface),
-    )
-}
-
 @Composable
 private fun WebinarPrimaryBar(premeeting: PremeetingPresenter, routeId: Int) {
     val snapshot = premeeting.webinar?.takeIf { it.routeId == routeId } ?: return
     if (snapshot.action != WebinarLandingAction.startWatching) return
-    val scheme = MaterialTheme.colorScheme
-    Surface(color = scheme.surface) {
-        Column(Modifier.fillMaxWidth().navigationBarsPadding().imePadding()) {
-            HorizontalDivider(color = scheme.outlineVariant)
-            ConclaveButton(
-                title = conclaveString("pm_start_watching"),
-                role = ConclaveButtonRole.Primary,
-                identifier = "webinar.startWatching",
-                onClick = { premeeting.startWatching() },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 16.dp),
-                enabled = snapshot.isPrimaryEnabled,
-            )
-            LegalAgreementLine(LegalAgreement.joining, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp))
+    Box(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier.widthIn(max = PremeetingLayoutPolicy.homeContentMaxWidth.dp).fillMaxWidth()
+                .padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ConclaveButton(conclaveString("pm_start_watching"), ConclaveButtonRole.Primary, "webinar.startWatching",
+                onClick = { premeeting.startWatching() }, enabled = snapshot.isPrimaryEnabled)
+            LegalAgreementLine(LegalAgreement.joining)
         }
     }
 }
@@ -161,13 +144,15 @@ private fun WebinarPrimaryBar(premeeting: PremeetingPresenter, routeId: Int) {
 private fun WebinarHeader(tag: WebinarLandingTag, title: String, hostName: String) {
     SideEffect { WebinarLandingDiagnostics.headerCompositions += 1 }
     val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (tag != WebinarLandingTag.none) {
-            WebinarStatusTag(tag)
+            Text(webinarTagTitle(tag), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
+                color = if (tag == WebinarLandingTag.live) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.testTag("webinar.tag"))
         }
         Text(
             if (title.isEmpty()) conclaveString("pm_webinar_fallback_title") else title,
-            style = MaterialTheme.typography.headlineSmall,
+            style = conclaveHeadingStyle(26),
             modifier = Modifier.semantics { heading() }.testTag("webinar.title"),
         )
         Text(
@@ -186,41 +171,11 @@ private fun WebinarHeader(tag: WebinarLandingTag, title: String, hostName: Strin
 }
 
 @Composable
-private fun WebinarStatusTag(tag: WebinarLandingTag) {
-    val scheme = MaterialTheme.colorScheme
-    val live = LocalConclaveExtendedColors.current.live
-    Surface(shape = MaterialTheme.shapes.small, color = scheme.surfaceContainerHighest, modifier = Modifier.testTag("webinar.tag")) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (tag == WebinarLandingTag.live) {
-                Box(Modifier.size(8.dp).background(live, CircleShape))
-            }
-            Text(webinarTagTitle(tag), style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun WebinarStatusContent(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot, snackbarHostState: SnackbarHostState) {
-    when (snapshot.status) {
-        WebinarLandingStatus.loading -> Unit
-        WebinarLandingStatus.early -> WebinarEarlyContent(premeeting, snapshot, snackbarHostState)
-        WebinarLandingStatus.openNow -> WebinarOpenContent(premeeting, snapshot)
-        WebinarLandingStatus.joining, WebinarLandingStatus.almostThere, WebinarLandingStatus.waitingForHost ->
-            WebinarProgressRow(snapshot.status)
-        else -> WebinarStatusMessage(premeeting, snapshot)
-    }
-}
-
-@Composable
 private fun WebinarEarlyContent(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot, snackbarHostState: SnackbarHostState) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val scheme = MaterialTheme.colorScheme
-    OutlinedCard(modifier = Modifier.fillMaxWidth().testTag("webinar.early")) {
+    ConclaveCard(Modifier.testTag("webinar.early")) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(conclaveString("pm_early_title"), style = MaterialTheme.typography.titleMedium)
             if (snapshot.startsAtMillis > 0.0) {
@@ -238,29 +193,18 @@ private fun WebinarEarlyContent(premeeting: PremeetingPresenter, snapshot: Webin
     }
     if (snapshot.startsAtMillis > 0.0) {
         val resolverDisabled = premeeting.webinarCalendarResolverDisabled
-        OutlinedButton(
-            onClick = {
-                val opened = openWebinarCalendarEditor(context, snapshot, resolverDisabled)
-                if (!opened) {
-                    val message = conclaveStringOf(context, "pm_no_calendar_app")
-                    scope.launch { snackbarHostState.showSnackbar(message) }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("webinar.calendar"),
-        ) {
-            Text(conclaveString("pm_add_to_calendar"))
-        }
+        ConclaveButton(conclaveString("pm_add_to_calendar"), ConclaveButtonRole.Tonal, "webinar.calendar", onClick = {
+            val opened = openWebinarCalendarEditor(context, snapshot, resolverDisabled)
+            if (!opened) {
+                val message = conclaveStringOf(context, "pm_no_calendar_app")
+                scope.launch { snackbarHostState.showSnackbar(message) }
+            }
+        })
     }
     if (snapshot.link.isNotEmpty()) {
         val shareTitle = if (snapshot.title.isEmpty()) conclaveString("pm_webinar_title") else snapshot.title
-        OutlinedButton(
-            onClick = { NativeMeetingShare.shareText(title = shareTitle, text = snapshot.link) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("webinar.share"),
-        ) {
-            Icon(ConclaveIcons.ShareFill0, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text(conclaveString("pm_share_link"))
-        }
+        ConclaveButton(conclaveString("pm_share_link"), ConclaveButtonRole.Tonal, "webinar.share", icon = ConclaveIcons.ShareFill0,
+            onClick = { NativeMeetingShare.shareText(title = shareTitle, text = snapshot.link) })
     }
 }
 
@@ -318,37 +262,24 @@ private fun WebinarOpenContent(premeeting: PremeetingPresenter, snapshot: Webina
 }
 
 @Composable
-private fun WebinarProgressRow(status: WebinarLandingStatus) {
-    val scheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("webinar.progress").semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
-            Text(webinarProgressTitle(status), style = MaterialTheme.typography.titleMedium)
-        }
-        if (status == WebinarLandingStatus.waitingForHost) {
-            Text(conclaveString("pm_waiting_host_body"), style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-        }
+private fun WebinarProgress(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot) {
+    ConclaveFullScreenStatus(title = webinarProgressTitle(snapshot.status), message = snapshot.title,
+        modifier = Modifier.testTag("webinar.progress")) {
+        ConclaveButton(conclaveString("ds_cancel"), ConclaveButtonRole.Tonal, "webinar.cancel", onClick = { premeeting.cancelJoin() })
     }
 }
 
 @Composable
 private fun WebinarStatusMessage(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot) {
-    val icon = when (snapshot.status) {
-        WebinarLandingStatus.ended, WebinarLandingStatus.cancelled -> ConclaveIcons.InfoFill0
-        WebinarLandingStatus.failed -> ConclaveIcons.ErrorFill1
-        else -> ConclaveIcons.WarningFill1
-    }
-    val title = webinarMessageTitle(snapshot.status)
-    val body = webinarMessageBody(snapshot.status)
-    if (snapshot.action == WebinarLandingAction.tryAgain) {
-        ConclaveErrorStatus(title = title, body = body, icon = icon, identifier = "webinar.status",
-            onRetry = { premeeting.retryWebinar() })
-    } else {
-        ConclaveErrorStatus(title = title, body = body, icon = icon, identifier = "webinar.status",
-            onRetry = { premeeting.webinarBackHome() }, retryTitle = conclaveString("pm_back_home"))
+    val message = listOf(snapshot.title, webinarMessageBody(snapshot.status)).filter { it.isNotEmpty() }.joinToString("\n")
+    ConclaveFullScreenStatus(title = webinarMessageTitle(snapshot.status), message = message, modifier = Modifier.testTag("webinar.status")) {
+        if (snapshot.action == WebinarLandingAction.tryAgain) {
+            ConclaveButton(conclaveString("ds_try_again"), ConclaveButtonRole.Primary, "webinar.status.retry",
+                onClick = { premeeting.retryWebinar() })
+        } else {
+            ConclaveButton(conclaveString("pm_back_home"), ConclaveButtonRole.Tonal, "webinar.status.retry",
+                onClick = { premeeting.webinarBackHome() })
+        }
     }
 }
 

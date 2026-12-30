@@ -4,6 +4,7 @@ import { act, lazy, Suspense, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
+import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
 
 vi.mock("@/lib/auth-client", () => ({
@@ -63,6 +64,8 @@ const render = ({ user, userEmail, roomLink = false }: ScreenProps) =>
           isAdmin={false}
           enableRoomRouting
           forceJoinOnly={roomLink}
+          earlyConnections={NO_EARLY_CONNECTIONS}
+          joinMode="meeting"
           clientId="conclave"
           showPermissionHint={false}
           rooms={[]}
@@ -134,51 +137,27 @@ describe("the join card heading", () => {
   });
 });
 
-const lineUnder = (label: string) => {
-  const button = Array.from(container.querySelectorAll("button")).find(
-    (candidate) => candidate.textContent?.trim() === label,
-  );
-  const line = Array.from(container.querySelectorAll("p")).find(
-    (candidate) =>
-      candidate.textContent?.includes("you agree to the") &&
-      button &&
-      candidate.previousElementSibling?.contains(button),
-  );
-  return line
-    ? {
-        text: line.textContent,
-        links: Array.from(line.querySelectorAll("a")).map((link) => [link.textContent, link.getAttribute("href")]),
-      }
-    : null;
-};
+const termsLines = () =>
+  Array.from(container.querySelectorAll("p"))
+    .filter((line) => line.textContent?.includes("you agree to the"))
+    .map((line) => line.textContent);
 
-const links = [
-  ["Terms", "/terms"],
-  ["Privacy Policy", "/privacy"],
-];
+const footerLinks = () =>
+  Array.from(container.querySelectorAll("footer a")).map((link) => link.getAttribute("href"));
 
 describe("the terms line", () => {
-  it("is under each button that starts or joins a meeting on the home page", async () => {
+  it("is said once on the home page, for both starting and joining", async () => {
     await render({ user: { id: "member", name: "Ishaan" }, userEmail: "Ishaan" });
-    expect(lineUnder("New meeting")).toEqual({
-      text: "By starting, you agree to the Terms and Privacy Policy.",
-      links,
-    });
-    expect(lineUnder("Join")).toEqual({
-      text: "By joining, you agree to the Terms and Privacy Policy.",
-      links,
-    });
+    expect(termsLines()).toEqual(["By starting or joining, you agree to the Terms and Privacy Policy."]);
   });
 
-  it("is under Join on a room link, for a guest too", async () => {
+  it("is said once on a room link, for a guest too", async () => {
     await render({ roomLink: true });
-    expect(lineUnder("New meeting")).toBeNull();
-    expect(lineUnder("Join")?.text).toBe("By joining, you agree to the Terms and Privacy Policy.");
+    expect(termsLines()).toEqual(["By joining, you agree to the Terms and Privacy Policy."]);
   });
 
-  it("leaves the footer only the links it does not have", async () => {
+  it("links each page once, next to support and account deletion", async () => {
     await render({});
-    const footer = Array.from(container.querySelectorAll("footer a")).map((link) => link.getAttribute("href"));
-    expect(footer).toEqual(["/support", "/delete-account"]);
+    expect(footerLinks()).toEqual(["/terms", "/privacy", "/support", "/delete-account"]);
   });
 });

@@ -6,8 +6,23 @@ private struct ConclaveSystemColorSchemeKey: EnvironmentKey {
     static let defaultValue: ColorScheme = .light
 }
 
-private struct ConclaveInCallRootKey: EnvironmentKey {
+struct ConclaveInCallTrait: UITraitDefinition {
     static let defaultValue = false
+    static let affectsColorAppearance = true
+    static let name = "ConclaveInCall"
+    static let identifier = "in.acmvit.conclave.in-call"
+}
+
+private struct ConclaveInCallRootKey: UITraitBridgedEnvironmentKey {
+    static let defaultValue = false
+
+    static func read(from traitCollection: UITraitCollection) -> Bool {
+        traitCollection[ConclaveInCallTrait.self]
+    }
+
+    static func write(to mutableTraits: inout UIMutableTraits, value: Bool) {
+        mutableTraits[ConclaveInCallTrait.self] = value
+    }
 }
 
 extension EnvironmentValues {

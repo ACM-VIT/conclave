@@ -458,8 +458,6 @@ struct S1bLobbyStatusTests {
     @Test func theColourRolesMapExistingTokens() throws {
         #expect(abs(ContrastRatio.wcag(foreground: DesignTokens.coralDeepHighContrast, background: 0xFFE3E3E6) - 5.65) < 0.01,
                 "the glass label on the sampled light glass")
-        #expect(abs(ContrastRatio.wcag(foreground: DesignTokens.iosAppTextSecondaryLightHighContrast, background: 0xFFC4C4C8) - 5.25) < 0.01,
-                "the bar line on the light band")
     }
 }
 

@@ -106,6 +106,14 @@ describe("intentional meeting shutdown", () => {
   });
 });
 
+describe("a server that offers a direct address", () => {
+  it("is connected to there", async () => {
+    const h = createHarness(async () => ({ ...joinInfo, directSfuUrl: "http://localhost:4733" }));
+    await h.connect();
+    expect(h.io).toHaveBeenCalledExactlyOnceWith("http://localhost:4733", expect.anything());
+  });
+});
+
 describe("a host rejecting a waiting guest", () => {
   it("shows the rejection on setup and leaves the meeting until the guest joins again", async () => {
     const setWaitingMessage = vi.fn();

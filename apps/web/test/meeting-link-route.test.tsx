@@ -34,6 +34,7 @@ vi.mock("../src/app/components/RouteLoadingState", () => ({ default: () => null 
 
 import MeetRoomPage from "../src/app/[code]/page";
 import JoinScreen from "../src/app/components/JoinScreen";
+import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
 import ScheduledMeetingLanding from "../src/app/components/ScheduledMeetingLanding";
 import { ActivityDrawer } from "../src/app/sfu-admin/ActivityDrawer";
 import WebinarLandingClient, { type PublicScheduledWebinar } from "../src/app/w/[code]/WebinarLandingClient";
@@ -330,6 +331,8 @@ function IntegrationPage({ suppliedRoomId, onJoin }: { suppliedRoomId: string; o
         isAdmin={isAdmin}
         enableRoomRouting={false}
         forceJoinOnly={false}
+        earlyConnections={NO_EARLY_CONNECTIONS}
+        joinMode="meeting"
         clientId={TENANT}
         showPermissionHint={false}
         rooms={[]}

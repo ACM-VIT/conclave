@@ -1,74 +1,76 @@
 package conclave.module
 
-import androidx.compose.foundation.layout.size
-
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-internal object PremeetingIcons {
-    val NewMeeting: ImageVector get() = ConclaveIcons.VideoCallFill0
-    val Account: ImageVector get() = ConclaveIcons.AccountCircleFill0
-    val Recent: ImageVector get() = ConclaveIcons.HistoryFill0
-    val Info: ImageVector get() = ConclaveIcons.InfoFill0
-    val Close: ImageVector get() = ConclaveIcons.CloseFill0
-    val More: ImageVector get() = ConclaveIcons.MoreVertFill0
-    val Error: ImageVector get() = ConclaveIcons.ErrorFill1
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HomeScreen(premeeting: PremeetingPresenter, modifier: Modifier = Modifier) {
     val home = premeeting.home
@@ -79,126 +81,137 @@ internal fun HomeScreen(premeeting: PremeetingPresenter, modifier: Modifier = Mo
     LaunchedEffect(shortcutEntries) {
         withContext(Dispatchers.IO) { RecentShortcuts.publish(appContext, shortcutEntries) }
     }
-    val scheme = MaterialTheme.colorScheme
-    val direction = LocalLayoutDirection.current
+    var noticeHeightPx by remember { mutableIntStateOf(0) }
+    val card = home.rejoin
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = conclaveString("pm_app_title"),
-                        style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                },
-                actions = {
-                    if (home.isSignedIn) {
-                        HomeAccountAction(true, home.accountName, home.accountSeed) { premeeting.openAccount() }
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.surface),
-            )
-        },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                text = { Text(conclaveString("pm_new_meeting"), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                icon = { Icon(PremeetingIcons.NewMeeting, contentDescription = null) },
-                onClick = { premeeting.newMeeting() },
-                modifier = Modifier.testTag("home.newMeeting"),
-                containerColor = scheme.primaryContainer,
-                contentColor = scheme.onPrimaryContainer,
-                elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
-            )
-        },
-        containerColor = scheme.surface,
-        contentWindowInsets = WindowInsets.safeDrawing,
+        topBar = { HomeTopBar(home) { premeeting.openAccount() } },
+        bottomBar = { HomeActionDock(onNewMeeting = { premeeting.newMeeting() }, onJoin = { premeeting.openJoinSheet() }) },
+        containerColor = MaterialTheme.colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
     ) { padding ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize().widthIn(max = 640.dp).testTag("home.list"),
-                contentPadding = PaddingValues(
-                    start = padding.calculateStartPadding(direction),
-                    top = padding.calculateTopPadding(),
-                    end = padding.calculateEndPadding(direction),
-                    bottom = padding.calculateBottomPadding() + 88.dp,
-                ),
+                modifier = Modifier.fillMaxSize().testTag("home.list"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                contentPadding = PaddingValues(bottom = 20.dp),
             ) {
-                if (home.updateRequired) {
-                    item("update") { HomeUpdateBanner { premeeting.openStoreListing() } }
-                }
-                if (home.noticeKind != HomeNoticeKind.none) {
-                    item("notice") {
-                        HomeNoticeBanner(home.noticeKind, onDismiss = { premeeting.dismissHomeNotice() },
-                            onSignIn = { premeeting.openAccount() })
-                    }
-                }
-                if (!home.isSignedIn) {
-                    item("signIn") {
-                        OutlinedButton(
-                            onClick = { premeeting.openAccount() },
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
-                                .heightIn(min = 50.dp).testTag("home.signIn"),
-                            shape = CircleShape,
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onSurface),
-                        ) {
-                            Text(conclaveString("pm_sign_in"), style = MaterialTheme.typography.titleSmall)
+                item("notices") {
+                    Column(Modifier.homeColumn().onSizeChanged { noticeHeightPx = it.height }) {
+                        if (home.updateRequired) {
+                            HomeUpdateBanner { premeeting.openStoreListing() }
+                        }
+                        if (home.noticeKind != HomeNoticeKind.none) {
+                            HomeNoticeBanner(home.noticeKind, onDismiss = { premeeting.dismissHomeNotice() },
+                                onSignIn = { premeeting.openAccount() })
                         }
                     }
                 }
-                item("join") {
-                    FilledTonalButton(
-                        onClick = { premeeting.openJoinSheet() },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).heightIn(min = 48.dp)
-                            .testTag("home.join"),
-                    ) {
-                        Icon(ConclaveIcons.KeyboardFill0, contentDescription = null, modifier = Modifier.padding(end = 8.dp).size(18.dp))
-                        Text(conclaveString("pm_join_with_code"))
-                    }
-                }
-                val card = home.rejoin
                 if (card != null) {
-                    item("rejoin") { RejoinCardItem(card) { premeeting.rejoin() } }
+                    item("rejoin") { RejoinCardItem(card, Modifier.homeColumn().padding(top = 20.dp)) { premeeting.rejoin() } }
                 }
                 if (rows.isNotEmpty()) {
-                    item("recent_header") { ConclaveSectionHeader(conclaveString("pm_recent"), "home.recent.header") }
-                    items(rows, key = { it.id }, contentType = { "recent" }) { row ->
+                    item("recent_header") {
+                        Text(conclaveString("pm_recent"), style = conclaveHeadingStyle(22),
+                            modifier = Modifier.homeColumn().padding(top = 20.dp, bottom = 14.dp).semantics { heading() }.testTag("home.recent.header"))
+                    }
+                    itemsIndexed(rows, key = { _, row -> row.id }, contentType = { _, _ -> "recent" }) { index, row ->
                         RecentRowItem(
                             row = row,
+                            isFirst = index == 0,
+                            isLast = index == rows.lastIndex,
                             onOpen = { premeeting.openRecent(id = row.id) },
                             onRemove = { premeeting.removeRecent(id = row.id) },
-                            modifier = Modifier.animateItem(),
+                            modifier = Modifier.animateItem().homeColumn(),
                         )
                     }
                 }
-                if (rows.isEmpty() && card == null) {
-                    item("empty") {
-                        Text(
-                            conclaveString("pm_empty_title"),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 32.dp).testTag("home.empty"),
-                        )
-                    }
-                }
+            }
+            if (rows.isEmpty() && card == null) {
+                HomeEmptyMark(with(LocalDensity.current) { noticeHeightPx.toDp() })
+            }
+        }
+    }
+}
+
+private fun Modifier.homeColumn(): Modifier =
+    widthIn(max = PremeetingLayoutPolicy.homeContentMaxWidth.dp + ConclaveBrandMetrics.margin * 2)
+        .fillMaxWidth().padding(horizontal = ConclaveBrandMetrics.margin)
+
+@Composable
+private fun HomeTopBar(home: HomeSnapshot, onAccount: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Row(Modifier.homeColumn().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+            ConclaveWordmark()
+            Spacer(Modifier.weight(1f))
+            if (home.isSignedIn) {
+                HomeAccountButton(home.accountName, home.accountSeed, onAccount)
+            } else {
+                ConclaveSignInButton("home.signIn", onAccount)
             }
         }
     }
 }
 
 @Composable
-private fun HomeAccountAction(isSignedIn: Boolean, name: String, seed: String, onClick: () -> Unit) {
-    val description = if (isSignedIn && name.isNotEmpty()) conclaveString("pm_account_named", name) else conclaveString("pm_account")
-    if (isSignedIn) {
-        IconButton(onClick = onClick, modifier = Modifier.testTag("home.account")) {
-            ConclaveAvatar(identity = ConclaveAvatarIdentity.make(name = name, id = seed), diameter = 28.dp,
-                standaloneLabel = description)
-        }
-    } else {
-        ConclaveIconButton(description, PremeetingIcons.Account, "home.account", onClick)
+private fun HomeAccountButton(name: String, seed: String, onClick: () -> Unit) {
+    val description = if (name.isNotEmpty()) conclaveString("pm_account_named", name) else conclaveString("pm_account")
+    IconButton(onClick = onClick, modifier = Modifier.offset(x = 7.dp).testTag("home.account")) {
+        ConclaveAvatar(identity = ConclaveAvatarIdentity.make(name = name, id = seed), diameter = 34.dp, standaloneLabel = description)
     }
 }
+
+@Composable
+private fun HomeActionDock(onNewMeeting: () -> Unit, onJoin: () -> Unit) {
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val newMeeting: @Composable (Modifier) -> Unit = { slot ->
+            ConclaveButton(conclaveString("pm_new_meeting"), ConclaveButtonRole.Primary, "home.newMeeting", onNewMeeting, slot,
+                icon = ConclaveIcons.AddFill0)
+        }
+        val join: @Composable (Modifier) -> Unit = { slot ->
+            ConclaveButton(conclaveString("pm_join_with_code"), ConclaveButtonRole.Tonal, "home.join", onJoin, slot,
+                icon = ConclaveIcons.KeyboardFill0)
+        }
+        val dock = Modifier.homeColumn().padding(top = 12.dp, bottom = 12.dp)
+        if (PremeetingLayoutPolicy.pairsHomeActions(width = maxWidth.value.toDouble())) {
+            Row(dock.height(IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                newMeeting(Modifier.weight(1f).fillMaxHeight())
+                join(Modifier.weight(1f).fillMaxHeight())
+            }
+        } else {
+            Column(dock, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                newMeeting(Modifier)
+                join(Modifier)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeEmptyMark(noticeHeight: Dp) {
+    val label = conclaveString("pm_empty_title")
+    BoxWithConstraints(
+        Modifier.fillMaxSize().padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val width = min(min(ConclaveBrandMetrics.cameraWidth, maxWidth), maxHeight / HOME_MARK_RATIO)
+        val fits = PremeetingLayoutPolicy.emptyMarkFits(availableHeight = maxHeight.value.toDouble(),
+            noticeHeight = noticeHeight.value.toDouble(), markHeight = (width * HOME_MARK_RATIO).value.toDouble())
+        ConclaveCameraMark(
+            Modifier.width(width).alpha(if (fits) 1f else 0f).testTag("home.empty").semantics { contentDescription = label },
+        )
+    }
+}
+
+private const val HOME_MARK_RATIO = 0.647f
 
 @Composable
 private fun HomeUpdateBanner(onOpen: () -> Unit) {
@@ -207,7 +220,7 @@ private fun HomeUpdateBanner(onOpen: () -> Unit) {
         text = conclaveString("pm_update_body"),
         identifier = "home.update",
         inCall = false,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(top = 12.dp),
         actions = listOf(ConclaveBannerAction(conclaveString("pm_update_action"), "home.update.action", onClick = onOpen)),
     )
 }
@@ -224,7 +237,7 @@ private fun HomeNoticeBanner(kind: HomeNoticeKind, onDismiss: () -> Unit, onSign
         text = homeNoticeText(kind),
         identifier = "home.notice",
         inCall = false,
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = Modifier.padding(top = 12.dp),
         actions = actions,
         onDismiss = onDismiss,
     )
@@ -241,7 +254,7 @@ internal fun homeNoticeText(kind: HomeNoticeKind): String = when (kind) {
 }
 
 @Composable
-private fun RejoinCardItem(card: RejoinCard, onRejoin: () -> Unit) {
+private fun RejoinCardItem(card: RejoinCard, modifier: Modifier = Modifier, onRejoin: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val subtitle = if (card.end == RecentEnd.connectionLost) {
         conclaveString("pm_connection_lost_at", card.endedAtText)
@@ -249,31 +262,71 @@ private fun RejoinCardItem(card: RejoinCard, onRejoin: () -> Unit) {
         conclaveString("pm_left_at", card.endedAtText)
     }
     val rejoinLabel = conclaveString("pm_rejoin_named", card.title)
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("home.rejoin.card")) {
-        ListItem(
-            headlineContent = { Text(card.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            supportingContent = { Text(subtitle) },
-            trailingContent = {
-                FilledTonalButton(
-                    onClick = onRejoin,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("home.rejoin")
-                        .semantics { this.contentDescription = rejoinLabel },
-                ) {
-                    Text(conclaveString("pm_rejoin"))
-                }
-            },
-            colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        )
-        LegalAgreementLine(LegalAgreement.joining, Modifier.padding(horizontal = 16.dp), textAlign = TextAlign.Start)
+    val stacked = LocalDensity.current.fontScale > HOME_STACKED_FONT_SCALE
+    val words: @Composable (Modifier) -> Unit = { slot ->
+        Column(slot, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(card.title, style = homeRowTitleStyle(), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = homeRowDetailStyle(), color = scheme.onSurfaceVariant)
+        }
+    }
+    val rejoin: @Composable () -> Unit = {
+        ConclaveBrandButton(conclaveString("pm_rejoin"), isMain = false, identifier = "home.rejoin", onClick = onRejoin,
+            modifier = Modifier.semantics { contentDescription = rejoinLabel }, compact = true)
+    }
+    ConclaveCard(modifier.testTag("home.rejoin.card")) {
+        if (stacked) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                words(Modifier)
+                rejoin()
+            }
+        } else {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                words(Modifier.weight(1f))
+                rejoin()
+            }
+        }
+    }
+}
+
+private const val HOME_STACKED_FONT_SCALE = 1.5f
+
+@Composable
+private fun homeRowTitleStyle(): TextStyle =
+    MaterialTheme.typography.bodyLarge.copy(fontSize = 17.sp, letterSpacing = 0.sp, fontWeight = FontWeight.Medium)
+
+@Composable
+private fun homeRowDetailStyle(): TextStyle = MaterialTheme.typography.bodyMedium.copy(letterSpacing = 0.sp)
+
+private fun Modifier.homeRowSurface(isFirst: Boolean, isLast: Boolean, fill: Color, line: Color): Modifier {
+    val radius = DesignTokens.radiusCard.dp
+    val shape = RoundedCornerShape(
+        topStart = if (isFirst) radius else 0.dp, topEnd = if (isFirst) radius else 0.dp,
+        bottomEnd = if (isLast) radius else 0.dp, bottomStart = if (isLast) radius else 0.dp,
+    )
+    return clip(shape).drawBehind {
+        drawRect(fill)
+        val stroke = 1.dp.toPx()
+        val corner = radius.toPx()
+        val top = if (isFirst) stroke / 2f else -corner * 2f
+        val bottom = if (isLast) size.height - stroke / 2f else size.height + corner * 2f
+        drawRoundRect(line, topLeft = Offset(stroke / 2f, top), size = Size(size.width - stroke, bottom - top),
+            cornerRadius = CornerRadius(corner - stroke / 2f), style = Stroke(stroke))
+        if (!isLast) {
+            val inset = 16.dp.toPx()
+            val start = if (layoutDirection == LayoutDirection.Ltr) inset else 0f
+            drawRect(line, topLeft = Offset(start, size.height - stroke), size = Size(size.width - inset, stroke))
+        }
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun RecentRowItem(row: HomeRecentUi, onOpen: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier) {
+private fun RecentRowItem(
+    row: HomeRecentUi, isFirst: Boolean, isLast: Boolean, onOpen: () -> Unit, onRemove: () -> Unit, modifier: Modifier = Modifier,
+) {
     val haptics = rememberConclaveHaptics()
     var menuOpen by remember { mutableStateOf(false) }
-    val identity = remember(row.avatarSeed) { ConclaveAvatarIdentity.fromSeed(row.avatarSeed) }
+    val scheme = MaterialTheme.colorScheme
     val link = if (row.isWebinar) EntryPolicies.recentLink(roomId = row.roomId, isWebinar = true)
     else MeetingLinkBuilder.url(roomCode = row.roomId, clientId = null)
     val shareSubject = conclaveString("ds_share_subject")
@@ -310,64 +363,62 @@ private fun RecentRowItem(row: HomeRecentUi, onOpen: () -> Unit, onRemove: () ->
             ))),
         )
     }
-    Box(modifier) {
-        ListItem(
-            headlineContent = { Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            supportingContent = {
-                if (row.code.isEmpty()) {
-                    Text(subtitle)
-                } else {
-                    Column {
-                        Text(row.code, style = MaterialTheme.typography.bodyMedium.monospaced(), maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis)
-                        Text(subtitle)
-                    }
-                }
-            },
-            leadingContent = { ConclaveAvatar(identity, ConclaveAvatarSize.row.diameter.dp) },
-            trailingContent = {
-                Box {
-                    IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("home.recent.more." + row.id)) {
-                        Icon(PremeetingIcons.More, contentDescription = moreLabel)
-                    }
-                    ConclaveDropdownMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        sections = sections,
-                        identifier = "home.recent.menu." + row.id,
-                        onSelect = { item ->
-                            menuOpen = false
-                            when (item.id) {
-                                "join" -> onOpen()
-                                "copy" -> copy()
-                                "share" -> share()
-                                "remove" -> onRemove()
-                            }
-                        },
-                        icon = { null },
-                    )
-                }
-            },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier
-                .testTag("home.recent." + row.id)
-                .combinedClickable(
-                    onClick = onOpen,
-                    onLongClick = {
-                        haptics.gesture(FeedbackKind.longPress)
-                        menuOpen = true
-                    },
-                    onLongClickLabel = moreLabel,
-                    hapticFeedbackEnabled = false,
-                )
-                .semantics {
-                    customActions = listOf(
-                        CustomAccessibilityAction(joinTitle) { onOpen(); true },
-                        CustomAccessibilityAction(copyTitle) { copy(); true },
-                        CustomAccessibilityAction(shareTitle) { share(); true },
-                        CustomAccessibilityAction(removeTitle) { onRemove(); true },
-                    )
+    val stacked = LocalDensity.current.fontScale > HOME_STACKED_FONT_SCALE
+    val joinText: @Composable () -> Unit = {
+        Text(joinTitle, style = homeRowDetailStyle().copy(fontSize = 15.sp), fontWeight = FontWeight.SemiBold, color = scheme.primary,
+            maxLines = 1, modifier = Modifier.clearAndSetSemantics { })
+    }
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .homeRowSurface(isFirst, isLast, scheme.surfaceContainerLow, scheme.outlineVariant)
+            .testTag("home.recent." + row.id)
+            .combinedClickable(
+                onClick = onOpen,
+                onLongClick = {
+                    haptics.gesture(FeedbackKind.longPress)
+                    menuOpen = true
                 },
-        )
+                onLongClickLabel = moreLabel,
+                hapticFeedbackEnabled = false,
+            )
+            .semantics {
+                customActions = listOf(
+                    CustomAccessibilityAction(joinTitle) { onOpen(); true },
+                    CustomAccessibilityAction(copyTitle) { copy(); true },
+                    CustomAccessibilityAction(shareTitle) { share(); true },
+                    CustomAccessibilityAction(removeTitle) { onRemove(); true },
+                )
+            }
+            .heightIn(min = 66.dp).padding(start = 16.dp, end = 4.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(row.title, style = homeRowTitleStyle(), color = scheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = homeRowDetailStyle(), color = scheme.onSurfaceVariant)
+            if (stacked) joinText()
+        }
+        if (!stacked) joinText()
+        Box {
+            IconButton(onClick = { menuOpen = true }, modifier = Modifier.testTag("home.recent.more." + row.id)) {
+                Icon(ConclaveIcons.MoreVertFill0, contentDescription = moreLabel, tint = scheme.onSurfaceVariant)
+            }
+            ConclaveDropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                sections = sections,
+                identifier = "home.recent.menu." + row.id,
+                onSelect = { item ->
+                    menuOpen = false
+                    when (item.id) {
+                        "join" -> onOpen()
+                        "copy" -> copy()
+                        "share" -> share()
+                        "remove" -> onRemove()
+                    }
+                },
+                icon = { null },
+            )
+        }
     }
 }

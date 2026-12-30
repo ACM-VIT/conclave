@@ -23,11 +23,18 @@ describe("provider key check", () => {
     ["sarvam", "fixture", 502, "unreachable"],
     ["cloudflare", "0123456789:fixture", 503, "unreachable"],
     ["typesafe", "fixture", 302, "unreachable"],
+    ["sarvam", "fixture", 404, "unreachable"],
+    ["sarvam", "fixture", 405, "unreachable"],
+    ["cloudflare", "0123456789:fixture", 405, "unreachable"],
+    ["typesafe", "fixture", 404, "unreachable"],
+    ["typesafe", "fixture", 405, "unreachable"],
     ["openai", "sk-fixture", 403, "accepted"],
     ["anthropic", "sk-ant-fixture", 429, "accepted"],
     ["sarvam", "fixture", 400, "accepted"],
     ["sarvam", "fixture", 429, "accepted"],
     ["cloudflare", "0123456789:fixture", 200, "accepted"],
+    ["cloudflare", "0123456789:fixture", 429, "accepted"],
+    ["typesafe", "fixture", 429, "accepted"],
     ["typesafe", "fixture", 200, "accepted"],
   ] as const)("%s %s answering %i is %s", async (provider, apiKey, status, result) => {
     answer(status);
@@ -57,7 +64,9 @@ describe("provider key check", () => {
   it("offers a text model the key can use, or none for a key without one", async () => {
     answer(200, { data: [{ id: "gpt-6-luna", created: 2 }, { id: "gpt-6.1-sol", created: 1 }] });
     expect(await checkProviderKey({ provider: "openai", apiKey: "sk-a", env: {} })).toEqual({ result: "accepted", model: "gpt-6.1-sol" });
+    expect(await checkProviderKey({ provider: "openai", apiKey: "sk-a", env: {}, wantedModel: "gpt-6-luna" })).toEqual({ result: "accepted", model: "gpt-6-luna" });
     answer(200, { data: [{ id: "gpt-6-luna", created: 2 }] });
+    expect(await checkProviderKey({ provider: "openai", apiKey: "sk-b", env: {}, wantedModel: "gpt-6.1-sol" })).toEqual({ result: "accepted", model: "gpt-6-luna" });
     expect(await checkProviderKey({ provider: "openai", apiKey: "sk-b", env: {} })).toEqual({ result: "accepted", model: "gpt-6-luna" });
     answer(200, { data: [{ id: "gpt-realtime-2.1" }] });
     expect(await checkProviderKey({ provider: "openai", apiKey: "sk-c", env: {} })).toEqual({ result: "accepted", model: null });

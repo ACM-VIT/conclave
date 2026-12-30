@@ -30,9 +30,12 @@ type RoomAiKey = { apiKey: string; ownerId: string; textModel: string | null };
 
 export class RoomAiCredentials {
   #keys = new Map<RoomAiProvider, RoomAiKey>();
-  #assistantModel: string | null = null;
+  #chosenModel: string | null = null;
+  #automaticModel: string | null = null;
   #features: RoomAiFeatureSettings = {};
   #keyRevision = 0;
+  #lastOperation = 0;
+  #storedOperations = new Map<RoomAiProvider, number>();
 
   get keyRevision(): number {
     return this.#keyRevision;
@@ -73,11 +76,11 @@ export class RoomAiCredentials {
   }
 
   get assistantModel(): string | null {
-    return this.#assistantModel;
+    return this.#chosenModel ?? this.#automaticModel;
   }
 
   get hasAssistantModelSelection(): boolean {
-    return this.#assistantModel !== null || this.#features.assistant?.model !== undefined;
+    return this.assistantModel !== null || this.#features.assistant?.model !== undefined;
   }
 
   get featureSettings(): RoomAiFeatureSettings {
@@ -85,7 +88,7 @@ export class RoomAiCredentials {
   }
 
   effectiveFeatureSettings(env: AiEnvironment = {}): RoomAiFeatureSettings {
-    const defaults = { ...env, ...(this.#assistantModel ? { CONCLAVE_ASSISTANT_MODEL: this.#assistantModel } : {}) };
+    const defaults = { ...env, ...(this.assistantModel ? { CONCLAVE_ASSISTANT_MODEL: this.assistantModel } : {}) };
     const settings = roomAiFeatureDefaults(defaults, this.featureSettings);
     for (const feature of Object.keys(AI_FEATURES).filter(isAiFeature)) {
       if (this.#features[feature]?.model !== undefined) continue;
@@ -100,7 +103,12 @@ export class RoomAiCredentials {
     if (AI_FEATURES[feature].kind === "text")
       return [...this.#keys.values()].flatMap(({ textModel }) => textModel ?? []);
     const models = feature === "transcription" ? LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS : feature === "answers" ? DECISION_MODELS : [];
-    return models.filter(({ provider }) => this.#keys.has(provider)).map(({ id }) => id);
+    return models
+      .filter(({ provider }) => {
+        const key = this.#keys.get(provider);
+        return key && (feature !== "answers" || !isTextProvider(provider) || key.textModel);
+      })
+      .map(({ id }) => id);
   }
 
   #workingModel(feature: AiFeature, model: string, env: AiEnvironment): string {
@@ -108,13 +116,15 @@ export class RoomAiCredentials {
     const singlePurpose = contributed.find((id) => !isTextProvider(featureProvider(feature, id)));
     if (singlePurpose) return singlePurpose;
     const provider = featureProvider(feature, model);
-    const hasKey = getProviderApiKey(env, provider) || (provider !== "elevenlabs" && this.#keys.has(provider));
-    return hasKey ? model : contributed[0] ?? model;
+    if (getProviderApiKey(env, provider)) return model;
+    const key = provider === "elevenlabs" ? undefined : this.#keys.get(provider);
+    if (key && (AI_FEATURES[feature].kind !== "text" || model === this.#chosenModel)) return model;
+    return key?.textModel ?? contributed[0] ?? model;
   }
 
   configureFeature(feature: AiFeature, input: unknown, actorId: string, isHost: boolean, env: AiEnvironment = {}): void {
     const patch = validateFeaturePatch(feature, input);
-    const current = resolveAiFeatureSettings({ ...env, ...(this.#assistantModel ? { CONCLAVE_ASSISTANT_MODEL: this.#assistantModel } : {}) }, feature, this.effectiveFeatureSettings(env));
+    const current = resolveAiFeatureSettings({ ...env, ...(this.assistantModel ? { CONCLAVE_ASSISTANT_MODEL: this.assistantModel } : {}) }, feature, this.effectiveFeatureSettings(env));
     const provider = featureProvider(feature, patch.model ?? current.model);
     const ownsKey = !getProviderApiKey(env, provider) && provider !== "elevenlabs" && this.#keys.get(provider)?.ownerId === actorId;
     if (!isHost && !ownsKey) throw new Error("Only a host or this provider's key contributor can change these settings.");
@@ -138,7 +148,7 @@ export class RoomAiCredentials {
         "Only a host or this provider's room-key contributor can change its model.",
       );
     }
-    this.#assistantModel = model;
+    this.#chosenModel = model;
     this.#features.assistant = { ...this.#features.assistant, model };
   }
 
@@ -156,33 +166,51 @@ export class RoomAiCredentials {
     this.assertOwner(provider, actorId, isHost);
   }
 
+  beginKeyCheck(provider: RoomAiProvider, apiKey: string, actorId: string, isHost: boolean): number {
+    this.assertCanSet(provider, apiKey, actorId, isHost);
+    return ++this.#lastOperation;
+  }
+
   set(
     provider: RoomAiProvider,
     input: string,
     actorId: string,
     isHost: boolean,
     env: AiEnvironment = {},
-    textModel: string | null = isTextProvider(provider) ? defaultTextModel(provider) : null,
+    {
+      textModel = isTextProvider(provider) ? defaultTextModel(provider) : null,
+      mayPickChatModel = true,
+      operation = ++this.#lastOperation,
+    }: { textModel?: string | null; mayPickChatModel?: boolean; operation?: number } = {},
   ): void {
     const apiKey = input.trim();
     this.assertCanSet(provider, apiKey, actorId, isHost);
+    if (operation < (this.#storedOperations.get(provider) ?? 0))
+      throw new Error("This key changed while yours was checked. Try again.");
+    this.#storedOperations.set(provider, operation);
     this.#keys.set(provider, { apiKey, ownerId: actorId, textModel });
     ++this.#keyRevision;
     if (isTextProvider(provider)) this.#catalogs.delete(provider);
     if (
-      !this.hasAssistantModelSelection &&
       isTextProvider(provider) &&
-      !getProviderApiKey(env, provider)
+      !getProviderApiKey(env, provider) &&
+      ((mayPickChatModel && !this.hasAssistantModelSelection) || this.#automaticModelUses(provider))
     ) {
-      this.#assistantModel = textModel;
+      this.#automaticModel = textModel;
     }
   }
 
   remove(provider: RoomAiProvider, actorId: string, isHost: boolean): void {
     this.assertOwner(provider, actorId, isHost);
+    this.#storedOperations.set(provider, ++this.#lastOperation);
     this.#keys.delete(provider);
+    if (this.#automaticModelUses(provider)) this.#automaticModel = null;
     ++this.#keyRevision;
     if (isTextProvider(provider)) this.#catalogs.delete(provider);
+  }
+
+  #automaticModelUses(provider: RoomAiProvider): boolean {
+    return this.#automaticModel !== null && getResponseProvider(this.#automaticModel) === provider;
   }
 
   private assertOwner(
@@ -196,7 +224,7 @@ export class RoomAiCredentials {
   }
 
   status(env: AiEnvironment): RoomAiState {
-    const assistantModel = this.#assistantModel || (env.CONCLAVE_ASSISTANT_MODEL && isResponseModel(env.CONCLAVE_ASSISTANT_MODEL) ? env.CONCLAVE_ASSISTANT_MODEL : null);
+    const assistantModel = this.assistantModel || (env.CONCLAVE_ASSISTANT_MODEL && isResponseModel(env.CONCLAVE_ASSISTANT_MODEL) ? env.CONCLAVE_ASSISTANT_MODEL : null);
     const features = this.effectiveFeatureSettings(env);
     return {
       ...Object.fromEntries(
@@ -215,10 +243,13 @@ export class RoomAiCredentials {
   }
 
   clear(): void {
+    const operation = ++this.#lastOperation;
+    for (const provider of ROOM_AI_PROVIDERS) this.#storedOperations.set(provider, operation);
     this.#keys.clear();
     ++this.#keyRevision;
     this.#catalogs.clear();
-    this.#assistantModel = null;
+    this.#chosenModel = null;
+    this.#automaticModel = null;
     this.#features = {};
   }
 }

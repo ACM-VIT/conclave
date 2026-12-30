@@ -1023,7 +1023,7 @@
     "Asked by %@ at %@" : {
       "extractionState" : "manual"
     },
-    "Asking to Join" : {
+    "Asking to join" : {
       "extractionState" : "manual"
     },
     "Assistant" : {
@@ -1269,6 +1269,9 @@
           }
         }
       }
+    },
+    "Camera is off" : {
+      "extractionState" : "manual"
     },
     "Camera Off" : {
       "extractionState" : "manual",
@@ -3025,6 +3028,9 @@
     "Join the Game" : {
       "extractionState" : "manual"
     },
+    "Join with a code" : {
+      "extractionState" : "manual"
+    },
     "Join without sending or receiving video." : {
       "extractionState" : "manual"
     },
@@ -3040,9 +3046,6 @@
       "extractionState" : "manual"
     },
     "Joining Next Round" : {
-      "extractionState" : "manual"
-    },
-    "Joining as" : {
       "extractionState" : "manual"
     },
     "Joining…" : {
@@ -3161,6 +3164,9 @@
       "extractionState" : "manual"
     },
     "Light" : {
+      "extractionState" : "manual"
+    },
+    "Link" : {
       "extractionState" : "manual"
     },
     "Link Preview" : {
@@ -3816,7 +3822,7 @@
     "Network interrupted" : {
       "extractionState" : "manual"
     },
-    "New Meeting" : {
+    "New meeting" : {
       "extractionState" : "manual"
     },
     "New Messages" : {
@@ -4552,6 +4558,9 @@
     "Ready" : {
       "extractionState" : "manual"
     },
+    "Ready to join?" : {
+      "extractionState" : "manual"
+    },
     "Ready to send" : {
       "extractionState" : "manual"
     },
@@ -5122,6 +5131,10 @@
     "Sign In" : {
       "extractionState" : "manual"
     },
+    "Sign in" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Sign Out" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -5206,6 +5219,9 @@
     "Someone" : {
       "extractionState" : "manual"
     },
+    "Someone in the meeting will let you in" : {
+      "extractionState" : "manual"
+    },
     "Something else" : {
       "extractionState" : "manual"
     },
@@ -5261,9 +5277,6 @@
       "extractionState" : "manual"
     },
     "Start %@" : {
-      "extractionState" : "manual"
-    },
-    "Start an instant meeting" : {
       "extractionState" : "manual"
     },
     "Start Game" : {
