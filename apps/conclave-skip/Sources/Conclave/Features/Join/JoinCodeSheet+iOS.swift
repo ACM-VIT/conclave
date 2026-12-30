@@ -14,6 +14,7 @@ struct JoinCodeSheet: View {
     @State private var detent: PresentationDetent = .medium
     @FocusState private var isFocused: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var isValid: Bool {
@@ -33,7 +34,7 @@ struct JoinCodeSheet: View {
     }
 
     private var confirmsInForm: Bool {
-        dynamicTypeSize.isAccessibilitySize
+        dynamicTypeSize.isAccessibilitySize || verticalSizeClass == .compact
     }
 
     private var inputBinding: Binding<String> {
@@ -44,84 +45,49 @@ struct JoinCodeSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { proxy in
-                Form {
-                    Section {
-                        HStack(spacing: 12) {
-                            JoinRoomSlot(seed: seed)
-                            TextField(text: inputBinding, prompt: Text(ConclaveStrings.text("Code or Link"))) {
-                                Text(ConclaveStrings.text("Meeting Code or Link"))
-                            }
-                            .keyboardType(.URL)
-                            .textContentType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .submitLabel(.join)
-                            .onSubmit(submit)
-                            .focused($isFocused)
-                            .accessibilityIdentifier("join.field")
-                            .alignmentGuide(.listRowSeparatorLeading) { dimensions in dimensions[.leading] }
-                        }
-                        PasteButton(payloadType: String.self) { strings in
-                            guard let first = strings.first else { return }
-                            input = EntryPolicies.sanitizeRoomInput(first)
-                            revealInvalid(EntryPolicies.showsInvalidJoinInput(input))
-                        }
-                        .accessibilityIdentifier("join.paste")
-                    } header: {
-                        Text(ConclaveStrings.text("Meeting Code or Link"))
-                    } footer: {
-                        JoinCodeFooter(showsInvalid: showsInvalid)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    JoinCodeField(text: inputBinding, seed: seed, isFocused: $isFocused, onSubmit: submit) { pasted in
+                        input = EntryPolicies.sanitizeRoomInput(pasted)
+                        revealInvalid(EntryPolicies.showsInvalidJoinInput(input))
                     }
+                    JoinCodeFooter(showsInvalid: showsInvalid)
                     if let suggestion {
-                        Section {
-                            Button { premeeting.rejoin() } label: {
-                                Label {
-                                    Text(ConclaveStrings.format("Rejoin %@", suggestion))
-                                } icon: {
-                                    if rejoinSeed.isEmpty {
-                                        Image(systemName: ConclaveSymbols.arrowClockwise).accessibilityHidden(true)
-                                    } else {
-                                        ConclaveAvatar(identity: ConclaveAvatarIdentity.fromSeed(rejoinSeed), size: .mention, diameter: 24)
-                                            .accessibilityHidden(true)
-                                    }
-                                }
-                            }
-                            .tint(HostingTheme.coralText)
-                            .accessibilityIdentifier("join.rejoinSuggestion")
+                        JoinRejoinRow(title: suggestion, seed: rejoinSeed, action: { premeeting.rejoin() })
                             .id(JoinCodeSheetAnchor.rejoin)
-                        }
                     }
                     if confirmsInForm {
-                        Section {
-                            JoinConfirmButton(isValid: isValid, action: submit)
-                                .listRowInsets(EdgeInsets())
-                                .listRowBackground(Color.clear)
-                                .id(JoinCodeSheetAnchor.confirm)
-                        }
+                        JoinConfirmButton(isValid: isValid, action: submit)
+                            .id(JoinCodeSheetAnchor.confirm)
                     }
                 }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: invalidReveal) {
-                    guard confirmsInForm else { return }
-                    withAnimation(ConclaveMotion.travel(ConclaveMotion.snap, reduceMotion: reduceMotion)) {
-                        proxy.scrollTo(suggestion == nil ? JoinCodeSheetAnchor.confirm : JoinCodeSheetAnchor.rejoin)
-                    }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .scrollDismissesKeyboard(.interactively)
+            .conclaveScreenBackground()
+            .onChange(of: invalidReveal) {
+                guard confirmsInForm else { return }
+                withAnimation(ConclaveMotion.travel(ConclaveMotion.snap, reduceMotion: reduceMotion)) {
+                    proxy.scrollTo(suggestion == nil ? JoinCodeSheetAnchor.confirm : JoinCodeSheetAnchor.rejoin)
                 }
             }
-            .navigationTitle(ConclaveStrings.text("Join Meeting"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(ConclaveStrings.text("Cancel"), role: .cancel) { premeeting.dismissJoinSheet() }
-                        .accessibilityIdentifier("join.cancel")
-                }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            JoinSheetHeader(onCancel: { premeeting.dismissJoinSheet() })
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if !confirmsInForm {
+                JoinConfirmButton(isValid: isValid, action: submit)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 12)
+                    .background(HostingTheme.background.ignoresSafeArea())
             }
-            .modifier(JoinConfirmBar(isVisible: !confirmsInForm, bar: JoinConfirmButton(isValid: isValid, action: submit)))
         }
         .presentationDetents([.medium, .large], selection: $detent)
-        .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        .presentationBackground(HostingTheme.background)
         .presentationDragIndicator(.visible)
         .onChange(of: isFocused) {
             if isFocused {
@@ -147,31 +113,116 @@ struct JoinCodeSheet: View {
     }
 }
 
-private struct JoinConfirmBar<Bar: View>: ViewModifier {
-    let isVisible: Bool
-    let bar: Bar
+private struct JoinSheetHeader: View {
+    let onCancel: () -> Void
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) {
-            content
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0) {
-                    if isVisible {
-                        bar.padding(16)
-                    }
-                }
-        } else {
-            content.safeAreaInset(edge: .bottom, spacing: 0) {
-                if isVisible {
-                    VStack(spacing: 0) {
-                        Divider()
-                        bar.padding(16)
-                    }
-                    .background(Color(uiColor: .systemGroupedBackground))
-                }
-            }
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(ConclaveStrings.text("Join with a code"))
+                .conclaveHeading(size: 22)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(ConclaveStrings.text("Cancel"), role: .cancel, action: onCancel)
+                .buttonStyle(.borderless)
+                .font(.body.weight(.semibold))
+                .tint(HostingTheme.text)
+                .fixedSize()
+                .frame(minHeight: 44)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("join.cancel")
         }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .padding(.horizontal, 20)
+        .padding(.top, verticalSizeClass == .compact ? 8 : 24)
+        .background(HostingTheme.background.ignoresSafeArea())
+    }
+}
+
+private struct JoinCodeField: View {
+    let text: Binding<String>
+    let seed: String
+    let isFocused: FocusState<Bool>.Binding
+    let onSubmit: () -> Void
+    let onPaste: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        let layout = dynamicTypeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            HStack(spacing: 12) {
+                JoinRoomSlot(seed: seed)
+                TextField(text: text, prompt: Text(ConclaveStrings.text("Code or Link")).foregroundStyle(HostingTheme.secondaryText)) {
+                    Text(ConclaveStrings.text("Meeting Code or Link"))
+                }
+                .foregroundStyle(HostingTheme.text)
+                .keyboardType(.URL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.join)
+                .onSubmit(onSubmit)
+                .focused(isFocused)
+                .accessibilityIdentifier("join.field")
+            }
+            PasteButton(payloadType: String.self) { strings in
+                guard let first = strings.first else { return }
+                onPaste(first)
+            }
+            .labelStyle(.titleOnly)
+            .buttonBorderShape(.capsule)
+            .tint(HostingTheme.text)
+            .accessibilityIdentifier("join.paste")
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .padding(.vertical, 8)
+        .frame(minHeight: 56)
+        .conclaveCard()
+        .contentShape(Rectangle())
+        .onTapGesture { isFocused.wrappedValue = true }
+    }
+}
+
+private struct JoinRejoinRow: View {
+    let title: String
+    let seed: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if seed.isEmpty {
+                    Image(systemName: ConclaveSymbols.arrowClockwise)
+                        .frame(width: 28)
+                        .accessibilityHidden(true)
+                } else {
+                    ConclaveAvatar(identity: ConclaveAvatarIdentity.fromSeed(seed), size: .mention, diameter: 28)
+                        .accessibilityHidden(true)
+                }
+                Text(ConclaveStrings.format("Rejoin %@", title))
+                    .fontWeight(.semibold)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .foregroundStyle(HostingTheme.coralText)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(minHeight: 56)
+        }
+        .buttonStyle(JoinRowButtonStyle())
+        .accessibilityIdentifier("join.rejoinSuggestion")
+    }
+}
+
+private struct JoinRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? HostingTheme.control : HostingTheme.card)
+            .conclaveCard()
+            .contentShape(Rectangle())
     }
 }
 
@@ -204,7 +255,8 @@ private struct JoinCodeFooter: View {
     var body: some View {
         if showsInvalid {
             Label(ConclaveStrings.text("This isn\u{2019}t a Conclave code or link."), systemImage: PremeetingSymbols.error)
-                .foregroundStyle(Color(uiColor: .systemRed))
+                .font(.footnote)
+                .foregroundStyle(HostingTheme.errorText)
                 .accessibilityIdentifier("join.error")
         }
     }
@@ -215,27 +267,9 @@ private struct JoinConfirmButton: View {
     let action: () -> Void
 
     var body: some View {
-        VStack(spacing: 8) {
-            Button(action: action) {
-                label
-                    .frame(maxWidth: .infinity, minHeight: 28)
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .tint(HostingTheme.coralFill)
-            .disabled(!isValid)
-            .accessibilityIdentifier("join.confirm")
+        VStack(spacing: 12) {
+            ConclaveButton(ConclaveStrings.text("Join"), isEnabled: isValid, identifier: "join.confirm", action: action)
             LegalAgreementLine(agreement: .joining)
-        }
-    }
-
-    @ViewBuilder
-    private var label: some View {
-        if isValid {
-            Text(ConclaveStrings.text("Join"))
-                .foregroundStyle(HostingTheme.onCoral)
-        } else {
-            Text(ConclaveStrings.text("Join"))
         }
     }
 }

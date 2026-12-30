@@ -13,9 +13,9 @@ struct LobbyPreviewCard: View {
     private var isCompact: Bool { isWide || verticalSizeClass == .compact }
 
     private var videoHeight: CGFloat {
-        let minimum: CGFloat = isCompact ? 180 : 280
-        let maximum: CGFloat = roomy ? CGFloat(PremeetingLayoutPolicy.lobbyPreviewRoomyMaxHeight) : (isCompact ? 320 : 420)
-        let ratio: CGFloat = isCompact ? 9.0 / 16.0 : 1
+        let minimum: CGFloat = isCompact ? 180 : 240
+        let maximum: CGFloat = roomy ? CGFloat(PremeetingLayoutPolicy.lobbyPreviewRoomyMaxHeight) : (isCompact ? 320 : 400)
+        let ratio: CGFloat = isCompact ? 9.0 / 16.0 : 296.0 / 353.0
         let natural = max(cardWidth, 1) * ratio
         let upper = min(maximum, max(minimum, visibleHeight * (isCompact ? 0.75 : 0.58)))
         return min(max(natural, minimum), upper)
@@ -35,16 +35,16 @@ struct LobbyPreviewCard: View {
                                 if controlsHeight != $0 { controlsHeight = $0 }
                             }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: CGFloat(DesignTokens.radiusTile), style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: CGFloat(DesignTokens.radiusTile), style: .continuous)
-                            .strokeBorder(HostingTheme.inCallBorder, lineWidth: 1)
-                    )
+                    .clipShape(RoundedRectangle(cornerRadius: CGFloat(DesignTokens.radiusPreview), style: .continuous))
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
                         if cardWidth != $0 { cardWidth = $0 }
                     }
                     .entryTransitionAnchor(routeId: media.routeId)
                     .conclaveInCallRegion()
+                    .overlay(
+                        RoundedRectangle(cornerRadius: CGFloat(DesignTokens.radiusPreview), style: .continuous)
+                            .strokeBorder(HostingTheme.line, lineWidth: 1)
+                    )
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("lobby.card")
             }
@@ -61,8 +61,6 @@ private struct LobbyPreviewVideo: View {
     let premeeting: PremeetingPresenter
     let controlsInset: CGFloat
     let compact: Bool
-    @State private var selfChipWidth: CGFloat = 0
-
     private var showsSurface: Bool {
         media.preview == .live || media.preview == .interrupted || media.preview == .published
     }
@@ -82,7 +80,7 @@ private struct LobbyPreviewVideo: View {
                     .id(media.previewSessionId)
                     .accessibilityIgnoresInvertColors()
             } else {
-                LobbyCameraOffContent(media: media, compact: compact, chipInset: selfChipWidth + 24)
+                LobbyCameraOffContent(media: media, compact: compact)
                     .padding(.bottom, controlsInset)
             }
             if media.preview == .interrupted {
@@ -99,30 +97,6 @@ private struct LobbyPreviewVideo: View {
         .accessibilityLabel(ConclaveStrings.text("Your Preview"))
         .accessibilityValue(previewValue)
         .accessibilityIdentifier("lobby.preview")
-        .overlay(alignment: .topLeading) {
-            HStack(spacing: 6) {
-                Text(ConclaveStrings.text("You"))
-                    .font(.footnote)
-                    .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(HostingTheme.inCallLabelScrim))
-                if media.audioOnlyOn {
-                    Label(ConclaveStrings.text("Audio Only"), systemImage: ConclaveSymbols.waveform)
-                        .font(.footnote)
-                        .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Capsule().fill(HostingTheme.inCallLabelScrim))
-                }
-            }
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-            .accessibilityHidden(true)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
-                if selfChipWidth != $0 { selfChipWidth = $0 }
-            }
-            .padding(12)
-        }
         .overlay(alignment: .topTrailing) {
             if media.preview == .live {
                 ConclaveChromeButton(
@@ -143,33 +117,23 @@ private struct LobbyPreviewVideo: View {
 private struct LobbyCameraOffContent: View {
     let media: LobbyMediaSnapshot
     let compact: Bool
-    let chipInset: CGFloat
-    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 76
+    @ScaledMetric(relativeTo: .body) private var avatarSize: CGFloat = 84
 
-    private var horizontalInset: CGFloat { compact ? max(24, chipInset) : 24 }
+    private var caption: String {
+        if media.audioOnlyOn { return ConclaveStrings.text("Audio Only") }
+        return media.cameraIsUnavailable ? ConclaveStrings.text("Camera unavailable") : ConclaveStrings.text("Camera is off")
+    }
 
     var body: some View {
-        let layout = compact ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 12))
-        if media.cameraIsUnavailable && media.preview != .starting {
-            ViewThatFits(in: .vertical) {
-                layout {
-                    avatar
-                    unavailableLabel.fixedSize(horizontal: false, vertical: true)
-                }
-                unavailableLabel
-            }
-            .padding(.horizontal, horizontalInset)
-        } else {
+        let layout = compact ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 14))
+        ViewThatFits(in: .vertical) {
             layout {
                 avatar
-                if media.preview == .starting {
-                    ProgressView()
-                        .tint(HostingTheme.token(DesignTokens.iosInCallText))
-                        .accessibilityHidden(true)
-                }
+                status
             }
-            .padding(.horizontal, horizontalInset)
+            status
         }
+        .padding(.horizontal, 24)
     }
 
     private var avatar: some View {
@@ -178,12 +142,21 @@ private struct LobbyCameraOffContent: View {
                        size: .lobby, diameter: compact ? 56 : min(max(avatarSize, 56), 120))
     }
 
-    private var unavailableLabel: some View {
-        Text(ConclaveStrings.text("Camera unavailable"))
-            .font(.footnote)
+    private var status: some View {
+        Text(caption)
+            .font(.subheadline)
             .foregroundStyle(HostingTheme.inCallTextSecondary)
             .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            .opacity(media.preview == .starting ? 0 : 1)
+            .overlay {
+                if media.preview == .starting {
+                    ProgressView()
+                        .tint(HostingTheme.token(DesignTokens.iosInCallText))
+                        .accessibilityHidden(true)
+                }
+            }
     }
 }
 
@@ -195,7 +168,7 @@ private struct LobbyToggleStrip: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) { toggles }
+            HStack(spacing: 14) { toggles }
             VStack(spacing: 12) { toggles }
         }
         .sheet(isPresented: $showsEffectsSheet) {

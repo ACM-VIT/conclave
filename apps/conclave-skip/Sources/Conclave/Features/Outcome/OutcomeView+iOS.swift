@@ -6,66 +6,41 @@ struct OutcomeView: View {
     let premeeting: PremeetingPresenter
     @AccessibilityFocusState private var isTitleFocused: Bool
 
-    var body: some View {
-        content
-            .toolbar(.hidden, for: .navigationBar)
-            .accessibilityIdentifier("outcome." + outcome.variant.rawValue)
-
-            .task(id: outcome.id) {
-                AccessibilityNotification.ScreenChanged().post()
-                isTitleFocused = true
-            }
+    private var message: String {
+        if OutcomeCopy.hasBody(outcome.variant) { return OutcomeCopy.body(outcome) }
+        guard outcome.variant == .removed, !outcome.serverDetail.isEmpty else { return "" }
+        return OutcomeCopy.quoted(outcome.serverDetail)
     }
 
-    @ViewBuilder
-    private var content: some View {
-        if OutcomeCopy.hasDescription(outcome) {
-            ContentUnavailableView {
-                Label(OutcomeCopy.title(outcome.variant), systemImage: OutcomeCopy.symbol(outcome.variant))
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityFocused($isTitleFocused)
-                    .accessibilityIdentifier("outcome.title")
-            } description: {
-                if OutcomeCopy.hasBody(outcome.variant) {
-                    Text(OutcomeCopy.body(outcome))
-                } else if outcome.variant == .removed && !outcome.serverDetail.isEmpty {
-                    Text(OutcomeCopy.quoted(outcome.serverDetail))
-                        .accessibilityIdentifier("outcome.detail")
-                }
-            } actions: {
-                actions
-            }
-        } else {
-            ContentUnavailableView {
-                Label(OutcomeCopy.title(outcome.variant), systemImage: OutcomeCopy.symbol(outcome.variant))
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityFocused($isTitleFocused)
-                    .accessibilityIdentifier("outcome.title")
-            } description: {
-                Color.clear
-                    .frame(height: 0)
-            } actions: {
-                actions
-            }
+    var body: some View {
+        ConclaveFullScreenStatus(title: OutcomeCopy.title(outcome.variant), message: message,
+                                 titleIdentifier: "outcome.title", messageIdentifier: "outcome.detail",
+                                 titleFocus: $isTitleFocused) {
+            actions
+        }
+        .toolbar(.hidden, for: .navigationBar)
+        .accessibilityIdentifier("outcome." + outcome.variant.rawValue)
+
+        .task(id: outcome.id) {
+            AccessibilityNotification.ScreenChanged().post()
+            isTitleFocused = true
         }
     }
 
     private var actions: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if outcome.primary != .none {
                 ConclaveButton(OutcomeCopy.action(outcome.primary), role: .primary, identifier: "outcome.primary") {
                     premeeting.performOutcomeAction(outcome.primary)
                 }
-                .frame(maxWidth: 440)
+            }
+            if outcome.secondary != .none {
+                ConclaveButton(OutcomeCopy.action(outcome.secondary), role: .tonal, identifier: "outcome.secondary") {
+                    premeeting.performOutcomeAction(outcome.secondary)
+                }
             }
             if let agreement = LegalLinks.agreement(outcomeAction: outcome.primary) {
                 LegalAgreementLine(agreement: agreement)
-                    .frame(maxWidth: 440)
-            }
-            if outcome.secondary != .none {
-                ConclaveButton(OutcomeCopy.action(outcome.secondary), role: .text, identifier: "outcome.secondary") {
-                    premeeting.performOutcomeAction(outcome.secondary)
-                }
             }
         }
     }
@@ -96,10 +71,6 @@ enum OutcomeCopy {
         }
     }
 
-    static func hasDescription(_ outcome: OutcomeModel) -> Bool {
-        hasBody(outcome.variant) || (outcome.variant == .removed && !outcome.serverDetail.isEmpty)
-    }
-
     static func body(_ outcome: OutcomeModel) -> String {
         switch outcome.variant {
         case .removed, .denied:
@@ -114,19 +85,6 @@ enum OutcomeCopy {
                 return outcome.serverDetail
             }
             return EntryStatusCopy.failureBody(outcome.failure)
-        }
-    }
-
-    static func symbol(_ variant: OutcomeVariant) -> String {
-        switch variant {
-        case .removed:
-            return ConclaveSymbols.personFillXmark
-        case .denied:
-            return ConclaveSymbols.handRaisedSlash
-        case .connectionLost:
-            return ConclaveSymbols.wifiSlash
-        case .serverDisconnected, .rejoinFailed:
-            return ConclaveSymbols.exclamationmarkTriangleFill
         }
     }
 

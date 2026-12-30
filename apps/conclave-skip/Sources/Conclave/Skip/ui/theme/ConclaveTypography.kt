@@ -4,11 +4,30 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 
 internal val ConclaveTypography = Typography()
+
+@Composable
+internal fun conclaveHeadingStyle(size: Int): TextStyle {
+    val context = LocalContext.current
+    val color = MaterialTheme.colorScheme.onSurface
+    return remember(context, size, color) {
+        val font = conclaveFontId(context, "archivo_expanded_heavy")
+        TextStyle(
+            color = color,
+            fontSize = size.sp,
+            lineHeight = (size * 1.25f).sp,
+            fontWeight = FontWeight.ExtraBold,
+            fontFamily = if (font == 0) FontFamily.Default else FontFamily(Font(font, FontWeight.ExtraBold)),
+        )
+    }
+}
 
 internal fun ConclaveTextStyle.role(typography: Typography): TextStyle = when (this) {
     ConclaveTextStyle.largeTitle -> typography.headlineLarge

@@ -14,12 +14,12 @@ struct LobbyGroupedSection<Content: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             VStack(spacing: 0) {
                 content()
             }
-            .background(Color(uiColor: .secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .foregroundStyle(HostingTheme.text)
+            .conclaveCard()
             if !footer.isEmpty {
                 Text(footer)
                     .font(.footnote)
@@ -29,7 +29,7 @@ struct LobbyGroupedSection<Content: View>: View {
                     .accessibilityIdentifier(footerIdentifier)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 20)
     }
 }
 
@@ -40,42 +40,52 @@ struct LobbyGroupedRow<Content: View>: View {
         content()
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .padding(.horizontal, 16)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
     }
 }
 
-struct LobbyGroupedDivider: View {
+struct LobbyDetailRow<Accessory: View>: View {
+    let title: String
+    let value: String
+    var truncation: Text.TruncationMode? = nil
+    @ViewBuilder let accessory: () -> Accessory
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        Divider().padding(.leading, 16)
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+            : AnyLayout(HStackLayout(alignment: .center, spacing: 12))
+        LobbyGroupedRow {
+            HStack(spacing: 8) {
+                layout {
+                    Text(title)
+                        .layoutPriority(1)
+                    Text(value)
+                        .foregroundStyle(HostingTheme.secondaryText)
+                        .multilineTextAlignment(stacked ? .leading : .trailing)
+                        .lineLimit(truncation == nil ? nil : 1)
+                        .truncationMode(truncation ?? .tail)
+                        .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
+                }
+                .accessibilityElement(children: .combine)
+                accessory()
+            }
+        }
     }
 }
 
 struct LobbyAudioRouteRow: View {
     let premeeting: PremeetingPresenter
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let audio = premeeting.lobbyAudio
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        let layout = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
-            : AnyLayout(HStackLayout(alignment: .center, spacing: 8))
-        LobbyGroupedRow {
-            HStack(spacing: 8) {
-                layout {
-                    Text(ConclaveStrings.text("Audio"))
-                        .layoutPriority(1)
-                    Text(LobbyAudioCopy.routeName(kind: audio?.routeKind ?? "", name: audio?.routeName ?? ""))
-                        .foregroundStyle(HostingTheme.secondaryText)
-                        .multilineTextAlignment(stacked ? .leading : .trailing)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: stacked ? .leading : .trailing)
-                }
-                .accessibilityElement(children: .combine)
-                LobbyRoutePicker(onDismiss: { premeeting.routePickerDidDismiss() })
-                    .frame(width: 44, height: 44)
-                    .accessibilityIdentifier("lobby.audio.picker")
-            }
+        LobbyDetailRow(title: ConclaveStrings.text("Audio"),
+                       value: LobbyAudioCopy.routeName(kind: audio?.routeKind ?? "", name: audio?.routeName ?? "")) {
+            LobbyRoutePicker(onDismiss: { premeeting.routePickerDidDismiss() })
+                .frame(width: 44, height: 44)
+                .padding(.horizontal, -10)
+                .accessibilityIdentifier("lobby.audio.picker")
         }
         .accessibilityIdentifier("lobby.audio")
     }
@@ -129,7 +139,7 @@ private struct LobbyRoutePicker: UIViewRepresentable {
     func makeUIView(context: Context) -> AVRoutePickerView {
         let view = AVRoutePickerView()
         view.prioritizesVideoDevices = false
-        view.tintColor = UIColor(HostingTheme.coralText)
+        view.tintColor = UIColor(HostingTheme.secondaryText)
         view.activeTintColor = UIColor(HostingTheme.coralText)
         view.delegate = context.coordinator
         return view

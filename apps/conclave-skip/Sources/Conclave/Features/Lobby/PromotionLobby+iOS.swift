@@ -23,6 +23,7 @@ struct PromotionLobbySheet: ViewModifier {
             })) {
                 PromotionLobbyContent(premeeting: premeeting)
                     .presentationDetents([.large])
+                    .presentationBackground(HostingTheme.background)
                     .preferredColorScheme(sceneScheme ?? inheritedScheme)
             }
     }
