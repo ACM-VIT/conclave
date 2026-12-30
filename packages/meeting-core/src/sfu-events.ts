@@ -89,6 +89,13 @@ export const SFU_EVENTS = {
     browserGetState: "browser:getState",
     browserGetCapabilities: "browser:getCapabilities",
     browserActivity: "browser:activity",
+    browserWatch: "browser:watch",
+    browserUnwatch: "browser:unwatch",
+    browserInput: "browser:input",
+    browserResize: "browser:resize",
+    browserControl: "browser:control",
+    browserSetAccess: "browser:setAccess",
+    browserCopy: "browser:copy",
 
     // Apps SDK / collaborative docs
     appsOpen: "apps:open",
@@ -234,6 +241,7 @@ export const SFU_EVENTS = {
     // Shared browser
     browserState: "browser:state",
     browserClosed: "browser:closed",
+    browserFrame: "browser:frame",
 
     // Apps SDK
     appsState: "apps:state",
