@@ -158,7 +158,7 @@ final class TranscriptFixtureDriver {
 
     init(fixture: TranscriptFixtureState, presenter: TranscriptPresenter? = nil) {
         self.fixture = fixture
-        self.presenter = presenter ?? TranscriptPresenter()
+        self.presenter = presenter ?? TranscriptPresenter(aiConsent: AIConsentFixtures.accepted())
         state.setLegacyPresentation(false)
         self.presenter.onCommand = { [weak self] command in
             guard let self = self else { return false }
@@ -407,7 +407,7 @@ final class TranscriptFixtureDriver {
         state.sessionStatus = "live"
         state.controllerUserId = controller
         state.controllerName = TranscriptFixtureScript.name(controller)
-        state.applySessionStartedAt(TranscriptFixtureScript.baseMillis)
+        state.followNotes(roomId: TranscriptFixtureScript.roomId, status: "live", startedAtMillis: TranscriptFixtureScript.baseMillis)
         let finals = TranscriptFixtureScript.finals(count: count)
         var partials: [TranscriptSegmentModel] = []
         if let last = finals.last {

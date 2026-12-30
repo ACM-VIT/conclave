@@ -8,6 +8,7 @@ import {
   applyWebcamProducerNetworkProfile,
   getWebcamCaptureFrameRateForNetworkProfile,
   getWebcamProducerTopology,
+  hasWebcamSimulcastStartupFrameRateCap,
   type WebcamProducerNetworkProfile,
 } from "../lib/webcam-codec";
 import {
@@ -62,6 +63,7 @@ interface UseAdaptivePublishQualityOptions {
   receiverCapacityProofCache?: WebcamReceiverCapacityProofCache;
   roomId?: string | null;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   participantCount: number;
   audioProducerRef: React.MutableRefObject<Producer | null>;
   videoProducerRef: React.MutableRefObject<Producer | null>;
@@ -112,21 +114,21 @@ export const shouldUseProducerTransportNetworkProfile = ({
   publishCpuLimited,
   transportControlAvailable,
   transportControlUnsupported,
-  senderParametersPreviouslyMutated,
+  senderNeedsProfileCaps,
 }: {
   producerTopology: string;
   screenShareVideoActive: boolean;
   publishCpuLimited: boolean;
   transportControlAvailable: boolean;
   transportControlUnsupported: boolean;
-  senderParametersPreviouslyMutated: boolean;
+  senderNeedsProfileCaps: boolean;
 }): boolean =>
   producerTopology === "vp8-simulcast" &&
   !screenShareVideoActive &&
   !publishCpuLimited &&
   transportControlAvailable &&
   !transportControlUnsupported &&
-  !senderParametersPreviouslyMutated;
+  !senderNeedsProfileCaps;
 
 const CHECK_INTERVAL_MS = 1000;
 const AUTOMATIC_RECOVERY_AFTER_MS = 2000;
@@ -135,7 +137,6 @@ const CPU_LIVE_CAP_AFTER_MS = 6000;
 const CPU_SCREEN_SHARE_POOR_CAP_AFTER_MS = 20000;
 const CPU_LIVE_RESTORE_AFTER_MS = 15000;
 const MAX_AUTO_UPGRADE_PARTICIPANTS = 4;
-const STANDARD_CAPTURE_RESTORE_RETRY_MS = 1000;
 const STANDARD_CAPTURE_RESTORE_FAILURE_RETRY_MS = 15000;
 const STANDARD_CAPTURE_RESTORE_COOLDOWN_MS = 120000;
 const STANDARD_CAPTURE_MIN_WIDTH = 960;
@@ -519,6 +520,7 @@ export function useAdaptivePublishQuality({
   receiverCapacityProofCache,
   roomId = null,
   isCameraOff,
+  isCameraHeldBack = false,
   participantCount,
   audioProducerRef,
   videoProducerRef,
@@ -583,7 +585,6 @@ export function useAdaptivePublishQuality({
     signature: string;
     at: number;
   } | null>(null);
-  const standardCaptureRestoreRetryTimeoutRef = useRef<number | null>(null);
   const cameraCaptureCadenceApplicationRef = useRef<{
     signature: string;
     retryAfter: number;
@@ -703,7 +704,8 @@ export function useAdaptivePublishQuality({
         transportControlUnsupported:
           support?.transportId === producerTransportId &&
           support.status === "unsupported",
-        senderParametersPreviouslyMutated:
+        senderNeedsProfileCaps:
+          hasWebcamSimulcastStartupFrameRateCap(webcamProducer, videoQualityRef.current) ||
           senderParametersMutatedProducerIdRef.current === webcamProducer.id,
       });
     },
@@ -711,6 +713,7 @@ export function useAdaptivePublishQuality({
       producerTransportId,
       publishCpuLimited,
       setProducerTransportNetworkProfile,
+      videoQualityRef,
     ],
   );
 
@@ -860,6 +863,10 @@ export function useAdaptivePublishQuality({
             error,
           );
           if (wasSupported) {
+            const lastKnown = appliedProducerTransportProfileRef.current;
+            if (lastKnown && isLessConstrainedNetworkProfile(lastKnown.profile, profile)) {
+              appliedProducerTransportProfileRef.current = { ...lastKnown, profile };
+            }
             lastAppliedProfilesRef.current.webcam = null;
             writeDebugSnapshot();
             return;
@@ -1134,32 +1141,14 @@ export function useAdaptivePublishQuality({
   );
 
   const restoreConfiguredCaptureIfNeeded = useCallback(async () => {
-    const scheduleRestoreRetry = (
-      delayMs = STANDARD_CAPTURE_RESTORE_RETRY_MS,
-    ) => {
-      if (
-        typeof window === "undefined" ||
-        standardCaptureRestoreRetryTimeoutRef.current !== null
-      ) {
-        return;
-      }
-      standardCaptureRestoreRetryTimeoutRef.current = window.setTimeout(() => {
-        standardCaptureRestoreRetryTimeoutRef.current = null;
-        void restoreConfiguredCaptureIfNeeded();
-      }, delayMs);
-    };
-
-    if (isCameraOff) return;
+    if (isCameraOff || isCameraHeldBack) return;
     if (
       typeof document !== "undefined" &&
       document.visibilityState !== "visible"
     ) {
       return;
     }
-    if (updateInFlightRef.current) {
-      scheduleRestoreRetry();
-      return;
-    }
+    if (updateInFlightRef.current) return;
     const webcamProducer = videoProducerRef.current;
     const producerTrack = webcamProducer?.track ?? null;
     const rawCaptureTrack =
@@ -1201,10 +1190,6 @@ export function useAdaptivePublishQuality({
       return;
     }
 
-    if (standardCaptureRestoreRetryTimeoutRef.current !== null) {
-      window.clearTimeout(standardCaptureRestoreRetryTimeoutRef.current);
-      standardCaptureRestoreRetryTimeoutRef.current = null;
-    }
     updateInFlightRef.current = true;
     try {
       lastStandardCaptureRestoreAttemptRef.current = {
@@ -1248,13 +1233,13 @@ export function useAdaptivePublishQuality({
         "[Meets] Adaptive configured camera capture restore failed:",
         error,
       );
-      scheduleRestoreRetry(STANDARD_CAPTURE_RESTORE_FAILURE_RETRY_MS);
     } finally {
       updateInFlightRef.current = false;
       writeDebugSnapshot();
     }
   }, [
     activeVideoEffectsCount,
+    isCameraHeldBack,
     isCameraOff,
     localStreamRef,
     mediaQualitySettingsRef,
@@ -1544,10 +1529,6 @@ export function useAdaptivePublishQuality({
       senderParametersMutatedProducerIdRef.current = null;
       liveProducerProfileQueueRef.current?.clearPending();
       lastStandardCaptureRestoreAttemptRef.current = null;
-      if (standardCaptureRestoreRetryTimeoutRef.current !== null) {
-        window.clearTimeout(standardCaptureRestoreRetryTimeoutRef.current);
-        standardCaptureRestoreRetryTimeoutRef.current = null;
-      }
       writeDebugSnapshot();
       return;
     }
@@ -1559,7 +1540,7 @@ export function useAdaptivePublishQuality({
         availableOutgoingBitrateBps,
         now,
       );
-      evaluateWebcamTopologyTransition();
+      if (!isCameraHeldBack) evaluateWebcamTopologyTransition();
       const recoveryWindowSince = recoveryWindowSinceRef.current ?? now;
       recoveryWindowSinceRef.current = recoveryWindowSince;
       const previousCpuLimited = cpuLimitedWindowRef.current;
@@ -1671,7 +1652,7 @@ export function useAdaptivePublishQuality({
           requestLiveProducerProfile(authoritativeLiveProfile);
         }
       };
-      if (isCameraOff) {
+      if (isCameraOff || isCameraHeldBack) {
         applyAuthoritativeLiveProfile();
         writeDebugSnapshot(now);
         return;
@@ -1724,10 +1705,6 @@ export function useAdaptivePublishQuality({
     return () => {
       window.clearInterval(interval);
       liveProducerProfileQueueRef.current?.clearPending();
-      if (standardCaptureRestoreRetryTimeoutRef.current !== null) {
-        window.clearTimeout(standardCaptureRestoreRetryTimeoutRef.current);
-        standardCaptureRestoreRetryTimeoutRef.current = null;
-      }
     };
   }, [
     availableOutgoingBitrateBps,
@@ -1735,6 +1712,7 @@ export function useAdaptivePublishQuality({
     dataSaverMode,
     enabled,
     evaluateWebcamTopologyTransition,
+    isCameraHeldBack,
     isCameraOff,
     networkManagedVideoQualityRef,
     participantCount,

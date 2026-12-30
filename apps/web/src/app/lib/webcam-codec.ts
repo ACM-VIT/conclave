@@ -17,6 +17,7 @@ import {
   buildWebcamSimulcastEncodings,
   buildWebcamSingleLayerEncoding,
   buildScreenShareEncoding,
+  CAPTURE_LIMITED_LAYER_MAX_FRAMERATE,
 } from "./video-encodings";
 import type { WebcamProducerTopology } from "./webcam-topology-transition";
 import type {
@@ -46,6 +47,10 @@ const serializeProducerProfileMutation = (
   });
   return operation;
 };
+
+const PARKED_TOP_LAYER_MAX_BITRATE = 200_000;
+
+const parkedTopLayerBitrates = new WeakMap<Producer, number>();
 
 const SOFTWARE_VP8_SENSITIVE_CODEC_MIME_TYPES = [
   "video/H264",
@@ -343,13 +348,13 @@ const EMERGENCY_START_BITRATE_KBPS = 65;
 const VP9_SVC_SCALABILITY_MODE = "L2T1" as const;
 const VP9_SVC_STANDARD_MAX_BITRATE = 1_650_000;
 const VP8_SINGLE_RECEIVER_STANDBY_CAPS = [
-  { maxBitrate: 35_000, maxFramerate: 12 },
+  { maxBitrate: 35_000, maxFramerate: 14 },
   { maxBitrate: 90_000, maxFramerate: 20 },
-  { maxBitrate: 1_750_000, maxFramerate: 30 },
+  { maxBitrate: 1_750_000, maxFramerate: CAPTURE_LIMITED_LAYER_MAX_FRAMERATE },
 ] as const;
 const VP8_STABLE_SIMULCAST_PROFILE_CAPS = {
   fair: [
-    { maxBitrate: 80_000, maxFramerate: 12 },
+    { maxBitrate: 80_000, maxFramerate: 13 },
     { maxBitrate: 220_000, maxFramerate: 20 },
     { maxBitrate: 35_000, maxFramerate: 5 },
   ],
@@ -427,6 +432,25 @@ const getEncodingRanks = (
   });
 };
 
+export const hasWebcamSimulcastStartupFrameRateCap = (
+  producer: Producer,
+  quality: VideoQuality,
+): boolean => {
+  const encodings = producer.rtpParameters.encodings ?? [];
+  const baseIndex = getEncodingRanks(encodings).indexOf(0);
+  const baseFrameRate = encodings[baseIndex]?.maxFramerate;
+  return (
+    baseFrameRate !== undefined &&
+    baseFrameRate < buildWebcamSimulcastEncodings(quality)[0].maxFramerate
+  );
+};
+
+const getUpperLayerMaxFramerate = (
+  layerLimit: number,
+  cameraFramerate: number,
+): number =>
+  cameraFramerate > layerLimit ? layerLimit : CAPTURE_LIMITED_LAYER_MAX_FRAMERATE;
+
 const getBaseEncodingCaps = (
   quality: VideoQuality,
   encodingCount: number,
@@ -445,26 +469,23 @@ const getBaseEncodingCaps = (
       : publishSettings.maxBitrate
     : defaultMaximumBitrate;
 
-  const isActive = (encoding: WebcamProduceEncoding): boolean =>
-    !("active" in encoding && encoding.active === false);
-  const highestActiveIndex = baseEncodings.reduce(
-    (highest, encoding, index) => (isActive(encoding) ? index : highest),
-    -1,
-  );
+  const cameraFramerate =
+    publishSettings?.frameRate ??
+    buildWebcamSingleLayerEncoding(quality).maxFramerate;
 
   return baseEncodings.map((encoding, index) => {
     const bitrateRatio = encoding.maxBitrate / defaultMaximumBitrate;
-    const isHighestLayer = index === highestActiveIndex;
     return {
-      active: isActive(encoding),
+      active: !("active" in encoding && encoding.active === false),
       maxBitrate: publishSettings
         ? Math.max(20000, Math.round(effectiveMaximumBitrate * bitrateRatio))
         : encoding.maxBitrate,
-      maxFramerate: publishSettings
-        ? isHighestLayer
-          ? publishSettings.frameRate
-          : Math.min(encoding.maxFramerate, publishSettings.frameRate)
-        : encoding.maxFramerate,
+      maxFramerate:
+        encodingCount === 1
+          ? cameraFramerate
+          : index === 0
+            ? encoding.maxFramerate
+            : getUpperLayerMaxFramerate(encoding.maxFramerate, cameraFramerate),
       ...("scaleResolutionDownBy" in encoding &&
       typeof encoding.scaleResolutionDownBy === "number"
         ? { scaleResolutionDownBy: encoding.scaleResolutionDownBy }
@@ -859,6 +880,51 @@ const getVp9SvcEncodingCap = (
 
 const getVp9SvcScaleResolutionDownBy = (): number => 1;
 
+const parkEncoding = <Encoding extends RTCRtpEncodingParameters>(
+  encoding: Encoding,
+): Encoding => ({
+  ...encoding,
+  maxBitrate: Math.min(
+    encoding.maxBitrate ?? PARKED_TOP_LAYER_MAX_BITRATE,
+    PARKED_TOP_LAYER_MAX_BITRATE,
+  ),
+});
+
+const applyWebcamTopLayerParkingNow = async (
+  producer: Producer,
+  parked: boolean,
+): Promise<void> => {
+  const sender = producer.rtpSender;
+  if (!sender || producer.closed || !isVp8SimulcastProducer(producer)) return;
+  const unparkedBitrate = parkedTopLayerBitrates.get(producer);
+  if (parked === (unparkedBitrate !== undefined)) return;
+  const parameters = sender.getParameters();
+  const encodings = parameters.encodings ?? [];
+  const layerRanks = getEncodingRanks(encodings);
+  const topLayer = layerRanks.indexOf(Math.max(...layerRanks));
+  const topBitrate = encodings[topLayer]?.maxBitrate;
+  if (topBitrate === undefined) return;
+  await sender.setParameters({
+    ...parameters,
+    encodings: encodings.map((encoding, index) => {
+      if (index !== topLayer) return encoding;
+      return parked
+        ? parkEncoding(encoding)
+        : { ...encoding, maxBitrate: unparkedBitrate };
+    }),
+  });
+  if (parked) parkedTopLayerBitrates.set(producer, topBitrate);
+  else parkedTopLayerBitrates.delete(producer);
+};
+
+export const setWebcamTopLayerParked = (
+  producer: Producer,
+  parked: boolean,
+): Promise<void> =>
+  serializeProducerProfileMutation(producer, () =>
+    applyWebcamTopLayerParkingNow(producer, parked),
+  );
+
 const applyWebcamEncodingCaps = async (
   producer: Producer,
   quality: VideoQuality,
@@ -971,9 +1037,18 @@ const applyWebcamEncodingCaps = async (
             : {}),
         };
       });
+      const parkedLayer =
+        encodings.length > 1 && parkedTopLayerBitrates.has(producer)
+          ? layerRanks.indexOf(highestLayerRank)
+          : -1;
       await setSenderParametersWithPreferences(
         sender,
-        { ...parameters, encodings: nextEncodings },
+        {
+          ...parameters,
+          encodings: nextEncodings.map((encoding, index) =>
+            index === parkedLayer ? parkEncoding(encoding) : encoding,
+          ),
+        },
         {
           degradationPreference:
             publishSettings?.degradationPreference ??
@@ -981,6 +1056,10 @@ const applyWebcamEncodingCaps = async (
           ...(senderPriority ? { priority: senderPriority } : {}),
         },
       );
+      const unparkedLayer = nextEncodings[parkedLayer];
+      if (unparkedLayer) {
+        parkedTopLayerBitrates.set(producer, unparkedLayer.maxBitrate);
+      }
       return;
     }
   }
@@ -1411,6 +1490,11 @@ export async function produceWebcamTrackWithRawTrackFallback<T>({
   }
 }
 
+const WEBCAM_PAUSE_OPTIONS = {
+  disableTrackOnPause: false,
+  zeroRtpOnPause: true,
+} as const;
+
 export async function produceWebcamTrack({
   transport,
   track,
@@ -1441,6 +1525,7 @@ export async function produceWebcamTrack({
     ),
     codecOptions: buildWebcamCodecOptions(quality, networkProfile),
     stopTracks: false,
+    ...WEBCAM_PAUSE_OPTIONS,
     ...(codec ? { codec } : {}),
     appData: {
       type: "webcam" as ProducerType,
@@ -1481,6 +1566,7 @@ export async function produceWebcamTrack({
         ],
         codecOptions: buildWebcamCodecOptions(quality, networkProfile),
         stopTracks: false,
+        ...WEBCAM_PAUSE_OPTIONS,
         codec: preferredCodec,
         appData: { type: "webcam", paused },
       }),

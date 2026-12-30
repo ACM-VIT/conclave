@@ -213,9 +213,9 @@ internal fun AppSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier
 
 @Composable
 internal fun SettingsAttendeeContent(settings: SettingsPresenter, reservation: PaddingValues, snackbar: SnackbarHostState,
-                                     onOpenPrivacy: () -> Unit) {
+                                     onOpenLegalPage: (LegalPage) -> Unit) {
     LaunchedEffect(Unit) { settings.refreshPreferences() }
     SettingsRootList(settings, reservation, snackbar, onPush = { key ->
-        if (key == SettingsRoute.privacy.rawValue) onOpenPrivacy()
+        SettingsRoutePolicy.legalPage(settingsRouteForKey(key))?.let(onOpenLegalPage)
     })
 }

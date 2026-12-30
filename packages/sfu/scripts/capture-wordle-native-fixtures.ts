@@ -247,7 +247,7 @@ if (process.argv.includes("--check")) {
     current = "";
   }
   if (current !== output) {
-    console.error(`${OUTPUT} is stale. Rerun without --check to refresh it.`);
+    console.error(`${OUTPUT} is stale: run pnpm run generate:native-game-fixtures`);
     process.exit(1);
   }
   console.log(`${OUTPUT} matches the engine.`);

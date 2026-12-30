@@ -66,9 +66,11 @@ export type Viewer = {
   rateLimits: TranscriptRateLimitState;
 };
 
+export type StoredTranscriptSession = Omit<TranscriptSessionState, "hearingModel">;
+
 export type PersistedSnapshot = {
   lastActivityAt?: number;
-  session: TranscriptSessionState;
+  session: StoredTranscriptSession;
   segments: TranscriptSegment[];
   minutes: TranscriptMinutesSnapshot;
   minutesCompactedAt?: number;
@@ -76,6 +78,7 @@ export type PersistedSnapshot = {
   serviceVersion?: TranscriptServiceVersion;
   transcriptionConfig?: PersistedTranscriptionConfig;
   providerLanguage?: string;
+  usesRoomSettings?: boolean;
 };
 
 export type PersistedTranscriptionConfig = {
@@ -85,8 +88,13 @@ export type PersistedTranscriptionConfig = {
   locale: string;
 };
 
+type NeedsConsent = {
+  agreedCompanies?: unknown;
+  notesStartedAt?: unknown;
+};
+
 export type ClientEnvelope =
-  | {
+  | (NeedsConsent & {
       type: "session.start" | "session.takeover";
       apiKey?: string;
       assistantApiKey?: string;
@@ -97,11 +105,11 @@ export type ClientEnvelope =
       providerLanguage?: string;
       delay?: string;
       requestId?: string;
-    }
+    })
   | { type: "session.stop" }
   | { type: "session.relayFailed"; message?: string }
   | { type: "session.pause" }
-  | { type: "session.resume" }
+  | (NeedsConsent & { type: "session.resume" })
   | {
       type: "audio.chunk";
       audio?: string;
@@ -109,8 +117,13 @@ export type ClientEnvelope =
     }
   | { type: "audio.commit"; speaker?: Partial<TranscriptSpeaker> }
   | { type: "audio.clear"; speaker?: Partial<TranscriptSpeaker> }
-  | { type: "qa.ask"; id?: string; question?: string; model?: string }
-  | { type: "minutes.refresh" }
+  | (NeedsConsent & {
+      type: "qa.ask";
+      id?: string;
+      question?: string;
+      model?: string;
+    })
+  | (NeedsConsent & { type: "minutes.refresh" })
   | { type: "export.snapshot" }
   | { type: "relay.ping"; id?: string }
   | { type: "relay.handoff.prepare"; id?: string };
@@ -121,3 +134,7 @@ export type SessionStartEnvelope = Extract<
 >;
 
 export type QaAskEnvelope = Extract<ClientEnvelope, { type: "qa.ask" }>;
+
+export type SessionResumeEnvelope = Extract<ClientEnvelope, { type: "session.resume" }>;
+
+export type MinutesRefreshEnvelope = Extract<ClientEnvelope, { type: "minutes.refresh" }>;

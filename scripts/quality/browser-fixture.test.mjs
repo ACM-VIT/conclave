@@ -4,7 +4,6 @@ import {
   buildArmSamplerExpression,
   buildBeginSamplerExpression,
   buildFixtureInjectionScript,
-  buildStartSamplerExpression,
   buildStopSamplerExpression,
   calculatePresentedFrameDelta,
   calculateStrictCounterDelta,
@@ -308,12 +307,12 @@ test("sampler expressions use the installed harness API", () => {
   assert.match(defaultSampler, /targetTrackId: "consumer-final"/);
   assert.match(defaultSampler, /mode: "visual"/);
   assert.match(defaultSampler, /armSampler/);
-  const telemetrySampler = buildStartSamplerExpression({
+  const telemetrySampler = buildArmSamplerExpression({
     mode: "telemetry",
     targetTrackId: "consumer-passive",
   });
   assert.match(telemetrySampler, /mode: "telemetry"/);
-  const withSourceFixture = buildStartSamplerExpression({
+  const withSourceFixture = buildArmSamplerExpression({
     sampleIntervalMs: 250,
     sourceFixture: {
       width: 426,
@@ -328,7 +327,7 @@ test("sampler expressions use the installed harness API", () => {
   assert.match(withSourceFixture, /"height":240/);
   assert.match(withSourceFixture, /"fps":15/);
   assert.match(withSourceFixture, /"markerSequenceModulus":2048/);
-  const withBinding = buildStartSamplerExpression({
+  const withBinding = buildArmSamplerExpression({
     targetTrackId: "consumer-final",
     mediaPathBinding: {
       producerId: "producer-final",
@@ -517,23 +516,23 @@ test("fixture builder rejects unsafe dimensions and cadence", () => {
     /width/,
   );
   assert.throws(
-    () => buildStartSamplerExpression({ sampleIntervalMs: 20 }),
+    () => buildArmSamplerExpression({ sampleIntervalMs: 20 }),
     /sampleIntervalMs/,
   );
   assert.throws(
-    () => buildStartSamplerExpression({ mode: "unknown" }),
+    () => buildArmSamplerExpression({ mode: "unknown" }),
     /mode/,
   );
   assert.throws(
     () =>
-      buildStartSamplerExpression({
+      buildArmSamplerExpression({
         sourceFixture: { width: 1280, height: 720, fps: 0 },
       }),
     /sourceFixture\.fps/,
   );
   assert.throws(
     () =>
-      buildStartSamplerExpression({
+      buildArmSamplerExpression({
         mediaPathBinding: { producerId: "only-one-field" },
       }),
     /mediaPathBinding/,

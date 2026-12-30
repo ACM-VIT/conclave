@@ -4,27 +4,27 @@ const CONCLAVE_BOT_USER_ID = "conclave-assistant";
 const CONCLAVE_BOT_DISPLAY_NAME = "Conclave";
 const CONCLAVE_INTERRUPTED_MESSAGE = "Conclave was interrupted.";
 
-export type ActiveConclaveAnswers = Map<string, { channelId: string }>;
+export type UnfinishedConclaveAnswers = Map<string, { channelId: string }>;
 
 export const trackConclaveAnswerPacket = (
-  activeAnswers: ActiveConclaveAnswers,
+  unfinishedAnswers: UnfinishedConclaveAnswers,
   packet: { id: string; channelId: string; done: boolean },
 ): void => {
   if (packet.done) {
-    activeAnswers.delete(packet.id);
+    unfinishedAnswers.delete(packet.id);
     return;
   }
 
-  activeAnswers.set(packet.id, { channelId: packet.channelId });
+  unfinishedAnswers.set(packet.id, { channelId: packet.channelId });
 };
 
-export const interruptActiveConclaveAnswers = (
+export const interruptUnfinishedConclaveAnswers = (
   io: SocketIOServer,
-  activeAnswers: ActiveConclaveAnswers,
+  unfinishedAnswers: UnfinishedConclaveAnswers,
 ): void => {
   const timestamp = Date.now();
 
-  for (const [id, answer] of activeAnswers) {
+  for (const [id, answer] of unfinishedAnswers) {
     io.to(answer.channelId).emit("conclaveMessage", {
       id,
       userId: CONCLAVE_BOT_USER_ID,
@@ -36,5 +36,5 @@ export const interruptActiveConclaveAnswers = (
     });
   }
 
-  activeAnswers.clear();
+  unfinishedAnswers.clear();
 };

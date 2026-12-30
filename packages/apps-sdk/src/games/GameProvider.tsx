@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import type { Socket } from "socket.io-client";
 import type {
+  GameAiConsent,
   GameCatalogEntry,
   GameConfig,
   GameContextValue,
@@ -77,6 +78,7 @@ export type GameProviderProps = {
   user?: GameUser;
   isAdmin?: boolean;
   isReadOnly?: boolean;
+  aiConsent?: GameAiConsent;
   children: React.ReactNode;
 };
 
@@ -85,6 +87,7 @@ export function GameProvider({
   user,
   isAdmin = false,
   isReadOnly = false,
+  aiConsent,
   children,
 }: GameProviderProps) {
   const [catalog, setCatalog] = useState<GameCatalogEntry[]>([]);
@@ -92,14 +95,20 @@ export function GameProvider({
   const [view, setView] = useState<unknown>(null);
   const [vote, setVote] = useState<GameVote | null>(null);
   const [selfId, setSelfId] = useState<string | null>(null);
-  const activeGameIdRef = useRef<string | null>(null);
-  const pendingStart = useRef<AbortController | null>(null);
+  const activeGameRef = useRef<GamePublicState | null>(null);
+  const pendingStart = useRef<{ attempt: AbortController; isAsking: boolean } | null>(null);
   useEffect(() => () => {
-    pendingStart.current?.abort();
+    pendingStart.current?.attempt.abort();
     pendingStart.current = null;
   }, [socket]);
 
   const userId = selfId ?? user?.id ?? null;
+
+  const showGame = useCallback((game: GamePublicState) => {
+    activeGameRef.current = game;
+    setPublicState(game);
+    if (!game.finished && pendingStart.current?.isAsking) pendingStart.current.attempt.abort();
+  }, []);
 
   const applySnapshot = useCallback((state: unknown) => {
     if (!state || typeof state !== "object") return;
@@ -114,16 +123,15 @@ export function GameProvider({
       setSelfId(record.selfId);
     }
     if (record.active && isPublicState(record.public)) {
-      activeGameIdRef.current = record.public.gameId;
-      setPublicState(record.public);
+      showGame(record.public);
       setView(record.view ?? null);
     } else {
-      activeGameIdRef.current = null;
+      activeGameRef.current = null;
       setPublicState(null);
       setView(null);
     }
     setVote((record.vote as GameVote | null) ?? null);
-  }, []);
+  }, [showGame]);
 
   const refresh = useCallback(() => {
     if (!socket) return;
@@ -143,29 +151,27 @@ export function GameProvider({
       setView(null);
       setVote(null);
       setSelfId(null);
-      activeGameIdRef.current = null;
+      activeGameRef.current = null;
       return;
     }
 
     const onSnapshot = (state: unknown) => applySnapshot(state);
 
     const onState = (state: unknown) => {
-      if (!isPublicState(state)) return;
-      activeGameIdRef.current = state.gameId;
-      setPublicState(state);
+      if (isPublicState(state)) showGame(state);
     };
     const onView = (payload: unknown) => {
       if (!payload || typeof payload !== "object") return;
       const record = payload as { gameId?: unknown; view?: unknown };
       if (
         typeof record.gameId === "string" &&
-        record.gameId === activeGameIdRef.current
+        record.gameId === activeGameRef.current?.gameId
       ) {
         setView(record.view ?? null);
       }
     };
     const onEnded = () => {
-      activeGameIdRef.current = null;
+      activeGameRef.current = null;
       setPublicState(null);
       setView(null);
       setVote(null);
@@ -190,7 +196,7 @@ export function GameProvider({
       socket.off("game:vote", onVote);
       socket.off("connect", refresh);
     };
-  }, [socket, refresh, applySnapshot]);
+  }, [socket, refresh, applySnapshot, showGame]);
 
   const startGame = useCallback(
     async (gameId: string, options?: GameConfig): Promise<GameMoveResult> => {
@@ -200,21 +206,36 @@ export function GameProvider({
       if (!socket?.connected) return { success: false, error: "Not connected" };
       if (pendingStart.current) return { success: false, error: "A game is already starting" };
       const attempt = new AbortController();
-      pendingStart.current = attempt;
+      const start = { attempt, isAsking: false };
+      pendingStart.current = start;
       try {
-        return await emitWithAck<GameMoveResult>(
-          socket,
-          "game:start",
-          { gameId, options },
-          { success: false, error: "Timed out" },
-          START_GAME_ACK_TIMEOUT_MS,
-          {signal: attempt.signal, interrupted: {success: false, error: "Game start interrupted. Try again."}},
-        );
+        for (;;) {
+          const agreedCompanies = aiConsent?.questionCompanies();
+          const response = await emitWithAck<GameMoveResult>(
+            socket,
+            "game:start",
+            { gameId, options, agreedCompanies },
+            { success: false, error: "Timed out" },
+            START_GAME_ACK_TIMEOUT_MS,
+            {signal: attempt.signal, interrupted: {success: false, error: "Game start interrupted. Try again."}},
+          );
+          if (response.success || !aiConsent || !agreedCompanies) return response;
+          start.isAsking = true;
+          const answer = await aiConsent.agreeToStart(response, agreedCompanies, attempt.signal);
+          start.isAsking = false;
+          if (answer === "not_asked") return response;
+          if (answer === "declined") return { success: false, cancelled: true };
+        }
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "Something went wrong",
+        };
       } finally {
-        if (pendingStart.current === attempt) pendingStart.current = null;
+        if (pendingStart.current === start) pendingStart.current = null;
       }
     },
-    [socket, isReadOnly],
+    [aiConsent, socket, isReadOnly],
   );
 
   const endGame = useCallback(async (): Promise<GameMoveResult> => {
@@ -222,7 +243,7 @@ export function GameProvider({
       return { success: false, error: "Observer mode is read-only" };
     }
     if (!socket) return { success: false, error: "Not connected" };
-    const attempt = pendingStart.current;
+    const attempt = pendingStart.current?.attempt;
     const result = await emitWithAck<GameMoveResult>(
       socket,
       "game:end",
@@ -252,16 +273,21 @@ export function GameProvider({
         return { success: false, error: "Observer mode is read-only" };
       }
       if (!socket) return { success: false, error: "Not connected" };
-      const gameId = activeGameIdRef.current;
-      if (!gameId) return { success: false, error: "No active game" };
+      const game = activeGameRef.current;
+      if (!game) return { success: false, error: "No active game" };
       return emitWithAck<GameMoveResult>(
         socket,
         "game:move",
-        { gameId, type, payload },
+        {
+          gameId: game.gameId,
+          type,
+          payload,
+          agreedCompanies: game.answersGoTo && aiConsent?.answerCompanies(game.instanceId),
+        },
         { success: false, error: "Timed out" },
       );
     },
-    [socket, isReadOnly],
+    [aiConsent, socket, isReadOnly],
   );
 
   const openVote = useCallback(

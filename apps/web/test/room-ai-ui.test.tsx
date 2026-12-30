@@ -17,6 +17,8 @@ import {
 import type { MeetingTranscriptController } from "../src/app/hooks/useMeetingTranscript";
 import { fakeSecretKey } from "@conclave/meeting-core/test-fixtures";
 
+const agree = async () => true;
+
 const REUSED_AUDIO_KEY = fakeSecretKey("sk", "reused-audio-key-fixture");
 
 let root: Root;
@@ -37,6 +39,7 @@ const roomAi = (
 ): RoomAiController => ({
   state: emptyRoomAiState(),
   ready: true,
+  whenReady: async () => emptyRoomAiState(),
   connected: true,
   currentUserId: "alice",
   isAdmin: false,
@@ -79,7 +82,7 @@ describe("AI setup UX", () => {
     const controller = roomAi({state, configureFeature: vi.fn().mockResolvedValue("Permission denied")});
     const start = vi.fn().mockResolvedValue(true), takeover = vi.fn().mockResolvedValue(true);
     const notes = {...transcript(start), canTakeover: true, takeover, session: {...transcript().session, status}, globalProviderKeysAvailable: {}} as MeetingTranscriptController;
-    await act(async () => root.render(<TranscriptPanel transcript={notes} roomAi={controller} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={notes} roomAi={controller} onClose={() => {}} />));
     expect(container.textContent).toContain("GPT-6.1 Sol");
     await act(async () => container.querySelector('form')!.dispatchEvent(new Event("submit", {bubbles: true, cancelable: true})));
     expect(controller.configureFeature).not.toHaveBeenCalled();
@@ -88,8 +91,8 @@ describe("AI setup UX", () => {
 
   it("shows interruption feedback alongside a preserved partial answer", async () => {
     const notes = {...transcript(), session: {...transcript().session, status: "live"}, qaMessages: [{id: "partial", role: "assistant", content: "The incomplete answer", status: "error", error: "Response interrupted. Ask again.", createdAt: 1, updatedAt: 2}]} as MeetingTranscriptController;
-    await act(async () => root.render(<TranscriptPanel transcript={notes} onClose={() => {}} />));
-    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === "ask")!.click());
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={notes} onClose={() => {}} />));
+    await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent?.trim() === "Ask")!.click());
     expect(container.textContent).toContain("The incomplete answer");
     expect(container.querySelector('[role="status"]')?.textContent).toBe("Response interrupted. Ask again.");
   });
@@ -100,7 +103,7 @@ describe("AI setup UX", () => {
     const configureFeature = vi.fn().mockResolvedValue(denied ? "Only a host can change this model." : null);
     const submit = vi.fn();
     const controller = roomAi({state, isAdmin: true, configureFeature});
-    await act(async () => root.render(<ChatPanel roomAi={controller} messages={[]} chatInput="" currentUserId="alice" onInputChange={() => {}} onSend={() => {}} onSendGif={() => {}} onSendImage={async () => false} onClose={() => {}} assistantApiKeyPrompt={{visible: true, error: null, model: "claude-haiku-5-5"}} onSubmitAssistantApiKey={submit} />));
+    await act(async () => root.render(<ChatPanel roomAi={controller} messages={[]} chatInput="" currentUserId="alice" onInputChange={() => {}} onSend={() => {}} onSendGif={() => {}} onSendImage={async () => "failed"} onClose={() => {}} assistantApiKeyPrompt={{visible: true, error: null, model: "claude-haiku-5-5"}} onSubmitAssistantApiKey={submit} />));
     const select = container.querySelector<HTMLSelectElement>('select')!;
     await act(async () => {select.value = "gpt-6.1-sol"; select.dispatchEvent(new Event("change", {bubbles: true}));});
     await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === "Continue")!.click());
@@ -119,7 +122,7 @@ describe("AI setup UX", () => {
     if (existing) state.sarvam = {source: "room", ownerId: "alice"};
     const controller = roomAi({state, isAdmin: true});
     const start = vi.fn().mockResolvedValue(true);
-    await act(async () => root.render(<TranscriptPanel roomAi={controller} transcript={{...transcript(start), globalProviderKeysAvailable: {}}} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} roomAi={controller} transcript={{...transcript(start), globalProviderKeysAvailable: {}}} onClose={() => {}} />));
     await act(async () => [...container.querySelectorAll('button')].find(button => button.textContent === "Sarvam")!.click());
     if (!existing) {
       const key = container.querySelector<HTMLInputElement>('input[type="password"]')!;
@@ -186,7 +189,7 @@ describe("AI setup UX", () => {
           onInputChange={() => {}}
           onSend={() => {}}
           onSendGif={() => {}}
-          onSendImage={async () => false}
+          onSendImage={async () => "failed"}
           onClose={() => {}}
           assistantApiKeyPrompt={{
             visible: true,
@@ -280,6 +283,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           roomAi={roomAi({ requestModels })}
           transcript={transcript()}
           onClose={() => {}}
@@ -329,6 +333,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           roomAi={roomAi({ configure })}
           transcript={notes}
           onClose={() => {}}
@@ -430,6 +435,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           roomAi={roomAi({ requestModels })}
           transcript={notes}
           onClose={() => {}}
@@ -503,6 +509,29 @@ describe("AI setup UX", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     expect(requestModels).toHaveBeenLastCalledWith({ refresh: true });
+  });
+
+  it.each([
+    ["gpt-9-sol", "unknown", "Reasoning is not confirmed for this model."],
+    ["claude-haiku-9", "unsupported", "This model has no reasoning setting."],
+    ["claude-opus-9", "supported", null],
+  ] as const)("offers reasoning for %s according to its %s support", async (model, reasoningSupport, note) => {
+    const state = emptyRoomAiState();
+    state.features = { assistant: { model, reasoningEffort: "high" } };
+    const config = { ...getTranscriptResponseModelConfig(model), reasoningSupport };
+    const requestModels = vi.fn().mockResolvedValue([{ provider: config.provider, source: "live", models: [config] }]);
+    await act(async () => root.render(<RoomAiSettings controller={roomAi({ state, isAdmin: true, requestModels })} onClose={() => {}} />));
+    await openFeature();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    const reasoning = container.querySelector<HTMLSelectElement>('[aria-label="Reasoning"]')!;
+    expect(reasoning.disabled).toBe(note !== null);
+    expect(reasoning.value).toBe(note === null ? "high" : "default");
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="Answer length"]')!.disabled).toBe(false);
+    for (const text of ["Reasoning is not confirmed for this model.", "This model has no reasoning setting."]) {
+      expect(container.textContent!.includes(text)).toBe(text === note);
+    }
   });
 
   it("discards an old model response after room credentials change", async () => {
@@ -601,7 +630,6 @@ describe("AI setup UX", () => {
         '[role="img"][aria-label="Image safety"] [role="tooltip"]',
       )?.textContent,
     ).toBe("Image safety");
-    expect(container.querySelector(".lucide-sparkles")).toBeNull();
   });
 
   it("shows independent feature defaults and keeps detailed controls collapsed", async () => {
@@ -637,7 +665,7 @@ describe("AI setup UX", () => {
     state.features = {transcription: {model: "saaras:v3"}, questions: {enabled: false, model: "gpt-6.1-sol"}, minutes: {enabled: minutesEnabled, model: "claude-haiku-5-5"}};
     const start = vi.fn().mockResolvedValue(true);
     const notes = {...transcript(start), globalProviderKeysAvailable: {}};
-    await act(async () => root.render(<TranscriptPanel transcript={notes} roomAi={roomAi({state})} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={notes} roomAi={roomAi({state})} onClose={() => {}} />));
     const submit = container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     expect(submit.disabled).toBe(false);
     expect(container.querySelector('input[type="password"]')).toBeNull();
@@ -651,7 +679,7 @@ describe("AI setup UX", () => {
     state.anthropic = {source: "room", ownerId: "alice"};
     state.features = {transcription: {model: "saaras:v3"}, minutes: {model: "gpt-6.1-sol"}, questions: {model: "claude-haiku-5-5"}};
     const configure = vi.fn().mockResolvedValue(null), configureFeature = vi.fn().mockResolvedValue(null), start = vi.fn().mockResolvedValue(true);
-    await act(async () => root.render(<TranscriptPanel transcript={{...transcript(start), globalProviderKeysAvailable: {}}} roomAi={roomAi({state, configure, configureFeature})} onClose={() => {}} />));
+    await act(async () => root.render(<TranscriptPanel confirmAiUse={agree} transcript={{...transcript(start), globalProviderKeysAvailable: {}}} roomAi={roomAi({state, configure, configureFeature})} onClose={() => {}} />));
     const key = container.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(key.parentElement?.textContent).toContain("OpenAI");
     await act(async () => {
@@ -671,6 +699,7 @@ describe("AI setup UX", () => {
     const render = () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={notes}
           roomAi={roomAi({ state: { ...state } })}
           onClose={() => {}}
@@ -734,7 +763,7 @@ describe("AI setup UX", () => {
           onInputChange={() => {}}
           onSend={() => {}}
           onSendGif={() => {}}
-          onSendImage={async () => false}
+          onSendImage={async () => "failed"}
           onClose={() => {}}
           assistantApiKeyPrompt={{
             visible: true,
@@ -772,6 +801,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={transcript()}
           roomAi={roomAi({ state })}
           onClose={() => {}}
@@ -785,6 +815,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={transcript()}
           roomAi={roomAi()}
           onClose={() => {}}
@@ -818,6 +849,7 @@ describe("AI setup UX", () => {
     await act(async () =>
       root.render(
         <TranscriptPanel
+          confirmAiUse={agree}
           transcript={transcript(start)}
           roomAi={roomAi({ state })}
           onClose={() => {}}

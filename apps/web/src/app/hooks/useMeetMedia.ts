@@ -28,6 +28,7 @@ import {
   hasBrowserMediaEmergencyEvidence,
 } from "../lib/connection-quality-policy";
 import { clampMeetVolume, DEFAULT_MEET_VOLUME } from "../lib/meet-volume";
+import { holdAudioContext } from "../lib/audio-context-hold";
 import { applyAudioOutputDevice } from "../lib/audio-output";
 import {
   getUserMediaWithTimeout as captureMediaWithTimeout,
@@ -41,6 +42,7 @@ import {
   isCaptureReleased,
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
+import { captureOrDefault } from "../lib/picked-device";
 import { installProducer } from "../lib/producer-slot";
 import type { DeviceIntentStore } from "../lib/device-intent";
 import { deviceClaims, type DeviceClaim } from "../lib/device-claim";
@@ -135,6 +137,7 @@ interface UseMeetMediaOptions {
   isMuted: boolean;
   setIsMuted: (value: boolean) => void;
   isCameraOff: boolean;
+  isCameraHeldBack?: boolean;
   setIsCameraOff: (value: boolean) => void;
   cameraDisabled?: boolean;
   microphoneUnmuteDisabled?: boolean;
@@ -269,7 +272,7 @@ const isPublishEmergencyProfile = (
   stats: ConnectionQualityStats | null | undefined,
   browserNetwork: ReturnType<typeof getBrowserNetworkSnapshot>,
 ) =>
-  hasBrowserMediaEmergencyEvidence(browserNetwork) ||
+  hasBrowserMediaEmergencyEvidence(browserNetwork, stats?.rtcPublishQuality) ||
   (stats?.publishEmergencyMode === true &&
     stats.publishAdaptationQuality !== "good");
 
@@ -290,6 +293,7 @@ const hasInputDeviceId = (
 const getFallbackInputDeviceId = (devices: readonly MediaDeviceInfo[]) =>
   devices.find((device) => device.label && device.deviceId)?.deviceId;
 
+const NOTIFICATION_REVERB_SECONDS = 0.9;
 const TOGGLE_MUTE_STRICT_ACK_TIMEOUT_MS = 5000;
 const TOGGLE_MUTE_FAST_ACK_TIMEOUT_MS = 1500;
 const TOGGLE_MUTE_BACKGROUND_ACK_TIMEOUT_MS = 3000;
@@ -516,6 +520,7 @@ export function useMeetMedia({
   isMuted,
   setIsMuted,
   isCameraOff,
+  isCameraHeldBack = false,
   setIsCameraOff,
   cameraDisabled = false,
   microphoneUnmuteDisabled = false,
@@ -594,6 +599,8 @@ export function useMeetMedia({
   const applyLatestCameraQualitySettingsRef = useRef<
     (signature: string) => Promise<void>
   >(async () => {});
+  const isCameraHeldBackRef = useRef(isCameraHeldBack);
+  const hasDeferredCameraUpdateRef = useRef(false);
   const applyLatestScreenShareQualitySettingsRef = useRef<
     (signature: string) => Promise<void>
   >(async () => {});
@@ -990,8 +997,9 @@ export function useMeetMedia({
         if (ctxWithReverb.__notificationReverb) {
           return ctxWithReverb.__notificationReverb;
         }
-        const seconds = 0.9;
-        const length = Math.floor(audioContext.sampleRate * seconds);
+        const length = Math.floor(
+          audioContext.sampleRate * NOTIFICATION_REVERB_SECONDS,
+        );
         const impulse = audioContext.createBuffer(
           2,
           length,
@@ -1095,24 +1103,20 @@ export function useMeetMedia({
         const peak = basePeak * notificationVolume;
 
         let cursor = now;
+        let lastNoteEnd = now;
         notes.forEach((note, index) => {
           const notePeak = peak * (1 - index * 0.08);
           playVoice(note.freq, cursor, note.dur, notePeak, lowpass);
+          lastNoteEnd = Math.max(lastNoteEnd, cursor + note.dur);
           cursor += stride;
         });
+        return lastNoteEnd + NOTIFICATION_REVERB_SECONDS - audioContext.currentTime;
       };
 
-      if (audioContext.state === "suspended") {
-        audioContext
-          .resume()
-          .then(() => {
-            playPattern();
-          })
-          .catch(() => {});
-        return;
-      }
-
-      playPattern();
+      const hold = holdAudioContext(audioContext);
+      hold.ready.then(playPattern).then((seconds) => {
+        window.setTimeout(hold.release, seconds * 1000);
+      }, hold.release);
     },
     [getAudioContext, notificationVolume]
   );
@@ -1120,9 +1124,8 @@ export function useMeetMedia({
   const primeAudioOutput = useCallback(() => {
     const audioContext = getAudioContext();
     if (!audioContext) return;
-    if (audioContext.state === "suspended") {
-      audioContext.resume().catch(() => {});
-    }
+    const hold = holdAudioContext(audioContext);
+    hold.ready.then(hold.release, hold.release);
   }, [getAudioContext]);
 
   const emitToggleMedia = useCallback(
@@ -1599,6 +1602,29 @@ export function useMeetMedia({
   const getUserMediaWithTimeout = useCallback(
     (...args: Parameters<typeof captureMediaWithTimeout>) => captureFor("queue", ...args),
     [captureFor],
+  );
+  const inputPicksRef = useRef({ audio: 0, video: 0 });
+  const openDevices = useCallback(
+    async (
+      holder: CameraCaptureHolder,
+      constraints: MediaStreamConstraints,
+      options: Parameters<typeof captureMediaWithTimeout>[1],
+      stillWanted: () => boolean,
+    ) => {
+      const picks = { ...inputPicksRef.current };
+      const { stream, replacement } = await captureOrDefault(
+        constraints,
+        (next) => captureFor(holder, next, options),
+        stillWanted,
+      );
+      if (replacement && picks[replacement.kind] === inputPicksRef.current[replacement.kind]) {
+        const { kind, missingId, deviceId } = replacement;
+        const select = kind === "audio" ? setSelectedAudioInputDeviceId : setSelectedVideoInputDeviceId;
+        select((current) => (current === missingId ? deviceId : current));
+      }
+      return stream;
+    },
+    [captureFor, setSelectedAudioInputDeviceId, setSelectedVideoInputDeviceId],
   );
   useEffect(() => {
     let cameraChosenNow = deviceIntents.get().video.chosen;
@@ -2245,7 +2271,7 @@ export function useMeetMedia({
           video: videoConstraintsForRequest,
         });
 
-        return captureFor(
+        return openDevices(
           "requester",
           {
             audio: audioConstraints,
@@ -2256,12 +2282,14 @@ export function useMeetMedia({
             timeoutMs: MEDIA_CAPTURE_PERMISSION_TIMEOUT_MS,
             generation,
           },
+          () => (requestAudio ? claimIsCurrent(audioClaim) : claimHolds(videoClaim)),
         );
       };
       const { streams: acquiredStreams, failures } = await acquireLocalTracks({
         audio: shouldRequestAudio,
         video: shouldRequestVideo,
         request: requestTracks,
+        stillWanted: (device) => (device === "audio" ? claimIsCurrent(audioClaim) : claimHolds(videoClaim)),
       });
       const acquiredTracks = acquiredStreams.flatMap((stream) =>
         stream.getTracks().filter((track) => track.readyState === "live"),
@@ -2367,7 +2395,7 @@ export function useMeetMedia({
     attachLocalVideoTrackHandlers,
     buildAudioConstraints,
     buildVideoConstraints,
-    captureFor,
+    openDevices,
     prepareAudioPublishTrack,
     localStreamRef,
     permissionHintTimeoutRef,
@@ -2378,13 +2406,19 @@ export function useMeetMedia({
 
   const handleAudioInputDeviceChange = useCallback(
     async (deviceId: string) => {
+      const pick = (inputPicksRef.current.audio += 1);
       setSelectedAudioInputDeviceId(deviceId);
 
       if (connectionState !== "joined") return;
+      const liveMicrophone = () => getFirstLiveTrack(localStreamRef.current?.getAudioTracks() ?? []);
+      const microphoneInUse = () => {
+        const producer = audioProducerRef.current;
+        return microphoneChosen() || Boolean(producer && !producer.closed) || Boolean(liveMicrophone());
+      };
       const generation = captureGeneration();
       const switchHolds = () => generation === captureGeneration() && !mediaOperationsDisposedRef.current;
       await runMicTrackOperation(async () => {
-        if (!switchHolds()) return;
+        if (!switchHolds() || !microphoneInUse()) return;
 
         const stagedTracks = new Set<MediaStreamTrack>();
         const stopPendingTracks = () => {
@@ -2405,11 +2439,11 @@ export function useMeetMedia({
           const audioTracks = newStream.getAudioTracks();
           for (const track of audioTracks) stagedTracks.add(track);
           const rawAudioTrack = audioTracks[0];
-          if (!rawAudioTrack || !switchHolds()) return;
+          if (!rawAudioTrack || !switchHolds() || !microphoneInUse()) return;
 
           const newAudioTrack = await prepareAudioPublishTrack(rawAudioTrack, generation);
           stagedTracks.add(newAudioTrack);
-          if (!switchHolds()) return;
+          if (!switchHolds() || !microphoneInUse()) return;
 
           setNoiseCancellationTrackEnabled(newAudioTrack, microphoneChosen());
           const previousStream = localStreamRef.current;
@@ -2437,6 +2471,10 @@ export function useMeetMedia({
         } catch (err) {
           if (switchHolds() && !isCaptureReleased(err)) {
             logCallError("[Meets] Failed to switch audio input device", err);
+            if (pick !== inputPicksRef.current.audio) return;
+            const kept = liveMicrophone();
+            const keptId = kept && (getNoiseCancellationSourceTrack(kept) ?? kept).getSettings().deviceId;
+            if (keptId) setSelectedAudioInputDeviceId((current) => (current === deviceId ? keptId : current));
           }
         } finally {
           stopPendingAudioInputSwitchRef.current = null;
@@ -2463,6 +2501,7 @@ export function useMeetMedia({
 
   const handleVideoInputDeviceChange = useCallback(
     async (deviceId: string) => {
+      const pick = (inputPicksRef.current.video += 1);
       if (connectionState !== "joined") return;
       if (!deviceIntents.get().video.chosen) return;
 
@@ -2558,6 +2597,9 @@ export function useMeetMedia({
           if (claimHolds(claim)) settleClaim(claim, true);
           if (isCaptureReleased(err)) return;
           logCallError("[Meets] Failed to switch video input device", err);
+          if (pick !== inputPicksRef.current.video) return;
+          const keptId = getFirstLiveTrack(localStreamRef.current?.getVideoTracks() ?? [])?.getSettings().deviceId;
+          if (keptId) setSelectedVideoInputDeviceId((current) => (current === deviceId ? keptId : current));
         }
       });
     },
@@ -2573,6 +2615,7 @@ export function useMeetMedia({
       handleLocalTrackEnded,
       videoProducerRef,
       setLocalStream,
+      setSelectedVideoInputDeviceId,
       buildVideoConstraints,
       localStreamRef,
       waitForPreferredVideoPublishTrack,
@@ -3140,14 +3183,18 @@ export function useMeetMedia({
       forceCaptureRefresh = false,
     ): Promise<void> => {
       const requestedIn = captureGeneration();
-      return runCameraTrackOperation(() =>
-        performVideoQualityUpdate(
+      return runCameraTrackOperation(async () => {
+        if (isCameraHeldBackRef.current) {
+          hasDeferredCameraUpdateRef.current = true;
+          return;
+        }
+        await performVideoQualityUpdate(
           quality,
           networkProfileOverride,
           forceCaptureRefresh,
           requestedIn,
-        ),
-      );
+        );
+      });
     },
     [performVideoQualityUpdate, runCameraTrackOperation],
   );
@@ -3160,6 +3207,13 @@ export function useMeetMedia({
     if (connectionState !== "joined" || isCameraOff) return;
     await updateVideoQuality(videoQualityRef.current, undefined, true);
   };
+
+  useEffect(() => {
+    isCameraHeldBackRef.current = isCameraHeldBack;
+    if (isCameraHeldBack || !hasDeferredCameraUpdateRef.current) return;
+    hasDeferredCameraUpdateRef.current = false;
+    void cameraQualitySettingsQueueRef.current?.request("deferred");
+  }, [isCameraHeldBack]);
 
   applyLatestScreenShareQualitySettingsRef.current = async () => {
     const producer = screenProducerRef.current;
@@ -3238,6 +3292,7 @@ export function useMeetMedia({
       const claim = claimDevice("video");
       if (
         isObserverMode ||
+        isCameraHeldBackRef.current ||
         isMediaRecoveryBlocked() ||
         !claimHolds(claim) ||
         cameraRecoveryInFlightRef.current ||
@@ -3654,13 +3709,15 @@ export function useMeetMedia({
         }
 
         if (!audioTrack) {
-          const stream = await getUserMediaWithTimeout(
+          const stream = await openDevices(
+            "queue",
             { audio: buildAudioConstraints(selectedAudioInputDeviceId) },
             {
               label: "microphone unmute",
               timeoutMs: MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
               generation: claim.generation,
             },
+            () => claimHolds(claim),
           );
           const rawAudioTrack = stream.getAudioTracks()[0];
 
@@ -3757,6 +3814,7 @@ export function useMeetMedia({
     claimHolds,
     settleClaim,
     selectedAudioInputDeviceId,
+    openDevices,
     prepareAudioPublishTrack,
     stopLocalTrack,
     buildAudioConstraints,
@@ -3949,13 +4007,20 @@ export function useMeetMedia({
         const originalAudioTrack = audioTrack;
 
         if (!audioTrack || audioTrack.readyState !== "live") {
-          const stream = await getUserMediaWithTimeout(
+          if (!claimIsCurrent(claim)) {
+            if (microphoneChosen()) requestAudioProducerRecovery();
+            return;
+          }
+          if (!microphoneChosen() && !mediaState.hasAudioPermission) return;
+          const stream = await openDevices(
+            "queue",
             { audio: buildAudioConstraints(selectedAudioInputDeviceId) },
             {
               label: "microphone producer recovery",
               timeoutMs: MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
               generation,
             },
+            () => recoveryHolds() && claimIsCurrent(claim),
           );
           audioTrack = stream.getAudioTracks()[0] ?? null;
           createdTrack = audioTrack;
@@ -4079,6 +4144,7 @@ export function useMeetMedia({
     localStream,
     isMediaRecoveryBlocked,
     selectedAudioInputDeviceId,
+    openDevices,
     prepareAudioPublishTrack,
     stopLocalTrack,
     buildAudioConstraints,
@@ -4381,13 +4447,15 @@ export function useMeetMedia({
         await openSendPath();
         if (!claimHolds(claim)) return;
 
-        const stream = await getUserMediaWithTimeout(
+        const stream = await openDevices(
+          "queue",
           { video: buildVideoConstraints() },
           {
             label: "camera toggle",
             timeoutMs: MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
             generation: claim.generation,
           },
+          () => claimHolds(claim),
         );
         const videoTrack = stream.getVideoTracks()[0];
         createdTrack = videoTrack ?? null;
@@ -4535,6 +4603,7 @@ export function useMeetMedia({
     setMediaError,
     emitToggleCamera,
     waitForPreferredVideoPublishTrack,
+    openDevices,
     buildVideoConstraints,
     getPublishNetworkProfile,
     produceCameraTrackWithRawFallback,
@@ -5629,13 +5698,15 @@ export function useMeetMedia({
         );
 
         if (!videoTrack || videoTrack.readyState !== "live") {
-          const stream = await getUserMediaWithTimeout(
+          const stream = await openDevices(
+            "queue",
             { video: buildVideoConstraints() },
             {
               label: "camera producer recovery",
               timeoutMs: MEDIA_CAPTURE_RECOVERY_TIMEOUT_MS,
               generation: claim.generation,
             },
+            recoveryHolds,
           );
           videoTrack = stream.getVideoTracks()[0] ?? null;
           createdTrack = videoTrack;
@@ -5826,6 +5897,7 @@ export function useMeetMedia({
     localStreamRef,
     videoQualityRef,
     waitForPreferredVideoPublishTrack,
+    openDevices,
     buildVideoConstraints,
     getPublishNetworkProfile,
     produceCameraTrackWithRawFallback,

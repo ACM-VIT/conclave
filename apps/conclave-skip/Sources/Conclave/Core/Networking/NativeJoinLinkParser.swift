@@ -496,6 +496,8 @@ enum NativeJoinLinkParser {
         "privacy",
         "sfu-admin",
         "sign-in",
+        "support",
+        "terms",
 
         "schedule"
     ]

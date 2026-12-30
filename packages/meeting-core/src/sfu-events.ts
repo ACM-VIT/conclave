@@ -184,6 +184,7 @@ export const SFU_EVENTS = {
     setVideoQuality: "setVideoQuality",
     consumerTelemetry: "consumerTelemetry",
     webcamReceiverCapacityProof: "webcamReceiverCapacityProof",
+    webcamTopLayerDemand: "webcamTopLayerDemand",
 
     // Chat / reactions / hand / identity
     chatMessage: "chatMessage",

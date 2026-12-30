@@ -19,3 +19,5 @@ export const allowedAssetExtensions = new Set([
 ]);
 
 export const MAX_DISPLAY_NAME_LENGTH = 40;
+
+export const CONCLAVE_BOT_USER_ID = "conclave-assistant";

@@ -1,6 +1,7 @@
 import jwt, { type JwtPayload, type VerifyErrors } from "jsonwebtoken";
-import type { Server as SocketIOServer, Socket } from "socket.io";
+import type { Server as SocketIOServer } from "socket.io";
 import { config as defaultConfig } from "../../config/config.js";
+import type { SfuSocket } from "./socketData.js";
 
 /**
  * Claims minted by the web join route (apps/web api/sfu/join) when it signs
@@ -53,16 +54,12 @@ export const isNonJoinToken = (decoded: JwtPayload): boolean =>
   (decoded as { tokenUse?: unknown }).tokenUse !== undefined ||
   (decoded as { type?: unknown }).type !== undefined;
 
-// socket.io types `socket.data` as `any`; this pair is the single asserted
-// view of the auth slot. The middleware below is the only writer.
-type SocketAuthData = { user?: SfuAuthPayload };
-
 export const getSocketAuthUser = (
-  socket: Socket,
-): SfuAuthPayload | undefined => (socket.data as SocketAuthData).user;
+  socket: SfuSocket,
+): SfuAuthPayload | undefined => socket.data.user;
 
-const setSocketAuthUser = (socket: Socket, user: SfuAuthPayload): void => {
-  (socket.data as SocketAuthData).user = user;
+const setSocketAuthUser = (socket: SfuSocket, user: SfuAuthPayload): void => {
+  socket.data.user = user;
 };
 
 export const attachSocketAuth = (

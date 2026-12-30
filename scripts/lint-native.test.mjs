@@ -42,6 +42,64 @@ test("a two-value onChange fails only where Skip transpiles it", () => {
   assert.deepEqual(rules(source), ["1:two-value-on-change"]);
 });
 
+test("a property read under the outside label of a parameter fails", () => {
+  const source = [
+    "func attach(sessionId id: String, mount: Int) -> Bool {",
+    "    if id != sessionId { return false }",
+    "    return id == self.sessionId && start(sessionId: id)",
+    "}",
+    "init(name given: String) { name = given }",
+  ].join("\n");
+  assert.deepEqual(rules(source), ["2:label-hides-property", "5:label-hides-property"]);
+});
+
+test("labels that hide nothing pass", () => {
+  const source = [
+    "func rows(for id: String) { for row in rows { show(row) } }",
+    "func pick(at index: Int) -> Int { let at = index; return at }",
+    "func install(on host: Host) { host.mirror = { [weak self] on in self?.set(on) } }",
+    "func send(to user: String) { send(to: user); log(user.to, .to) }",
+    "func move(x: Int, _ y: Int) { x + y }",
+    "protocol Host { func attach(sessionId id: String) }",
+    "var sessionId: String { return sessionId }",
+  ].join("\n");
+  assert.deepEqual(rules(source), []);
+});
+
+test("a local name covers a label only inside its own scope", () => {
+  const reads = [
+    "func a(id value: Int) { rows.forEach { id in use(id) }; use(id) }",
+    "func b(id value: Int) { rows.forEach { (id: Int, _) in use(id) }; use(id) }",
+    "func c(id value: Int) { for id in rows { use(id) }; use(id) }",
+    "func d(id value: Int) { if let id = other { use(id) } else { use(id) } }",
+    "func e(id value: Int) { do { let id = 1; use(id) }; use(id) }",
+    "func f(id value: Int) { func inner(id: Int) { use(id) }; use(id) }",
+    "func g(id value: Int) { use(id); let id = 1; use(id) }",
+    "func h(id value: Int) { run { [id] in use(id) } }",
+    "func i(id value: Int) { let id = id; use(id) }",
+    "func j(id value: Int) { switch kind { case .one(let id): use(id); case .two: use(id) } }",
+    "func k(id value: Int) { run { for row in rows { use(id) } } }",
+    "func l(id value: Int) { run { [identity] in use(identity, id) } }",
+    "func m(id value: Int) { run { [identity = other] in use(identity, id) } }",
+    "func n(id value: Int) { rows.forEach { identity in use(identity, id) } }",
+    "func o(id value: Int) { let identity = 1; use(identity, id) }",
+  ];
+  for (const source of reads) assert.deepEqual(rules(source), ["1:label-hides-property"], source);
+});
+
+test("a local name under a label passes in its own scope", () => {
+  const source = [
+    "func a(item value: Int) { use(value); for item in [1] { use(item) } }",
+    "func b(item value: Int) { rows.map { item in item + 1 } }",
+    "func c(item value: Int) { guard let item = next() else { return }; use(item) }",
+    "func d(item value: Int) { if let item = next(), item > 0 { use(item) } }",
+    "func e(item value: Int) { switch kind { case .one(let item) where item > 0: use(item)\n default: break } }",
+    "func f(item value: Int) { let (item, other) = pair; use(item, other) }",
+    "func g(completion callback: () -> Void) { animate {} completion: { callback() } }",
+  ].join("\n");
+  assert.deepEqual(rules(source), []);
+});
+
 test("text inside strings and comments never fails a transpile rule", () => {
   const source = [
     'let a = "Character.isLetter is unavailable"',

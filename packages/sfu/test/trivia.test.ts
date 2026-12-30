@@ -89,6 +89,20 @@ describe("trivia game", () => {
     expect(byId.p3).toBe(0);
   });
 
+  it("keeps the correct answer out of every view until the reveal", () => {
+    const answered = triviaModule.onMove(
+      started(),
+      { playerId: "p2", type: "answer", payload: { choice: 1 } },
+      context(2_000),
+    );
+    expect(triviaModule.publicView(answered, context(2_000))).toMatchObject({ phase: "question", correctIndex: null });
+    expect(triviaModule.playerView(answered, "p2", context(2_000))).toMatchObject({ choice: 1, correct: null });
+
+    const revealed = triviaModule.onTick!(answered, context(21_000));
+    expect(triviaModule.publicView(revealed, context(21_000))).toMatchObject({ phase: "reveal", correctIndex: 0 });
+    expect(triviaModule.playerView(revealed, "p2", context(21_000))).toMatchObject({ choice: 1, correct: false });
+  });
+
   it("rejects answering outside the question phase", () => {
     const lobby = triviaModule.setup(context(0));
     expect(() =>

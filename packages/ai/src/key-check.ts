@@ -1,6 +1,6 @@
 import {
   AI_ENDPOINTS,
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   type AiEnvironment,
   type AiProvider,
 } from "@conclave/ai/models";
@@ -53,7 +53,7 @@ const checkTextProviderKey = async (
   if (catalog.status === 401) return { result: "rejected" };
   const answered = catalog.source === "live" || catalog.status === 403 || catalog.status === 429;
   if (!answered) return { result: "unreachable" };
-  const preferred = AI_RESPONSE_MODELS.find((model) => model.provider === provider)?.id;
+  const preferred = CURRENT_RESPONSE_MODELS.find((model) => model.provider === provider)?.id;
   const model = catalog.models.find((entry) => entry.id === preferred) ?? catalog.models[0];
   return { result: "accepted", model: model?.id ?? null };
 };

@@ -1,4 +1,5 @@
 import { vi, type Mock } from "vitest";
+import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import type { Env, Viewer } from "../transcript-worker/src/types";
 import { clicksPcm, noisePcm, pcmBase64, silencePcm, voicedPcm } from "./transcript-audio-fixtures";
@@ -164,7 +165,12 @@ export async function transcriptRoomRig(
   } as unknown as Viewer;
   room.viewers.set(viewer.socket, viewer);
   let model = transcriptModel;
-  const session = () => ({ transcriptModel: model, qaModel: "gpt-6.1-sol", transportMode: "sfu" });
+  const session = () => ({
+    transcriptModel: model,
+    qaModel: "gpt-6.1-sol",
+    transportMode: "sfu",
+    agreedCompanies: AI_CONSENT_COMPANIES,
+  });
   const start = (language?: string) =>
     room.startSession(viewer, { ...session(), type: "session.start", language });
   const switchTo = (language?: string | null) =>
@@ -186,8 +192,13 @@ export async function transcriptRoomRig(
   };
   const providerSockets = () => sockets.filter(({ url }) => /\/v1\/realtime|speech-to-text/.test(url));
   const savedTexts = () => room.segments.map(({ text }) => text);
-  const sentMessages = () =>
-    (viewer.socket.send as ReturnType<typeof vi.fn>).mock.calls.map(([raw]) => JSON.parse(raw));
+  const parsedMessages: ReturnType<typeof JSON.parse>[] = [];
+  const sentMessages = () => {
+    const { calls } = (viewer.socket.send as ReturnType<typeof vi.fn>).mock;
+    if (calls.length < parsedMessages.length) parsedMessages.length = 0;
+    for (const [raw] of calls.slice(parsedMessages.length)) parsedMessages.push(JSON.parse(raw));
+    return [...parsedMessages];
+  };
   const broadcastFinals = () =>
     sentMessages()
       .filter((message) => message.type === "segment.final")

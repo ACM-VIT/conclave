@@ -177,7 +177,7 @@ test("hardware identity is complete, deterministic, bucketed, and non-sensitive"
   assert.equal(hardwareIdentity.osRelease, "25.5.0");
   assert.equal(hardwareIdentity.hardwareIdentityId, repeated.hardwareIdentityId);
   assert.equal(Object.hasOwn(hardwareIdentity, "modelName"), false);
-  assert.equal(JSON.stringify(hardwareIdentity).includes("command line"), false);
+  assert.equal(JSON.stringify(hardwareIdentity).includes("must-not-be-persisted"), false);
   assert.match(hardwareIdentity.hardwareIdentityId, /^[a-f0-9]{64}$/);
 });
 

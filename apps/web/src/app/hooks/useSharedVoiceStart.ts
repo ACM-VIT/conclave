@@ -3,45 +3,50 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RoomAiController } from "./useRoomAi";
 
+export type VoiceKey = { apiKey: string; remember: boolean };
+
 export function useSharedVoiceStart(
   controller: RoomAiController,
   scope: string,
-  onReady: (key: string, remember: boolean) => void,
+  confirm: (signal: AbortSignal) => Promise<boolean>,
+  onReady: (key: VoiceKey | null) => void,
 ) {
-  const generation = useRef(0);
+  const attemptRef = useRef(new AbortController());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const cancel = useCallback(() => {
-    generation.current++;
+    attemptRef.current.abort();
     setPending(false);
     setError(null);
   }, []);
   useEffect(() => {
     cancel();
-    return () => {
-      generation.current++;
-    };
+    return () => attemptRef.current.abort();
   }, [scope, cancel]);
   const start = useCallback(
-    async (key: string, remember: boolean) => {
-      const attempt = ++generation.current;
-      setPending(true);
-      setError(null);
-      let failure: string | null;
-      try {
-        failure = await controller.configure("openai", key, null);
-      } catch {
-        failure = "Could not share the room key. Try again.";
+    async (key: VoiceKey | null) => {
+      cancel();
+      const attempt = new AbortController();
+      attemptRef.current = attempt;
+      if (!(await confirm(attempt.signal)) || attempt.signal.aborted) return;
+      if (key) {
+        setPending(true);
+        let failure: string | null;
+        try {
+          failure = await controller.configure("openai", key.apiKey, null);
+        } catch {
+          failure = "Could not share the room key. Try again.";
+        }
+        if (attempt.signal.aborted) return;
+        setPending(false);
+        if (failure) {
+          setError(failure);
+          return;
+        }
       }
-      if (attempt !== generation.current) return;
-      setPending(false);
-      if (failure) {
-        setError(failure);
-        return;
-      }
-      onReady(key, remember);
+      onReady(key);
     },
-    [controller, onReady],
+    [cancel, confirm, controller, onReady],
   );
   return { start, cancel, pending, error };
 }

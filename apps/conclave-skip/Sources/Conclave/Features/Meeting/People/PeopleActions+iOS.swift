@@ -9,6 +9,7 @@ enum PeopleActionText {
             sendPrivateMessage: ConclaveStrings.text("Send Private Message"),
             hideMessages: ConclaveStrings.format("Hide Messages from %@", name),
             showMessages: ConclaveStrings.format("Show Messages from %@", name),
+            report: ConclaveStrings.text("Report"),
             changeName: ConclaveStrings.text("Change Name\u{2026}"),
             lowerHand: ConclaveStrings.text("Lower Hand"),
             mute: ConclaveStrings.text("Mute"),
@@ -481,6 +482,7 @@ private struct PeopleStageConfirmationHost: ViewModifier {
         if let people {
             content.modifier(PeopleStageConfirmationDialog(people: people))
                 .modifier(PeopleLocalAudioSheet(people: people, stage: true))
+                .modifier(ReportSheetHost(report: people.report, host: .stage))
         } else {
             content
         }

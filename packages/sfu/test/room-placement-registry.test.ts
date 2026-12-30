@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { normalizeSfuRegion } from "../server/regions.js";
 import {
   LocalRoomRegistry,
-  hasUsableConfirmedLease,
   hasUsableLeaseDeadline,
   roomLeaseSafetyMarginMs,
-  type RoomOwnerRecord,
 } from "../server/roomRegistry.js";
 
 const ROOM = {
@@ -19,7 +18,7 @@ describe("room placement registry", () => {
     const registry = new LocalRoomRegistry({
       instanceId: "sfu-a",
       instanceUrl: "https://sfu-a.example",
-      region: "me-central",
+      region: normalizeSfuRegion("me-central")!,
       ttlMs: 45_000,
       placementTtlMs: 20_000,
       now: () => now++,
@@ -133,30 +132,8 @@ describe("room placement registry", () => {
 });
 
 describe("confirmed room lease fencing", () => {
-  const owner: RoomOwnerRecord = {
-    kind: "owner",
-    ...ROOM,
-    instanceId: "sfu-a",
-    instanceUrl: "https://sfu-a.example",
-    updatedAt: 1_000,
-    expiresAt: 46_000,
-  };
-
-  it("keeps an existing room only inside its last confirmed Redis lease", () => {
-    expect(hasUsableConfirmedLease(owner, 20_000, 15_000)).toBe(true);
-    expect(hasUsableConfirmedLease(owner, 31_000, 15_000)).toBe(false);
-  });
-
-  it("fences the old room before an outage can outlive the Redis TTL", () => {
-    expect(hasUsableConfirmedLease(owner, 45_999, 0)).toBe(true);
-    expect(hasUsableConfirmedLease(owner, 46_000, 0)).toBe(false);
-  });
-
   it("leaves at least one renewal cadence between local fencing and Redis expiry", () => {
-    const safetyMarginMs = roomLeaseSafetyMarginMs(45_000, 15_000);
-    expect(safetyMarginMs).toBe(30_000);
-    expect(hasUsableConfirmedLease(owner, 15_999, safetyMarginMs)).toBe(true);
-    expect(hasUsableConfirmedLease(owner, 16_000, safetyMarginMs)).toBe(false);
+    expect(roomLeaseSafetyMarginMs(45_000, 15_000)).toBe(30_000);
   });
 
   it("uses a monotonic deadline so wall-clock adjustments cannot extend a lease", () => {

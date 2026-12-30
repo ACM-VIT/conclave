@@ -214,7 +214,7 @@ it("tells the browser the same address the servers use", async () => {
 it("leaves someone else's copied voice alone when the address is unverified", async () => {
   const { createVoiceToken, voiceOwnerId } = await import("../src/lib/tts-voice");
   const { POST } = await import("../src/app/api/tts/voices/delete/route");
-  const token = await createVoiceToken({ voiceId: "clone", voiceName: "Victim", ownerId: voiceOwnerId(victim) });
+  const token = await createVoiceToken({ voiceId: "clone", voiceName: "Victim", ownerId: voiceOwnerId(victim), agreedCompanies: [] });
   const remove = async (cookie: string) => (await POST(request("/api/tts/voices/delete", cookie, { token }))).status;
   const deletions = () => sent.filter(({ url, method }) => url.endsWith("/voices/clone") && method === "DELETE").length;
   expect(await remove(await signIn("google", { sub: "attacker", email: victim, email_verified: false }))).toBe(403);

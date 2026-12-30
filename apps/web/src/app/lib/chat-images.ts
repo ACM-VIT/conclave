@@ -56,7 +56,7 @@ function isClipboardImageCandidate(file: Pick<File, "name" | "type">) {
   return file.type.startsWith("image/") || resolveChatImageType(file) !== null;
 }
 
-export function findClipboardImageFile(
+export function pickClipboardImagePreferringSupported(
   clipboardData: ClipboardImageData,
 ): File | null {
   const candidates: File[] = [];

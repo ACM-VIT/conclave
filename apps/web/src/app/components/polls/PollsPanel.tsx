@@ -16,6 +16,7 @@ import {
 } from "@conclave/apps-sdk/polls/web";
 import PanelNoticeSlot from "../PanelNoticeSlot";
 import { useConnectionRequest } from "../../hooks/useConnectionRequest";
+import PanelHeader from "../PanelHeader";
 
 const STROKE = 1.75;
 
@@ -77,18 +78,7 @@ export function PollsPanel({
       className="safe-area-pt safe-area-pb fixed right-0 top-0 bottom-0 z-40 flex w-full flex-col border-l border-white/10 bg-[#18181b] animate-panel-in sm:w-[360px]"
       style={{ fontFamily: "'PolySans Trial', sans-serif" }}
     >
-      <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-4 py-3">
-        <h2 className="text-[15px] font-semibold text-[#fafafa]">Polls</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close polls"
-          title="Close polls"
-          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-        >
-          <X size={18} strokeWidth={STROKE} />
-        </button>
-      </div>
+      <PanelHeader title="Polls" onClose={onClose} closeLabel="Close polls" closeTitle="Close polls" />
       <PanelNoticeSlot />
 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">

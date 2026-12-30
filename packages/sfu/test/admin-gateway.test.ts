@@ -22,7 +22,7 @@ describe("verifyAdminSocketToken", () => {
   it("accepts a validly signed, unexpired token", () => {
     const token = mint({ sub: "ops@example.com", exp: Date.now() + 60_000 });
     const result = verifyAdminSocketToken(token, SECRET);
-    expect(result).toEqual({ ok: true, subject: "ops@example.com" });
+    expect(result).toEqual({ ok: true });
   });
 
   it("rejects an expired token", () => {
@@ -56,12 +56,6 @@ describe("verifyAdminSocketToken", () => {
     expect(verifyAdminSocketToken("a.b", SECRET).ok).toBe(false);
     const token = mint({ sub: "x", exp: Date.now() + 60_000 });
     expect(verifyAdminSocketToken(token, "").ok).toBe(false);
-  });
-
-  it("falls back to a generic subject when sub is missing", () => {
-    const token = mint({ exp: Date.now() + 60_000 });
-    const result = verifyAdminSocketToken(token, SECRET);
-    expect(result).toEqual({ ok: true, subject: "operator" });
   });
 });
 

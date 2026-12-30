@@ -3,7 +3,7 @@ import {
   AI_PROVIDERS,
   getProviderApiKey,
   isProviderApiKey,
-  AI_RESPONSE_MODELS,
+  CURRENT_RESPONSE_MODELS,
   getResponseProvider,
   isResponseModel,
   LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS,
@@ -24,7 +24,7 @@ const isTextProvider = (provider: string): provider is AiTextProvider =>
   provider === "openai" || provider === "anthropic";
 
 const defaultTextModel = (provider: AiTextProvider): string =>
-  AI_RESPONSE_MODELS.find((model) => model.provider === provider)!.id;
+  CURRENT_RESPONSE_MODELS.find((model) => model.provider === provider)!.id;
 
 type RoomAiKey = { apiKey: string; ownerId: string; textModel: string | null };
 

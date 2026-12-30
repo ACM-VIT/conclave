@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import { AI_DEFAULT_MODELS, AI_ENDPOINTS, getProviderApiKey, readAiEnvironment } from "@conclave/ai/models";
+import { agreedCompaniesSchema } from "@conclave/meeting-core/ai-consent";
 import { CompactEncrypt, compactDecrypt } from "jose";
+import { z } from "zod";
 import { TTS_MAX_TEXT_LENGTH } from "@conclave/meeting-core/chat-commands";
 
 const ELEVENLABS_API_BASE = AI_ENDPOINTS.elevenlabs.apiBase;
@@ -13,11 +15,19 @@ export const MAX_VOICE_SAMPLE_BYTES = 12 * 1024 * 1024;
 export const MIN_VOICE_SAMPLE_SECONDS = 55;
 export const MAX_VOICE_SAMPLE_SECONDS = 150;
 
-interface VoiceTokenPayload {
-  voiceId: string;
-  voiceName: string;
-  ownerId: string;
-}
+const voiceSchema = z.object({
+  voiceId: z.string().min(1),
+  voiceName: z.string().min(1),
+  ownerId: z.string().min(1),
+  agreedCompanies: agreedCompaniesSchema.catch([]),
+});
+const voiceTokenSchema = voiceSchema.extend({
+  purpose: z.literal("cloned-voice"),
+  iss: z.literal(VOICE_TOKEN_ISSUER),
+  aud: z.literal(VOICE_TOKEN_AUDIENCE),
+  exp: z.number(),
+});
+type VoiceTokenPayload = z.infer<typeof voiceSchema>;
 
 export const voiceOwnerId = (email: string): string =>
   createHash("sha256").update(`conclave-voice:${email.trim().toLowerCase()}`).digest("hex");
@@ -74,12 +84,14 @@ export const createVoiceToken = async ({
   voiceId,
   voiceName,
   ownerId,
+  agreedCompanies,
 }: VoiceTokenPayload): Promise<string> => {
   const now = Math.floor(Date.now() / 1000);
   const payload = new TextEncoder().encode(JSON.stringify({
     voiceId,
     voiceName,
     ownerId,
+    agreedCompanies,
     purpose: "cloned-voice",
     iss: VOICE_TOKEN_ISSUER,
     aud: VOICE_TOKEN_AUDIENCE,
@@ -97,30 +109,13 @@ export const verifyVoiceToken = async (
   options: { allowExpired?: boolean } = {},
 ): Promise<VoiceTokenPayload> => {
   const decrypted = await compactDecrypt(token, await createVoiceTokenKey());
-  const payload = JSON.parse(
-    new TextDecoder().decode(decrypted.plaintext),
-  ) as Record<string, unknown>;
-  const now = Math.floor(Date.now() / 1000);
-  if (
-    payload.purpose !== "cloned-voice" ||
-    payload.iss !== VOICE_TOKEN_ISSUER ||
-    payload.aud !== VOICE_TOKEN_AUDIENCE ||
-    typeof payload.exp !== "number" ||
-    (!options.allowExpired && payload.exp <= now) ||
-    typeof payload.voiceId !== "string" ||
-    !payload.voiceId ||
-    typeof payload.voiceName !== "string" ||
-    !payload.voiceName ||
-    typeof payload.ownerId !== "string" ||
-    !payload.ownerId
-  ) {
+  const payload = voiceTokenSchema.safeParse(
+    JSON.parse(new TextDecoder().decode(decrypted.plaintext)),
+  ).data;
+  if (!payload || (!options.allowExpired && payload.exp <= Math.floor(Date.now() / 1000))) {
     throw new Error("Invalid cloned voice token.");
   }
-  return {
-    voiceId: payload.voiceId,
-    voiceName: payload.voiceName,
-    ownerId: payload.ownerId,
-  };
+  return voiceSchema.parse(payload);
 };
 
 export const createInstantVoiceClone = async ({

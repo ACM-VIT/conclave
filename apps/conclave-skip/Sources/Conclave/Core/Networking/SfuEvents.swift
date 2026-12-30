@@ -144,6 +144,7 @@ enum SfuServerEvent: String {
     case setVideoQuality = "setVideoQuality"
     case consumerTelemetry = "consumerTelemetry"
     case webcamReceiverCapacityProof = "webcamReceiverCapacityProof"
+    case webcamTopLayerDemand = "webcamTopLayerDemand"
     case chatMessage = "chatMessage"
     case conclaveMessage = "conclaveMessage"
     case chatHistorySnapshot = "chatHistorySnapshot"

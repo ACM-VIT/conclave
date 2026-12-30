@@ -2,6 +2,7 @@ import { createClient, type RedisClientType } from "redis";
 import { config as defaultConfig } from "../config/config.js";
 import { Logger } from "../utilities/loggers.js";
 import { isRedisTransientError } from "./redisErrors.js";
+import type { SfuRegionId } from "./regions.js";
 
 export type RoomOwnerRecord = {
   kind?: "owner";
@@ -299,7 +300,7 @@ export class LocalRoomRegistry implements RoomRegistry {
   mode = "local" as const;
   instanceId: string;
   instanceUrl?: string;
-  private region?: string;
+  private region?: SfuRegionId;
   private owners = new Map<string, RoomOwnerRecord>();
   private lastGeneration = 0;
   private heldGenerations = new Map<string, number>();
@@ -311,7 +312,7 @@ export class LocalRoomRegistry implements RoomRegistry {
   constructor(options: {
     instanceId: string;
     instanceUrl?: string;
-    region?: string;
+    region?: SfuRegionId;
     ttlMs: number;
     placementTtlMs?: number;
     now?: () => number;
@@ -500,7 +501,7 @@ class RedisRoomRegistry implements RoomRegistry {
   instanceUrl?: string;
   private client: RedisClientType;
   private localFallback: LocalRoomRegistry;
-  private region?: string;
+  private region?: SfuRegionId;
   private keyPrefix: string;
   private ttlMs: number;
   private placementTtlMs: number;
@@ -515,7 +516,7 @@ class RedisRoomRegistry implements RoomRegistry {
     connectTimeoutMs: number;
     instanceId: string;
     instanceUrl?: string;
-    region?: string;
+    region?: SfuRegionId;
     keyPrefix: string;
     ttlMs: number;
     placementTtlMs?: number;

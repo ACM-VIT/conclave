@@ -6,6 +6,53 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct LocalToggleGuardRecoveryTests {
+    @Test func aSocketThatDropsDuringMediaSetupRetriesTheRoomJoin() async {
+        let call = RejoinHarness()
+        let viewModel = call.viewModel
+        let socket = viewModel.socketManager
+        let producer = ProducerInfo(
+            producerId: "remote-audio",
+            producerUserId: "remote@example.com#remote-session",
+            kind: "audio",
+            type: "webcam",
+            paused: false,
+            roomId: "room-a"
+        )
+        call.media.isConfigured = false
+        socket.testProducers = [producer]
+        viewModel.testJoinResponse = JoinRoomResponse(
+            rtpCapabilities: RtpCapabilities(codecs: nil, headerExtensions: nil),
+            existingProducers: [producer],
+            status: "joined",
+            roomId: "room-a"
+        )
+        viewModel.joinRoom(roomId: "room-a", displayName: "Local User", clientId: "test-client")
+        #expect(await settle { viewModel.state.connectionState == .joined })
+        let initialGeneration = call.generation
+
+        call.calls.hold("consume:remote-audio")
+        socket.onDisconnected?("transport close")
+        #expect(await settle { viewModel.state.connectionState == .reconnecting })
+        socket.onConnected?()
+        #expect(await settle { call.calls.isHolding("consume:remote-audio") })
+
+        socket.onDisconnected?("transport close")
+        #expect(await settle { viewModel.state.connectionState == .reconnecting })
+        viewModel.state.isNetworkOffline = true
+        socket.onConnected?()
+        #expect(await settle { !viewModel.state.isNetworkOffline })
+        #expect(call.generation == initialGeneration + 1)
+
+        call.calls.release("consume:remote-audio")
+        #expect(await settle {
+            call.generation == initialGeneration + 2 &&
+                viewModel.state.connectionState == .joined &&
+                !viewModel.isRejoinInFlight
+        })
+        #expect(call.calls.count("consume:remote-audio", inGeneration: initialGeneration + 2) > 0)
+        await call.finish()
+    }
+
     @Test func holdPreservesCameraIntentAndResumeWaitsForSuspension() async {
         let call = RejoinHarness()
         #expect(await call.join(cameraOff: false))

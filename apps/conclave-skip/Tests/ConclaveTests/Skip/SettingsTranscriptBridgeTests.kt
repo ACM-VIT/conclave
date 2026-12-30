@@ -33,15 +33,15 @@ class SettingsTranscriptBridgeTests {
             SettingsRowID.cameraFacing, SettingsRowID.captions, SettingsRowID.captionStyle, SettingsRowID.chatPreviews,
             SettingsRowID.playVoiceMessages, SettingsRowID.voiceMessages, SettingsRowID.hostControls, SettingsRowID.knockSound,
             SettingsRowID.handSound, SettingsRowID.connection, SettingsRowID.alwaysShowControls, SettingsRowID.name_,
-            SettingsRowID.identity, SettingsRowID.signOut, SettingsRowID.privacy, SettingsRowID.crashReports, SettingsRowID.version),
+            SettingsRowID.identity, SettingsRowID.signOut, SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support, SettingsRowID.crashReports, SettingsRowID.version),
             rows(SettingsScope.call, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps))
         assertEquals(listOf(SettingsRowID.noiseSuppression, SettingsRowID.captions, SettingsRowID.captionStyle, SettingsRowID.chatPreviews,
-            SettingsRowID.playVoiceMessages, SettingsRowID.voiceMessages, SettingsRowID.alwaysShowControls, SettingsRowID.privacy,
-            SettingsRowID.crashReports, SettingsRowID.version),
+            SettingsRowID.playVoiceMessages, SettingsRowID.voiceMessages, SettingsRowID.alwaysShowControls, SettingsRowID.terms,
+            SettingsRowID.privacy, SettingsRowID.support, SettingsRowID.crashReports, SettingsRowID.version),
             rows(SettingsScope.app, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps))
-        assertEquals(listOf(SettingsRowID.privacy, SettingsRowID.crashReports, SettingsRowID.version),
+        assertEquals(listOf(SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support, SettingsRowID.crashReports, SettingsRowID.version),
             rows(SettingsScope.call, attendee = true, host = true, platform = SettingsPlatform.android, caps = caps))
-        assertEquals(listOf(SettingsRowID.haptics, SettingsRowID.privacy, SettingsRowID.crashReports, SettingsRowID.version),
+        assertEquals(listOf(SettingsRowID.haptics, SettingsRowID.terms, SettingsRowID.privacy, SettingsRowID.support, SettingsRowID.crashReports, SettingsRowID.version),
             rows(SettingsScope.call, attendee = true, host = false, platform = SettingsPlatform.ios, caps = caps))
     }
 
@@ -143,7 +143,7 @@ class SettingsTranscriptBridgeTests {
 
     @Test
     fun copyMapsEveryCaseToAResourceName() {
-        val prefixes = listOf("set_", "sys_", "stg_", "ds_", "hst_")
+        val prefixes = listOf("set_", "sys_", "stg_", "ds_", "hst_", "pm_")
         fun valid(name: String?) = name != null && prefixes.any { name.startsWith(it) }
         for (section in SettingsSection.allCases) assertTrue(valid(SettingsCopy.sectionName(section)))
         for (row in SettingsRowID.allCases) assertTrue(row.rawValue, valid(SettingsCopy.rowName(row)))

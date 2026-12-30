@@ -1,3 +1,4 @@
+import { aiConsentRefusal, OWN_VOICE_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { NextResponse } from "next/server";
 import { roomAiAccess } from "@/lib/room-ai-access";
 import { roomAiFeatureSettingsFromEnvironment } from "@conclave/ai/room-settings";
@@ -94,6 +95,8 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const voice = await verifyVoiceToken(token);
+    const refusal = aiConsentRefusal(OWN_VOICE_COMPANIES, voice.agreedCompanies);
+    if (refusal) return NextResponse.json(refusal, { status: 403 });
     const profile = body.roomAiToken ? await roomAiAccess(body.roomAiToken, "speech") : null;
     const options = {
       model: (profile ? roomAiFeatureSettingsFromEnvironment(profile.env).speech?.model : undefined) || process.env.ELEVENLABS_TTS_MODEL?.trim() || AI_DEFAULT_MODELS.tts,

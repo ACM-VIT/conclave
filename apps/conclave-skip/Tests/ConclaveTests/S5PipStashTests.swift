@@ -1,4 +1,4 @@
-#if !SKIP
+#if os(macOS) && !SKIP
 import Foundation
 import Testing
 @testable import Conclave

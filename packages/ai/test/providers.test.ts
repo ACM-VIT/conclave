@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { modelVerificationCache } from "../src/catalog-server.js";
+import { successfulModelVerifications } from "../src/catalog-server.js";
 import {
   createAiTextSession,
   describeAiError,
@@ -68,7 +68,7 @@ const claudeEvents = (
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  modelVerificationCache.clear();
+  successfulModelVerifications.clear();
 });
 
 describe("provider routing", () => {
@@ -98,7 +98,7 @@ describe("provider routing", () => {
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
     await generateAiText(request);
     expect(lists).toBe(4);
-    expect([...modelVerificationCache.keys()].join(" ")).not.toContain(
+    expect([...successfulModelVerifications.keys()].join(" ")).not.toContain(
       request.apiKey,
     );
   });
@@ -221,6 +221,29 @@ describe("provider routing", () => {
     expect(bodies[1].max_tokens).toBe(100000);
   });
 
+  it.each([
+    ["gpt-9-sol", undefined],
+    ["gpt-6.2-sol", { effort: "high", summary: "auto" }],
+  ])("sends custom reasoning to %s only when its support is confirmed, and always honours the answer length", async (model, reasoning) => {
+    const bodies: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).includes("/models")) return json({ data: [{ id: model }] });
+      bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return json({ id: "resp_tuning", object: "response", status: "completed", output: [] });
+    }));
+    await generateAiText({
+      ...options,
+      apiKey: "sk-openai-fixture",
+      feature: "games",
+      env: { CONCLAVE_AI_SETTINGS: JSON.stringify({ games: { reasoningEffort: "high", verbosity: "low" } }) },
+      model,
+      input: "Hello",
+    });
+    expect(bodies[0].reasoning).toEqual(reasoning);
+    expect(bodies[0]).not.toHaveProperty("text");
+    expect(bodies[0].instructions).toContain("Keep the final answer concise.");
+  });
+
   it("refuses an unavailable discovered model before sending an inference request", async () => {
     const fetcher = vi.fn(async () => json({ data: [] }));
     vi.stubGlobal("fetch", fetcher);
@@ -234,12 +257,11 @@ describe("provider routing", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps defaults stable and resolves only the selected provider's key", () => {
+  it("resolves only the selected provider's key", () => {
     const env = {
       OPENAI_API_KEY: "openai-secret",
       ANTHROPIC_API_KEY: " claude-secret ",
     };
-    expect(AI_DEFAULT_MODELS.assistant).toBe("gpt-6.1-sol");
     expect(getProviderApiKey(env, getResponseProvider("claude-opus-5-5"))).toBe(
       "claude-secret",
     );

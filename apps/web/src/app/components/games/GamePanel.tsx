@@ -4,15 +4,14 @@ import { useState } from "react";
 import { useGame } from "@conclave/apps-sdk";
 import { color } from "@conclave/ui-tokens";
 import {
-  GAME_DOCK_HEADER_CLASS,
   GAME_DOCK_PANEL_CLASS,
-  GAME_DOCK_TITLE_CLASS,
   GameDockResizeHandle,
   HEAD_FONT,
   Leaderboard,
 } from "./gameUi";
 import { getGameRenderer } from "./registry";
 import PanelNoticeSlot from "../PanelNoticeSlot";
+import PanelHeader, { PANEL_TEXT_BUTTON_CLASS } from "../PanelHeader";
 
 type ScoreRow = { id: string; name: string; score: number };
 
@@ -106,33 +105,25 @@ export function GamePanel({
         maxWidth={maxDockWidth}
         onWidthChange={onDockWidthChange}
       />
-      <div className={GAME_DOCK_HEADER_CLASS}>
-        <div className="flex h-8 min-w-0 items-center gap-2">
-          <h2 className={GAME_DOCK_TITLE_CLASS}>{publicState.name}</h2>
-        </div>
+      <PanelHeader title={publicState.name}>
         {canControl ? (
-          <div className="ml-2 flex shrink-0 items-center gap-2">
+          <>
             {showRematch ? (
               <button
                 type="button"
                 onClick={handleRematch}
                 disabled={rematchBusy}
-                style={{ backgroundColor: color.accent }}
-                className="inline-flex h-8 items-center justify-center rounded-lg px-3 text-[12px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+                className="h-9 shrink-0 rounded-full bg-[#F95F4A] px-3 text-[13px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-60"
               >
                 {rematchBusy ? "Starting" : "Play again"}
               </button>
             ) : null}
-            <button
-              type="button"
-              onClick={() => endGame()}
-              className="inline-flex h-8 items-center justify-center rounded-lg border border-white/10 px-3 text-[12px] font-medium text-[#a1a1aa] transition-colors hover:bg-white/[0.06] hover:text-[#fafafa]"
-            >
+            <button type="button" onClick={() => endGame()} className={PANEL_TEXT_BUTTON_CLASS}>
               End game
             </button>
-          </div>
+          </>
         ) : null}
-      </div>
+      </PanelHeader>
 
       <PanelNoticeSlot />
       <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">

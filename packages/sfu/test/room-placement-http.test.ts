@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { config } from "../config/config.js";
 import { createWebinar } from "../server/controlPlane/webinarCommands.js";
 import { createSfuApp } from "../server/http/createApp.js";
+import { normalizeSfuRegion } from "../server/regions.js";
 import {
   LocalRoomRegistry,
   type RoomAssignmentRecord,
@@ -117,7 +118,7 @@ const startPlacementApp = async (options?: {
     new LocalRoomRegistry({
       instanceId: "sfu-a",
       instanceUrl: "https://sfu-a.example",
-      region: "me-central",
+      region: normalizeSfuRegion("me-central")!,
       ttlMs: 45_000,
     });
   const state = createSfuState({
