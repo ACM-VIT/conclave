@@ -1,20 +1,13 @@
 package conclave.module
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -26,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 
 @Composable
@@ -55,7 +47,7 @@ internal fun hostPageTitleName(route: String?): String = when (route) {
     else -> "hst_title"
 }
 
-internal enum class HostItemKind { Loading, Blocked, Header, Divider, Bulk, Policy, Link, End }
+internal enum class HostItemKind { Loading, Blocked, Header, Gap, Bulk, Policy, Link, End }
 
 internal data class HostListItem(val key: String, val kind: HostItemKind, val value: String = "")
 
@@ -72,12 +64,12 @@ internal fun hostListItems(snapshot: HostControlsSnapshot): List<HostListItem> {
     items.add(HostListItem("h:peopleCan", HostItemKind.Header, "hst_people_can"))
     for (policy in HostPolicyID.mediaRows) items.add(HostListItem("p:${policy.rawValue}", HostItemKind.Policy, policy.rawValue))
     for (policy in HostPolicyID.chatRows) items.add(HostListItem("p:${policy.rawValue}", HostItemKind.Policy, policy.rawValue))
-    items.add(HostListItem("d:webinar", HostItemKind.Divider))
+    items.add(HostListItem("d:webinar", HostItemKind.Gap))
     items.add(HostListItem("webinar", HostItemKind.Link, PeopleRoute.webinar.rawValue))
-    items.add(HostListItem("d:actions", HostItemKind.Divider))
+    items.add(HostListItem("d:actions", HostItemKind.Gap))
     for (row in snapshot.visibleBulk()) items.add(HostListItem("b:${row.bulk.rawValue}", HostItemKind.Bulk, row.bulk.rawValue))
     items.add(HostListItem("notice", HostItemKind.Link, PeopleRoute.notice.rawValue))
-    items.add(HostListItem("d:end", HostItemKind.Divider))
+    items.add(HostListItem("d:end", HostItemKind.Gap))
     items.add(HostListItem("end", HostItemKind.End))
     return items
 }
@@ -88,7 +80,7 @@ internal fun HostControlsContent(people: PeoplePresenter, reservation: PaddingVa
     val snapshot = people.host.snapshot
     if (!snapshot.isAvailable) {
         ConclaveEmptyStatus(title = conclaveString("hst_unavailable_title"), body = conclaveString("ppl_lost_host"),
-            icon = ConclaveIcons.ShieldPersonFill0, identifier = "host.unavailable", modifier = Modifier.padding(reservation))
+            icon = ConclaveIcons.ShieldPersonFill1, identifier = "host.unavailable", modifier = Modifier.padding(reservation))
         return
     }
     val items = remember(snapshot) { hostListItems(snapshot) }
@@ -100,14 +92,17 @@ internal fun HostControlsContent(people: PeoplePresenter, reservation: PaddingVa
         }
     }
     LazyColumn(Modifier.fillMaxSize().testTag("host.controls"), state = listState, contentPadding = reservation) {
-        items(items, key = { it.key }, contentType = { it.kind }) { item ->
+        groupedItems(items, key = { it.key }, contentType = { it.kind }, isRow = {
+            it.kind == HostItemKind.Bulk || it.kind == HostItemKind.Policy || it.kind == HostItemKind.Link
+        }) { item ->
             when (item.kind) {
                 HostItemKind.Loading -> ConclaveLoadingStatus(identifier = "host.loading", label = conclaveString("hst_loading"))
-                HostItemKind.Header -> ConclaveSectionHeader(title = conclaveString(item.value), identifier = "host.${item.key}")
-                HostItemKind.Divider -> SettingsGroupDivider()
+                HostItemKind.Header -> GroupedRowHeader(title = conclaveString(item.value), identifier = "host.${item.key}",
+                    opensPage = item == items.first())
+                HostItemKind.Gap -> GroupedRowGap()
                 HostItemKind.Blocked -> {
                     val reason = hostReasonOf(LocalContext.current, item.value)
-                    if (reason != null) ConclaveSectionFooter(text = reason, identifier = "host.blocked")
+                    if (reason != null) GroupedRowFooter(text = reason, identifier = "host.blocked")
                 }
                 HostItemKind.Bulk -> {
                     val row = HostBulkID.init(rawValue = item.value)?.let { snapshot.bulkRow(it) }
@@ -127,29 +122,26 @@ internal fun HostControlsContent(people: PeoplePresenter, reservation: PaddingVa
 @Composable
 private fun HostLinkRow(people: PeoplePresenter, snapshot: HostControlsSnapshot, route: String, onPush: (String) -> Unit) {
     val identifier = "host.$route"
+    val open = { onPush(route) }
     when (route) {
-        PeopleRoute.inviteCode.rawValue -> SettingsNavItem(conclaveString("hst_invite_code"),
-            conclaveString(if (snapshot.access.requiresCode) "stg_on" else "stg_off"), identifier,
-            icon = ConclaveIcons.KeyFill0) { onPush(route) }
+        PeopleRoute.inviteCode.rawValue -> GroupedActionRow(conclaveString("hst_invite_code"), identifier, open,
+            value = settingsOnOff(snapshot.access.requiresCode), icon = ConclaveIcons.KeyFill1)
         PeopleRoute.accessList.rawValue -> {
             val access = snapshot.access
-            SettingsNavItem(conclaveString("hst_access_list"),
-                if (access.allowedCount == 0 && access.blockedCount == 0) conclaveString("hst_none")
-                else conclaveString("hst_access_summary", access.allowedCount, access.blockedCount),
-                identifier, icon = ConclaveIcons.GroupFill0) { onPush(route) }
+            GroupedActionRow(conclaveString("hst_access_list"), identifier, open,
+                value = if (access.allowedCount == 0 && access.blockedCount == 0) conclaveString("hst_none")
+                    else conclaveString("hst_access_summary", access.allowedCount, access.blockedCount),
+                icon = ConclaveIcons.GroupFill1)
         }
-        PeopleRoute.webinar.rawValue -> SettingsNavItem(conclaveString("hst_webinar"),
-            conclaveString(if (snapshot.webinar.enabled) "stg_on" else "stg_off"), identifier, icon = ConclaveIcons.PodcastsFill0) {
-            onPush(route)
-        }
-        else -> SettingsNavItem(conclaveString("hst_send_notice"), null, identifier, icon = ConclaveIcons.CampaignFill0) { onPush(route) }
+        PeopleRoute.webinar.rawValue -> GroupedActionRow(conclaveString("hst_webinar"), identifier, open,
+            value = settingsOnOff(snapshot.webinar.enabled), icon = ConclaveIcons.PodcastsFill0)
+        else -> GroupedActionRow(conclaveString("hst_send_notice"), identifier, open, icon = ConclaveIcons.CampaignFill1)
     }
 }
 
 @Composable
 private fun HostEndRow(people: PeoplePresenter, snapshot: HostControlsSnapshot) {
     val shell = people.shell
-    val scheme = MaterialTheme.colorScheme
     val ending = snapshot.endPhase == HostEndPhase.ending
     val confirmation = shell.session.confirmation
     val mine = if (confirmation?.invoker == MeetingConfirmationInvoker.hostControls) confirmation else null
@@ -157,21 +149,15 @@ private fun HostEndRow(people: PeoplePresenter, snapshot: HostControlsSnapshot) 
     LaunchedEffect(mine?.id) {
         if (mine != null) haptics.gesture(FeedbackKind.endForEveryonePrompted)
     }
-    ListItem(
-        headlineContent = {
-            ConclaveText(conclaveString(if (ending) "ctl_ending" else "ctl_end_for_everyone_ellipsis"), line = "host.end.title",
-                color = scheme.error)
-        },
-        leadingContent = { Icon(ConclaveIcons.CallEndFill1, contentDescription = null, tint = scheme.error) },
-        trailingContent = if (ending) { { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } } else null,
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag("host.end")
-            .clickable(enabled = snapshot.canEndForEveryone && !ending, role = Role.Button) { people.host.requestEndForEveryone() },
-    )
+    GroupedRowGroup {
+        GroupedActionRow(conclaveString(if (ending) "ctl_ending" else "ctl_end_for_everyone_ellipsis"), "host.end",
+            onClick = { people.host.requestEndForEveryone() }, icon = ConclaveIcons.CallEndFill1,
+            enabled = snapshot.canEndForEveryone || ending, pending = ending, isDestructive = true)
+    }
     if (!ending && hostEndFailed(shell)) {
-        Row(Modifier.padding(horizontal = 16.dp).testTag("host.failure.end"), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Row(Modifier.padding(horizontal = 20.dp).testTag("host.failure.end"), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            ConclaveText(conclaveString("ctl_toast_end_failed"), line = "host.failure.end.text", color = scheme.error,
+            ConclaveText(conclaveString("ctl_toast_end_failed"), line = "host.failure.end.text", color = MaterialTheme.colorScheme.error,
                 modifier = Modifier.weight(1f))
             TextButton(onClick = { people.host.requestEndForEveryone() }) { ConclaveText(conclaveString("ds_retry"), line = "host.failure.end.retry") }
         }
@@ -234,6 +220,7 @@ internal fun HostControlsPage(
         hideMiniTileWithIme = true,
         isNested = pages?.isNested == true,
         onBack = { pages?.pop() },
+        largeTitle = true,
     ) { reservation ->
         HostPageContent(people, top ?: PeopleRoute.hostControls.rawValue, reservation, snackbar, onPush = { pages?.push(it) },
             onPop = { pages?.pop() }, focusAccess = top == null && request.destination == PanelDestination.hostControlsAccess)

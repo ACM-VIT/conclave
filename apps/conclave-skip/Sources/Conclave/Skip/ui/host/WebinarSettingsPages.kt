@@ -4,15 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.os.Build
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,10 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
@@ -39,7 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,7 +40,7 @@ import kotlinx.coroutines.launch
 
 private val WebinarFieldMaxWidth = 440.dp
 
-internal enum class WebinarItemKind { Loading, Header, Divider, Policy, Capacity, Link, Get, Copy, Share, Replace }
+internal enum class WebinarItemKind { Loading, Header, Gap, Policy, Capacity, Link, Get, Copy, Share, Replace }
 
 internal data class WebinarListItem(val key: String, val kind: WebinarItemKind, val value: String = "")
 
@@ -70,7 +62,7 @@ internal fun webinarListItems(snapshot: HostControlsSnapshot): List<WebinarListI
         items.add(WebinarListItem("customLink", WebinarItemKind.Link, PeopleRoute.customLink.rawValue))
         items.add(WebinarListItem("replace", WebinarItemKind.Replace))
     }
-    items.add(WebinarListItem("d:code", WebinarItemKind.Divider))
+    items.add(WebinarListItem("d:code", WebinarItemKind.Gap))
     items.add(WebinarListItem("attendeeCode", WebinarItemKind.Link, PeopleRoute.attendeeCode.rawValue))
     return items
 }
@@ -129,75 +121,43 @@ internal fun WebinarSettingsPage(people: PeoplePresenter, reservation: PaddingVa
     val scheme = MaterialTheme.colorScheme
     val blocked = snapshot.blockedReason != MeetingBlockedReason.none.rawValue
     LazyColumn(Modifier.fillMaxSize().testTag("host.page.webinar"), contentPadding = reservation) {
-        items(items, key = { it.key }, contentType = { it.kind }) { item ->
+        groupedItems(items, key = { it.key }, contentType = { it.kind }, isRow = {
+            it.kind != WebinarItemKind.Loading && it.kind != WebinarItemKind.Header && it.kind != WebinarItemKind.Gap
+        }) { item ->
             when (item.kind) {
                 WebinarItemKind.Loading -> ConclaveLoadingStatus(identifier = "webinar.loading", label = conclaveString("hst_loading"))
-                WebinarItemKind.Header -> ConclaveSectionHeader(title = conclaveString(item.value), identifier = "webinar.${item.key}")
-                WebinarItemKind.Divider -> SettingsGroupDivider()
+                WebinarItemKind.Header -> GroupedRowHeader(title = conclaveString(item.value), identifier = "webinar.${item.key}")
+                WebinarItemKind.Gap -> GroupedRowGap()
                 WebinarItemKind.Policy -> {
                     val policy = HostPolicyID.init(rawValue = item.value)
                     if (policy != null) HostPolicySwitchRow(people, policy)
                 }
                 WebinarItemKind.Capacity -> {
-                    val pending = snapshot.isFieldPending(HostFieldID.capacity)
-                    ListItem(
-                        headlineContent = { ConclaveText(conclaveString("hst_max_attendees"), line = "webinar.capacity.title") },
-                        supportingContent = {
-                            ConclaveText(conclaveString("hst_here_now", host.attendeeCount), line = "webinar.watching",
-                                style = rememberTabular(MaterialTheme.typography.bodyMedium))
-                        },
-                        trailingContent = {
-                            if (pending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    GroupedActionRow(conclaveString("hst_max_attendees"), "webinar.capacity",
+                        value = conclaveString("hst_here_now", host.attendeeCount), icon = ConclaveIcons.GroupsFill1, enabled = !blocked,
+                        pending = snapshot.isFieldPending(HostFieldID.capacity), onClick = { showsCapacityDialog = true }, trailing = {
+                            if (snapshot.isFieldPending(HostFieldID.capacity)) GroupedRowSpinner(shown = true)
                             else ConclaveText(snapshot.webinar.maxAttendees.toString(), line = "webinar.capacity.value",
                                 style = rememberTabular(MaterialTheme.typography.bodyLarge), color = scheme.onSurface)
-                        },
-                        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                        modifier = Modifier.heightIn(min = 56.dp).testTag("webinar.capacity")
-                            .clickable(enabled = !blocked && !pending, role = Role.Button) { showsCapacityDialog = true },
-                    )
+                        })
                 }
                 WebinarItemKind.Link -> {
                     val isCode = item.value == PeopleRoute.attendeeCode.rawValue
-                    val value = if (isCode) conclaveString(if (snapshot.webinar.requiresCode) "stg_on" else "stg_off")
-                        else snapshot.webinar.linkSlug
-                    SettingsNavItem(conclaveString(if (isCode) "hst_attendee_code" else "hst_link_ending"), value, "webinar.${item.key}") {
-                        onPush(item.value)
-                    }
+                    GroupedActionRow(conclaveString(if (isCode) "hst_attendee_code" else "hst_link_ending"), "webinar.${item.key}",
+                        value = if (isCode) settingsOnOff(snapshot.webinar.requiresCode) else snapshot.webinar.linkSlug,
+                        icon = if (isCode) ConclaveIcons.KeyFill1 else ConclaveIcons.EditFill1, onClick = { onPush(item.value) })
                 }
-                WebinarItemKind.Copy -> ListItem(
-                    headlineContent = { ConclaveText(conclaveString("stg_copy_link"), line = "webinar.copy.title") },
-                    colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                    modifier = Modifier.heightIn(min = 56.dp).testTag("webinar.copy")
-                        .clickable(role = Role.Button) { copy() },
-                )
-                WebinarItemKind.Share -> ListItem(
-                    headlineContent = { ConclaveText(conclaveString("hst_share_link"), line = "webinar.share") },
-                    colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                    modifier = Modifier.heightIn(min = 56.dp).testTag("webinar.shareRow").clickable(role = Role.Button) { share() },
-                )
-                WebinarItemKind.Get -> {
-                    val generating = snapshot.webinar.linkPhase == WebinarLinkPhase.generating
-                    ListItem(
-                        headlineContent = { ConclaveText(conclaveString("hst_get_link"), line = "webinar.share.generate") },
-                        supportingContent = if (snapshot.webinar.linkPhase == WebinarLinkPhase.failed) {
-                            { ConclaveText(conclaveString("hst_try_again"), line = "webinar.link.failed", color = scheme.error) }
-                        } else null,
-                        trailingContent = if (generating) { { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } } else null,
-                        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                        modifier = Modifier.heightIn(min = 56.dp).testTag("webinar.getLink")
-                            .clickable(enabled = !generating && !blocked, role = Role.Button) { scope.launch { host.ensureWebinarLink() } },
-                    )
-                }
-                WebinarItemKind.Replace -> {
-                    val rotating = snapshot.webinar.linkPhase == WebinarLinkPhase.rotating
-                    ListItem(
-                        headlineContent = { ConclaveText(conclaveString("hst_replace_link"), line = "webinar.rotate", color = scheme.error) },
-                        trailingContent = if (rotating) { { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } } else null,
-                        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                        modifier = Modifier.heightIn(min = 56.dp).testTag("webinar.rotate")
-                            .clickable(enabled = !blocked && !rotating, role = Role.Button) { host.requestRotateLink() },
-                    )
-                }
+                WebinarItemKind.Copy -> GroupedActionRow(conclaveString("stg_copy_link"), "webinar.copy", copy,
+                    icon = ConclaveIcons.ContentCopyFill1)
+                WebinarItemKind.Share -> GroupedActionRow(conclaveString("hst_share_link"), "webinar.shareRow", share,
+                    icon = ConclaveIcons.ShareFill0)
+                WebinarItemKind.Get -> GroupedActionRow(conclaveString("hst_get_link"), "webinar.getLink",
+                    value = if (snapshot.webinar.linkPhase == WebinarLinkPhase.failed) conclaveString("hst_try_again") else null,
+                    icon = ConclaveIcons.LinkFill0, enabled = !blocked, pending = snapshot.webinar.linkPhase == WebinarLinkPhase.generating,
+                    valueColor = scheme.error, onClick = { scope.launch { host.ensureWebinarLink() } })
+                WebinarItemKind.Replace -> GroupedActionRow(conclaveString("hst_replace_link"), "webinar.rotate", { host.requestRotateLink() },
+                    icon = ConclaveIcons.RefreshFill0, enabled = !blocked, pending = snapshot.webinar.linkPhase == WebinarLinkPhase.rotating,
+                    isDestructive = true)
             }
         }
     }

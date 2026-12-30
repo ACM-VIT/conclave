@@ -1,28 +1,9 @@
 package conclave.module
 
 import android.content.Context
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.unit.dp
 
 internal fun hostPolicyTitleOf(context: Context, raw: String): String = when (raw) {
     HostPolicyID.lockMeeting.rawValue -> conclaveStringOf(context, "hst_lock")
@@ -52,17 +33,19 @@ internal fun hostPolicyRowOf(context: Context, policy: HostPolicyID): String = w
     else -> hostPolicyTitleOf(context, policy.rawValue)
 }
 
-internal fun hostPolicyIcon(policy: HostPolicyID, on: Boolean): ImageVector? = when (policy) {
-    HostPolicyID.lockMeeting -> if (on) ConclaveIcons.LockFill1 else ConclaveIcons.LockOpenFill0
-    HostPolicyID.blockGuests -> ConclaveIcons.PersonRemoveFill0
-    HostPolicyID.allowUnmute -> ConclaveIcons.MicFill0
-    HostPolicyID.allowVideo -> ConclaveIcons.VideocamFill0
-    HostPolicyID.allowChat -> ConclaveIcons.ChatBubbleFill0
-    HostPolicyID.directMessages -> ConclaveIcons.AccountCircleFill0
-    HostPolicyID.photos -> ConclaveIcons.ImageFill0
-    HostPolicyID.readAloud -> ConclaveIcons.VolumeUpFill0
-    HostPolicyID.reactions -> ConclaveIcons.AddReactionFill0
-    HostPolicyID.webinarMode, HostPolicyID.webinarPublic, HostPolicyID.webinarLocked, HostPolicyID.webinarQa -> null
+internal fun hostPolicyIcon(policy: HostPolicyID, on: Boolean): ImageVector = when (policy) {
+    HostPolicyID.lockMeeting, HostPolicyID.webinarLocked -> if (on) ConclaveIcons.LockFill1 else ConclaveIcons.LockOpenFill1
+    HostPolicyID.blockGuests -> ConclaveIcons.PersonRemoveFill1
+    HostPolicyID.allowUnmute -> ConclaveIcons.MicFill1
+    HostPolicyID.allowVideo -> ConclaveIcons.VideocamFill1
+    HostPolicyID.allowChat -> ConclaveIcons.ChatBubbleFill1
+    HostPolicyID.directMessages -> ConclaveIcons.AccountCircleFill1
+    HostPolicyID.photos -> ConclaveIcons.ImageFill1
+    HostPolicyID.readAloud -> ConclaveIcons.VolumeUpFill1
+    HostPolicyID.reactions -> ConclaveIcons.AddReactionFill1
+    HostPolicyID.webinarMode -> ConclaveIcons.PodcastsFill0
+    HostPolicyID.webinarPublic -> ConclaveIcons.PublicFill1
+    HostPolicyID.webinarQa -> ConclaveIcons.QuizFill1
 }
 
 internal fun hostReasonOf(context: Context, raw: String): String? = when (raw) {
@@ -82,53 +65,29 @@ internal fun hostBulkIcon(bulk: HostBulkID): ImageVector = when (bulk) {
     HostBulkID.muteAll -> ConclaveIcons.MicOffFill1
     HostBulkID.camerasOff -> ConclaveIcons.VideocamOffFill1
     HostBulkID.stopAllShares -> ConclaveIcons.CancelPresentationFill1
-    HostBulkID.lowerAllHands -> ConclaveIcons.DoNotTouchFill0
+    HostBulkID.lowerAllHands -> ConclaveIcons.DoNotTouchFill1
 }
 
 @Composable
 internal fun HostPolicySwitchRow(people: PeoplePresenter, policy: HostPolicyID) {
     val context = LocalContext.current
     val row = people.host.snapshot.policy(policy) ?: return
-    val shown = row.shownOn
-    val enabled = row.isEnabled && !row.isPending
-    val updating = conclaveString("hst_updating")
-    val identifier = "host.policy.${policy.rawValue}"
-    val name = hostPolicyRowOf(context, policy)
-    val spokenName = hostPolicyTitleOf(context, policy.rawValue)
-    val icon = hostPolicyIcon(policy, shown)
-    ListItem(
-        headlineContent = { ConclaveText(name, line = "$identifier.title") },
-        leadingContent = if (icon != null) {
-            { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else null,
-        trailingContent = {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (row.isPending) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                Switch(checked = shown, onCheckedChange = null, enabled = enabled)
-            }
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
-            .conclaveSwitch(value = shown, enabled = enabled) { people.host.setPolicy(policy, on = it) }
-            .semantics {
-                if (spokenName != name) contentDescription = spokenName
-                if (row.isPending) stateDescription = updating
-            },
-    )
+    GroupedSwitchRow(
+        title = hostPolicyRowOf(context, policy),
+        checked = row.shownOn,
+        identifier = "host.policy.${policy.rawValue}",
+        icon = hostPolicyIcon(policy, row.shownOn),
+        enabled = row.isEnabled || row.isPending,
+        pending = row.isPending,
+        pendingState = conclaveString("hst_updating"),
+        spokenTitle = hostPolicyTitleOf(context, policy.rawValue),
+    ) { people.host.setPolicy(policy, on = it) }
 }
 
 @Composable
 internal fun HostBulkRowItem(people: PeoplePresenter, row: HostBulkRow) {
-    val context = LocalContext.current
-    val identifier = "host.bulk.${row.bulk.rawValue}"
-    ListItem(
-        headlineContent = { ConclaveText(hostBulkTitleOf(context, row), line = "$identifier.title") },
-        leadingContent = { Icon(hostBulkIcon(row.bulk), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        trailingContent = if (row.isPending) { { CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) } } else null,
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
-            .clickable(enabled = row.isEnabled, role = Role.Button) { people.host.requestBulk(row.bulk) },
-    )
+    GroupedActionRow(hostBulkTitleOf(LocalContext.current, row), "host.bulk.${row.bulk.rawValue}", icon = hostBulkIcon(row.bulk),
+        enabled = row.isEnabled || row.isPending, pending = row.isPending, onClick = { people.host.requestBulk(row.bulk) })
 }
 
 @Composable

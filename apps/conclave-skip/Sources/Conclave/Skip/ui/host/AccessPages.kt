@@ -1,25 +1,19 @@
 package conclave.module
 
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,32 +22,36 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val AccessFieldMaxWidth = 440.dp
 
@@ -177,13 +175,8 @@ internal fun HostCodePage(
 
 @Composable
 private fun HostCodeCard(content: @Composable ColumnScope.() -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = scheme.surfaceContainer,
-        border = BorderStroke(1.dp, scheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth),
-    ) {
+    Surface(shape = GroupedRowGroupShape, color = MaterialTheme.colorScheme.groupedRow,
+        modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
@@ -258,13 +251,17 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
     }
     val reason = hostReasonOf(context, snapshot.blockedReason)
     val items = accessListItems(access)
+    val titleScroll = LocalPageTitleScroll.current
     PullToRefreshBox(
         isRefreshing = access.isRefreshing,
         onRefresh = { host.refreshAccessLists() },
         modifier = Modifier.fillMaxSize().testTag("host.page.accessList"),
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = reservation) {
-            items(items, key = { it.key }, contentType = { it.kind }) { item ->
+        LazyColumn(Modifier.fillMaxSize().then(if (titleScroll != null) Modifier.nestedScroll(titleScroll) else Modifier),
+            contentPadding = reservation) {
+            groupedItems(items, key = { it.key }, contentType = { it.kind }, isRow = {
+                it.kind == AccessItemKind.Empty || it.kind == AccessItemKind.Allowed || it.kind == AccessItemKind.Blocked
+            }) { item ->
                 when (item.kind) {
                     AccessItemKind.Field -> OutlinedTextField(
                         value = keyDraft,
@@ -302,16 +299,16 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
                     AccessItemKind.Loading -> ConclaveLoadingStatus(identifier = "host.access.loading",
                         label = conclaveString("hst_access_loading"))
                     AccessItemKind.Header -> if (item.value == "allowed") {
-                        ConclaveSectionHeader(title = conclaveString("hst_allowed"), identifier = "host.access.allowed.header",
+                        GroupedRowHeader(title = conclaveString("hst_allowed"), identifier = "host.access.allowed.header",
                             count = access.allowedCount.takeIf { it > 0 })
                     } else {
-                        ConclaveSectionHeader(title = conclaveString("hst_blocked"), identifier = "host.access.blocked.header",
+                        GroupedRowHeader(title = conclaveString("hst_blocked"), identifier = "host.access.blocked.header",
                             count = access.blockedCount.takeIf { it > 0 })
                     }
-                    AccessItemKind.Empty -> ConclaveText(
-                        conclaveString("hst_no_one"), line = "host.access.${item.value}.empty", color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
+                    AccessItemKind.Empty -> GroupedRow {
+                        ConclaveText(conclaveString("hst_no_one"), line = "host.access.${item.value}.empty",
+                            style = MaterialTheme.typography.bodyLarge, color = scheme.onSurfaceVariant)
+                    }
                     AccessItemKind.Allowed -> AccessKeyRow(
                         title = accessTitle(item.value, access),
                         supporting = if (access.lockedAllowed.contains(item.value)) conclaveString("hst_also_locked") else null,
@@ -346,20 +343,12 @@ private fun AccessKeyRow(
     title: String, supporting: String?, actionLabel: String, pending: Boolean, enabled: Boolean, identifier: String,
     onAction: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.key") },
-        supportingContent = if (supporting == null) null else { { ConclaveText(supporting, line = "$identifier.value") } },
-        trailingContent = {
-            if (pending) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                IconButton(onClick = onAction, enabled = enabled, modifier = Modifier.testTag("$identifier.action")) {
-                    Icon(ConclaveIcons.CloseFill0, contentDescription = actionLabel, tint = scheme.onSurfaceVariant)
-                }
+    GroupedRow(Modifier.testTag(identifier), trailing = {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            if (pending) GroupedRowSpinner(shown = true)
+            else IconButton(onClick = onAction, enabled = enabled, modifier = Modifier.testTag("$identifier.action")) {
+                Icon(ConclaveIcons.CloseFill0, contentDescription = actionLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier),
-    )
+        }
+    }) { GroupedRowText(title, identifier, supporting) }
 }
