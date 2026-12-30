@@ -21,7 +21,7 @@ On the iPhone a colour learns that it is in a call from a trait, `ConclaveInCall
 
 White on the coral button is 3.1 to 1. That passes for large bold text only, so the label is bold, 17 points at the default text size. With Increase Contrast on, the button uses a deeper coral.
 
-Your own chat messages are the exception: 16 points on Android and 17 on the iPhone, white on coral, in medium weight. Black passed the contrast rule, but the owner asked for the look of the website, where they are white too. In a call the iPhone still writes them in black when Increase Contrast is on.
+Your own chat messages are the exception: 16 points on Android and 17 on the iPhone, white on coral, in medium weight. Black passed the contrast rule, but the owner asked for the look of the website, where they are white too. The small labels on coral in a call, the count badge and Rejoin, are white and bold for the same reason. In a call the iPhone still writes all of these in black when Increase Contrast is on.
 
 **Private messages.** A private message has the same bubble as any other. The line above it, with a lock and the name, says who can read it. It used to have an outline, which turned a short word into an empty looking circle.
 
