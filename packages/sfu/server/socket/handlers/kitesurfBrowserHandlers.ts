@@ -127,7 +127,8 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
         size: FIRST_PAGE_SIZE,
         controllerUserId: client.id,
         announce: (event: "browser:state" | "browser:closed", notice: unknown) => void io.to(channelId).emit(event, notice),
-        tellViewers: (viewerIds: string[], event: string, news: unknown) => void io.local.to(viewerIds).emit(event, news),
+        tellViewers: (viewerIds: string[], event: "browser:cursorOwners" | "browser:cursors", news: unknown) =>
+          void io.local.to(viewerIds).emit(event, news),
         onSeatsChanged: (listener) => room.onLifecycle(listener),
       });
       Logger.success(`Browser launched in room ${room.id}`);
