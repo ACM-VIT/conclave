@@ -339,6 +339,39 @@ struct RoomAITests {
         #expect(try #require(presenter.request).editor.key.isEmpty)
     }
 
+    @Test func leavingWhileAKeyIsAddedChangesNothingInTheNextMeeting() async throws {
+        let claude = RoomAIFeature(model: "claude-opus-5-5", enabled: nil)
+        let features = RoomAIFeatures(minutes: claude, questions: claude)
+        let presenter = Self.presenter(RoomAIState(features: features))
+        presenter.openKey(for: .notes, on: .transcript)
+        try #require(presenter.request).editor.editKey(Self.openAIKey)
+        var sent: [RoomAICommandKind] = []
+        presenter.perform = { command in
+            sent.append(command.kind)
+            if command.kind == .setModel { presenter.apply(RoomAIInputs.make(callSession: 2, userId: "me", isHost: true)) }
+            return RoomAIConfigureResponse(state: Self.room([.openai], features: features), error: nil)
+        }
+        await presenter.addRequestedKey()
+        #expect(sent == [.addKey, .setModel] && !presenter.isKnown)
+    }
+
+    @Test func aHostCanMoveAUseToAKeyThatIsThereWithoutAddingAnother() async {
+        let features = RoomAIFeatures(assistant: RoomAIFeature(model: "claude-opus-5-5", enabled: nil))
+        let host = Self.presenter(Self.room([.openai], owner: "bob", features: features), isHost: true)
+        #expect(host.status(.assistant) == .needsKey && host.showsSettings(.assistant))
+        host.perform = { command in
+            let moved = RoomAIFeatures(assistant: RoomAIFeature(model: command.model, enabled: nil))
+            return RoomAIConfigureResponse(state: Self.room([.openai], owner: "bob", features: moved), error: nil)
+        }
+        await host.setModel(.assistant, features: RoomAIUse.assistant.writingFeatures, model: "gpt-6.1-sol")
+        #expect(host.status(.assistant) == .on)
+
+        #expect(!Self.presenter(Self.room([.openai], owner: "bob", features: features)).showsSettings(.assistant), "a guest cannot change it")
+        #expect(!Self.presenter(Self.room([], features: features), isHost: true).showsSettings(.assistant), "there is no other key")
+        #expect(!Self.presenter(Self.room([.sarvam], features: features), isHost: true).showsSettings(.assistant), "Sarvam does not write")
+        #expect(host.showsSettings(.voice))
+    }
+
     @Test func theAssistantWaitsForAKeyThenForConsentThenSends() async throws {
         let keys = Self.presenter()
         let consent = AIConsentPresenter(defaults: IsolatedDefaults.make())

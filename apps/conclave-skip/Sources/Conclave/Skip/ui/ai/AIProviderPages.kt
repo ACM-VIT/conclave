@@ -64,7 +64,7 @@ private fun AIUseRow(roomAI: RoomAIPresenter, use: RoomAIUse, onOpen: () -> Unit
     val title = conclaveString(AICopy.useName(use))
     val identifier = "ai.use.${use.rawValue}"
     if (status == RoomAIUseStatus.needsKey || !roomAI.canChange(use)) {
-        val open = if (status == RoomAIUseStatus.needsKey) ({ roomAI.openKey(use, on = AIConsentHost.panel) }) else onOpen
+        val open = if (roomAI.showsSettings(use)) onOpen else ({ roomAI.openKey(use, on = AIConsentHost.panel) })
         GroupedActionRow(title, identifier, open, value = conclaveString(AICopy.statusName(status)), icon = AICopy.useIcon(use))
         return
     }
@@ -123,20 +123,26 @@ private fun AIKeyRow(provider: RoomAIProvider, status: RoomAIKeyStatus, owner: S
 @Composable
 internal fun AIUsePage(roomAI: RoomAIPresenter, use: RoomAIUse, reservation: PaddingValues) {
     val status = roomAI.status(use)
-    val on = status == RoomAIUseStatus.on
+    val showsSettings = roomAI.showsSettings(use)
+    val on = showsSettings && status != RoomAIUseStatus.off
     val canChange = roomAI.canChange(use)
     val pending = roomAI.pending == use.rawValue
     val writing = use.writingFeatures.toList()
     LazyColumn(Modifier.fillMaxSize().testTag("ai.page.${use.rawValue}"), contentPadding = reservation) {
         groupedRows {
-            row("enabled", "switch") {
-                if (status == RoomAIUseStatus.needsKey) {
-                    GroupedActionRow(conclaveString(AICopy.useName(use)), "ai.enabled", { roomAI.openKey(use, on = AIConsentHost.panel) },
+            if (status == RoomAIUseStatus.needsKey) {
+                row("key", "action") {
+                    GroupedActionRow(conclaveString(AICopy.useName(use)), "ai.key", { roomAI.openKey(use, on = AIConsentHost.panel) },
                         value = conclaveString(AICopy.statusName(status)))
-                } else if (canChange) {
-                    AIEnabledItem(on, pending) { next -> roomAITask { roomAI.setEnabled(use, on = next) } }
-                } else {
-                    GroupedValueRow(conclaveString(AICopy.useName(use)), conclaveString(AICopy.statusName(status)), "ai.enabled")
+                }
+            }
+            if (showsSettings) {
+                row("enabled", "switch") {
+                    if (canChange) {
+                        AIEnabledItem(on, pending) { next -> roomAITask { roomAI.setEnabled(use, on = next) } }
+                    } else {
+                        GroupedValueRow(conclaveString(AICopy.useName(use)), conclaveString(AICopy.statusName(status)), "ai.enabled")
+                    }
                 }
             }
             if (on && use == RoomAIUse.notes) {

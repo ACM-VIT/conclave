@@ -174,6 +174,14 @@ enum RoomAIPolicy {
         return []
     }
 
+    static func canUseAnotherKey(_ use: RoomAIUse, in state: RoomAIState) -> Bool {
+        for feature in use.features where isEnabled(feature, in: state) {
+            if hasKey(provider(feature, in: state), in: state) { continue }
+            if feature.keyProviders.contains(where: { hasKey($0, in: state) }) { return true }
+        }
+        return false
+    }
+
     static func modelsToUse(_ provider: RoomAIProvider, for use: RoomAIUse, in state: RoomAIState) -> [RoomAIModelChange] {
         var result: [RoomAIModelChange] = []
         for feature in use.features where isEnabled(feature, in: state) && feature.keyProviders.contains(provider) {

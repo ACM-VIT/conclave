@@ -17,10 +17,10 @@ struct AIProvidersPage<Route: Hashable>: View {
                         ConclaveRowLabel(title: AICopy.use(use), symbol: AICopy.symbol(use))
                     }
                     Group {
-                        if status == RoomAIUseStatus.needsKey {
-                            Button { roomAI.openKey(for: use, on: .panel) } label: { label }.tint(.primary)
-                        } else {
+                        if roomAI.showsSettings(use) {
                             NavigationLink(value: link(SettingsRoutePolicy.aiUseRoute(use))) { label }
+                        } else {
+                            Button { roomAI.openKey(for: use, on: .panel) } label: { label }.tint(.primary)
                         }
                     }
                     .accessibilityIdentifier("ai.use." + use.rawValue)
@@ -80,9 +80,10 @@ struct AIUsePage: View {
                     LabeledContent(AICopy.use(use), value: AICopy.status(status))
                 }
                 .tint(.primary)
-                .accessibilityIdentifier("ai.enabled")
-            } else {
-                AIUseSettings(roomAI: roomAI, use: use, isOn: status == RoomAIUseStatus.on)
+                .accessibilityIdentifier("ai.key")
+            }
+            if roomAI.showsSettings(use) {
+                AIUseSettings(roomAI: roomAI, use: use, isOn: status != RoomAIUseStatus.off)
             }
         }
         .formStyle(.grouped)

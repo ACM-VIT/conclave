@@ -215,6 +215,10 @@ final class RoomAIPresenter {
         RoomAIPolicy.canChange(use, in: state, userId: inputs.userId, isHost: inputs.isHost)
     }
 
+    func showsSettings(_ use: RoomAIUse) -> Bool {
+        status(use) != RoomAIUseStatus.needsKey || (canChange(use) && RoomAIPolicy.canUseAnotherKey(use, in: state(for: use)))
+    }
+
     func canRemoveKey(_ provider: RoomAIProvider) -> Bool {
         RoomAIPolicy.canRemoveKey(provider, in: state, userId: inputs.userId, isHost: inputs.isHost)
     }
@@ -404,7 +408,7 @@ final class RoomAIPresenter {
     }
 
     private func send(_ command: RoomAICommand, session: Int) async -> RoomAIConfigureResponse {
-        guard let perform else { return RoomAIConfigureResponse.unanswered }
+        guard let perform, inputs.callSession == session else { return RoomAIConfigureResponse.unanswered }
         let response = await perform(command)
         if let next = response.state, inputs.callSession == session { applyRoom(next) }
         return response
