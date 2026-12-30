@@ -1393,6 +1393,7 @@ export function useMeetSocket({
 
   const {
     socketRef,
+    sfuUrlRef,
     deviceRef,
     producerTransportRef,
     consumerTransportRef,
@@ -10066,6 +10067,7 @@ export function useMeetSocket({
             );
 
             socketRef.current = socket;
+            sfuUrlRef.current = socketUrl;
             onSocketReady?.(socket);
           } catch (err) {
             if (

@@ -1,22 +1,23 @@
 import { Admin } from "../../../config/classes/Admin.js";
 import type { PlainTransport, Producer, RtpParameters } from "mediasoup/types";
-import type {
-    LaunchBrowserData,
-    LaunchBrowserResponse,
-    BrowserNavigateData,
-    BrowserStateNotification,
-} from "../../../types.js";
+import type { SharedBrowserState } from "@conclave/meeting-core/shared-browser";
+import type { LaunchBrowserResponse } from "../../../types.js";
 import { config } from "../../../config/config.js";
 import { Logger } from "../../../utilities/loggers.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
+import { runDetached } from "../../runDetached.js";
+import { normalizeBrowserUrl } from "../../sharedBrowser/address.js";
 import { respond } from "./ack.js";
+import { registerKitesurfBrowserHandlers } from "./kitesurfBrowserHandlers.js";
 import {
     callBrowserService,
     describeBrowserServiceError,
     getCachedBrowserServiceCapabilities,
     getBrowserServiceCapabilities,
+    getKitesurfBrowsers,
     isMissingBrowserSessionError,
+    usesKitesurf,
     type BrowserServiceCapabilities,
 } from "../../browserServiceClient.js";
 
@@ -28,27 +29,17 @@ const BROWSER_AUDIO_CHANNELS = 2;
 const BROWSER_VIDEO_USER_ID_PREFIX = "shared-browser-video";
 const BROWSER_VIDEO_PAYLOAD_TYPE = 96;
 const BROWSER_VIDEO_CLOCK_RATE = 90000;
-const BROWSER_MAX_URL_LENGTH = 2048;
-const BROWSER_ALLOW_PRIVATE_URLS = process.env.BROWSER_ALLOW_PRIVATE_URLS === "1";
-
-interface RoomBrowserState {
-    active: boolean;
-    url?: string;
-    noVncUrl?: string;
-    controllerUserId?: string;
-    provider?: "chromium" | "kitesurf";
-}
 
 interface BrowserServiceSessionResponse {
     success: boolean;
     error?: string;
     session?: {
         noVncUrl?: string;
-        provider?: "chromium" | "kitesurf";
+        provider?: SharedBrowserState["provider"];
     };
 }
 
-const roomBrowserStates: Map<string, RoomBrowserState> = new Map();
+const roomBrowserStates: Map<string, SharedBrowserState> = new Map();
 
 // Launches in flight, by channel. A launch spans several awaits (capability
 // probe, browser audio and video producers, the service's /launch) before the
@@ -78,124 +69,20 @@ const roomBrowserVideo: Map<
     }
 > = new Map();
 
-const isPrivateIpv4 = (hostname: string): boolean => {
-    const parts = hostname.split(".");
-    if (parts.length !== 4) return false;
-
-    const octets = parts.map((part) => Number(part));
-    if (
-        octets.some(
-            (octet, index) =>
-                !Number.isInteger(octet) ||
-                octet < 0 ||
-                octet > 255 ||
-                String(octet) !== parts[index]
-        )
-    ) {
-        return false;
-    }
-
-    const [first, second, third] = octets;
-    return (
-        first === 0 ||
-        first === 10 ||
-        first === 127 ||
-        (first === 100 && second >= 64 && second <= 127) ||
-        (first === 169 && second === 254) ||
-        (first === 172 && second >= 16 && second <= 31) ||
-        (first === 192 && second === 0 && third === 0) ||
-        (first === 192 && second === 168) ||
-        (first === 198 && (second === 18 || second === 19)) ||
-        first >= 224
-    );
-};
-
-/**
- * The IPv4 address an IPv6 literal embeds (mapped `::ffff:a.b.c.d`, the
- * deprecated compatible `::a.b.c.d`, or NAT64 `64:ff9b::a.b.c.d`), in either
- * dotted or hex form. The URL parser writes `[::ffff:169.254.169.254]` as
- * `[::ffff:a9fe:a9fe]`, which the IPv4 checks never saw.
- */
-const embeddedIpv4 = (ipv6: string): string | null => {
-    const match = ipv6.match(/^(?:::ffff:|::|64:ff9b::)(.+)$/);
-    if (!match) return null;
-    const tail = match[1];
-    if (tail.includes(".")) return tail;
-    const groups = tail.split(":");
-    if (groups.length !== 2 || !groups.every((group) => /^[0-9a-f]{1,4}$/.test(group))) {
-        return null;
-    }
-    const high = parseInt(groups[0], 16);
-    const low = parseInt(groups[1], 16);
-    return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
-};
-
-const isPrivateIpv6 = (ipv6: string): boolean => {
-    if (ipv6 === "::" || ipv6 === "::1") return true;
-    const embedded = embeddedIpv4(ipv6);
-    if (embedded !== null) return isPrivateIpv4(embedded);
-    return (
-        ipv6.startsWith("fc") ||
-        ipv6.startsWith("fd") ||
-        /^fe[89ab]/.test(ipv6) ||
-        ipv6.startsWith("ff")
-    );
-};
-
-export const isPrivateHostname = (hostname: string): boolean => {
-    const normalized = hostname.toLowerCase().replace(/^\[(.*)\]$/, "$1").replace(/\.$/, "");
-    if (
-        normalized === "localhost" ||
-        normalized.endsWith(".localhost") ||
-        normalized.endsWith(".local") ||
-        // host.docker.internal reaches the Docker host (and the browser
-        // service's own API) from inside the browser container.
-        normalized === "internal" ||
-        normalized.endsWith(".internal") ||
-        normalized.endsWith(".home.arpa")
-    ) {
-        return true;
-    }
-    if (isPrivateIpv4(normalized)) {
-        return true;
-    }
-    if (normalized.includes(":") && isPrivateIpv6(normalized)) {
-        return true;
-    }
-    return false;
-};
-
-const normalizeBrowserUrl = (value: unknown): string | null => {
-    if (typeof value !== "string") return null;
-    const trimmed = value.trim();
-    if (!trimmed || trimmed.length > BROWSER_MAX_URL_LENGTH) return null;
-
-    let url: URL;
-    try {
-        url = new URL(trimmed);
-    } catch {
-        return null;
-    }
-
-    if (url.protocol !== "http:" && url.protocol !== "https:") {
-        return null;
-    }
-    if (!BROWSER_ALLOW_PRIVATE_URLS && isPrivateHostname(url.hostname)) {
-        return null;
-    }
-
-    return url.toString();
-};
-
-export const getBrowserState = (channelId: string): RoomBrowserState => {
+export const getBrowserState = (channelId: string): SharedBrowserState => {
+    if (usesKitesurf()) return getKitesurfBrowsers().state(channelId) ?? { active: false };
     return roomBrowserStates.get(channelId) || { active: false };
 };
 
-const setBrowserState = (channelId: string, state: RoomBrowserState): void => {
+const setBrowserState = (channelId: string, state: SharedBrowserState): void => {
     roomBrowserStates.set(channelId, state);
 };
 
 export const clearBrowserState = (channelId: string): void => {
+    if (usesKitesurf()) {
+        runDetached("Closing an unused shared browser", () => getKitesurfBrowsers().close(channelId));
+        return;
+    }
     roomBrowserStates.delete(channelId);
 };
 
@@ -428,13 +315,60 @@ const cleanupBrowserVideo = async (
     roomBrowserVideo.delete(channelId);
 };
 
+const registerCapabilitiesHandler = (context: ConnectionContext): void => {
+    const { socket } = context;
+
+    socket.on(
+        "browser:getCapabilities",
+        async (
+            callback: (
+                response:
+                    | ({ available: true } & BrowserServiceCapabilities)
+                    | { available: false }
+            ) => void,
+        ) => {
+            if (
+                !context.currentRoom ||
+                !(context.currentClient instanceof Admin) ||
+                context.currentClient.isObserver
+            ) {
+                respond(callback, { available: false });
+                return;
+            }
+            if (
+                !takeToken(
+                    socket,
+                    "browser:getCapabilities",
+                    RATE_LIMITS.sharedBrowserCapabilities,
+                )
+            ) {
+                respond(callback, { available: false });
+                return;
+            }
+
+            try {
+                const capabilities = await getCachedBrowserServiceCapabilities();
+                respond(callback, { available: true, ...capabilities });
+            } catch {
+                respond(callback, { available: false });
+            }
+        },
+    );
+};
+
 export const registerSharedBrowserHandlers = (context: ConnectionContext): void => {
     const { socket } = context;
+
+    registerCapabilitiesHandler(context);
+    if (usesKitesurf()) {
+        registerKitesurfBrowserHandlers(context);
+        return;
+    }
 
     socket.on(
         "browser:launch",
         async (
-            data: LaunchBrowserData,
+            data: { url?: unknown },
             callback: (response: LaunchBrowserResponse | { error: string }) => void
         ) => {
             let requestedChannelId: string | undefined;
@@ -539,7 +473,7 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
                     return;
                 }
 
-                const newState: RoomBrowserState = {
+                const newState: SharedBrowserState = {
                     active: true,
                     url,
                     noVncUrl: result.session?.noVncUrl,
@@ -585,7 +519,7 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
     socket.on(
         "browser:navigate",
         async (
-            data: BrowserNavigateData,
+            data: { url?: unknown },
             callback: (response: LaunchBrowserResponse | { error: string }) => void
         ) => {
             try {
@@ -743,7 +677,7 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
         }
     );
 
-    socket.on("browser:getState", async (callback: (state: BrowserStateNotification) => void) => {
+    socket.on("browser:getState", async (callback: (state: SharedBrowserState) => void) => {
         const room = context.currentRoom;
         if (!room) {
             respond(callback, { active: false });
@@ -806,43 +740,6 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
         });
     });
 
-    socket.on(
-        "browser:getCapabilities",
-        async (
-            callback: (
-                response:
-                    | ({ available: true } & BrowserServiceCapabilities)
-                    | { available: false }
-            ) => void,
-        ) => {
-            if (
-                !context.currentRoom ||
-                !(context.currentClient instanceof Admin) ||
-                context.currentClient.isObserver
-            ) {
-                respond(callback, { available: false });
-                return;
-            }
-            if (
-                !takeToken(
-                    socket,
-                    "browser:getCapabilities",
-                    RATE_LIMITS.sharedBrowserCapabilities,
-                )
-            ) {
-                respond(callback, { available: false });
-                return;
-            }
-
-            try {
-                const capabilities = await getCachedBrowserServiceCapabilities();
-                respond(callback, { available: true, ...capabilities });
-            } catch {
-                respond(callback, { available: false });
-            }
-        },
-    );
-
     socket.on("browser:activity", async () => {
         if (!context.currentRoom || !context.currentClient) return;
         if (!(context.currentClient instanceof Admin) || context.currentClient.isObserver) return;
@@ -863,6 +760,10 @@ export const registerSharedBrowserHandlers = (context: ConnectionContext): void 
 };
 
 export const cleanupRoomBrowser = async (channelId: string): Promise<void> => {
+    if (usesKitesurf()) {
+        await getKitesurfBrowsers().close(channelId);
+        return;
+    }
     const launching = launchingBrowserChannels.get(channelId);
     if (launching) launching.cancelled = true;
     const state = getBrowserState(channelId);

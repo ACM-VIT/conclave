@@ -580,9 +580,12 @@ importers:
       express:
         specifier: ^5.3.0
         version: 5.3.0(supports-color@11.0.0)
-      puppeteer-core:
-        specifier: ^26.3.0
-        version: 26.3.0
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/cors':
         specifier: ^2.8.19
@@ -596,12 +599,18 @@ importers:
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
       '@typescript/native':
         specifier: npm:typescript@^7.1.2
         version: typescript@7.1.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      puppeteer-core:
+        specifier: ^26.3.0
+        version: 26.3.0
       tsx:
         specifier: ^4.23.16
         version: 4.23.16

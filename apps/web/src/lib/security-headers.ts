@@ -50,7 +50,6 @@ const YOUTUBE_IMAGE_ORIGIN = "https://i.ytimg.com";
 const KLIPY_MEDIA_ORIGIN = "https://static.klipy.com";
 // The AI voice agent negotiates its realtime call with OpenAI from the browser.
 const OPENAI_API_ORIGIN = "https://api.openai.com";
-const SHARED_BROWSER_FRAME_ORIGIN = "https://live.browser.run";
 
 type EnvSource = Partial<Record<string, string | undefined>>;
 
@@ -169,7 +168,6 @@ export const buildContentSecurityPolicy = ({
     "frame-src": [
       "'self'",
       ...YOUTUBE_FRAME_ORIGINS,
-      SHARED_BROWSER_FRAME_ORIGIN,
       ...chromiumViewerSources(env, pageHost ? [pageHost] : []),
     ],
     "worker-src": ["'self'", "blob:"],
