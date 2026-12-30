@@ -216,7 +216,7 @@ private fun ActivitiesRoot(session: ActivitySession, reservation: PaddingValues,
             item(key = "h:games") { GroupedRowHeader(conclaveString("act_games"), "activities.header.games", opensPage = nowPlaying.isEmpty()) }
             groupedRows {
                 if (s.role == ActivityRole.host) {
-                    if (s.catalogLoading) row("games.loading", "note") { GamesLoadingRow() }
+                    if (s.catalogLoading) row("games.loading", "note") { GamesNoteRow(conclaveString("act_loading_games"), loading = true) }
                     else if (s.games.count == 0) row("games.empty", "note") { GamesNoteRow(conclaveString("act_no_games")) }
                     for (game in s.games) {
                         row("g:" + game.id, "game") { GameRow(game) { onPush(ActivitiesKey(ActivitiesRoute.setup, game.id)) } }
@@ -398,17 +398,8 @@ private fun AppItem(app: AppRowModel, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun GamesLoadingRow() {
-    GroupedRow(leading = { GroupedRowIcon(ConclaveIcons.SportsEsportsFill1) }, trailing = { GroupedRowSpinner(shown = true) }) {
-        Text(conclaveString("act_loading_games"), style = groupedRowTitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun GamesNoteRow(text: String) {
-    GroupedRow(leading = { GroupedRowIcon(ConclaveIcons.SportsEsportsFill1) }) {
-        Text(text, style = groupedRowTitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun GamesNoteRow(text: String, loading: Boolean = false) {
+    GroupedNoteRow(text, ConclaveIcons.SportsEsportsFill1, "activities.games.note", loading)
 }
 
 @Composable
@@ -449,7 +440,7 @@ private fun GameSetupPage(activities: ActivitiesPresenter, gameId: String, reser
                     }
                 }
             } else {
-                groupedRows { row("loading", "note") { GamesLoadingRow() } }
+                groupedRows { row("loading", "note") { GamesNoteRow(conclaveString("act_loading_games"), loading = true) } }
             }
         }
         if (setup != null && setup.gameId == gameId) {
