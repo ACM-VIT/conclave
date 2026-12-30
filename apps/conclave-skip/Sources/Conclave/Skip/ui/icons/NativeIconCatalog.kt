@@ -1,10 +1,10 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d; generator SHA256 ac3a76c14849016d429d859b3b46f3e9f46202e6ace39d3b5f7908550b85f301.
 package conclave.module
 
 internal object NativeIconCatalog {
-    const val vectorSourceSHA256 = "c3336809ea13696279b499a44510edb5725ae1ce8d6e7ed584248bdde55e67f0"
+    const val vectorSourceSHA256 = "aa82eec3c960c0760696c072872087145aee8209e3ccc7201079223b56baa3a7"
     const val manifestSHA256 = "225426982ffa5d28745d8391387ffa8840c2e95e34505d38e4ce958de39df69d"
-    const val generatorSHA256 = "f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685"
+    const val generatorSHA256 = "ac3a76c14849016d429d859b3b46f3e9f46202e6ace39d3b5f7908550b85f301"
     val artwork: List<NativeIconArtwork> = listOf(
         NativeIconArtwork("add_reaction.fill0", "AddReactionFill0", "22f2f8040a258b8a34daaa0287686bf1fa67699de5cab2fd71fe32c60ef5d96e", false) { ConclaveIcons.AddReactionFill0 },
         NativeIconArtwork("apps.fill0", "AppsFill0", "c11e79be76394ee701595f8978628e80d6cc11a2af408596548a706b04331cb4", false) { ConclaveIcons.AppsFill0 },
