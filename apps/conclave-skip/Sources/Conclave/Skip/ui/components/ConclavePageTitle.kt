@@ -2,8 +2,8 @@ package conclave.module
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.text.TextAutoSize
@@ -42,10 +42,10 @@ internal fun ConclavePageTitleBar(
     TopAppBar(
         title = {
             Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(title, style = conclaveHeadingStyle(TitleSize), maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                         autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = TitleSize.sp),
-                        modifier = Modifier.weight(1f, fill = false).alignByBaseline().then(titleModifier).semantics { heading() })
+                        modifier = Modifier.alignByBaseline().then(titleModifier).semantics { heading() })
                     if (note.isNotEmpty()) {
                         ConclaveText(note, line = "page.note", style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
