@@ -5,6 +5,7 @@ import {
   BACKGROUND_EFFECTS,
   DEFAULT_VIDEO_EFFECTS,
   normalizeVideoEffectsState,
+  withCustomBackgroundPicture,
 } from "../src/app/lib/video-effects";
 
 describe("video effect backgrounds", () => {
@@ -13,6 +14,22 @@ describe("video effect backgrounds", () => {
       background: "blur-strong",
       filter: "crown",
     });
+  });
+
+  it("blurs the room when the browser no longer has a saved upload, and never touches a newer choice", () => {
+    const saved = { ...DEFAULT_VIDEO_EFFECTS, background: "custom", customBackgroundId: "custom-background-1" } as const;
+    const picture = { dataUrl: "data:image/png;base64,AA==", name: "Desk" };
+    expect(withCustomBackgroundPicture(saved, saved.customBackgroundId, null)).toEqual({
+      ...DEFAULT_VIDEO_EFFECTS,
+      background: "blur-strong",
+    });
+    expect(withCustomBackgroundPicture(saved, saved.customBackgroundId, picture)).toMatchObject({
+      background: "custom",
+      customBackgroundDataUrl: picture.dataUrl,
+      customBackgroundName: "Desk",
+    });
+    const newer = { ...saved, background: "deep-sea" } as const;
+    expect(withCustomBackgroundPicture(newer, saved.customBackgroundId, null)).toBe(newer);
   });
 
   it("ships a picture and a small picture for every scene and nothing else", () => {

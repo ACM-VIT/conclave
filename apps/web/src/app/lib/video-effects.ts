@@ -1050,6 +1050,20 @@ const normalizeCustomBackgroundName = (value: unknown) => {
   return normalized.slice(0, 80);
 };
 
+const LOST_BACKGROUND: BackgroundEffectId = "blur-strong";
+
+export const withCustomBackgroundPicture = (
+  effects: VideoEffectsState,
+  id: string,
+  picture: { dataUrl: string; name: string } | null,
+): VideoEffectsState => {
+  const isWaiting =
+    effects.background === "custom" && effects.customBackgroundId === id && !effects.customBackgroundDataUrl;
+  if (!isWaiting) return effects;
+  if (picture) return { ...effects, customBackgroundDataUrl: picture.dataUrl, customBackgroundName: picture.name };
+  return { ...effects, background: LOST_BACKGROUND, customBackgroundId: null, customBackgroundName: null };
+};
+
 export function normalizeVideoEffectsState(value: unknown): VideoEffectsState {
   if (!isRecord(value)) return DEFAULT_VIDEO_EFFECTS;
 
@@ -1064,7 +1078,7 @@ export function normalizeVideoEffectsState(value: unknown): VideoEffectsState {
   const hasCustomBackground = Boolean(
     customBackgroundDataUrl || customBackgroundId,
   );
-  const lostBackground = value.background ? "blur-strong" : DEFAULT_VIDEO_EFFECTS.background;
+  const lostBackground = value.background ? LOST_BACKGROUND : DEFAULT_VIDEO_EFFECTS.background;
   const background =
     isBackgroundEffectId(value.background) &&
     (value.background !== "custom" || hasCustomBackground)
