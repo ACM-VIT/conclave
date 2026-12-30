@@ -59,13 +59,13 @@ const copyOf = (field: HTMLTextAreaElement) => {
     box.style.lineHeight = `${LINE_HEIGHT}`;
     box.style.fontVariantLigatures = "none";
     host.attachShadow({ mode: "closed" }).append(box);
-    return { host, box, rowHeight: LINE_HEIGHT * parseFloat(style.fontSize) };
+    return { host, box, isRightToLeft: style.direction === "rtl", rowHeight: LINE_HEIGHT * parseFloat(style.fontSize) };
 };
 
 const byRow =
     (field: HTMLTextAreaElement): Measure =>
     (line, offsets) => {
-        const { host, box, rowHeight } = copyOf(field);
+        const { host, box, isRightToLeft, rowHeight } = copyOf(field);
         const text = line + END_MARK;
         const ends = offsets.map((offset) => characterAfter(text, offset));
         const marks = offsets.map((offset, index) => {
@@ -79,9 +79,9 @@ const byRow =
         try {
             const origin = box.getBoundingClientRect();
             return marks.map((mark) => {
-                const { top, left, height } = mark.getBoundingClientRect();
+                const { top, left, right, height } = mark.getBoundingClientRect();
                 if (height === 0) throw new Error("The browser did not lay out the text");
-                return { row: Math.floor((top - origin.top) / rowHeight), x: left - origin.left };
+                return { row: Math.floor((top - origin.top) / rowHeight), x: isRightToLeft ? origin.right - right : left - origin.left };
             });
         } finally {
             host.remove();
@@ -171,6 +171,8 @@ const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Select
         if (isPrevented && isUntouched()) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
     });
 };
+
+for (const type of ["mousedown", "focusin"]) addEventListener(type, () => (lastMove = null), true);
 
 addEventListener(
     "keydown",

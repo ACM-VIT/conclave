@@ -115,8 +115,35 @@ test("the cursor moves over wrapped rows as Chrome moves it, give or take a char
     await compare(10, [down, down, down, down, down, down, down, down]);
     await compare(text.length - 3, [up, up, up, up, up, up, up, up]);
     await compare(40, [["Home", 36], down, ["End", 35]]);
+    await page.$eval("textarea", (field) => (field.value = "one two three\nab\none two three"));
+    await putCursor(page, 10);
+    press(...down);
+    await becomes(fieldState(page), "one two three\nab\none two three|16-16");
+    const end = await page.$eval("textarea", (field) => {
+        const { left, top } = field.getBoundingClientRect();
+        return { x: left + 100, y: top + 32 };
+    });
+    await page.mouse.click(end.x, end.y);
+    await becomes(fieldState(page), "one two three\nab\none two three|16-16");
+    press(...down);
+    const landed = await settled(selectionOf(page), ([at]) => at > 16);
+    assert.ok(landed[0] < 21, `a click starts a new column: ${landed}`);
+    await page.$eval("textarea", (field, value) => (field.value = value), text);
     await compare(10, [["ArrowDown", 40, SHIFT], ["ArrowDown", 40, SHIFT], ["ArrowUp", 38, SHIFT]]);
     assert.equal(await page.$eval("html", (html) => html.children.length), 2);
+});
+
+test("the cursor keeps its place in text that runs from right to left", { skip: skipWithoutChrome }, async (t) => {
+    const line = "שלום עולם טוב מאוד";
+    const { page, press } = await openShared(
+        t,
+        `<textarea dir="rtl" style="width: 400px; height: 100px; font: 16px sans-serif">${line}\n${line}</textarea>`,
+    );
+    await putCursor(page, 7);
+    press("ArrowDown", 40);
+    await becomes(fieldState(page), `${line}\n${line}|${line.length + 8}-${line.length + 8}`);
+    press("ArrowUp", 38);
+    await becomes(fieldState(page), `${line}\n${line}|7-7`);
 });
 
 test("a page that handles a word delete keeps the cursor it chose", { skip: skipWithoutChrome }, async (t) => {
