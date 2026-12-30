@@ -376,7 +376,9 @@ struct MeetingSheetView: View {
                     pageView(SettingsSheetView(viewModel: viewModel, bodyReady: bodyReady, page: SettingsSheetPage.speaker, onBack: { navigate(to: .audioVideoSettings) }))
                 case .privacyPolicy:
                     pageView(
-                        PrivacyPolicyPageView(
+                        LegalPageView(
+                            title: "Privacy Policy",
+                            page: LegalPage.privacy,
                             onBack: { navigate(to: .settings) },
                             androidBodyHeight: max(260.0, resolvedAndroidDetentHeight - 64.0)
                         )

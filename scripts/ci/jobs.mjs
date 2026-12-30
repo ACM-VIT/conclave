@@ -133,6 +133,7 @@ export const jobs = {
       { dir: "packages/apps-sdk", script: "check:apps" },
       { dir: ".", script: "check:video-effect-assets" },
       { dir: ".", script: "check:swift-events" },
+      { dir: ".", script: "check:legal-pages" },
       { dir: ".", script: "check:native-tokens" },
       { dir: ".", script: "check:native-icons" },
       { dir: "packages/apps-sdk", script: "check:native-embed" },

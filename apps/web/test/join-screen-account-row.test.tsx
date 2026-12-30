@@ -153,8 +153,8 @@ const lineUnder = (label: string) => {
 };
 
 const links = [
-  ["Terms", "https://conclave.acmvit.in/terms"],
-  ["Privacy Policy", "https://conclave.acmvit.in/privacy"],
+  ["Terms", "/terms"],
+  ["Privacy Policy", "/privacy"],
 ];
 
 describe("the terms line", () => {
@@ -174,5 +174,11 @@ describe("the terms line", () => {
     await render({ roomLink: true });
     expect(lineUnder("New meeting")).toBeNull();
     expect(lineUnder("Join")?.text).toBe("By joining, you agree to the Terms and Privacy Policy.");
+  });
+
+  it("leaves the footer only the links it does not have", async () => {
+    await render({});
+    const footer = Array.from(container.querySelectorAll("footer a")).map((link) => link.getAttribute("href"));
+    expect(footer).toEqual(["/support", "/delete-account"]);
   });
 });

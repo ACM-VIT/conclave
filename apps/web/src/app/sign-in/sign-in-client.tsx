@@ -4,6 +4,7 @@ import Image from "next/image";
 import { ArrowLeft, FlaskConical, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { signIn, useSession } from "@/lib/auth-client";
+import SiteFooter from "../components/SiteFooter";
 import { toSafeNextPath } from "../lib/safe-next-path";
 
 type AuthProviderId = "google" | "apple" | "roblox" | "vercel";
@@ -195,7 +196,7 @@ export default function SignInClient({ next }: SignInClientProps) {
   }, [activeProvider, safeNext]);
 
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[#0a0a0b] px-4 py-10 text-[#fafafa]">
+    <main className="flex min-h-dvh flex-col items-center justify-center bg-[#0a0a0b] px-4 py-10 text-[#fafafa]">
       <section className="w-full max-w-[420px] rounded-2xl border border-white/10 bg-[#0e0e10] p-5 sm:p-6">
         <a
           href={safeNext}
@@ -270,6 +271,7 @@ export default function SignInClient({ next }: SignInClientProps) {
 
         {error ? <p className="mt-4 text-sm text-[#F95F4A]">{error}</p> : null}
       </section>
+      <SiteFooter className="mt-4" />
     </main>
   );
 }

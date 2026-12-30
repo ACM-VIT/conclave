@@ -5560,6 +5560,9 @@
     "Summary" : {
       "extractionState" : "manual"
     },
+    "Support" : {
+      "extractionState" : "manual"
+    },
     "Surfaced" : {
       "extractionState" : "manual"
     },
@@ -5625,6 +5628,9 @@
       "extractionState" : "manual"
     },
     "Terms" : {
+      "extractionState" : "manual"
+    },
+    "Terms of Use" : {
       "extractionState" : "manual"
     },
     "Test" : {

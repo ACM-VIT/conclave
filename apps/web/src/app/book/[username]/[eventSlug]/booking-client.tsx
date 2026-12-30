@@ -1,5 +1,6 @@
 "use client";
 
+import SiteFooter from "@/app/components/SiteFooter";
 import { readResponseError } from "@/app/lib/utils";
 import {
   ArrowLeft,
@@ -657,6 +658,7 @@ export default function BookingClient({ username, eventSlug }: Props) {
             )}
           </section>
         </div>
+        <SiteFooter className="mt-4" />
       </div>
     </main>
   );
