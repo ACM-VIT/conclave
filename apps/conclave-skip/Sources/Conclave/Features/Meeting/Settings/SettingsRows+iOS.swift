@@ -29,13 +29,14 @@ struct ConclaveValueRowStyle: LabeledContentStyle {
         if dynamicTypeSize.isAccessibilitySize {
             LabeledContent(configuration)
         } else {
-            HStack(spacing: 12) {
+            HStack(spacing: 0) {
                 configuration.label
                     .layoutPriority(1)
-                Spacer(minLength: 0)
+                Spacer(minLength: 8)
                 configuration.content
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.9)
             }
         }
     }
