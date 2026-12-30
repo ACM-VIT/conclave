@@ -36,7 +36,6 @@ import {
   DEFAULT_IDLE_TTL_MS,
   MAX_AUDIO_CHUNK_BASE64_BYTES,
   MAX_CLIENT_MESSAGE_BYTES,
-  MIN_OPENAI_COMMIT_AUDIO_SAMPLES,
   MINUTES_COMPACTION_INTERVAL_MS,
   MINUTES_QUIET_DEBOUNCE_MS,
   MINUTES_MAX_WAIT_MS,
@@ -45,13 +44,13 @@ import {
   TRANSCRIPT_CONTROLLER_RECONNECT_GRACE_MS,
   TRANSCRIPT_SFU_RELAY_RECOVERY_ATTEMPTS,
   TRANSCRIPT_SFU_RELAY_RECOVERY_GRACE_MS,
-  TRANSCRIPTION_COMMIT_ACK_TIMEOUT_MS,
   TRANSCRIPTION_DRAIN_SEQUENCE_BLOCK,
   TRANSCRIPTION_GAP_MARKER,
   TRANSCRIPTION_LINE_DEADLINE_MS,
   TRANSCRIPTION_PROVIDER_DRAIN_MS,
   TRANSCRIPTION_RECOVERY_MAX_AUDIO_BYTES,
   UNOWNED_AUDIO_KEPT_MS,
+  OPENAI_MAX_STREAMS,
   SARVAM_MAX_LANES,
   TRANSCRIPT_PERSIST_RETRY_MS,
   TRANSCRIPT_PERSIST_RETRY_MAX_MS,
@@ -61,10 +60,6 @@ import {
   signTranscriptSfuRelayStartToken,
   verifyTranscriptRoomToken,
 } from "./auth";
-import {
-  canCommitPendingAudioForSpeaker,
-  isSameTranscriptAudioSpeaker,
-} from "./audio-speaker";
 import {
   boundMinutesSnapshot,
   createEmptyMinutes,
@@ -154,7 +149,6 @@ import {
   parsePositiveInt,
   redactSensitiveText,
   safeJsonParse,
-  createSilentPcm16Base64,
   parsePcm16Base64,
   speakerKey,
   trimText,
@@ -240,22 +234,20 @@ export class TranscriptRoom {
     onRelease: (lineId) => this.audio.releaseOwner(lineId),
   });
   private readonly audio = new AudioStore();
-  private readonly sarvamSockets = new SocketBudget(SARVAM_MAX_LANES);
+  private readonly socketBudgets = {
+    openai: new SocketBudget(OPENAI_MAX_STREAMS),
+    sarvam: new SocketBudget(SARVAM_MAX_LANES),
+  };
   private droppedAudioChunks = 0;
   private liveConnection: ProviderConnection | null = null;
   private audioSequence = 0;
   private readonly voiceChecks = new Map<string, VoiceActivity>();
-  private lastProvider: LiveTranscriptionSession["provider"] | null = null;
   private readonly speakerTurns = new Map<string, { speaker: TranscriptSpeaker; turn: number }>();
   private lineTimer: ReturnType<typeof setTimeout> | null = null;
   private switchingProvider = false;
   private persistRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private persistFailures = 0;
-  private latestSpeaker: TranscriptSpeaker | null = null;
   private lastAudioAt = 0;
-  private hasPendingAudio = false;
-  private pendingPlace: SpeechPlace | null = null;
-  private pendingAudioSamples = 0;
   private session: StoredTranscriptSession | null = null;
   private announcedHearingModel: string | null = null;
   private sessionRevision = 0;
@@ -284,8 +276,6 @@ export class TranscriptRoom {
   private transcriptionOpenController: AbortController | null = null;
   private transcriptionRecoveryPromise: Promise<void> | null = null;
   private pendingTranscriptionRecoveryFailure: string | null = null;
-  private transcriptionCommitWatchdogTimer: ReturnType<typeof setTimeout> | null =
-    null;
   private lastMinutesRefreshAt = 0;
   private lastMinutesCompactionAt = 0;
   private minutesTimer: ReturnType<typeof setTimeout> | null = null;
@@ -819,9 +809,6 @@ export class TranscriptRoom {
         }
         this.appendAudio(viewer, message.audio, message.speaker);
         return;
-      case "audio.commit":
-        this.commitAudio(viewer, message.speaker);
-        return;
       case "audio.clear":
         this.clearAudio(viewer, message.speaker);
         return;
@@ -1185,7 +1172,7 @@ export class TranscriptRoom {
     this.sessionProviderLanguage = providerLanguage;
     if (!wasIdle) this.switchingProvider = true;
     this.supersedeTranscriptionRecovery();
-    if (wasIdle) this.resetTranscriptionAudioState();
+    if (wasIdle) this.lastAudioAt = 0;
     this.audioPaused = false;
     this.resetMinutesScheduler(!wasIdle);
     if (wasIdle) {
@@ -1305,7 +1292,7 @@ export class TranscriptRoom {
       qaModel: this.session?.qaModel ?? DEFAULT_QA_MODEL,
     };
     this.segments = [];
-    this.resetTranscriptionAudioState();
+    this.lastAudioAt = 0;
     this.resetMinutesScheduler();
     this.audioPaused = false;
     this.sequence = 0;
@@ -1387,7 +1374,7 @@ export class TranscriptRoom {
     this.noteActivity();
     if (paused) {
       this.flushToLive();
-      this.endRelayTurn(this.latestSpeaker ?? normalizeSpeaker(undefined, viewer), "Transcript audio commit failed.");
+      this.endRelayTurns();
       this.audioPaused = true;
     } else {
       this.audioPaused = false;
@@ -1455,24 +1442,16 @@ export class TranscriptRoom {
     const session = this.transcriptionSession;
     const live = this.liveConnection;
     if (!session || !live || this.audioPaused) return "failed";
-    if (session.withholds?.(chunk.speaker, chunk.voice, chunk.createdAt)) {
+    if (session.withholds(chunk.speaker, chunk.voice, chunk.createdAt)) {
       chunk.sentAt = Date.now();
       chunk.owner = { kind: "unowned" };
       return "sent";
     }
-    if (session.ready && !session.ready(chunk.speaker)) return "wait";
-    if (
-      this.hasPendingAudio &&
-      this.latestSpeaker &&
-      !isSameTranscriptAudioSpeaker(this.latestSpeaker, chunk.speaker) &&
-      !this.commitTranscriptionBuffer(this.latestSpeaker, "Transcript speaker handoff failed.", false)
-    ) {
-      return "failed";
-    }
+    if (!session.ready(chunk.speaker)) return "wait";
     const sentAt = Date.now();
     chunk.sentAt = sentAt;
     chunk.owner = { kind: "unowned" };
-    let ownerItem: string | null;
+    let ownerItem: string;
     try {
       ownerItem = session.appendAudio(chunk.audio, chunk.speaker, {
         voice: chunk.voice,
@@ -1487,17 +1466,13 @@ export class TranscriptRoom {
       chunk.owner = { kind: "queued" };
       return error instanceof AudioNotSent ? "wait" : "failed";
     }
-    const owner = ownerItem ? this.ledger.get(live.lineOf(ownerItem) ?? "") : undefined;
+    const owner = this.ledger.get(live.lineOf(ownerItem) ?? "");
     if (owner?.state === "open") {
       chunk.owner = { kind: "line", lineId: owner.id };
       owner.deadlineAt = Math.max(owner.deadlineAt, sentAt + TRANSCRIPTION_LINE_DEADLINE_MS);
     }
-    if (session.provider === "sarvam") this.forgetStaleUnownedAudio(sentAt);
-    this.latestSpeaker = chunk.speaker;
+    this.forgetStaleUnownedAudio(sentAt);
     this.lastAudioAt = sentAt;
-    if (!this.hasPendingAudio) this.pendingPlace = { order: chunk.order, startMs: chunk.createdAt };
-    this.hasPendingAudio = true;
-    this.pendingAudioSamples += chunk.sampleCount;
     return "sent";
   }
 
@@ -1527,14 +1502,14 @@ export class TranscriptRoom {
     const evicted = this.audio.enforceBudget(TRANSCRIPTION_RECOVERY_MAX_AUDIO_BYTES);
     if (evicted.length === 0) return;
     this.droppedAudioChunks += evicted.length;
-    const emptied = new Set<string>();
+    const cut = new Set<CaptionLine>();
     for (const { owner } of evicted) {
-      if (owner.kind === "line") emptied.add(owner.lineId);
+      const line = owner.kind === "line" ? this.ledger.get(owner.lineId) : undefined;
+      if (!line) continue;
+      line.isAudioCut = true;
+      cut.add(line);
     }
-    const ended = Array.from(emptied).flatMap((lineId) => {
-      const line = this.ledger.get(lineId);
-      return line?.state === "replaying" && !this.audio.owns(lineId) ? [line] : [];
-    });
+    const ended = Array.from(cut).filter((line) => line.state === "replaying" && !this.audio.owns(line.id));
     if (this.endUnfinishedLines(ended, "The audio limit dropped every chunk a waiting line had", null)) {
       this.persistInBackground();
       this.scheduleMinutes();
@@ -1579,80 +1554,17 @@ export class TranscriptRoom {
     return lastAudioAt + TRANSCRIPTION_LINE_DEADLINE_MS;
   }
 
-  private commitAudio(
-    viewer: Viewer,
-    speaker: Partial<TranscriptSpeaker> | undefined,
-  ): void {
-    if (
-      this.audioPaused ||
-      !this.canRelayAudio(viewer) ||
-      (!this.transcriptionSession && !this.shouldBufferTranscriptionAudio())
-    ) {
-      return;
-    }
-    this.audio.queueMarker({
-      type: "commit",
-      speaker: normalizeSpeaker(speaker, this.latestSpeaker ?? viewer),
-      after: this.audioSequence,
-    });
-    this.enforceAudioBudget();
-    this.flushToLive();
-  }
-
-  private commitTranscriptionBuffer(
-    speaker: TranscriptSpeaker,
-    failureMessage: string,
-    reportFailure = true,
-  ): boolean {
-    const live = this.liveConnection;
-    const session = this.transcriptionSession;
-    if (!session || !live || !this.hasPendingAudio || this.audioPaused) return false;
-    try {
-      if (session.provider === "openai") {
-        const paddingSamples =
-          MIN_OPENAI_COMMIT_AUDIO_SAMPLES - this.pendingAudioSamples;
-        if (paddingSamples > 0) {
-          session.appendAudio(createSilentPcm16Base64(paddingSamples));
-        }
-      }
-      session.commitAudio();
-    } catch {
-      if (reportFailure) {
-        void this.handleTranscriptionFailure(failureMessage);
-      }
-      return false;
-    }
-    this.hasPendingAudio = false;
-    this.pendingAudioSamples = 0;
-    if (session.provider !== "openai") return true;
-    const audio = this.audio.unowned();
-    const line = this.ledger.add({
-      state: "pending_ack",
-      speaker,
-      heard: audio.some(({ voice }) => voice !== "quiet"),
-      place: this.placeFor(live, audio, this.pendingPlace ?? undefined),
-      epoch: live.epoch,
-      deadlineAt: Number.POSITIVE_INFINITY,
-    });
-    this.audio.setOwner(audio, { kind: "line", lineId: line.id });
-    live.commitQueue.push({ lineId: line.id, committedAt: Date.now() });
-    this.armTranscriptionCommitWatchdog();
-    this.armLineTimer();
-    if (line.heard) this.persistInBackground();
-    return true;
-  }
-
   private clearAudio(viewer: Viewer, speaker: Partial<TranscriptSpeaker> | undefined): void {
     if (this.audioPaused || !this.canRelayAudio(viewer)) return;
     if (!this.transcriptionSession && !this.shouldBufferTranscriptionAudio()) return;
-    this.audio.queueMarker({
-      type: "clear",
-      speaker: normalizeSpeaker(speaker, this.latestSpeaker ?? viewer),
-      after: this.audioSequence,
-    });
+    this.queueTurnEnd(normalizeSpeaker(speaker, viewer));
     this.enforceAudioBudget();
-    this.endTurnOf(normalizeSpeaker(speaker, this.latestSpeaker ?? viewer));
     this.flushToLive();
+  }
+
+  private queueTurnEnd(speaker: TranscriptSpeaker): void {
+    this.audio.queueMarker({ speaker, after: this.audioSequence });
+    this.endTurnOf(speaker);
   }
 
   private turnFor(speaker: TranscriptSpeaker): number {
@@ -1667,53 +1579,19 @@ export class TranscriptRoom {
     this.speakerTurns.set(speakerKey(speaker), { speaker, turn: this.turnFor(speaker) + 1 });
   }
 
-  private endRelayTurn(speaker: TranscriptSpeaker, failureMessage: string, reportFailure = true): boolean {
-    const session = this.transcriptionSession;
-    const held = this.audio.hasQueued() || this.hasOwedReplays();
-    const known = Array.from(this.speakerTurns.values(), ({ speaker: each }) => each);
-    for (const each of known) this.endTurnOf(each);
-    if (!this.liveConnection || !session || held) {
-      if (!held) return true;
-      for (const each of this.lastProvider === "sarvam" ? known : [speaker]) {
-        this.audio.queueMarker({ type: "pause", speaker: each, after: this.audioSequence });
-      }
-      this.enforceAudioBudget();
-      this.flushToLive();
-      return true;
-    }
-    if (session.provider === "openai" && this.hasPendingAudio && this.latestSpeaker) {
-      return this.commitTranscriptionBuffer(this.latestSpeaker, failureMessage, reportFailure);
-    }
-    try {
-      session.clearAudio();
-    } catch {
-      if (reportFailure) void this.handleTranscriptionFailure("Transcript audio clear failed.");
-      return false;
-    }
-    this.hasPendingAudio = false;
-    this.pendingAudioSamples = 0;
-    return true;
+  private endRelayTurns(): void {
+    for (const { speaker } of Array.from(this.speakerTurns.values())) this.queueTurnEnd(speaker);
+    this.enforceAudioBudget();
+    this.flushToLive();
   }
 
   private applyQueuedMarker(marker: QueuedMarker): boolean {
-    if (marker.type === "commit") {
-      if (!this.hasPendingAudio || !canCommitPendingAudioForSpeaker(this.latestSpeaker, marker.speaker)) return true;
-      this.latestSpeaker = marker.speaker;
-      return this.commitTranscriptionBuffer(marker.speaker, "Transcript audio commit failed.", false);
-    }
-    const session = this.transcriptionSession;
-    if (!session) return false;
-    if (session.provider === "openai" && this.hasPendingAudio && this.latestSpeaker) {
-      return this.commitTranscriptionBuffer(this.latestSpeaker, "Transcript audio commit failed.", false);
-    }
     try {
-      session.clearAudio(marker.type === "pause" && session.provider === "openai" ? undefined : marker.speaker);
+      this.transcriptionSession?.endTurn(marker.speaker);
     } catch {
       return false;
     }
-    this.hasPendingAudio = false;
-    this.pendingAudioSamples = 0;
-    return true;
+    return this.transcriptionSession !== null;
   }
 
   private isController(viewer: Viewer): boolean {
@@ -1850,12 +1728,7 @@ export class TranscriptRoom {
     this.transcriptionProviderOpeningGeneration = generation;
     try {
       try {
-        // If Sarvam has to wait for a slot, flush the old turns before opening
-        // so their finals can free one.
-        const onSocketBudgetWait =
-          mode === "switch" && this.liveConnection?.session.provider === "sarvam"
-            ? () => this.drainTranscriptionProvider()
-            : undefined;
+        const onSocketBudgetWait = mode === "switch" ? () => this.drainTranscriptionProvider() : undefined;
         const connection = await this.openTranscriptionProvider(options, onSocketBudgetWait);
         if (generation !== this.transcriptionRecoveryGeneration) {
           connection.session.close();
@@ -1915,7 +1788,12 @@ export class TranscriptRoom {
         env: { ...this.env, ...(this.responseEnvironment ?? {}) },
         ...options,
         signal: controller.signal,
-        socketBudget: this.sarvamSockets,
+        socketBudget:
+          this.socketBudgets[
+            getTranscriptTranscriptionProvider(
+              normalizeRealtimeTranscriptModel(options.transcriptModel, DEFAULT_TRANSCRIPT_MODEL),
+            )
+          ],
         onSocketBudgetWait,
         callbacks: {
           onAccepted: (itemId, utterance) => {
@@ -1925,10 +1803,6 @@ export class TranscriptRoom {
           onHeard: (itemId, heard) => {
             const connection = this.connectionFor(epoch);
             if (connection) this.markLineHeard(connection, itemId, heard);
-          },
-          onCommitted: (itemId) => {
-            const connection = this.connectionFor(epoch);
-            if (connection) this.acknowledgeLine(connection, itemId);
           },
           onDelta: (itemId, delta) => {
             const connection = this.connectionFor(epoch);
@@ -1976,11 +1850,6 @@ export class TranscriptRoom {
     return this.providerDrains.get(epoch) ?? null;
   }
 
-  private useLiveConnection(connection: ProviderConnection): void {
-    this.lastProvider = connection.session.provider;
-    this.setLiveConnection(connection);
-  }
-
   private setLiveConnection(connection: ProviderConnection | null): void {
     this.liveConnection = connection;
     this.transcriptionSession = connection?.session ?? null;
@@ -2007,8 +1876,8 @@ export class TranscriptRoom {
     this.setLiveConnection(null);
     this.transcriptionConnectionOptions = null;
     if (!keepOwed) this.audio.clear();
-    if (live) this.handOffLiveLines(live, false);
-    this.resetTranscriptionAudioState();
+    if (live) this.handOffLiveLines(live);
+    this.lastAudioAt = 0;
     if (!live) return;
     try {
       live.session.close();
@@ -2018,16 +1887,9 @@ export class TranscriptRoom {
   private drainTranscriptionProvider(): void {
     const live = this.liveConnection;
     if (!live) return;
-    if (this.hasPendingAudio && this.latestSpeaker) {
-      this.commitTranscriptionBuffer(
-        this.latestSpeaker,
-        "Transcript audio commit failed.",
-        false,
-      );
-    }
     const now = Date.now();
     try {
-      live.session.finishAudio();
+      live.session.endTurn();
     } catch {}
     live.role = "draining";
     live.quietAt = live.session.provider === "sarvam" ? this.lastAudioAt + TRANSCRIPTION_PROVIDER_DRAIN_MS : 0;
@@ -2041,7 +1903,7 @@ export class TranscriptRoom {
     this.audio.removeUnowned();
     this.providerDrains.set(live.epoch, live);
     this.setLiveConnection(null);
-    this.resetTranscriptionAudioState();
+    this.lastAudioAt = 0;
     this.settleDrain(live);
     this.armLineTimer();
   }
@@ -2154,7 +2016,7 @@ export class TranscriptRoom {
     if (replayed?.state === "replaying" && replayed.epoch === connection.epoch) {
       line = replayed;
       line.state = "open";
-      line.freshText = true;
+      line.retold = line.text ? "" : null;
       line.deadlineAt = now + TRANSCRIPTION_LINE_DEADLINE_MS;
     } else {
       line = this.ledger.add({
@@ -2191,28 +2053,8 @@ export class TranscriptRoom {
     this.persistInBackground();
   }
 
-  private acknowledgeLine(connection: ProviderConnection, providerItemId: string): CaptionLine | null {
-    const known = connection.lineOf(providerItemId);
-    if (known) return this.ledger.get(known) ?? null;
-    if (connection.session.provider !== "openai") return null;
-    const committed = connection.commitQueue.shift();
-    if (!committed) return null;
-    if (connection === this.liveConnection) this.armTranscriptionCommitWatchdog();
-    connection.bind(providerItemId, committed.lineId);
-    const line = this.ledger.get(committed.lineId);
-    if (!line) return null;
-    if (line.state === "pending_ack" || line.state === "replaying") {
-      line.state = "open";
-      line.epoch = connection.epoch;
-      line.deadlineAt = Math.min(line.deadlineAt, Date.now() + TRANSCRIPTION_LINE_DEADLINE_MS);
-    }
-    this.armLineTimer();
-    return line;
-  }
-
-  private namedLine(connection: ProviderConnection, providerItemId: string): CaptionLine | null {
-    if (connection.session.provider === "openai" && !connection.providerToLine.has(providerItemId)) return null;
-    return this.acknowledgeLine(connection, providerItemId);
+  private namedLine(connection: ProviderConnection, providerItemId: string): CaptionLine | undefined {
+    return this.ledger.get(connection.lineOf(providerItemId) ?? "");
   }
 
   private applyLineDelta(connection: ProviderConnection, providerItemId: string, delta: string): void {
@@ -2220,8 +2062,13 @@ export class TranscriptRoom {
     if (!line || line.state !== "open" || !isPlaced(line)) return;
     const now = Date.now();
     const shownBefore = line.text;
-    line.text = line.freshText ? delta : `${line.text}${delta}`;
-    line.freshText = false;
+    const told = `${line.retold ?? line.text}${delta}`;
+    if (line.retold !== null && told.trim().length < line.text.trim().length) {
+      line.retold = told;
+      return;
+    }
+    line.retold = null;
+    line.text = told;
     if (!line.text.trim()) return;
     const segment = this.lineSegment(line, now);
     if (line.text !== shownBefore) this.persistInBackground();
@@ -2282,16 +2129,14 @@ export class TranscriptRoom {
     if (!line || !isActive(line)) return;
     if (
       connection === this.liveConnection &&
-      !line.text.trim() &&
-      (line.heard || awaitingSpeechResult) &&
       !line.replayed &&
-      this.audio.owns(line.id)
+      this.mayReplay(connection, line, awaitingSpeechResult)
     ) {
       for (const id of connection.providerIdsOf(line.id)) connection.providerToLine.delete(id);
       line.replayed = true;
       this.awaitReplacement(line);
       this.flushToLive();
-    } else if (this.endUnfinishedLines([line], "A Sarvam connection dropped one turn", connection)) {
+    } else if (this.endUnfinishedLines([line], "A provider connection dropped one turn", connection)) {
       this.persistInBackground();
       this.scheduleMinutes();
     }
@@ -2311,17 +2156,14 @@ export class TranscriptRoom {
         this.forgetLine(connection, line);
         changed = true;
       } else if (words) {
-        const shown = (connection?.session.provider ?? this.lastProvider) === "sarvam" ? `${words} ${TRANSCRIPTION_GAP_MARKER}` : words;
+        const shown = `${words} ${TRANSCRIPTION_GAP_MARKER}`;
         this.ledger.end(line, "final", shown);
         changed = this.recordFinalSegment(this.lineSegment(line), shown) || changed;
-        gaps += shown === words ? 0 : 1;
+        gaps += 1;
       } else if (line.heard) {
         this.ledger.end(line, "gap", TRANSCRIPTION_GAP_MARKER);
         changed = this.recordFinalSegment(this.lineSegment(line), TRANSCRIPTION_GAP_MARKER) || changed;
         gaps += 1;
-      } else if (connection?.session.provider === "openai") {
-        this.ledger.end(line, "dropped", "");
-        changed = true;
       } else {
         this.forgetLine(connection, line);
         changed = true;
@@ -2377,49 +2219,16 @@ export class TranscriptRoom {
     }
   }
 
-  private resetTranscriptionAudioState(): void {
-    this.lastAudioAt = 0;
-    this.latestSpeaker = null;
-    this.hasPendingAudio = false;
-    this.pendingAudioSamples = 0;
-    if (this.transcriptionCommitWatchdogTimer !== null) {
-      clearTimeout(this.transcriptionCommitWatchdogTimer);
-      this.transcriptionCommitWatchdogTimer = null;
-    }
+  private mayReplay(connection: ProviderConnection, line: CaptionLine, awaitingSpeechResult = false): boolean {
+    if (!this.audio.owns(line.id)) return false;
+    const hasWords = line.text.trim() !== "";
+    if (connection.session.retellsTurns) return !hasWords || !line.isAudioCut;
+    return !hasWords && (line.heard || awaitingSpeechResult);
   }
 
-  private armTranscriptionCommitWatchdog(): void {
-    if (this.transcriptionCommitWatchdogTimer !== null) {
-      clearTimeout(this.transcriptionCommitWatchdogTimer);
-      this.transcriptionCommitWatchdogTimer = null;
-    }
-    const oldest = this.liveConnection?.commitQueue[0];
-    if (!oldest) return;
-    const delay = Math.max(
-      0,
-      oldest.committedAt + TRANSCRIPTION_COMMIT_ACK_TIMEOUT_MS - Date.now(),
-    );
-    this.transcriptionCommitWatchdogTimer = setTimeout(() => {
-      this.transcriptionCommitWatchdogTimer = null;
-      const current = this.liveConnection?.commitQueue[0];
-      if (!current) return;
-      if (current.committedAt + TRANSCRIPTION_COMMIT_ACK_TIMEOUT_MS > Date.now()) {
-        this.armTranscriptionCommitWatchdog();
-        return;
-      }
-      void this.handleTranscriptionFailure("Transcription provider acknowledgment timed out.", true);
-    }, delay);
-  }
-
-  private handOffLiveLines(live: ProviderConnection, ackTimedOut: boolean): void {
+  private handOffLiveLines(live: ProviderConnection): void {
     const owed = this.ledger.active().filter(({ epoch }) => epoch === live.epoch);
-    const sarvam = live.session.provider === "sarvam";
-    const ended = owed.filter(
-      (line) =>
-        (ackTimedOut && line.state === "pending_ack" && line.replayed) ||
-        (sarvam && (line.text.trim() !== "" || !line.heard)) ||
-        !this.audio.owns(line.id),
-    );
+    const ended = owed.filter((line) => !this.mayReplay(live, line));
     if (this.endUnfinishedLines(ended, "A line could not be replayed to a replacement", live)) {
       this.persistInBackground();
       this.scheduleMinutes();
@@ -2430,7 +2239,7 @@ export class TranscriptRoom {
       this.awaitReplacement(line);
       waiting.push(line);
     }
-    for (const run of this.unownedRuns(live.session.provider === "sarvam")) waiting.push(this.replayLine(run));
+    for (const run of this.recentUnownedRuns()) waiting.push(this.replayLine(run));
     this.audio.removeUnowned();
     for (const line of waiting) this.takeQueuedContinuation(line);
     this.ledger.forgetEnded(live.epoch);
@@ -2451,45 +2260,15 @@ export class TranscriptRoom {
     if (taken.some(({ voice }) => voice !== "quiet")) line.heard = true;
   }
 
-  private unownedRuns(sarvam: boolean): AudioRun[] {
+  private recentUnownedRuns(): AudioRun[] {
     const now = Date.now();
-    const runs = runsOf(this.audio.unowned(), true);
-    if (!sarvam) return runs;
-    return runs.filter((run) => runHeard(run) && now - lastHeardSentAt(run) <= UNOWNED_AUDIO_KEPT_MS);
+    return runsOf(this.audio.unowned(), true).filter(
+      (run) => runHeard(run) && now - lastHeardSentAt(run) <= UNOWNED_AUDIO_KEPT_MS,
+    );
   }
 
   private owedReplays(): CaptionLine[] {
     return this.ledger.active().filter(({ state, epoch }) => state === "replaying" && epoch === null);
-  }
-
-  private replayOwedLines(connection: ProviderConnection): boolean {
-    const sentAt = Date.now();
-    try {
-      for (const line of this.owedReplays()) {
-        const audio = this.audio.ownedBy(line.id);
-        if (audio.length === 0) {
-          this.endUnfinishedLines([line], "A waiting line had no audio left to replay", null);
-          continue;
-        }
-        line.epoch = connection.epoch;
-        const samples = audio.reduce((sum, chunk) => sum + chunk.sampleCount, 0);
-        for (const chunk of audio) {
-          connection.session.appendAudio(chunk.audio);
-          chunk.sentAt = sentAt;
-        }
-        if (samples < MIN_OPENAI_COMMIT_AUDIO_SAMPLES) {
-          connection.session.appendAudio(createSilentPcm16Base64(MIN_OPENAI_COMMIT_AUDIO_SAMPLES - samples));
-        }
-        connection.session.commitAudio();
-        line.state = "pending_ack";
-        line.replayed = true;
-        line.freshText = true;
-        connection.commitQueue.push({ lineId: line.id, committedAt: Date.now() });
-      }
-    } catch {
-      return false;
-    }
-    return true;
   }
 
   private replayToLane(connection: ProviderConnection, line: CaptionLine, audio: readonly HeldChunk[]): void {
@@ -2513,7 +2292,7 @@ export class TranscriptRoom {
       if (line.state === "replaying") line.epoch = null;
       return;
     }
-    connection.session.clearAudio(line.speaker ?? undefined);
+    connection.session.endTurn(line.speaker ?? undefined);
   }
 
   private forwardHeldAudio(connection: ProviderConnection): boolean {
@@ -2524,10 +2303,6 @@ export class TranscriptRoom {
 
   private forwardEachSpeaker(connection: ProviderConnection): boolean {
     if (this.audioPaused) return true;
-    if (connection.session.provider !== "sarvam") {
-      if (!this.replayOwedLines(connection)) return false;
-      return this.forwardInOrder(this.audio.queuedEvents(), () => true);
-    }
     type Held =
       | { arrival: number; speaker: TranscriptSpeaker; line: CaptionLine; audio: HeldChunk[] }
       | { arrival: number; speaker: TranscriptSpeaker; event: QueuedEvent };
@@ -2542,7 +2317,7 @@ export class TranscriptRoom {
     const queued: Held[] = this.audio.queuedEvents().map((event) =>
       event.type === "chunk"
         ? { arrival: event.chunk.sequence, speaker: event.chunk.speaker, event }
-        : { arrival: event.after - 0.5, speaker: event.speaker, event },
+        : { arrival: event.marker.after - 0.5, speaker: event.marker.speaker, event },
     );
     const waiting = new Set<string>();
     try {
@@ -2550,8 +2325,8 @@ export class TranscriptRoom {
         const key = speakerKey(item.speaker);
         if (waiting.has(key)) continue;
         if ("line" in item) {
-          connection.session.clearAudio(item.speaker);
-          if (connection.session.ready?.(item.speaker) === false) {
+          connection.session.endTurn(item.speaker);
+          if (!connection.session.ready(item.speaker)) {
             waiting.add(key);
             continue;
           }
@@ -2559,28 +2334,17 @@ export class TranscriptRoom {
           if (item.line.state === "replaying") waiting.add(key);
           continue;
         }
-        const forwarded = this.forwardInOrder([item.event], () => {
-          waiting.add(key);
-          return true;
-        });
-        if (!forwarded) return false;
+        if (item.event.type === "chunk") {
+          const sent = this.sendChunk(item.event.chunk);
+          if (sent === "failed") return false;
+          if (sent === "wait") waiting.add(key);
+          continue;
+        }
+        this.audio.consumeMarker(item.event.marker);
+        if (!this.applyQueuedMarker(item.event.marker)) return false;
       }
     } catch {
       return false;
-    }
-    return true;
-  }
-
-  private forwardInOrder(events: readonly QueuedEvent[], onWait: () => boolean): boolean {
-    for (const event of events) {
-      if (event.type === "chunk") {
-        const sent = this.sendChunk(event.chunk);
-        if (sent === "wait") return onWait();
-        if (sent === "failed") return false;
-        continue;
-      }
-      this.audio.consumeMarker(event);
-      if (!this.applyQueuedMarker(event)) return false;
     }
     return true;
   }
@@ -2606,44 +2370,39 @@ export class TranscriptRoom {
   }
 
   private installConnection(connection: ProviderConnection): boolean {
-    this.useLiveConnection(connection);
+    this.setLiveConnection(connection);
     if (this.forwardHeldAudio(connection)) {
       this.settleReplayedLines(connection);
       return true;
     }
-    this.detachConnection(connection, false);
+    this.detachConnection(connection);
     return false;
   }
 
-  private detachConnection(connection: ProviderConnection, ackTimedOut: boolean): void {
+  private detachConnection(connection: ProviderConnection): void {
     connection.session.settle?.();
     if (this.liveConnection === connection) {
       this.setLiveConnection(null);
     }
     this.transcriptionConnectionEpoch += 1;
-    this.handOffLiveLines(connection, ackTimedOut);
-    connection.commitQueue.length = 0;
+    this.handOffLiveLines(connection);
     connection.providerToLine.clear();
     try {
       connection.session.close();
     } catch {}
-    this.resetTranscriptionAudioState();
+    this.lastAudioAt = 0;
   }
 
   private settleReplayedLines(connection: ProviderConnection): void {
     const deadline = Date.now() + TRANSCRIPTION_LINE_DEADLINE_MS;
     for (const line of this.ledger.active()) {
-      if (line.epoch !== connection.epoch || line.state === "pending_ack") continue;
+      if (line.epoch !== connection.epoch) continue;
       if (line.deadlineAt > deadline) line.deadlineAt = deadline;
     }
-    this.armTranscriptionCommitWatchdog();
     this.armLineTimer();
   }
 
-  private async handleTranscriptionFailure(
-    message: string,
-    ackTimedOut = false,
-  ): Promise<void> {
+  private async handleTranscriptionFailure(message: string): Promise<void> {
     const redactedMessage = redactSensitiveText(message);
     console.warn("[TranscriptWorker] transcription provider failure", {
       roomId: this.session?.roomId,
@@ -2665,7 +2424,7 @@ export class TranscriptRoom {
     }
     if (this.switchingProvider) {
       const failed = this.liveConnection;
-      if (failed) this.detachConnection(failed, ackTimedOut);
+      if (failed) this.detachConnection(failed);
       return;
     }
     if (
@@ -2677,7 +2436,7 @@ export class TranscriptRoom {
     }
 
     const failed = this.liveConnection;
-    if (failed) this.detachConnection(failed, ackTimedOut);
+    if (failed) this.detachConnection(failed);
 
     const generation = this.transcriptionRecoveryGeneration + 1;
     this.transcriptionRecoveryGeneration = generation;
@@ -2731,7 +2490,7 @@ export class TranscriptRoom {
         if (generation !== this.transcriptionRecoveryGeneration) return;
         if (replacement && this.liveConnection === replacement) {
           this.pendingTranscriptionRecoveryFailure = null;
-          this.detachConnection(replacement, false);
+          this.detachConnection(replacement);
         }
         lastMessage = redactSensitiveText(
           error instanceof Error
@@ -2856,7 +2615,7 @@ export class TranscriptRoom {
       });
     }
     const unsent = [
-      ...this.unownedRuns(this.transcriptionSession?.provider === "sarvam"),
+      ...this.recentUnownedRuns(),
       ...runsOf(this.audio.queued(), true),
     ].filter(runHeard);
     for (const run of unsent) {
@@ -2984,7 +2743,7 @@ export class TranscriptRoom {
     this.responseAbort = new AbortController();
     this.responseEnvironment = null;
     this.personalResponseKeys = {};
-    this.resetTranscriptionAudioState();
+    this.lastAudioAt = 0;
     this.voiceChecks.clear();
     this.audioPaused = false;
     if (this.minutesTimer !== null) {
@@ -3316,7 +3075,6 @@ export class TranscriptRoom {
   ): TranscriptRateBucketName | null {
     switch (message.type) {
       case "audio.chunk":
-      case "audio.commit":
       case "audio.clear":
         return "audio";
       case "relay.handoff.prepare":
@@ -3437,7 +3195,7 @@ export class TranscriptRoom {
     this.responseEnvironment = null;
     this.personalResponseKeys = {};
     this.segments = [];
-    this.resetTranscriptionAudioState();
+    this.lastAudioAt = 0;
     this.resetMinutesScheduler();
     this.audioPaused = false;
     this.sequence = 0;

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import {
-  TRANSCRIPTION_COMMIT_ACK_TIMEOUT_MS,
+  OPENAI_ANSWER_TIMEOUT_MS,
   TRANSCRIPTION_GAP_MARKER as GAP,
   TRANSCRIPTION_LINE_DEADLINE_MS as DEADLINE,
 } from "../transcript-worker/src/constants";
@@ -146,7 +146,7 @@ describe("one row per violation in the caption ownership design read", () => {
     await rig.speak(ada);
     const socket = await laneOf(rig, ada);
     const before = socket.sentTypes().filter((type) => type === "flush").length;
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await settle();
 
     expect(socket.sentTypes().filter((type) => type === "flush").length).toBe(before + 1);
@@ -161,7 +161,7 @@ describe("one row per violation in the caption ownership design read", () => {
       throw new Error("Snapshot write failed (injected).");
     };
     await rig.speak(ada);
-    await rig.commit(ada);
+    await rig.endTurn(ada);
     await settle();
     const written = rig.snapshotCount();
     await rig.stop();
@@ -248,7 +248,7 @@ const answerTurn = async (rig: Rig, speaker: Speaker, requestId: string, text: s
 const signalOnce = async (rig: Rig) => {
   await sendNamed(rig, named(140), ada);
   await answerTurn(rig, ada, "setup", "Setup.");
-  await rig.clear(ada);
+  await rig.endTurn(ada);
   await vi.advanceTimersByTimeAsync(3_000);
 };
 
@@ -257,11 +257,11 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const rig = await startRig(SARVAM);
     await signalOnce(rig);
     await sendNamed(rig, clicks, lin);
-    await rig.clear(lin);
+    await rig.endTurn(lin);
     await vi.advanceTimersByTimeAsync(400);
     const spokeAt = Date.now();
     await sendNamed(rig, named(170), lin);
-    await rig.clear(lin);
+    await rig.endTurn(lin);
     await vi.advanceTimersByTimeAsync(3_000);
     (await laneOf(rig, lin)).emit(sarvamSpeechStart());
     await vi.advanceTimersByTimeAsync(DEADLINE + 5_000);
@@ -276,12 +276,12 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     await sendNamed(rig, named(150), ada);
     await sendNamed(rig, named(152), ada);
     const parted = await laneOf(rig, ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(100);
     await answerTurn(rig, ada, "p1", "Part one.");
     await vi.advanceTimersByTimeAsync(100);
     await sendNamed(rig, named(210), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(1_300);
     parted.emit(sarvamSpeechStart());
     parted.emit(sarvamFinal("p2", "Part two."));
@@ -301,10 +301,10 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const adaFirst = named(150);
     const adaSecond = named(160);
     await sendNamed(rig, adaFirst, ada);
-    await rig.clear(grace);
+    await rig.endTurn(grace);
     await sendNamed(rig, adaSecond, ada);
     await answerTurn(rig, ada, "a", "Ada said both.");
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(2_000);
     const lane = await laneOf(rig, ada);
     lane.disconnect();
@@ -322,7 +322,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     await sendNamed(rig, pcmBase64(voicedPcm(-56, 200, 190)), ada);
     first.emit(sarvamSpeechEnd());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(3_200);
     first.emit(sarvamSpeechStart());
     first.emit(sarvamFinal("w1", "Whispered first."));
@@ -340,7 +340,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     for (const [index, text] of ["First quiet.", "Second quiet.", "Third quiet."].entries()) {
       await sendNamed(rig, pcmBase64(voicedPcm(-56, 200, 170 + index * 9)), ada);
       await answerTurn(rig, ada, `q${index}`, text);
-      await rig.clear(ada);
+      await rig.endTurn(ada);
       await vi.advanceTimersByTimeAsync(3_000);
     }
 
@@ -354,7 +354,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     await sendNamed(rig, named(200), grace);
     const graceLane = await laneOf(rig, grace);
     await answerTurn(rig, grace, "g1", "Grace before.");
-    await rig.clear(grace);
+    await rig.endTurn(grace);
     await vi.advanceTimersByTimeAsync(3_000);
     await vi.advanceTimersByTimeAsync(40_000);
     expect(graceLane.closed).toBe(true);
@@ -364,7 +364,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     await settle();
     const reopened = await laneOf(rig, grace);
     await answerTurn(rig, grace, "g2", "Grace after.");
-    await rig.clear(grace);
+    await rig.endTurn(grace);
     await vi.advanceTimersByTimeAsync(3_000);
 
     expect([reopened === graceLane, carriesAudio(reopened, again)]).toEqual([false, true]);
@@ -382,11 +382,11 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     await rig.speak(screen);
     const screenLane = await laneOf(rig, screen);
     await answerTurn(rig, screen, "s", "Shared clip.");
-    await rig.clear(screen);
+    await rig.endTurn(screen);
     for (let step = 0; step < 9; step += 1) {
       await vi.advanceTimersByTimeAsync(2_000);
       await answerTurn(rig, mic, `m${step}`, `Mic ${step}.`);
-      await rig.clear(mic);
+      await rig.endTurn(mic);
       await vi.advanceTimersByTimeAsync(3_000);
       await rig.speak(mic);
     }
@@ -410,12 +410,12 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const kitWaited = !openSockets(rig).some((socket) => carriesAudio(socket, kitAudio));
 
     await answerTurn(rig, ada, "a", "Ada first.");
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(3_000);
     const kitLane = openSockets(rig).find((socket) => carriesAudio(socket, kitAudio));
     kitLane?.emit(sarvamSpeechStart());
     kitLane?.emit(sarvamFinal("k", "Kit words."));
-    await rig.clear(kit);
+    await rig.endTurn(kit);
     await vi.advanceTimersByTimeAsync(3_000);
 
     expect([whileFull, kitWaited, openSockets(rig).length <= 4]).toEqual([4, true, true]);
@@ -429,7 +429,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const rig = await startRig(SARVAM);
     const [first] = rig.providerSockets();
     await rig.speak(ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(4_000);
     first.emit(sarvamSpeechStart());
     await vi.advanceTimersByTimeAsync(DEADLINE + 5_000);
@@ -443,7 +443,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     await sendNamed(rig, named(200), grace);
     const slow = await laneOf(rig, grace);
     slow.emit(sarvamSpeechStart());
-    await rig.clear(grace);
+    await rig.endTurn(grace);
     await vi.advanceTimersByTimeAsync(6_000);
     const next = named(240);
     await sendNamed(rig, next, grace);
@@ -451,7 +451,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const fresh = await laneOf(rig, grace);
     fresh.emit(sarvamSpeechStart());
     fresh.emit(sarvamFinal("g2", "Grace second."));
-    await rig.clear(grace);
+    await rig.endTurn(grace);
     slow.emit(sarvamFinal("g1", "Grace first."));
     await vi.advanceTimersByTimeAsync(3_000);
 
@@ -468,14 +468,14 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const rig = await startRig(SARVAM);
     const [first] = rig.providerSockets();
     await sendNamed(rig, whisper, ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     first.emit(sarvamSpeechStart());
     first.emit(sarvamFinal("w", "Whisper words."));
     await vi.advanceTimersByTimeAsync(1_000);
     first.disconnect();
     await vi.advanceTimersByTimeAsync(3_000);
     await sendNamed(rig, named(180), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     const replacement = await laneOf(rig, ada);
     replacement.emit(sarvamSpeechStart());
     replacement.emit(sarvamFinal("n", "Next words."));
@@ -496,9 +496,9 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     first.disconnect();
     await settle();
     await rig.speak(ada);
-    await vi.advanceTimersByTimeAsync(2_000);
-    await vi.advanceTimersByTimeAsync(TRANSCRIPTION_COMMIT_ACK_TIMEOUT_MS + 1_000);
     await vi.advanceTimersByTimeAsync(5_000);
+    await rig.endTurn(ada);
+    await vi.advanceTimersByTimeAsync(2 * OPENAI_ANSWER_TIMEOUT_MS + 5_000);
 
     expect(shown(rig).filter(([, speaker]) => speaker === "ada")).toEqual([[GAP, "ada"]]);
   });
@@ -525,11 +525,11 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const rig = await startRig(SARVAM);
     const [first] = rig.providerSockets();
     await sendNamed(rig, named(150), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(3_000);
     await sendNamed(rig, named(210), ada);
     const second = await laneOf(rig, ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     first.emit(sarvamFinal("a1", "Part one."));
     await vi.advanceTimersByTimeAsync(100);
     first.emit(sarvamFinal("a2", "Part two."));
@@ -547,7 +547,7 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     const rig = await startRig(SARVAM);
     const [first] = rig.providerSockets();
     await sendNamed(rig, named(150), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     first.emit(sarvamSpeechStart());
     first.emit(sarvamFinal("empty", ""));
     await vi.advanceTimersByTimeAsync(3_000);
@@ -576,9 +576,8 @@ describe("each Sarvam lane owns its own turns and answers", () => {
     rig.providerSockets()[0].disconnect();
     await settle();
     for (let step = 0; step < 150; step += 1) {
-      await rig.commit(ada);
-      await rig.clear(ada);
-      await rig.clear(grace);
+      await rig.endTurn(ada);
+      await rig.endTurn(grace);
       await vi.advanceTimersByTimeAsync(100);
     }
     const held = (rig.room as unknown as { audio: { queuedEvents(): unknown[] } }).audio.queuedEvents().length;
@@ -594,7 +593,7 @@ describe("every Sarvam timer and limit has one owner", () => {
     (await laneOf(rig, ada)).emit(sarvamSpeechStart());
     await vi.advanceTimersByTimeAsync(25_000);
     await sendNamed(rig, named(200), grace);
-    await rig.clear(grace);
+    await rig.endTurn(grace);
     const graceLane = await laneOf(rig, grace);
     graceLane.emit(sarvamSpeechStart());
     await rig.switchTo("ta");
@@ -616,7 +615,7 @@ describe("every Sarvam timer and limit has one owner", () => {
     const rig = await startRig(SARVAM);
     const [first] = rig.providerSockets();
     await sendNamed(rig, whisper, ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(4_000);
     first.emit(sarvamSpeechStart());
     first.emit(sarvamFinal("q", "Quiet words."));
@@ -631,7 +630,7 @@ describe("every Sarvam timer and limit has one owner", () => {
     const oldLanes: FakeProviderSocket[] = [];
     for (const [index, person] of people.entries()) {
       await sendNamed(rig, named(150 + index * 30), person);
-      await rig.clear(person);
+      await rig.endTurn(person);
       const lane = await laneOf(rig, person);
       lane.emit(sarvamSpeechStart());
       oldLanes.push(lane);
@@ -645,7 +644,7 @@ describe("every Sarvam timer and limit has one owner", () => {
     watch();
     const kitAudio = named(300);
     await sendNamed(rig, kitAudio, kit);
-    await rig.clear(kit);
+    await rig.endTurn(kit);
     await settle();
     watch();
     for (const [index, lane] of oldLanes.entries()) {
@@ -685,7 +684,7 @@ describe("Neon final at 78bdb111: every Sarvam socket fails, closes and counts o
     await vi.advanceTimersByTimeAsync(500);
     graceLane.emit(sarvamSpeechStart());
     graceLane.emit(sarvamFinal("g2", "Grace two."));
-    await rig.clear(grace);
+    await rig.endTurn(grace);
     await vi.advanceTimersByTimeAsync(4_000);
 
     expect(shown(rig).filter(([, speaker]) => speaker === "grace")).toEqual([["Grace one. Grace two.", "grace"]]);
@@ -712,13 +711,13 @@ describe("Neon final at 78bdb111: every Sarvam socket fails, closes and counts o
   it("a late second part of a turn lands on that turn even after the speaker has spoken again", async () => {
     const rig = await startRig(SARVAM);
     await sendNamed(rig, named(150), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     const turnOne = await laneOf(rig, ada);
     turnOne.emit(sarvamSpeechStart());
     turnOne.emit(sarvamFinal("p1", "Part one."));
     await vi.advanceTimersByTimeAsync(3_000);
     await sendNamed(rig, named(210), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     const turnTwo = await laneOf(rig, ada);
     turnOne.emit(sarvamSpeechStart());
     turnOne.emit(sarvamFinal("p2", "Part two."));
@@ -735,7 +734,7 @@ describe("Neon final at 78bdb111: every Sarvam socket fails, closes and counts o
   it("a heard turn whose only answer is empty ends as a gap, never as nothing", async () => {
     const rig = await startRig(SARVAM);
     await sendNamed(rig, named(150), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     const lane = await laneOf(rig, ada);
     lane.emit(sarvamSpeechStart());
     lane.emit(sarvamFinal("e", ""));
@@ -769,7 +768,7 @@ describe("Neon final at 78bdb111: every Sarvam socket fails, closes and counts o
   it("a fifth speaker never closes a connection whose turn still owes an answer", async () => {
     const rig = await startRig(SARVAM);
     await sendNamed(rig, named(150), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     const adaLane = await laneOf(rig, ada);
     adaLane.emit(sarvamSpeechStart());
     adaLane.emit(sarvamFinal("a1", "Ada one."));
@@ -789,11 +788,11 @@ describe("Neon final at 78bdb111: every Sarvam socket fails, closes and counts o
     for (const [index, person] of [grace, lin, mo].entries()) {
       await sendNamed(rig, named(180 + index * 20), person);
       await answerTurn(rig, person, `w${index}`, `Warm ${index}.`);
-      await rig.clear(person);
+      await rig.endTurn(person);
     }
     await vi.advanceTimersByTimeAsync(3_000);
     await sendNamed(rig, named(150), ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     (await laneOf(rig, ada)).emit(sarvamSpeechStart());
     await vi.advanceTimersByTimeAsync(6_000);
     const next = named(240);
@@ -846,7 +845,7 @@ describe("Neon final at 78bdb111: every Sarvam socket fails, closes and counts o
     const rig = await startRig(OPENAI);
     const [socket] = rig.providerSockets();
     await rig.speak(ada);
-    await rig.commit(ada);
+    await rig.endTurn(ada);
     socket.emit(openAiCommitted("blank"));
     socket.emit({ type: "conversation.item.input_audio_transcription.delta", item_id: "blank", delta: " " });
     socket.emit({ type: "conversation.item.input_audio_transcription.completed", item_id: "blank", transcript: "" });
@@ -864,7 +863,7 @@ describe("a Sarvam turn's own socket ends it with words or a gap", () => {
     turn.emit(sarvamSpeechStart());
     await vi.advanceTimersByTimeAsync(400);
     turn.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     turn.emit(sarvamFinal("once", "Said once."));
     await vi.advanceTimersByTimeAsync(1_000);
     const soon = rig.broadcastFinals();
@@ -881,7 +880,7 @@ describe("a Sarvam turn's own socket ends it with words or a gap", () => {
     turn.emit(sarvamSpeechEnd());
     turn.emit(sarvamFinal("one", "First."));
     turn.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(1_000);
     const partial = [shown(rig), Array.from(rig.viewerTranscript().partials.values(), ({ text }) => text)];
     turn.emit(sarvamSpeechEnd());
@@ -896,7 +895,7 @@ describe("a Sarvam turn's own socket ends it with words or a gap", () => {
     await sendNamed(rig, named(150), ada);
     const turn = await laneOf(rig, ada);
     turn.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     turn.emit(sarvamFinal("p1", "Part one."));
     await vi.advanceTimersByTimeAsync(500);
     turn.emit(sarvamSpeechStart());
@@ -912,7 +911,7 @@ describe("a Sarvam turn's own socket ends it with words or a gap", () => {
     await sendNamed(rig, older, ada);
     const first = await laneOf(rig, ada);
     first.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(500);
     await sendNamed(rig, named(210), ada);
     const second = await laneOf(rig, ada);
@@ -949,7 +948,7 @@ describe("every way one Sarvam connection can fail stays with its own turn", () 
     adaLane.emit(sarvamSpeechEnd());
     adaLane.emit(sarvamSpeechStart());
     adaLane.emit(sarvamFinal("a2", "Ada two."));
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(4_000);
 
     const elsewhere = (audio: string) => rig.providerSockets().some((socket) => socket !== failing && carriesAudio(socket, audio));
@@ -1034,7 +1033,7 @@ describe("audio the room holds for Sarvam is sent as soon as a connection can ta
     await sendNamed(rig, named(150), ada);
     const first = await laneOf(rig, ada);
     first.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     rig.connectPlans.push({ lateMs: 2_000 });
     first.disconnect();
     await settle();
@@ -1069,7 +1068,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
   it("quiet audio long after a speaker's last quiet audio is still sent to Sarvam", async () => {
     const rig = await startRig(SARVAM);
     await sendNamed(rig, whisper, ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(20_000);
     const later = pcmBase64(voicedPcm(-56, 200, 190));
     await sendNamed(rig, later, ada);
@@ -1099,7 +1098,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
       await vi.advanceTimersByTimeAsync(200);
     }
     expect(carried(rig, quietChunks[0])).toBe(true);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     rig.connectPlans.push({ lateMs: 9_000 });
     const backlog = Array.from({ length: 45 }, (_, index) => pcmBase64(voicedPcm(-58, 200, 200 + index)));
     for (const chunk of backlog) {
@@ -1112,7 +1111,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     expect(replacement).toBeDefined();
     expect(backlog.filter((chunk) => !carriesAudio(replacement, chunk))).toHaveLength(0);
     replacement.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     replacement.emit(sarvamFinal("quiet-speech", "Still here."));
     await settle();
     expect(shown(rig)).toEqual([["Still here.", "ada"]]);
@@ -1137,7 +1136,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
       await sendNamed(rig, chunk, ada);
       await vi.advanceTimersByTimeAsync(1_600);
     }
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     rig.connectPlans.push({ lateMs: 3_800 });
     const waiting = Array.from({ length: 35 }, (_, index) => pcmBase64(voicedPcm(-58, 200, 200 + index)));
     for (const chunk of waiting) {
@@ -1148,7 +1147,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     const replacement = rig.providerSockets()[1];
     expect(waiting.filter((chunk) => carriesAudio(replacement, chunk))).toHaveLength(waiting.length);
     await answerTurn(rig, ada, "quiet", "I am still here.");
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await settle();
     expect(shown(rig)).toEqual([["I am still here.", "ada"]]);
   });
@@ -1169,7 +1168,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     const rig = await startRig(SARVAM);
     const afterTheClose = pcmBase64(voicedPcm(-58, 200, 187));
     for (let step = 0; step < 65; step += 1) {
-      if (step === 30) await rig.clear(ada);
+      if (step === 30) await rig.endTurn(ada);
       if (step === 35) for (const [index, person] of [grace, lin, mo].entries()) await sendNamed(rig, named(210 + index * 20), person);
       await sendNamed(rig, step === 60 ? afterTheClose : quietChunks[step % 5], ada);
       await vi.advanceTimersByTimeAsync(200);
@@ -1182,7 +1181,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     const rig = await startRig(SARVAM);
     await sendNamed(rig, named(150), ada);
     await answerTurn(rig, ada, "a", "Ada.");
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(4_000);
     const heldBack = pcmBase64(voicedPcm(-58, 200, 185));
     for (let step = 0; step < 60; step += 1) {
@@ -1202,7 +1201,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     }
     await sendNamed(rig, quietChunks[4], ada);
     await vi.advanceTimersByTimeAsync(50);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     rig.connectPlans.push({ lateMs: 1_000 });
     await vi.advanceTimersByTimeAsync(50);
     await sendNamed(rig, quietChunks[0], ada);
@@ -1227,7 +1226,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     }
     const first = await laneOf(rig, ada);
     first.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     await vi.advanceTimersByTimeAsync(4_000);
     const newer = Array.from({ length: 12 }, (_, index) => pcmBase64(voicedPcm(-58, 200, 200 + index)));
     for (const [index, chunk] of newer.entries()) {
@@ -1245,7 +1244,7 @@ describe("quiet audio is hum only when Sarvam hears nothing in it either", () =>
     const during = pcmBase64(voicedPcm(-58, 200, 171));
     const after = pcmBase64(voicedPcm(-58, 200, 173));
     for (let step = 0; step < 375; step += 1) {
-      if (clears && step % 25 === 0) await rig.clear(ada);
+      if (clears && step % 25 === 0) await rig.endTurn(ada);
       await sendNamed(rig, step === 150 ? during : step === 360 ? after : quietChunks[step % 5], ada);
       await vi.advanceTimersByTimeAsync(200);
     }
@@ -1260,7 +1259,7 @@ describe("a turn Sarvam still owes an answer is never closed as if it were compl
     const turn = await laneOf(rig, ada);
     turn.emit(sarvamSpeechStart());
     turn.emit(sarvamSpeechEnd());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     turn.emit(sarvamFinal("p1", "Part one."));
     await vi.advanceTimersByTimeAsync(500);
     turn.emit(sarvamSpeechStart());
@@ -1377,7 +1376,7 @@ describe("each lost turn gets one more try, and one waiting speaker holds nobody
     await sendNamed(rig, audio, ada);
     const first = await laneOf(rig, ada);
     first.emit(sarvamSpeechStart());
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     first.disconnect();
     await settle();
     const replay = await laneOf(rig, ada);
@@ -1392,7 +1391,7 @@ describe("each lost turn gets one more try, and one waiting speaker holds nobody
     const rig = await startRig(SARVAM);
     const [first] = rig.providerSockets();
     await sendNamed(rig, whisper, ada);
-    await rig.clear(ada);
+    await rig.endTurn(ada);
     first.emit(sarvamSpeechStart());
     first.emit(sarvamFinal("empty", ""));
     await vi.advanceTimersByTimeAsync(1_000);

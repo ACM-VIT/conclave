@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  OPENAI_ANSWER_TIMEOUT_MS,
   TRANSCRIPTION_GAP_MARKER as GAP,
   TRANSCRIPTION_LINE_DEADLINE_MS as DEADLINE,
 } from "../transcript-worker/src/constants";
@@ -37,18 +38,18 @@ const quiet = () => vi.spyOn(console, "warn").mockImplementation(() => {});
 describe("speech a provider accepted is never lost without a trace", () => {
   it("OpenAI: a restart after the switch keeps a gap where the acknowledged French line was", async () => {
     vi.useFakeTimers();
-    const { providerSockets, start, switchTo, speak, commit, restartedTexts } = await rig(OPENAI);
+    const { providerSockets, start, switchTo, speak, endTurn, restartedTexts } = await rig(OPENAI);
     await start("fr");
     const [french] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
     french.emit(openAiCommitted("fr_1"));
     await settle();
 
     await switchTo("de");
     const german = providerSockets()[1];
     await speak();
-    await commit();
+    await endTurn();
     german.emit(openAiCommitted("de_1"));
     german.emit(openAiFinal("de_1", "Second spoken line"));
     await settle();
@@ -82,11 +83,11 @@ describe("speech a provider accepted is never lost without a trace", () => {
 describe("every accepted line ends once, as its text or a gap", () => {
   it("OpenAI: a restart keeps a gap for a live line acknowledged with no text yet", async () => {
     vi.useFakeTimers();
-    const { providerSockets, start, speak, commit, savedTexts, restartedTexts } = await rig(OPENAI);
+    const { providerSockets, start, speak, endTurn, savedTexts, restartedTexts } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
     socket.emit(openAiCommitted("item_1"));
     await settle();
 
@@ -97,56 +98,57 @@ describe("every accepted line ends once, as its text or a gap", () => {
     expect(await restartedTexts()).toEqual(["Finished."]);
   });
 
-  it("OpenAI: a live line with no final ends as a gap at its deadline, and a late final fills that same place", async () => {
+  it("OpenAI: a turn whose final never comes is sent to a new stream once, and its answer fills the turn's own place", async () => {
     vi.useFakeTimers();
-    const warn = quiet();
-    const { providerSockets, start, speak, commit, savedTexts, broadcastPlacesByWords } = await rig(OPENAI);
+    quiet();
+    const { providerSockets, start, speak, endTurn, savedTexts, broadcastPlacesByWords } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     for (const itemId of ["a", "b"]) {
       await speak();
-      await commit();
+      await endTurn();
       socket.emit(openAiCommitted(itemId));
     }
     socket.emit(openAiFinal("b", "Later."));
-    await vi.advanceTimersByTimeAsync(DEADLINE + 100);
+    await vi.advanceTimersByTimeAsync(OPENAI_ANSWER_TIMEOUT_MS + 100);
 
-    expect(savedTexts()).toEqual([GAP, "Later."]);
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("not captioned"), expect.anything());
-    socket.emit(openAiFinal("a", "Earlier."));
+    expect(socket.closed).toBe(true);
+    const replacement = providerSockets()[1];
+    replacement.emit(openAiCommitted("a2"));
+    replacement.emit(openAiFinal("a2", "Earlier."));
     await settle();
     expect(savedTexts()).toEqual(["Earlier.", "Later."]);
     expect([...broadcastPlacesByWords().get("Earlier")!]).toHaveLength(1);
   });
 
-  it("OpenAI: a live line that showed words keeps them at its deadline", async () => {
+  it("OpenAI: a live line that showed words keeps them, with a gap for the rest", async () => {
     vi.useFakeTimers();
     quiet();
-    const { providerSockets, start, speak, commit, savedTexts } = await rig(OPENAI);
+    const { providerSockets, start, speak, endTurn, savedTexts } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
     socket.emit(openAiCommitted("a"));
     socket.emit(openAiDelta("a", "Half a"));
-    await vi.advanceTimersByTimeAsync(DEADLINE + 100);
+    await vi.advanceTimersByTimeAsync(2 * OPENAI_ANSWER_TIMEOUT_MS + 1_000);
 
-    expect(savedTexts()).toEqual(["Half a"]);
+    expect(savedTexts()).toEqual([`Half a ${GAP}`]);
   });
 
   it("OpenAI: a commit the old provider never acknowledges keeps its place and ends as a gap", async () => {
     vi.useFakeTimers();
     quiet();
-    const { providerSockets, start, switchTo, speak, commit, savedTexts, restartedTexts } = await rig(OPENAI);
+    const { providerSockets, start, switchTo, speak, endTurn, savedTexts, restartedTexts } = await rig(OPENAI);
     await start("en");
     const [before] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
 
     await switchTo("hi");
     const after = providerSockets()[1];
     await speak();
-    await commit();
+    await endTurn();
     after.emit(openAiCommitted("new_1"));
     after.emit(openAiFinal("new_1", "New line."));
     await settle();
@@ -159,11 +161,11 @@ describe("every accepted line ends once, as its text or a gap", () => {
 
   it("an empty final ends its line with nothing shown, and the saved snapshot drops its place", async () => {
     vi.useFakeTimers();
-    const { providerSockets, start, speak, commit, savedTexts, restartedTexts } = await rig(OPENAI);
+    const { providerSockets, start, speak, endTurn, savedTexts, restartedTexts } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
     socket.emit(openAiCommitted("a"));
     await settle();
     expect(await restartedTexts()).toEqual([GAP]);
@@ -179,14 +181,14 @@ describe("every accepted line ends once, as its text or a gap", () => {
   it("a provider failure that needs a takeover ends open lines as gaps", async () => {
     vi.useFakeTimers();
     quiet();
-    const { room, providerSockets, start, speak, commit, savedTexts, restartedTexts } = await rig(OPENAI);
+    const { room, providerSockets, start, speak, endTurn, savedTexts, restartedTexts } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
     socket.emit(openAiCommitted("a"));
     await speak();
-    await commit();
+    await endTurn();
     socket.emit(openAiCommitted("b"));
     socket.emit(openAiDelta("b", "Words on screen"));
     await settle();
@@ -195,18 +197,18 @@ describe("every accepted line ends once, as its text or a gap", () => {
     await settle();
 
     expect(room.session?.status).toBe("takeover_needed");
-    expect(savedTexts()).toEqual([GAP, "Words on screen"]);
-    expect(await restartedTexts()).toEqual([GAP, "Words on screen"]);
+    expect(savedTexts()).toEqual([GAP, `Words on screen ${GAP}`]);
+    expect(await restartedTexts()).toEqual([GAP, `Words on screen ${GAP}`]);
   });
 
   it("a reconnect that fails for good ends the lines it was replaying as gaps", async () => {
     vi.useFakeTimers();
     quiet();
-    const { room, providerSockets, start, speak, commit, savedTexts, restartedTexts } = await rig(OPENAI);
+    const { room, providerSockets, start, speak, endTurn, savedTexts, restartedTexts } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
     socket.emit(openAiCommitted("a"));
     await settle();
     vi.mocked(fetch).mockRejectedValueOnce(new Error("Invalid API key provided."));
@@ -222,11 +224,11 @@ describe("every accepted line ends once, as its text or a gap", () => {
   it("a reconnect that replays a line's audio gives it one line, with no gap", async () => {
     vi.useFakeTimers();
     quiet();
-    const { providerSockets, start, speak, commit, savedTexts } = await rig(OPENAI);
+    const { providerSockets, start, speak, endTurn, savedTexts } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     await speak();
-    await commit();
+    await endTurn();
     socket.emit(openAiCommitted("a"));
     await settle();
 
@@ -336,12 +338,12 @@ describe("permanent provider failure preserves heard audio that never reached a 
   it("finalizes an uncommitted run in its saved place without doubling an owned line", async () => {
     vi.useFakeTimers();
     quiet();
-    const { start, providerSockets, speak, commit, viewerTranscript, restartedSegments, viewerSnapshot } =
+    const { start, providerSockets, speak, endTurn, viewerTranscript, restartedSegments, viewerSnapshot } =
       await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     await speak(ada);
-    await commit(ada);
+    await endTurn(ada);
     socket.emit(openAiCommitted("accepted"));
     await speak(grace);
     await speak(grace);
@@ -368,16 +370,16 @@ describe("permanent provider failure preserves heard audio that never reached a 
   it("keeps separate queued turns after a failed reconnect, skips quiet audio, and clears the gaps only on Stop", async () => {
     vi.useFakeTimers();
     quiet();
-    const { start, providerSockets, connectPlans, speak, sendAudio, clear, switchTo, stop, viewerSnapshot, viewerTranscript, restartedTexts, stored } =
+    const { start, providerSockets, connectPlans, speak, sendAudio, endTurn, switchTo, stop, viewerSnapshot, viewerTranscript, restartedTexts, stored } =
       await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
-    connectPlans.push("unreachable", { status: 401 });
+    connectPlans.push("unreachable", "unreachable", { status: 401 });
     socket.disconnect();
     await settle();
     await speak(ada);
     await speak(ada);
-    await clear(ada);
+    await endTurn(ada);
     await sendAudio("noise", grace);
     await speak(ada);
     await settle();
@@ -623,12 +625,12 @@ describe("a line's state lives on its record", () => {
   it("OpenAI: a restart while a replacement has not acknowledged the replayed audio keeps every accepted line", async () => {
     vi.useFakeTimers();
     quiet();
-    const { room, providerSockets, start, speak, commit, savedTexts, restartedTexts, viewerTranscript } = await rig(OPENAI);
+    const { room, providerSockets, start, speak, endTurn, savedTexts, restartedTexts, viewerTranscript } = await rig(OPENAI);
     await start("en");
     const [socket] = providerSockets();
     for (const itemId of ["a", "b"]) {
       await speak();
-      await commit();
+      await endTurn();
       socket.emit(openAiCommitted(itemId));
     }
     socket.emit(openAiDelta("b", "Words of b"));
@@ -671,22 +673,23 @@ describe("a line's state lives on its record", () => {
     ]);
   });
 
-  it("OpenAI: each line keeps the speaker of its own commit through a switch and a handoff", async () => {
+  it("OpenAI: each line keeps the speaker of its own stream through a switch and a handoff", async () => {
     vi.useFakeTimers();
     quiet();
-    const { providerSockets, start, switchTo, speak, commit, savedTexts, room } = await rig(OPENAI);
+    const { lane, start, switchTo, speak, endTurn, savedTexts, room } = await rig(OPENAI);
     await start("en");
-    const [english] = providerSockets();
     await speak(ada);
-    await commit(ada);
+    await endTurn(ada);
     await speak(guest);
-    await commit(guest);
-    english.emit(openAiCommitted("ada_1"));
+    await endTurn(guest);
+    const adaStream = await lane(ada);
+    const guestStream = await lane(guest);
+    adaStream.emit(openAiCommitted("item_1"));
 
     await switchTo("hi");
-    english.emit(openAiCommitted("guest_1"));
-    english.emit(openAiFinal("guest_1", "Guest line."));
-    english.emit(openAiFinal("ada_1", "Ada line."));
+    guestStream.emit(openAiCommitted("item_1"));
+    guestStream.emit(openAiFinal("item_1", "Guest line."));
+    adaStream.emit(openAiFinal("item_1", "Ada line."));
     await settle();
 
     expect(savedTexts()).toEqual(["Ada line.", "Guest line."]);
@@ -779,26 +782,26 @@ describe("one owner and one release point per line", () => {
     expect(viewerTranscript().segments.map(({ text }) => text)).toEqual([`Already captioned. ${GAP}`]);
   });
 
-  it("OpenAI: a replayed line that became a gap before the replacement's final came is corrected under the same itemId", async () => {
+  it("Sarvam: a replayed line that became a gap before the replacement's words came is corrected under the same itemId", async () => {
     vi.useFakeTimers();
     quiet();
-    const { room, providerSockets, start, speak, commit, savedTexts, viewerTranscript } = await rig(OPENAI);
-    await start("en");
+    const { room, providerSockets, lane, start, speak, endTurn, savedTexts, viewerTranscript } = await rig(SARVAM);
+    await start("hi");
     const [socket] = providerSockets();
     await speak(ada);
-    await commit(ada);
-    socket.emit(openAiCommitted("a"));
-    await settle();
-
+    socket.emit(sarvamSpeechStart());
+    await endTurn(ada);
     socket.disconnect();
     await settle();
-    const replacement = providerSockets()[1];
-    replacement.emit(openAiCommitted("a2"));
-    await vi.advanceTimersByTimeAsync(DEADLINE + 100);
+    const replacement = await lane(ada);
+    replacement.emit(sarvamSpeechStart());
+    replacement.emit(sarvamFinal("empty", ""));
+    await vi.advanceTimersByTimeAsync(3_000);
     expect(savedTexts()).toEqual([GAP]);
     const gapId = room.segments[0]!.itemId;
-    replacement.emit(openAiFinal("a2", "Late but right."));
-    await settle();
+    replacement.emit(sarvamSpeechStart());
+    replacement.emit(sarvamFinal("late", "Late but right."));
+    await vi.advanceTimersByTimeAsync(3_000);
 
     expect(room.segments.map(({ itemId, text }) => [itemId, text])).toEqual([[gapId, "Late but right."]]);
     expect(viewerTranscript().segments.map(({ itemId, text }) => [itemId, text])).toEqual([[gapId, "Late but right."]]);
@@ -807,11 +810,11 @@ describe("one owner and one release point per line", () => {
   it.each([OPENAI, SARVAM])("%s: nothing a session held for its lines outlives stopping notes", async (model) => {
     vi.useFakeTimers();
     quiet();
-    const { providerSockets, start, switchTo, speak, commit, endTurn, stop, retainedLineState } = await rig(model);
+    const { providerSockets, start, switchTo, speak, endTurn, stop, retainedLineState } = await rig(model);
     await start(model === OPENAI ? "en" : "hi");
     for (const _ of [1, 2, 3]) {
       await speak(ada);
-      await commit(ada);
+      await endTurn(ada);
     }
     providerSockets()[0].emit(openAiCommitted("a"));
     await endTurn(ada);

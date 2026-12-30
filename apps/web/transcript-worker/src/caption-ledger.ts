@@ -3,7 +3,7 @@ import type { LiveTranscriptionSession } from "./transcription/types";
 
 export type LinePlace = { sequence: number; startMs: number };
 
-export type CaptionLineState = "pending_ack" | "open" | "replaying" | "gap" | "final" | "dropped";
+export type CaptionLineState = "open" | "replaying" | "gap" | "final" | "dropped";
 
 export type CaptionLine = {
   readonly id: string;
@@ -12,7 +12,8 @@ export type CaptionLine = {
   speaker: TranscriptSpeaker | null;
   heard: boolean;
   text: string;
-  freshText: boolean;
+  isAudioCut: boolean;
+  retold: string | null;
   replayed: boolean;
   epoch: number | null;
   deadlineAt: number;
@@ -21,9 +22,7 @@ export type CaptionLine = {
 
 export type ShownLine = CaptionLine & { place: LinePlace; speaker: TranscriptSpeaker };
 
-export type QueuedCommit = { lineId: string; committedAt: number };
-
-const ACTIVE: ReadonlySet<CaptionLineState> = new Set(["pending_ack", "open", "replaying"]);
+const ACTIVE: ReadonlySet<CaptionLineState> = new Set(["open", "replaying"]);
 
 export const isActive = (line: CaptionLine): boolean => ACTIVE.has(line.state);
 
@@ -65,12 +64,13 @@ export class CaptionLedger {
   }
 
   add(
-    line: Omit<CaptionLine, "id" | "text" | "freshText" | "replayed"> & { text?: string },
+    line: Omit<CaptionLine, "id" | "text" | "isAudioCut" | "retold" | "replayed"> & { text?: string },
   ): CaptionLine {
     const created: CaptionLine = {
       id: crypto.randomUUID(),
       text: "",
-      freshText: false,
+      isAudioCut: false,
+      retold: null,
       replayed: false,
       ...line,
     };
@@ -132,7 +132,6 @@ export class CaptionLedger {
 export class ProviderConnection {
   role: "live" | "draining" = "live";
   readonly providerToLine = new Map<string, string>();
-  readonly commitQueue: QueuedCommit[] = [];
   quietAt = 0;
   block: { next: number; end: number } | null = null;
   timer: ReturnType<typeof setTimeout> | null = null;

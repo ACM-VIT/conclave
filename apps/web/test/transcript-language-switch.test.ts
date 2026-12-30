@@ -1,15 +1,13 @@
-import { TRANSCRIPTION_LINE_DEADLINE_MS } from "../transcript-worker/src/constants";
+import { TRANSCRIPTION_GAP_MARKER, TRANSCRIPTION_LINE_DEADLINE_MS } from "../transcript-worker/src/constants";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import { TranscriptRoom } from "../transcript-worker/src/room";
 import { connectSarvamTranscription } from "../transcript-worker/src/transcription/sarvam";
-import type {
-  LiveTranscriptionConnectOptions,
-  LiveTranscriptionSession,
-} from "../transcript-worker/src/transcription/types";
+import type { LiveTranscriptionConnectOptions } from "../transcript-worker/src/transcription/types";
 import type { Env, Viewer } from "../transcript-worker/src/types";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import { pcmBase64, voicedPcm } from "./transcript-audio-fixtures";
+import { fakeLiveSession, type FakeLiveSession } from "./transcript-room-rig";
 
 const { connectProvider, lookup } = vi.hoisted(() => ({
   connectProvider: vi.fn(),
@@ -46,17 +44,9 @@ const roomSession = {
 };
 
 async function fixture(env: Partial<Env> = {}) {
-  const providers: (LiveTranscriptionConnectOptions & LiveTranscriptionSession)[] = [];
+  const providers: FakeLiveSession[] = [];
   connectProvider.mockImplementation(async (options: LiveTranscriptionConnectOptions) => {
-    const provider = {
-      ...options,
-      provider: options.transcriptModel.startsWith("saaras") ? "sarvam" : "openai",
-      appendAudio: vi.fn(),
-      commitAudio: vi.fn(),
-      clearAudio: vi.fn(),
-      finishAudio: vi.fn(),
-      close: vi.fn(),
-    } as LiveTranscriptionConnectOptions & LiveTranscriptionSession;
+    const provider = fakeLiveSession(options);
     providers.push(provider);
     return provider;
   });
@@ -102,9 +92,9 @@ async function fixture(env: Partial<Env> = {}) {
 const savedTexts = (room: TestRoom) => room.segments.map(({ text }) => text);
 
 const SPEECH = pcmBase64(voicedPcm(-26));
-const commitSpeech = async (room: TestRoom, viewer: Viewer) => {
+const sayOneTurn = async (room: TestRoom, viewer: Viewer) => {
   await room.handleMessage(viewer, JSON.stringify({ type: "audio.chunk", audio: SPEECH }));
-  await room.handleMessage(viewer, JSON.stringify({ type: "audio.commit" }));
+  await room.handleMessage(viewer, JSON.stringify({ type: "audio.clear" }));
 };
 
 const moveRoomToSarvam = () =>
@@ -119,15 +109,13 @@ describe("switching the caption language mid-sentence", () => {
     const { room, viewer, providers } = await fixture();
     await room.startSession(viewer, { ...roomSession, type: "session.start", language: "en" });
     const before = providers[0];
-    await commitSpeech(room, viewer);
-    before.callbacks.onCommitted("earlier");
-    await before.callbacks.onFinal("earlier", "This line finished before switching.");
-    await commitSpeech(room, viewer);
-    before.callbacks.onCommitted("utterance");
-    before.callbacks.onDelta("utterance", "The release date is");
+    await sayOneTurn(room, viewer);
+    await before.callbacks.onFinal("turn-1", "This line finished before switching.");
+    await sayOneTurn(room, viewer);
+    before.callbacks.onDelta("turn-2", "The release date is");
 
     await room.startSession(viewer, { ...roomSession, type: "session.takeover", language: "hi" });
-    await before.callbacks.onFinal("utterance", "The release date is Friday.");
+    await before.callbacks.onFinal("turn-2", "The release date is Friday.");
 
     expect(providers.map(({ language }) => language)).toEqual(["en", "hi"]);
     expect(savedTexts(room)).toEqual([
@@ -142,15 +130,14 @@ describe("switching the caption language mid-sentence", () => {
     const { room, viewer, providers } = await fixture();
     await room.startSession(viewer, { ...roomSession, type: "session.start", language: "en" });
     const before = providers[0];
-    await commitSpeech(room, viewer);
-    before.callbacks.onCommitted("utterance");
-    before.callbacks.onDelta("utterance", "The release date is");
+    await sayOneTurn(room, viewer);
+    before.callbacks.onDelta("turn-1", "The release date is");
 
     await room.startSession(viewer, { ...roomSession, type: "session.takeover", language: "hi" });
     expect(savedTexts(room)).toEqual([]);
     await vi.advanceTimersByTimeAsync(TRANSCRIPTION_LINE_DEADLINE_MS + 100);
 
-    expect(savedTexts(room)).toEqual(["The release date is"]);
+    expect(savedTexts(room)).toEqual([`The release date is ${TRANSCRIPTION_GAP_MARKER}`]);
     expect(before.close).toHaveBeenCalled();
   });
 
@@ -158,14 +145,12 @@ describe("switching the caption language mid-sentence", () => {
     const { room, viewer, providers } = await fixture();
     await room.startSession(viewer, { ...roomSession, type: "session.start", language: "en" });
     const before = providers[0];
-    await commitSpeech(room, viewer);
-    before.callbacks.onCommitted("utterance");
-    before.callbacks.onDelta("utterance", "Hello");
+    await sayOneTurn(room, viewer);
+    before.callbacks.onDelta("turn-1", "Hello");
 
     await room.startSession(viewer, { ...roomSession, type: "session.takeover", language: "hi" });
-    await before.callbacks.onFinal("utterance", "Hello there.");
-    before.callbacks.onCommitted("later");
-    await before.callbacks.onFinal("later", "Words after the switch.");
+    await before.callbacks.onFinal("turn-1", "Hello there.");
+    await before.callbacks.onFinal("turn-1", "Words after the switch.");
 
     expect(savedTexts(room)).toEqual(["Hello there."]);
   });

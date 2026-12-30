@@ -2,12 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AI_CONSENT_COMPANIES } from "@conclave/meeting-core/ai-consent";
 import type { TranscriptSessionState } from "@conclave/meeting-core/transcript-types";
 import { TranscriptRoom } from "../transcript-worker/src/room";
-import type {
-  LiveTranscriptionConnectOptions,
-  LiveTranscriptionSession,
-} from "../transcript-worker/src/transcription/types";
+import type { LiveTranscriptionConnectOptions } from "../transcript-worker/src/transcription/types";
 import type { Env, Viewer } from "../transcript-worker/src/types";
 import { pcmBase64, voicedPcm } from "./transcript-audio-fixtures";
+import { fakeLiveSession, type FakeLiveSession } from "./transcript-room-rig";
 
 const { connectProvider, lookup } = vi.hoisted(() => ({
   connectProvider: vi.fn(),
@@ -26,7 +24,6 @@ const OPENAI = "gpt-live-transcribe";
 const SARVAM = "saaras:v3";
 const SPEECH = pcmBase64(voicedPcm(-26));
 
-type Provider = LiveTranscriptionConnectOptions & LiveTranscriptionSession;
 type Sent = { type: string; session?: TranscriptSessionState };
 type TestRoom = {
   loaded: Promise<void>;
@@ -35,22 +32,14 @@ type TestRoom = {
   handleMessage: (viewer: Viewer, raw: string) => Promise<void>;
 };
 
-const open = async (options: LiveTranscriptionConnectOptions, providers: Provider[]) => {
-  const provider = {
-    ...options,
-    provider: options.transcriptModel === SARVAM ? "sarvam" : "openai",
-    appendAudio: vi.fn(),
-    commitAudio: vi.fn(),
-    clearAudio: vi.fn(),
-    finishAudio: vi.fn(),
-    close: vi.fn(),
-  } as Provider;
+const open = async (options: LiveTranscriptionConnectOptions, providers: FakeLiveSession[]) => {
+  const provider = fakeLiveSession(options);
   providers.push(provider);
   return provider;
 };
 
 async function notes() {
-  const providers: Provider[] = [];
+  const providers: FakeLiveSession[] = [];
   const saved: { session: object }[] = [];
   connectProvider.mockImplementation((options: LiveTranscriptionConnectOptions) => open(options, providers));
   lookup.mockResolvedValue({ OPENAI_API_KEY: "sk-room" });
@@ -118,7 +107,7 @@ const moveRoomToSarvam = () =>
     CONCLAVE_AI_SETTINGS: JSON.stringify({ transcription: { model: SARVAM } }),
   });
 
-const holdNextConnection = (providers: Provider[]) => {
+const holdNextConnection = (providers: FakeLiveSession[]) => {
   let settle!: { open: () => void; fail: (message: string) => void };
   const held = new Promise<void>((resolve, reject) => {
     settle = { open: resolve, fail: (message) => reject(new Error(message)) };
@@ -153,7 +142,7 @@ describe("which model hears the meeting now", () => {
     const guest = join("guest");
     await guest.say({ type: "export.snapshot" });
     await host.say({ type: "audio.chunk", audio: SPEECH });
-    await host.say({ type: "audio.commit" });
+    await host.say({ type: "audio.clear" });
     expect(providers.map(({ appendAudio }) => vi.mocked(appendAudio).mock.calls.length > 0)).toEqual([true]);
     expect(guest.latest()).toMatchObject({
       status: "starting",

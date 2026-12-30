@@ -36,7 +36,6 @@ export type AudioContext = {
 export type LiveTranscriptionCallbacks = {
   onAccepted?: (itemId: string, utterance: AcceptedUtterance) => void;
   onHeard?: (itemId: string, heard: HeardSpeech) => void;
-  onCommitted: (itemId: string) => void;
   onDelta: (itemId: string, delta: string) => void;
   onFinal: (itemId: string, transcript: string) => void | Promise<void>;
   onItemFailed?: (itemId: string, message: string) => void | Promise<void>;
@@ -63,14 +62,13 @@ export type LiveTranscriptionConnectOptions = {
 
 export interface LiveTranscriptionSession {
   readonly provider: TranscriptTranscriptionProvider;
-  ready?(speaker: TranscriptSpeaker): boolean;
-  appendAudio(audioBase64: string, speaker?: TranscriptSpeaker, context?: AudioContext): string | null;
-  commitAudio(): void;
-  clearAudio(speaker?: TranscriptSpeaker): void;
-  fence?(providerItemId: string): void;
-  withholds?(speaker: TranscriptSpeaker, voice: VoiceReading, at: number): boolean;
+  readonly retellsTurns: boolean;
+  ready(speaker: TranscriptSpeaker): boolean;
+  appendAudio(audioBase64: string, speaker: TranscriptSpeaker, context: AudioContext): string;
+  endTurn(speaker?: TranscriptSpeaker): void;
+  fence(providerItemId: string): void;
+  withholds(speaker: TranscriptSpeaker, voice: VoiceReading, at: number): boolean;
   owes?(): boolean;
   settle?(): void;
-  finishAudio(): void;
   close(): void;
 }
