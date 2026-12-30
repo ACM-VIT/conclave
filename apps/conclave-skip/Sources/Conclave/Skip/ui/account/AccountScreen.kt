@@ -1,14 +1,12 @@
 package conclave.module
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,16 +20,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,8 +37,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -57,19 +50,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -84,6 +74,8 @@ internal fun AccountScreen(
     val snapshot = account.snapshot
     val scheme = MaterialTheme.colorScheme
     val snackbar = remember { SnackbarHostState() }
+    val title = conclaveString(if (snapshot.isSignedIn) "pm_account" else "pm_sign_in")
+    val titleScroll = rememberPageTitleScroll(title)
     var showDelete by remember { mutableStateOf(false) }
     val deletedText = conclaveString("pm_account_deleted")
     val deleteFailedText = conclaveString("pm_delete_failed")
@@ -109,23 +101,12 @@ internal fun AccountScreen(
     BackHandler(enabled = !snapshot.canDismiss) {
     }
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().nestedScroll(titleScroll.nestedScrollConnection),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        conclaveString(if (snapshot.isSignedIn) "pm_account" else "pm_sign_in"),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() },
-                    )
-                },
-                navigationIcon = {
-                    ConclaveIconButton(conclaveString("ds_back"), ConclaveIcons.ArrowBackFill0, "account.back", onBack,
-                        enabled = snapshot.canDismiss)
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.surface),
-            )
+            ConclavePageTitleBar(title, titleScroll, navigationIcon = {
+                ConclaveIconButton(conclaveString("ds_back"), ConclaveIcons.ArrowBackFill0, "account.back", onBack,
+                    enabled = snapshot.canDismiss)
+            })
         },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = scheme.surface,
@@ -140,39 +121,21 @@ internal fun AccountScreen(
                     item("context") { AccountContextBanner(snapshot.context) }
                 }
                 if (snapshot.isSignedIn) {
-                    item("profile") { AccountProfileItem(snapshot) }
-                    item("signOut") {
-                        AccountActionItem(
-                            title = conclaveString("pm_sign_out"),
-                            identifier = "account.signOut",
-                            pending = snapshot.isSigningOut,
-                            enabled = !snapshot.isBusy,
-                            onClick = { account.signOut() },
-                        )
-                    }
-                    if (onOpenSettings != null) {
-                        item("settings") {
-                            AccountActionItem(
-                                title = conclaveString("set_title"),
-                                identifier = "account.settings",
-                                pending = false,
-                                enabled = snapshot.canDismiss,
-                                onClick = onOpenSettings,
-                            )
+                    groupedRows {
+                        row("profile", "profile") { AccountProfileItem(snapshot) }
+                        row("signOut", "action") {
+                            GroupedActionRow(conclaveString("pm_sign_out"), "account.signOut", { account.signOut() }, icon = ConclaveIcons.LogoutFill1,
+                                enabled = !snapshot.isBusy || snapshot.isSigningOut, pending = snapshot.isSigningOut)
                         }
                     }
-                    accountLegalItems(enabled = snapshot.canDismiss, onOpen = onOpenLegalPage)
-                    item("divider") { HorizontalDivider(color = scheme.outlineVariant) }
-                    item("delete") {
-                        AccountActionItem(
-                            title = conclaveString("pm_delete_account"),
-                            identifier = "account.delete",
-                            pending = snapshot.isDeleting,
-                            enabled = !snapshot.isBusy,
-                            color = scheme.error,
-                            supporting = conclaveString("pm_delete_footer"),
-                            onClick = { showDelete = true },
-                        )
+                    accountLinkItems(enabled = snapshot.canDismiss, onOpenSettings, onOpenLegalPage)
+                    item("deleteGap") { GroupedRowGap() }
+                    groupedRows {
+                        row("delete", "action") {
+                            GroupedActionRow(conclaveString("pm_delete_account"), "account.delete", { showDelete = true },
+                                value = conclaveString("pm_delete_footer"), icon = ConclaveIcons.DeleteFill1,
+                                enabled = !snapshot.isBusy || snapshot.isDeleting, pending = snapshot.isDeleting, isDestructive = true)
+                        }
                     }
                 } else {
                     if (snapshot.context == AccountContext.accountDeleted && snapshot.outcomeText.isNotEmpty()) {
@@ -213,18 +176,7 @@ internal fun AccountScreen(
                             onCommit = { name -> account.setGuestName(name) },
                         )
                     }
-                    if (onOpenSettings != null) {
-                        item("settings") {
-                            AccountActionItem(
-                                title = conclaveString("set_title"),
-                                identifier = "account.settings",
-                                pending = false,
-                                enabled = true,
-                                onClick = onOpenSettings,
-                            )
-                        }
-                    }
-                    accountLegalItems(enabled = true, onOpen = onOpenLegalPage)
+                    accountLinkItems(enabled = true, onOpenSettings, onOpenLegalPage)
                 }
             }
         }
@@ -281,48 +233,12 @@ private fun AccountProfileItem(snapshot: AccountSnapshot) {
     }
     val email = snapshot.email
     val showsEmail = email.isNotEmpty() && email != snapshot.name
-    ListItem(
-        leadingContent = { ConclaveAvatar(snapshot.name, snapshot.avatarSeed, ConclaveAvatarSize.row) },
-        overlineContent = { Text(providerLine) },
-        headlineContent = { Text(snapshot.name) },
-        supportingContent = if (showsEmail) {
-            { Text(email) }
-        } else {
-            null
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.testTag("account.profile").semantics(mergeDescendants = true) {},
-    )
-}
-
-@Composable
-private fun AccountActionItem(
-    title: String,
-    identifier: String,
-    pending: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    color: Color = Color.Unspecified,
-    supporting: String? = null,
-) {
-    val inProgress = conclaveString("ds_in_progress")
-    ListItem(
-        headlineContent = { Text(title, color = color) },
-        supportingContent = if (supporting != null) {
-            { Text(supporting) }
-        } else {
-            null
-        },
-        trailingContent = if (pending) {
-            { CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp) }
-        } else {
-            null
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.testTag(identifier)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { if (pending) stateDescription = inProgress },
-    )
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    GroupedRow(Modifier.testTag("account.profile"), leading = { ConclaveAvatar(snapshot.name, snapshot.avatarSeed, ConclaveAvatarSize.row) }) {
+        Text(providerLine, style = MaterialTheme.typography.labelMedium, color = quiet)
+        Text(snapshot.name, style = MaterialTheme.typography.bodyLarge)
+        if (showsEmail) Text(email, style = MaterialTheme.typography.bodyMedium, color = quiet)
+    }
 }
 
 @Composable
@@ -426,14 +342,20 @@ private fun AccountGuestNameField(initialName: String, enabled: Boolean, onCommi
     )
 }
 
-private fun LazyListScope.accountLegalItems(enabled: Boolean, onOpen: (LegalPage) -> Unit) {
-    items(LegalPage.allCases.toList(), key = { it.rawValue }) { page ->
-        AccountActionItem(
-            title = conclaveString(legalPageTitleName(page)),
-            identifier = "account.${page.rawValue}",
-            pending = false,
-            enabled = enabled,
-            onClick = { onOpen(page) },
-        )
+private fun LazyListScope.accountLinkItems(enabled: Boolean, onOpenSettings: (() -> Unit)?, onOpen: (LegalPage) -> Unit) {
+    item("linksGap") { GroupedRowGap() }
+    groupedRows {
+        if (onOpenSettings != null) {
+            row("settings", "action") {
+                GroupedActionRow(conclaveString("set_title"), "account.settings", onOpenSettings, icon = ConclaveIcons.SettingsFill1,
+                    enabled = enabled)
+            }
+        }
+        for (page in LegalPage.allCases) {
+            row(page.rawValue, "action") {
+                GroupedActionRow(conclaveString(legalPageTitleName(page)), "account.${page.rawValue}", { onOpen(page) },
+                    icon = legalPageIcon(page), enabled = enabled)
+            }
+        }
     }
 }
