@@ -31,12 +31,25 @@ Input goes to the SFU, which decides who may use the page. Everyone in the meeti
 
 The page has one size for everyone. It follows the stage of the person who shared, and other stages fit it inside theirs. Addresses open in the same tab, so back and forward work. A link that asks for a new tab opens in the same view.
 
+People see each other's cursors on the page, with the name shown elsewhere in the call. There is no cursor message from a client. The SFU reads the position, the press and the fact of typing from the input it already receives, so whoever may use the page has a cursor and nobody else can have one. Clients add one input, `leave`, for a pointer that goes off the page.
+
+Viewers get two events. `browser:cursorOwners` lists whose cursors there are, by the seat ID the room already shares, with a colour. `browser:cursors` lists every cursor visible now, as short tuples in page coordinates. Each list replaces the one before, so a skipped one does no harm and a missing cursor is gone. The name and the text typed are never sent.
+
+The page has one mouse. It stays with one person until their cursor goes away, so that menus do not flicker between two people who move at once. Pressing, scrolling or typing takes it over at once, and a button the other person held is released first.
+
+A cursor goes away after 4 seconds without movement, and at once when its owner leaves the page or the call, loses access or drops off.
+
 ## Consequences
 
 - The renderer and its wire version belong to the engine, so they are fetched from the session by hash and never vendored.
 - Built-in fonts come from Cloudflare without CORS headers, so the SFU serves them, and only the names a page asked for. A page with Chinese, Japanese or Korean text costs one 6 MB font, cached afterwards.
 - Resources of the current document are kept up to 24 MB, so that people can join late. Past that the oldest are dropped and the stream starts again, at most every 30 seconds.
 - Scrolling costs each viewer about 225 KB a second. With many viewers the frames come further apart, so all sessions on one SFU together stay under 1,500 messages a second.
+- Cursors are sent at most 20 times a second, and all sessions on one SFU together stay under about 1,000 cursor messages a second. That is the full rate for 50 viewers and 5 a second for 200, where the movement is still smooth but later. A viewer whose socket is still writing is skipped and gets the newest list when it is free.
+- Measured on 2026-12-30 with 10 people moving and 200 watching on a busy laptop, cursors raise the main loop from 2.0% to 4.8% of a core and cost each viewer 0.9 KB a second. Without that limit it was 9.4%. Input alone, sent 60 times a second before this change, took it from 1.3% to 4.1%, so clients now send plain pointing 20 times a second.
+- Browsers move a cursor with a CSS transition from one update to the next. That puts it about a tenth of a second behind the hand. With reduced motion it jumps.
+- Colours are the whiteboard's, not those of the avatars. Two people who would get the same one are kept apart until all are taken.
+- The Chromium backend has no cursors.
 - Cloudflare refuses `keep_alive` for Kitesurf. The SFU keeps the connection busy and ends the session itself after half an hour without use.
 - `Kitesurf.*` commands are not part of the documented Browser Run API, though Cloudflare's own command line client uses them through it by default. If they go away, the shared browser needs the Chromium backend.
 - Kitesurf still has no sound, video, WebGL, touch or input method composition. A double click does not select a word, and the pointer does not change over links.
@@ -49,6 +62,9 @@ The page has one size for everyone. It follows the stage of the person who share
 - **Relay JPEG frames:** simple to draw anywhere, but about 1.7 MB a second for each viewer while scrolling.
 - **Encode the page as video on the SFU:** smooth, but costs CPU for every session on the machine that carries the calls, and blurs text.
 - **Let each viewer connect to Cloudflare with a signed read-only link:** a session has one stream at a time, so viewers would take it from each other.
+- **Let clients send their cursor as a message of its own:** the same positions would travel twice, and the SFU would have to check the two against each other.
+- **Let every move reach the page:** the last person to move wins, and with two people moving the hover jumps between them many times a second.
+- **Draw the cursors into the page's canvas:** every move would cost a frame in the worker, and a slow page would hold the cursors up.
 - **Do the work on the SFU's main loop:** simpler, but reading, comparing and compressing every scene would compete with the signalling of every call on that SFU.
 
 ## Code
@@ -56,6 +72,7 @@ The page has one size for everyone. It follows the stage of the person who share
 - `packages/shared-browser/src/kitesurf/kitesurfSession.ts`: `KitesurfSession`; `packages/shared-browser/src/kitesurf/kitesurfPage.ts`: `KitesurfPage`; `packages/shared-browser/src/kitesurf/sceneEnvelope.ts`
 - `packages/sfu/server/sharedBrowser/engineHost.ts`: `EngineHost`; `packages/sfu/server/sharedBrowser/engineWorker.ts`; `packages/sfu/server/sharedBrowser/sceneRelay.ts`: `SceneRelay`
 - `packages/sfu/server/sharedBrowser/kitesurfBrowsers.ts`: `KitesurfBrowsers`; `packages/sfu/server/sharedBrowser/browserAssets.ts`: `BrowserAssets`; `packages/sfu/server/socket/handlers/kitesurfBrowserHandlers.ts`
-- `packages/meeting-core/src/shared-browser.ts`: `mayUseSharedBrowser`, `pageSizeForStage`; `packages/meeting-core/src/shared-browser-frame.ts`: `packSharedBrowserFrame`, `mixScenes`
+- `packages/sfu/server/sharedBrowser/pageCursors.ts`: `PageCursors`; `packages/sfu/server/sharedBrowser/pageMouse.ts`: `PageMouse`; `apps/web/src/app/lib/shared-browser/cursor-layer.ts`: `CursorLayer`; `apps/web/src/app/components/SharedBrowserCursors.tsx`
+- `packages/meeting-core/src/shared-browser.ts`: `mayUseSharedBrowser`, `pageSizeForStage`, `SharedBrowserCursor`, `SharedBrowserCursorOwner`; `packages/meeting-core/src/shared-browser-frame.ts`: `packSharedBrowserFrame`, `mixScenes`
 - `apps/web/src/app/lib/shared-browser/scene-painter.ts`: `ScenePainter`; `apps/web/src/app/lib/shared-browser/page-input.ts`: `attachPageInput`; `apps/web/src/app/components/SharedBrowserStage.tsx`
-- `packages/sfu/test/shared-browser-relay.test.ts`; `packages/sfu/test/kitesurf-browser.test.ts`; `packages/shared-browser/test/kitesurf-session.test.ts`; `apps/web/test/shared-browser-stage.test.tsx`; `apps/web/test/shared-browser-painter.test.ts`
+- `packages/sfu/test/shared-browser-relay.test.ts`; `packages/sfu/test/kitesurf-browser.test.ts`; `packages/shared-browser/test/kitesurf-session.test.ts`; `apps/web/test/shared-browser-stage.test.tsx`; `apps/web/test/shared-browser-painter.test.ts`; `packages/sfu/test/shared-browser-cursors.test.ts`; `apps/web/test/shared-browser-cursors.test.tsx`
