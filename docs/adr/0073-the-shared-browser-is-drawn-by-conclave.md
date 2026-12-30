@@ -33,7 +33,7 @@ The page has one size for everyone. It follows the stage of the person who share
 
 People see each other's cursors on the page, with the name shown elsewhere in the call. There is no cursor message from a client. The SFU reads the position, the press and the fact of typing from the input it already receives, so whoever may use the page has a cursor and nobody else can have one. Clients add one input, `leave`, for a pointer that goes off the page.
 
-Viewers get two events. `browser:cursorOwners` lists whose cursors there are, by the seat ID the room already shares, with a colour. `browser:cursors` lists every cursor visible now, as short tuples in page coordinates. Each list replaces the one before, so a skipped one does no harm and a missing cursor is gone. The name and the text typed are never sent.
+Viewers get two events. `browser:cursorOwners` lists whose cursors there are, by the seat ID the room already shares. `browser:cursors` lists every cursor visible now, as short tuples in page coordinates. Each list replaces the one before, so a skipped one does no harm and a missing cursor is gone. The name and the text typed are never sent.
 
 The page has one mouse. It stays with one person until their cursor goes away, so that menus do not flicker between two people who move at once. Pressing, scrolling or typing takes it over at once, and a button the other person held is released first.
 
@@ -49,7 +49,7 @@ A cursor goes away after 4 seconds without movement, and at once when its owner 
 - Cursors are sent at most 20 times a second, and all sessions on one SFU together stay under about 1,000 cursor messages a second. That is the full rate for 50 viewers and 5 a second for 200, where the movement is still smooth but later. A viewer whose socket is still writing is skipped and gets the newest list when it is free.
 - Measured on 2026-12-30 with 10 people moving and 200 watching on a busy laptop, cursors raise the main loop from 2.0% to 4.8% of a core and cost each viewer 0.9 KB a second. Without that limit it was 9.4%. Input alone, sent 60 times a second before this change, took it from 1.3% to 4.1%, so clients now send plain pointing 20 times a second.
 - Browsers move a cursor with a CSS transition from one update to the next. That puts it about a tenth of a second behind the hand. With reduced motion it jumps.
-- Colours are the whiteboard's, not those of the avatars. Two people who would get the same one are kept apart until all are taken.
+- A cursor has the colour of its owner's avatar on the same screen. Two people can share one, as their avatars do, so the name is always shown.
 - The Chromium backend has no cursors.
 - Cloudflare refuses `keep_alive` for Kitesurf. The SFU keeps the connection busy and ends the session itself after half an hour without use.
 - `Kitesurf.*` commands are not part of the documented Browser Run API, though Cloudflare's own command line client uses them through it by default. If they go away, the shared browser needs the Chromium backend.

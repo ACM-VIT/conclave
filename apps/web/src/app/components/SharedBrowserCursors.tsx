@@ -1,6 +1,7 @@
 "use client";
 
 import type { SharedBrowserCursorOwner, SharedBrowserPageSize } from "@conclave/meeting-core/shared-browser";
+import { avatarColor } from "@conclave/ui-tokens/web";
 import { Keyboard } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CursorLayer } from "../lib/shared-browser/cursor-layer";
@@ -54,7 +55,8 @@ export default function SharedBrowserCursors({
     >
       {owners
         .filter(({ userId }) => userId !== youId)
-        .map(({ key, userId, color }) => (
+        .map(({ key, userId }) => ({ key, name: nameOf(userId), color: avatarColor(nameOf(userId), userId) }))
+        .map(({ key, name, color }) => (
           <div
             key={key}
             data-cursor={key}
@@ -74,7 +76,7 @@ export default function SharedBrowserCursors({
               style={{ backgroundColor: color, borderColor: INK, color: INK }}
             >
               <span dir="auto" className="min-w-0 truncate">
-                {nameOf(userId)}
+                {name}
               </span>
               <Keyboard size={13} strokeWidth={2.2} className="hidden shrink-0 group-data-typing:block" />
             </div>

@@ -1,4 +1,3 @@
-import { getColorForUser } from "@conclave/apps-sdk/whiteboard/colors";
 import type {
   SharedBrowserCursor,
   SharedBrowserCursorOwner,
@@ -8,7 +7,6 @@ import type {
 const SEND_EVERY_MS = 50;
 const SHOWN_FOR_MS = 4_000;
 const TYPING_FOR_MS = 1_500;
-const COLOR_COUNT = 8;
 
 type Spot = { x: number; y: number };
 type Cursor = Spot & { presses: number; isTyping: boolean };
@@ -45,12 +43,6 @@ const isTyping = (input: SharedBrowserInput): boolean =>
   (input.type === "key" &&
     input.action === "down" &&
     (input.text !== "" || input.key === "Backspace" || input.key === "Delete"));
-
-const freeColorFor = (userId: string, taken: ReadonlySet<string>): string => {
-  const own = getColorForUser(userId);
-  const others = Array.from({ length: COLOR_COUNT }, (_, turn) => getColorForUser(`${userId}${turn}`));
-  return [own, ...others].find((color) => !taken.has(color)) ?? own;
-};
 
 export class PageCursors {
   private readonly people = new Map<string, Pointing>();
@@ -104,8 +96,7 @@ export class PageCursors {
   }
 
   private meet({ id, userId, mayUse }: PagePerson): Pointing {
-    const taken = new Set(this.owners().map(({ color }) => color));
-    const owner = { key: (this.lastKey += 1), userId, color: freeColorFor(userId, taken) };
+    const owner = { key: (this.lastKey += 1), userId };
     const pointing: Pointing = { owner, mayUse, cursor: null, pressedAt: null };
     this.people.set(id, pointing);
     this.haveOwnersChanged = true;

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import type { SharedBrowserPageSize } from "@conclave/meeting-core/shared-browser";
+import { Avatar } from "@conclave/ui-tokens/web";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,9 +10,9 @@ import type { CursorListener, SharedBrowserLink } from "../src/app/lib/shared-br
 
 const PAGE = { width: 1600, height: 800 };
 const OWNERS = [
-  { key: 1, userId: "maya", color: "#a8a5ff" },
-  { key: 2, userId: "sam", color: "#4ADE80" },
-  { key: 3, userId: "you", color: "#FBBF24" },
+  { key: 1, userId: "maya" },
+  { key: 2, userId: "sam" },
+  { key: 3, userId: "you" },
 ];
 
 let container: HTMLDivElement;
@@ -97,6 +98,24 @@ describe("other people's cursors", () => {
     expect(isShown("Sam Rivera")).toBe(false);
     expect(container.textContent).not.toContain("Lin");
     expect(container.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("have the colour of the owner's avatar", () => {
+    meet();
+    const colors = ["maya", "sam"].map(
+      (id) => cursor(names[id]).querySelector<HTMLElement>("div")!.style.backgroundColor,
+    );
+    act(() =>
+      root.render(
+        <>
+          <Avatar name="Maya" id="maya" />
+          <Avatar name="Sam Rivera" id="sam" />
+        </>,
+      ),
+    );
+    const avatars = [...container.querySelectorAll<HTMLElement>("[role=img]")];
+    expect(avatars.map(({ style }) => style.backgroundColor)).toEqual(colors);
+    expect(new Set(colors).size).toBe(2);
   });
 
   it("show up even when the cursor is told before its name is on the screen", () => {

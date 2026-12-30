@@ -105,7 +105,7 @@ export type SharedBrowserState = {
   roomId?: string;
 };
 
-export type SharedBrowserCursorOwner = { key: number; userId: string; color: string };
+export type SharedBrowserCursorOwner = { key: number; userId: string };
 
 export type SharedBrowserCursor = [
   ownerKey: number,

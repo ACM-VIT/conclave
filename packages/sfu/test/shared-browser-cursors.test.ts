@@ -33,10 +33,6 @@ class Screen {
       }),
     );
   }
-
-  get colors() {
-    return Object.fromEntries(this.owners.map(({ userId, color }) => [userId, color]));
-  }
 }
 
 let browsers: KitesurfBrowsers;
@@ -106,7 +102,7 @@ const key = (action: "down" | "up", name: string): SharedBrowserInput => ({
 const wait = (ms: number) => vi.advanceTimersByTime(ms);
 
 describe("what everyone sees", () => {
-  it("shows each person where they point, in the same colour on every screen", () => {
+  it("shows each person where they point, the same on every screen", () => {
     const [first, second] = [watch("first"), watch("second")];
     use("maya", move(100.4, 200));
     use("sam", move(300, 400));
@@ -116,14 +112,6 @@ describe("what everyone sees", () => {
       sam: { x: 300, y: 400, presses: 0, isTyping: false },
     });
     expect(second.shown).toEqual(first.shown);
-    expect(second.colors).toEqual(first.colors);
-  });
-
-  it("gives eight people eight colours", () => {
-    const screen = watch("first");
-    for (let person = 0; person < 8; person += 1) use(`person-${person}`, move(person, 1));
-    wait(60);
-    expect(new Set(Object.values(screen.colors)).size).toBe(8);
   });
 
   it("counts presses and shows typing without a word of what is typed", () => {
