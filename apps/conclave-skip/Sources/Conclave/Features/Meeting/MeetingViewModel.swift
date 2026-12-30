@@ -13253,6 +13253,9 @@ final class MeetingViewModel {
             guard let self else { return RoomAIConfigureResponse.unanswered }
             return await self.configureRoomAI(command)
         }
+        shell.roomAI.loadCatalogs = { [weak self] in
+            await self?.loadAIModels() ?? []
+        }
         shell.roomAI.personName = { [weak self] userId in
             self?.state.knownDisplayName(for: userId)
         }
@@ -13262,6 +13265,11 @@ final class MeetingViewModel {
     private func requestSettingsRefresh() {
         shell.settings.apply(makeSettingsInputs())
         shell.roomAI.apply(RoomAIInputs.make(callSession: callSessionSerial, userId: state.userId, isHost: state.isAdmin))
+    }
+
+    private func loadAIModels() async -> [RoomAICatalog] {
+        let response = try? await socketManager.loadAIModels(RoomAICatalogsRequest(roomId: state.roomId))
+        return response?.catalogs ?? []
     }
 
     private func configureRoomAI(_ command: RoomAICommand) async -> RoomAIConfigureResponse {

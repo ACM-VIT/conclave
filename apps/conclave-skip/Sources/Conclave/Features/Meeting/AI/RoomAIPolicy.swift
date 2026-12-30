@@ -237,14 +237,34 @@ enum RoomAIPolicy {
         return names.joined(separator: ", ")
     }
 
-    static func models(_ feature: RoomAIFeatureID, in state: RoomAIState, userId: String, isHost: Bool) -> [RoomAIModel] {
+    private static func writingModels(_ catalogs: [RoomAICatalog]) -> [RoomAIModel] {
+        var result: [RoomAIModel] = []
+        for provider in [RoomAIProvider.openai, RoomAIProvider.anthropic] {
+            let known = writingModels.filter { $0.provider == provider }
+            guard let live = catalogs.first(where: { $0.provider == provider.rawValue && $0.isLive }) else {
+                result.append(contentsOf: known)
+                continue
+            }
+            let usable = known.filter { option in live.models.contains(where: { $0.id == option.id }) }
+            if usable.isEmpty {
+                for model in live.models { result.append(RoomAIModel(id: model.id, label: model.label, provider: provider)) }
+            } else {
+                result.append(contentsOf: usable)
+            }
+        }
+        return result
+    }
+
+    static func models(_ feature: RoomAIFeatureID, in state: RoomAIState, userId: String, isHost: Bool,
+                       catalogs: [RoomAICatalog] = []) -> [RoomAIModel] {
         let current = model(feature, in: state)
         var result: [RoomAIModel] = []
-        for option in feature == RoomAIFeatureID.transcription ? listeningModels : writingModels {
+        for option in feature == RoomAIFeatureID.transcription ? listeningModels : writingModels(catalogs) {
             if option.id == current || canChoose(option.provider, in: state, userId: userId, isHost: isHost) { result.append(option) }
         }
         if !result.contains(where: { $0.id == current }) {
-            result.insert(RoomAIModel(id: current, label: current, provider: provider(feature, in: state)), at: 0)
+            let label = catalogs.flatMap { $0.models }.first(where: { $0.id == current })?.label ?? modelLabel(feature, in: state)
+            result.insert(RoomAIModel(id: current, label: label, provider: provider(feature, in: state)), at: 0)
         }
         return result
     }

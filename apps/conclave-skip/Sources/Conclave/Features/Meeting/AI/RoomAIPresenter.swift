@@ -62,6 +62,30 @@ struct RoomAIConfigureResponse: Codable, Equatable {
     let error: String?
 }
 
+struct RoomAICatalogsRequest: Codable, Equatable {
+    static let event = "ai:models"
+
+    let roomId: String
+}
+
+struct RoomAICatalogModel: Codable, Equatable {
+    let id: String
+    let label: String
+}
+
+struct RoomAICatalog: Codable, Equatable {
+    let provider: String
+    let source: String
+    let models: [RoomAICatalogModel]
+
+    var isLive: Bool { source == "live" }
+}
+
+struct RoomAICatalogsResponse: Codable, Equatable {
+    let catalogs: [RoomAICatalog]?
+    let error: String?
+}
+
 @MainActor
 @Observable
 final class RoomAIKeyEditor {
@@ -173,7 +197,9 @@ final class RoomAIPresenter {
     private(set) var pending = ""
     private(set) var failure = ""
     private(set) var failureText = ""
+    private(set) var catalogs: [RoomAICatalog] = []
 
+    @ObservationIgnored var loadCatalogs: (() async -> [RoomAICatalog])? = nil
     @ObservationIgnored var perform: ((RoomAICommand) async -> RoomAIConfigureResponse)? = nil
     @ObservationIgnored var personName: ((String) -> String?)? = nil
     @ObservationIgnored private var editors: [String: RoomAIKeyEditor] = [:]
@@ -224,7 +250,23 @@ final class RoomAIPresenter {
     }
 
     func models(_ feature: RoomAIFeatureID) -> [RoomAIModel] {
-        RoomAIPolicy.models(feature, in: state, userId: inputs.userId, isHost: inputs.isHost)
+        RoomAIPolicy.models(feature, in: state, userId: inputs.userId, isHost: inputs.isHost, catalogs: catalogs)
+    }
+
+    var writingKeys: String {
+        var parts = [String(inputs.callSession)]
+        for provider in [RoomAIProvider.openai, RoomAIProvider.anthropic] {
+            let key = provider.key(in: state)
+            parts.append((key?.source ?? "") + "/" + (key?.ownerId ?? "") + "/" + (key?.model ?? ""))
+        }
+        return parts.joined(separator: " ")
+    }
+
+    func refreshModels() async {
+        guard let loadCatalogs else { return }
+        let keys = writingKeys
+        let next = await loadCatalogs()
+        if keys == writingKeys && next != catalogs { catalogs = next }
     }
 
     func showsSettings(_ use: RoomAIUse) -> Bool {
@@ -396,6 +438,7 @@ final class RoomAIPresenter {
         state = RoomAIState()
         isKnown = false
         notesKeys = []
+        catalogs = []
         abandonRequest()
         editors = [:]
         pending = ""

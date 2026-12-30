@@ -128,6 +128,7 @@ internal fun AIUsePage(roomAI: RoomAIPresenter, use: RoomAIUse, reservation: Pad
     val canChange = roomAI.canChange(use)
     val pending = roomAI.pending == use.rawValue
     val writing = use.writingFeatures.toList()
+    LaunchedEffect(roomAI.writingKeys) { roomAI.refreshModels() }
     LazyColumn(Modifier.fillMaxSize().testTag("ai.page.${use.rawValue}"), contentPadding = reservation) {
         groupedRows {
             if (status == RoomAIUseStatus.needsKey) {

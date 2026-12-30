@@ -67,6 +67,24 @@ struct RoomAITests {
         #expect(RoomAIPolicy.models(.transcription, in: Self.room([.openai, .sarvam]), userId: "me", isHost: true).map(\.label) == ["OpenAI", "Sarvam"])
     }
 
+    @Test func aKeyThatRunsFewerModelsOffersOnlyThose() async {
+        let presenter = Self.presenter(Self.room([.openai, .anthropic], features: RoomAIFeatures(assistant: RoomAIFeature(model: "gpt-6-luna", enabled: nil))),
+                                       isHost: true)
+        var catalogs = [RoomAICatalog(provider: "openai", source: "live", models: [RoomAICatalogModel(id: "gpt-6-luna", label: "GPT-6 Luna")]),
+                        RoomAICatalog(provider: "anthropic", source: "built-in", models: [])]
+        presenter.loadCatalogs = { catalogs }
+        #expect(presenter.models(.assistant).count == RoomAIPolicy.writingModels.count)
+        await presenter.refreshModels()
+        #expect(presenter.models(.assistant).map(\.id)
+            == ["gpt-6-luna", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-fable-5-1"])
+        catalogs = [RoomAICatalog(provider: "openai", source: "live", models: [RoomAICatalogModel(id: "gpt-5.6", label: "GPT-5.6")])]
+        await presenter.refreshModels()
+        #expect(presenter.models(.assistant).filter { $0.provider == .openai }.map(\.label) == ["GPT-6 Luna", "GPT-5.6"],
+                "the model in use stays, and a key without our models offers its own")
+        presenter.apply(RoomAIInputs.make(callSession: 2, userId: "me", isHost: true))
+        #expect(presenter.catalogs.isEmpty)
+    }
+
     @Test func eachUseNamesTheModelOrCompanyThatDoesTheWork() {
         let openAI = Self.room([.openai])
         #expect(RoomAIPolicy.workers(.assistant, in: openAI) == "GPT-6.1 Sol")
