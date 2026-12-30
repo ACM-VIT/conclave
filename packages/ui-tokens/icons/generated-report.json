@@ -1386,6 +1386,580 @@
         "Z": 4
       },
       "segments": 71
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "account_circle.fill1",
+      "input_sha256": "003993f2f5df4a81c57b2e64b215207917e8968467309a5ba78143c481e87bc9",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 0,
+        "M": 3,
+        "Q": 36,
+        "Z": 3
+      },
+      "segments": 42
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "shield_person.fill1",
+      "input_sha256": "c9fb1485332bb1ba9cf3b5582997223062207ef5da9294406b48b227c2bf0524",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 4,
+        "M": 3,
+        "Q": 30,
+        "Z": 3
+      },
+      "segments": 40
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "info.fill1",
+      "input_sha256": "c57db3e00e7235905dfb943ecc5b564148f82ed807284597418f9d8744b0f569",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 2,
+        "M": 3,
+        "Q": 32,
+        "Z": 3
+      },
+      "segments": 40
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "volume_up.fill1",
+      "input_sha256": "62300695b3e149d7f61f74721bea9e36876158c88248eb3fda6c80a2891b889d",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 7,
+        "M": 3,
+        "Q": 32,
+        "Z": 3
+      },
+      "segments": 45
+    },
+    {
+      "coordinate_profile": "implicit24-scale40",
+      "id": "auto_awesome.fill1",
+      "input_sha256": "74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47",
+      "maximum_float32_error": "1/51200",
+      "maximum_float32_error_decimal": "1.953125e-05",
+      "operations": {
+        "L": 24,
+        "M": 3,
+        "Q": 48,
+        "Z": 3
+      },
+      "segments": 78
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "do_not_touch.fill1",
+      "input_sha256": "d5471efa0f3d6c866cc1227574e7c9f18f776f37f0cfe26d40732152be5b494c",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 17,
+        "M": 4,
+        "Q": 44,
+        "Z": 4
+      },
+      "segments": 69
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "edit.fill1",
+      "input_sha256": "0d34fb12d4ab2a21189183a6549c0ed419a35ee7a6c404ce1e76f47975d2339f",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 9,
+        "M": 2,
+        "Q": 14,
+        "Z": 2
+      },
+      "segments": 27
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "notifications.fill1",
+      "input_sha256": "d6a01ce75c567d75c1dc41f30b41fb7239a86a793aa8c3bdad15aa1025c07acb",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 8,
+        "M": 2,
+        "Q": 20,
+        "Z": 2
+      },
+      "segments": 32
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "campaign.fill1",
+      "input_sha256": "25382ee6e3586b204832ae15ed050c3c4efa02a57508425d044f7498d1fbfc70",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 16,
+        "M": 5,
+        "Q": 40,
+        "Z": 5
+      },
+      "segments": 66
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "key.fill1",
+      "input_sha256": "764108781342a699fcd39694dede584cec80310af0e84f2ce87b09fbbd2a8d67",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 7,
+        "M": 2,
+        "Q": 30,
+        "Z": 2
+      },
+      "segments": 41
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "record_voice_over.fill1",
+      "input_sha256": "0f768dad9ab125fef8ff8f94560b6b717aa11a9d28649f47f1831e83298a4ec8",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 3,
+        "M": 4,
+        "Q": 52,
+        "Z": 4
+      },
+      "segments": 63
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "settings.fill1",
+      "input_sha256": "349d48c9515c5cc92bfd22fc5cab61a6d9b90e680825edfa5f77e15f4b2265ef",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 20,
+        "M": 2,
+        "Q": 44,
+        "Z": 2
+      },
+      "segments": 68
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "lock_open.fill1",
+      "input_sha256": "8b04b9da6f1d81751f3a1867d712ca4b8d228dc3c8b8268d94d4e1e6de91794e",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 7,
+        "M": 2,
+        "Q": 28,
+        "Z": 2
+      },
+      "segments": 39
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "person_remove.fill1",
+      "input_sha256": "910086430b4b8cc9f636fd2b5016b2bd1a660de2dfbac940a34cd79feef30bc9",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 5,
+        "M": 3,
+        "Q": 28,
+        "Z": 3
+      },
+      "segments": 39
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "add_reaction.fill1",
+      "input_sha256": "fffa7f2ee14903b160900b0d936b8bc5aabbb431e1c3f04baa2d91a9720796e0",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 13,
+        "M": 5,
+        "Q": 64,
+        "Z": 5
+      },
+      "segments": 87
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "image.fill1",
+      "input_sha256": "3f1434df817fcda97b88f85d18baa5b986ca1e991618411f6a32ceed5f6b2f83",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 9,
+        "M": 2,
+        "Q": 16,
+        "Z": 2
+      },
+      "segments": 29
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "description.fill1",
+      "input_sha256": "831673d91483d18e3a9040c1ddee06c150886bc5d6e4a97ef5004fba997afc50",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 12,
+        "M": 4,
+        "Q": 28,
+        "Z": 4
+      },
+      "segments": 48
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "sports_esports.fill1",
+      "input_sha256": "ac20652b182bf7f5b45b2979a42381f487c291d94f04772f876f93b2d3e9d868",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 14,
+        "M": 4,
+        "Q": 44,
+        "Z": 4
+      },
+      "segments": 66
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "public.fill1",
+      "input_sha256": "5b8ad24e63e4a2f601728fe0e589df9ca943b813ad24a71635c803a677e1ecc0",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 11,
+        "M": 3,
+        "Q": 36,
+        "Z": 3
+      },
+      "segments": 53
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "noise_control_on.fill1",
+      "input_sha256": "084a452eb69203fce242c8a59ff0f44e73eee5f75dca1cadb157e6991bc4124e",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 2,
+        "M": 4,
+        "Q": 64,
+        "Z": 4
+      },
+      "segments": 74
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "flip.fill1",
+      "input_sha256": "999789fb2faa0c13d8a96062af2eb5a234c68bbfa239b82740fb8ce2c3455aaa",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 8,
+        "M": 9,
+        "Q": 76,
+        "Z": 9
+      },
+      "segments": 102
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "high_quality.fill1",
+      "input_sha256": "5b6b145e45f801ebcdac64ea2bfa55fbe85e1eb930a4d9dae99361c46ad1e87b",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 23,
+        "M": 4,
+        "Q": 36,
+        "Z": 4
+      },
+      "segments": 67
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "data_saver_on.fill1",
+      "input_sha256": "2893f1d2770274b9a6a71e4a1c5a2e41b918442cfc66deb2c3eeaf72ad6ae87c",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 8,
+        "M": 3,
+        "Q": 54,
+        "Z": 3
+      },
+      "segments": 68
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "cameraswitch.fill1",
+      "input_sha256": "86fe003a923a48c60360ba8df2a44fd0f1dd50a53652d2e65bea7107b57b343e",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 12,
+        "M": 4,
+        "Q": 52,
+        "Z": 4
+      },
+      "segments": 72
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "contrast.fill1",
+      "input_sha256": "156a9ba3f9f56c1dd8d6d409d2ebd99b2ce2749215a34b0b61aa120715551320",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 1,
+        "M": 2,
+        "Q": 20,
+        "Z": 2
+      },
+      "segments": 25
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "touch_app.fill1",
+      "input_sha256": "2c140df017f68731ff58a7d7fefb6f59a45c2c99c53fc0712acdccbe155d09e7",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 7,
+        "M": 2,
+        "Q": 41,
+        "Z": 2
+      },
+      "segments": 52
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "subtitles.fill1",
+      "input_sha256": "69cdefd049ef7de6598497dea77b15e57787319b9d8c52a1af58c4e7c4d5d5e5",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 8,
+        "M": 5,
+        "Q": 40,
+        "Z": 5
+      },
+      "segments": 58
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "bug_report.fill1",
+      "input_sha256": "6d2842401fa761e4b3c6e0845f67057a8d9a462b8f59e91556d7c9c8accae6f5",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 20,
+        "M": 3,
+        "Q": 66,
+        "Z": 3
+      },
+      "segments": 92
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "gavel.fill1",
+      "input_sha256": "c9d9c2ee043fc3ecb6b85c236dfe92191d809d67d30b2e58624e73383a820049",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 13,
+        "M": 4,
+        "Q": 20,
+        "Z": 4
+      },
+      "segments": 41
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "policy.fill1",
+      "input_sha256": "310ca0e86321fb3169b21ad38699a9a81f2bb613496c5518c5df5c741424d465",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 6,
+        "M": 2,
+        "Q": 34,
+        "Z": 2
+      },
+      "segments": 44
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "help.fill1",
+      "input_sha256": "e73cf5f83f6a80263b33e8002a44a14beebf3cc3bb7aceca93a24dd592f2fe64",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 0,
+        "M": 3,
+        "Q": 48,
+        "Z": 3
+      },
+      "segments": 54
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "mail.fill1",
+      "input_sha256": "dfbbc2052a050c40acb282a2dc6e001fe3de775e6457b7e30b50f92fe990d50a",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 8,
+        "M": 2,
+        "Q": 20,
+        "Z": 2
+      },
+      "segments": 32
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "call.fill1",
+      "input_sha256": "799229c2538fa32f883fd41afff038016cf0cbeed0ed84da4b6bc1a5653d3464",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 6,
+        "M": 1,
+        "Q": 20,
+        "Z": 1
+      },
+      "segments": 28
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "doorbell.fill1",
+      "input_sha256": "64528b62804e820edd4022e96150433fb5d4be05fd38f6e411d73e02ac6f4d67",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 13,
+        "M": 3,
+        "Q": 32,
+        "Z": 3
+      },
+      "segments": 51
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "logout.fill1",
+      "input_sha256": "d8edf27a9c5debaf0a1d8361bc8596d0e3972f4f80ce8c245627db90ec5f2b85",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 12,
+        "M": 2,
+        "Q": 26,
+        "Z": 2
+      },
+      "segments": 42
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "delete.fill1",
+      "input_sha256": "d932b52a02d23183afeec148f4cd6401eba87c7a61752d41dfac7f5706729d21",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 10,
+        "M": 3,
+        "Q": 32,
+        "Z": 3
+      },
+      "segments": 48
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "groups.fill1",
+      "input_sha256": "3117aceee1c2dc5ecb2916cbb9af39ad579084fae5d39ef607c385f274057556",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 9,
+        "M": 6,
+        "Q": 52,
+        "Z": 6
+      },
+      "segments": 73
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "content_copy.fill1",
+      "input_sha256": "890dda607898cbcee0d2de88a50abb3ef20bd67180eed6be01d8469d211f0594",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 8,
+        "M": 2,
+        "Q": 18,
+        "Z": 2
+      },
+      "segments": 30
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "quiz.fill1",
+      "input_sha256": "d2d3efce3d6f455cfbf42607c036188cacb575b5f252f713eeeb0e4072421b9b",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 8,
+        "M": 4,
+        "Q": 50,
+        "Z": 4
+      },
+      "segments": 66
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "phone_in_talk.fill1",
+      "input_sha256": "1869bca5c38184f75db49558a1b282f8e8a014795d38f077f21aacdd27ea0912",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 6,
+        "M": 3,
+        "Q": 44,
+        "Z": 3
+      },
+      "segments": 56
+    },
+    {
+      "coordinate_profile": "font960-translate-y",
+      "id": "headphones.fill1",
+      "input_sha256": "295c9e92c51e0d7fe1129e2a9184b83f274817a90226911d1f256bac9f039386",
+      "maximum_float32_error": "0",
+      "maximum_float32_error_decimal": "0",
+      "operations": {
+        "L": 10,
+        "M": 1,
+        "Q": 24,
+        "Z": 1
+      },
+      "segments": 36
     }
   ],
   "base_counts": {
@@ -1396,13 +1970,13 @@
     "sf_literals": 50
   },
   "counts": {
-    "artwork": 99,
-    "bindings": 116,
-    "concepts": 90,
-    "material_names": 90,
-    "sf_literals": 101
+    "artwork": 140,
+    "bindings": 157,
+    "concepts": 120,
+    "material_names": 106,
+    "sf_literals": 128
   },
-  "generator_sha256": "f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685",
-  "manifest_sha256": "cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3",
+  "generator_sha256": "a6454316b0dc8d9aac3d68d30e0de9100099f25c74a5a5a11bb2ef87b7daebf5",
+  "manifest_sha256": "6cdf5cbc7a1ab556e0a0c5a138f3bea314caf85b67ef04cc72c2452a1310e998",
   "profile": "material-rounded-24-absolute-v1"
 }

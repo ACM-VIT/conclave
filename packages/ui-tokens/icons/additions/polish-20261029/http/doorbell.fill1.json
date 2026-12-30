@@ -1,0 +1,115 @@
+{
+  "id": "doorbell.fill1",
+  "source_revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
+  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/doorbell/materialsymbolsrounded/doorbell_fill1_24px.svg",
+  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/doorbell/materialsymbolsrounded/doorbell_fill1_24px.svg",
+  "http_status": 200,
+  "headers": [
+    [
+      "Connection",
+      "close"
+    ],
+    [
+      "Content-Length",
+      "500"
+    ],
+    [
+      "Cache-Control",
+      "max-age=300"
+    ],
+    [
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    ],
+    [
+      "Content-Type",
+      "image/svg+xml"
+    ],
+    [
+      "ETag",
+      "\"04d288e1a34c720e4d99ab62915b82f89ac025f43483ca28be1eec5a2de0d6d4\""
+    ],
+    [
+      "Strict-Transport-Security",
+      "max-age=31536000"
+    ],
+    [
+      "X-Content-Type-Options",
+      "nosniff"
+    ],
+    [
+      "X-Frame-Options",
+      "deny"
+    ],
+    [
+      "X-XSS-Protection",
+      "1; mode=block"
+    ],
+    [
+      "X-GitHub-Request-Id",
+      "B42C:3E1ED9:98F9C:C2191:6B34A965"
+    ],
+    [
+      "x-github-edge-region",
+      "westus3"
+    ],
+    [
+      "Accept-Ranges",
+      "bytes"
+    ],
+    [
+      "Date",
+      "Wed, 30 Dec 2026 06:56:22 GMT"
+    ],
+    [
+      "Via",
+      "1.1 varnish"
+    ],
+    [
+      "X-Served-By",
+      "cache-fjr990025-FJR"
+    ],
+    [
+      "X-Cache",
+      "HIT"
+    ],
+    [
+      "X-Cache-Hits",
+      "1"
+    ],
+    [
+      "X-Timer",
+      "S1798613782.256851,VS0,VE311"
+    ],
+    [
+      "Vary",
+      "Authorization,Accept-Encoding"
+    ],
+    [
+      "Access-Control-Allow-Origin",
+      "*"
+    ],
+    [
+      "Cross-Origin-Resource-Policy",
+      "cross-origin"
+    ],
+    [
+      "X-Fastly-Request-ID",
+      "5299618e4c4fa1e3e486143558923003d05c7577"
+    ],
+    [
+      "Expires",
+      "Wed, 30 Dec 2026 07:01:22 GMT"
+    ],
+    [
+      "Source-Age",
+      "0"
+    ]
+  ],
+  "started_at": "2026-12-30T06:56:22.259390+00:00",
+  "completed_at": "2026-12-30T06:56:22.617157+00:00",
+  "sha256": "64528b62804e820edd4022e96150433fb5d4be05fd38f6e411d73e02ac6f4d67",
+  "bytes": 500,
+  "body_file": "assets/symbols/web/doorbell/materialsymbolsrounded/doorbell_fill1_24px.svg",
+  "historical_status": "fresh_pinned_acquisition"
+}

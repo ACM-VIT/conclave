@@ -24,7 +24,22 @@
       "ios": "13.0"
     },
     {
+      "name": "arrow.left.and.right.righttriangle.left.righttriangle.right.fill",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
+      "name": "arrow.triangle.2.circlepath.camera.fill",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
       "name": "arrow.up",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "arrow.up.arrow.down.circle.fill",
       "year": "2019",
       "ios": "13.0"
     },
@@ -54,6 +69,16 @@
       "ios": "13.0"
     },
     {
+      "name": "bell.and.waves.left.and.right.fill",
+      "year": "2022",
+      "ios": "16.0"
+    },
+    {
+      "name": "building.columns.fill",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
       "name": "cable.connector",
       "year": "2021",
       "ios": "15.0"
@@ -65,6 +90,11 @@
     },
     {
       "name": "checkmark.circle.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "checkmark.shield.fill",
       "year": "2019",
       "ios": "13.0"
     },
@@ -84,6 +114,11 @@
       "ios": "14.0"
     },
     {
+      "name": "circle.lefthalf.filled",
+      "year": "2021",
+      "ios": "15.0"
+    },
+    {
       "name": "clock.arrow.circlepath",
       "year": "2020",
       "ios": "14.0"
@@ -99,6 +134,16 @@
       "ios": "13.0"
     },
     {
+      "name": "doc.on.doc.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "doc.text.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
       "name": "dot.radiowaves.left.and.right",
       "year": "2019",
       "ios": "13.0"
@@ -107,6 +152,11 @@
       "name": "ear.badge.waveform",
       "year": "2023",
       "ios": "17.0"
+    },
+    {
+      "name": "envelope.fill",
+      "year": "2019",
+      "ios": "13.0"
     },
     {
       "name": "exclamationmark.circle.fill",
@@ -124,7 +174,37 @@
       "ios": "13.0"
     },
     {
+      "name": "face.smiling.inverse",
+      "year": "2022",
+      "ios": "16.0"
+    },
+    {
+      "name": "gamecontroller.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "gearshape.fill",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
+      "name": "globe",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
       "name": "hand.raised.slash",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "hand.tap.fill",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
+      "name": "headphones",
       "year": "2019",
       "ios": "13.0"
     },
@@ -144,12 +224,22 @@
       "ios": "13.0"
     },
     {
+      "name": "ladybug.fill",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
       "name": "link",
       "year": "2019",
       "ios": "13.0"
     },
     {
       "name": "lock.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "lock.open.fill",
       "year": "2019",
       "ios": "13.0"
     },
@@ -174,12 +264,32 @@
       "ios": "13.0"
     },
     {
+      "name": "person.3.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
       "name": "person.badge.shield.checkmark.fill",
       "year": "2022",
       "ios": "16.0"
     },
     {
       "name": "person.crop.circle",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "person.fill.badge.minus",
+      "year": "2020",
+      "ios": "14.0"
+    },
+    {
+      "name": "phone.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "photo.fill",
       "year": "2019",
       "ios": "13.0"
     },
@@ -209,9 +319,29 @@
       "ios": "13.0"
     },
     {
+      "name": "questionmark.bubble.fill",
+      "year": "2022",
+      "ios": "16.0"
+    },
+    {
+      "name": "questionmark.circle.fill",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
       "name": "rectangle.3.group",
       "year": "2021",
       "ios": "15.0"
+    },
+    {
+      "name": "rectangle.portrait.and.arrow.right",
+      "year": "2021",
+      "ios": "15.0"
+    },
+    {
+      "name": "slider.horizontal.3",
+      "year": "2019",
+      "ios": "13.0"
     },
     {
       "name": "sparkles",
@@ -239,7 +369,17 @@
       "ios": "13.0"
     },
     {
+      "name": "textformat.size",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
       "name": "timer",
+      "year": "2019",
+      "ios": "13.0"
+    },
+    {
+      "name": "trash.fill",
       "year": "2019",
       "ios": "13.0"
     },
@@ -262,6 +402,11 @@
       "name": "waveform",
       "year": "2019",
       "ios": "13.0"
+    },
+    {
+      "name": "waveform.badge.minus",
+      "year": "2021",
+      "ios": "15.0"
     },
     {
       "name": "wifi",

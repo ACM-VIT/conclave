@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 cba4b0de8dd18bfb6cdba5bbd51c2d8c50ebc34589941511d2dfba0e008ab3a3; generator SHA256 f1e8b67eb1f14199ad0d0a689f22cb267add644d38075f2bc8554788841ef685.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 6cdf5cbc7a1ab556e0a0c5a138f3bea314caf85b67ef04cc72c2452a1310e998; generator SHA256 a6454316b0dc8d9aac3d68d30e0de9100099f25c74a5a5a11bb2ef87b7daebf5.
 #if DEBUG && os(iOS) && !SKIP
 enum NativeSymbolCatalog {
     static let rows: [NativeSymbolSpecimen] = [
@@ -110,6 +110,36 @@ enum NativeSymbolCatalog {
         NativeSymbolSpecimen(id: "microphone_settings.mic", caption: "Microphone settings", detail: "mic: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.mic),
         NativeSymbolSpecimen(id: "camera_settings.video", caption: "Camera settings", detail: "video: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.video),
         NativeSymbolSpecimen(id: "connection.wifi", caption: "Connection", detail: "wifi: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.wifi),
+        NativeSymbolSpecimen(id: "settings_item.gearshape.fill", caption: "Settings item", detail: "gearshape.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.gearshapeFill),
+        NativeSymbolSpecimen(id: "unlocked_item.lock.open.fill", caption: "Unlocked meeting item", detail: "lock.open.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.lockOpenFill),
+        NativeSymbolSpecimen(id: "block_guests.person.fill.badge.minus", caption: "Block guests", detail: "person.fill.badge.minus: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.personFillBadgeMinus),
+        NativeSymbolSpecimen(id: "reactions_item.face.smiling.inverse", caption: "Reactions item", detail: "face.smiling.inverse: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.faceSmilingInverse),
+        NativeSymbolSpecimen(id: "images_item.photo.fill", caption: "Images item", detail: "photo.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.photoFill),
+        NativeSymbolSpecimen(id: "live_notes_item.doc.text.fill", caption: "Live notes item", detail: "doc.text.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.docTextFill),
+        NativeSymbolSpecimen(id: "games_item.gamecontroller.fill", caption: "Games item", detail: "gamecontroller.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.gamecontrollerFill),
+        NativeSymbolSpecimen(id: "public_item.globe", caption: "Public item", detail: "globe: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.globe),
+        NativeSymbolSpecimen(id: "noise_suppression.waveform.badge.minus", caption: "Noise suppression", detail: "waveform.badge.minus: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.waveformBadgeMinus),
+        NativeSymbolSpecimen(id: "mirror.arrow.left.and.right.righttriangle.left.righttriangle.right.fill", caption: "Mirror", detail: "arrow.left.and.right.righttriangle.left.righttriangle.right.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.arrowLeftAndRightRighttriangleLeftRighttriangleRightFill),
+        NativeSymbolSpecimen(id: "camera_quality.slider.horizontal.3", caption: "Camera quality", detail: "slider.horizontal.3: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.sliderHorizontal3),
+        NativeSymbolSpecimen(id: "data_saver.arrow.up.arrow.down.circle.fill", caption: "Data saver", detail: "arrow.up.arrow.down.circle.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.arrowUpArrowDownCircleFill),
+        NativeSymbolSpecimen(id: "camera_choice.arrow.triangle.2.circlepath.camera.fill", caption: "Camera choice", detail: "arrow.triangle.2.circlepath.camera.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.arrowTriangle2CirclepathCameraFill),
+        NativeSymbolSpecimen(id: "appearance.circle.lefthalf.filled", caption: "Appearance", detail: "circle.lefthalf.filled: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.circleLefthalfFilled),
+        NativeSymbolSpecimen(id: "show_controls.hand.tap.fill", caption: "Show controls", detail: "hand.tap.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.handTapFill),
+        NativeSymbolSpecimen(id: "caption_style.textformat.size", caption: "Caption style", detail: "textformat.size: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.textformatSize),
+        NativeSymbolSpecimen(id: "crash_reports.ladybug.fill", caption: "Crash reports", detail: "ladybug.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.ladybugFill),
+        NativeSymbolSpecimen(id: "terms.building.columns.fill", caption: "Terms", detail: "building.columns.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.buildingColumnsFill),
+        NativeSymbolSpecimen(id: "privacy.checkmark.shield.fill", caption: "Privacy", detail: "checkmark.shield.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.checkmarkShieldFill),
+        NativeSymbolSpecimen(id: "support.questionmark.circle.fill", caption: "Support", detail: "questionmark.circle.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.questionmarkCircleFill),
+        NativeSymbolSpecimen(id: "message_notifications.envelope.fill", caption: "Message notifications", detail: "envelope.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.envelopeFill),
+        NativeSymbolSpecimen(id: "call_notification.phone.fill", caption: "Call notification", detail: "phone.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.phoneFill),
+        NativeSymbolSpecimen(id: "knock_sound.bell.and.waves.left.and.right.fill", caption: "Knock sound", detail: "bell.and.waves.left.and.right.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.bellAndWavesLeftAndRightFill),
+        NativeSymbolSpecimen(id: "sign_out.rectangle.portrait.and.arrow.right", caption: "Sign out", detail: "rectangle.portrait.and.arrow.right: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.rectanglePortraitAndArrowRight),
+        NativeSymbolSpecimen(id: "delete_item.trash.fill", caption: "Delete item", detail: "trash.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.trashFill),
+        NativeSymbolSpecimen(id: "attendees_item.person.3.fill", caption: "Attendees item", detail: "person.3.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.person3Fill),
+        NativeSymbolSpecimen(id: "copy_link_item.doc.on.doc.fill", caption: "Copy link item", detail: "doc.on.doc.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.docOnDocFill),
+        NativeSymbolSpecimen(id: "qa_item.questionmark.bubble.fill", caption: "Questions item", detail: "questionmark.bubble.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.questionmarkBubbleFill),
+        NativeSymbolSpecimen(id: "earpiece_item.phone.fill", caption: "Earpiece item", detail: "phone.fill: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.phoneFill),
+        NativeSymbolSpecimen(id: "headset_item.headphones", caption: "Headset item", detail: "headphones: Requested canonical artwork; localized owner supplies semantics.", symbol: ConclaveSymbols.headphones),
     ]
 }
 #endif
