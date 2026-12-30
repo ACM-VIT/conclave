@@ -17,10 +17,16 @@ const neutralKeys = ["white", "black", "transparent", "zinc50", "light1", "zinc1
   "zinc600", "zinc700", "zinc800", "zinc900", "tile", "surfaceRaised",
   "surfaceHigh", "surfaceBrightDark", "stage", "inkDeep"];
 const statusKeys = ["success", "warning", "live"];
-const iosAppKeys = ["textSecondaryLight", "textSecondaryLightHighContrast",
-  "coralFill", "onCoral", "onCoralHighContrast", "coralTextLight", "coralTextDark",
-  "coralTextLightHighContrast", "coralTextDarkHighContrast",
-  "launchBackgroundLight", "launchBackgroundDark"];
+const iosAppKeys = [
+  "backgroundLight", "cardLight", "raisedLight", "controlLight", "lineLight",
+  "lineLightHighContrast", "textLight", "textSecondaryLight",
+  "textSecondaryLightHighContrast", "coralTextLight", "coralTextLightHighContrast",
+  "secondButtonFillLight", "secondButtonEdgeLight", "backgroundDark", "cardDark",
+  "raisedDark", "controlDark", "lineDark", "lineDarkHighContrast", "textDark",
+  "textSecondaryDark", "textSecondaryDarkHighContrast", "coralTextDark",
+  "coralTextDarkHighContrast", "secondButtonFillDark", "secondButtonEdgeDark", "coralFill",
+  "coralFillPressed", "coralFillHighContrast", "onCoral", "mediaOff", "launchBackgroundLight",
+  "launchBackgroundDark"];
 const iosInCallKeys = ["stage", "tile", "surface", "surfaceRaised", "surfaceHigh",
   "text", "textSecondary", "textSecondaryHighContrast", "textTertiary",
   "textTertiaryHighContrast", "border", "borderHighContrast", "borderStrong",
@@ -47,11 +53,12 @@ const extendedKeys = ["successLight", "successDark", "warningLight", "warningDar
   "handRaisedLight", "handRaisedDark", "speaking", "callEnd", "onCallEnd", "stage", "tile",
   "labelScrim", "labelScrimHighContrast", "toolbarContainer", "toggleOnContainer",
   "onToggleOn", "toggleOffContainer", "onToggleOff", "toggleEngagedContainer",
-  "onToggleEngaged", "borderLight", "borderDark", "borderLightHighContrast", "borderDarkHighContrast",
+  "onToggleEngaged", "secondButtonFillLight", "secondButtonFillDark", "secondButtonEdgeLight",
+  "secondButtonEdgeDark", "borderLight", "borderDark", "borderLightHighContrast", "borderDarkHighContrast",
   "gameBoardLight", "gameBoardDark"];
 const spaceKeys = ["space2", "space4", "space8", "space12", "space16", "space20",
   "space24", "space32", "space40", "space48"];
-const radiusKeys = ["small", "medium", "tile", "bubble", "sheet", "bubbleAndroid",
+const radiusKeys = ["small", "medium", "button", "card", "tile", "preview", "bubble", "sheet", "bubbleAndroid",
   "bubbleTailAndroid", "extraSmallAndroid"];
 const capitalized = (name) => name[0].toUpperCase() + name.slice(1);
 
@@ -146,14 +153,14 @@ export function renderNativeTokens(tokens = native) {
   constant("avatarTongue", "Int64", `0x${argb(tokens.avatar.tongue, "native.avatar.tongue")}`);
   lines.push("}", "");
 
-  const app = tokens.ios.app;
+  const { app, inCall } = tokens.ios;
   const outputs = new Map([
     [`${nativeRoot}/Sources/Conclave/DesignSystem/DesignTokens.swift`, lines.join("\n")],
     [`${nativeRoot}/Darwin/Assets.xcassets/AccentColor.colorset/Contents.json`, colorSet([
       [app.coralTextLight, []],
-      [app.coralTextDark, [["luminosity", "dark"]]],
+      [inCall.coralText, [["luminosity", "dark"]]],
       [app.coralTextLightHighContrast, [["contrast", "high"]]],
-      [app.coralTextDarkHighContrast, [["luminosity", "dark"], ["contrast", "high"]]],
+      [inCall.coralTextHighContrast, [["luminosity", "dark"], ["contrast", "high"]]],
     ])],
     [`${nativeRoot}/Darwin/Assets.xcassets/LaunchBackground.colorset/Contents.json`, colorSet([
       [app.launchBackgroundLight, []],

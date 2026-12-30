@@ -157,7 +157,7 @@ class TypographyHapticsGalleryBridgeTests {
         assertEquals(6.374, ratio(DesignTokens.ink, DesignTokens.coral), 0.001)
         assertEquals(3.105, ratio(DesignTokens.neutralWhite, DesignTokens.coral), 0.001)
         assertEquals(4.166, ratio(DesignTokens.coralBright, DesignTokens.neutralZinc700), 0.001)
-        assertEquals(4.551, ratio(DesignTokens.coralDeep, DesignTokens.neutralLight4), 0.001)
+        assertEquals(4.815, ratio(DesignTokens.coralDeep, DesignTokens.neutralLight4), 0.001)
         assertEquals(6.279, ratio(DesignTokens.iosInCallTextTertiary, DesignTokens.ink), 0.001)
         assertEquals(2.507, ratio(DesignTokens.neutralWhite, DesignTokens.coralBright), 0.001)
         assertEquals(2.268, ratio(DesignTokens.neutralWhite, DesignTokens.coralBrightHighContrast), 0.001)
