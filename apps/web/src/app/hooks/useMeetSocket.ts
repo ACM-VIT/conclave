@@ -1401,6 +1401,7 @@ export function useMeetSocket({
       attempt?: number,
     ) => void
   >(() => {});
+  const devicePreparationRef = useRef<Promise<unknown> | null>(null);
   const producerTransportCreatePromiseRef = useRef<Promise<boolean> | null>(
     null,
   );
@@ -2412,6 +2413,7 @@ export function useMeetSocket({
       producerTransportRef.current = null;
       consumerTransportRef.current = null;
       producerTransportCreatePromiseRef.current = null;
+      devicePreparationRef.current = null;
       pendingCameraCodecTransportResetEpochRef.current = null;
       skipMutedMicWarmupRef.current = false;
       if (producerTransportDisconnectTimeoutRef.current) {
@@ -4347,6 +4349,7 @@ export function useMeetSocket({
     async (
       options: ProducerTransportEnsureOptions = {},
     ): Promise<boolean> => {
+      if (devicePreparationRef.current) await devicePreparationRef.current.catch(() => undefined);
       let pendingResetEpoch = options.forCameraPublish
         ? pendingCameraCodecTransportResetEpochRef.current
         : null;
@@ -7940,6 +7943,11 @@ export function useMeetSocket({
             ? EARLY_JOIN_ROOM_ACK_TIMEOUT_MS
             : JOIN_ROOM_ACK_TIMEOUT_MS,
         );
+        if (earlyUseRef.current === "socket") {
+          socket.once("disconnect", () => {
+            if (settleJoinRoom()) reject(new Error("The early connection closed"));
+          });
+        }
         socket.emit(
           "joinRoom",
           {
@@ -8148,7 +8156,10 @@ export function useMeetSocket({
               const openSendPath = async (preparing: Promise<Device>) =>
                 createProducerTransport(socket, await preparing, response.transports?.producer);
               const setUpMedia = async () => {
-                const preparing = prepareDevice();
+                const preparing = prepareDevice().finally(() => {
+                  if (devicePreparationRef.current === preparing) devicePreparationRef.current = null;
+                });
+                devicePreparationRef.current = preparing;
                 const sendPath = shouldProduce ? openSendPath(preparing) : null;
                 if (sendPath) {
                   void shareProducerTransportOpening(
@@ -8362,6 +8373,7 @@ export function useMeetSocket({
     roomId: string;
     joinInfo: JoinInfo;
     fetchedAt: number;
+    cameEarly: boolean;
   } | null>(null);
   const connectSocket = useCallback(
     (
@@ -8426,13 +8438,15 @@ export function useMeetSocket({
                   })
                 : null;
             if (!isWanted()) throw new ConnectionCancelled();
-            const cachedToken = options?.reconnectJoinInfo
+            const answerInHand = options?.reconnectJoinInfo
               ? null
-              : (early?.joinInfo ??
-                (identityRestart?.roomId === roomIdForJoin &&
-                Date.now() - identityRestart.fetchedAt < HELD_JOIN_INFO_TTL_MS
-                  ? identityRestart.joinInfo
-                  : null));
+              : early
+                ? { joinInfo: early.joinInfo, fetchedAt: early.receivedAt, cameEarly: true }
+                : identityRestart?.roomId === roomIdForJoin &&
+                    Date.now() - identityRestart.fetchedAt < HELD_JOIN_INFO_TTL_MS
+                  ? identityRestart
+                  : null;
+            const cachedToken = answerInHand?.joinInfo ?? null;
             const joinInfoGrant: JoinGrant = {
               joinMode,
               userId: user?.id ?? "",
@@ -8486,7 +8500,7 @@ export function useMeetSocket({
               heldJoinInfoRef.current = holdJoinInfo(joinInfo, {
                 roomId: roomIdForJoin,
                 grant: joinInfoGrant,
-                receivedAt: early?.receivedAt ?? Date.now(),
+                receivedAt: answerInHand?.fetchedAt ?? Date.now(),
               });
             }
 
@@ -8497,7 +8511,8 @@ export function useMeetSocket({
               identityRestartJoinInfoRef.current = {
                 roomId: roomIdForJoin,
                 joinInfo,
-                fetchedAt: Date.now(),
+                fetchedAt: answerInHand?.fetchedAt ?? Date.now(),
+                cameEarly: answerInHand?.cameEarly ?? false,
               };
               identityRestartRoomIdRef.current = roomIdForJoin;
               throw new JoinIdentityChangedError();
@@ -8506,7 +8521,7 @@ export function useMeetSocket({
             socketRoomIdRef.current = roomIdForJoin;
             const earlySocket = early?.takeSocket() ?? null;
             isOpeningSocket = earlySocket === null;
-            earlyUseRef.current = earlySocket ? "socket" : early ? "answer" : null;
+            earlyUseRef.current = earlySocket ? "socket" : answerInHand?.cameEarly ? "answer" : null;
             const socket =
               earlySocket ??
               (await openSfuSocket({
@@ -8544,6 +8559,8 @@ export function useMeetSocket({
                 setConnectionState("disconnected");
                 return;
               }
+
+              if (earlyUseRef.current === "socket" && !currentRoomIdRef.current) return;
 
               if (reason === "io server disconnect") {
                 if (serverRestartNoticeRef.current) {

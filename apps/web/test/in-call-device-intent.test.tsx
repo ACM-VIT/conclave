@@ -295,6 +295,22 @@ describe("a call that shows before its media is ready", () => {
     expect(isOpen()).toBe(true);
   });
 
+  it("waits for the device when a muted person turns something on before it is ready", async () => {
+    world.routeRtpCapabilities = undefined;
+    world.holds.add("capture");
+    const rig = await enter("deviceLoad", { mic: false, camera: false });
+    let ready: boolean | null = null;
+    await act(async () => {
+      void rig.rig().socket.ensureProducerTransport().then((isReady: boolean) => (ready = isReady));
+    });
+    await rig.settle();
+    expect(ready).toBeNull();
+    await releaseAll(rig);
+    await until("the way to send", () => ready !== null);
+    expect(ready).toBe(true);
+    expect(rig.rig().refs.producerTransportRef.current).not.toBeNull();
+  });
+
   it("opens one way to send when something else needs it during the join", async () => {
     world.sendsTransportsWithJoin = false;
     const rig = await enter("producerTransport");

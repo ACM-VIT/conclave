@@ -47,7 +47,11 @@ const joined = (rig: InCallRig) =>
     await rig.settle();
     expect(rig.rig().state.connectionState).toBe("joined");
   });
-const clickJoin = (rig: InCallRig) => act(async () => rig.rig().socket.joinRoom());
+const clickJoin = (rig: InCallRig, { waits = true } = {}) =>
+  act(async () => {
+    const joining = rig.rig().socket.joinRoom();
+    if (waits) await joining;
+  });
 const joinsSentOn = ({ socket }: Pick<InCallRig, "socket">) =>
   socket.emit.mock.calls.filter(([event]) => event === "joinRoom").length;
 
@@ -151,6 +155,24 @@ describe("a click on a page that got ready", () => {
     await joined(rig);
 
     expect(rig.io).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks again at once, and stays in the join, when its server closes the connection after the click", async () => {
+    const rig = await readyPage();
+    rig.early.socket.emit.mockImplementation(() => rig.early.socket);
+    await clickJoin(rig, { waits: false });
+    await vi.waitFor(() => expect(joinsSentOn(rig.early)).toBe(1));
+
+    await act(async () => {
+      rig.early.socket.connected = false;
+      rig.early.dispatch("disconnect", "io server disconnect");
+    });
+    expect(rig.rig().state.connectionState).not.toBe("disconnected");
+    await joined(rig);
+
+    expect(world.joinRequests).toEqual([{ prepare: true }, { prepare: false }]);
+    expect(rig.rig().state.meetError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
   it("still has to give the meeting code", async () => {

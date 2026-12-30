@@ -15,7 +15,7 @@ import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellati
 type Kind = "audio" | "video";
 type Listener = (event: Event) => void;
 
-export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "producerTransport" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints" | "connectAck" | "produceAck" | "sendPath";
+export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "producerTransport" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints" | "connectAck" | "produceAck" | "sendPath" | "deviceLoad";
 
 const RTP_CAPABILITIES = {
   codecs: [
@@ -529,6 +529,7 @@ export const makeDeviceClass = (world: World) =>
     sctpCapabilities = { numStreams: { OS: 1024, MIS: 1024 } };
 
     async load() {
+      await world.wait("deviceLoad");
       this.loaded = true;
     }
 
