@@ -19,7 +19,7 @@ import type { RoomInfo } from "@/lib/sfu-types";
 import { useSession } from "@/lib/auth-client";
 import { publicName, UNNAMED_PARTICIPANT } from "@conclave/meeting-core/public-name";
 import { readJoinTokenUserKey } from "./lib/join-token-identity";
-import type { JoinInfoAnswer } from "./lib/join-info-request";
+import type { AskForJoinInfo } from "./lib/join-info-request";
 import { shouldRetainMeetingSurface } from "./lib/meeting-surface-policy";
 import {
   AppsProvider,
@@ -114,6 +114,7 @@ import {
 import { useCallQualityMetrics } from "./hooks/useCallQualityMetrics";
 import { useIsMobile } from "./hooks/useIsMobile";
 import { usePrewarmSocket } from "./hooks/usePrewarmSocket";
+import { useEarlyConnections } from "./hooks/useEarlyConnections";
 import {
   createProducerTransportNetworkProfileSetter,
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
@@ -444,16 +445,7 @@ export type MeetsClientProps = {
     name?: string | null;
   };
   isAdmin?: boolean;
-  getJoinInfo: (
-    roomId: string,
-    sessionId: string,
-    options?: {
-      user?: { id?: string; email?: string | null; name?: string | null };
-      isHost?: boolean;
-      joinMode?: JoinMode;
-      signal?: AbortSignal;
-    },
-  ) => Promise<JoinInfoAnswer>;
+  getJoinInfo: AskForJoinInfo;
   joinMode?: JoinMode;
   autoJoinOnMount?: boolean;
   hideJoinUI?: boolean;
@@ -604,6 +596,7 @@ export default function MeetsClient({
   const prewarm = usePrewarmSocket();
 
   const refs = useMeetRefs();
+  const earlyConnections = useEarlyConnections(getJoinInfo, refs.sessionIdRef);
   const connectionQualityDebugRef = useRef<ConnectionQualityStats | null>(null);
   const networkManagedVideoQualityRef = useRef(false);
   const adaptivePublishDebugRef =
@@ -2585,6 +2578,7 @@ export default function MeetsClient({
     },
     onTtsMessage: handleTtsMessage,
     prewarm,
+    earlyConnections,
     onSocketReady: setAppsSocket,
     onLocalRoomEnded: handleLocalRoomEnded,
     onCallEnded: handleRemoteCallEnded,
@@ -3693,6 +3687,8 @@ export default function MeetsClient({
           joinMode === "meeting" ? handleStartNewMeeting : undefined
         }
         onEnterMeetingStart={handleEnterMeetingStart}
+        earlyConnections={earlyConnections}
+        joinMode={joinMode}
         isParticipantsOpen={isParticipantsOpen}
         setIsParticipantsOpen={setIsParticipantsOpen}
         pendingUsers={pendingUsers}

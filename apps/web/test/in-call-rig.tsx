@@ -1,10 +1,12 @@
 import { act, createElement, useEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { vi } from "vitest";
+import type { Socket } from "socket.io-client";
 import { useMeetMedia } from "../src/app/hooks/useMeetMedia";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMeetState } from "../src/app/hooks/useMeetState";
+import { createEarlyConnections } from "../src/app/lib/early-connection";
 import { captureGeneration, captureHeldCanvas } from "../src/app/lib/media-captures";
 import { DEFAULT_MEDIA_QUALITY_SETTINGS, type MediaQualitySettings } from "../src/app/lib/media-quality-settings";
 import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellation";
@@ -45,6 +47,8 @@ export class World {
   framesSent = new Map<string, number>();
   sfuJoined = false;
   sendsTransportsWithJoin = true;
+  refusalMessages = new Map<string, string>();
+  joinRequests: { prepare: boolean }[] = [];
   routeRtpCapabilities: object | undefined = RTP_CAPABILITIES;
   reservedProducerIds: string[] = [];
   sfuProducerTransportId: string | null = null;
@@ -644,7 +648,7 @@ const createSocket = (world: World) => {
       world.unconnectedTransports.add(String(payload.transportId));
     }
     const response =
-      refusals > 0 ? { error: `the rig refused ${event}` } : (SFU_ACKS[event]?.(payload, world) ?? { success: true });
+      refusals > 0 ? { error: world.refusalMessages.get(event) ?? `the rig refused ${event}` } : (SFU_ACKS[event]?.(payload, world) ?? { success: true });
     const held = ACK_HOLDS[event];
     void (held ? world.wait(held) : Promise.resolve()).then(() => {
       if (withError) (ack as (error: null, response: unknown) => void)(null, response);
@@ -788,12 +792,30 @@ const withDefaults = <T extends object>(supplied: T) =>
           : undefined,
   });
 
-export type InCallRigOptions = { noiseCancellation?: boolean; picks?: Partial<Record<Kind, string>> };
+export type InCallRigOptions = {
+  noiseCancellation?: boolean;
+  picks?: Partial<Record<Kind, string>>;
+  requestMeetingInviteCode?: () => Promise<string | null>;
+};
+export const VIEWER = { id: "viewer", name: "Viewer" };
 
 export const createInCallRig = async (
   world: World,
-  { noiseCancellation = false, picks = {} }: InCallRigOptions = {},
+  { noiseCancellation = false, picks = {}, requestMeetingInviteCode }: InCallRigOptions = {},
 ) => {
+  const askToJoin = async (prepare: boolean) => {
+    world.joinRequests.push({ prepare });
+    if (world.joinRefusal) throw new Error(world.joinRefusal);
+    return { token: "test-token", sfuUrl: "http://localhost:3031", rtpCapabilities: world.routeRtpCapabilities };
+  };
+  const early = createSocket(world);
+  const earlyConnections = createEarlyConnections({
+    askToJoin: () => askToJoin(true),
+    openSocket: async () => {
+      early.socket.connected = true;
+      return early.socket as unknown as Socket;
+    },
+  });
   const { socket, dispatch } = createSocket(world);
   let connections = 0;
   const io = vi.fn(() => {
@@ -912,10 +934,10 @@ export const createInCallRig = async (
         refs,
         isAdmin: false,
         userId: "viewer#session",
-        getJoinInfo: async () => {
-          if (world.joinRefusal) throw new Error(world.joinRefusal);
-          return { token: "test-token", sfuUrl: "http://localhost:3031", rtpCapabilities: world.routeRtpCapabilities };
-        },
+        user: VIEWER,
+        getJoinInfo: () => askToJoin(false),
+        earlyConnections,
+        requestMeetingInviteCode,
         joinMode: "meeting",
         displayNameInput: "Viewer",
         selectedVideoInputDeviceId,
@@ -1002,7 +1024,7 @@ export const createInCallRig = async (
     clearIntervalSpy.mockRestore();
   };
 
-  return { rig: () => rig, socket, dispatch, settle, tick, unmount };
+  return { rig: () => rig, socket, dispatch, io, early, earlyConnections, settle, tick, unmount };
 };
 
 export type InCallRig = Awaited<ReturnType<typeof createInCallRig>>;

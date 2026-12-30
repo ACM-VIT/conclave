@@ -19,7 +19,6 @@ import {
   MEETS_ICE_SERVERS,
   RECONNECT_DELAY_MS,
   SOCKET_TIMEOUT_MS,
-  SOCKET_CONNECT_TIMEOUT_MS,
   TRANSPORT_DISCONNECT_GRACE_MS,
   PRODUCER_SYNC_INTERVAL_MS,
   buildMicrophoneOpusCodecOptions,
@@ -28,14 +27,16 @@ import {
 import { emitWithAckTimeout } from "../lib/socket-ack";
 import { retireSocket } from "../lib/retire-socket";
 import { beginJoinRequest } from "../lib/join-requests";
-import { JOIN_ROOM_ACK_TIMEOUT_MS } from "../lib/join-timeouts";
+import { EARLY_JOIN_ROOM_ACK_TIMEOUT_MS, JOIN_ROOM_ACK_TIMEOUT_MS } from "../lib/join-timeouts";
 import {
   forgetJoinedRoom,
   getJoinedRoom,
   rememberJoinedRoom,
   renewRoomRecoveryPass,
 } from "../lib/joined-room";
-import type { JoinInfoAnswer } from "../lib/join-info-request";
+import type { AskForJoinInfo, JoinInfoAnswer } from "../lib/join-info-request";
+import type { EarlyConnections } from "../lib/early-connection";
+import { ConnectionCancelled, openSfuSocket } from "../lib/sfu-socket";
 import {
   awaitConfirmation,
   isLoadedFor,
@@ -1026,16 +1027,7 @@ interface UseMeetSocketOptions {
    * names.
    */
   adoptJoinIdentity?: (token: string, roomId: string) => boolean;
-  getJoinInfo: (
-    roomId: string,
-    sessionId: string,
-    options?: {
-      user?: { id?: string; email?: string | null; name?: string | null };
-      isHost?: boolean;
-      joinMode?: JoinMode;
-      signal?: AbortSignal;
-    },
-  ) => Promise<JoinInfo>;
+  getJoinInfo: AskForJoinInfo;
   joinMode?: JoinMode;
   requestWebinarInviteCode?: () => Promise<string | null>;
   requestMeetingInviteCode?: () => Promise<string | null>;
@@ -1148,8 +1140,8 @@ interface UseMeetSocketOptions {
     Device: typeof import("mediasoup-client").Device | null;
     io: typeof import("socket.io-client").io | null;
     isReady: boolean;
-    getCachedToken?: (roomId: string) => JoinInfo | null;
   };
+  earlyConnections?: EarlyConnections;
   onSocketReady?: (socket: Socket | null) => void;
   onLocalRoomEnded?: () => void;
   onCallEnded?: (ending: RemoteCallEnding) => boolean;
@@ -1240,6 +1232,7 @@ export function useMeetSocket({
   chat,
   onTtsMessage,
   prewarm,
+  earlyConnections,
   onSocketReady,
   onLocalRoomEnded,
   onCallEnded,
@@ -1258,7 +1251,8 @@ export function useMeetSocket({
   } | null>(null);
   const foregroundRecoveryTimeoutRef = useRef<number | null>(null);
   const heldJoinInfoRef = useRef<HeldJoinInfo<JoinInfo> | null>(null);
-  const joinInfoRequestRef = useRef<AbortController | null>(null);
+  const connectionRequestRef = useRef<AbortController | null>(null);
+  const socketCameEarlyRef = useRef(false);
   const lastJoinInfoSourceRef = useRef<"held" | "fresh">("fresh");
   const runtimeIceServersRef = useRef<RuntimeIceServers>(NO_RUNTIME_ICE_SERVERS);
   const relayOffersRef = useRef(new WeakMap<Transport, RelayOffer[]>());
@@ -2543,8 +2537,9 @@ export function useMeetSocket({
     localTracks.forEach((track) => stopLocalTrack(track));
 
     retireSocket(socketRef, onSocketReady);
-    joinInfoRequestRef.current?.abort();
-    joinInfoRequestRef.current = null;
+    connectionRequestRef.current?.abort();
+    connectionRequestRef.current = null;
+    earlyConnections?.drop();
     heldJoinInfoRef.current = null;
     deviceRef.current = null;
     webcamCodecPolicyRef.current = { ...BASELINE_WEBCAM_CODEC_POLICY };
@@ -2585,6 +2580,7 @@ export function useMeetSocket({
     producerSyncIntervalRef,
     updateReconnectRecoveryStatus,
     onSocketReady,
+    earlyConnections,
   ]);
 
   const cleanup = useCallback(() => {
@@ -7934,7 +7930,9 @@ export function useMeetSocket({
         const settleJoinRoom = startSocketAckTimeout(
           "joinRoom",
           reject,
-          JOIN_ROOM_ACK_TIMEOUT_MS,
+          socketCameEarlyRef.current
+            ? EARLY_JOIN_ROOM_ACK_TIMEOUT_MS
+            : JOIN_ROOM_ACK_TIMEOUT_MS,
         );
         socket.emit(
           "joinRoom",
@@ -8292,7 +8290,7 @@ export function useMeetSocket({
     async (roomId: string) => {
       const generation = reconnectGenerationRef.current;
       const request = new AbortController();
-      joinInfoRequestRef.current = request;
+      connectionRequestRef.current = request;
       try {
         const joinInfo = await getJoinInfo(roomId, sessionIdRef.current, {
           user,
@@ -8356,6 +8354,12 @@ export function useMeetSocket({
     ): Promise<Socket> => {
       const connectionGeneration = reconnectGenerationRef.current;
       return new Promise((resolve, reject) => {
+        const request = new AbortController();
+        let isOpeningSocket = false;
+        const isWanted = () =>
+          !request.signal.aborted &&
+          connectionGeneration === reconnectGenerationRef.current &&
+          !intentionalDisconnectRef.current;
         void (async () => {
           try {
             const sfuUrlOverride = normalizeJoinRedirectUrl(
@@ -8375,6 +8379,8 @@ export function useMeetSocket({
               return;
             }
             if (socketRef.current) retireSocket(socketRef, onSocketReady);
+            connectionRequestRef.current?.abort();
+            connectionRequestRef.current = request;
 
             setConnectionState("connecting");
 
@@ -8390,12 +8396,23 @@ export function useMeetSocket({
 
             const identityRestart = identityRestartJoinInfoRef.current;
             identityRestartJoinInfoRef.current = null;
+            const early =
+              earlyConnections && !options?.reconnectJoinInfo && !sfuUrlOverride
+                ? await earlyConnections.find({
+                    roomId: roomIdForJoin,
+                    isHost: isAdmin,
+                    joinMode,
+                    user,
+                  })
+                : null;
+            if (!isWanted()) throw new ConnectionCancelled();
             const cachedToken = options?.reconnectJoinInfo
               ? null
-              : identityRestart?.roomId === roomIdForJoin &&
-                  Date.now() - identityRestart.fetchedAt < HELD_JOIN_INFO_TTL_MS
-                ? identityRestart.joinInfo
-                : prewarm?.getCachedToken?.(roomIdForJoin);
+              : (early?.joinInfo ??
+                (identityRestart?.roomId === roomIdForJoin &&
+                Date.now() - identityRestart.fetchedAt < HELD_JOIN_INFO_TTL_MS
+                  ? identityRestart.joinInfo
+                  : null));
             const joinInfoGrant: JoinGrant = {
               joinMode,
               userId: user?.id ?? "",
@@ -8411,9 +8428,6 @@ export function useMeetSocket({
             });
             lastJoinInfoSourceRef.current =
               !cachedToken && joinInfoPlan.source === "held" ? "held" : "fresh";
-            // A leave aborts this request; see cleanup().
-            const joinInfoRequest = new AbortController();
-            joinInfoRequestRef.current = joinInfoRequest;
             const tokenPromise = cachedToken
               ? Promise.resolve(cachedToken)
               : joinInfoPlan.source === "held"
@@ -8422,7 +8436,7 @@ export function useMeetSocket({
                     user,
                     isHost: isAdmin,
                     joinMode,
-                    signal: joinInfoRequest.signal,
+                    signal: request.signal,
                   }).catch((error: unknown) => {
                     if (
                       !joinInfoPlan.fallback ||
@@ -8445,19 +8459,14 @@ export function useMeetSocket({
             const { token, sfuUrl } = joinInfo;
             // An answer that arrives after a leave or a newer join belongs to
             // a connection nobody wants now, so it must not touch any state.
-            if (
-              connectionGeneration !== reconnectGenerationRef.current ||
-              intentionalDisconnectRef.current
-            ) {
-              throw new Error("Meeting connection was cancelled");
-            }
+            if (!isWanted()) throw new ConnectionCancelled();
             // Only a fresh answer is held, so reusing one never extends its
             // lifetime or relabels what it was issued for.
             if (lastJoinInfoSourceRef.current === "fresh") {
               heldJoinInfoRef.current = holdJoinInfo(joinInfo, {
                 roomId: roomIdForJoin,
                 grant: joinInfoGrant,
-                receivedAt: Date.now(),
+                receivedAt: early?.receivedAt ?? Date.now(),
               });
             }
             const socketUrl = sfuUrlOverride ?? sfuUrl;
@@ -8476,18 +8485,17 @@ export function useMeetSocket({
             }
 
             socketRoomIdRef.current = roomIdForJoin;
-            const socket = io(socketUrl, {
-              transports: ["websocket", "polling"],
-              tryAllTransports: true,
-              timeout: SOCKET_TIMEOUT_MS,
-              reconnection: false,
-              auth: { token },
-            });
-
-            const connectionTimeout = setTimeout(() => {
+            const earlySocket = early?.takeSocket() ?? null;
+            isOpeningSocket = earlySocket === null;
+            const socket =
+              earlySocket ??
+              (await openSfuSocket({ io, url: socketUrl, token, signal: request.signal }));
+            isOpeningSocket = false;
+            if (!isWanted()) {
               socket.disconnect();
-              reject(new MeetFailure("Connection timeout", "timeout"));
-            }, SOCKET_CONNECT_TIMEOUT_MS);
+              throw new ConnectionCancelled();
+            }
+            socketCameEarlyRef.current = earlySocket !== null;
             type SocketListener = Parameters<typeof socket.on>[1];
             const onLive = ((event: Parameters<typeof socket.on>[0], handler: SocketListener) =>
               socket.on(event, (...args: unknown[]) => {
@@ -8500,27 +8508,6 @@ export function useMeetSocket({
               setWebinarQaEntries(update);
               setWebinarQaListFromThisConnection(true);
             };
-
-            socket.on("connect", () => {
-              clearTimeout(connectionTimeout);
-              if (
-                socketRef.current !== socket ||
-                connectionGeneration !== reconnectGenerationRef.current
-              ) {
-                socket.disconnect();
-                reject(new Error("Meeting connection was cancelled"));
-                return;
-              }
-              console.info(
-                `[Meets] Connected to SFU in ${(performance.now() - joinStartTime).toFixed(0)}ms`,
-              );
-              setConnectionState("connected");
-              setMeetError(null);
-              serverRestartNoticeRef.current = null;
-              setServerRestartNotice(null);
-              intentionalDisconnectRef.current = false;
-              resolve(socket);
-            });
 
             socket.on("disconnect", (reason) => {
               console.info("[Meets] Disconnected:", reason);
@@ -8566,26 +8553,6 @@ export function useMeetSocket({
             });
 
             onLive("roomEnded", finishRoomEnded);
-
-            socket.on("connect_error", (err) => {
-              clearTimeout(connectionTimeout);
-              if (
-                socketRef.current !== socket ||
-                intentionalDisconnectRef.current
-              ) {
-                reject(err);
-                return;
-              }
-              logCallError("[Meets] Connection error", err);
-              const reconnectFailure = describeReconnectFailure(err);
-              setMeetError({
-                code: "CONNECTION_FAILED",
-                message: reconnectFailure,
-                recoverable: true,
-              });
-              setConnectionState("error");
-              reject(err);
-            });
 
             onLive(
               "hostAssigned",
@@ -10150,12 +10117,17 @@ export function useMeetSocket({
 
             socketRef.current = socket;
             onSocketReady?.(socket);
+            console.info(
+              `[Meets] Connected to SFU in ${(performance.now() - joinStartTime).toFixed(0)}ms`,
+            );
+            setConnectionState("connected");
+            setMeetError(null);
+            serverRestartNoticeRef.current = null;
+            setServerRestartNotice(null);
+            resolve(socket);
           } catch (err) {
-            if (
-              connectionGeneration !== reconnectGenerationRef.current ||
-              intentionalDisconnectRef.current
-            ) {
-              reject(toError(err));
+            if (!isWanted()) {
+              reject(new ConnectionCancelled());
               return;
             }
             // Adopting the identity the token names is the expected way in:
@@ -10165,12 +10137,18 @@ export function useMeetSocket({
               reject(err);
               return;
             }
-            console.error("Failed to get join info:", err);
+            if (err instanceof MeetFailure && err.reason === "timeout") {
+              reject(err);
+              return;
+            }
+            if (isOpeningSocket) logCallError("[Meets] Connection error", err);
+            else console.error("Failed to get join info:", err);
             const reconnectFailure = describeReconnectFailure(err);
             setMeetError({
               code: "CONNECTION_FAILED",
               message: reconnectFailure,
-              recoverable: getReconnectFailureKind(err) !== "final",
+              recoverable:
+                isOpeningSocket || getReconnectFailureKind(err) !== "final",
             });
             setConnectionState("error");
             reject(toError(err));
@@ -10273,6 +10251,7 @@ export function useMeetSocket({
       cleanupRoomResources,
       connectSocketRef,
       applyJoinAnswerIceServers,
+      earlyConnections,
     ],
   );
 
@@ -11184,6 +11163,7 @@ export function useMeetSocket({
               nextJoinOptions,
               "behind-the-call",
             );
+            socketCameEarlyRef.current = false;
             if (joinResult === "overtaken") return;
             telemetry.capture("meet_join_success", {
               joinMode: nextJoinOptions.joinMode,
@@ -11232,7 +11212,18 @@ export function useMeetSocket({
               typeof requestWebinarInviteCode === "function";
 
             if (!shouldPromptMeetingInviteCode && !shouldPromptWebinarInviteCode) {
-              throw joinError;
+              if (
+                !socketCameEarlyRef.current ||
+                joinGeneration !== reconnectGenerationRef.current ||
+                intentionalDisconnectRef.current
+              ) {
+                throw joinError;
+              }
+              console.info("[Meets] The early connection could not join; asking again.");
+              cleanupRoomResources({ resetRoomId: false });
+              retireSocket(socketRef, onSocketReady);
+              await connectSocket(targetRoomId);
+              continue;
             }
 
             const inviteCode = shouldPromptMeetingInviteCode
@@ -11259,6 +11250,7 @@ export function useMeetSocket({
           joinGeneration !== reconnectGenerationRef.current ||
           intentionalDisconnectRef.current
         ) return;
+        if (err instanceof ConnectionCancelled) return;
         if (err instanceof JoinIdentityChangedError) {
           identityRestartMediaRef.current = {
             roomId: targetRoomId,

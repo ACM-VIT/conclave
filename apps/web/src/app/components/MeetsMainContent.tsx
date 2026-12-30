@@ -92,6 +92,7 @@ import type {
   ChatMessage,
   ChatReplyPreview,
   ConnectionState,
+  JoinMode,
   MeetError,
   MeetingConfigSnapshot,
   MeetingUpdateRequest,
@@ -107,6 +108,7 @@ import type {
   WebinarUpdateRequest,
   PrejoinMediaHandoff,
 } from "../lib/types";
+import type { EarlyConnections } from "../lib/early-connection";
 import type { SendChatImage } from "../lib/chat-image-upload";
 import type { ReactionStore } from "../lib/reaction-store";
 import {
@@ -261,6 +263,8 @@ interface MeetsMainContentProps {
   onGoHome?: () => void;
   onStartNewMeeting?: () => void;
   onEnterMeetingStart?: (action: "new" | "join") => void;
+  earlyConnections: EarlyConnections;
+  joinMode: JoinMode;
   isParticipantsOpen: boolean;
   setIsParticipantsOpen: Dispatch<SetStateAction<boolean>>;
   pendingUsers: Map<string, string>;
@@ -554,6 +558,8 @@ export default function MeetsMainContent({
   onGoHome,
   onStartNewMeeting,
   onEnterMeetingStart,
+  earlyConnections,
+  joinMode,
   isParticipantsOpen,
   setIsParticipantsOpen,
   pendingUsers,
@@ -2615,6 +2621,8 @@ export default function MeetsMainContent({
             onAudioInputDeviceChange={onAudioInputDeviceChange}
             onVideoInputDeviceChange={onVideoInputDeviceChange}
             onEnterStart={onEnterMeetingStart}
+            earlyConnections={earlyConnections}
+            joinMode={joinMode}
           />
         )
       ) : isWebinarAttendee ? (
