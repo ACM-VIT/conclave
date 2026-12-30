@@ -1,4 +1,4 @@
-import { byColumn, characterAfter, erasedTo, moveCaret, type Caret, type Measure } from "./caret.js";
+import { byColumn, characterAfter, characterBefore, erasedTo, moveCaret, type Caret, type Measure } from "./caret.js";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 type Direction = "backward" | "forward";
@@ -31,19 +31,16 @@ const LEFT_TO_RIGHT_MARK = "\u200e";
 const RIGHT_TO_LEFT_MARK = "\u200f";
 const LINE_HEIGHT = 4;
 const NEARBY = 64;
-const LETTER = /[\p{L}\p{N}]/gu;
-const RIGHT_TO_LEFT = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
-
-const letterBefore = (text: string, at: number): string | undefined =>
-    text.slice(Math.max(0, at - NEARBY), at).match(LETTER)?.at(-1);
+const RIGHT_TO_LEFT = /[\u0590-\u065f\u066a-\u06ef\u06fa-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
 
 const runsLeft = (text: string, at: number, isRightToLeft: boolean): boolean => {
     const isLeftward = (letter: string | undefined) => (letter ? RIGHT_TO_LEFT.test(letter) : isRightToLeft);
-    const before = isLeftward(letterBefore(text, at));
-    if (at === text.length) return before;
-    const after = text.slice(at, at + NEARBY).match(LETTER)?.[0];
-    if (after && text.startsWith(after, at)) return isLeftward(after);
-    return before === isLeftward(after) ? before : isRightToLeft;
+    const next = /[\p{L}\p{N}]/u.exec(text.slice(at, at + NEARBY));
+    if (next?.index === 0) return RIGHT_TO_LEFT.test(next[0]);
+    const before = isLeftward(text.slice(Math.max(0, at - NEARBY), at).match(/\p{L}/gu)?.at(-1));
+    const isNumber = next !== null && /\p{N}/u.test(next[0]);
+    const after = isNumber ? before : isLeftward(next?.[0]);
+    return before === after ? before : isRightToLeft;
 };
 
 const isField = (target: EventTarget | undefined): target is Field =>
@@ -82,7 +79,7 @@ const byRow =
     (field: HTMLTextAreaElement): Measure =>
     (line, offsets) => {
         const { host, box, isRightToLeft, rowHeight } = copyOf(field);
-        const endsLeftward = runsLeft(line, line.length, isRightToLeft);
+        const endsLeftward = runsLeft(line, characterBefore(line, line.length), isRightToLeft);
         const text = line + (endsLeftward ? RIGHT_TO_LEFT_MARK : LEFT_TO_RIGHT_MARK);
         const ends = offsets.map((offset) => characterAfter(text, offset));
         const marks = offsets.map((offset, index) => {

@@ -19,7 +19,7 @@ export const byColumn: Measure = (_line, offsets) => offsets.map((x) => ({ row: 
 
 const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
-const characterBefore = (value: string, at: number): number => {
+export const characterBefore = (value: string, at: number): number => {
     const start = Math.max(0, at - NEARBY);
     const last = [...characters.segment(value.slice(start, at))].at(-1);
     return last ? start + last.index : at;
@@ -58,9 +58,9 @@ const lineEnd = (value: string, at: number): number => {
     return end === -1 ? value.length : end;
 };
 
-const marksBetween = (line: string, low: number, high: number): number[] => {
+const marksBetween = (line: string, low: number, high: number, count: number): number[] => {
     const marks = [low];
-    const step = Math.max(1, (high - low) / MARKS);
+    const step = Math.max(1, (high - low) / count);
     for (let at = low + step; at < high; at += step) {
         const mark = characterAt(line, Math.floor(at));
         if (mark > marks[marks.length - 1]) marks.push(mark);
@@ -78,13 +78,26 @@ const firstWhere = (
     let low = from;
     let high = to;
     for (;;) {
-        const offsets = marksBetween(line, low, high);
+        const offsets = marksBetween(line, low, high, MARKS);
         const past = measure(line, offsets).findIndex(isPast);
         if (past === -1) return undefined;
         if (past === 0) return low;
         if (high - low <= MARKS || offsets.length === 2) return offsets[past];
         low = offsets[past - 1];
         high = offsets[past];
+    }
+};
+
+const closest = (line: string, from: number, to: number, goalX: number, measure: Measure): number => {
+    let low = from;
+    let high = to;
+    for (;;) {
+        const offsets = marksBetween(line, low, high, ROW);
+        const gaps = measure(line, offsets).map(({ x }) => Math.abs(x - goalX));
+        const best = gaps.indexOf(Math.min(...gaps));
+        if (high - low <= ROW) return offsets[best];
+        low = offsets[Math.max(0, best - 1)];
+        high = offsets[Math.min(offsets.length - 1, best + 1)];
     }
 };
 
@@ -97,14 +110,7 @@ const nearest = (line: string, goal: Place, measure: Measure): number => {
     const end = next === undefined ? line.length : characterBefore(line, next);
     if (goal.x === -Infinity) return start;
     if (goal.x === Infinity) return end;
-    const [first, last] = measure(line, [start, end]);
-    const way = last.x < first.x ? -1 : 1;
-    const after = firstWhere(line, start, end, ({ x }) => way * x >= way * goal.x, measure);
-    if (after === undefined) return end;
-    if (after === start) return start;
-    const before = characterBefore(line, after);
-    const [left, right] = measure(line, [before, after]);
-    return Math.abs(goal.x - left.x) < Math.abs(right.x - goal.x) ? before : after;
+    return closest(line, start, end, goal.x, measure);
 };
 
 type Line = { start: number; end: number; text: string };

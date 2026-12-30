@@ -138,6 +138,11 @@ const LINE_PAIRS = [
     ["English in a Hebrew field", "rtl", "one two three four", "one two three four"],
     ["Hebrew in an English field", "ltr", "שלום עולם טוב מאוד", "שלום עולם טוב מאוד"],
     ["English above Hebrew", "rtl", "one two three four", "שלום עולם טוב מאוד"],
+    ["Arabic digits", "rtl", "١٢٣٤٥٦٧٨٩٠١٢٣٤", "١٢٣٤٥٦٧٨٩٠١٢٣٤"],
+    ["Arabic digits in an English field", "ltr", "١٢٣٤٥٦٧٨٩٠١٢٣٤", "١٢٣٤٥٦٧٨٩٠١٢٣٤"],
+    ["digits in a Hebrew field", "rtl", "1234567890 1234", "1234567890 1234"],
+    ["Hebrew with English and numbers", "rtl", "שלום one 12 עולם", "שלום one 12 עולם"],
+    ["an English sentence in a Hebrew field", "rtl", "one two three.", "one two three."],
 ] as const;
 
 test("Up and Down keep the column whichever way the text runs", { skip: skipWithoutChrome }, async (t) => {

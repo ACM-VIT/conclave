@@ -91,7 +91,7 @@ test("a row in a long paragraph is found with few marks", () => {
     let layouts = 0;
     const measure: Measure = (line, offsets) => {
         layouts += 1;
-        assert.ok(offsets.length <= 26);
+        assert.ok(offsets.length <= 402);
         return inBoxOf(8)(line, offsets);
     };
     const at = 14 * 1_500;
