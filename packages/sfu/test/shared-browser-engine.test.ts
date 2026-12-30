@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderer, sceneBytes, startFakeKitesurf } from "@conclave/shared-browser/test-fixtures";
 import { EngineLink } from "../server/sharedBrowser/engineLink.js";
-import type { EngineNews } from "../server/sharedBrowser/engineProtocol.js";
+import { KitesurfBrowsers } from "../server/sharedBrowser/kitesurfBrowsers.js";
+import type { EngineNews, ToEngine } from "../server/sharedBrowser/engineProtocol.js";
 import { BrowserViewer } from "./support/browserViewer.js";
 
 const cleanUps: (() => void)[] = [];
@@ -55,4 +56,28 @@ describe("the engine on its own thread", () => {
     engine.close();
     await expect(launching).rejects.toThrow("The shared browser engine stopped");
   }, 20_000);
+});
+
+it("closes a page whose launch took too long, so the room can share again", async () => {
+  vi.useFakeTimers();
+  cleanUps.push(() => vi.useRealTimers());
+  const posted: ToEngine[] = [];
+  const settings = { accountId: "a", apiToken: "t", timeoutMs: 2_000, idleTimeoutMs: 60_000 };
+  const browsers = new KitesurfBrowsers(() => settings, undefined, () => ({
+    post: (message) => posted.push(message),
+    hangUp: () => undefined,
+  }));
+  const launching = browsers.launch({
+    channelId: "room",
+    roomId: "room",
+    url: "https://example.com/",
+    size: { width: 1280, height: 720 },
+    controllerUserId: "host",
+    announce: () => undefined,
+  });
+  const failure = expect(launching).rejects.toThrow("did not answer in time");
+  await vi.advanceTimersByTimeAsync(60_000);
+  await failure;
+  expect(browsers.has("room")).toBe(false);
+  expect(posted.map(({ type }) => type)).toEqual(["launch", "close"]);
 });

@@ -100,6 +100,9 @@ export class KitesurfBrowsers {
       if (this.rooms.get(channelId) === room) {
         this.forget(channelId, room);
         room.announce("browser:closed", { roomId: room.roomId });
+        void this.engine
+          .ask({ type: "close", room: channelId })
+          .catch((problem: unknown) => Logger.warn("[SharedBrowser] Failed to close a late browser:", problem));
       }
       throw error;
     }
