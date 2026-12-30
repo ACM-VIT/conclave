@@ -303,10 +303,10 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
                         label = conclaveString("hst_access_loading"))
                     AccessItemKind.Header -> if (item.value == "allowed") {
                         ConclaveSectionHeader(title = conclaveString("hst_allowed"), identifier = "host.access.allowed.header",
-                            count = access.allowedCount)
+                            count = access.allowedCount.takeIf { it > 0 })
                     } else {
                         ConclaveSectionHeader(title = conclaveString("hst_blocked"), identifier = "host.access.blocked.header",
-                            count = access.blockedCount)
+                            count = access.blockedCount.takeIf { it > 0 })
                     }
                     AccessItemKind.Empty -> ConclaveText(
                         conclaveString("hst_no_one"), line = "host.access.${item.value}.empty", color = scheme.onSurfaceVariant,

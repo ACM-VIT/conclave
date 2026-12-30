@@ -259,7 +259,7 @@ struct AccessListPage: View {
                     .accessibilityAction(named: Text(ConclaveStrings.text("Revoke"))) { host.revoke(key) }
                 }
             } header: {
-                ConclaveSectionHeader(ConclaveStrings.text("Allowed"), count: access.allowedCount,
+                ConclaveSectionHeader(ConclaveStrings.text("Allowed"), count: access.allowed.isEmpty ? nil : access.allowedCount,
                                       identifier: "host.access.allowed.header")
                     .textCase(nil)
             }
@@ -284,7 +284,7 @@ struct AccessListPage: View {
                     .accessibilityAction(named: Text(ConclaveStrings.text("Unblock"))) { host.unblock(key) }
                 }
             } header: {
-                ConclaveSectionHeader(ConclaveStrings.text("Blocked"), count: access.blockedCount,
+                ConclaveSectionHeader(ConclaveStrings.text("Blocked"), count: access.blocked.isEmpty ? nil : access.blockedCount,
                                       identifier: "host.access.blocked.header")
                     .textCase(nil)
             }
