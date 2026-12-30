@@ -15,12 +15,7 @@ enum PremeetingSymbols {
 
 struct HomeView: View {
     let premeeting: PremeetingPresenter
-    @State private var size = CGSize.zero
     @State private var noticeHeight: CGFloat = 0
-
-    private var margin: CGFloat {
-        CGFloat(PremeetingLayoutPolicy.sideMargin(width: Double(size.width), maxContentWidth: PremeetingLayoutPolicy.homeContentMaxWidth))
-    }
 
     var body: some View {
         let home = premeeting.home
@@ -51,7 +46,8 @@ struct HomeView: View {
                     Color.clear.frame(height: 20).accessibilityHidden(true)
                 }
             }
-            .listRowInsets(EdgeInsets(top: 0, leading: margin, bottom: 0, trailing: margin))
+            .homeColumn()
+            .listRowInsets(EdgeInsets())
             .listRowBackground(Color.clear)
             .listRowSeparator(.hidden)
         }
@@ -65,19 +61,15 @@ struct HomeView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             HomeTopBar(home: home, onAccount: { premeeting.openAccount() })
-                .padding(.horizontal, margin)
+                .homeColumn()
                 .background(HostingTheme.background.ignoresSafeArea())
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HomeActionDock(isPaired: PremeetingLayoutPolicy.pairsHomeActions(width: Double(size.width)),
-                           onNewMeeting: { premeeting.newMeeting() }, onJoin: { premeeting.openJoinSheet() })
-                .padding(.horizontal, margin)
+            HomeActionDock(onNewMeeting: { premeeting.newMeeting() }, onJoin: { premeeting.openJoinSheet() })
+                .homeColumn()
                 .background(HostingTheme.background.ignoresSafeArea())
         }
         .conclaveScreenBackground()
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { next in
-            if size != next { size = next }
-        }
         .navigationTitle(ConclaveStrings.text("Conclave"))
         .toolbar(.hidden, for: .navigationBar)
     }
@@ -133,13 +125,11 @@ private struct ConclaveSignInButtonStyle: ButtonStyle {
 }
 
 private struct HomeActionDock: View {
-    let isPaired: Bool
     let onNewMeeting: () -> Void
     let onJoin: () -> Void
 
     var body: some View {
-        let layout = isPaired ? AnyLayout(HStackLayout(spacing: 12)) : AnyLayout(VStackLayout(spacing: 10))
-        layout {
+        HomeActionLayout {
             ConclaveButton(ConclaveStrings.text("New meeting"), systemImage: ConclaveSymbols.plus, identifier: "home.newMeeting",
                            action: onNewMeeting)
                 .keyboardShortcut("n", modifiers: .command)
@@ -150,6 +140,46 @@ private struct HomeActionDock: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .padding(.top, 12)
         .padding(.bottom, 8)
+    }
+}
+
+private struct HomeActionLayout: Layout {
+    private static let besideSpacing: CGFloat = 12
+    private static let stackedSpacing: CGFloat = 10
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.replacingUnspecifiedDimensions().width
+        return CGSize(width: width, height: frames(width: width, subviews: subviews).last?.maxY ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (subview, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
+        let count = CGFloat(max(subviews.count, 1))
+        let isPaired = PremeetingLayoutPolicy.pairsHomeActions(width: Double(width))
+        let itemWidth = isPaired ? max(0, (width - Self.besideSpacing * (count - 1)) / count) : width
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: itemWidth, height: nil)).height }
+        if isPaired {
+            let height = heights.max() ?? 0
+            return heights.indices.map { CGRect(x: CGFloat($0) * (itemWidth + Self.besideSpacing), y: 0, width: itemWidth, height: height) }
+        }
+        var top: CGFloat = 0
+        return heights.map { height in
+            defer { top += height + Self.stackedSpacing }
+            return CGRect(x: 0, y: top, width: itemWidth, height: height)
+        }
+    }
+}
+
+private extension View {
+    func homeColumn() -> some View {
+        frame(maxWidth: CGFloat(PremeetingLayoutPolicy.homeContentMaxWidth), alignment: .leading)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, CGFloat(PremeetingLayoutPolicy.minimumMargin))
     }
 }
 

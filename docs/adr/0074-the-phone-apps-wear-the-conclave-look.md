@@ -38,6 +38,8 @@ pyftsubset heavy.ttf --unicodes='U+0020-007E,U+00A0-017F,U+0218-021B,U+1E9E,U+20
 
 **Nothing moves on home.** "New meeting" and "Join with a code" are pinned at the bottom, and only the list above them scrolls. Meetings that load later fill that space.
 
+Home on the iPhone centres its column with layout alone. It keeps no measured size in state: on iOS 27 a list whose row margins came from a stored width never finished laying out when the phone turned, and the app froze.
+
 **First frame.** The iPhone needs a storyboard for the launch screen, because the shorter `UILaunchScreen` entry can only centre an image, and the wordmark of home is at the top left. The storyboard puts it in the same place. Android draws its own splash with one icon in the middle; from Android 12 on it is the camera, at the largest size the system allows, so home shows it a little larger and higher. Older versions show the page colour.
 
 ## Consequences
