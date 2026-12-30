@@ -520,6 +520,24 @@ struct STG5NoticePolicyTests {
         #expect(stage.noticeGeometry == before)
     }
 
+    @Test func aBannerOverAnActivityGoesToTheTilesOrTheTopBar() {
+        let activity = StageSlot(id: StageSlot.activityId, role: .activity, userId: "", fit: .fill)
+        let tile = StageSlot(id: "tile", role: .rail, userId: "a", fit: .fill)
+        let share = StageSlot(id: "share", role: .share, userId: "a", fit: .fit)
+        for viewport in StagePoliciesTests.allViewports {
+            #expect(NoticeLaneGeometryPolicy.bannerPlace(viewport: viewport, slots: [share, tile]) == .stageTop)
+            let isPortraitPhone = StageLayoutPolicy.isCompactPortrait(viewport)
+            #expect(NoticeLaneGeometryPolicy.bannerPlace(viewport: viewport, slots: [activity, tile])
+                    == (isPortraitPhone ? .tileStrip : .topBar))
+            #expect(NoticeLaneGeometryPolicy.bannerPlace(viewport: viewport, slots: [activity])
+                    == (isPortraitPhone ? .stageTop : .topBar))
+            if !isPortraitPhone { continue }
+            let frames = StageLayoutPolicy.frames(viewport: viewport, kind: .app, slots: [activity, tile], selfCorner: "bottom-right")
+            let geometry = NoticeLaneGeometryPolicy.geometry(viewport: viewport, frames: frames, slots: [activity, tile])
+            #expect(viewport.height - geometry.bannerBottom == StageLayoutPolicy.find("tile", in: frames)?.maxY)
+        }
+    }
+
     @Test func resetAndANewCallSessionClearTheLanes() {
         let clock = Clock()
         let stage = presenter(clock)
