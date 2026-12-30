@@ -20,6 +20,16 @@ enum AICopy {
         }
     }
 
+    static func logo(_ provider: RoomAIProvider) -> String {
+        switch provider {
+        case .openai: return "CompanyOpenai"
+        case .anthropic: return "CompanyAnthropic"
+        case .sarvam: return "CompanySarvam"
+        case .cloudflare: return "CompanyCloudflare"
+        case .typesafe: return "CompanyTypesafe"
+        }
+    }
+
     static func status(_ status: RoomAIUseStatus) -> String {
         switch status {
         case .on: return ConclaveStrings.text("On")

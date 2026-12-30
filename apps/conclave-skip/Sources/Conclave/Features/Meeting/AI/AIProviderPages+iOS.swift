@@ -28,7 +28,10 @@ struct AIProvidersPage<Route: Hashable>: View {
                             Text(AICopy.key(status))
                                 .foregroundStyle(status == RoomAIKeyStatus.missing ? HostingTheme.coralText : HostingTheme.secondaryText)
                         } label: {
-                            Text(provider.label)
+                            HStack(spacing: 14) {
+                                AICompanyLogo(provider: provider, size: 26)
+                                Text(provider.label)
+                            }
                         }
                     }
                     .accessibilityIdentifier("ai.provider." + provider.rawValue)
@@ -40,6 +43,19 @@ struct AIProvidersPage<Route: Hashable>: View {
         .formStyle(.grouped)
         .labeledContentStyle(ConclaveValueRowStyle())
         .accessibilityIdentifier("ai.providers")
+    }
+}
+
+struct AICompanyLogo: View {
+    let provider: RoomAIProvider
+    let size: CGFloat
+
+    var body: some View {
+        Image(AICopy.logo(provider))
+            .resizable()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.275, style: .continuous))
+            .accessibilityHidden(true)
     }
 }
 
