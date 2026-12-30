@@ -98,34 +98,35 @@ export const openJoinTransports = async (
   request: JoinTransportsRequest,
 ): Promise<JoinTransports<CreateTransportResponse>> => {
   const { room, client } = seat;
-  let answered = false;
   const open = async (
     direction: "producer" | "consumer",
     event: "createProducerTransport" | "createConsumerTransport",
   ): Promise<WebRtcTransport | null> => {
     if (!takeToken(context.socket, event, RATE_LIMITS.transportCreate)) return null;
-    try {
-      const transport = await room.createWebRtcTransport(direction);
-      if (answered) {
-        transport.close();
+    let isLate = false;
+    const opening = (async () => {
+      try {
+        const transport = await room.createWebRtcTransport(direction);
+        if (isLate) {
+          transport.close();
+          return null;
+        }
+        return attachTransportIfSeatIsCurrent(context, { room, client, transport, direction })
+          ? transport
+          : null;
+      } catch (error) {
+        Logger.warn(`Could not open a ${direction} transport with the join`, error);
         return null;
       }
-      return attachTransportIfSeatIsCurrent(context, { room, client, transport, direction })
-        ? transport
-        : null;
-    } catch (error) {
-      Logger.warn(`Could not open a ${direction} transport with the join`, error);
-      return null;
-    }
+    })();
+    const transport = await withDeadline(opening, null, JOIN_TRANSPORTS_DEADLINE_MS);
+    isLate = true;
+    return transport;
   };
-  const opening = Promise.all([
+  const [producer, consumer] = await Promise.all([
     request.producer && !client.isObserver ? open("producer", "createProducerTransport") : null,
     request.consumer ? open("consumer", "createConsumerTransport") : null,
   ]);
-  const [producer, consumer] = await withDeadline<
-    [WebRtcTransport | null, WebRtcTransport | null]
-  >(opening, [null, null], JOIN_TRANSPORTS_DEADLINE_MS);
-  answered = true;
   return {
     ...(producer
       ? {

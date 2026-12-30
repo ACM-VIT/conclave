@@ -166,6 +166,31 @@ describe("a join that asks for its transports", () => {
     expect(transports?.consumer?.id).toBeTruthy();
   });
 
+  it("is answered with the one that is ready when the other takes too long", async () => {
+    const { room, host } = openRoom();
+    const create = room.createWebRtcTransport.bind(room);
+    let finish = () => {};
+    const slow = new Promise<void>((resolve) => (finish = resolve));
+    const late: Awaited<ReturnType<typeof create>>[] = [];
+    room.createWebRtcTransport = async (direction) => {
+      if (direction === "producer") return create(direction);
+      await slow;
+      const transport = await create(direction);
+      late.push(transport);
+      return transport;
+    };
+    const person = host();
+    const { transports } = await person.ask("joinRoom", {
+      roomId: "room",
+      transports: { producer: true, consumer: true },
+    });
+    expect(transports?.consumer).toBeUndefined();
+    expect(transports?.producer?.id).toBe(person.context.currentClient?.producerTransport?.id);
+    finish();
+    await vi.waitFor(() => expect(late[0]?.closed).toBe(true));
+    expect(person.context.currentClient?.consumerTransport ?? null).toBeNull();
+  });
+
   it("still lets the person in when the transports cannot be made", async () => {
     const { room, host } = openRoom();
     room.createWebRtcTransport = async () => {
