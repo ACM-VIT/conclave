@@ -185,14 +185,18 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         } else if (typeof data.apiKey === "string") {
           const apiKey = data.apiKey.trim();
           const operation = room.aiCredentials.beginKeyCheck(provider, apiKey, client.id, isHost());
-          const check = await checkProviderKey({ provider, apiKey, env });
+          const check = await checkProviderKey({ provider, apiKey, env, wantedModel: model ?? undefined });
           const current = active();
           if (current?.room !== room || current.client !== client)
             throw new Error("The meeting connection changed. Please try again.");
           const { label } = AI_PROVIDERS[provider];
           if (check.result !== "accepted")
             throw new Error(check.result === "rejected" ? `${label} didn't accept this key.` : `Couldn't reach ${label}. Try again.`);
-          room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, model === undefined ? check.model : model, operation);
+          room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, {
+            textModel: check.model,
+            mayPickChatModel: model !== null,
+            operation,
+          });
         } else if (typeof model !== "string") {
           throw new Error("Enter an API key.");
         } else {

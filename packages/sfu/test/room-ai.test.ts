@@ -214,7 +214,7 @@ describe("room AI credentials", () => {
 
   it("keeps the first saved room model when concurrent key shares suggest different initial models", async () => {
     const pending: Array<() => void> = [];
-    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [] }))))));
+    vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [{ id: "gpt-6.2-sol" }, { id: "claude-sonnet-5-6" }] }))))));
     const { room, configure } = joined();
     const shares = [
       configure({ provider: "openai", apiKey: "sk-first-fixture", model: "gpt-6.2-sol" }),
@@ -225,6 +225,36 @@ describe("room AI credentials", () => {
     expect(room.aiCredentials.assistantModel).toBe("gpt-6.2-sol");
     expect(await configure({ provider: "anthropic", model: "claude-sonnet-5-6" })).not.toHaveProperty("error");
     expect(room.aiCredentials.assistantModel).toBe("claude-sonnet-5-6");
+  });
+
+  it("lets chat, notes and games use a key added for one of them", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubEnv("ANTHROPIC_API_KEY", "");
+    answerProviders(200, { data: [{ id: "claude-sonnet-5-5" }] });
+    const notes = joined();
+    expect(await notes.configure({ provider: "anthropic", apiKey: "sk-ant-notes", model: null })).toMatchObject({
+      state: {
+        assistantModel: null,
+        features: Object.fromEntries(
+          ["assistant", "minutes", "questions", "games"].map((feature) => [feature, { model: "claude-sonnet-5-5" }]),
+        ),
+      },
+    });
+    answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
+    const chat = joined();
+    expect(await chat.configure({ provider: "openai", apiKey: "sk-limited", model: "gpt-6.1-sol" })).toMatchObject({
+      state: { assistantModel: "gpt-6-luna" },
+    });
+  });
+
+  it("does not send game answers to a key that has no text model", () => {
+    const keys = new RoomAiCredentials();
+    const judge = () => resolveAiFeatureSettings({}, "answers", keys.effectiveFeatureSettings({})).model;
+    const before = judge();
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    expect(judge()).toBe(before);
+    keys.set("openai", "sk-text", "alice", false);
+    expect(judge()).toBe("gpt-6-luna");
   });
 
   it("stores audio-only room keys without an automatic text selection", async () => {
@@ -265,12 +295,12 @@ describe("room AI credentials", () => {
     const model = (feature: AiFeature, env = {}) =>
       resolveAiFeatureSettings({}, feature, keys.effectiveFeatureSettings(env)).model;
     keys.configureFeature("assistant", { model: "gpt-5.6-terra" }, "host", true);
-    keys.set("openai", "sk-first", "alice", false, {}, "gpt-6-luna");
+    keys.set("openai", "sk-first", "alice", false, {}, { textModel: "gpt-6-luna" });
     expect(model("assistant")).toBe("gpt-5.6-terra");
     expect(model("minutes")).toBe("gpt-6-luna");
     expect(model("questions")).toBe("gpt-6-luna");
     expect(model("minutes", { OPENAI_API_KEY: "sk-deployment" })).toBe("gpt-6.1-sol");
-    keys.set("openai", "sk-audio-only", "alice", false, {}, null);
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
     keys.set("anthropic", "sk-ant-second", "alice", false);
     expect(model("minutes")).toBe("claude-sonnet-5-5");
   });

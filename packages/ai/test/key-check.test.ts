@@ -64,7 +64,9 @@ describe("provider key check", () => {
   it("offers a text model the key can use, or none for a key without one", async () => {
     answer(200, { data: [{ id: "gpt-6-luna", created: 2 }, { id: "gpt-6.1-sol", created: 1 }] });
     expect(await checkProviderKey({ provider: "openai", apiKey: "sk-a", env: {} })).toEqual({ result: "accepted", model: "gpt-6.1-sol" });
+    expect(await checkProviderKey({ provider: "openai", apiKey: "sk-a", env: {}, wantedModel: "gpt-6-luna" })).toEqual({ result: "accepted", model: "gpt-6-luna" });
     answer(200, { data: [{ id: "gpt-6-luna", created: 2 }] });
+    expect(await checkProviderKey({ provider: "openai", apiKey: "sk-b", env: {}, wantedModel: "gpt-6.1-sol" })).toEqual({ result: "accepted", model: "gpt-6-luna" });
     expect(await checkProviderKey({ provider: "openai", apiKey: "sk-b", env: {} })).toEqual({ result: "accepted", model: "gpt-6-luna" });
     answer(200, { data: [{ id: "gpt-realtime-2.1" }] });
     expect(await checkProviderKey({ provider: "openai", apiKey: "sk-c", env: {} })).toEqual({ result: "accepted", model: null });

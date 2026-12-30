@@ -16,6 +16,7 @@ People add AI keys in the middle of a meeting, often while a feature waits for o
 - For OpenAI and Anthropic only 401 means a wrong key. 403 and 429 come from keys that are real but limited, and those may still work for the feature that needs them. Cloudflare answers 400 and 404 for a wrong account ID, so those count as wrong too.
 - Only an answer that proves the key counts as a yes. An unexpected answer, such as a missing page, counts as "could not confirm".
 - A feature nobody chose a model for uses a company that has a key, and a model that key can use. A model somebody chose is never changed.
+- A key works for every feature, wherever it was added. Adding one from live notes or the voice assistant only keeps it from picking the chat model.
 - The model that came with a key is not a choice. It changes when that key is replaced and goes when the key is removed.
 - A saved key, a removal or an ended session drops every check for the same company that started earlier. A check that only started, or failed, drops nothing. Otherwise anyone in the room could block a good key by sending bad ones.
 - A company that does one job (Sarvam listens, Cloudflare and TypeSafe judge answers) is used for that job as soon as its key is added, unless somebody chose a model. Nobody adds such a key for another reason.
@@ -24,6 +25,7 @@ People add AI keys in the middle of a meeting, often while a feature waits for o
 
 - A key can be added only while its provider answers.
 - Adding or removing a key can change which company a feature uses without a second step.
+- Live notes that already run keep the model they started with. If that model's key is swapped for one that cannot use it, notes need a restart.
 - The Sarvam check relies on its server looking at the key before the body. If that changes, a wrong key passes the check and fails at first use.
 
 ## Alternatives considered

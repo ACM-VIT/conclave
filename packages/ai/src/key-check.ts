@@ -53,13 +53,15 @@ const checkTextProviderKey = async (
   provider: Extract<AiProvider, "openai" | "anthropic">,
   apiKey: string,
   env: AiEnvironment,
+  wantedModel?: string,
 ): Promise<ProviderKeyCheck> => {
   const catalog = await fetchAiModelCatalog({ provider, apiKey, env });
   if (catalog.status === 401) return { result: "rejected" };
   const answered = catalog.source === "live" || catalog.status === 403 || catalog.status === 429;
   if (!answered) return { result: "unreachable" };
   const preferred = CURRENT_RESPONSE_MODELS.find((model) => model.provider === provider)?.id;
-  const model = catalog.models.find((entry) => entry.id === preferred) ?? catalog.models[0];
+  const offered = (id: string | undefined) => catalog.models.find((entry) => entry.id === id);
+  const model = offered(wantedModel) ?? offered(preferred) ?? catalog.models[0];
   return { result: "accepted", model: model?.id ?? null };
 };
 
@@ -67,10 +69,11 @@ export async function checkProviderKey(options: {
   provider: RoomAiProvider;
   apiKey: string;
   env: AiEnvironment;
+  wantedModel?: string;
 }): Promise<ProviderKeyCheck> {
-  const { provider, apiKey, env } = options;
+  const { provider, apiKey, env, wantedModel } = options;
   if (provider === "openai" || provider === "anthropic")
-    return checkTextProviderKey(provider, apiKey, env);
+    return checkTextProviderKey(provider, apiKey, env, wantedModel);
   const { url, init, rejected, confirmed } = probes[provider](apiKey);
   try {
     const { ok, status } = await fetch(url, {

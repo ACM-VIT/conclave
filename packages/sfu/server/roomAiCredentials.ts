@@ -103,7 +103,12 @@ export class RoomAiCredentials {
     if (AI_FEATURES[feature].kind === "text")
       return [...this.#keys.values()].flatMap(({ textModel }) => textModel ?? []);
     const models = feature === "transcription" ? LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS : feature === "answers" ? DECISION_MODELS : [];
-    return models.filter(({ provider }) => this.#keys.has(provider)).map(({ id }) => id);
+    return models
+      .filter(({ provider }) => {
+        const key = this.#keys.get(provider);
+        return key && (feature !== "answers" || !isTextProvider(provider) || key.textModel);
+      })
+      .map(({ id }) => id);
   }
 
   #workingModel(feature: AiFeature, model: string, env: AiEnvironment): string {
@@ -172,8 +177,11 @@ export class RoomAiCredentials {
     actorId: string,
     isHost: boolean,
     env: AiEnvironment = {},
-    textModel: string | null = isTextProvider(provider) ? defaultTextModel(provider) : null,
-    operation: number = ++this.#lastOperation,
+    {
+      textModel = isTextProvider(provider) ? defaultTextModel(provider) : null,
+      mayPickChatModel = true,
+      operation = ++this.#lastOperation,
+    }: { textModel?: string | null; mayPickChatModel?: boolean; operation?: number } = {},
   ): void {
     const apiKey = input.trim();
     this.assertCanSet(provider, apiKey, actorId, isHost);
@@ -186,7 +194,7 @@ export class RoomAiCredentials {
     if (
       isTextProvider(provider) &&
       !getProviderApiKey(env, provider) &&
-      (!this.hasAssistantModelSelection || this.#automaticModelUses(provider))
+      ((mayPickChatModel && !this.hasAssistantModelSelection) || this.#automaticModelUses(provider))
     ) {
       this.#automaticModel = textModel;
     }
