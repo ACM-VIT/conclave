@@ -301,6 +301,7 @@ describe("the page's one mouse", () => {
       key("down", " "),
       key("down", "Shift"),
     ]);
+    use("maya", key("down", "b"));
     use("sam", key("down", "b"));
     onPage.length = 0;
     go();
@@ -308,6 +309,14 @@ describe("the page's one mouse", () => {
       { type: "key", action: "up", key: " ", text: "" },
       { type: "key", action: "up", key: "Shift", text: "" },
     ]);
+  });
+
+  it("lets go of a key two people hold when the second one leaves", () => {
+    use("maya", key("down", "b"));
+    use("sam", key("down", "b"));
+    browsers.depart("standup", "maya-socket");
+    browsers.depart("standup", "sam-socket");
+    expect(onPage.filter((input) => "action" in input && input.action === "up")).toHaveLength(1);
   });
 
   it("always hears a key come up", () => {

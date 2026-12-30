@@ -20,8 +20,11 @@ export class PageKeys {
   }
 
   release(personId: string): Key[] {
-    const keys = [...(this.held.get(personId)?.values() ?? [])];
+    const keys = [...(this.held.get(personId) ?? [])];
     this.held.delete(personId);
-    return keys.map((key) => ({ ...key, action: "up", text: "", modifiers: 0 }));
+    const stillHeld = [...this.held.values()];
+    return keys
+      .filter(([name]) => !stillHeld.some((others) => others.has(name)))
+      .map(([, key]) => ({ ...key, action: "up", text: "", modifiers: 0 }));
   }
 }
