@@ -88,6 +88,7 @@ enum PipTargetPolicy {
 final class RendererFrameSizeStore {
     private(set) var revision = 0
     @ObservationIgnored private var sizes: [String: RendererFrameSize] = [:]
+    @ObservationIgnored private var lastSizes: [String: RendererFrameSize] = [:]
     @ObservationIgnored private(set) var reportCount = 0
 
     static let stageKeyPrefix = "stage:"
@@ -98,6 +99,7 @@ final class RendererFrameSizeStore {
         let next = RendererFrameSize(width: width, height: height)
         if sizes[slotId] == next { return false }
         sizes[slotId] = next
+        lastSizes[slotId] = next
         reportCount += 1
         revision += 1
         return true
@@ -107,6 +109,10 @@ final class RendererFrameSizeStore {
         sizes[slotId] ?? RendererFrameSize.zero
     }
 
+    func lastSize(slotId: String) -> RendererFrameSize {
+        lastSizes[slotId] ?? RendererFrameSize.zero
+    }
+
     func remove(slotId: String) {
         if sizes[slotId] == nil { return }
         sizes.removeValue(forKey: slotId)
@@ -114,6 +120,7 @@ final class RendererFrameSizeStore {
     }
 
     func removeAll() {
+        lastSizes = [:]
         if sizes.isEmpty { return }
         sizes = [:]
         revision += 1
