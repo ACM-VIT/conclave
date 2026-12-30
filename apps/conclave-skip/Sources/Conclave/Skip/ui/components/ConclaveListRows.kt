@@ -19,7 +19,6 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -38,32 +37,12 @@ import androidx.compose.ui.unit.dp
 import java.util.Locale
 
 @Composable
-internal fun ConclaveValueRow(title: String, value: String, identifier: String, modifier: Modifier = Modifier) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        supportingContent = { ConclaveText(value, line = "$identifier.value") },
-        modifier = modifier.testTag(identifier).semantics(mergeDescendants = true) {},
-    )
-}
-
-@Composable
 internal fun Modifier.conclaveSwitch(value: Boolean, enabled: Boolean = true, onValueChange: (Boolean) -> Unit): Modifier {
     val haptics = rememberConclaveHaptics()
     return toggleable(value = value, enabled = enabled, role = Role.Switch) { on ->
         haptics.gesture(if (on) FeedbackKind.switchedOn else FeedbackKind.switchedOff)
         onValueChange(on)
     }
-}
-
-@Composable
-internal fun ConclaveToggleRow(
-    title: String, checked: Boolean, identifier: String, onCheckedChange: (Boolean) -> Unit, modifier: Modifier = Modifier,
-) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        trailingContent = { Switch(checked = checked, onCheckedChange = null) },
-        modifier = modifier.testTag(identifier).conclaveSwitch(value = checked, onValueChange = onCheckedChange),
-    )
 }
 
 internal data class ConclaveSelectableOption(val id: String, val title: String)
@@ -161,7 +140,7 @@ internal fun ConclaveSectionHeader(title: String, identifier: String, modifier: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ConclaveText(title, line = "$identifier.title", style = style, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        ConclaveText(title, line = "$identifier.title", style = style, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
         if (count != null) {
             ConclaveText(String.format(Locale.getDefault(), "%d", count), line = "$identifier.count",
                 style = rememberTabular(style), color = scheme.onSurfaceVariant)

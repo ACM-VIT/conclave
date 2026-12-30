@@ -13,17 +13,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.HowToVote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -31,7 +30,6 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,12 +48,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal data class ActivitiesKey(val route: ActivitiesRoute, val id: String) {
@@ -181,27 +177,33 @@ private fun ActivitiesRoot(session: ActivitySession, reservation: PaddingValues,
     LazyColumn(Modifier.fillMaxSize().testTag("activities.panel"), contentPadding = reservation) {
         val nowPlaying = s.nowPlaying.toList()
         if (nowPlaying.isNotEmpty()) {
-            item(key = "h:now") { ConclaveSectionHeader(conclaveString("act_now_playing"), "activities.header.now") }
-            items(nowPlaying, key = { "np:" + it.id }) { item ->
-                NowPlayingItem(item, onShow = {
-                    onClose()
-                    session.stage.showActivity(kind = item.id)
-                }, onEnd = { endTarget = item })
+            item(key = "h:now") { GroupedRowHeader(conclaveString("act_now_playing"), "activities.header.now", opensPage = true) }
+            groupedRows {
+                for (item in nowPlaying) {
+                    row("np:" + item.id, "nowPlaying") {
+                        NowPlayingItem(item, onShow = {
+                            onClose()
+                            session.stage.showActivity(kind = item.id)
+                        }, onEnd = { endTarget = item })
+                    }
+                }
             }
         }
         if (s.isVoteOpen) {
             item(key = "h:vote") {
                 Column {
-                    ConclaveSectionHeader(conclaveString("act_vote_title"), "activities.header.vote")
+                    GroupedRowHeader(conclaveString("act_vote_title"), "activities.header.vote", opensPage = nowPlaying.isEmpty())
                     Text(activitiesVoteCount(s.voteCast, s.votePlayers), style = rememberTabular(MaterialTheme.typography.bodySmall),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp))
                 }
             }
-            item(key = "vote") {
-                Column(Modifier.selectableGroup()) {
-                    for (candidate in s.vote) {
-                        VoteItem(candidate) {
-                            if (activities.castVote(candidate.id) == ActivityTapResult.dispatched) haptics.gesture(FeedbackKind.voteCast)
+            groupedRows {
+                row("vote", "vote") {
+                    GroupedRowStack(Modifier.selectableGroup()) {
+                        for (candidate in s.vote) {
+                            VoteItem(candidate) {
+                                if (activities.castVote(candidate.id) == ActivityTapResult.dispatched) haptics.gesture(FeedbackKind.voteCast)
+                            }
                         }
                     }
                 }
@@ -211,45 +213,46 @@ private fun ActivitiesRoot(session: ActivitySession, reservation: PaddingValues,
             }
         }
         if (showsSections && !s.isVoteOpen) {
-            item(key = "h:games") { ConclaveSectionHeader(conclaveString("act_games"), "activities.header.games") }
-            if (s.role == ActivityRole.host) {
-                if (s.catalogLoading) item(key = "games.loading") { LoadingRow() }
-                else if (s.games.count == 0) item(key = "games.empty") { PlainRow(conclaveString("act_no_games")) }
-                items(s.games.toList(), key = { "g:" + it.id }) { row ->
-                    GameRow(row) { onPush(ActivitiesKey(ActivitiesRoute.setup, row.id)) }
-                }
-                if (s.canOpenVote) {
-                    item(key = "games.vote") {
-                        TextButton(onClick = { activities.openVote() },
-                            modifier = Modifier.padding(horizontal = 8.dp).heightIn(min = 48.dp).testTag("activities.openVote")) {
-                            Text(conclaveString("act_put_to_vote"))
+            item(key = "h:games") { GroupedRowHeader(conclaveString("act_games"), "activities.header.games", opensPage = nowPlaying.isEmpty()) }
+            groupedRows {
+                if (s.role == ActivityRole.host) {
+                    if (s.catalogLoading) row("games.loading", "note") { GamesNoteRow(conclaveString("act_loading_games"), loading = true) }
+                    else if (s.games.count == 0) row("games.empty", "note") { GamesNoteRow(conclaveString("act_no_games")) }
+                    for (game in s.games) {
+                        row("g:" + game.id, "game") { GameRow(game) { onPush(ActivitiesKey(ActivitiesRoute.setup, game.id)) } }
+                    }
+                    if (s.canOpenVote) {
+                        row("games.vote", "action") {
+                            GroupedActionRow(conclaveString("act_put_to_vote"), "activities.openVote", { activities.openVote() },
+                                icon = Icons.Rounded.HowToVote)
                         }
                     }
+                } else {
+                    row("games.participant", "note") { GamesNoteRow(conclaveString("act_host_picking")) }
                 }
-            } else {
-                item(key = "games.participant") { PlainRow(conclaveString("act_host_picking")) }
             }
             item(key = "f:games") {
                 val reason = activitiesReason(s.catalogReason)
-                if (reason != null) ConclaveSectionFooter(reason, "activities.footer.games")
+                if (reason != null) GroupedRowFooter(reason, "activities.footer.games")
             }
         }
         if (showsSections) {
-            item(key = "h:apps") { ConclaveSectionHeader(conclaveString("act_apps"), "activities.header.apps") }
-            items(s.apps.toList(), key = { "a:" + it.id }) { app ->
-                AppItem(app) {
-                    if (s.nowPlayingItem(kind = ActivityKind.app) != null) replaceTarget = app.id else activities.openApp(app.id)
+            item(key = "h:apps") { GroupedRowHeader(conclaveString("act_apps"), "activities.header.apps") }
+            groupedRows {
+                for (app in s.apps) {
+                    row("a:" + app.id, "app") {
+                        AppItem(app) {
+                            if (s.nowPlayingItem(kind = ActivityKind.app) != null) replaceTarget = app.id else activities.openApp(app.id)
+                        }
+                    }
                 }
-            }
-            if (s.canLockApps) {
-                item(key = "apps.lock") {
-                    val enabled = ActivitiesSectionPolicy.canToggleAppsLock(s)
-                    ListItem(
-                        headlineContent = { Text(conclaveString("act_lock_apps")) },
-                        trailingContent = { Switch(checked = s.appsLocked, onCheckedChange = null, enabled = enabled) },
-                        modifier = Modifier.testTag("activities.lockApps")
-                            .conclaveSwitch(value = s.appsLocked, enabled = enabled, onValueChange = { locked -> activities.setAppsLocked(locked) }),
-                    )
+                if (s.canLockApps) {
+                    row("apps.lock", "switch") {
+                        GroupedSwitchRow(conclaveString("act_lock_apps"), s.appsLocked, "activities.lockApps", icon = ConclaveIcons.LockFill1,
+                            enabled = s.appsLockPending || ActivitiesSectionPolicy.canToggleAppsLock(s), pending = s.appsLockPending) { locked ->
+                            activities.setAppsLocked(locked)
+                        }
+                    }
                 }
             }
             item(key = "f:apps") {
@@ -258,25 +261,23 @@ private fun ActivitiesRoot(session: ActivitySession, reservation: PaddingValues,
                     ActivitiesReason.noAppOpen -> if (s.canLockApps) conclaveString("act_no_app_open") else null
                     else -> null
                 }
-                if (footer != null) ConclaveSectionFooter(footer, "activities.footer.apps")
+                if (footer != null) GroupedRowFooter(footer, "activities.footer.apps")
             }
             if (ActivitiesSectionPolicy.showsBrowserSection(s)) {
-                item(key = "h:browser") { ConclaveSectionHeader(conclaveString("act_browser"), "activities.header.browser") }
-                if (s.role == ActivityRole.host) {
-                    item(key = "browser.row") {
-                        ListItem(
-                            headlineContent = { Text(conclaveString("br_title")) },
-                            supportingContent = { Text(if (s.browser.isActive && s.browser.hostLabel.isNotEmpty()) s.browser.hostLabel else conclaveString("br_detail"), maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            leadingContent = { Icon(activityGlyphIcon(ActivityGlyph.browser), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                            modifier = Modifier.testTag("activities.browser")
-                                .clickable(enabled = s.browser.isAvailable, role = Role.Button) { onPush(ActivitiesKey(ActivitiesRoute.browser, "")) },
-                        )
+                item(key = "h:browser") { GroupedRowHeader(conclaveString("act_browser"), "activities.header.browser") }
+                groupedRows {
+                    if (s.role == ActivityRole.host) {
+                        row("browser.row", "action") {
+                            GroupedActionRow(conclaveString("br_title"), "activities.browser", { onPush(ActivitiesKey(ActivitiesRoute.browser, "")) },
+                                value = if (s.browser.isActive && s.browser.hostLabel.isNotEmpty()) s.browser.hostLabel else conclaveString("br_detail"),
+                                icon = activityGlyphIcon(ActivityGlyph.browser), enabled = s.browser.isAvailable)
+                        }
                     }
-                }
-                if (s.browser.hasAudio) {
-                    item(key = "browser.audio") {
-                        ConclaveToggleRow(conclaveString("br_play_audio"), !s.browser.isAudioMuted, "activities.browserAudio",
-                            onCheckedChange = { activities.toggleBrowserAudio() })
+                    if (s.browser.hasAudio) {
+                        row("browser.audio", "switch") {
+                            GroupedSwitchRow(conclaveString("br_play_audio"), !s.browser.isAudioMuted, "activities.browserAudio",
+                                icon = ConclaveIcons.VolumeUpFill1) { activities.toggleBrowserAudio() }
+                        }
                     }
                 }
             }
@@ -319,49 +320,42 @@ private fun ActivitiesRoot(session: ActivitySession, reservation: PaddingValues,
 
 @Composable
 private fun NowPlayingItem(item: NowPlayingModel, onShow: () -> Unit, onEnd: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column {
-        ListItem(
-            headlineContent = { Text(activitiesNowPlayingTitle(item)) },
-            supportingContent = { Text(activitiesNowPlayingStatus(item)) },
-            leadingContent = { Icon(activityStageIcon(item.id, item.appId), contentDescription = null, tint = scheme.onSurfaceVariant) },
-            trailingContent = if (item.isOnStage) null else ({
-                TextButton(onClick = onShow, modifier = Modifier.heightIn(min = 48.dp).testTag("activities.nowPlaying.${item.id}.show")) {
-                    Text(conclaveString("act_show"))
-                }
-            }),
-            modifier = Modifier.testTag("activities.nowPlaying.${item.id}"),
-        )
-        if (item.canEnd || item.endPending) {
-            val inProgress = conclaveString("ds_in_progress")
-            ListItem(
-                headlineContent = { Text(activitiesEndTitle(item), color = scheme.error) },
-                trailingContent = if (item.endPending) ({ CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) }) else null,
-                modifier = Modifier.testTag("activities.end.${item.id}")
-                    .semantics { if (item.endPending) stateDescription = inProgress }
-                    .clickable(enabled = !item.endPending, role = Role.Button, onClick = onEnd),
-            )
-        }
+    val identifier = "activities.nowPlaying.${item.id}"
+    GroupedRow(
+        Modifier.testTag(identifier),
+        leading = { GroupedRowIcon(activityStageIcon(item.id, item.appId)) },
+        trailing = if (item.isOnStage) null else ({
+            TextButton(onClick = onShow, modifier = Modifier.heightIn(min = 48.dp).testTag("$identifier.show")) {
+                Text(conclaveString("act_show"))
+            }
+        }),
+    ) { GroupedRowText(activitiesNowPlayingTitle(item), identifier, activitiesNowPlayingStatus(item)) }
+    if (item.canEnd || item.endPending) {
+        GroupedActionRow(activitiesEndTitle(item), "activities.end.${item.id}", onEnd, icon = ConclaveIcons.CloseFill0,
+            pending = item.endPending, isDestructive = true)
     }
 }
 
 @Composable
 private fun VoteItem(candidate: VoteCandidateModel, onCast: () -> Unit) {
     val votes = activitiesVotes(candidate.count)
-    ListItem(
-        leadingContent = { RadioButton(selected = candidate.isMine, onClick = null) },
-        headlineContent = {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(candidate.name)
-                if (candidate.isLeader) GameKitTag(conclaveString("act_leading"))
-            }
-        },
-        supportingContent = if (candidate.detail.isEmpty()) null else ({ Text(candidate.detail) }),
-        trailingContent = { Text(candidate.count.toString(), style = rememberTabular(MaterialTheme.typography.bodyMedium)) },
-        modifier = Modifier.testTag("activities.vote.${candidate.id}")
+    val scheme = MaterialTheme.colorScheme
+    GroupedRow(
+        Modifier.testTag("activities.vote.${candidate.id}")
             .semantics { contentDescription = candidate.name + ", " + votes }
             .selectable(selected = candidate.isMine, role = Role.RadioButton, onClick = onCast),
-    )
+        leading = { GroupedRowIcon(gameGlyphIcon(candidate.id)) },
+        trailing = {
+            Text(candidate.count.toString(), style = rememberTabular(groupedRowValueStyle), color = scheme.onSurfaceVariant)
+            RadioButton(selected = candidate.isMine, onClick = null)
+        },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(candidate.name, style = groupedRowTitleStyle, color = scheme.onSurface)
+            if (candidate.isLeader) GameKitTag(conclaveString("act_leading"))
+        }
+        if (candidate.detail.isNotEmpty()) Text(candidate.detail, style = groupedRowValueStyle, color = scheme.onSurfaceVariant)
+    }
 }
 
 @Composable
@@ -374,9 +368,8 @@ private fun VoteHostActions(s: ActivitiesSnapshot, activities: ActivitiesPresent
             colors = ButtonDefaults.buttonColors(containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer),
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("activities.vote.startLeader"),
         ) { Text(activitiesStartLeaderTitle(s)) }
-        if (s.leaderVotes == 0) {
-            Text(conclaveString("act_no_votes"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
+        Text(if (s.leaderVotes == 0) conclaveString("act_no_votes") else "", style = MaterialTheme.typography.bodySmall,
+            color = scheme.onSurfaceVariant)
         TextButton(onClick = { activities.cancelVote() }, enabled = s.canCancelVote,
             modifier = Modifier.heightIn(min = 48.dp).testTag("activities.vote.cancel")) { Text(conclaveString("act_cancel_vote")) }
     }
@@ -384,44 +377,29 @@ private fun VoteHostActions(s: ActivitiesSnapshot, activities: ActivitiesPresent
 
 @Composable
 private fun GameRow(row: GameCatalogRow, onOpen: () -> Unit) {
-    val supporting = if (row.isPlayable) row.detail else (activitiesReason(row.reason) ?: row.detail)
-    ListItem(
-        leadingContent = { Icon(gameGlyphIcon(row.id), contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-        headlineContent = { Text(row.name) },
-        supportingContent = { Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        modifier = Modifier.testTag("activities.game.${row.id}").clickable(enabled = row.isPlayable, role = Role.Button, onClick = onOpen),
-    )
+    GroupedActionRow(row.name, "activities.game.${row.id}", onOpen,
+        value = if (row.isPlayable) row.detail else (activitiesReason(row.reason) ?: row.detail),
+        icon = gameGlyphIcon(row.id), enabled = row.isPlayable)
 }
 
 @Composable
 private fun AppItem(app: AppRowModel, onOpen: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val base = Modifier.testTag("activities.app.${app.id}")
-    ListItem(
-        headlineContent = { Text(activitiesAppName(app.id)) },
-        supportingContent = { Text(activitiesAppDetail(app.id)) },
-        leadingContent = { Icon(activityStageIcon(ActivityKind.app.rawValue, app.id), contentDescription = null, tint = scheme.onSurfaceVariant) },
-        trailingContent = when {
-            app.isPending -> ({ CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) })
-            app.isOpen -> ({ Text(conclaveString("act_open"), style = MaterialTheme.typography.labelLarge) })
-            else -> null
+    val identifier = "activities.app.${app.id}"
+    val usable = app.canOpen || app.isOpen || app.isPending
+    GroupedRow(
+        Modifier.testTag(identifier).then(if (app.canOpen) Modifier.clickable(role = Role.Button, onClick = onOpen) else Modifier),
+        leading = { GroupedRowIcon(activityStageIcon(ActivityKind.app.rawValue, app.id), scheme.dimmed(scheme.onSurface, usable)) },
+        trailing = {
+            if (app.isOpen && !app.isPending) Text(conclaveString("act_open"), style = MaterialTheme.typography.labelLarge, color = scheme.onSurface)
+            else GroupedRowSpinner(app.isPending)
         },
-        modifier = if (app.canOpen) base.clickable(role = Role.Button, onClick = onOpen) else base.semantics(mergeDescendants = true) {},
-    )
+    ) { GroupedRowText(activitiesAppName(app.id), identifier, activitiesAppDetail(app.id), enabled = usable) }
 }
 
 @Composable
-private fun LoadingRow() {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-        Text(conclaveString("act_loading_games"), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun PlainRow(text: String) {
-    ListItem(headlineContent = { Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+private fun GamesNoteRow(text: String, loading: Boolean = false) {
+    GroupedNoteRow(text, ConclaveIcons.SportsEsportsFill1, "activities.games.note", loading)
 }
 
 @Composable
@@ -444,20 +422,25 @@ private fun GameSetupPage(activities: ActivitiesPresenter, gameId: String, reser
                 if (setup.detail.isNotEmpty()) {
                     item(key = "detail") {
                         Text(setup.detail, style = MaterialTheme.typography.bodyMedium, color = scheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 16.dp))
                     }
                 }
-                item(key = "players") {
-                    ConclaveValueRow(conclaveString("act_players"), activitiesPlayerRange(setup.minPlayers, setup.maxPlayers), "activities.setup.players")
-                }
-                items(setup.options.toList().filter { it.isVisible }, key = { "o:" + it.id }) { option ->
-                    GameOptionControl(option, initialText = activities.draftText(option.id),
-                        enabled = setup.phase != SetupPhase.starting && setup.phase != SetupPhase.slow,
-                        onSelect = { value -> activities.setOption(option.id, value = value) },
-                        onText = { text -> activities.setText(option.id, text = text) })
+                groupedRows {
+                    row("players", "value") {
+                        GroupedValueRow(conclaveString("act_players"), activitiesPlayerRange(setup.minPlayers, setup.maxPlayers),
+                            "activities.setup.players", ConclaveIcons.GroupsFill1)
+                    }
+                    for (option in setup.options) {
+                        if (option.isVisible) row("o:" + option.id, option.kind) {
+                            GameOptionControl(option, initialText = activities.draftText(option.id),
+                                enabled = setup.phase != SetupPhase.starting && setup.phase != SetupPhase.slow,
+                                onSelect = { value -> activities.setOption(option.id, value = value) },
+                                onText = { text -> activities.setText(option.id, text = text) })
+                        }
+                    }
                 }
             } else {
-                item(key = "loading") { LoadingRow() }
+                groupedRows { row("loading", "note") { GamesNoteRow(conclaveString("act_loading_games"), loading = true) } }
             }
         }
         if (setup != null && setup.gameId == gameId) {
@@ -527,8 +510,11 @@ private fun BrowserLauncherPage(activities: ActivitiesPresenter, reservation: Pa
                 )
             }
             if (browser.isActive) {
-                item(key = "session") {
-                    ConclaveValueRow(conclaveString("br_session"), activitiesProviderTitle(browser.provider), "activities.browser.session")
+                groupedRows {
+                    row("session", "value") {
+                        GroupedValueRow(conclaveString("br_session"), activitiesProviderTitle(browser.provider), "activities.browser.session",
+                            activityGlyphIcon(ActivityGlyph.browser))
+                    }
                 }
             }
         }

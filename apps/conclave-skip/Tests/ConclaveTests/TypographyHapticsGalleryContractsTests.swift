@@ -180,7 +180,7 @@ struct TypographyHapticsGalleryContractsTests {
     @Test func galleryCatalogPairsMeetDeclaredClass() {
         let pairs = ComponentGalleryCatalog.contrastPairs
 
-        #expect(pairs.count == 95)
+        #expect(pairs.count == 94)
         for pair in pairs {
             let ratio = pair.ratio
             #expect(abs(ratio - pair.expectedRatio) < 0.001, "\(pair.id): \(ratio) against \(pair.expectedRatio)")
@@ -207,7 +207,7 @@ struct TypographyHapticsGalleryContractsTests {
     @Test func galleryCatalogKeysStableUniqueAndDashFree() {
         let ids = ComponentGalleryCatalog.contrastPairs.map { $0.id }
         #expect(Set(ids).count == ids.count)
-        #expect(ids.prefix(4) == ["contrast.onCoral.ink", "contrast.onCoral.black", "contrast.coral.white", "contrast.accentDark.white"])
+        #expect(ids.prefix(3) == ["contrast.onCoral.black", "contrast.coral.white", "contrast.accentDark.white"])
         #expect(ids.last == "contrast.gameBoard.coralPath")
         #expect(ids.contains("contrast.lobbyCaption.android") && ids.contains("contrast.bubbleOwn.android"))
         #expect(ids.contains("contrast.warningLight.groupedLight") && ids.contains("contrast.leaveHighContrast.white"))
@@ -219,7 +219,7 @@ struct TypographyHapticsGalleryContractsTests {
         for kind in FeedbackKind.allCases { specimens.append(ComponentGalleryCatalog.hapticSpecimenID(kind)) }
 
         specimens += ComponentGalleryCatalog.componentSpecimenIDs(showLoading: true)
-        #expect(specimens.count == 95 + 5 + 1 + 44 + 71 + 46)
+        #expect(specimens.count == 94 + 5 + 1 + 44 + 71 + 46)
         #expect(Set(specimens).count == specimens.count)
         for id in specimens {
             #expect(id.unicodeScalars.allSatisfy { ($0.value >= 0x30 && $0.value <= 0x39) || ($0.value >= 0x41 && $0.value <= 0x5A) || ($0.value >= 0x61 && $0.value <= 0x7A) || $0 == "." }, "\(id) is not a plain ASCII key")

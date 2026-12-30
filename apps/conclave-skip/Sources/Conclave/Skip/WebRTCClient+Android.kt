@@ -8,7 +8,6 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
-import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaRecorder
 import android.media.ToneGenerator
@@ -1773,9 +1772,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var audioDeviceCallback: AudioDeviceCallback? = null
     private var communicationDeviceChangedListener: AudioManager.OnCommunicationDeviceChangedListener? = null
     private var audioDeviceModule: JavaAudioDeviceModule? = null
-    private var audioFocusRequest: AudioFocusRequest? = null
+    private var callAudioFocus: CallAudioFocus? = null
     private var isCallAudioModeActive = false
-    private var hasCallAudioFocus = false
     private var localAudioTargetEnabled = false
 
     private var localAudioMuteIntentGeneration = 0
@@ -1807,26 +1805,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var lastAppliedAudioRouteSignature: String? = null
     private var audioRouteMismatchSignature: String? = null
     private var audioRouteMismatchReapplyAttempts = 0
-    private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-        when (change) {
-            AudioManager.AUDIOFOCUS_GAIN -> {
-                hasCallAudioFocus = true
-                if (isCallAudioModeActive) {
-                    scheduleCallAudioRouteReapply()
-                }
-            }
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                hasCallAudioFocus = false
-            }
-        }
-
-        val event = AudioRouteOwnerBridge.interruptionEvent(change)
-        if (event != null && isCallAudioModeActive) {
-            routeOwner.reportInterruptionEvent(event)
-        }
-    }
     private var audioBandwidthRefreshOwner = 0L
     private val audioBandwidthRefreshInFlight: Boolean get() = audioBandwidthRefreshOwner != 0L
     private var audioProducerRouteRecoveryOwner = 0L
@@ -5417,13 +5395,13 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             }
             NativePerformanceDiagnostics.event(
                 "audio_mode_configure",
-                "unmuted=$unmuted wasActive=$wasActive focusHeld=$hasCallAudioFocus"
+                "unmuted=$unmuted wasActive=$wasActive focusHeld=${callAudioFocus?.isHeld == true}"
             )
             audioCaptureReassertionGeneration += 1
             isCallAudioModeActive = true
             ensureRouteOwnerAttached()
             AudioRouteOwnerBridge.setCallAudioLive(true)
-            requestCallAudioFocus(manager)
+            claimCallAudioFocus()
             startAudioDeviceRouteMonitor(manager)
 
             val preselectedRouteChanged = if (Build.VERSION.SDK_INT >= 31) {
@@ -5492,7 +5470,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         } catch (error: Throwable) {
             debugLog("[WebRTC] Failed to release call audio mode: ${error}")
         } finally {
-            releaseCallAudioFocus(manager)
+            releaseCallAudioFocus()
             try {
                 manager.mode = AudioManager.MODE_NORMAL
             } catch (error: Throwable) {
@@ -5511,52 +5489,32 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
     }
 
-    private fun requestCallAudioFocus(manager: AudioManager) {
-        if (hasCallAudioFocus) return
+    private fun claimCallAudioFocus() {
         try {
-            val result = if (Build.VERSION.SDK_INT >= 26) {
-                val request = audioFocusRequest ?: AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    .setAcceptsDelayedFocusGain(false)
-                    .setOnAudioFocusChangeListener(audioFocusChangeListener, mainHandler)
-                    .build()
-                    .also { audioFocusRequest = it }
-                manager.requestAudioFocus(request)
-            } else {
-                @Suppress("DEPRECATION")
-                manager.requestAudioFocus(
-                    audioFocusChangeListener,
-                    AudioManager.STREAM_VOICE_CALL,
-                    AudioManager.AUDIOFOCUS_GAIN
-                )
-            }
-            hasCallAudioFocus = result != AudioManager.AUDIOFOCUS_REQUEST_FAILED
-            NativePerformanceDiagnostics.event("audio_focus_request", "result=$result held=$hasCallAudioFocus")
+            val focus = callAudioFocus ?: CallAudioFocus(
+                context = ProcessInfo.processInfo.androidContext,
+                handler = mainHandler,
+                onOtherCallChanged = { hasAudio -> otherCallAudioChanged(hasAudio) },
+            ).also { callAudioFocus = it }
+            focus.claim()
         } catch (error: Throwable) {
             debugLog("[WebRTC] Failed to request call audio focus: ${error}")
         }
     }
 
-    private fun releaseCallAudioFocus(manager: AudioManager) {
-        if (!hasCallAudioFocus && audioFocusRequest == null) return
+    private fun releaseCallAudioFocus() {
         try {
-            if (Build.VERSION.SDK_INT >= 26) {
-                audioFocusRequest?.let { manager.abandonAudioFocusRequest(it) }
-                audioFocusRequest = null
-            } else {
-                @Suppress("DEPRECATION")
-                manager.abandonAudioFocus(audioFocusChangeListener)
-            }
+            callAudioFocus?.release()
         } catch (error: Throwable) {
             debugLog("[WebRTC] Failed to release call audio focus: ${error}")
-        } finally {
-            hasCallAudioFocus = false
         }
+        callAudioFocus = null
+    }
+
+    private fun otherCallAudioChanged(hasAudio: Boolean) {
+        if (!isCallAudioModeActive) return
+        if (!hasAudio) scheduleCallAudioRouteReapply()
+        routeOwner.reportInterruptionEvent(if (hasAudio) AudioInterruptionEvent.focusLost else AudioInterruptionEvent.focusGained)
     }
 
     private fun startAudioDeviceRouteMonitor(manager: AudioManager) {
@@ -5685,7 +5643,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             }
             lastAudioRouteReapplyAtMs = SystemClock.uptimeMillis()
             NativePerformanceDiagnostics.event("audio_route_reapply", "forceCaptureRestart=$forceCaptureRestart")
-            requestCallAudioFocus(manager)
+            claimCallAudioFocus()
             ensureCommunicationMode(manager)
             val routeChanged = applyPreferredCommunicationRoute(manager)
             applyLocalAudioCaptureState(manager, shouldRecord)

@@ -162,7 +162,7 @@ class TypographyHapticsGalleryBridgeTests {
         assertEquals(2.507, ratio(DesignTokens.neutralWhite, DesignTokens.coralBright), 0.001)
         assertEquals(2.268, ratio(DesignTokens.neutralWhite, DesignTokens.coralBrightHighContrast), 0.001)
 
-        assertEquals(95, ComponentGalleryCatalog.contrastPairs.count)
+        assertEquals(94, ComponentGalleryCatalog.contrastPairs.count)
         for (pair in ComponentGalleryCatalog.contrastPairs) {
             assertEquals(pair.id, pair.expectedRatio, pair.ratio, 0.001)
             assertTrue(pair.id, ContrastRatio.meets(pair.ratio, pair.requirement))
@@ -192,7 +192,7 @@ class TypographyHapticsGalleryBridgeTests {
         assertNotSame(first, NativeComponentGalleryRowsCache(api = 34).current())
         assertEquals(44, first.type.size)
         assertEquals(71, first.haptics.size)
-        assertEquals(95, first.contrast.size)
+        assertEquals(94, first.contrast.size)
         assertEquals(40, first.components.size)
         assertEquals(46, first.componentsWithLoading.size)
         val ids = first.type.map { it.id } + first.haptics.map { it.id } + first.contrast.map { it.id } + first.componentsWithLoading.map { it.id }
@@ -208,7 +208,7 @@ class TypographyHapticsGalleryBridgeTests {
         assertEquals(setOf("button.primary.pending.app", "button.primary.pending.inCall", "banner.reconnecting.app",
             "banner.reconnecting.inCall", "status.loading.app", "status.loading.inCall"), spinners)
         assertEquals(first.components.filter { it.section == GallerySection.status }, first.components(GallerySection.status, showLoading = false))
-        assertEquals(6.374, first.contrast.first { it.id == "contrast.onCoral.ink" }.ratio, 0.001)
+        assertEquals(6.764, first.contrast.first { it.id == "contrast.onCoral.black" }.ratio, 0.001)
         assertEquals("TOGGLE_ON", first.haptics.first { it.kind == FeedbackKind.micOn }.constant)
         val state = NativeComponentGalleryState()
         assertSame(state.rows.current(), state.rows.current())
@@ -245,12 +245,12 @@ class TypographyHapticsGalleryBridgeTests {
         state.hapticsExpanded = true
         state.contrastExpanded = true
         val twoA = RecordingListScope().apply { nativeComponentGalleryItems(expanded = true, state = state) }
-        assertEquals(6 + 44 + 1 + 71 + 2 + 95 + 5, twoA.keys.size)
+        assertEquals(6 + 44 + 1 + 71 + 2 + 94 + 5, twoA.keys.size)
         for (section in nativeGalleryComponentSections) state.toggle(section)
         val open = RecordingListScope().apply { nativeComponentGalleryItems(expanded = true, state = state) }
 
         val components = (2 + 8) + (1 + 1 + 4) + (2 + 14) + (2 + 8 + 2) + (2 + 6)
-        assertEquals(6 + 44 + 1 + 71 + 2 + 95 + 5 + components, open.keys.size)
+        assertEquals(6 + 44 + 1 + 71 + 2 + 94 + 5 + components, open.keys.size)
         assertTrue(open.keys.contains(ComponentGalleryCatalog.controlRecordID))
         assertTrue(open.keys.contains(ComponentGalleryCatalog.bannerMotionID))
         assertFalse(open.keys.contains("button.primary.pending.app"))
@@ -295,7 +295,7 @@ class TypographyHapticsGalleryBridgeTests {
         assertEquals(2, overflow.measuredCount(standard, specimens))
         val rows = NativeComponentGalleryRows(api = 36)
 
-        assertEquals(44 + 71 + 95 + 2 * nativeGalleryLiveRoles.size + 40, rows.specimenIDs.size)
+        assertEquals(44 + 71 + 94 + 2 * nativeGalleryLiveRoles.size + 40, rows.specimenIDs.size)
         assertEquals(rows.specimenIDs.size + 6, rows.specimens(showLoading = true).size)
         assertSame(rows.specimenIDs, rows.specimens(showLoading = false))
         assertEquals(7, nativeGalleryLiveRoles.size)

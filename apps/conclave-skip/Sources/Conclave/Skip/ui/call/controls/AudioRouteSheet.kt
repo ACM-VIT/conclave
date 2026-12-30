@@ -1,19 +1,6 @@
 package conclave.module
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalBottomSheetProperties
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -23,20 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.paneTitle
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.testTagsAsResourceId
-import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-
-internal object AudioRouteSheetMetrics {
-
-    const val MAX_WIDTH_DP = 640
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -82,46 +56,26 @@ internal fun AudioRouteSheet(controls: CallControlsPresenter, stage: StagePresen
                 requestedId = ""
             }
         }
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            modifier = Modifier.semantics { testTagsAsResourceId = true },
-            sheetState = sheetState,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 0.dp,
-            dragHandle = { BottomSheetDefaults.DragHandle() },
+        AudioRouteSheetFrame(title, AudioRouteSheetIds.SHEET, sheetState, lightBars = false, onDismiss = onDismiss) {
+            GroupedRowGroup {
+                AudioRouteList(rows, AudioRouteSheetIds.ROUTES, switching) { chosen ->
+                    if (controls.requestRoute(id = chosen.id) == ControlTapResult.dispatched) {
 
-            properties = ModalBottomSheetProperties(isAppearanceLightStatusBars = false, isAppearanceLightNavigationBars = false),
-        ) {
-
-            NativeSemanticsPopupRoot(AudioRouteSheetIds.SHEET)
-            Column(
-                Modifier.fillMaxWidth().widthIn(max = AudioRouteSheetMetrics.MAX_WIDTH_DP.dp).align(Alignment.CenterHorizontally)
-                    .verticalScroll(rememberScrollState()).testTag(AudioRouteSheetIds.SHEET)
-                    .semantics { this.paneTitle = title },
-            ) {
-                Text(title, style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp).semantics { heading() })
-                AudioRouteList(rows = rows, identifier = AudioRouteSheetIds.ROUTES, switchingDescription = switching, onSelect = { id ->
-                    if (controls.requestRoute(id = id) == ControlTapResult.dispatched) {
-
-                        if (!RoutePickerPolicy.isAccessRow(id)) haptics.gesture(FeedbackKind.selectionChanged)
-                        requestedId = id
+                        if (!RoutePickerPolicy.isAccessRow(chosen.id)) haptics.gesture(FeedbackKind.selectionChanged)
+                        requestedId = chosen.id
+                    }
+                }
+            }
+            GroupedRowGap()
+            GroupedRowGroup {
+                GroupedActionRow(conclaveString("ctl_audio_settings"), AudioRouteSheetIds.SETTINGS, icon = ConclaveIcons.SettingsFill1, onClick = {
+                    scope.launch { sheetState.hide() }.invokeOnCompletion {
+                        if (!sheetState.isVisible) {
+                            onDismiss()
+                            controls.openAudioSettings()
+                        }
                     }
                 })
-                TextButton(
-                    onClick = {
-                        scope.launch { sheetState.hide() }.invokeOnCompletion {
-                            if (!sheetState.isVisible) {
-                                onDismiss()
-                                controls.openAudioSettings()
-                            }
-                        }
-                    },
-                    modifier = Modifier.padding(start = 12.dp, bottom = 8.dp).heightIn(min = 48.dp).testTag(AudioRouteSheetIds.SETTINGS),
-                ) {
-                    Text(conclaveString("ctl_audio_settings"))
-                }
             }
         }
     }

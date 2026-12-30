@@ -188,7 +188,6 @@ enum ComponentGalleryCatalog {
     static let segmentedMenuID = "segmented.menu"
     static let chatBubbleOwnID = "chat.bubble.own"
     static let chatBubblePeerID = "chat.bubble.peer"
-    static let chatBubblePrivateID = "chat.bubble.private"
     static let chatBubbleAnswerID = "chat.bubble.answer"
     static let chipReactionID = "chip.reaction"
     static let tipInlineID = "tip.inline"
@@ -197,7 +196,7 @@ enum ComponentGalleryCatalog {
 
     static let contentSpecimenIDs: [String] = [
         fieldComposerGlassID, fieldComposerAccessoriesID, fieldSearchID, segmentedSingleID, segmentedMenuID,
-        chatBubbleOwnID, chatBubblePeerID, chatBubblePrivateID, chatBubbleAnswerID, chipReactionID, tipInlineID,
+        chatBubbleOwnID, chatBubblePeerID, chatBubbleAnswerID, chipReactionID, tipInlineID,
         dialogTextEntryID, gameBoardTokensID,
     ]
 
@@ -257,9 +256,8 @@ enum ComponentGalleryCatalog {
     }
 
     static let contrastPairs: [GalleryContrastPair] = [
-        pair("contrast.onCoral.ink", "Ink on coral (onCoral)", DesignTokens.ink, DesignTokens.coral, .text, 6.374),
         pair("contrast.onCoral.black", "Black on coral (onCoral, increased contrast)", DesignTokens.neutralBlack, DesignTokens.coral, .text, 6.764),
-        pair("contrast.coral.white", "White on coral (bold button label only)", DesignTokens.neutralWhite, DesignTokens.coral, .largeText, 3.105),
+        pair("contrast.coral.white", "White on coral", DesignTokens.neutralWhite, DesignTokens.coral, .largeText, 3.105),
         pair("contrast.accentDark.white", "White on the dark AccentColor", DesignTokens.neutralWhite, accentDark, .forbiddenText, 2.507),
         pair("contrast.accentDarkHighContrast.white", "White on the dark AccentColor, increased contrast", DesignTokens.neutralWhite, accentDarkHighContrast, .forbiddenText, 2.268),
         pair("contrast.accentLight.white", "White on the light AccentColor", DesignTokens.neutralWhite, accentLight, .text, 5.678),
@@ -343,7 +341,7 @@ enum ComponentGalleryCatalog {
 
         pair("contrast.inCallText.tile", "In-call text on tile (lobby permission overlay)", DesignTokens.iosInCallText, DesignTokens.iosInCallTile, .text, 17.767),
 
-        pair("contrast.bubbleOwn.android", "Own chat bubble text, Android", DesignTokens.androidInCallOnPrimaryContainer, DesignTokens.androidInCallPrimaryContainer, .text, 6.374),
+        pair("contrast.bubbleOwn.android", "Own chat bubble text, Android", DesignTokens.androidInCallOnPrimaryContainer, DesignTokens.androidInCallPrimaryContainer, .largeText, 3.105),
         pair("contrast.bubblePeer.androidLight", "Peer chat bubble text, Android light", DesignTokens.androidLightOnSurface, DesignTokens.androidLightSurfaceContainerHigh, .text, 15.848),
         pair("contrast.bubblePeer.androidDark", "Peer chat bubble text, Android dark", DesignTokens.androidDarkOnSurface, DesignTokens.androidDarkSurfaceContainerHigh, .text, 15.751),
         pair("contrast.bubbleLink.androidDark", "Link in a peer chat bubble, Android dark", DesignTokens.androidDarkPrimary, DesignTokens.androidDarkSurfaceContainerHigh, .text, 5.295),

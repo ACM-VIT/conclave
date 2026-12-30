@@ -59,9 +59,11 @@ internal class ComposeTestStage {
         }
     }
 
-    fun nodes(): List<SemanticsNode> {
+    fun nodes(merged: Boolean = true): List<SemanticsNode> {
         fun descend(node: SemanticsNode): List<SemanticsNode> = listOf(node) + node.children.flatMap { descend(it) }
-        return roots(activity.window.decorView).flatMap { descend(it.semanticsOwner.rootSemanticsNode) }
+        return roots(activity.window.decorView).flatMap {
+            descend(if (merged) it.semanticsOwner.rootSemanticsNode else it.semanticsOwner.unmergedRootSemanticsNode)
+        }
     }
 
     fun find(tag: String): SemanticsNode? = nodes().firstOrNull { it.config.getOrNull(SemanticsProperties.TestTag) == tag }

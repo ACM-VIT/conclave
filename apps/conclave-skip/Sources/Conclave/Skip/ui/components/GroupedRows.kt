@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Icon
@@ -27,6 +28,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,8 +42,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 private val RowGap = 2.dp
@@ -51,7 +55,7 @@ private val RowCorner = 4.dp
 private val RowMinHeight = 62.dp
 private val RowSpacing = 14.dp
 private val RowPadding = 9.dp
-private val RowShape = RoundedCornerShape(RowCorner)
+internal val GroupedRowShape = RoundedCornerShape(RowCorner)
 internal val GroupedRowGroupShape = RoundedCornerShape(GroupCorner)
 
 internal val ColorScheme.isLight: Boolean get() = surface.luminance() > 0.5f
@@ -59,6 +63,8 @@ internal val ColorScheme.isLight: Boolean get() = surface.luminance() > 0.5f
 internal val ColorScheme.groupedRow: Color get() = if (isLight) surfaceContainer else surfaceContainerHigh
 
 internal val ColorScheme.groupedRowTile: Color get() = if (isLight) surfaceContainerHighest else surfaceBright
+
+internal val ColorScheme.groupedRowSheet: Color get() = if (isLight) background else surfaceContainerLow
 
 internal val ColorScheme.switchOffTrack: Color get() = if (isLight) surfaceDim else outlineVariant
 
@@ -76,9 +82,13 @@ internal fun <T> LazyListScope.groupedItems(
     items: List<T>, key: (T) -> Any, contentType: (T) -> Any?, isRow: (T) -> Boolean, content: @Composable (T) -> Unit,
 ) {
     items(items.size, key = { key(items[it]) }, contentType = { contentType(items[it]) }) { index ->
-        val edges = groupedRowEdges(items, index, isRow)
-        if (edges == null) content(items[index]) else GroupedRowSegment(edges) { content(items[index]) }
+        GroupedRowPlace(groupedRowEdges(items, index, isRow)) { content(items[index]) }
     }
+}
+
+@Composable
+internal fun GroupedRowPlace(edges: GroupedRowEdges?, content: @Composable () -> Unit) {
+    if (edges == null) content() else GroupedRowSegment(edges, content = content)
 }
 
 internal class GroupedRowEntry(val key: String, val contentType: String, val content: @Composable () -> Unit)
@@ -141,7 +151,7 @@ internal fun GroupedRow(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clip(RowShape).background(MaterialTheme.colorScheme.groupedRow).semantics(mergeDescendants = true) {}
+        Modifier.fillMaxWidth().clip(GroupedRowShape).background(MaterialTheme.colorScheme.groupedRow).semantics(mergeDescendants = true) {}
             .then(modifier).heightIn(min = RowMinHeight)
             .padding(start = if (leading == null) 16.dp else RowSpacing, end = 16.dp, top = RowPadding, bottom = RowPadding),
         horizontalArrangement = Arrangement.spacedBy(RowSpacing),
@@ -154,9 +164,21 @@ internal fun GroupedRow(
 }
 
 @Composable
+private fun GroupedRowHolder(content: @Composable () -> Unit) {
+    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.groupedRowTile, CircleShape), contentAlignment = Alignment.Center) { content() }
+}
+
+@Composable
 internal fun GroupedRowIcon(icon: ImageVector, tint: Color = MaterialTheme.colorScheme.onSurface) {
-    Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.groupedRowTile, CircleShape), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp))
+    GroupedRowHolder { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(21.dp)) }
+}
+
+@Composable
+internal fun GroupedRowNumber(number: Int) {
+    val style = rememberTabular(MaterialTheme.typography.labelLarge).copy(lineHeight = 1.2.em)
+    GroupedRowHolder {
+        Text(number.toString(), Modifier.padding(horizontal = 6.dp), style = style, color = MaterialTheme.colorScheme.onSurface, maxLines = 1,
+            autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = style.fontSize))
     }
 }
 
@@ -171,10 +193,12 @@ internal fun GroupedRowText(
     title: String, identifier: String, value: String? = null, enabled: Boolean = true,
     titleColor: Color = MaterialTheme.colorScheme.onSurface, valueColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
     valueStyle: TextStyle = groupedRowValueStyle, valueLine: String = "$identifier.value",
+    titleLines: Int = Int.MAX_VALUE, valueLines: Int = Int.MAX_VALUE,
 ) {
     ConclaveText(title, line = "$identifier.title", style = groupedRowTitleStyle,
-        color = MaterialTheme.colorScheme.dimmed(titleColor, enabled))
-    if (value != null) ConclaveText(value, line = valueLine, style = valueStyle, color = valueColor)
+        color = MaterialTheme.colorScheme.dimmed(titleColor, enabled), maxLines = titleLines, overflow = TextOverflow.Ellipsis)
+    if (value != null) ConclaveText(value, line = valueLine, style = valueStyle, color = valueColor, maxLines = valueLines,
+        overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -214,6 +238,15 @@ internal fun GroupedValueRow(
 }
 
 @Composable
+internal fun GroupedNoteRow(text: String, icon: ImageVector, identifier: String, loading: Boolean = false) {
+    GroupedRow(
+        Modifier.testTag(identifier), leading = { GroupedRowIcon(icon) }, trailing = if (loading) { { GroupedRowSpinner(shown = true) } } else null,
+    ) {
+        ConclaveText(text, line = "$identifier.text", style = groupedRowTitleStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 internal fun GroupedSwitchRow(
     title: String, checked: Boolean, identifier: String, note: String? = null, icon: ImageVector? = null, enabled: Boolean = true,
     pending: Boolean = false, pendingState: String = conclaveString("ds_in_progress"), spokenTitle: String = title,
@@ -240,7 +273,7 @@ internal fun GroupedSplitSwitchRow(
 ) {
     val scheme = MaterialTheme.colorScheme
     val pendingState = conclaveString("ds_in_progress")
-    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(RowShape).background(scheme.groupedRow), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min).clip(GroupedRowShape).background(scheme.groupedRow), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.weight(1f).fillMaxHeight().testTag(identifier).clickable(role = Role.Button, onClick = onClick)
                 .heightIn(min = RowMinHeight).padding(horizontal = RowSpacing, vertical = RowPadding),
