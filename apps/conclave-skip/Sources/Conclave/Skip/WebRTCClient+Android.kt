@@ -290,6 +290,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var remoteVideoReceiveEnabled = true
 
     private var remoteReceiveDataSaver = false
+    private var pausesUnseenWebcams = false
     private data class PlannedConsumerResetCandidate(
         val predecessor: ConsumerGenerationIdentity,
         val producerId: String,
@@ -558,6 +559,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 connectionQuality = connectionQuality,
                 videoQuality = videoQuality,
                 receiveVideo = remoteVideoReceiveEnabled,
+                pausesUnseen = pausesUnseenWebcams,
                 dataSaver = remoteReceiveDataSaver,
             )
         }
@@ -1405,6 +1407,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         connectionQuality: ConnectionQuality,
         videoQuality: VideoQuality,
         receiveVideo: Boolean = true,
+        pausesUnseen: Boolean = false,
         dataSaver: Boolean = false,
     ) = withContext(Dispatchers.Main.immediate) {
         remoteConsumerPreferenceRetryJob?.cancel()
@@ -1413,6 +1416,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val policyRevision = remoteConsumerPreferencePolicyRevision
         remoteVideoReceiveEnabled = receiveVideo
         remoteReceiveDataSaver = dataSaver
+        pausesUnseenWebcams = pausesUnseen
         wakePlannedConsumerResetCoordinator()
         val socket = socketManager ?: return@withContext
 
@@ -1671,7 +1675,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             )
         }
 
-        if (!isVisible && (isPoor || isReducedReceive)) {
+        if (!isVisible && (isPoor || isReducedReceive || pausesUnseenWebcams)) {
             return RemoteConsumerPreference(
                 spatialLayer = 0,
                 temporalLayer = WebcamTemporalLayerPolicy.receiveTemporalLayer,

@@ -5,10 +5,28 @@ struct PipTargetChoice: Equatable {
     let slotId: String
     let userId: String
     let isShare: Bool
+    var isLocal: Bool = false
 
     static let none = PipTargetChoice(slotId: "", userId: "", isShare: false)
 
     var isEmpty: Bool { slotId.isEmpty }
+
+    var isPage: Bool { slotId == StageSlot.activityId }
+
+    var showsWholePicture: Bool { isShare || isPage }
+}
+
+struct PipPage: Equatable {
+    let isDrawn: Bool
+    let isYours: Bool
+    let sharerName: String
+
+    static let none = PipPage(isDrawn: false, isYours: false, sharerName: "")
+
+    static func make(_ model: BrowserPageModel) -> PipPage {
+        let isDrawn = model.isActive && model.hasPicture && model.notice != .undrawable && model.notice != .unreachable
+        return PipPage(isDrawn: isDrawn, isYours: model.isYouSharing, sharerName: model.sharerName)
+    }
 }
 
 struct RendererFrameSize: Equatable {
@@ -16,11 +34,17 @@ struct RendererFrameSize: Equatable {
     let height: Int
 
     static let zero = RendererFrameSize(width: 0, height: 0)
+
+    var ratio: Double { width > 0 && height > 0 ? Double(width) / Double(height) : 0.0 }
 }
 
 enum PipTargetPolicy {
 
-    static func choose(inputs: StageInputs, layout: StageLayoutSnapshot, speakerUserId: String = "") -> PipTargetChoice {
+    static func choose(inputs: StageInputs, layout: StageLayoutSnapshot, speakerUserId: String = "",
+                       page: PipPage = PipPage.none) -> PipTargetChoice {
+        if page.isDrawn && layout.kind.isActivity && layout.activityKind == ActivityKind.browser.rawValue {
+            return PipTargetChoice(slotId: StageSlot.activityId, userId: "", isShare: false)
+        }
         let local = inputs.localUserId
         let share = inputs.screenShareUserId
         if !share.isEmpty && share != local && !inputs.isLocalScreenSharing {
@@ -49,7 +73,24 @@ enum PipTargetPolicy {
         if let first = remotes.first {
             return person(first.userId)
         }
-        return PipTargetChoice.none
+        if local.isEmpty || inputs.isWebinarAttendee || inputs.participant(local) == nil { return PipTargetChoice.none }
+        return PipTargetChoice(slotId: StageSlot.participantId(local), userId: local, isShare: false, isLocal: true)
+    }
+
+    static func hasPicture(_ choice: PipTargetChoice, inputs: StageInputs) -> Bool {
+        if choice.isPage { return true }
+        guard let row = inputs.participant(choice.userId) else { return false }
+        if choice.isShare { return !row.shareVideoKey.isEmpty }
+        if choice.isLocal && inputs.isCameraPaused { return false }
+        return hasVideo(row)
+    }
+
+    static func isPresent(_ choice: PipTargetChoice, inputs: StageInputs, page: PipPage) -> Bool {
+        if choice.isEmpty { return false }
+        if choice.isPage { return page.isDrawn }
+        if choice.isShare { return inputs.screenShareUserId == choice.userId }
+        guard let row = inputs.participant(choice.userId) else { return false }
+        return !row.isLeaving
     }
 
     static func hasVideo(_ row: StageParticipantInput) -> Bool {
@@ -57,17 +98,18 @@ enum PipTargetPolicy {
     }
 
     static func frame(choice: PipTargetChoice, frames: [StageFrame], canvasWidth: Double, originX: Double, originY: Double,
-                      scale: Double, isRightToLeft: Bool, frameSize: RendererFrameSize) -> PipTargetFrame? {
+                      scale: Double, isRightToLeft: Bool, frameSize: RendererFrameSize, isGroup: Bool = false) -> PipTargetFrame? {
         if choice.isEmpty { return nil }
         guard let slot = StageLayoutPolicy.find(choice.slotId, in: frames) else {
             return PipTargetFrame(slotId: choice.slotId, left: 0, top: 0, right: 0, bottom: 0,
-                                  videoWidth: frameSize.width, videoHeight: frameSize.height)
+                                  videoWidth: frameSize.width, videoHeight: frameSize.height, isGroup: isGroup)
         }
         let leading = isRightToLeft ? canvasWidth - slot.maxX : slot.x
         let left = originX + leading * scale
         let top = originY + slot.y * scale
         return PipTargetFrame(slotId: choice.slotId, left: left, top: top, right: left + slot.width * scale,
-                              bottom: top + slot.height * scale, videoWidth: frameSize.width, videoHeight: frameSize.height)
+                              bottom: top + slot.height * scale, videoWidth: frameSize.width, videoHeight: frameSize.height,
+                              isGroup: isGroup)
     }
 
     private static func person(_ userId: String) -> PipTargetChoice {
@@ -117,6 +159,12 @@ final class RendererFrameSizeStore {
         if sizes[slotId] == nil { return }
         sizes.removeValue(forKey: slotId)
         revision += 1
+    }
+
+    func forgetShares(except slotIds: [String]) {
+        for slotId in Array(sizes.keys) {
+            if slotId.hasPrefix("share:") && !slotIds.contains(slotId) { remove(slotId: slotId) }
+        }
     }
 
     func removeAll() {

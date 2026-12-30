@@ -45,10 +45,14 @@ struct StagePipAnchor: View {
 
     var body: some View {
         let choice = stage.pipTarget
-
-        let target = PipTargetPolicy.frame(choice: choice, frames: stage.currentFrames(), canvasWidth: Double(size.width),
-                                           originX: 0, originY: 0, scale: 1,
-                                           isRightToLeft: layoutDirection == .rightToLeft, frameSize: RendererFrameSize.zero)
+        let _ = stage.frameSizes.revision
+        let picture = stage.frameSizes.size(slotId: choice.slotId)
+        let tile = PipTargetPolicy.frame(choice: choice, frames: stage.currentFrames(), canvasWidth: Double(size.width),
+                                         originX: 0, originY: 0, scale: 1, isRightToLeft: layoutDirection == .rightToLeft,
+                                         frameSize: picture, isGroup: stage.pip.isGroup)
+        let shape = PipShapePolicy.shape(showsWholePicture: tile?.showsWholePicture ?? false, isGroup: stage.pip.isGroup,
+                                         pictureWidth: picture.width, pictureHeight: picture.height, current: nil)
+        let target = PipShapePolicy.sourceRect(tile, shape: shape)
         let width = max(1, CGFloat((target?.right ?? 1) - (target?.left ?? 0)))
         let height = max(1, CGFloat((target?.bottom ?? 1) - (target?.top ?? 0)))
         Color.clear

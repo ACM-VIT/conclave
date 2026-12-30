@@ -618,6 +618,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var remoteVideoReceiveEnabled = true
 
     private var remoteReceiveDataSaver = false
+    private var pausesUnseenWebcams = false
     private struct PlannedConsumerResetCandidate {
         let predecessor: ConsumerGenerationIdentity
         let producerId: String
@@ -1734,6 +1735,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 connectionQuality: connectionQuality,
                 videoQuality: videoQuality,
                 receiveVideo: self.remoteVideoReceiveEnabled,
+                pausesUnseen: self.pausesUnseenWebcams,
                 dataSaver: self.remoteReceiveDataSaver
             )
         }
@@ -1745,6 +1747,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         connectionQuality: ConnectionQuality,
         videoQuality: VideoQuality,
         receiveVideo: Bool = true,
+        pausesUnseen: Bool = false,
         dataSaver: Bool = false
     ) async {
         remoteConsumerPreferenceRetryTask?.cancel()
@@ -1753,6 +1756,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         let policyRevision = remoteConsumerPreferencePolicyRevision
         remoteVideoReceiveEnabled = receiveVideo
         remoteReceiveDataSaver = dataSaver
+        pausesUnseenWebcams = pausesUnseen
 
         wakePlannedConsumerResetCoordinator()
         guard let socketManager else { return }
@@ -2011,7 +2015,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             )
         }
 
-        if !isVisible && (isPoor || isReducedReceive) {
+        if !isVisible && (isPoor || isReducedReceive || pausesUnseenWebcams) {
             return RemoteConsumerPreference(
                 spatialLayer: 0,
                 temporalLayer: WebcamTemporalLayerPolicy.receiveTemporalLayer,

@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import skip.ui.UIApplication
 
 @Composable
 internal fun CallRoot(
@@ -165,7 +166,8 @@ private fun StageSurface(
     Box(
         Modifier.fillMaxSize().background(ext.stage).onGloballyPositioned { coordinates ->
             val bounds = coordinates.boundsInWindow()
-            if (bounds.topLeft != origin) origin = bounds.topLeft
+            val floats = UIApplication.shared.androidActivity?.isInPictureInPictureMode == true
+            if (!floats && bounds.topLeft != origin) origin = bounds.topLeft
         }.testTag("stage.root").semantics {
             this.paneTitle = paneTitle
             isTraversalGroup = true
@@ -175,8 +177,7 @@ private fun StageSurface(
         CompositionLocalProvider(LocalIsStageCovered provides covered) { StageCanvas(stage, renderers, chrome) }
         if (PipController.chromeHiddenForPip) {
 
-            NativePipOverlay(stage, CallPresencePhasePolicy.phase(sessionPhase = shell.session.phase,
-                interruption = AudioInterruptionKind.none))
+            NativePipOverlay(stage, pipCallStatus(shell))
         } else {
             AttendeeWaitingLayer(stage, Modifier.attendeeLayer())
 
@@ -247,12 +248,13 @@ private fun StageVisibilityReporter(stage: StagePresenter, coverage: PanelStageC
     val sizeRevision = stage.frameSizes.revision
     val density = LocalDensity.current.density.toDouble()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val report = remember(layout, coverage, hidden, inPip, choice, sizeRevision, density, rtl, origin) {
+    val isGroup = stage.pip.isGroup
+    val report = remember(layout, coverage, hidden, inPip, choice, isGroup, sizeRevision, density, rtl, origin) {
         val viewport = stage.viewport
         val frames = StageLayoutPolicy.frames(viewport = viewport, kind = layout.kind, slots = layout.slots, selfCorner = layout.selfCorner)
         val pipTarget = PipTargetPolicy.frame(choice = choice, frames = frames, canvasWidth = viewport.width,
             originX = origin.x.toDouble(), originY = origin.y.toDouble(), scale = density, isRightToLeft = rtl,
-            frameSize = stage.frameSizes.size(slotId = choice.slotId))
+            frameSize = stage.frameSizes.size(slotId = choice.slotId), isGroup = isGroup)
         StageVisibilityPolicy.report(frames = frames, slots = layout.slots, viewport = viewport, kind = layout.kind,
             coverage = coverage.rawValue, chromeHidden = hidden, isInPip = inPip, pipTarget = pipTarget)
     }

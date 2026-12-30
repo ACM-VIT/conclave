@@ -11,6 +11,7 @@ import WebRTC
 final class SampleBufferVideoCallView: UIView {
     let displayLayer = AVSampleBufferDisplayLayer()
     private var rotationDegrees = 0
+    private var isMirrored = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -39,6 +40,12 @@ final class SampleBufferVideoCallView: UIView {
         if degrees == rotationDegrees { return }
         rotationDegrees = degrees
         setNeedsLayout()
+    }
+
+    func setMirrored(_ mirrored: Bool) {
+        if mirrored == isMirrored { return }
+        isMirrored = mirrored
+        layer.setAffineTransform(mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity)
     }
 
     override func layoutSubviews() {
@@ -71,6 +78,9 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
     private var rotationDegrees = 0
     private var renderedCount = 0
     private var droppedCount = 0
+    private var reportedSize = CGSize.zero
+
+    var onPicture: (@MainActor (CGSize) -> Void)? = nil
 
     @MainActor
     init(view: SampleBufferVideoCallView) {
@@ -87,6 +97,12 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
 
     func setSize(_ size: CGSize) {
 
+    }
+
+    func startOver() {
+        lock.lock()
+        reportedSize = .zero
+        lock.unlock()
     }
 
     func renderFrame(_ frame: RTCVideoFrame?) {
@@ -109,6 +125,14 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
             let target = view
             DispatchQueue.main.async { [weak target] in
                 MainActor.assumeIsolated { target?.apply(rotationDegrees: degrees) }
+            }
+        }
+        let quarterTurned = degrees == 90 || degrees == 270
+        let size = CGSize(width: Int(quarterTurned ? frame.height : frame.width), height: Int(quarterTurned ? frame.width : frame.height))
+        if size != reportedSize {
+            reportedSize = size
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.onPicture?(size) }
             }
         }
     }

@@ -123,9 +123,11 @@ private fun ParticipantTile(
     renderers: StageRenderers, modifier: Modifier,
 ) {
     var slotSize by remember(sourceSlot.id) { mutableStateOf(IntSize.Zero) }
-    val fit = stage.videoFit(slot = sourceSlot, slotWidth = slotSize.width.toDouble(), slotHeight = slotSize.height.toDouble())
+    val bare = PipController.chromeHiddenForPip
+    val isShare = sourceSlot.id.startsWith("share:")
+    val fit = if (PipController.inPipMode) { if (isShare) StageVideoFit.fit else StageVideoFit.fill }
+        else stage.videoFit(slot = sourceSlot, slotWidth = slotSize.width.toDouble(), slotHeight = slotSize.height.toDouble())
     val slot = StageSlot(id = sourceSlot.id, role = sourceSlot.role, userId = sourceSlot.userId, fit = fit)
-    val isShare = slot.id.startsWith("share:")
     val model = stageSlotModel(entry.model, isShare)
     val role = slot.role
     val minimized = role == StageSlotRole.selfMinimized
@@ -163,7 +165,6 @@ private fun ParticipantTile(
     }
 
     val paused = model.isLocal && !isShare && !model.isCameraOff && stage.chrome.isCameraPaused
-    val bare = PipController.inPipMode
 
     val chromeVisibility = LocalStageChromeVisibility.current
     val viewport = LocalStageViewport.current ?: stage.viewport

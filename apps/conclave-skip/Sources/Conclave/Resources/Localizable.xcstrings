@@ -616,6 +616,9 @@
     "%lld unread" : {
       "extractionState" : "manual"
     },
+    "%lld waiting" : {
+      "extractionState" : "manual"
+    },
     "%lld waiting to join" : {
       "extractionState" : "manual"
     },
@@ -1089,6 +1092,9 @@
       "extractionState" : "manual"
     },
     "Audio and video didn’t connect" : {
+      "extractionState" : "manual"
+    },
+    "Audio paused" : {
       "extractionState" : "manual"
     },
     "Audio switched to %@" : {

@@ -8,6 +8,7 @@ import android.app.RemoteAction
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -26,11 +27,15 @@ object PipManager {
 
     const val ACTION_PIP_MUTE = "conclave.app.action.PIP_MUTE"
     const val ACTION_PIP_UNMUTE = "conclave.app.action.PIP_UNMUTE"
+    const val ACTION_PIP_CAMERA_ON = "conclave.app.action.PIP_CAMERA_ON"
+    const val ACTION_PIP_CAMERA_OFF = "conclave.app.action.PIP_CAMERA_OFF"
     const val ACTION_PIP_LEAVE = "conclave.app.action.PIP_LEAVE"
 
     private const val REQUEST_PIP_MUTE = 21
     private const val REQUEST_PIP_UNMUTE = 22
     private const val REQUEST_PIP_LEAVE = 23
+    private const val REQUEST_PIP_CAMERA_ON = 24
+    private const val REQUEST_PIP_CAMERA_OFF = 25
     private const val PENDING_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -44,6 +49,7 @@ object PipManager {
     @Volatile private var presence: CallPresence? = null
     private var paramsUpdatePending = false
     private var lastAppliedModel: PipParamsModel? = null
+    private var lastAppliedOrigin = Point(0, 0)
     private var reportedActive = false
     private var reportedAvailability: PipAvailability? = null
 
@@ -106,17 +112,10 @@ object PipManager {
         val availability = availability(context)
         val snapshot = attachedPresence()?.snapshot
         val model = if (snapshot != null) {
-            PipParamsPolicy.params(snapshot = snapshot, availability = availability)
+            PipParamsPolicy.params(snapshot = snapshot, availability = availability,
+                canUseCamera = PermissionHelper.hasCameraPermission(), current = lastAppliedModel?.aspect)
         } else {
-            PipParamsModel(
-                presenceSession = -1,
-                aspect = PipAspect.standard,
-                sourceRect = null,
-                actions = PipParamsPolicy.actions(isMuted = PipController.muted, isAttendee = false),
-                autoEnterEnabled = availability == PipAvailability.eligible,
-                title = "",
-                subtitle = PipSubtitleKind.none,
-            )
+            PipParamsModel.inactive
         }
         if (autoEnterOverride == null || autoEnterOverride == model.autoEnterEnabled) return model
         return PipParamsModel(
@@ -136,13 +135,18 @@ object PipManager {
         model: PipParamsModel,
         res: ConclaveResourceResolver,
         fallbackRect: Rect? = null,
+        actionLimit: Int = 0,
+        addedOrigin: Point = Point(0, 0),
     ): PictureInPictureParams {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(Rational(model.aspect.width, model.aspect.height))
-            .setActions(model.actions.toList().map { remoteAction(context, it, model.presenceSession, res) })
+            .setActions(PipParamsPolicy.shown(model.actions, limit = actionLimit).toList().map { remoteAction(context, it, model.presenceSession, res) })
         val source = model.sourceRect
         val rect = if (source != null) Rect(source.left, source.top, source.right, source.bottom) else fallbackRect
-        if (rect != null) builder.setSourceRectHint(rect)
+        if (rect != null) {
+            builder.setSourceRectHint(Rect(rect.left - addedOrigin.x, rect.top - addedOrigin.y, rect.right - addedOrigin.x,
+                rect.bottom - addedOrigin.y))
+        }
         val autoEnter = model.autoEnterEnabled
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setSeamlessResizeEnabled(true)
@@ -160,10 +164,21 @@ object PipManager {
     @RequiresApi(Build.VERSION_CODES.O)
     private fun buildParams(activity: Activity, autoEnterOverride: Boolean? = null): PictureInPictureParams {
         val model = currentModel(activity, autoEnterOverride)
+        val origin = originAddedBySystem(activity)
         lastAppliedModel = model
+        lastAppliedOrigin = origin
         PipController.recordParams(PipParamsPolicy.readout(model))
-        return buildParams(activity, model, ContextResourceResolver(activity), fallbackRect = sourceRect(activity))
+        return buildParams(activity, model, ContextResourceResolver(activity), fallbackRect = centeredRect(activity, model.aspect),
+            actionLimit = activity.maxNumPictureInPictureActions, addedOrigin = origin)
     }
+
+    private fun originAddedBySystem(activity: Activity): Point {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || !activity.isInPictureInPictureMode) return Point(0, 0)
+        val window = activity.windowManager.currentWindowMetrics.bounds
+        return Point(window.left, window.top)
+    }
+
+    internal fun windowSized() = scheduleParamsUpdate()
 
     private fun scheduleParamsUpdate() {
         if (paramsUpdatePending) return
@@ -179,7 +194,7 @@ object PipManager {
         val activity = UIApplication.shared.androidActivity ?: return
         if (activity.isFinishing || activity.isDestroyed) return
         val model = currentModel(activity)
-        if (model == lastAppliedModel) return
+        if (model == lastAppliedModel && originAddedBySystem(activity) == lastAppliedOrigin) return
         try {
             activity.setPictureInPictureParams(buildParams(activity))
         } catch (t: Throwable) {
@@ -198,6 +213,7 @@ object PipManager {
     private fun fallbackIcon(kind: PipActionKind): Int = when (kind) {
         PipActionKind.mute -> android.R.drawable.ic_lock_silent_mode_off
         PipActionKind.unmute -> android.R.drawable.ic_lock_silent_mode
+        PipActionKind.cameraOn, PipActionKind.cameraOff -> android.R.drawable.ic_menu_camera
         PipActionKind.leave -> android.R.drawable.ic_menu_close_clear_cancel
     }
 
@@ -205,11 +221,15 @@ object PipManager {
         val action = when (kind) {
             PipActionKind.mute -> ACTION_PIP_MUTE
             PipActionKind.unmute -> ACTION_PIP_UNMUTE
+            PipActionKind.cameraOn -> ACTION_PIP_CAMERA_ON
+            PipActionKind.cameraOff -> ACTION_PIP_CAMERA_OFF
             PipActionKind.leave -> ACTION_PIP_LEAVE
         }
         val requestCode = when (kind) {
             PipActionKind.mute -> REQUEST_PIP_MUTE
             PipActionKind.unmute -> REQUEST_PIP_UNMUTE
+            PipActionKind.cameraOn -> REQUEST_PIP_CAMERA_ON
+            PipActionKind.cameraOff -> REQUEST_PIP_CAMERA_OFF
             PipActionKind.leave -> REQUEST_PIP_LEAVE
         }
         val intent = Intent(context, CallActionReceiver::class.java).apply {
@@ -223,6 +243,8 @@ object PipManager {
         val kind = when (intent.action) {
             ACTION_PIP_MUTE -> SystemCallCommandKind.mute
             ACTION_PIP_UNMUTE -> SystemCallCommandKind.unmute
+            ACTION_PIP_CAMERA_ON -> SystemCallCommandKind.cameraOn
+            ACTION_PIP_CAMERA_OFF -> SystemCallCommandKind.cameraOff
             ACTION_PIP_LEAVE -> SystemCallCommandKind.leave
             else -> return false
         }
@@ -281,7 +303,7 @@ object PipManager {
         PipController.recordSuppression(reason)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            configureForActiveCall(active = false, muted = PipController.muted)
+            configureForActiveCall(active = false)
         }
         suppressionResetRunnable?.let { mainHandler.removeCallbacks(it) }
         val reset = Runnable {
@@ -307,7 +329,7 @@ object PipManager {
         releaseConsentHold()
         clearAutoEnterSuppression()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            configureForActiveCall(PipController.isInCall, PipController.muted)
+            configureForActiveCall(PipController.isInCall)
         }
     }
 
@@ -318,8 +340,7 @@ object PipManager {
         reportAvailability()
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    fun configureForActiveCall(active: Boolean, muted: Boolean) {
+    fun configureForActiveCall(active: Boolean) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         val activity = UIApplication.shared.androidActivity ?: return
         if (activity.isFinishing || activity.isDestroyed) return
@@ -353,7 +374,7 @@ object PipManager {
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    fun enterPip(activity: Activity, muted: Boolean) {
+    fun enterPip(activity: Activity) {
         cancelPendingEnterPip()
         val generation = enterAttemptGeneration
         if (!PipController.isInCall || activity.isFinishing || activity.isDestroyed) {
@@ -367,18 +388,17 @@ object PipManager {
         }
 
         PipController.inPipMode = true
-        refreshPipContent()
-        scheduleEnterAfterMinimalLayout(activity, muted, generation)
+        scheduleEnterAfterMinimalLayout(activity, generation)
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun scheduleEnterAfterMinimalLayout(activity: Activity, muted: Boolean, generation: Int) {
+    private fun scheduleEnterAfterMinimalLayout(activity: Activity, generation: Int) {
         val enter = object : Runnable {
             override fun run() {
                 if (pendingEnterRunnable !== this) return
                 if (generation != enterAttemptGeneration) return
                 pendingEnterRunnable = null
-                enterPreparedPip(activity, muted, generation)
+                enterPreparedPip(activity, generation)
             }
         }
         pendingEnterRunnable = enter
@@ -395,9 +415,8 @@ object PipManager {
         mainHandler.postDelayed(enter, ENTER_AFTER_MINIMAL_LAYOUT_FALLBACK_MS)
     }
 
-    @Suppress("UNUSED_PARAMETER")
     @RequiresApi(Build.VERSION_CODES.O)
-    private fun enterPreparedPip(activity: Activity, muted: Boolean, generation: Int) {
+    private fun enterPreparedPip(activity: Activity, generation: Int) {
         cancelPendingEnterPip(invalidateAttempt = false)
         if (generation != enterAttemptGeneration) return
         if (!PipController.isInCall || activity.isFinishing || activity.isDestroyed) {
@@ -406,7 +425,6 @@ object PipManager {
         }
         if (activity.isInPictureInPictureMode) {
             PipController.inPipMode = true
-            refreshPipContent()
             return
         }
 
@@ -420,7 +438,6 @@ object PipManager {
                 if (generation != enterAttemptGeneration) return@post
                 if (activity.isInPictureInPictureMode) {
                     PipController.inPipMode = true
-                    refreshPipContent()
                 }
             }
             mainHandler.postDelayed({
@@ -431,7 +448,6 @@ object PipManager {
                 }
                 if (activity.isInPictureInPictureMode) {
                     PipController.inPipMode = true
-                    refreshPipContent()
                 } else {
                     PipController.inPipMode = false
                 }
@@ -442,22 +458,6 @@ object PipManager {
         }
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    @RequiresApi(Build.VERSION_CODES.O)
-    fun updateActions(activity: Activity, muted: Boolean) {
-        try {
-            activity.setPictureInPictureParams(buildParams(activity))
-        } catch (t: Throwable) {
-            debugLog("[PiP] Failed to update picture-in-picture actions: ${t}")
-        }
-    }
-
-    fun refreshActions(muted: Boolean) {
-        if (Build.VERSION.SDK_INT < 26) return
-        val activity = UIApplication.shared.androidActivity ?: return
-        updateActions(activity, muted)
-    }
-
     @RequiresApi(Build.VERSION_CODES.O)
     fun handleActivityResumed(activity: Activity) {
         if (activity.isInPictureInPictureMode) return
@@ -466,34 +466,24 @@ object PipManager {
             releaseConsentHold()
         }
         clearAutoEnterSuppression()
-        val wasInPip = PipController.inPipMode
         cancelPendingEnterPip()
         PipController.inPipMode = false
         PipController.setPictureInPictureUiState(stashed = false, transitioningToPip = false)
-        if (wasInPip) {
-            CallActionDispatcher.pictureInPictureContentRefresh()
-        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            configureForActiveCall(PipController.isInCall, PipController.muted)
+            configureForActiveCall(PipController.isInCall)
         }
         reportAvailability()
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
-    fun handlePictureInPictureModeChanged(activity: Activity, inPip: Boolean, muted: Boolean) {
+    fun handlePictureInPictureModeChanged(inPip: Boolean) {
         PipController.inPipMode = inPip
-        if (!inPip) {
-            PipController.setPictureInPictureUiState(stashed = false, transitioningToPip = false)
-            reportAvailability()
-        }
-        if (!inPip) {
-            cancelPendingEnterPip()
-            CallActionDispatcher.pictureInPictureContentRefresh()
-            return
-        }
         cancelPendingEnterPip()
-        updateActions(activity, muted)
-        refreshPipContent()
+        if (inPip) {
+            applyParamsIfChanged()
+        } else {
+            PipController.setPictureInPictureUiState(stashed = false, transitioningToPip = false)
+        }
         reportAvailability()
     }
 
@@ -521,18 +511,13 @@ object PipManager {
         }
     }
 
-    private fun refreshPipContentSurface(recreateSurface: Boolean = false) {
-        PipController.refreshPipContent(recreateSurface = recreateSurface)
-        CallActionDispatcher.pictureInPictureContentRefresh()
-    }
-
-    private fun refreshPipContent() {
-        refreshPipContentSurface(recreateSurface = false)
-    }
-
-    private fun sourceRect(activity: Activity): Rect? {
+    private fun centeredRect(activity: Activity, shape: PipAspect): Rect? {
         val decorView = activity.window?.decorView ?: return null
-        val rect = Rect()
-        return if (decorView.getGlobalVisibleRect(rect) && !rect.isEmpty) rect else null
+        val seen = Rect()
+        if (!decorView.getGlobalVisibleRect(seen)) return null
+        val whole = PipTargetFrame(slotId = "", left = seen.left.toDouble(), top = seen.top.toDouble(), right = seen.right.toDouble(),
+            bottom = seen.bottom.toDouble(), videoWidth = 0, videoHeight = 0)
+        val rect = PipShapePolicy.sourceRect(whole, shape = shape) ?: return null
+        return Rect(rect.left, rect.top, rect.right, rect.bottom)
     }
 }

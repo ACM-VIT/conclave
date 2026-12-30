@@ -250,6 +250,20 @@ struct SharedBrowserPageTests {
         rig.clock.finish()
     }
 
+    @Test func aFloatingPageIsStillWatchedAfterTheStageIsGone() async {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.page.heard(#"{"type":"shown","width":1280,"height":960}"#, key: rig.page.model.pageKey)
+        #expect(rig.page.pageSize == RendererFrameSize(width: 1280, height: 960))
+        rig.page.setFloating(true)
+        rig.page.setOnScreen(false)
+        #expect(await rig.clock.pass(SharedBrowserTimeouts.keepWatchingMillis))
+        #expect(rig.watches() == 1 && !rig.commands.contains(.unwatch))
+        rig.page.setFloating(false)
+        #expect(rig.commands.last == .unwatch)
+        rig.clock.finish()
+    }
+
     @Test func aPageThatDiesAfterDrawingComesBackByItself() {
         let rig = Rig()
         rig.page.apply(inputs())

@@ -88,6 +88,7 @@ final class BrowserPagePresenter {
     private(set) var model: BrowserPageModel = BrowserPageModel.none
     private(set) var isTyping = false
     private(set) var note: BrowserPageNote = BrowserPageNote.none
+    private(set) var pageSize = RendererFrameSize.zero
 
     @ObservationIgnored let frames = BrowserFrameQueue()
     @ObservationIgnored var onCommand: ((BrowserPageCommand) -> Void)? = nil
@@ -95,6 +96,7 @@ final class BrowserPagePresenter {
     @ObservationIgnored var onHeld: (() -> Void)? = nil
     @ObservationIgnored var onMenu: ((Double, Double) -> Void)? = nil
     @ObservationIgnored var onCopied: ((String) -> Void)? = nil
+    @ObservationIgnored var onChanged: (() -> Void)? = nil
     @ObservationIgnored var surface: BrowserPageSurface? = nil
     @ObservationIgnored var sleep: (Int) async -> Void = { millis in
         try? await Task.sleep(nanoseconds: UInt64(millis) * UInt64(1_000_000))
@@ -105,6 +107,7 @@ final class BrowserPagePresenter {
     @ObservationIgnored private var hasPicture = false
     @ObservationIgnored private var isUndrawable = false
     @ObservationIgnored private var isOnScreen = false
+    @ObservationIgnored private var isFloating = false
     @ObservationIgnored private var toldTakesInput = false
     @ObservationIgnored private var toldIsSharer = false
     @ObservationIgnored private var hasLastedReconnecting = false
@@ -170,6 +173,12 @@ final class BrowserPagePresenter {
         }
     }
 
+    func setFloating(_ floats: Bool) {
+        if isFloating == floats { return }
+        isFloating = floats
+        settle()
+    }
+
     func setStage(width: Double, height: Double) {
         if width <= 0.0 || height <= 0.0 || (width == stageWidth && height == stageHeight) { return }
         stageWidth = width
@@ -194,6 +203,7 @@ final class BrowserPagePresenter {
             if let id = news.id { frames.drawn(id: id, isDrawn: news.isDrawn == true) }
         case "shown":
             hasPicture = true
+            if let width = news.width, let height = news.height { learned(size: RendererFrameSize(width: Int(width), height: Int(height))) }
             settle()
         case "lost":
             stopWatching()
@@ -381,6 +391,12 @@ final class BrowserPagePresenter {
         forgetPicture()
     }
 
+    private func learned(size next: RendererFrameSize) {
+        if pageSize == next { return }
+        pageSize = next
+        onChanged?()
+    }
+
     private func forgetPicture() {
         hasPicture = false
         tellPage = nil
@@ -400,10 +416,11 @@ final class BrowserPagePresenter {
         if next != model {
             model = next
             frames.open(for: next.pageKey)
+            onChanged?()
         }
         if takesInput != toldTakesInput || model.isYouSharing != toldIsSharer { tellUse() }
         if !takesInput { setTyping(false) }
-        let wantsFrames = inputs.isActive && inputs.isConnected && isOnScreen && !isUndrawable && !model.pageKey.isEmpty
+        let wantsFrames = inputs.isActive && inputs.isConnected && (isOnScreen || isFloating) && !isUndrawable && !model.pageKey.isEmpty
         if wantsFrames {
             startWatching()
         } else {

@@ -68,6 +68,7 @@ final class WebRTCClient {
         connectionQuality: ConnectionQuality,
         videoQuality: VideoQuality,
         receiveVideo: Bool,
+        pausesUnseen: Bool = false,
         dataSaver: Bool = false
     ) async { fatalError() }
     func updateVideoQuality(_ quality: VideoQuality) { fatalError() }

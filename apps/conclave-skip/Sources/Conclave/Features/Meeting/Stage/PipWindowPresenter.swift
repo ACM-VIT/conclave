@@ -1,0 +1,179 @@
+import Foundation
+import Observation
+
+struct PipArrival: Equatable {
+    let focusedUserIds: Set<String>
+    let visibleUserIds: Set<String>
+}
+
+@MainActor
+@Observable
+final class PipWindowPresenter {
+    private(set) var shown = PipTargetChoice.none
+    private(set) var next = PipTargetChoice.none
+    private(set) var isGroup = false
+    private(set) var isYouMuted = false
+    private(set) var asking = PipAsking.none
+    private(set) var page = PipPage.none
+    private(set) var isShowing = false
+    private(set) var wantsSharpPicture = false
+
+    @ObservationIgnored var onTargetsChanged: (() -> Void)? = nil
+    @ObservationIgnored var sleep: (Double) async -> Void = { millis in
+        try? await Task.sleep(nanoseconds: UInt64(max(0.0, millis) * 1_000_000.0))
+    }
+
+    @ObservationIgnored private var inputs = StageInputs.make()
+    @ObservationIgnored private var layout = StageLayoutSnapshot.empty
+    @ObservationIgnored private var speaker = PipSpeakerHold.none
+    @ObservationIgnored private var handoverTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var arrivalTask: Task<Void, Never>? = nil
+    @ObservationIgnored private(set) var arrival: PipArrival? = nil
+
+    static let handoverLimitMillis = 1_500.0
+    static let arrivalMillis = 10_000.0
+    static let mediumPictureShortSide = 480.0
+
+    var receivedUserIds: [String] {
+        var ids: [String] = []
+        for choice in [shown, next] {
+            if choice.isEmpty || choice.isLocal || choice.isShare || choice.isPage || ids.contains(choice.userId) { continue }
+            ids.append(choice.userId)
+        }
+        return ids
+    }
+
+    func apply(inputs nextInputs: StageInputs, layout nextLayout: StageLayoutSnapshot) {
+        self.inputs = nextInputs
+        self.layout = nextLayout
+        var others = 0
+        var isMuted = false
+        for person in nextInputs.presentParticipants {
+            if person.isLocal {
+                isMuted = person.isMuted
+            } else {
+                others += 1
+            }
+        }
+        let nextIsGroup = others > 1
+        if isGroup != nextIsGroup { isGroup = nextIsGroup }
+        let nextIsYouMuted = isMuted && !nextInputs.isWebinarAttendee
+        if isYouMuted != nextIsYouMuted { isYouMuted = nextIsYouMuted }
+        settle()
+    }
+
+    func apply(asking nextAsking: PipAsking) {
+        if self.asking != nextAsking { self.asking = nextAsking }
+    }
+
+    func apply(page nextPage: PipPage) {
+        if self.page == nextPage { return }
+        self.page = nextPage
+        settle()
+    }
+
+    func heard(_ loudestUserId: String, atMillis: Double) {
+        let isRemote = !loudestUserId.isEmpty && loudestUserId != inputs.localUserId
+        let nextSpeaker = PipSpeakerPolicy.heard(speaker, loudestUserId: isRemote ? loudestUserId : "", nowMillis: atMillis)
+        let hasChanged = nextSpeaker.userId != speaker.userId
+        speaker = nextSpeaker
+        if hasChanged { settle() }
+    }
+
+    func setShowing(_ showing: Bool) {
+        if isShowing == showing { return }
+        isShowing = showing
+        settle()
+    }
+
+    func arrive(receiving received: PipArrival) {
+        arrivalTask?.cancel()
+        self.arrival = received
+        let wait = sleep
+        arrivalTask = Task { @MainActor [weak self] in
+            await wait(PipWindowPresenter.arrivalMillis)
+            guard !Task.isCancelled, let self else { return }
+            self.arrival = nil
+            self.onTargetsChanged?()
+        }
+    }
+
+    func setWindow(shortSidePixels: Double) {
+        if shortSidePixels <= 0.0 { return }
+        let wantsSharp = shortSidePixels > PipWindowPresenter.mediumPictureShortSide
+        if wantsSharpPicture == wantsSharp { return }
+        wantsSharpPicture = wantsSharp
+        onTargetsChanged?()
+    }
+
+    func pictureReady(slotId: String) {
+        if next.isEmpty || next.slotId != slotId { return }
+        show(next)
+    }
+
+    func reset() {
+        cancelHandover()
+        arrivalTask?.cancel()
+        arrivalTask = nil
+        arrival = nil
+        inputs = StageInputs.make()
+        layout = StageLayoutSnapshot.empty
+        speaker = PipSpeakerHold.none
+        if !shown.isEmpty { shown = PipTargetChoice.none }
+        if !next.isEmpty { next = PipTargetChoice.none }
+        if isGroup { isGroup = false }
+        if isYouMuted { isYouMuted = false }
+        if asking != PipAsking.none { asking = PipAsking.none }
+        if page != PipPage.none { page = PipPage.none }
+    }
+
+    func hasPicture(_ choice: PipTargetChoice) -> Bool {
+        PipTargetPolicy.hasPicture(choice, inputs: inputs)
+    }
+
+    private func settle() {
+        let wanted = PipTargetPolicy.choose(inputs: inputs, layout: layout, speakerUserId: speaker.userId, page: page)
+        if wanted == shown {
+            clearNext()
+            return
+        }
+        if !isShowing || wanted.isPage || !hasPicture(wanted) || !PipTargetPolicy.isPresent(shown, inputs: inputs, page: page) {
+            show(wanted)
+            return
+        }
+        if next == wanted { return }
+        next = wanted
+        cancelHandover()
+        if !wanted.isShare { startHandoverLimit() }
+        onTargetsChanged?()
+    }
+
+    private func show(_ choice: PipTargetChoice) {
+        cancelHandover()
+        shown = choice
+        if !next.isEmpty { next = PipTargetChoice.none }
+        onTargetsChanged?()
+    }
+
+    private func clearNext() {
+        cancelHandover()
+        if next.isEmpty { return }
+        next = PipTargetChoice.none
+        onTargetsChanged?()
+    }
+
+    private func startHandoverLimit() {
+        let awaited = next
+        let wait = sleep
+        handoverTask = Task { @MainActor [weak self] in
+            await wait(PipWindowPresenter.handoverLimitMillis)
+            guard !Task.isCancelled, let self, self.next == awaited else { return }
+            self.show(awaited)
+        }
+    }
+
+    private func cancelHandover() {
+        handoverTask?.cancel()
+        handoverTask = nil
+    }
+}
