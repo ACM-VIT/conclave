@@ -1,0 +1,11 @@
+AI company logos
+
+OpenAI: https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/openai.svg (MIT, LobeHub)
+Anthropic: https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/anthropic.svg (MIT, LobeHub)
+Sarvam: https://www.sarvam.ai/favicon.svg (from the company site)
+Cloudflare: https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/cloudflare-color.svg (MIT, LobeHub)
+TypeSafe: https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/typesafeai.svg (MIT, LobeHub)
+
+Each logo is a trademark of its company and only names that company in the app.
+The path geometry is unchanged. Conclave draws each mark on a square of the company's colour.
+MIT license text: CompanyLogos-LICENSE.txt
