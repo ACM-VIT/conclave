@@ -43,6 +43,7 @@ const callOfTwo = async (sfu: Sfu) => {
 afterEach(async () => {
   await closeRecordedCalls();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
 });
 
 describe("the ID a signed-in person has in a meeting", () => {
@@ -294,6 +295,7 @@ describe("what people do under their ID", () => {
 
   it("leaves a room AI key with the person who added it", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
+    vi.stubGlobal("fetch", async () => Response.json({ data: [] }));
     const sfu = await startSfu();
     const { host, member, memberId } = await callOfTwo(sfu);
     const eve = await sit(sfu, person("Eve", EVE), { roomId: ROOM, sessionId: "tab-eve" });
