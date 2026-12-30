@@ -31,7 +31,7 @@ class SettingsTranscriptBridgeTests {
             callNotificationStatus = true, linkVerification = true, exportDiagnostics = true, isSignedIn = true)
         val call = layout(SettingsScope.call, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps)
         assertEquals(listOf(SettingsRowID.microphone, SettingsRowID.output, SettingsRowID.camera, SettingsRowID.screenSharing,
-            SettingsRowID.voiceMessages, SettingsRowID.notifications, SettingsRowID.connection, SettingsRowID.account,
+            SettingsRowID.captions, SettingsRowID.voiceMessages, SettingsRowID.notifications, SettingsRowID.connection, SettingsRowID.account,
             SettingsRowID.general, SettingsRowID.hostControls, SettingsRowID.aiProviders), call.rows(SettingsRoute.root).toList())
         assertEquals(listOf(SettingsRowID.messageNotifications, SettingsRowID.callNotification, SettingsRowID.chatPreviews,
             SettingsRowID.knockSound, SettingsRowID.handSound), call.rows(SettingsRoute.notifications).toList())

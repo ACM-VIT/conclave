@@ -20,12 +20,12 @@ struct SettingsTranscriptPoliciesTests {
             let host = Self.layout(isHost: true, platform: platform, Self.all).sections()
             #expect(host.map { $0.section } == [.you, .everyone])
             #expect(host.map { $0.rows } == [
-                [.microphone, .output, .camera, .screenSharing, .voiceMessages, .notifications, .connection, .account, .general],
+                [.microphone, .output, .camera, .screenSharing, .captions, .voiceMessages, .notifications, .connection, .account, .general],
                 [.hostControls, .aiProviders]
             ])
             let guest = Self.layout(platform: platform, Self.none).sections()
             #expect(guest.map { $0.rows } == [
-                [.microphone, .output, .camera, .voiceMessages, .notifications, .connection, .account, .general], [.aiProviders]
+                [.microphone, .output, .camera, .captions, .voiceMessages, .notifications, .connection, .account, .general], [.aiProviders]
             ])
         }
     }
@@ -37,7 +37,7 @@ struct SettingsTranscriptPoliciesTests {
                 let rows = SettingsRoute.allCases.flatMap { layout.rows($0) }
                 #expect(Set(rows).count == rows.count, "\(platform) \(isHost)")
                 let opened = Set(layout.rows().compactMap { SettingsRoutePolicy.rowRoute($0) })
-                #expect(opened.count == layout.rows().count, "every row on the first page opens its own page")
+                #expect(opened.count == layout.rows().count - 1, "captions switch in place, every other row opens its own page")
             }
         }
     }

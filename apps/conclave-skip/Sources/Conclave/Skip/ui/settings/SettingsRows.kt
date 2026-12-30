@@ -66,6 +66,7 @@ internal fun settingsRowIcon(row: SettingsRowID): ImageVector? = when (row) {
     SettingsRowID.output -> ConclaveIcons.VolumeUpFill0
     SettingsRowID.camera -> ConclaveIcons.VideocamFill0
     SettingsRowID.screenSharing -> ConclaveIcons.PresentToAllFill0
+    SettingsRowID.captions -> ConclaveIcons.ClosedCaptionFill0
     SettingsRowID.voiceMessages -> ConclaveIcons.GraphicEqFill0
     SettingsRowID.notifications -> ConclaveIcons.NotificationsFill0
     SettingsRowID.connection -> ConclaveIcons.WifiFill0
@@ -99,7 +100,7 @@ internal fun SettingsRowList(
                     val row = item.row ?: return@items
                     val next = SettingsRoutePolicy.rowRoute(row)
                     if (next == null) {
-                        SettingsControlItem(settings, row, onSignOut = { confirmSignOut = true })
+                        SettingsControlItem(settings, row, showsIcon = item.section != SettingsSection.plain) { confirmSignOut = true }
                     } else {
                         SettingsRouteItem(settings, roomAI, row, showsIcon = item.section != SettingsSection.plain) { onPush(next.rawValue) }
                     }
@@ -150,7 +151,7 @@ private fun settingsRowValue(settings: SettingsPresenter, roomAI: RoomAIPresente
 internal fun settingsOnOff(on: Boolean): String = conclaveString(if (on) "stg_on" else "stg_off")
 
 @Composable
-private fun SettingsControlItem(settings: SettingsPresenter, row: SettingsRowID, onSignOut: () -> Unit) {
+private fun SettingsControlItem(settings: SettingsPresenter, row: SettingsRowID, showsIcon: Boolean, onSignOut: () -> Unit) {
     val tag = "settings.row.${row.rawValue}"
     val title = conclaveString(SettingsCopy.rowName(row))
     when (row) {
@@ -161,7 +162,8 @@ private fun SettingsControlItem(settings: SettingsPresenter, row: SettingsRowID,
             SettingsSwitchItem(title, video.mirrorsSelfView, tag, enabled = !video.isAudioOnly) { settings.setMirrorsSelfView(it) }
         }
         SettingsRowID.dataSaver -> SettingsDataSaverItem(settings)
-        SettingsRowID.captions -> SettingsSwitchItem(title, settings.chat.captionsOn, tag) { settings.setCaptions(it) }
+        SettingsRowID.captions -> SettingsSwitchItem(title, settings.chat.captionsOn, tag,
+            icon = if (showsIcon) settingsRowIcon(row) else null) { settings.setCaptions(it) }
         SettingsRowID.captionStyle -> SettingsNavItem(title, null, tag) {
             NativeExternalHandoff.openSettings(Intent(Settings.ACTION_CAPTIONING_SETTINGS))
         }
@@ -234,11 +236,15 @@ internal fun SettingsNavItem(
 
 @Composable
 internal fun SettingsSwitchItem(
-    title: String, checked: Boolean, identifier: String, enabled: Boolean = true, note: String? = null, onCheckedChange: (Boolean) -> Unit,
+    title: String, checked: Boolean, identifier: String, enabled: Boolean = true, note: String? = null, icon: ImageVector? = null,
+    onCheckedChange: (Boolean) -> Unit,
 ) {
     ListItem(
         headlineContent = { ConclaveText(title, line = "$identifier.title") },
         supportingContent = if (note != null) { { ConclaveText(note, line = "$identifier.note") } } else null,
+        leadingContent = if (icon != null) {
+            { Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else null,
         trailingContent = { Switch(checked = checked, onCheckedChange = null, enabled = enabled) },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
         modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)

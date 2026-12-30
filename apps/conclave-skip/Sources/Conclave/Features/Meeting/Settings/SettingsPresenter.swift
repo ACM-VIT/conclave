@@ -549,6 +549,7 @@ struct SettingsLayout: Equatable {
     private var meetingSections: [SettingsRowSection] {
         var you: [SettingsRowID] = [SettingsRowID.microphone, SettingsRowID.output, SettingsRowID.camera]
         if capabilities.screenSharing { you.append(SettingsRowID.screenSharing) }
+        you.append(SettingsRowID.captions)
         you.append(SettingsRowID.voiceMessages)
         you.append(SettingsRowID.notifications)
         you.append(SettingsRowID.connection)

@@ -59,7 +59,7 @@ struct SettingsRowView<Route: Hashable>: View {
             .disabled(row == SettingsRowID.hostControls && context.settings.general.isRecovering)
             .accessibilityIdentifier("settings.row." + row.rawValue)
         } else {
-            SettingsControlRow(row: row, settings: context.settings)
+            SettingsControlRow(row: row, showsSymbol: showsSymbol, settings: context.settings)
         }
     }
 }
@@ -71,6 +71,7 @@ enum SettingsRowSymbols {
         case .output: return ConclaveSymbols.speakerWave2
         case .camera: return ConclaveSymbols.video
         case .screenSharing: return ConclaveSymbols.rectangleOnRectangle
+        case .captions: return ConclaveSymbols.captionsBubble
         case .voiceMessages: return ConclaveSymbols.waveform
         case .notifications: return ConclaveSymbols.bell
         case .connection: return ConclaveSymbols.wifi
@@ -109,6 +110,7 @@ private struct SettingsRowValue: View {
 
 private struct SettingsControlRow: View {
     let row: SettingsRowID
+    let showsSymbol: Bool
     let settings: SettingsPresenter
 
     var body: some View {
@@ -156,8 +158,10 @@ private struct SettingsControlRow: View {
     }
 
     private func toggle(_ isOn: Bool, set: @escaping (Bool) -> Void) -> some View {
-        Toggle(SettingsCopy.rowTitle(row), isOn: Binding(get: { isOn }, set: { set($0) }))
-            .accessibilityIdentifier("settings.row." + row.rawValue)
+        Toggle(isOn: Binding(get: { isOn }, set: { set($0) })) {
+            ConclaveRowLabel(title: SettingsCopy.rowTitle(row), symbol: showsSymbol ? SettingsRowSymbols.symbol(row) : nil)
+        }
+        .accessibilityIdentifier("settings.row." + row.rawValue)
     }
 }
 
