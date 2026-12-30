@@ -158,8 +158,8 @@ export class GameSession {
     return this.pendingJoiners.some((player) => player.id === playerId);
   }
 
-  private getLateJoinPhases(now: number = Date.now()): string[] {
-    const phases = this.module.lateJoinPhases;
+  private phasesSeatingPendingJoiners(now: number = Date.now()): string[] {
+    const phases = this.module.seatPendingJoinersOnPhaseEntry;
     if (!phases) return [];
     if (typeof phases === "function") {
       return phases(this.state, this.context(now));
@@ -188,7 +188,7 @@ export class GameSession {
       this.activePlayers.push({ id: player.id, name: player.name });
       return { ok: true };
     }
-    if (this.getLateJoinPhases().length === 0) {
+    if (this.phasesSeatingPendingJoiners().length === 0) {
       return { ok: false, error: "This game does not support joining mid-game" };
     }
     if (
@@ -203,7 +203,7 @@ export class GameSession {
 
   private seatPendingIfBoundary(previousPhase: string): void {
     if (this.pendingJoiners.length === 0 || this.finished) return;
-    const phases = this.getLateJoinPhases();
+    const phases = this.phasesSeatingPendingJoiners();
     if (phases.length === 0) return;
     const phase = this.module.getPhase(this.state);
     if (phase === previousPhase || !phases.includes(phase)) return;
@@ -338,7 +338,7 @@ export class GameSession {
 
   getPublicState(now: number = Date.now()): Omit<GamePublicState, "instanceId"> {
     const ctx = this.context(now);
-    const lateJoinPhases = this.getLateJoinPhases(now);
+    const seatingPhases = this.phasesSeatingPendingJoiners(now);
     return {
       gameId: this.module.id,
       name: this.module.name,
@@ -353,7 +353,7 @@ export class GameSession {
       canJoinLate:
         !this.finished &&
         (this.module.getPhase(this.state) === "lobby" ||
-          lateJoinPhases.length > 0) &&
+          seatingPhases.length > 0) &&
         this.players.length + this.pendingJoiners.length <
           this.module.maxPlayers,
     };

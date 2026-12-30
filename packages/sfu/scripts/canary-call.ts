@@ -13,7 +13,7 @@ import type {
 import { io, type Socket } from "socket.io-client";
 import { MediaStreamTrack, RtpHeader, RtpPacket } from "werift";
 import { createDummyRegister, installPolyfill } from "werift/polyfill";
-import { asArray, asRecord, readBoolean, readString } from "../utilities/untrusted.js";
+import { asUnknownArray, asRecord, readBoolean, readString } from "../utilities/untrusted.js";
 
 // A real two-person call against one SFU instance, with no browser: two
 // clients join one room, each publishes Opus audio and consumes the other's,
@@ -110,7 +110,7 @@ const request = (socket: Socket, event: string, payload?: object): Promise<Recor
 // The SFU announces its public address. The canary runs on the same host, so
 // it reaches the transport on loopback (the SFU listens on 0.0.0.0).
 const transportOptions = (response: Record<string, unknown>): TransportOptions => {
-  const candidates = (asArray(response.iceCandidates) ?? [])
+  const candidates = (asUnknownArray(response.iceCandidates) ?? [])
     .map(asRecord)
     .filter((candidate) => readString(candidate, "protocol") === "udp")
     .map((candidate) => ({ ...candidate, address: candidateIp, ip: candidateIp }));

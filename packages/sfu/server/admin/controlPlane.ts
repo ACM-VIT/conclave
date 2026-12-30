@@ -27,7 +27,7 @@ import {
 } from "../webinarNotifications.js";
 import { getSocketContext, type ConnectionContext } from "../socket/context.js";
 import { emitChatHistorySnapshot } from "../socket/handlers/chatHistory.js";
-import { registerAdminHandlers } from "../socket/handlers/adminHandlers.js";
+import { bindAdminListenersOncePerSocket } from "../socket/handlers/adminHandlers.js";
 import { emitToHost, emitToHosts } from "./hostOnlyEvents.js";
 import { DECISION_RECORD_FULL, isSuperAdminClient } from "./moderation.js";
 import { Logger } from "../../utilities/loggers.js";
@@ -181,7 +181,7 @@ const activateHostSeat = (room: Room, seat: Admin, joining: ConnectionContext | 
   if (seatContext) {
     seatContext.currentClient = seat;
     seatContext.currentRoom = room;
-    registerAdminHandlers(seatContext, { roomId });
+    bindAdminListenersOncePerSocket(seatContext, { roomId });
   }
   if (joining) return;
   emitToHost(seat, "pendingUsersSnapshot", { users: toPendingUserSnapshots(room), roomId });

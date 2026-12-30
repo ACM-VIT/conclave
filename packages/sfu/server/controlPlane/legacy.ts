@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { Logger } from "../../utilities/loggers.js";
-import { asArray, asRecord } from "../../utilities/untrusted.js";
+import { asUnknownArray, asRecord } from "../../utilities/untrusted.js";
 import type { RedisPersistenceClient } from "../redisPersistence.js";
 import {
   normalizeStoredCalendar,
@@ -91,10 +91,10 @@ const schedulingSize = (raw: RawScheduling): number =>
 const snapshotScheduling = (value: unknown): RawScheduling => {
   const snapshot = asRecord(value);
   return {
-    profiles: [...(asArray(snapshot.profiles) ?? [])],
-    availability: [...(asArray(snapshot.availability) ?? [])],
-    eventTypes: [...(asArray(snapshot.eventTypes) ?? [])],
-    calendars: [...(asArray(snapshot.calendars) ?? [])],
+    profiles: [...(asUnknownArray(snapshot.profiles) ?? [])],
+    availability: [...(asUnknownArray(snapshot.availability) ?? [])],
+    eventTypes: [...(asUnknownArray(snapshot.eventTypes) ?? [])],
+    calendars: [...(asUnknownArray(snapshot.calendars) ?? [])],
     tombstones: new Map(),
   };
 };
@@ -145,7 +145,7 @@ const sqliteScheduling = (path: string): RawScheduling | null =>
   });
 
 const listOf = (text: string, where: string): unknown[] => {
-  const entries = asArray(parseJson(text, where));
+  const entries = asUnknownArray(parseJson(text, where));
   if (!entries) throw new Error(`Legacy control-plane data in ${where} is not a list.`);
   return [...entries];
 };

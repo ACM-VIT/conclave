@@ -157,9 +157,10 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
       try {
         const host = member.client instanceof Admin;
         const env = readAiEnvironment(process.env);
-        const selectModel =
+        const modelIsOnlySuggested = typeof data.apiKey === "string";
+        const applyRequestedModel =
           typeof data.model === "string" &&
-          (typeof data.apiKey !== "string" ||
+          (!modelIsOnlySuggested ||
             !member.room.aiCredentials.hasAssistantModelSelection);
         if (
           data.model !== undefined &&
@@ -173,7 +174,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         if (data.model !== undefined && data.remove === true) {
           throw new Error("Remove a key or change its model separately.");
         }
-        if (selectModel && !host && getProviderApiKey(env, data.provider)) {
+        if (applyRequestedModel && !host && getProviderApiKey(env, data.provider)) {
           throw new Error("Only a host can change deployment-backed models.");
         }
         if (data.remove === true)
@@ -193,7 +194,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           );
         else if (typeof data.model !== "string")
           throw new Error("Enter an API key.");
-        if (selectModel && typeof data.model === "string") {
+        if (applyRequestedModel && typeof data.model === "string") {
           member.room.aiCredentials.setModel(
             data.model,
             member.client.id,

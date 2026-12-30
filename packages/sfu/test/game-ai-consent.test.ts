@@ -17,7 +17,8 @@ import { registerGameHandlers } from "../server/socket/handlers/gameHandlers.js"
 import { registerRoomAiHandlers } from "../server/socket/handlers/roomAiHandlers.js";
 
 type DecisionCall = Parameters<typeof runDecisionBatches>[0];
-const { decide, writeQuestions } = vi.hoisted(() => ({
+const { captureGameEvent, decide, writeQuestions } = vi.hoisted(() => ({
+  captureGameEvent: vi.fn(),
   decide: vi.fn<(call: DecisionCall) => Promise<object>>(),
   writeQuestions: vi.fn(),
 }));
@@ -28,6 +29,10 @@ vi.mock("@conclave/ai/decisions", async (original) => ({
 vi.mock("@conclave/ai/server", async (original) => ({
   ...(await original<typeof import("@conclave/ai/server")>()),
   generateAiText: writeQuestions,
+}));
+vi.mock("../server/analytics/posthog.js", async (original) => ({
+  ...(await original<typeof import("../server/analytics/posthog.js")>()),
+  captureGameEvent,
 }));
 vi.mock("../server/socket/rateLimit.js", () => ({
   takeToken: () => true,
@@ -151,6 +156,7 @@ beforeEach(() => {
   vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("TYPESAFE_API_KEY", "");
   vi.stubEnv("CLOUDFLARE_AI_API_KEY", "abc123def456:token");
+  captureGameEvent.mockReset();
   decide.mockReset().mockResolvedValue(judged);
   writeQuestions.mockReset().mockRejectedValue(new Error("fixture"));
 });
@@ -206,6 +212,18 @@ describe("a topic for AI made questions", () => {
     await answer("ana", offList, ["typesafe"]);
     expect(JSON.stringify(decide.mock.calls)).toContain("Atlantis");
     expect(seenBy("ana").answer?.text).toBe(offList);
+  });
+
+  it("reaches analytics only as a yes or no", async () => {
+    writeQuestions.mockResolvedValue(madeFromTopic);
+    const { longShot } = meeting();
+    await longShot({ topic: "Atlantis", prompts: 3 }, ["openai", "cloudflare"]);
+    const sent = captureGameEvent.mock.calls.map(([event]) => event as { event: string; properties: object });
+    expect(sent.find(({ event }) => event === "game_started")?.properties).toMatchObject({
+      config_prompts: 3,
+      has_topic: true,
+    });
+    expect(JSON.stringify(sent)).not.toContain("Atlantis");
   });
 
   it("is not asked about when the host wrote none", async () => {

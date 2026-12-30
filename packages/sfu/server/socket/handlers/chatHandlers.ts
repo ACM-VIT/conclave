@@ -22,6 +22,7 @@ import {
   MAX_CHAT_IMAGE_BYTES,
   type Room,
 } from "../../../config/classes/Room.js";
+import { parseChatDestination } from "../chatDestination.js";
 import type { ConnectionContext } from "../context.js";
 import { trackConclaveAnswerPacket } from "../conclaveRelayLifecycle.js";
 import { respond } from "./ack.js";
@@ -29,9 +30,6 @@ import { RATE_LIMITS, takeToken } from "../rateLimit.js";
 import { createChatImageUploadToken, resolveChatImageCheck } from "../../chatImages.js";
 import { CONCLAVE_BOT_USER_ID } from "../../constants.js";
 
-const AT_DIRECT_MESSAGE_PATTERN = /^@(\S+)\s+([\s\S]+)$/;
-const DM_COMMAND_PATTERN = /^\/dm\s+(\S+)\s+([\s\S]+)$/i;
-const CONCLAVE_MENTION_PATTERN = /(^|\s)@conclave\b/i;
 const CONCLAVE_BOT_DISPLAY_NAME = "Conclave";
 const MAX_CONCLAVE_CONTENT_LENGTH = AI_GENERATION_LIMITS.relayContentChars;
 const MAX_CONCLAVE_REASONING_LENGTH = AI_GENERATION_LIMITS.relayReasoningChars;
@@ -48,11 +46,6 @@ const CONCLAVE_TASK_KINDS = new Set([
 ]);
 const CONCLAVE_AUTH_TOKEN_TTL_SECONDS = 5 * 60;
 
-const isConclaveMention = (content: string): boolean =>
-  CONCLAVE_MENTION_PATTERN.test(content.trim());
-const TRAILING_MENTION_PUNCTUATION_PATTERN = /[,:;.!?]+$/;
-const DIRECT_MESSAGE_USAGE_ERROR =
-  "Use private messages as @username <message> or /dm <username> <message>.";
 const MAX_GIF_TITLE_LENGTH = 140;
 const MAX_GIF_URL_LENGTH = 2048;
 const MAX_REPLY_CONTENT_LENGTH = 280;
@@ -513,43 +506,6 @@ const createConclaveAuthorizationToken = (options: {
     },
   );
 
-const parseDirectMessageIntent = (
-  content: string,
-):
-  | { targetToken: string; messageBody: string }
-  | { error: string }
-  | null => {
-  const trimmed = content.trim();
-  const isAtDirectMessage = trimmed.startsWith("@");
-  const isDmCommand = /^\/dm\b/i.test(trimmed);
-  if (!isAtDirectMessage && !isDmCommand) {
-    return null;
-  }
-
-  const match = isAtDirectMessage
-    ? trimmed.match(AT_DIRECT_MESSAGE_PATTERN)
-    : trimmed.match(DM_COMMAND_PATTERN);
-  if (!match) {
-    return {
-      error: DIRECT_MESSAGE_USAGE_ERROR,
-    };
-  }
-
-  const rawTarget = match[1]?.trim() || "";
-  const messageBody = match[2]?.trim() || "";
-  const targetToken = rawTarget
-    .replace(/^@+/, "")
-    .replace(TRAILING_MENTION_PUNCTUATION_PATTERN, "");
-
-  if (!targetToken || !messageBody) {
-    return {
-      error: DIRECT_MESSAGE_USAGE_ERROR,
-    };
-  }
-
-  return { targetToken, messageBody };
-};
-
 const resolveDirectMessageTarget = (
   room: Room,
   senderUserId: string,
@@ -784,25 +740,23 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           return;
         }
 
-        const directMessageIntent = isConclaveMention(content)
-          ? null
-          : parseDirectMessageIntent(content);
-        if (directMessageIntent && "error" in directMessageIntent) {
-          rejectMessage(directMessageIntent.error);
+        const destination = parseChatDestination(content);
+        if (destination.kind === "malformedDirectMessage") {
+          rejectMessage(destination.error);
           return;
         }
 
-        if (directMessageIntent && !room.isDmEnabled) {
+        if (destination.kind === "directMessage" && !room.isDmEnabled) {
           rejectMessage("Private messages are disabled by the host.");
           return;
         }
 
         let dmTarget: { userId: string; displayName: string } | null = null;
-        if (directMessageIntent) {
+        if (destination.kind === "directMessage") {
           const resolvedTarget = resolveDirectMessageTarget(
             room,
             sender.id,
-            directMessageIntent.targetToken,
+            destination.targetToken,
           );
           if ("error" in resolvedTarget) {
             rejectMessage(resolvedTarget.error);
@@ -822,8 +776,8 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         }
         const replyTo = normalizedReply.replyTo;
 
-        let messageContent = directMessageIntent
-          ? directMessageIntent.messageBody
+        let messageContent = destination.kind === "directMessage"
+          ? destination.messageBody
           : content;
         if (!messageContent && gif) {
           messageContent = gif.title;
@@ -833,7 +787,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         }
 
         const isTtsMessage =
-          !directMessageIntent && /^\/tts(\s|$)/i.test(messageContent);
+          destination.kind !== "directMessage" && /^\/tts(\s|$)/i.test(messageContent);
         if (isTtsMessage) {
           if (room.isTtsDisabled) {
             rejectMessage("TTS is disabled by the host in this room.");
@@ -955,7 +909,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
           .find((message) => message.id === questionMessageId);
         const hasPublicQuestionMessage =
           questionMessage?.userId === sender.id &&
-          isConclaveMention(questionMessage.content);
+          parseChatDestination(questionMessage.content).kind === "publicAssistant";
         if (!hasPublicQuestionMessage) {
           respond(callback, {
             error: "Conclave answers must be tied to a public @Conclave question",
@@ -1035,7 +989,7 @@ export const registerChatHandlers = (context: ConnectionContext): void => {
         ...(packet.tasks?.length ? { tasks: packet.tasks } : {}),
         ...(packet.errored ? { errored: true } : {}),
       });
-      trackConclaveAnswerPacket(context.activeConclaveAnswers, packet);
+      trackConclaveAnswerPacket(context.unfinishedConclaveAnswers, packet);
 
       if (
         packet.done &&

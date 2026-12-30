@@ -809,7 +809,7 @@ const longShotRules: GameModule<LongShotState> = {
   maxPlayers: 24,
   tickMs: 250,
   hasLeaderboard: true,
-  lateJoinPhases: (state) => (state.mode === "classic" ? ["ready"] : []),
+  seatPendingJoinersOnPhaseEntry: (state) => (state.mode === "classic" ? ["ready"] : []),
   options: [
     GAME_CONTENT_TOPIC_OPTION,
     {
