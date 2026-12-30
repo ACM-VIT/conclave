@@ -25,17 +25,18 @@ internal fun MessageNotificationsItem(identifier: String) {
         channelOff -> conclaveString("sys_notif_messages_channel_off")
         else -> null
     }
-    SettingsSwitchItem(
+    GroupedSwitchRow(
         conclaveString("set_message_notifications"),
         snapshot.messageNotificationsOn,
         identifier,
-        enabled = !snapshot.isRequesting && !off,
         note = note,
+        icon = settingsRowIcon(SettingsRowID.messageNotifications),
+        enabled = !snapshot.isRequesting && !off,
     ) { on -> notifications.setMessageNotifications(on) }
     if (off || channelOff) {
-        SettingsNavItem(conclaveString("ds_open_settings"), null, "$identifier.openSettings") {
+        GroupedActionRow(conclaveString("ds_open_settings"), "$identifier.openSettings", icon = ConclaveIcons.SettingsFill1, onClick = {
             notifications.openSystemSettings(channel = if (channelOff) LocalNotificationChannel.messages.rawValue else "")
-        }
+        })
     }
 }
 
@@ -44,14 +45,16 @@ internal fun CallNotificationStatusItem(identifier: String) {
     val notifications = SystemNotifications.shared
     val snapshot = notifications.snapshot
     LaunchedEffect(Unit) { notifications.refreshStatus() }
+    val title = conclaveString("sys_call_notif_title")
+    val icon = settingsRowIcon(SettingsRowID.callNotification)
     if (snapshot.callNotificationOn) {
-        ConclaveValueRow(conclaveString("sys_call_notif_title"), conclaveString("sys_call_notif_on"), identifier)
+        GroupedValueRow(title, conclaveString("sys_call_notif_on"), identifier, icon)
         return
     }
-    SettingsNavItem(conclaveString("sys_call_notif_title"), conclaveString("sys_call_notif_off"), identifier) {
+    GroupedActionRow(title, identifier, value = conclaveString("sys_call_notif_off"), icon = icon, onClick = {
         val channel = if (snapshot.permission == NotificationPermissionState.granted) NotificationChannelMigrationPolicy.channelId else ""
         notifications.openSystemSettings(channel = channel)
-    }
+    })
 }
 
 @Composable

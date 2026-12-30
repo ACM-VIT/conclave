@@ -7,9 +7,9 @@ import android.content.Intent
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,10 +37,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import java.util.Date
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import skip.ui.UIApplication
-import java.util.Date
 
 internal object MeetingDetailsPages {
     const val HOST_CONTROLS = "hostControls"
@@ -147,6 +147,7 @@ internal fun MeetingDetailsPage(
         hideMiniTileWithIme = true,
         isNested = pages?.isNested == true,
         onBack = { pages?.pop() },
+        largeTitle = top != null,
     ) { reservation ->
         when {
             top == MeetingDetailsPages.SETTINGS && settings != null -> SettingsAttendeeContent(settings, reservation, snackbar,
@@ -457,12 +458,16 @@ private fun MeetingDetailsAttendeeSettings(reservation: PaddingValues, onPush: (
     val versionTitle = conclaveString("set_version")
     val about = conclaveString("set_about")
     LazyColumn(Modifier.fillMaxSize().testTag("meetingInfo.page.settings"), contentPadding = reservation) {
-        item(key = "about") { ConclaveSectionHeader(title = about, identifier = "meetingInfo.settings.about") }
-        items(LegalPage.allCases.toList(), key = { it.rawValue }) { page ->
-            ConclaveNavigationRow(title = conclaveString(legalPageTitleName(page)), identifier = "meetingInfo.settings.${page.rawValue}",
-                onClick = { onPush(MeetingDetailsPages.legal(page)) })
+        item(key = "about") { GroupedRowHeader(title = about, identifier = "meetingInfo.settings.about", opensPage = true) }
+        groupedRows {
+            for (page in LegalPage.allCases) {
+                row(page.rawValue, "action") {
+                    GroupedActionRow(conclaveString(legalPageTitleName(page)), "meetingInfo.settings.${page.rawValue}",
+                        { onPush(MeetingDetailsPages.legal(page)) }, icon = legalPageIcon(page))
+                }
+            }
+            row("version", "value") { GroupedValueRow(versionTitle, version, "meetingInfo.settings.version", ConclaveIcons.InfoFill1) }
         }
-        item(key = "version") { ConclaveValueRow(title = versionTitle, value = version, identifier = "meetingInfo.settings.version") }
     }
 }
 

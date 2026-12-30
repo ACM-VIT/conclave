@@ -4,8 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -15,26 +13,22 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -91,6 +85,7 @@ internal fun SettingsPage(
         hideMiniTileWithIme = true,
         isNested = pages?.isNested == true,
         onBack = { pages?.pop() },
+        largeTitle = true,
     ) { reservation ->
 
         CompositionLocalProvider(LocalSettingsPresentationId provides request.presentationID) {
@@ -171,9 +166,10 @@ internal fun AppSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier
     val stack = rememberSaveable(saver = settingsStackSaver) { mutableStateListOf<String>() }
     val snackbar = remember { SnackbarHostState() }
     val scheme = MaterialTheme.colorScheme
-    val layoutDirection = LocalLayoutDirection.current
     val top = stack.lastOrNull()
     val route = settingsRouteForKey(top)
+    val title = settingsPageTitle(route)
+    val titleScroll = rememberPageTitleScroll(title)
     DisposableEffect(Unit) {
         settings.panelDidOpen()
         onDispose { settings.panelDidClose() }
@@ -182,31 +178,26 @@ internal fun AppSettingsScreen(onBack: () -> Unit, modifier: Modifier = Modifier
         stack.removeAt(stack.size - 1)
     }
     Scaffold(
-        modifier = modifier.fillMaxSize().testTag("settings.appScope"),
+        modifier = modifier.fillMaxSize().nestedScroll(titleScroll.nestedScrollConnection).testTag("settings.appScope"),
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(settingsPageTitle(route), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.semantics { heading() })
-                },
-                navigationIcon = {
-                    ConclaveIconButton(conclaveString("ds_back"), ConclaveIcons.ArrowBackFill0, "settings.appScope.back",
-                        { if (stack.isNotEmpty()) stack.removeAt(stack.size - 1) else onBack() })
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = scheme.surface),
-            )
+            ConclavePageTitleBar(title, titleScroll, navigationIcon = {
+                ConclaveIconButton(conclaveString("ds_back"), ConclaveIcons.ArrowBackFill0, "settings.appScope.back",
+                    { if (stack.isNotEmpty()) stack.removeAt(stack.size - 1) else onBack() })
+            })
         },
         snackbarHost = { SnackbarHost(snackbar) },
         containerColor = scheme.surface,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { padding ->
 
-        val body = PaddingValues(start = padding.calculateStartPadding(layoutDirection), top = padding.calculateTopPadding(),
-            end = padding.calculateEndPadding(layoutDirection), bottom = 0.dp)
-        val reservation = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp)
+        val body = remember(padding) { PaddingAboveBottom(padding) }
+        val bottomInset by remember(padding) { derivedStateOf { padding.calculateBottomPadding() } }
+        val reservation = PaddingValues(bottom = bottomInset + 16.dp)
         Box(Modifier.fillMaxSize().padding(body), contentAlignment = Alignment.TopCenter) {
             Box(Modifier.fillMaxSize().widthIn(max = 640.dp)) {
-                SettingsPageContent(settings, null, null, top, reservation, snackbar, onPush = { stack.add(it) })
+                PageTitleContent(titleScroll, title) {
+                    SettingsPageContent(settings, null, null, top, reservation, snackbar, onPush = { stack.add(it) })
+                }
             }
         }
     }

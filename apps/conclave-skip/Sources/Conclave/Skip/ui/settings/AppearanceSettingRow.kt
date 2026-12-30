@@ -1,6 +1,5 @@
 package conclave.module
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -10,9 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,13 +31,8 @@ internal fun AppearanceSettingRow() {
     val choices = listOf(AppearanceMode.system, AppearanceMode.light, AppearanceMode.dark)
     val labels = listOf(conclaveString("appearance_system"), conclaveString("appearance_light"), conclaveString("appearance_dark"))
     val title = conclaveString("appearance_title")
-    ListItem(
-        headlineContent = { Text(title) },
-        supportingContent = { Text(labels[choices.indexOf(mode)]) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { isChoosing = true }
-            .testTag("settings.appearance"),
-    )
+    GroupedActionRow(title, "settings.appearance", value = labels[choices.indexOf(mode)], icon = settingsRowIcon(SettingsRowID.appearance),
+        onClick = { isChoosing = true })
     if (isChoosing) {
         AlertDialog(
             onDismissRequest = { isChoosing = false },

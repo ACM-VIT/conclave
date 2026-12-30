@@ -180,20 +180,20 @@ class SettingsTranscriptBridgeTests {
     }
 
     @Test
-    fun listItemsPutAHeaderOverNamedGroupsAndADividerBetweenUnnamedOnes() {
+    fun listItemsPutAHeaderOverNamedGroupsAndAGapBetweenUnnamedOnes() {
         val caps = SettingsRowCapabilities.make(hostAlertSounds = true, messageNotifications = true)
         val host = layout(SettingsScope.call, attendee = false, host = true, platform = SettingsPlatform.android, caps = caps)
         val root = settingsListItems(host.sections(SettingsRoute.root).toList())
         assertEquals(2, root.count { it.kind == SettingsItemKind.Header })
         assertEquals(SettingsItemKind.Header, root.first().kind)
-        assertTrue(root.none { it.kind == SettingsItemKind.Divider })
+        assertTrue(root.none { it.kind == SettingsItemKind.Gap })
         val notifications = settingsListItems(host.sections(SettingsRoute.notifications).toList())
         assertTrue(notifications.all { it.kind == SettingsItemKind.Row })
         val general = settingsListItems(host.sections(SettingsRoute.general).toList())
-        val divider = general.indexOfFirst { it.kind == SettingsItemKind.Divider }
-        assertEquals(1, general.count { it.kind == SettingsItemKind.Divider })
-        assertEquals(SettingsRowID.captionStyle, general[divider - 1].row)
-        assertEquals(SettingsRowID.crashReports, general[divider + 1].row)
+        val gap = general.indexOfFirst { it.kind == SettingsItemKind.Gap }
+        assertEquals(1, general.count { it.kind == SettingsItemKind.Gap })
+        assertEquals(SettingsRowID.captionStyle, general[gap - 1].row)
+        assertEquals(SettingsRowID.crashReports, general[gap + 1].row)
         for (items in listOf(root, notifications, general)) assertEquals(items.size, items.map { it.key }.toSet().size)
     }
 }
