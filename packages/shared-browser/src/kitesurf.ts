@@ -7,15 +7,4 @@ export {
     type KitesurfStatus,
 } from "./kitesurf/kitesurfSession.js";
 export type { PageInput } from "./kitesurf/pageInput.js";
-export { KitesurfManager } from "./KitesurfManager.js";
-export type {
-    BrowserAgentAction,
-    BrowserAgentObservation,
-    BrowserCapabilities,
-    BrowserManager,
-    BrowserServiceConfig,
-    BrowserSession,
-    LaunchBrowserOptions,
-    LaunchBrowserResult,
-    NavigateOptions,
-} from "./types.js";
+export type { BrowserAgentAction, BrowserAgentObservation } from "./types.js";

@@ -218,7 +218,7 @@ test("--check-config runs the same provider and bind checks as startup", async (
     }
     const started = await run({ BROWSER_PROVIDER: "kitesurf" }, []);
     assert.equal(started.code, 1);
-    assert.match(started.output, /refused to start[\s\S]*Kitesurf requires CLOUDFLARE_ACCOUNT_ID/);
+    assert.match(started.output, /refused to start[\s\S]*Kitesurf runs inside the SFU/);
 });
 
 test("the service process listens on loopback and requires the token", async () => {

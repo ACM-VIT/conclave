@@ -580,9 +580,6 @@ importers:
       express:
         specifier: ^5.3.0
         version: 5.3.0(supports-color@11.0.0)
-      puppeteer-core:
-        specifier: ^26.3.0
-        version: 26.3.0
       ws:
         specifier: ^8.23.4
         version: 8.23.4
@@ -611,6 +608,9 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      puppeteer-core:
+        specifier: ^26.3.0
+        version: 26.3.0
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
