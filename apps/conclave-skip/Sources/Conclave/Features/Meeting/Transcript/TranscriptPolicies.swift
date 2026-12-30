@@ -1,9 +1,5 @@
 import Foundation
 
-enum KeyCoverage: String, CaseIterable, Equatable {
-    case unknown, covered, sarvamNeedsOpenAI, needsKeys
-}
-
 enum TranscriptTab: String, CaseIterable, Equatable {
     case transcript, ask, minutes
 }
@@ -42,7 +38,7 @@ enum TranscriptStartKind: String, CaseIterable, Equatable {
 }
 
 enum TranscriptBlurb: String, CaseIterable, Equatable {
-    case turnOn, takeoverCovered, takeoverBringKey, viewOnly
+    case none, turnOn, viewOnly
 }
 
 enum AskRowState: String, CaseIterable, Equatable {
@@ -68,47 +64,6 @@ enum TranscriptAnnouncementKind: String, CaseIterable, Equatable {
 struct TranscriptAnnouncement: Equatable {
     let id: Int
     let kind: TranscriptAnnouncementKind
-}
-
-enum TranscriptKeyPolicy {
-    static func needsProviderKey(provider: TranscriptProvider, openAICovered: Bool, sarvamCovered: Bool) -> Bool {
-        provider == TranscriptProvider.sarvam ? !sarvamCovered : !openAICovered
-    }
-
-    static func needsAssistantKey(provider: TranscriptProvider, openAICovered: Bool) -> Bool {
-        provider == TranscriptProvider.sarvam && !openAICovered
-    }
-
-    static func coverage(provider: TranscriptProvider, keysKnown: Bool, openAICovered: Bool, sarvamCovered: Bool) -> KeyCoverage {
-        if !keysKnown { return KeyCoverage.unknown }
-        let needsProvider = needsProviderKey(provider: provider, openAICovered: openAICovered, sarvamCovered: sarvamCovered)
-        let needsAssistant = needsAssistantKey(provider: provider, openAICovered: openAICovered)
-        if !needsProvider && !needsAssistant { return KeyCoverage.covered }
-        if provider == TranscriptProvider.sarvam && !needsProvider { return KeyCoverage.sarvamNeedsOpenAI }
-        return KeyCoverage.needsKeys
-    }
-
-    static func hasRequiredKeys(provider: TranscriptProvider, keysKnown: Bool, openAICovered: Bool, sarvamCovered: Bool,
-                                providerKey: String, assistantKey: String) -> Bool {
-        if !keysKnown { return false }
-        let providerOK = !needsProviderKey(provider: provider, openAICovered: openAICovered, sarvamCovered: sarvamCovered)
-            || !providerKey.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty
-        let assistantOK = !needsAssistantKey(provider: provider, openAICovered: openAICovered)
-            || !assistantKey.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty
-        return providerOK && assistantOK
-    }
-
-    static func optionsStartExpanded(_ coverage: KeyCoverage) -> Bool {
-        coverage == KeyCoverage.needsKeys || coverage == KeyCoverage.sarvamNeedsOpenAI
-    }
-
-    static func options(provider: TranscriptProvider, assistantModel: String, openAICovered: Bool, sarvamCovered: Bool,
-                        providerKey: String, assistantKey: String) -> TranscriptStartOptions {
-        let needsProvider = needsProviderKey(provider: provider, openAICovered: openAICovered, sarvamCovered: sarvamCovered)
-        let needsAssistant = needsAssistantKey(provider: provider, openAICovered: openAICovered)
-        return TranscriptStartOptions(apiKey: needsProvider ? providerKey : nil, assistantApiKey: needsAssistant ? assistantKey : nil,
-                                      transcriptModel: provider.transcriptModel, qaModel: assistantModel)
-    }
 }
 
 enum TranscriptViewPolicy {
@@ -176,10 +131,9 @@ enum TranscriptViewPolicy {
         phase == LiveNotesPhase.takeoverNeeded ? TranscriptStartKind.takeover : TranscriptStartKind.start
     }
 
-    static func blurb(kind: TranscriptStartKind, coverage: KeyCoverage, isViewOnly: Bool) -> TranscriptBlurb {
+    static func blurb(kind: TranscriptStartKind, isViewOnly: Bool) -> TranscriptBlurb {
         if isViewOnly { return TranscriptBlurb.viewOnly }
-        if kind == TranscriptStartKind.start { return TranscriptBlurb.turnOn }
-        return coverage == KeyCoverage.covered ? TranscriptBlurb.takeoverCovered : TranscriptBlurb.takeoverBringKey
+        return kind == TranscriptStartKind.start ? TranscriptBlurb.turnOn : TranscriptBlurb.none
     }
 
     static func offersStart(phase: LiveNotesPhase, canStart: Bool, canTakeover: Bool, relay: RelayAvailability) -> Bool {

@@ -55,12 +55,6 @@ struct TranscriptSnapshot: Equatable {
     let provider: String
     let assistantModel: String
 
-    let coverage: KeyCoverage
-    let needsProviderKey: Bool
-    let needsAssistantKey: Bool
-    let keysKnown: Bool
-    let openAICovered: Bool
-    let sarvamCovered: Bool
     let stop: StopPhase
     let tabs: [TranscriptTab]
 
@@ -86,8 +80,7 @@ struct TranscriptSnapshot: Equatable {
         revision: 0, phase: LiveNotesPhase.loading, link: TranscriptLink.reconnecting, reconnectAttempt: 0,
         issue: TranscriptIssue.none, issueServerText: "", canStart: false, canTakeover: false, canStop: false, canPause: false,
         canAsk: false, isViewOnly: false, controllerName: "", provider: TranscriptProvider.openAI.rawValue,
-        assistantModel: TranscriptConfiguration.defaultAssistantModel, coverage: KeyCoverage.unknown, needsProviderKey: false,
-        needsAssistantKey: false, keysKnown: false, openAICovered: false, sarvamCovered: false, stop: StopPhase.idle, tabs: [],
+        assistantModel: TranscriptConfiguration.defaultAssistantModel, stop: StopPhase.idle, tabs: [],
         hasContent: false, minutesUpdatedAtMillis: 0.0, minutesUpdating: false, canRefreshMinutes: false,
         offersRecapToChat: false, recap: RecapPhase.idle, catchUpMinutes: 0, relay: RelayAvailability.unknown,
         body: TranscriptBody.loading, status: TranscriptStatusKind.none, host: TranscriptHostKind.none,
@@ -98,9 +91,7 @@ struct TranscriptSnapshot: Equatable {
             revision: next, phase: phase, link: link, reconnectAttempt: reconnectAttempt, issue: issue,
             issueServerText: issueServerText, canStart: canStart, canTakeover: canTakeover, canStop: canStop, canPause: canPause,
             canAsk: canAsk, isViewOnly: isViewOnly, controllerName: controllerName, provider: provider,
-            assistantModel: assistantModel, coverage: coverage, needsProviderKey: needsProviderKey,
-            needsAssistantKey: needsAssistantKey, keysKnown: keysKnown, openAICovered: openAICovered, sarvamCovered: sarvamCovered,
-            stop: stop, tabs: tabs, hasContent: hasContent, minutesUpdatedAtMillis: minutesUpdatedAtMillis,
+            assistantModel: assistantModel, stop: stop, tabs: tabs, hasContent: hasContent, minutesUpdatedAtMillis: minutesUpdatedAtMillis,
             minutesUpdating: minutesUpdating, canRefreshMinutes: canRefreshMinutes, offersRecapToChat: offersRecapToChat,
             recap: recap, catchUpMinutes: catchUpMinutes, relay: relay, body: body, status: status, host: host,
             startKind: startKind, blurb: blurb, offersStart: offersStart, controlsDisabled: controlsDisabled)
@@ -111,28 +102,11 @@ struct TranscriptSnapshot: Equatable {
 
 final class TranscriptDrafts {
     var ask = ""
-    var provider = TranscriptProvider.openAI
-    var assistantModel = TranscriptConfiguration.defaultAssistantModel
-    var providerKey = ""
-    var assistantKey = ""
-    var optionsExpanded = false
-
-    var didSeedOptions = false
 
     init() {}
 
-    func clearKeys() {
-        providerKey = ""
-        assistantKey = ""
-    }
-
     func reset() {
         ask = ""
-        provider = TranscriptProvider.openAI
-        assistantModel = TranscriptConfiguration.defaultAssistantModel
-        optionsExpanded = false
-        didSeedOptions = false
-        clearKeys()
     }
 }
 
@@ -374,6 +348,7 @@ final class TranscriptPresenter {
     let minutes = MinutesModel()
     let drafts = TranscriptDrafts()
     @ObservationIgnored let aiConsent: AIConsentPresenter
+    @ObservationIgnored let roomAI: RoomAIPresenter
 
     @ObservationIgnored var onCommand: ((TranscriptCommand) -> Bool)? = nil
     @ObservationIgnored var now: () -> Double = { Date().timeIntervalSince1970 * 1000.0 }
@@ -396,8 +371,9 @@ final class TranscriptPresenter {
     @ObservationIgnored private var nextAnnouncementId = 0
     @ObservationIgnored private var askTimer: Task<Void, Never>? = nil
 
-    init(aiConsent: AIConsentPresenter) {
+    init(aiConsent: AIConsentPresenter, roomAI: RoomAIPresenter? = nil) {
         self.aiConsent = aiConsent
+        self.roomAI = roomAI ?? RoomAIPresenter()
     }
 
     var hasAskTimer: Bool { askTimer != nil }
@@ -451,13 +427,12 @@ final class TranscriptPresenter {
         default:
             break
         }
-        seedOptionsIfNeeded()
     }
 
     func panelDidClose() {
         isPanelOpen = false
         aiConsent.hostDidClose(AIConsentHost.transcript)
-        drafts.clearKeys()
+        roomAI.hostDidClose(AIConsentHost.transcript)
         if stopPhase == StopPhase.confirming {
             stopPhase = StopPhase.idle
             refresh()
@@ -470,16 +445,18 @@ final class TranscriptPresenter {
     }
 
     @discardableResult
-    func start(options: TranscriptStartOptions, afterConsent: (() -> Void)? = nil) -> Bool {
+    func start() -> Bool {
         let current = snapshot
         guard current.offersStart else { return false }
-        let resume: () -> Void = afterConsent ?? { [weak self] in
-            _ = self?.start(options: options)
+        let resume: () -> Void = { [weak self] in
+            _ = self?.start()
         }
+        guard roomAI.hasKey(for: RoomAIUse.notes, host: AIConsentHost.transcript, carryOn: resume) else { return false }
+        let options = TranscriptStartOptions(transcriptModel: RoomAIPolicy.model(RoomAIFeatureID.transcription, in: roomAI.state),
+                                             qaModel: RoomAIPolicy.model(RoomAIFeatureID.questions, in: roomAI.state))
         guard aiConsent.allowsLiveNotes(options: options, host: AIConsentHost.transcript, proceed: resume) else { return false }
         let kind = current.startKind == TranscriptStartKind.takeover ? TranscriptCommandKind.takeover : TranscriptCommandKind.start
         let accepted = dispatch(TranscriptCommand.make(kind, options: options))
-        if accepted { drafts.clearKeys() }
         refresh()
         return accepted
     }
@@ -567,9 +544,11 @@ final class TranscriptPresenter {
     @discardableResult
     func postRecapToChat() -> Bool {
         guard snapshot.offersRecapToChat, snapshot.recap != RecapPhase.posting else { return false }
-        guard aiConsent.allowsAssistant(host: AIConsentHost.transcript, proceed: { [weak self] in
+        let resume: () -> Void = { [weak self] in
             _ = self?.postRecapToChat()
-        }) else { return false }
+        }
+        guard roomAI.hasKey(for: RoomAIUse.assistant, host: AIConsentHost.transcript, carryOn: resume),
+              aiConsent.allowsAssistant(host: AIConsentHost.transcript, proceed: resume) else { return false }
         return dispatch(TranscriptCommand.make(TranscriptCommandKind.postRecap))
     }
 
@@ -675,17 +654,6 @@ final class TranscriptPresenter {
         armAskTimer()
     }
 
-    private func seedOptionsIfNeeded() {
-        if drafts.didSeedOptions { return }
-        drafts.didSeedOptions = true
-        let current = snapshot
-        drafts.provider = current.providerKind
-        drafts.assistantModel = TranscriptConfiguration.normalizedAssistantModel(current.assistantModel)
-        let coverage = TranscriptKeyPolicy.coverage(provider: drafts.provider, keysKnown: current.keysKnown,
-                                                    openAICovered: current.openAICovered, sarvamCovered: current.sarvamCovered)
-        drafts.optionsExpanded = TranscriptKeyPolicy.optionsStartExpanded(coverage)
-    }
-
     private func resetCallLocal() {
         drafts.reset()
         stopPhase = StopPhase.idle
@@ -717,11 +685,6 @@ final class TranscriptPresenter {
         let isController = !state.controllerUserId.isEmpty && state.controllerUserId == inputs.localUserId
         let canStop = TranscriptViewPolicy.canStop(capability: state.canStop, isController: isController, phase: phase)
         let canPause = TranscriptViewPolicy.canPause(canStop: canStop, phase: phase)
-        let keysKnown = state.providerKeyAvailabilityKnown
-        let openAICovered = state.globalOpenAIKeyAvailable
-        let sarvamCovered = state.globalSarvamKeyAvailable
-        let coverage = TranscriptKeyPolicy.coverage(provider: provider, keysKnown: keysKnown, openAICovered: openAICovered,
-                                                    sarvamCovered: sarvamCovered)
         let body = TranscriptViewPolicy.body(phase: phase, relay: state.relay)
         let tabs = TranscriptViewPolicy.tabs(body: body, canAsk: state.canAsk)
         let status = TranscriptViewPolicy.status(phase: phase, link: link)
@@ -737,11 +700,7 @@ final class TranscriptPresenter {
             revision: snapshot.revision, phase: phase, link: link, reconnectAttempt: state.failedAttempts, issue: issue,
             issueServerText: state.issueServerText, canStart: state.canStart, canTakeover: state.canTakeover, canStop: canStop,
             canPause: canPause, canAsk: state.canAsk, isViewOnly: isViewOnly, controllerName: state.controllerName ?? "",
-            provider: provider.rawValue, assistantModel: state.sessionQaModel, coverage: coverage,
-            needsProviderKey: TranscriptKeyPolicy.needsProviderKey(provider: provider, openAICovered: openAICovered,
-                                                                   sarvamCovered: sarvamCovered),
-            needsAssistantKey: TranscriptKeyPolicy.needsAssistantKey(provider: provider, openAICovered: openAICovered),
-            keysKnown: keysKnown, openAICovered: openAICovered, sarvamCovered: sarvamCovered, stop: stopPhase, tabs: tabs,
+            provider: provider.rawValue, assistantModel: state.sessionQaModel, stop: stopPhase, tabs: tabs,
             hasContent: state.hasContent, minutesUpdatedAtMillis: state.minutes.updatedAt, minutesUpdating: minutesUpdating,
             canRefreshMinutes: MinutesPolicy.canRefresh(canAsk: state.canAsk, phase: phase),
             offersRecapToChat: RecapPolicy.offersRecap(canPostToChat: inputs.canPostToChat, phase: phase, hasContent: state.hasContent),
@@ -751,7 +710,7 @@ final class TranscriptPresenter {
             relay: state.relay, body: body, status: status,
             host: TranscriptViewPolicy.host(phase: phase, controllerName: state.controllerName ?? "",
                                             controllerUserId: state.controllerUserId, localUserId: inputs.localUserId),
-            startKind: startKind, blurb: TranscriptViewPolicy.blurb(kind: startKind, coverage: coverage, isViewOnly: isViewOnly),
+            startKind: startKind, blurb: TranscriptViewPolicy.blurb(kind: startKind, isViewOnly: isViewOnly),
             offersStart: TranscriptViewPolicy.offersStart(phase: phase, canStart: state.canStart, canTakeover: state.canTakeover,
                                                           relay: state.relay),
             controlsDisabled: TranscriptViewPolicy.controlsDisabled(status: status, stop: stopPhase))

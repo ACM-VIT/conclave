@@ -137,7 +137,7 @@ struct TRN2TranscriptPanelTests {
         let viewOnly = fixture(.viewOnly).presenter.snapshot
         #expect(viewOnly.body == .startCard && viewOnly.isViewOnly && !viewOnly.offersStart && viewOnly.blurb == .viewOnly)
         let takeover = fixture(.takeover).presenter.snapshot
-        #expect(takeover.startKind == .takeover && takeover.offersStart && takeover.blurb == .takeoverBringKey)
+        #expect(takeover.startKind == .takeover && takeover.offersStart && takeover.blurb == .none)
         let controller = fixture(.liveController).presenter.snapshot
         #expect(controller.body == .content && controller.status == .live && controller.host == .you)
         #expect(controller.canPause && controller.canStop && controller.tabs == [.transcript, .ask, .minutes])
@@ -292,9 +292,8 @@ struct TRN2TranscriptPanelTests {
         presenter.select(.minutes)
         presenter.select(.ask)
         #expect(presenter.drafts.ask == "half a question")
-        presenter.drafts.providerKey = "sk-test"
         presenter.panelDidClose()
-        #expect(presenter.drafts.ask == "half a question" && presenter.drafts.providerKey.isEmpty, "keys clear on close")
+        #expect(presenter.drafts.ask == "half a question")
     }
 
     @Test func minutesSectionsStatusAndRefresh() throws {
@@ -343,34 +342,36 @@ struct TRN2TranscriptPanelTests {
         #expect(minutes.contains("## Action Items") && minutes.contains("- Send the deck to the design group (Avery Lee - Friday)"))
     }
 
-    @Test func keyCoverageFollowsTheWebStartCard() {
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: false, openAICovered: true, sarvamCovered: true) == .unknown)
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: true, openAICovered: true, sarvamCovered: false) == .covered)
-        #expect(TranscriptKeyPolicy.coverage(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true) == .sarvamNeedsOpenAI)
-        #expect(TranscriptKeyPolicy.coverage(provider: .openAI, keysKnown: true, openAICovered: false, sarvamCovered: true) == .needsKeys)
-        #expect(!TranscriptKeyPolicy.hasRequiredKeys(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true,
-                                                     providerKey: "", assistantKey: " "))
-        #expect(TranscriptKeyPolicy.hasRequiredKeys(provider: .sarvam, keysKnown: true, openAICovered: false, sarvamCovered: true,
-                                                    providerKey: "", assistantKey: "sk"))
-        let options = TranscriptKeyPolicy.options(provider: .sarvam, assistantModel: "gpt-5.6-luna", openAICovered: false,
-                                                  sarvamCovered: true, providerKey: "unused", assistantKey: "sk")
-        #expect(options.apiKey == nil && options.assistantApiKey == "sk" && options.transcriptModel == "saaras:v3"
-                && options.qaModel == "gpt-5.6-luna")
-        #expect(TranscriptKeyPolicy.optionsStartExpanded(.needsKeys) && !TranscriptKeyPolicy.optionsStartExpanded(.covered))
-    }
-
-    @Test func startUsesTheOptionsAndClearsTheKeys() {
+    @Test func startGoesOutAtOnceWhenEveryKeyIsThere() {
         let driver = fixture(.idle)
         let presenter = driver.presenter
-        presenter.drafts.providerKey = "sk"
-        #expect(presenter.start(options: TranscriptStartOptions()))
-        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live && presenter.drafts.providerKey.isEmpty)
+        #expect(presenter.start())
+        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live)
         #expect(presenter.announcement?.kind == .started)
         let takeover = fixture(.takeover)
-        #expect(takeover.presenter.start(options: TranscriptStartOptions(apiKey: "sk")))
+        #expect(takeover.presenter.start())
         #expect(takeover.presenter.callLog == ["takeover"])
         let relay = fixture(.relayUnavailable)
-        #expect(!relay.presenter.start(options: TranscriptStartOptions()) && relay.presenter.callLog.isEmpty)
+        #expect(!relay.presenter.start() && relay.presenter.callLog.isEmpty)
+    }
+
+    @Test func startingAgainAfterSomeoneElsesNotesAsksForAKeyAndCarriesOn() async throws {
+        let keys = RoomAIPresenter()
+        keys.applyRoom(RoomAIState())
+        keys.perform = { _ in RoomAIConfigureResponse(state: RoomAIState(openai: RoomAIKey(source: "room", ownerId: "me")), error: nil) }
+        let driver = TranscriptFixtureDriver(fixture: .liveFollower,
+                                             presenter: TranscriptPresenter(aiConsent: AIConsentFixtures.accepted(), roomAI: keys))
+        driver.state.applyCapabilities(start: true, takeover: true, stop: false, ask: true)
+        driver.state.sessionStatus = "ended"
+        let transcript = driver.presenter
+        #expect(transcript.snapshot.status == .ended && transcript.snapshot.offersStart)
+        #expect(!transcript.start() && transcript.callLog.isEmpty)
+        let request = try #require(keys.request(on: .transcript))
+        request.editor.editKey("sk-abcdefghijklmnop")
+        await keys.addRequestedKey()
+        #expect(keys.request == nil && transcript.callLog.isEmpty, "the sheet closes first")
+        keys.requestDidClose()
+        #expect(transcript.callLog == ["start"])
     }
 
     @Test func liveNotesFailedPublishesOncePerSession() {
@@ -515,7 +516,7 @@ struct TRN2TranscriptPanelTests {
         #expect(AskRowPolicy.state(status: .streaming, answer: "x", isUnsent: false, isTimedOut: true, settledError: false) == .timedOut)
         #expect(AskRowPolicy.state(status: .error, answer: "", isUnsent: true, isTimedOut: false, settledError: false) == .notSent)
         #expect(TranscriptTab.allCases.count == 3 && StopPhase.allCases.count == 4 && RecapPhase.allCases.count == 4
-                && KeyCoverage.allCases.count == 4 && AskRowState.allCases.count == 6 && MinutesSection.allCases.count == 6)
+                && AskRowState.allCases.count == 6 && MinutesSection.allCases.count == 6)
     }
 }
 #endif
