@@ -91,7 +91,7 @@ test("a row in a long paragraph is found with few marks", () => {
     let layouts = 0;
     const measure: Measure = (line, offsets) => {
         layouts += 1;
-        assert.ok(offsets.length <= 52);
+        assert.ok(offsets.length <= 202);
         return inBoxOf(8)(line, offsets);
     };
     const at = 14 * 1_500;
@@ -130,4 +130,24 @@ test("a very long word costs no more than its length", () => {
     assert.equal(erasedTo(`b ${long}`, 1, "Delete", false), 40_002);
     assert.equal(erasedTo(" ".repeat(40_000), 40_000, "Backspace", false), 0);
     assert.ok(performance.now() - started < 500);
+});
+
+test("a letter with very many accents does not hold up a key", () => {
+    const down = { key: "ArrowDown", byWord: false, isExtending: false, isMultiline: true };
+    for (const accents of [30, 60, 300]) {
+        const value = `x\na${"\u0301".repeat(accents)}`;
+        const next = moveCaret(value, { anchor: 1, focus: 1 }, down, (_line, offsets) =>
+            offsets.map((at) => ({ row: 0, x: at === 0 ? 0 : 1 })),
+        );
+        assert.equal(next?.focus, value.length);
+    }
+});
+
+test("up and down find their column in a row that runs both ways", () => {
+    const row = `aaa ${"\u05d0".repeat(9)} ${"z".repeat(64)}`;
+    const measure: Measure = (line, offsets) =>
+        offsets.map((at) => ({ row: 0, x: line === row && at >= 4 && at < 13 ? 17 - at : at }));
+    const down = { key: "ArrowDown", byWord: false, isExtending: false, isMultiline: true };
+    const next = moveCaret(`abcdefgh\n${row}`, { anchor: 5, focus: 5 }, down, measure);
+    assert.equal(next?.focus, 9 + 12);
 });

@@ -13,6 +13,7 @@ export type CaretKey = {
 
 const NEARBY = 64;
 const MARKS = 24;
+const ROW = 200;
 
 export const byColumn: Measure = (_line, offsets) => offsets.map((x) => ({ row: 0, x }));
 
@@ -57,9 +58,9 @@ const lineEnd = (value: string, at: number): number => {
     return end === -1 ? value.length : end;
 };
 
-const marksBetween = (line: string, low: number, high: number): number[] => {
+const marksBetween = (line: string, low: number, high: number, count = MARKS): number[] => {
     const marks = [low];
-    const step = Math.max(1, (high - low) / MARKS);
+    const step = Math.max(1, (high - low) / count);
     for (let at = low + step; at < high; at += step) {
         const mark = characterAt(line, Math.floor(at));
         if (mark > marks[marks.length - 1]) marks.push(mark);
@@ -106,12 +107,14 @@ const survey = (line: string, measure: Measure, at = 0) => {
             let low = start;
             let high = rowEnd(nextStart);
             for (;;) {
-                const offsets = marksBetween(line, low, high);
+                const offsets = marksBetween(line, low, high, ROW);
                 const gaps = learn(offsets).map((place) => Math.abs(place.x - x));
                 const best = gaps.lastIndexOf(Math.min(...gaps));
-                if (high - low <= MARKS) return offsets[best];
-                low = offsets[Math.max(0, best - 1)];
-                high = offsets[Math.min(offsets.length - 1, best + 1)];
+                const before = offsets[Math.max(0, best - 1)];
+                const after = offsets[Math.min(offsets.length - 1, best + 1)];
+                if (high - low <= ROW || (before === low && after === high)) return offsets[best];
+                low = before;
+                high = after;
             }
         },
     };
