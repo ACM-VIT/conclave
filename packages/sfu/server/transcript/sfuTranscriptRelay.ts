@@ -7,7 +7,7 @@ import type { TranscriptSpeaker } from "../../types.js";
 import { Logger } from "../../utilities/loggers.js";
 import {
   TranscriptAudioBatcher,
-  TRANSCRIPT_AUDIO_COMMIT_INTERVAL_MS,
+  TRANSCRIPT_TURN_CHECK_INTERVAL_MS,
   type TranscriptAudioBatchSink,
 } from "./audioBatcher.js";
 import {
@@ -43,7 +43,7 @@ export class SfuTranscriptRelay implements TranscriptAudioBatchSink {
   private workerClient: TranscriptWorkerRelayConnection | null = null;
   private readonly consumers = new Map<string, ActiveAudioConsumer>();
   private readonly pendingProducerIds = new Set<string>();
-  private commitTimer: NodeJS.Timeout | null = null;
+  private turnTimer: NodeJS.Timeout | null = null;
   private lastWorkerSendWarnAt = 0;
   private closed = false;
   private started = false;
@@ -111,7 +111,7 @@ export class SfuTranscriptRelay implements TranscriptAudioBatchSink {
     this.started = true;
     await this.syncProducers();
     this.throwIfClosed();
-    this.startCommitTimer();
+    this.startTurnTimer();
   }
 
   private throwIfClosed(): void {
@@ -129,7 +129,7 @@ export class SfuTranscriptRelay implements TranscriptAudioBatchSink {
 
     for (const [producerId, active] of this.consumers) {
       if (activeProducerIds.has(producerId)) continue;
-      this.flushAndCommit(active);
+      active.batcher.endTurn();
       this.closeConsumer(producerId, active);
     }
 
@@ -161,13 +161,13 @@ export class SfuTranscriptRelay implements TranscriptAudioBatchSink {
   close(options: { flushBufferedAudio?: boolean } = {}): void {
     this.closed = true;
     this.started = false;
-    if (this.commitTimer) {
-      clearInterval(this.commitTimer);
-      this.commitTimer = null;
+    if (this.turnTimer) {
+      clearInterval(this.turnTimer);
+      this.turnTimer = null;
     }
     for (const [producerId, active] of Array.from(this.consumers)) {
       if (options.flushBufferedAudio) {
-        this.flushAndCommit(active);
+        active.batcher.endTurn();
       }
       this.closeConsumer(producerId, active);
     }
@@ -235,11 +235,11 @@ export class SfuTranscriptRelay implements TranscriptAudioBatchSink {
       this.handleRtpPacket(entry.producerId, packet);
     });
     consumer.on("producerpause", () => {
-      this.flushAndCommit(active);
+      active.batcher.endTurn();
       this.closeConsumer(entry.producerId, active);
     });
     consumer.on("producerclose", () => {
-      this.flushAndCommit(active);
+      active.batcher.endTurn();
       this.closeConsumer(entry.producerId, active);
     });
     consumer.observer.on("close", () => {
@@ -277,33 +277,16 @@ export class SfuTranscriptRelay implements TranscriptAudioBatchSink {
     active.batcher.pushPcm(pcm);
   }
 
-  private startCommitTimer(): void {
-    if (this.commitTimer) return;
-    this.commitTimer = setInterval(() => {
-      for (const active of this.consumers.values()) {
-        this.commitIfNeeded(active);
-        active.batcher.clearEndedTurn();
-      }
-    }, TRANSCRIPT_AUDIO_COMMIT_INTERVAL_MS);
-  }
-
-  private commitIfNeeded(active: ActiveAudioConsumer): void {
-    active.batcher.commitIfNeeded();
-  }
-
-  private flushAndCommit(active: ActiveAudioConsumer): void {
-    active.batcher.flushAndCommit();
+  private startTurnTimer(): void {
+    if (this.turnTimer) return;
+    this.turnTimer = setInterval(() => {
+      for (const active of this.consumers.values()) active.batcher.endPausedTurn();
+    }, TRANSCRIPT_TURN_CHECK_INTERVAL_MS);
   }
 
   sendAudioChunk(audio: string, speaker: TranscriptSpeaker): boolean {
     const sent = this.workerClient?.sendAudioChunk(audio, speaker) ?? false;
     if (!sent) this.warnWorkerSendFailure("audio chunk");
-    return sent;
-  }
-
-  commitAudio(speaker: TranscriptSpeaker): boolean {
-    const sent = this.workerClient?.commitAudio(speaker) ?? false;
-    if (!sent) this.warnWorkerSendFailure("audio commit");
     return sent;
   }
 

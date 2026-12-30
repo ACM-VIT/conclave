@@ -2,24 +2,22 @@ import type { TranscriptSpeaker } from "../../types.js";
 import { pcm16LeToBase64 } from "./pcm.js";
 
 const TRANSCRIPT_AUDIO_BATCH_TARGET_SAMPLES = 6000;
-export const TRANSCRIPT_AUDIO_COMMIT_INTERVAL_MS = 1200;
+export const TRANSCRIPT_TURN_CHECK_INTERVAL_MS = 200;
 
 const PCM16_BYTES_PER_SAMPLE = 2;
 const SPEECH_RMS_THRESHOLD = 0.0005;
 const SPEECH_HANGOVER_MS = 450;
+const TURN_PAUSE_MS = 800;
 
 export type TranscriptAudioBatchSink = {
   sendAudioChunk: (audio: string, speaker: TranscriptSpeaker) => boolean;
-  commitAudio: (speaker: TranscriptSpeaker) => boolean;
   clearAudio: (speaker: TranscriptSpeaker) => boolean;
 };
 
 export class TranscriptAudioBatcher {
   private pendingChunks: Buffer[] = [];
   private pendingSampleCount = 0;
-  private lastChunkAt = 0;
-  private lastCommitAt = 0;
-  private speechUntil = 0;
+  private lastSpeechAt = Number.NEGATIVE_INFINITY;
   private turnOpen = false;
 
   constructor(
@@ -34,7 +32,11 @@ export class TranscriptAudioBatcher {
   ) {}
 
   pushPcm(pcm: Buffer): boolean {
-    if (pcm.length === 0 || !this.isSpeechPcm(pcm)) return false;
+    if (pcm.length === 0) return false;
+    if (!this.isSpeechPcm(pcm)) {
+      this.endPausedTurn();
+      return false;
+    }
     this.turnOpen = true;
     this.pendingChunks.push(pcm);
     this.pendingSampleCount += Math.floor(pcm.length / PCM16_BYTES_PER_SAMPLE);
@@ -44,33 +46,18 @@ export class TranscriptAudioBatcher {
     return true;
   }
 
-  commitIfNeeded(): boolean {
+  endPausedTurn(): boolean {
+    const quietMs = this.now() - this.lastSpeechAt;
+    if (!this.turnOpen || quietMs <= this.speechHangoverMs) return false;
     this.flushQueuedAudio();
-    if (this.lastChunkAt <= this.lastCommitAt) return false;
-    this.lastCommitAt = this.now();
-    return this.options.sink.commitAudio(this.options.speaker);
+    return quietMs >= TURN_PAUSE_MS && this.endTurn();
   }
 
-  flushAndCommit(): boolean {
-    const committed = this.commitIfNeeded();
-    if (committed || this.turnOpen) {
-      this.options.sink.clearAudio(this.options.speaker);
-      this.turnOpen = false;
-    }
-    return committed;
-  }
-
-  clearEndedTurn(): boolean {
-    if (
-      !this.turnOpen ||
-      this.speechUntil === 0 ||
-      this.now() <= this.speechUntil
-    ) {
-      return false;
-    }
-    this.commitIfNeeded();
-    this.options.sink.clearAudio(this.options.speaker);
+  endTurn(): boolean {
+    if (!this.turnOpen) return false;
+    this.flushQueuedAudio();
     this.turnOpen = false;
+    this.options.sink.clearAudio(this.options.speaker);
     return true;
   }
 
@@ -79,7 +66,6 @@ export class TranscriptAudioBatcher {
     const merged = Buffer.concat(this.pendingChunks);
     this.pendingChunks = [];
     this.pendingSampleCount = 0;
-    this.lastChunkAt = this.now();
     this.options.sink.sendAudioChunk(
       pcm16LeToBase64(merged),
       this.options.speaker,
@@ -100,11 +86,8 @@ export class TranscriptAudioBatcher {
     }
     const rms = samples === 0 ? 0 : Math.sqrt(sumSquares / samples);
     const now = this.now();
-    if (rms >= this.speechRmsThreshold) {
-      this.speechUntil = now + this.speechHangoverMs;
-      return true;
-    }
-    return now <= this.speechUntil;
+    if (rms >= this.speechRmsThreshold) this.lastSpeechAt = now;
+    return now - this.lastSpeechAt <= this.speechHangoverMs;
   }
 
   private now(): number {

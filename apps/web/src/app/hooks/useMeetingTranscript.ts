@@ -262,9 +262,7 @@ const isBufferableTranscriptAudioPayload = (payload: unknown): boolean => {
     return false;
   }
   const type = (payload as { type?: unknown }).type;
-  return (
-    type === "audio.chunk" || type === "audio.commit" || type === "audio.clear"
-  );
+  return type === "audio.chunk" || type === "audio.clear";
 };
 
 const toWorkerVersionUrl = (workerUrl: string): string => {
@@ -1760,9 +1758,6 @@ export function useMeetingTranscript({
       relayRef.current = new TranscriptAudioRelay({
         onAudioChunk: (audio, speaker) => {
           send({ type: "audio.chunk", audio, speaker });
-        },
-        onCommit: (speaker) => {
-          send({ type: "audio.commit", speaker });
         },
         onClear: (speaker) => {
           send({ type: "audio.clear", speaker });
