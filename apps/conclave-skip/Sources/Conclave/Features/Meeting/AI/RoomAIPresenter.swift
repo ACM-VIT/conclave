@@ -382,6 +382,8 @@ final class RoomAIPresenter {
     }
 
     func setModel(_ use: RoomAIUse, features: [RoomAIFeatureID], model: String) async {
+        guard let first = features.first, let choice = models(first).first(where: { $0.id == model }) else { return }
+        if !inputs.isHost && keyStatus(choice.provider) != RoomAIKeyStatus.mine { return }
         var commands: [RoomAICommand] = []
         for feature in features where RoomAIPolicy.model(feature, in: state) != model {
             commands.append(RoomAICommand.make(RoomAICommandKind.setModel, feature: feature, model: model))

@@ -137,6 +137,7 @@ export const jobs = {
       { dir: ".", script: "check:native-tokens" },
       { dir: ".", script: "check:native-icons" },
       { dir: "packages/apps-sdk", script: "check:native-embed" },
+      { dir: "apps/web", script: "check:native-shared-browser" },
       { dir: ".", script: "check:native-emoji" },
       { dir: ".", script: "check:native-test-stores" },
       { dir: ".", script: "test:native-test-stores" },

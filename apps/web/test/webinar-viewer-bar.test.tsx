@@ -80,6 +80,14 @@ describe("the bar a webinar viewer sees", () => {
     expect(isHidden()).toBe(false);
   });
 
+  it("tells screen readers whether the questions are open", async () => {
+    const state = () => container.querySelector('[aria-label="Q&A"]')?.getAttribute("aria-pressed");
+    await show();
+    expect(state()).toBe("false");
+    await show(true);
+    expect(state()).toBe("true");
+  });
+
   it("tells screen readers how many people are watching", async () => {
     await show();
     expect(container.querySelector(".sr-only")?.textContent).toBe("3 watching");

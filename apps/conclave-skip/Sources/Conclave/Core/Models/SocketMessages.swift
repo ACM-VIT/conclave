@@ -2177,6 +2177,7 @@ struct BrowserStateNotification: Codable {
     let noVncUrl: String?
     let controllerUserId: String?
     let provider: String?
+    let page: SharedBrowserPageState?
     let roomId: String?
 
     init(
@@ -2185,6 +2186,7 @@ struct BrowserStateNotification: Codable {
         noVncUrl: String?,
         controllerUserId: String?,
         provider: String? = nil,
+        page: SharedBrowserPageState? = nil,
         roomId: String?
     ) {
         self.active = active
@@ -2192,6 +2194,7 @@ struct BrowserStateNotification: Codable {
         self.noVncUrl = noVncUrl
         self.controllerUserId = controllerUserId
         self.provider = provider
+        self.page = page
         self.roomId = roomId
     }
 }

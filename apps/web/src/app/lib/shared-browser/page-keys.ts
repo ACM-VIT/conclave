@@ -94,6 +94,9 @@ const editingPlan = (press: KeyPress, isMac: boolean): KeyPlan => {
       isChord: true,
     };
   }
+  if (isMac && press.metaKey && key === "Backspace") {
+    return { type: "press", input: keyInput(key, keyCode, CONTROL | SHIFT, code), isChord: true };
+  }
   if (press.metaKey) return BROWSER;
   if (!isMac && press.altKey) {
     if (key === "ArrowLeft") return { type: "control", action: "back" };

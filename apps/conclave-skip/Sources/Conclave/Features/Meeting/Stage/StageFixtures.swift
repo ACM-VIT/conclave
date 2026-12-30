@@ -166,7 +166,6 @@ enum StageFixtureState: String, CaseIterable, Equatable {
     case browserFailed = "browser-failed"
     case browserRendererGone = "browser-renderer-gone"
     case browserReconnecting = "browser-reconnecting"
-    case browserKitesurf = "browser-kitesurf"
 
     case meetingInfoHost = "meetingInfo-host"
     case meetingInfoGuest = "meetingInfo-guest"
@@ -368,7 +367,7 @@ enum StageFixtureScript {
              .appVersionMismatch, .appRendererGone,
              .appWheelReady, .appWheelViewOnly, .appWatchHost, .appWatchParticipant, .appWatchSearchOff,
              .browserController, .browserViewer, .browserStarting, .browserFailed, .browserRendererGone,
-             .browserReconnecting, .browserKitesurf:
+             .browserReconnecting:
             return ActivityFixtureScript.stageInputs(named: state.rawValue, base: base(count: 6))
         case .meetingInfoHost:
             return copy(base(count: 4), participants: hostRoster(count: 4), isRoomLocked: true, captionsOn: true,

@@ -194,6 +194,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
             throw new Error(check.result === "rejected" ? `${label} didn't accept this key.` : `Couldn't reach ${label}. Try again.`);
           room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, {
             textModel: check.model,
+            textModels: check.models,
             mayPickChatModel: model !== null,
             operation,
           });

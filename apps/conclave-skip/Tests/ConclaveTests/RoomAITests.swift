@@ -446,6 +446,22 @@ struct RoomAITests {
         #expect(stuck.status(.assistant) == .needsKey && stuck.showsSettings(.assistant), "their own key can take over")
     }
 
+    @Test func choosingTheModelInUseAgainAsksForNothingTheirKeyCannotRun() async {
+        let features = RoomAIFeatures(minutes: RoomAIFeature(model: "claude-opus-5-5", enabled: nil),
+                                      questions: RoomAIFeature(model: "gpt-6.1-sol", enabled: nil))
+        let guest = Self.presenter(RoomAIState(features: features, openai: RoomAIKey(source: "room", ownerId: "me"),
+                                               anthropic: RoomAIKey(source: "room", ownerId: "bob")))
+        var sent: [String] = []
+        guest.perform = { command in
+            sent.append(command.feature.rawValue + " " + command.model)
+            return RoomAIConfigureResponse(state: guest.state, error: nil)
+        }
+        await guest.setModel(.notes, features: RoomAIUse.notes.writingFeatures, model: "claude-opus-5-5")
+        #expect(sent.isEmpty && guest.failure.isEmpty)
+        await guest.setModel(.notes, features: RoomAIUse.notes.writingFeatures, model: "gpt-6-luna")
+        #expect(sent == ["minutes gpt-6-luna", "questions gpt-6-luna"])
+    }
+
     @Test func aTypedKeyIsForgottenOnceSomeoneElseAddsThatCompany() throws {
         let presenter = Self.presenter()
         presenter.openKey(.openai, on: .panel)

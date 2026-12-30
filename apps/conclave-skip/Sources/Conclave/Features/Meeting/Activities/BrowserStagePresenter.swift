@@ -115,7 +115,6 @@ struct BrowserStageModel: Equatable {
     let hasSurface: Bool
 
     let inputURL: String
-    let isKitesurf: Bool
 
     let reloadSerial: Int
 
@@ -132,7 +131,7 @@ struct BrowserStageModel: Equatable {
         canNavigate: false, showsAddressRow: false, navigatePending: false, validation: BrowserValidation.none,
         commandFailure: BrowserFailure.none, hasAudio: false, showsAudioControl: false, isAudioMuted: false, canClose: false,
         closePending: false, videoUserId: "", videoTrackKey: "", framebufferWidth: 0, framebufferHeight: 0, hasSurface: false,
-        inputURL: "", isKitesurf: false, reloadSerial: 0, keyboardSerial: 0, wantsWebView: false, usesFixturePage: false)
+        inputURL: "", reloadSerial: 0, keyboardSerial: 0, wantsWebView: false, usesFixturePage: false)
 }
 
 @MainActor
@@ -535,7 +534,6 @@ final class BrowserStagePresenter {
         }
         let wantsWebView = active && issue == BrowserLoadIssue.none && role != BrowserWebViewRole.none
             && (usesFixturePage || !inputURL.isEmpty)
-        let kitesurf = BrowserProviderPolicy.isKitesurf(inputs.provider)
         return BrowserStageModel(
             revision: revision,
             isActive: active,
@@ -558,7 +556,7 @@ final class BrowserStagePresenter {
             validation: canControl ? validation : BrowserValidation.none,
             commandFailure: canControl ? commandFailure : BrowserFailure.none,
             hasAudio: active && inputs.hasAudio,
-            showsAudioControl: active && inputs.hasAudio && !kitesurf,
+            showsAudioControl: active && inputs.hasAudio,
             isAudioMuted: inputs.isAudioMuted,
             canClose: canNavigate,
             closePending: active && closePending,
@@ -568,7 +566,6 @@ final class BrowserStagePresenter {
             framebufferHeight: surface == BrowserSurfaceKind.video ? framebufferHeight : 0,
             hasSurface: hasSurface,
             inputURL: inputURL,
-            isKitesurf: kitesurf,
             reloadSerial: reloadSerial,
             keyboardSerial: keyboardSerial,
             wantsWebView: wantsWebView,
@@ -656,7 +653,6 @@ enum BrowserStageFixtureState: String, CaseIterable, Equatable {
     case failed = "browser-failed"
     case rendererGone = "browser-renderer-gone"
     case reconnecting = "browser-reconnecting"
-    case kitesurf = "browser-kitesurf"
 }
 
 @MainActor
@@ -708,13 +704,12 @@ enum BrowserStageFixtures {
     static func inputs(_ state: BrowserStageFixtureState) -> BrowserStageInputs {
         let controller = state == BrowserStageFixtureState.controller || state == BrowserStageFixtureState.failed
             || state == BrowserStageFixtureState.rendererGone || state == BrowserStageFixtureState.starting
-            || state == BrowserStageFixtureState.kitesurf
         return BrowserStageInputs.make(
             callSession: 1, isActive: true, isHost: controller, url: "https://example.com/docs",
             inputBaseURL: state == BrowserStageFixtureState.starting ? "" : "https://browser.fixture.invalid/vnc.html?path=websockify",
             controllerName: controller ? "You" : "Avery", isYouController: controller,
-            provider: state == BrowserStageFixtureState.kitesurf ? BrowserProviderPolicy.kitesurf : BrowserProviderPolicy.chromium,
-            hasAudio: state != BrowserStageFixtureState.kitesurf, isAudioMuted: false, isNavigating: false,
+            provider: BrowserProviderPolicy.chromium,
+            hasAudio: true, isAudioMuted: false, isNavigating: false,
             videoUserId: "", videoTrackKey: "", isReconnecting: state == BrowserStageFixtureState.reconnecting)
     }
 
@@ -728,7 +723,7 @@ enum BrowserStageFixtures {
         let id = presenter.model.browserSessionId
         let serial = presenter.model.reloadSerial
         switch state {
-        case .controller, .viewer, .reconnecting, .kitesurf:
+        case .controller, .viewer, .reconnecting:
             presenter.webViewLoadFinished(browserSessionId: id, reloadSerial: serial)
         case .starting:
             break

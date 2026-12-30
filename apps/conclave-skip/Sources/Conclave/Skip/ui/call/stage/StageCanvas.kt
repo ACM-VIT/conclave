@@ -3,7 +3,9 @@ package conclave.module
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -58,7 +60,9 @@ internal fun stageViewportFrom(
 internal fun StageCanvas(stage: StagePresenter, renderers: StageRenderers, chrome: StageChromeVisibilityState, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val direction = LocalLayoutDirection.current
-    val insets = WindowInsets.safeDrawing
+    val showsBrowserPage = stage.layout.activityKind == ActivityKind.browser.rawValue &&
+        LocalActivitySession.current?.browserPage?.model?.isActive == true
+    val insets = if (showsBrowserPage) WindowInsets.safeDrawing.exclude(WindowInsets.ime) else WindowInsets.safeDrawing
     BoxWithConstraints(modifier.fillMaxSize()) {
         val scale = density.density.toDouble()
         val left = insets.getLeft(density, direction) / scale

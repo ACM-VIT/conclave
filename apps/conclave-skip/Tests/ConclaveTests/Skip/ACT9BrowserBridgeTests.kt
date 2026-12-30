@@ -143,12 +143,10 @@ class ACT9BrowserBridgeTests {
         assertFalse(BrowserWebViewRegistry.hasWebView(viewer.model.browserSessionId))
         assertEquals(0, BrowserWebViewRegistry.progressFor(viewer.model.browserSessionId))
 
-        val kitesurf = BrowserStagePresenter()
-        kitesurf.apply(inputs(video = false, provider = "kitesurf", audio = true))
-        assertEquals(BrowserSurfaceKind.liveView, kitesurf.model.surface)
-        assertTrue(kitesurf.model.isKitesurf)
-        assertFalse(kitesurf.model.showsAudioControl)
-        assertEquals(base, kitesurf.model.inputURL)
+        val liveView = BrowserStagePresenter()
+        liveView.apply(inputs(video = false))
+        assertEquals(BrowserSurfaceKind.liveView, liveView.model.surface)
+        assertEquals(base, liveView.model.inputURL)
 
         val recovering = BrowserStagePresenter()
         recovering.apply(inputs(reconnecting = true))
@@ -171,13 +169,12 @@ class ACT9BrowserBridgeTests {
                 BrowserStageFixtureState.failed -> assertEquals(BrowserLoadIssue.sslFailed, presenter.model.issue)
                 BrowserStageFixtureState.rendererGone -> assertEquals(BrowserLoadIssue.rendererGone, presenter.model.issue)
                 BrowserStageFixtureState.reconnecting -> assertEquals(BrowserLoadState.reconnecting, presenter.model.load)
-                BrowserStageFixtureState.kitesurf -> assertFalse(presenter.model.showsAudioControl)
             }
         }
     }
 
     @Test fun everyBrowserCopyNameUsesAKnownPrefix() {
-        val allowed = listOf("br_", "act_", "stg_", "ds_")
+        val allowed = listOf("br_", "act_", "stg_", "ds_", "pm_")
         for (name in browserStringResources) assertTrue(name, allowed.any { name.startsWith(it) })
         assertEquals(browserStringResources.size, browserStringResources.toSet().size)
         for (load in BrowserLoadState.entries) {
