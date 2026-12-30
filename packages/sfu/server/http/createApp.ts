@@ -980,6 +980,7 @@ export const createSfuApp = ({
         draining: state.isDraining,
         local: roomRegistry.isLocalOwner(assignment),
         assignment,
+        directUrl: assignment ? assignment.directUrl : roomRegistry.directUrl,
         rtpCapabilities: rtpCapabilities ? { ...rtpCapabilities } : null,
       } satisfies RoomEntry);
     } catch (error) {

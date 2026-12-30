@@ -25,6 +25,8 @@ class SharedTestRoomRegistry implements RoomRegistry {
     private readonly assignments: Map<string, RoomAssignmentRecord>,
   ) {}
 
+  directUrl?: string;
+
   async start(): Promise<void> {}
   async close(): Promise<void> {}
 
@@ -59,6 +61,7 @@ class SharedTestRoomRegistry implements RoomRegistry {
       ...input,
       instanceId: this.instanceId,
       instanceUrl: this.instanceUrl,
+      directUrl: this.directUrl,
       updatedAt: now,
       expiresAt: now + 20_000,
     };
@@ -349,6 +352,21 @@ describe("room placement HTTP API", () => {
       if (hasWorker) withWorker(app);
       expect(await enter(app.url)).toMatchObject({ status: 200, entry: { accepting: false, assignment: null } });
       await expect(app.registry.getAssignment("conclave:room-1")).resolves.toBeNull();
+    });
+
+    it("names the direct address of the server the room is on, and its own for a room nobody holds", async () => {
+      const assignments = new Map<string, RoomAssignmentRecord>();
+      const registry = (instanceId: string, directUrl?: string) =>
+        Object.assign(new SharedTestRoomRegistry(instanceId, `https://${instanceId}.example`, assignments), { directUrl });
+      const a = withWorker(await startPlacementApp({ ...healthy, registry: registry("sfu-a", "https://a-direct.example") }));
+      const b = withWorker(await startPlacementApp({ ...healthy, registry: registry("sfu-b") }));
+      const look = { reserve: false, sharedRegistryOnly: true };
+      expect((await enter(a.url, look)).entry.directUrl).toBe("https://a-direct.example");
+      expect((await enter(b.url, look)).entry.directUrl).toBeUndefined();
+
+      await enter(a.url, { reserve: true, sharedRegistryOnly: true });
+      expect((await enter(b.url, look)).entry.directUrl).toBe("https://a-direct.example");
+      expect((await enter(a.url, look)).entry.directUrl).toBe("https://a-direct.example");
     });
 
     it("never places a room it cannot share with the other servers", async () => {

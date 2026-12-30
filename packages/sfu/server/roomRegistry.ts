@@ -11,6 +11,7 @@ export type RoomOwnerRecord = {
   roomId: string;
   instanceId: string;
   instanceUrl?: string;
+  directUrl?: string;
   region?: string;
   updatedAt: number;
   expiresAt: number;
@@ -24,6 +25,7 @@ export type RoomPlacementRecord = {
   roomId: string;
   instanceId: string;
   instanceUrl?: string;
+  directUrl?: string;
   region?: string;
   updatedAt: number;
   expiresAt: number;
@@ -76,6 +78,7 @@ export type RoomRegistry = {
   mode: "local" | "redis";
   instanceId: string;
   instanceUrl?: string;
+  directUrl?: string;
   start: () => Promise<void>;
   close: () => Promise<void>;
   getOwner: (channelId: string) => Promise<RoomOwnerRecord | null>;
@@ -239,6 +242,9 @@ const parseAssignmentRecord = (value: unknown): RoomAssignmentRecord | null => {
       ...(typeof parsed.instanceUrl === "string" && parsed.instanceUrl.trim()
         ? { instanceUrl: parsed.instanceUrl.trim() }
         : {}),
+      ...(typeof parsed.directUrl === "string" && parsed.directUrl.trim()
+        ? { directUrl: parsed.directUrl.trim() }
+        : {}),
       ...(typeof parsed.region === "string" && parsed.region.trim()
         ? { region: parsed.region.trim() }
         : {}),
@@ -300,6 +306,7 @@ export class LocalRoomRegistry implements RoomRegistry {
   mode = "local" as const;
   instanceId: string;
   instanceUrl?: string;
+  directUrl?: string;
   private region?: SfuRegionId;
   private owners = new Map<string, RoomOwnerRecord>();
   private lastGeneration = 0;
@@ -312,6 +319,7 @@ export class LocalRoomRegistry implements RoomRegistry {
   constructor(options: {
     instanceId: string;
     instanceUrl?: string;
+    directUrl?: string;
     region?: SfuRegionId;
     ttlMs: number;
     placementTtlMs?: number;
@@ -319,6 +327,7 @@ export class LocalRoomRegistry implements RoomRegistry {
   }) {
     this.instanceId = options.instanceId;
     this.instanceUrl = options.instanceUrl || undefined;
+    this.directUrl = options.directUrl || undefined;
     this.region = options.region || undefined;
     this.ttlMs = options.ttlMs;
     this.placementTtlMs = Math.min(
@@ -469,6 +478,7 @@ export class LocalRoomRegistry implements RoomRegistry {
       roomId: input.roomId,
       instanceId: this.instanceId,
       ...(this.instanceUrl ? { instanceUrl: this.instanceUrl } : {}),
+      ...(this.directUrl ? { directUrl: this.directUrl } : {}),
       ...(this.region ? { region: this.region } : {}),
       updatedAt: now,
       expiresAt: now + this.ttlMs,
@@ -488,6 +498,7 @@ export class LocalRoomRegistry implements RoomRegistry {
       roomId: input.roomId,
       instanceId: this.instanceId,
       ...(this.instanceUrl ? { instanceUrl: this.instanceUrl } : {}),
+      ...(this.directUrl ? { directUrl: this.directUrl } : {}),
       ...(this.region ? { region: this.region } : {}),
       updatedAt: now,
       expiresAt: now + this.placementTtlMs,
@@ -499,6 +510,7 @@ class RedisRoomRegistry implements RoomRegistry {
   mode = "redis" as const;
   instanceId: string;
   instanceUrl?: string;
+  directUrl?: string;
   private client: RedisClientType;
   private localFallback: LocalRoomRegistry;
   private region?: SfuRegionId;
@@ -516,6 +528,7 @@ class RedisRoomRegistry implements RoomRegistry {
     connectTimeoutMs: number;
     instanceId: string;
     instanceUrl?: string;
+    directUrl?: string;
     region?: SfuRegionId;
     keyPrefix: string;
     ttlMs: number;
@@ -524,6 +537,7 @@ class RedisRoomRegistry implements RoomRegistry {
   }) {
     this.instanceId = options.instanceId;
     this.instanceUrl = options.instanceUrl || undefined;
+    this.directUrl = options.directUrl || undefined;
     this.region = options.region || undefined;
     this.keyPrefix = options.keyPrefix.replace(/:+$/, "");
     this.ttlMs = options.ttlMs;
@@ -549,6 +563,7 @@ class RedisRoomRegistry implements RoomRegistry {
     this.localFallback = new LocalRoomRegistry({
       instanceId: options.instanceId,
       instanceUrl: options.instanceUrl,
+      directUrl: options.directUrl,
       region: options.region,
       ttlMs: options.ttlMs,
       placementTtlMs: this.placementTtlMs,
@@ -860,6 +875,7 @@ class RedisRoomRegistry implements RoomRegistry {
       roomId: input.roomId,
       instanceId: this.instanceId,
       ...(this.instanceUrl ? { instanceUrl: this.instanceUrl } : {}),
+      ...(this.directUrl ? { directUrl: this.directUrl } : {}),
       ...(this.region ? { region: this.region } : {}),
       updatedAt: now,
       expiresAt: now + this.ttlMs,
@@ -885,6 +901,7 @@ class RedisRoomRegistry implements RoomRegistry {
       roomId: input.roomId,
       instanceId: this.instanceId,
       ...(this.instanceUrl ? { instanceUrl: this.instanceUrl } : {}),
+      ...(this.directUrl ? { directUrl: this.directUrl } : {}),
       ...(this.region ? { region: this.region } : {}),
       updatedAt: now,
       expiresAt: now + this.placementTtlMs,
@@ -901,6 +918,7 @@ export const createRoomRegistry = (
     return new LocalRoomRegistry({
       instanceId: registryConfig.instanceId,
       instanceUrl,
+      directUrl: registryConfig.instanceDirectUrl,
       region: registryConfig.region || undefined,
       ttlMs: registryConfig.roomRegistry.ttlMs,
     });
@@ -911,6 +929,7 @@ export const createRoomRegistry = (
     connectTimeoutMs: registryConfig.socket.redisConnectTimeoutMs,
     instanceId: registryConfig.instanceId,
     instanceUrl,
+    directUrl: registryConfig.instanceDirectUrl,
     region: registryConfig.region || undefined,
     keyPrefix: registryConfig.roomRegistry.keyPrefix,
     ttlMs: registryConfig.roomRegistry.ttlMs,

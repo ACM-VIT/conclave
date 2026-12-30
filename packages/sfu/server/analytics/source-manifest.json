@@ -5,6 +5,7 @@
   "config/classes/ReportEvidence.ts",
   "config/classes/Room.ts",
   "config/config.ts",
+  "config/directUrl.ts",
   "config/env.ts",
   "config/workerSettings.mjs",
   "index.ts",

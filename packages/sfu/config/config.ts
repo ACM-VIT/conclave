@@ -6,6 +6,7 @@ import { analyticsSettings } from "../server/analytics/settings.js";
 import { resolveConfiguredSfuRegion } from "../server/regions.js";
 import { loadedEnvFiles, secretSource } from "./env.js";
 import { readRtcPortRange, readWorkerSizing } from "./workerSettings.mjs";
+import { readDirectUrl } from "./directUrl.js";
 
 const sfuSecret = resolveSfuSecret();
 // False when running on the public development fallback.
@@ -338,6 +339,7 @@ export const config = {
   instanceId: process.env.SFU_INSTANCE_ID || `sfu-${process.pid}`,
   deployId: process.env.SFU_DEPLOY_ID?.trim() || null,
   instancePublicUrl,
+  instanceDirectUrl: readDirectUrl(process.env.SFU_DIRECT_URL),
   region: resolveConfiguredSfuRegion(process.env.SFU_REGION),
   version: process.env.SFU_VERSION || "dev",
   draining: toBoolean(process.env.SFU_DRAINING),

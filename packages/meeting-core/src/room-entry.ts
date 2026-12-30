@@ -18,6 +18,7 @@ export const roomEntrySchema = z.object({
       instanceUrl: z.string().optional(),
     })
     .nullable(),
+  directUrl: z.string().optional(),
   rtpCapabilities: z.record(z.string(), z.unknown()).nullable(),
 });
 export type RoomEntry = z.infer<typeof roomEntrySchema>;
