@@ -36,7 +36,7 @@ export type AppOrder =
 export type PageNews =
   | { type: "ready" }
   | { type: "drawn"; id: number; isDrawn: boolean }
-  | { type: "shown" }
+  | ({ type: "shown" } & SharedBrowserPageSize)
   | { type: "lost" }
   | { type: "failed" }
   | ({ type: "resize" } & SharedBrowserPageSize)
