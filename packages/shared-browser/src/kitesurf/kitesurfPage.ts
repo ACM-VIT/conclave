@@ -48,7 +48,6 @@ const FACTS_AFTER_NAVIGATION_MS = 50;
 const FACTS_AFTER_SCENE_MS = 2_000;
 const FACTS_TIMEOUT_MS = 4_000;
 const LOADING_GIVES_UP_AFTER_MS = 30_000;
-const MAX_ADDRESS_LENGTH = 2_048;
 const MAX_TITLE_LENGTH = 300;
 const MAX_SELECTION_LENGTH = 100_000;
 
@@ -424,8 +423,8 @@ export class KitesurfPage {
     }
 
     private learn(news: Partial<PageFacts>): void {
-        const { url, title, ...rest } = { ...this.facts, ...news };
-        const next = { ...rest, url: url.slice(0, MAX_ADDRESS_LENGTH), title: title.slice(0, MAX_TITLE_LENGTH) };
+        const { title, ...rest } = { ...this.facts, ...news };
+        const next = { ...rest, title: title.slice(0, MAX_TITLE_LENGTH) };
         const isSame =
             next.url === this.facts.url &&
             next.title === this.facts.title &&

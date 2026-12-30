@@ -140,6 +140,9 @@ test("takes the address from the browser and only a short title and selection fr
         assert.ok(facts.url.length <= 2_048 && facts.title.length <= 300);
     }
     assert.equal((await session.selection()).length, 100_000);
+    kitesurf.drop();
+    await until(() => kitesurf.sent("Page.navigate").length === 2, "the page to open again");
+    assert.deepEqual(kitesurf.sent("Page.navigate").at(-1), { url });
 });
 
 test("does not hurry a page whose scripts keep failing", async (t) => {
