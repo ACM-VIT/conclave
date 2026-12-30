@@ -26,6 +26,8 @@
     "./sender-packet-counts": "./src/sender-packet-counts.ts",
     "./sfu-events": "./src/sfu-events.ts",
     "./sfu-types": "./src/sfu-types.ts",
+    "./shared-browser": "./src/shared-browser.ts",
+    "./shared-browser-frame": "./src/shared-browser-frame.ts",
     "./transcript-models": "./src/transcript-models.ts",
     "./transcript-types": "./src/transcript-types.ts",
     "./types": "./src/types.ts",
