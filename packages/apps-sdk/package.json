@@ -34,6 +34,7 @@
     "./watch/web": "./src/apps/watch/web/index.ts",
     "./wheel/core": "./src/apps/wheel/core/index.ts",
     "./wheel/web": "./src/apps/wheel/web/index.ts",
+    "./whiteboard/colors": "./src/apps/whiteboard/core/presence/colors.ts",
     "./whiteboard/core": "./src/apps/whiteboard/core/index.ts",
     "./whiteboard/document": "./src/apps/whiteboard/core/doc/index.ts",
     "./whiteboard/web": "./src/apps/whiteboard/web/index.ts"

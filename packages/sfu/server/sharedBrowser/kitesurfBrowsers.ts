@@ -11,6 +11,10 @@ import { Logger } from "../../utilities/loggers.js";
 import { BrowserAssets } from "./browserAssets.js";
 import { EngineLink, type OpenEngineLine } from "./engineLink.js";
 import type { EngineNews, EngineSettings } from "./engineProtocol.js";
+import { PageCursors, type PagePerson, type TellViewers } from "./pageCursors.js";
+import { PageMouse, type PageInput } from "./pageMouse.js";
+
+const CURSOR_MESSAGES_PER_SECOND = 1_000;
 
 export type Announce = {
   (event: "browser:state", state: SharedBrowserState): void;
@@ -20,6 +24,7 @@ export type Announce = {
 export type BrowserViewer = {
   id: string;
   isPresent: () => boolean;
+  isReady: () => boolean;
   show: (message: Uint8Array, onDrawn: (isDrawn: boolean) => void) => void;
 };
 
@@ -30,6 +35,8 @@ type LaunchRequest = {
   size: SharedBrowserPageSize;
   controllerUserId: string;
   announce: Announce;
+  tellViewers: TellViewers;
+  onSeatsChanged: (listener: () => void) => () => void;
 };
 
 type RoomBrowser = {
@@ -40,6 +47,9 @@ type RoomBrowser = {
   announce: Announce;
   viewers: Map<string, BrowserViewer>;
   seats: Map<string, string>;
+  mouse: PageMouse;
+  cursors: PageCursors;
+  stopFollowingSeats: () => void;
 };
 
 const stateOf = ({ roomId, url, controllerUserId, page }: RoomBrowser): SharedBrowserState => ({
@@ -77,7 +87,15 @@ export class KitesurfBrowsers {
     return room ? stateOf(room) : null;
   }
 
-  async launch({ channelId, size, ...request }: LaunchRequest): Promise<void> {
+  async launch({ channelId, size, tellViewers, onSeatsChanged, ...request }: LaunchRequest): Promise<void> {
+    const mouse = new PageMouse();
+    const cursors = new PageCursors({
+      viewers: () => this.presentViewers(channelId),
+      tell: tellViewers,
+      gapMs: () => this.cursorGapMs(),
+      isPressing: (personId) => mouse.isPressedBy(personId),
+      onQuiet: (personId) => this.pass(channelId, mouse.release(personId)),
+    });
     const room: RoomBrowser = {
       ...request,
       page: {
@@ -91,6 +109,9 @@ export class KitesurfBrowsers {
       },
       viewers: new Map(),
       seats: new Map(),
+      mouse,
+      cursors,
+      stopFollowingSeats: onSeatsChanged(() => cursors.review()),
     };
     this.rooms.set(channelId, room);
     room.announce("browser:state", stateOf(room));
@@ -125,12 +146,11 @@ export class KitesurfBrowsers {
     this.engine.order({ type: "resize", room: channelId, size });
   }
 
-  input(channelId: string, inputs: SharedBrowserInput[]): void {
-    this.engine.order({
-      type: "inputs",
-      room: channelId,
-      inputs: inputs.filter((input) => input.type !== "leave"),
-    });
+  input(channelId: string, person: PagePerson, inputs: SharedBrowserInput[]): void {
+    const room = this.rooms.get(channelId);
+    if (!room) return;
+    this.pass(channelId, room.mouse.take(person.id, inputs));
+    room.cursors.follow(person, inputs);
   }
 
   touch(channelId: string): void {
@@ -139,6 +159,7 @@ export class KitesurfBrowsers {
 
   setAccess(channelId: string, access: SharedBrowserAccess): void {
     this.learn(channelId, { page: { access } });
+    this.rooms.get(channelId)?.cursors.review();
   }
 
   async selection(channelId: string): Promise<string> {
@@ -164,6 +185,7 @@ export class KitesurfBrowsers {
     room.viewers.set(seat, viewer);
     room.seats.set(viewer.id, seat);
     this.engine.order({ type: "join", room: channelId, viewer: seat });
+    room.cursors.welcome(viewer.id);
   }
 
   unwatch(channelId: string, viewerId: string): void {
@@ -175,6 +197,11 @@ export class KitesurfBrowsers {
     this.engine.order({ type: "leave", room: channelId, viewer: seat });
   }
 
+  depart(channelId: string, socketId: string): void {
+    this.unwatch(channelId, socketId);
+    this.rooms.get(channelId)?.cursors.remove(socketId);
+  }
+
   async shutdown(): Promise<void> {
     await Promise.allSettled([...this.rooms.keys()].map((channelId) => this.close(channelId)));
     this.engine.close();
@@ -184,8 +211,29 @@ export class KitesurfBrowsers {
     if (!this.rooms.has(channelId)) throw new Error("No browser session found for this room");
   }
 
+  private pass(channelId: string, inputs: PageInput[]): void {
+    if (inputs.length > 0) this.engine.order({ type: "inputs", room: channelId, inputs });
+  }
+
+  private cursorGapMs(): number {
+    let viewers = 0;
+    for (const room of this.rooms.values()) viewers += room.viewers.size;
+    return (viewers * 1_000) / CURSOR_MESSAGES_PER_SECOND;
+  }
+
+  private presentViewers(channelId: string): BrowserViewer[] {
+    const viewers = [...(this.rooms.get(channelId)?.viewers.values() ?? [])];
+    return viewers.filter((viewer) => {
+      if (viewer.isPresent()) return true;
+      this.unwatch(channelId, viewer.id);
+      return false;
+    });
+  }
+
   private forget(channelId: string, room: RoomBrowser): void {
     this.rooms.delete(channelId);
+    room.stopFollowingSeats();
+    room.cursors.close();
     room.viewers.clear();
     room.seats.clear();
   }
