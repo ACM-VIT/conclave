@@ -1,0 +1,58 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderer, sceneBytes, startFakeKitesurf } from "@conclave/shared-browser/test-fixtures";
+import { EngineLink } from "../server/sharedBrowser/engineLink.js";
+import type { EngineNews } from "../server/sharedBrowser/engineProtocol.js";
+import { BrowserViewer } from "./support/browserViewer.js";
+
+const cleanUps: (() => void)[] = [];
+
+afterEach(() => {
+  cleanUps.splice(0).forEach((cleanUp) => cleanUp());
+});
+
+const start = async () => {
+  const kitesurf = await startFakeKitesurf({ after: (cleanUp) => cleanUps.push(cleanUp) });
+  const news: EngineNews[] = [];
+  const lost: string[] = [];
+  const engine = new EngineLink(
+    () => ({ accountId: "a", apiToken: "t", baseUrl: kitesurf.baseUrl, timeoutMs: 2_000, idleTimeoutMs: 60_000 }),
+    { onNews: (item) => news.push(item), onLost: (reason) => lost.push(reason) },
+  );
+  cleanUps.push(() => engine.close());
+  const launch = () =>
+    engine.ask({ type: "launch", room: "room", address: "https://example.com/", size: { width: 1280, height: 720 } });
+  return { kitesurf, news, lost, engine, launch };
+};
+
+describe("the engine on its own thread", () => {
+  it("carries a picture and the renderer to the main thread", async () => {
+    const { kitesurf, news, engine, launch } = await start();
+    await launch();
+    engine.order({ type: "join", room: "room", viewer: "viewer" });
+    kitesurf.emitScene(sceneBytes("over the wire"));
+    const viewer = new BrowserViewer();
+    await vi.waitFor(() => {
+      const frame = news.find((item) => item.type === "frame");
+      expect(frame).toBeDefined();
+      if (frame?.type === "frame") viewer.receive(frame.message);
+    });
+    expect(viewer.picture).toContain("over the wire");
+    await vi.waitFor(() => {
+      const shared = news.find((item) => item.type === "renderer");
+      expect(shared?.type === "renderer" && shared.compressed?.length).toBeGreaterThan(renderer.length / 2);
+    });
+  }, 20_000);
+
+  it("passes on why a page did not open", async () => {
+    const { kitesurf, launch } = await start();
+    kitesurf.refuse(true);
+    await expect(launch()).rejects.toThrow();
+  }, 20_000);
+
+  it("fails the open questions when it is stopped", async () => {
+    const { engine, launch } = await start();
+    const launching = launch();
+    engine.close();
+    await expect(launching).rejects.toThrow("The shared browser engine stopped");
+  }, 20_000);
+});

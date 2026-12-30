@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isPrivateHostname } from "../server/socket/handlers/sharedBrowserHandlers.js";
+import { isPrivateHostname } from "../server/sharedBrowser/address.js";
 
 const hostOf = (url: string) => new URL(url).hostname;
 

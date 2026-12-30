@@ -491,7 +491,7 @@
   },
   "packages/sfu/server/socket/handlers/sharedBrowserHandlers.ts": {
     "conclave/no-comments": {
-      "count": 15
+      "count": 12
     }
   },
   "packages/sfu/server/socket/handlers/webinarInteractionHandlers.ts": {
