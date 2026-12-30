@@ -72,6 +72,9 @@ export class SceneRelay {
     this.latest = null;
     this.scenes.clear();
     this.messages.clear();
+    for (const viewer of this.viewers.values()) viewer.isMissingResources = false;
+    clearTimeout(this.restartTimer);
+    this.restartTimer = undefined;
   }
 
   addResources(batch: Buffer): void {
@@ -135,7 +138,6 @@ export class SceneRelay {
   }
 
   close(): void {
-    clearTimeout(this.restartTimer);
     for (const id of [...this.viewers.keys()]) this.leave(id);
     this.reset();
   }

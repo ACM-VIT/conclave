@@ -186,6 +186,28 @@ describe("the picture everyone sees", () => {
     }
   });
 
+  it("does not restart a healthy page for a part the last page was missing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { relay, join, draw, restartStream } = start();
+    const large = Buffer.alloc(13 * 1024 * 1024);
+    const tooMuch = () => relay.addResources(resourceBatch(resourceEntry(2, large), resourceEntry(2, large)));
+    const shows = async (page: string) => {
+      while (viewer.picture !== page) await new Promise((resolve) => setImmediate(resolve));
+    };
+    tooMuch();
+    draw("first");
+    const viewer = join("viewer", { isSlow: true });
+    await shows("first");
+    tooMuch();
+    draw("second");
+    await shows("second");
+    expect(restartStream).toHaveBeenCalledTimes(1);
+    relay.reset();
+    draw("healthy");
+    vi.advanceTimersByTime(600_000);
+    expect(restartStream).toHaveBeenCalledTimes(1);
+  });
+
   it("goes to a crowd in shared, slower steps", async () => {
     const { join, draw, posts } = start({ gapMs: () => 60 });
     const crowd = Array.from({ length: 20 }, (_, index) => join(`viewer ${index}`));
