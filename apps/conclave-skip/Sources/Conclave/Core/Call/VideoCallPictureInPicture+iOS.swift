@@ -185,10 +185,9 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
     }
 
     private func releaseController() {
-        guard let current = controller else { return }
-        current.canStartPictureInPictureAutomaticallyFromInline = false
-        current.contentSource = nil
-        current.delegate = nil
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
+        controller?.contentSource = nil
+        controller?.delegate = nil
         suspension = nil
         controller = nil
         callViewController = nil
