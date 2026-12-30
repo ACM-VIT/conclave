@@ -1,4 +1,4 @@
-import { erasedTo, moveCaret, type Caret } from "./caret.js";
+import { byColumn, characterAfter, erasedTo, moveCaret, type Caret, type Measure } from "./caret.js";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 type Direction = "backward" | "forward";
@@ -11,6 +11,24 @@ const MOVES: Record<string, { direction: Direction; granularity: string; far: st
     Home: { direction: "backward", granularity: "lineboundary", far: "documentboundary" },
     End: { direction: "forward", granularity: "lineboundary", far: "documentboundary" },
 };
+
+const TEXT_STYLES = [
+    "font-family",
+    "font-size",
+    "font-weight",
+    "font-style",
+    "font-stretch",
+    "letter-spacing",
+    "word-spacing",
+    "overflow-wrap",
+    "word-break",
+    "text-align",
+    "text-transform",
+    "tab-size",
+    "direction",
+];
+const END_MARK = "\u200b";
+const LINE_HEIGHT = 4;
 
 const isField = (target: EventTarget | undefined): target is Field =>
     (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.selectionStart !== null;
@@ -29,6 +47,61 @@ const isAt = (field: Field, value: string, { anchor, focus }: Caret): boolean =>
 const place = (field: Field, { anchor, focus }: Caret): void =>
     field.setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), focus < anchor ? "backward" : "forward");
 
+const copyOf = (field: HTMLTextAreaElement) => {
+    const style = getComputedStyle(field);
+    const host = document.createElement("div");
+    host.style.cssText =
+        "all:initial!important;position:fixed!important;top:0!important;left:0!important;visibility:hidden!important";
+    const box = document.createElement("div");
+    for (const name of TEXT_STYLES) box.style.setProperty(name, style.getPropertyValue(name));
+    box.style.width = `${field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)}px`;
+    box.style.whiteSpace = ["nowrap", "pre"].includes(style.whiteSpace) ? "pre" : "pre-wrap";
+    box.style.lineHeight = `${LINE_HEIGHT}`;
+    box.style.fontVariantLigatures = "none";
+    host.attachShadow({ mode: "closed" }).append(box);
+    return { host, box, rowHeight: LINE_HEIGHT * parseFloat(style.fontSize) };
+};
+
+const byRow =
+    (field: HTMLTextAreaElement): Measure =>
+    (line, offsets) => {
+        const { host, box, rowHeight } = copyOf(field);
+        const text = line + END_MARK;
+        const ends = offsets.map((offset) => characterAfter(text, offset));
+        const marks = offsets.map((offset, index) => {
+            const mark = document.createElement("span");
+            mark.textContent = text.slice(offset, ends[index]);
+            return mark;
+        });
+        const between = marks.flatMap((mark, index) => [mark, text.slice(ends[index], offsets[index + 1])]);
+        box.append(text.slice(0, offsets[0]), ...between);
+        document.documentElement.append(host);
+        try {
+            const origin = box.getBoundingClientRect();
+            return marks.map((mark) => {
+                const { top, left, height } = mark.getBoundingClientRect();
+                if (height === 0) throw new Error("The browser did not lay out the text");
+                return { row: Math.floor((top - origin.top) / rowHeight), x: left - origin.left };
+            });
+        } finally {
+            host.remove();
+        }
+    };
+
+const measured = <T>(field: Field, act: (measure: Measure) => T): T => {
+    if (field instanceof HTMLInputElement) return act(byColumn);
+    try {
+        return act(byRow(field));
+    } catch {
+        return act(byColumn);
+    }
+};
+
+let lastMove: { field: Field; caret: Caret } | null = null;
+
+const goalOf = (field: Field, { focus }: Caret): number | undefined =>
+    lastMove?.field === field && lastMove.caret.focus === focus ? lastMove.caret.x : undefined;
+
 const afterThePage = (event: KeyboardEvent, act: (isPrevented: boolean) => void): void => {
     const finish = () => {
         removeEventListener("keydown", finish);
@@ -46,20 +119,20 @@ const inField = (event: KeyboardEvent, field: Field): void => {
     if (key in MOVES) {
         afterThePage(event, (isPrevented) => {
             if (isPrevented || !isAt(field, value, caret)) return;
-            const next = moveCaret(value, caret, {
-                key,
-                byWord: ctrlKey,
-                isExtending: shiftKey,
-                isMultiline: field instanceof HTMLTextAreaElement,
-            });
+            const isMultiline = field instanceof HTMLTextAreaElement;
+            const move = { key, byWord: ctrlKey, isExtending: shiftKey, isMultiline };
+            const from = { ...caret, x: goalOf(field, caret) };
+            const next = measured(field, (measure) => moveCaret(value, from, move, measure));
             if (!next) return;
             event.preventDefault();
             place(field, next);
+            lastMove = { field, caret: next };
         });
         return;
     }
     if (caret.anchor !== caret.focus || field.readOnly) return;
-    const erased = { anchor: caret.focus, focus: erasedTo(value, caret.focus, key, shiftKey) };
+    const focus = measured(field, (measure) => erasedTo(value, caret.focus, key, shiftKey, measure));
+    const erased = { anchor: caret.focus, focus };
     place(field, erased);
     afterThePage(event, (isPrevented) => {
         if (isPrevented && isAt(field, value, erased)) place(field, caret);
@@ -102,6 +175,7 @@ const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Select
 addEventListener(
     "keydown",
     (event) => {
+        if (!(event.key in MOVES) && event.key !== "Shift") lastMove = null;
         const isErasing = event.ctrlKey && (event.key === "Backspace" || event.key === "Delete");
         if (!event.isTrusted || event.altKey || event.metaKey || (!isErasing && !(event.key in MOVES))) return;
         const target = event.composedPath()[0];

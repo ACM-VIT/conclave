@@ -9,6 +9,7 @@ import { listenHttp } from "./support/docker.js";
 import { startFakeKitesurf } from "./support/fakeKitesurf.js";
 
 const CTRL = 2;
+const SHIFT = 8;
 
 const launchChrome = async (t: TestContext) => {
     const chrome = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ["--no-sandbox", "--mute-audio"] });
@@ -49,7 +50,7 @@ const openShared = async (t: TestContext, body: string) => {
             shared.input({ type: "key", action, key, code: key, keyCode, text: "", modifiers });
         }
     };
-    return { page, press };
+    return { url, page, press };
 };
 
 const settled = async <T>(state: () => Promise<T>, isExpected: (now: T) => boolean): Promise<T> => {
@@ -81,6 +82,41 @@ test("a browser that moves the cursor itself is not made to move it twice", { sk
     await becomes(fieldState(page), "one two three|12-12");
     press("Home", 36);
     await becomes(fieldState(page), "one two three|0-0");
+});
+
+const selectionOf = (page: Page) => () =>
+    page.$eval("textarea", (field) => [field.selectionStart, field.selectionEnd]);
+
+test("the cursor moves over wrapped rows as Chrome moves it, give or take a character", { skip: skipWithoutChrome }, async (t) => {
+    const text = "one two three four five six seven eight nine ten eleven twelve\nshort\n\na last line that wraps around the box 漢字漢字漢字漢字漢字漢字漢字漢字漢字漢字 averyveryveryverylongwordthatdoesnotfit";
+    const { url, page, press } = await openShared(
+        t,
+        `<style>div, span { display: none !important; letter-spacing: 9px }</style>
+        <textarea style="width: 200px; height: 300px; font: 16px sans-serif">${text}</textarea>`,
+    );
+    const untouched = await (await launchChrome(t)).newPage();
+    await untouched.goto(url);
+    const compare = async (from: number, keys: readonly (readonly [string, number, number?])[]) => {
+        await putCursor(untouched, from);
+        await putCursor(page, from);
+        for (const [key, keyCode, modifiers = 0] of keys) {
+            if (modifiers === SHIFT) await untouched.keyboard.down("Shift");
+            await untouched.keyboard.press(key as "Home");
+            if (modifiers === SHIFT) await untouched.keyboard.up("Shift");
+            press(key, keyCode, modifiers);
+            const expected = await selectionOf(untouched)();
+            const isNear = (now: number[]) => now.every((at, index) => Math.abs(at - expected[index]) <= 1);
+            const now = await settled(selectionOf(page), isNear);
+            assert.ok(isNear(now), `${key} from ${from}: ${now} and not ${expected}`);
+        }
+    };
+    const down = ["ArrowDown", 40] as const;
+    const up = ["ArrowUp", 38] as const;
+    await compare(10, [down, down, down, down, down, down, down, down]);
+    await compare(text.length - 3, [up, up, up, up, up, up, up, up]);
+    await compare(40, [["Home", 36], down, ["End", 35]]);
+    await compare(10, [["ArrowDown", 40, SHIFT], ["ArrowDown", 40, SHIFT], ["ArrowUp", 38, SHIFT]]);
+    assert.equal(await page.$eval("html", (html) => html.children.length), 2);
 });
 
 test("a page that handles a word delete keeps the cursor it chose", { skip: skipWithoutChrome }, async (t) => {
