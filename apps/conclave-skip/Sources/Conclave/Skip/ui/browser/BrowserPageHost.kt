@@ -226,14 +226,19 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
         addTextChangedListener(this)
         setOnEditorActionListener { _, _, event ->
             if (event != null && event.action != KeyEvent.ACTION_DOWN) return@setOnEditorActionListener true
-            press(BrowserPageKey.enter)
+            press(BrowserPageOrder.key(BrowserPageKey.enter))
             true
         }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val arrow = arrowKey(keyCode) ?: return super.onKeyDown(keyCode, event)
-        press(arrow)
+        val reach = when {
+            event.isCtrlPressed -> BrowserKeyReach.word
+            event.isAltPressed -> BrowserKeyReach.line
+            else -> BrowserKeyReach.character
+        }
+        press(BrowserPageOrder.key(arrow, reach = reach, isExtending = event.isShiftPressed))
         return true
     }
 
@@ -249,9 +254,9 @@ internal class BrowserKeyboardField(context: Context, private val page: BrowserP
         return true
     }
 
-    private fun press(key: BrowserPageKey) {
+    private fun press(key: BrowserPageOrder) {
         sendTyped()
-        page.send(skip.lib.arrayOf(BrowserPageOrder.key(key)))
+        page.send(skip.lib.arrayOf(key))
         startAgain()
     }
 

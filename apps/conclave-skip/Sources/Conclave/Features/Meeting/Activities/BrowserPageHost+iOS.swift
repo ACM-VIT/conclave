@@ -209,7 +209,9 @@ enum BrowserEditActions {
 }
 
 enum BrowserArrowKeys {
-    private static let modifiers: [UIKeyModifierFlags] = [[], .shift, .alternate, .command]
+    private static let modifiers: [UIKeyModifierFlags] = [
+        [], .shift, .alternate, [.alternate, .shift], .command, [.command, .shift]
+    ]
     private static let keys: [String: BrowserPageKey] = [
         UIKeyCommand.inputLeftArrow: .arrowLeft,
         UIKeyCommand.inputUpArrow: .arrowUp,
@@ -217,8 +219,10 @@ enum BrowserArrowKeys {
         UIKeyCommand.inputDownArrow: .arrowDown
     ]
 
-    static func key(for input: String?) -> BrowserPageKey? {
-        input.flatMap { keys[$0] }
+    static func order(for input: String?, holding held: UIKeyModifierFlags) -> BrowserPageOrder? {
+        guard let input, let key = keys[input] else { return nil }
+        let reach: BrowserKeyReach = held.contains(.command) ? .line : held.contains(.alternate) ? .word : .character
+        return BrowserPageOrder.key(key, reach: reach, isExtending: held.contains(.shift))
     }
 
     @MainActor static func commands(action: Selector) -> [UIKeyCommand] {
@@ -266,8 +270,8 @@ final class BrowserKeyboardField: UITextView, UITextViewDelegate {
     }
 
     @objc private func pressArrow(_ command: UIKeyCommand) {
-        guard let key = BrowserArrowKeys.key(for: command.input) else { return }
-        page.send([BrowserPageOrder.key(key)])
+        guard let order = BrowserArrowKeys.order(for: command.input, holding: command.modifierFlags) else { return }
+        page.send([order])
         startAgain()
     }
 

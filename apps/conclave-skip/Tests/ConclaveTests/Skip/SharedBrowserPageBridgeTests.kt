@@ -155,6 +155,28 @@ class SharedBrowserPageBridgeTests {
             told.map { JSONObject(it) }.map { it.optString("text").ifEmpty { it.optString("key") } })
     }
 
+    @Test fun keysHeldWithAnArrowReachThePage() {
+        val presenter = BrowserPagePresenter()
+        val told = mutableListOf<JSONObject>()
+        presenter.apply(inputs())
+        presenter.setOnScreen(true)
+        presenter.pageStarted(key = presenter.model.pageKey) { told.add(JSONObject(it)) }
+        presenter.heard("{\"type\":\"shown\"}", key = presenter.model.pageKey)
+        val field = BrowserKeyboardField(RuntimeEnvironment.getApplication(), presenter)
+        field.setShown(true)
+        told.clear()
+        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
+        val control = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+        val alt = KeyEvent.META_ALT_ON or KeyEvent.META_ALT_LEFT_ON
+        for (held in listOf(0, shift, control, control or shift, alt, alt or shift)) {
+            val code = KeyEvent.KEYCODE_DPAD_LEFT
+            assertTrue(field.onKeyDown(code, KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, code, 0, held)))
+        }
+        assertEquals(listOf("" to false, "" to true, "word" to false, "word" to true, "line" to false, "line" to true),
+            told.map { it.optString("reach") to it.optBoolean("isExtending") })
+        assertTrue(told.all { it.getString("key") == "ArrowLeft" })
+    }
+
     @Test fun shortcutsOfARealKeyboardReachThePageAndNotTheHiddenField() {
         val context = RuntimeEnvironment.getApplication()
         val presenter = BrowserPagePresenter()

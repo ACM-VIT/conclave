@@ -1,8 +1,12 @@
+import { inVisualOrder, isMixed, levelsOf, plainLevel, type Letter } from "./bidi.js";
+
 export type Caret = { anchor: number; focus: number; x?: number };
 
 export type Place = { row: number; x: number };
 
 export type Measure = (line: string, offsets: number[]) => Place[];
+
+export type Layout = { measure: Measure; isRightToLeft: (line: string) => boolean };
 
 export type CaretKey = {
     key: string;
@@ -16,6 +20,8 @@ const MARKS = 24;
 const ROW = 200;
 
 export const byColumn: Measure = (_line, offsets) => offsets.map((x) => ({ row: 0, x }));
+
+const inEnglish: Layout = { measure: byColumn, isRightToLeft: () => false };
 
 const characters = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -35,12 +41,14 @@ const characterAt = (value: string, at: number): number => {
     return start + (characters.segment(value.slice(start, at + NEARBY)).containing(at - start)?.index ?? at - start);
 };
 
+const WORD_PART = /[\p{L}\p{M}\p{N}_]/u;
+
 const wordBefore = (value: string, at: number): number => {
     let start = at;
     let isInWord = false;
     while (start > 0) {
         const previous = start - ((value.codePointAt(start - 2) ?? 0) > 0xffff ? 2 : 1);
-        const isWordPart = /[\p{L}\p{M}\p{N}_]/u.test(value.slice(previous, start));
+        const isWordPart = WORD_PART.test(value.slice(previous, start));
         if (isInWord && !isWordPart) break;
         isInWord = isWordPart;
         start = previous;
@@ -161,22 +169,123 @@ const rowBelow = (value: string, at: number, goalX: number | undefined, measure:
     return { focus: below.start + survey(below.text, measure).closest({ row: 0, x }), x };
 };
 
+type Direction = { isRightToLeft: boolean; levels: string };
+
+const directionOf = (text: string, layout: Layout): Direction => {
+    const isRightToLeft = layout.isRightToLeft(text);
+    return { isRightToLeft, levels: levelsOf(text, isRightToLeft) };
+};
+
+const lettersOf = (
+    text: string,
+    { isRightToLeft, levels }: Direction,
+    start: number,
+    nextStart: number,
+): Letter[] => {
+    const isLast = nextStart === Infinity;
+    const row = text.slice(start, isLast ? text.length : nextStart);
+    const hangsFrom = isLast ? Infinity : start + row.trimEnd().length;
+    const offsets = [...characters.segment(row)].map(({ index }) => start + index);
+    if (isLast) offsets.push(text.length);
+    return inVisualOrder(
+        offsets.map((at) => ({ at, level: at < hangsFrom ? levels[at] : plainLevel(isRightToLeft) })),
+    );
+};
+
+const isLeftward = (letter: Letter | undefined): boolean => letter?.level === "1";
+
+const letterBeside = (row: Letter[], place: number, step: number): number => {
+    const next = place + step;
+    const [left, right] = step < 0 ? [row[next], row[place]] : [row[place], row[next]];
+    const isSameSpot = isLeftward(left) && right !== undefined && !isLeftward(right);
+    return isSameSpot && row[next + step] ? next + step : next;
+};
+
+const wordBeside = (text: string, row: Letter[], place: number, step: number): number => {
+    const isWordPart = (at: number) => WORD_PART.test(String.fromCodePoint(text.codePointAt(row[at].at) ?? 0));
+    let next = isLeftward(row[place]) === step < 0 ? place : place + step;
+    while (row[next] && !isWordPart(next)) next += step;
+    while (row[next] && isWordPart(next)) next += step;
+    const passed = next - step;
+    return !row[next] || isLeftward(row[passed]) !== step < 0 ? passed : next;
+};
+
+const along = (value: string, at: number, isForward: boolean, byWord: boolean): number => {
+    if (byWord) return isForward ? wordAfter(value, at) : wordBefore(value, at);
+    return isForward ? characterAfter(value, at) : characterBefore(value, at);
+};
+
+const isWithinOneRow = (text: string, from: number, to: number, measure: Measure): boolean => {
+    const nextWord = text.slice(to).search(/\S/);
+    const places = measure(text, [from, to, nextWord === -1 ? text.length : to + nextWord]);
+    return places.every(({ row }) => row === places[0].row);
+};
+
+const entrance = (row: Letter[], isLeft: boolean): number => (isLeft ? row[row.length - 1] : row[0]).at;
+
+const intoLine = ({ start, end, text }: Line, isFromAbove: boolean, isLeft: boolean, layout: Layout): number => {
+    const direction = directionOf(text, layout);
+    if (!isMixed(direction.levels, direction.isRightToLeft)) return isFromAbove ? start : end;
+    const rows = survey(text, layout.measure);
+    const row = isFromAbove ? 0 : rows.last.row;
+    return start + entrance(lettersOf(text, direction, rows.startOf(row), rows.startOf(row + 1)), isLeft);
+};
+
+const beside = (value: string, at: number, isLeft: boolean, byWord: boolean, layout: Layout): number => {
+    const { start, end, text } = lineAt(value, at);
+    const direction = directionOf(text, layout);
+    const { isRightToLeft, levels } = direction;
+    const next = along(value, at, isLeft === (levels[at - start] === "1"), byWord);
+    if (!isMixed(levels, isRightToLeft)) return next;
+    const [low, high] = [Math.min(at, next) - start, Math.max(at, next) - start];
+    const crossed = levels.slice(low, high + 1);
+    const isOneRun = next !== at && low >= 0 && high <= text.length && crossed === crossed[0].repeat(crossed.length);
+    if (isOneRun && (crossed[0] === plainLevel(isRightToLeft) || isWithinOneRow(text, low, high, layout.measure))) return next;
+
+    const step = isLeft ? -1 : 1;
+    const rows = survey(text, layout.measure, at - start);
+    const lettersIn = (index: number) => lettersOf(text, direction, rows.startOf(index), rows.startOf(index + 1));
+    const row = lettersIn(rows.here.row);
+    const nearest = row.reduce((best, letter) => (letter.at <= at - start && letter.at > best ? letter.at : best), -1);
+    const place = row.findIndex((letter) => letter.at === nearest);
+    const word = byWord ? wordBeside(text, row, place, step) : place;
+    const found = row[word === place ? letterBeside(row, place, step) : word];
+    if (found) return start + found.at;
+
+    const isDown = isLeft === isRightToLeft;
+    const nextRow = rows.here.row + (isDown ? 1 : -1);
+    if (nextRow >= 0 && nextRow <= rows.last.row) return start + entrance(lettersIn(nextRow), isLeft);
+    if (isDown ? end === value.length : start === 0) return at;
+    return intoLine(lineAt(value, isDown ? end + 1 : start - 1), isDown, isLeft, layout);
+};
+
+const runsLeft = (value: string, first: number, last: number, { isRightToLeft }: Layout): boolean => {
+    const [front, back] = [first, last - 1].map((at) => {
+        const { start, text } = lineAt(value, at);
+        return levelsOf(text, isRightToLeft(text))[at - start] === "1";
+    });
+    return front === back ? front : isRightToLeft(lineAt(value, first).text);
+};
+
 const destination = (
     value: string,
     { anchor, focus, x }: Caret,
     key: CaretKey,
-    measure: Measure,
+    layout: Layout,
 ): { focus: number; x?: number } | null => {
+    const { measure } = layout;
     const first = key.isExtending ? focus : Math.min(anchor, focus);
     const last = key.isExtending ? focus : Math.max(anchor, focus);
-    const isLeavingSelection = first !== last && !key.byWord;
+    const isLeft = key.key === "ArrowLeft";
     switch (key.key) {
         case "ArrowLeft":
-            if (isLeavingSelection) return { focus: first };
-            return { focus: key.byWord ? wordBefore(value, focus) : characterBefore(value, focus) };
         case "ArrowRight":
-            if (isLeavingSelection) return { focus: last };
-            return { focus: key.byWord ? wordAfter(value, focus) : characterAfter(value, focus) };
+            if (key.isExtending) {
+                const isForward = isLeft === layout.isRightToLeft(lineAt(value, focus).text);
+                return { focus: along(value, focus, isForward, key.byWord) };
+            }
+            if (first !== last && !key.byWord) return { focus: isLeft === runsLeft(value, first, last, layout) ? last : first };
+            return { focus: beside(value, focus, isLeft, key.byWord, layout) };
         case "ArrowUp":
             return key.isMultiline ? rowAbove(value, first, x, measure) : null;
         case "ArrowDown":
@@ -190,8 +299,8 @@ const destination = (
     }
 };
 
-export const moveCaret = (value: string, caret: Caret, key: CaretKey, measure = byColumn): Caret | null => {
-    const next = destination(value, caret, key, measure);
+export const moveCaret = (value: string, caret: Caret, key: CaretKey, layout = inEnglish): Caret | null => {
+    const next = destination(value, caret, key, layout);
     return next && { ...next, anchor: key.isExtending ? caret.anchor : next.focus };
 };
 

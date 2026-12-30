@@ -1,6 +1,9 @@
 #if !SKIP
 import Foundation
 import Testing
+#if os(iOS)
+import UIKit
+#endif
 @testable import Conclave
 
 @MainActor
@@ -67,6 +70,10 @@ private final class Rig {
 }
 
 private let renderer = String(repeating: "a", count: 64)
+
+private func fields(_ order: String) throws -> NSDictionary {
+    return try #require(JSONSerialization.jsonObject(with: Data(order.utf8)) as? NSDictionary)
+}
 
 private func pageState(_ status: SharedBrowserStatus = .live, title: String = "Example", loading: Bool = false, back: Bool = true,
                        access: SharedBrowserAccess = .everyone, renderer name: String? = renderer) -> SharedBrowserPageState {
@@ -553,6 +560,13 @@ struct SharedBrowserTypingTests {
         #expect(typed(start + "a", start + "a👍🏽é") == [.text("👍🏽é")])
         #expect(typed(start + "same", start + "same").isEmpty)
     }
+
+    @Test func aKeyTellsThePageHowFarItReachesAndWhetherItSelects() throws {
+        #expect(try fields(BrowserPageOrder.key(.arrowLeft).json) == ["type": "key", "key": "ArrowLeft"])
+        #expect(try fields(BrowserPageOrder.key(.arrowLeft, reach: .word).json) == ["type": "key", "key": "ArrowLeft", "reach": "word"])
+        #expect(try fields(BrowserPageOrder.key(.arrowUp, reach: .line, isExtending: true).json)
+            == ["type": "key", "key": "ArrowUp", "reach": "line", "isExtending": true])
+    }
 }
 
 struct SharedBrowserAddressTests {
@@ -591,6 +605,40 @@ struct SharedBrowserAddressTests {
         #expect(old.page == nil && old.noVncUrl == "https://b.example")
     }
 }
+
+#if os(iOS)
+@MainActor
+struct SharedBrowserHardwareKeyTests {
+    @Test func everyArrowReachesThePageWithTheKeysHeldWithIt() throws {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.startPage()
+        rig.draw()
+        let field = BrowserKeyboardField(page: rig.page)
+        let commands = try #require(field.keyCommands)
+        let arrows: [(String, BrowserPageKey)] = [
+            (UIKeyCommand.inputLeftArrow, .arrowLeft), (UIKeyCommand.inputRightArrow, .arrowRight),
+            (UIKeyCommand.inputUpArrow, .arrowUp), (UIKeyCommand.inputDownArrow, .arrowDown)
+        ]
+        let holds: [(UIKeyModifierFlags, BrowserKeyReach, Bool)] = [
+            ([], .character, false), (.shift, .character, true),
+            (.alternate, .word, false), ([.alternate, .shift], .word, true),
+            (.command, .line, false), ([.command, .shift], .line, true)
+        ]
+        #expect(commands.count == arrows.count * holds.count)
+        for (input, key) in arrows {
+            for (held, reach, isExtending) in holds {
+                let command = try #require(commands.first { $0.input == input && $0.modifierFlags == held })
+                #expect(command.wantsPriorityOverSystemBehavior)
+                _ = field.perform(try #require(command.action), with: command)
+                let sent = try fields(try #require(rig.orders.last))
+                #expect(try sent == fields(BrowserPageOrder.key(key, reach: reach, isExtending: isExtending).json))
+            }
+        }
+        rig.clock.finish()
+    }
+}
+#endif
 
 #if os(macOS)
 @MainActor
