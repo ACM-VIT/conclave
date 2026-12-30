@@ -269,6 +269,7 @@ struct ChatPanel: View {
             }
             .navigationDestination(for: ChatPage.self) { page in
                 ChatPageView(page: page, chat: chat, actions: actions)
+                    .panelPageBackground()
             }
             .environment(\.openURL, OpenURLAction { url in
                 actions.openLink(url)

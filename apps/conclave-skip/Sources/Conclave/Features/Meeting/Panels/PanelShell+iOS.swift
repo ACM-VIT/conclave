@@ -141,6 +141,22 @@ extension PanelShell where Page == Never {
     }
 }
 
+private struct PanelPageBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.containerBackground(HostingTheme.panelBackground, for: .navigation)
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    func panelPageBackground() -> some View {
+        modifier(PanelPageBackground())
+    }
+}
+
 private enum PanelShellFocus {
 
     static let delayMilliseconds = 400

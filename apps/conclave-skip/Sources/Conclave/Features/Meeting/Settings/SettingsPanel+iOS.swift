@@ -40,6 +40,7 @@ struct SettingsPanel: View {
             SettingsRowList(route: SettingsRoute.root, context: context)
                 .navigationDestination(for: SettingsRoute.self) { route in
                     SettingsPage(route: route, context: context)
+                        .panelPageBackground()
                 }
                 .environment(\.settingsPresentationID, presentation.request.presentationID)
                 .task(id: presentation.request.presentationID) {

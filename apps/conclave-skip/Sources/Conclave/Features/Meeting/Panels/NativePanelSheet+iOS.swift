@@ -92,6 +92,8 @@ struct NativePanelInspectorHost<PanelContent: View>: ViewModifier {
                                                                    isAccessibilitySize: accessibilitySize)
                     panelContent(presentation, resolved)
                         .id(presentation.id)
+                        .scrollContentBackground(.hidden)
+                        .background(HostingTheme.panelBackground, ignoresSafeAreaEdges: .all)
                         .inspectorColumnWidth(min: 320, ideal: CGFloat(PanelPresentationPolicy.paneWidth), max: 440)
                 }
             }

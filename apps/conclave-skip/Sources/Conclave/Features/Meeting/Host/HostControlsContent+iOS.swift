@@ -237,6 +237,7 @@ struct HostControlsPanel: View {
                 HostControlsContent(people: people, link: { $0 })
                     .navigationDestination(for: PeopleRoute.self) { page in
                         HostPageView(people: people, page: page, link: { $0 })
+                            .panelPageBackground()
                     }
                     .task(id: presentation.request.presentationID) {
                         people.platform = NoticePlatform.ios

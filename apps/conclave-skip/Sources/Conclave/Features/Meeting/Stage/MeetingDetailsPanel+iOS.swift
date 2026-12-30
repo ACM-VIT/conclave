@@ -31,6 +31,7 @@ struct MeetingDetailsPanel: View {
             MeetingDetailsList(stage: stage, webinarLinkProvider: webinarLinkProvider)
                 .navigationDestination(for: MeetingInfoRoute.self) { route in
                     MeetingDetailsDestination(route: route, people: people, shell: shell)
+                        .panelPageBackground()
                 }
         }
         .onChange(of: path.count) { previous, next in
