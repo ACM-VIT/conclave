@@ -1146,9 +1146,6 @@
     "Best bluffer" : {
       "extractionState" : "manual"
     },
-    "Beta" : {
-      "extractionState" : "manual"
-    },
     "Bishop" : {
       "extractionState" : "manual"
     },
@@ -1360,9 +1357,6 @@
       "extractionState" : "manual"
     },
     "Captions will appear here." : {
-      "extractionState" : "manual"
-    },
-    "Capture the conversation" : {
       "extractionState" : "manual"
     },
     "Catch Up Minutes %lld" : {
@@ -1895,9 +1889,6 @@
       "extractionState" : "manual"
     },
     "Continue" : {
-      "extractionState" : "manual"
-    },
-    "Continue the transcript" : {
       "extractionState" : "manual"
     },
     "Continue with Google" : {
@@ -2718,9 +2709,6 @@
     "Hosted by the organizer" : {
       "extractionState" : "manual"
     },
-    "Hosted by you" : {
-      "extractionState" : "manual"
-    },
     "Hosts" : {
       "extractionState" : "manual"
     },
@@ -3230,9 +3218,6 @@
       "extractionState" : "manual"
     },
     "Live notes stopped" : {
-      "extractionState" : "manual"
-    },
-    "Live transcript, answers, and meeting notes." : {
       "extractionState" : "manual"
     },
     "Live, App" : {
@@ -5676,7 +5661,7 @@
     "The transcript and minutes so far stay available to export." : {
       "extractionState" : "manual"
     },
-    "The transcript will appear when the host starts it." : {
+    "Waiting for the host to start notes" : {
       "extractionState" : "manual"
     },
     "The truth" : {
@@ -7493,6 +7478,15 @@
       "extractionState" : "manual"
     },
     "Zoom Out" : {
+      "extractionState" : "manual"
+    },
+    "Who said what, as they speak" : {
+      "extractionState" : "manual"
+    },
+    "Answers from the meeting so far" : {
+      "extractionState" : "manual"
+    },
+    "Summary, decisions, and action items" : {
       "extractionState" : "manual"
     }
   },

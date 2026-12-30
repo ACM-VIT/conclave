@@ -7,20 +7,15 @@ internal object TranscriptCopy {
         TranscriptTab.minutes -> "trn_tab_minutes"
     }
 
-    fun startTitle(kind: TranscriptStartKind): String = when (kind) {
-        TranscriptStartKind.start -> "trn_turn_on"
-        TranscriptStartKind.takeover -> "trn_pick_up"
-    }
-
     fun startButton(kind: TranscriptStartKind): String = when (kind) {
         TranscriptStartKind.start -> "trn_start"
         TranscriptStartKind.takeover -> "trn_resume_notes"
     }
 
-    fun blurb(blurb: TranscriptBlurb): String? = when (blurb) {
-        TranscriptBlurb.none -> null
-        TranscriptBlurb.turnOn -> "trn_blurb_turn_on"
-        TranscriptBlurb.viewOnly -> "trn_blurb_view_only"
+    fun about(tab: TranscriptTab): String = when (tab) {
+        TranscriptTab.transcript -> "trn_about_transcript"
+        TranscriptTab.ask -> "trn_about_ask"
+        TranscriptTab.minutes -> "trn_about_minutes"
     }
 
     fun status(status: TranscriptStatusKind): String? = when (status) {
@@ -31,13 +26,6 @@ internal object TranscriptCopy {
         TranscriptStatusKind.stopping -> "trn_status_stopping"
         TranscriptStatusKind.reconnecting -> "trn_status_reconnecting"
         TranscriptStatusKind.ended -> "trn_status_ended"
-    }
-
-    fun host(host: TranscriptHostKind): String? = when (host) {
-        TranscriptHostKind.none -> null
-        TranscriptHostKind.you -> "trn_hosted_you"
-        TranscriptHostKind.named -> "trn_hosted_by"
-        TranscriptHostKind.following -> "trn_following"
     }
 
     fun issue(issue: TranscriptIssue): String? = when (issue) {
@@ -110,16 +98,16 @@ internal object TranscriptCopy {
 
     val allNames: List<String> = listOf(
         "trn_title", "trn_tab_transcript", "trn_tab_ask", "trn_tab_minutes", "trn_more_actions", "trn_export", "trn_copy",
-        "trn_post_recap", "trn_stop_menu", "trn_kicker", "trn_beta", "trn_turn_on", "trn_pick_up", "trn_blurb_turn_on",
-        "trn_blurb_view_only", "trn_view_only", "trn_start", "trn_resume_notes", "trn_starting",
+        "trn_post_recap", "trn_stop_menu",
+        "trn_about_transcript", "trn_about_ask", "trn_about_minutes", "trn_waiting_for_host", "trn_start", "trn_resume_notes", "trn_starting",
         "trn_status_live", "trn_status_paused", "trn_status_stopping", "trn_status_reconnecting", "trn_status_ended",
-        "trn_hosted_you", "trn_hosted_by", "trn_following", "trn_pause", "trn_resume", "trn_stop", "trn_stop_title",
+        "trn_pause", "trn_resume", "trn_stop", "trn_stop_title",
         "trn_stop_message", "trn_stop_confirm", "trn_listening_title", "trn_listening_body", "trn_resumed_at", "trn_speaker",
         "trn_you", "trn_still_speaking", "trn_ask_empty_title", "trn_ask_empty_body", "trn_ask_suggest_decisions",
         "trn_ask_suggest_summary", "trn_ask_suggest_actions", "trn_ask_placeholder", "trn_ask_send", "trn_ask_private",
         "trn_thinking", "trn_copy_answer", "trn_ask_error", "trn_ask_not_sent", "trn_ask_timed_out", "trn_you_asked",
         "trn_conclave_answered", "trn_answer_ready", "trn_minutes_updating", "trn_minutes_updated_now", "trn_minutes_updated_min",
-        "trn_minutes_updated_hr", "trn_minutes_auto", "trn_refresh", "trn_pause_live_notes", "trn_resume_live_notes",
+        "trn_minutes_updated_hr", "trn_minutes_auto", "trn_pause_live_notes", "trn_resume_live_notes",
         "trn_refresh_minutes", "trn_post_recap_detail", "trn_section_summary", "trn_section_topics", "trn_section_decisions",
         "trn_section_action_items", "trn_section_open_questions", "trn_section_follow_ups", "trn_owner", "trn_due",
         "trn_minutes_empty_title", "trn_minutes_empty_body", "trn_minutes_cooking_title", "trn_minutes_cooking_body",

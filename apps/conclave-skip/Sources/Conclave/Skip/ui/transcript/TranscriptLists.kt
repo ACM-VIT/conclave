@@ -31,8 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.TextButton
@@ -78,14 +77,18 @@ private fun rememberJumpState(listState: LazyListState, rowCount: Int): Pair<Boo
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TranscriptFeedList(feed: TranscriptFeed, reservation: PaddingValues) {
+internal fun TranscriptFeedList(feed: TranscriptFeed, status: TranscriptStatusKind, reservation: PaddingValues) {
     val raw = feed.rowIds
     val reversed = remember(raw) { raw.toList().asReversed().toList() }
     if (reversed.isEmpty()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(start = 16.dp, end = 16.dp, top = 16.dp + reservation.calculateTopPadding(), bottom = 16.dp)
             .testTag("transcript.listening")) {
-            TranscriptNote(conclaveString("trn_listening_title"), conclaveString("trn_listening_body"), "transcript.listening")
+            if (status == TranscriptStatusKind.none) {
+                TranscriptNote(conclaveString("trn_listening_title"), conclaveString("trn_listening_body"), "transcript.listening")
+            } else {
+                TranscriptFeedStatus(status)
+            }
         }
         return
     }
@@ -94,7 +97,7 @@ internal fun TranscriptFeedList(feed: TranscriptFeed, reservation: PaddingValues
     var wasAtLatest by remember { mutableStateOf(true) }
     var jumpRequests by remember { mutableStateOf(0) }
     LaunchedEffect(atLatest) { wasAtLatest = atLatest }
-    TranscriptFollowEffect(feed, listState) { wasAtLatest }
+    TranscriptFollowEffect(feed, status, listState) { wasAtLatest }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
@@ -105,6 +108,9 @@ internal fun TranscriptFeedList(feed: TranscriptFeed, reservation: PaddingValues
             modifier = Modifier.fillMaxSize().imeNestedScroll().testTag("transcript.list")
                 .semantics { collectionInfo = CollectionInfo(reversed.size, 1) },
         ) {
+            if (status != TranscriptStatusKind.none) {
+                item(key = "status", contentType = "marker") { TranscriptFeedStatus(status) }
+            }
             items(
                 count = reversed.size,
                 key = { reversed[it] },
@@ -137,13 +143,33 @@ internal fun TranscriptFeedList(feed: TranscriptFeed, reservation: PaddingValues
 }
 
 @Composable
-private fun TranscriptFollowEffect(feed: TranscriptFeed, listState: LazyListState, wasAtLatest: () -> Boolean) {
+private fun TranscriptFollowEffect(feed: TranscriptFeed, status: TranscriptStatusKind, listState: LazyListState, wasAtLatest: () -> Boolean) {
     val newestId = feed.newestId
     val newestRevision = feed.newestRevision
-    LaunchedEffect(newestId, newestRevision) {
+    LaunchedEffect(newestId, newestRevision, status) {
         if (newestId.isNotEmpty() && wasAtLatest()) listState.scrollToItem(0)
     }
 }
+
+@Composable
+private fun TranscriptFeedStatus(status: TranscriptStatusKind) {
+    val name = TranscriptCopy.status(status) ?: return
+    TranscriptMarker(conclaveString(name), "transcript.status")
+}
+
+@Composable
+private fun TranscriptMarker(label: String, identifier: String) {
+    val scheme = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag(identifier),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider(Modifier.weight(1f), color = scheme.outlineVariant)
+        ConclaveText(label, line = "$identifier.label", style = MaterialTheme.typography.labelMedium, color = scheme.onSurfaceVariant)
+        HorizontalDivider(Modifier.weight(1f), color = scheme.outlineVariant)
+    }
+}
+
+private val TranscriptAvatarSize = 32.dp
+private val TranscriptAvatarGap = 12.dp
 
 @Composable
 private fun TranscriptRow(row: TranscriptRowModel) {
@@ -152,13 +178,7 @@ private fun TranscriptRow(row: TranscriptRowModel) {
     val scheme = MaterialTheme.colorScheme
     val typography = MaterialTheme.typography
     if (row.isPauseMarker) {
-        val label = conclaveString("trn_resumed_at", TranscriptExport.clock(context, row.startMillis))
-        Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("transcript.row.${row.id}"),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HorizontalDivider(Modifier.weight(1f), color = scheme.outlineVariant)
-            ConclaveText(label, line = "transcript.row.${row.id}.label", style = typography.labelSmall, color = scheme.onSurfaceVariant)
-            HorizontalDivider(Modifier.weight(1f), color = scheme.outlineVariant)
-        }
+        TranscriptMarker(conclaveString("trn_resumed_at", TranscriptExport.clock(context, row.startMillis)), "transcript.row.${row.id}")
         return
     }
     val name = when {
@@ -169,20 +189,32 @@ private fun TranscriptRow(row: TranscriptRowModel) {
     val time = TranscriptExport.clock(context, row.startMillis)
     val stillSpeaking = conclaveString("trn_still_speaking")
     val description = "$name, $time, ${row.text}"
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 8.dp).testTag("transcript.row.${row.id}").clearAndSetSemantics {
+    Row(
+        Modifier.fillMaxWidth().padding(top = if (row.isContinuation) 8.dp else 18.dp).testTag("transcript.row.${row.id}").clearAndSetSemantics {
             contentDescription = description
             if (!row.isFinal) stateDescription = stillSpeaking
         },
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(TranscriptAvatarGap),
     ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ConclaveText(name, line = "transcript.row.${row.id}.name", style = typography.titleSmall, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline().weight(1f, fill = false))
-            ConclaveText(time, line = "transcript.row.${row.id}.time", style = typography.labelSmall, color = scheme.onSurfaceVariant,
-                maxLines = 1, modifier = Modifier.alignByBaseline())
+        if (row.isContinuation) {
+            Spacer(Modifier.width(TranscriptAvatarSize))
+        } else {
+            val identity = remember(row.speakerName, row.speakerUserId) {
+                ConclaveAvatarIdentity.make(name = row.speakerName, id = row.speakerUserId)
+            }
+            ConclaveAvatar(identity, TranscriptAvatarSize, Modifier.padding(top = 2.dp))
         }
-        ConclaveText(row.text, line = "transcript.row.${row.id}.text", style = typography.bodyLarge, color = scheme.onSurface)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (!row.isContinuation) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ConclaveText(name, line = "transcript.row.${row.id}.name", style = typography.titleSmall, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.alignByBaseline().weight(1f, fill = false))
+                    ConclaveText(time, line = "transcript.row.${row.id}.time", style = typography.labelSmall, color = scheme.onSurfaceVariant,
+                        maxLines = 1, modifier = Modifier.alignByBaseline())
+                }
+            }
+            ConclaveText(row.text, line = "transcript.row.${row.id}.text", style = groupedRowTitleStyle, color = scheme.onSurface)
+        }
     }
 }
 
@@ -309,7 +341,7 @@ private fun TranscriptAskRow(row: AskRow, phase: LiveNotesPhase, maxBubbleDp: Fl
                             color = scheme.onSurfaceVariant, maxLines = 4)
                     }
                     if (AskRowPolicy.offersRetry(row.state, phase = phase)) {
-                        TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.ask.${row.id}.retry")) {
+                        TextButton(onClick = onRetry, modifier = Modifier.padding(start = 14.dp).heightIn(min = 48.dp).testTag("transcript.ask.${row.id}.retry")) {
                             ConclaveText(conclaveString("ds_try_again"), line = "transcript.ask.${row.id}.retry")
                         }
                     }
@@ -374,40 +406,16 @@ private fun minutesStatusText(kind: MinutesStatusKind, updatedAtMillis: Double):
 @Composable
 internal fun TranscriptMinutesList(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, reservation: PaddingValues) {
     val minutes = presenter.minutes
-    val scheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
     val empty = MinutesPolicy.emptyKind(phase = snapshot.phase, hasContent = minutes.hasContent)
     val sections = minutes.sections.toList()
     val statusKind = MinutesPolicy.statusKind(updating = snapshot.minutesUpdating, updatedAtMillis = snapshot.minutesUpdatedAtMillis)
-    val statusText = minutesStatusText(statusKind, snapshot.minutesUpdatedAtMillis)
+    val showsStatusText = MinutesPolicy.showsStatusText(statusKind, hasContent = minutes.hasContent)
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("transcript.minutes"),
-        contentPadding = PaddingValues(top = 4.dp + reservation.calculateTopPadding(), bottom = 24.dp + reservation.calculateBottomPadding()),
+        contentPadding = PaddingValues(top = 4.dp + reservation.calculateTopPadding(), bottom = 8.dp + reservation.calculateBottomPadding()),
     ) {
-        val showsStatusText = MinutesPolicy.showsStatusText(statusKind, hasContent = minutes.hasContent)
-        if (showsStatusText || snapshot.canRefreshMinutes) item(key = "status", contentType = "status") {
-            Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).semantics(mergeDescendants = true) {}.testTag("transcript.minutes.status"),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (showsStatusText) {
-                        if (statusKind == MinutesStatusKind.updating) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        }
-                        ConclaveText(statusText, line = "transcript.minutes.status", style = typography.bodyMedium,
-                            color = scheme.onSurfaceVariant)
-                    }
-                }
-                if (snapshot.canRefreshMinutes) {
-                    val refreshLabel = conclaveString("trn_refresh_minutes")
-                    TextButton(onClick = { presenter.refreshMinutes() }, enabled = !snapshot.minutesUpdating,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.minutes.refresh").semantics { contentDescription = refreshLabel }) {
-                        Icon(ConclaveIcons.RefreshFill0, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        ConclaveText(conclaveString("trn_refresh"), line = "transcript.minutes.refresh")
-                    }
-                }
-            }
+        if (showsStatusText || snapshot.canRefreshMinutes) {
+            item(key = "status", contentType = "status") { TranscriptMinutesStatus(presenter, snapshot, statusKind, showsStatusText) }
         }
         if (empty != MinutesEmptyKind.none) {
             item(key = "empty", contentType = "empty") {
@@ -420,88 +428,78 @@ internal fun TranscriptMinutesList(presenter: TranscriptPresenter, snapshot: Tra
             }
         }
         if (minutes.summary.isNotEmpty()) {
-            item(key = "summary.header", contentType = "header") { TranscriptMinutesHeader(conclaveString("trn_section_summary")) }
-            item(key = "summary", contentType = "summary") {
-                ConclaveText(minutes.summary, line = "transcript.minutes.summary", style = typography.bodyLarge,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).testTag("transcript.minutes.summary"))
+            item(key = "summary.header", contentType = "header") { TranscriptMinutesHeader(MinutesSection.summary) }
+            groupedRows {
+                row("summary", "summary") {
+                    GroupedRow(Modifier.testTag("transcript.minutes.summary")) {
+                        GroupedRowText(minutes.summary, "transcript.minutes.summary")
+                    }
+                }
             }
         }
         for (section in sections) {
-            item(key = "header.${section.id}", contentType = "header") {
-                TranscriptMinutesHeader(conclaveString(TranscriptCopy.section(section.section)))
-            }
-            val entries = section.entries.toList()
-            for (entry in entries) {
-                item(key = entry.id, contentType = "entry") { TranscriptMinutesEntry(entry) }
+            item(key = "header.${section.id}", contentType = "header") { TranscriptMinutesHeader(section.section) }
+            groupedRows {
+                for (entry in section.entries.toList()) {
+                    row(entry.id, "entry") { TranscriptMinutesEntry(entry) }
+                }
             }
         }
         if (snapshot.offersRecapToChat || snapshot.recap != RecapPhase.idle) {
-            item(key = "recap", contentType = "recap") { TranscriptRecapBlock(presenter, snapshot) }
+            item(key = "recap.gap", contentType = "gap") { GroupedRowGap() }
+            groupedRows { row("recap", "recap") { TranscriptRecapRow(presenter, snapshot) } }
         }
     }
 }
 
 @Composable
-private fun TranscriptRecapBlock(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot) {
+private fun TranscriptMinutesStatus(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, kind: MinutesStatusKind, showsText: Boolean) {
     val scheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f).semantics(mergeDescendants = true) {}.testTag("transcript.minutes.status")) {
+            if (showsText) ConclaveText(minutesStatusText(kind, snapshot.minutesUpdatedAtMillis), line = "transcript.minutes.status",
+                style = groupedRowValueStyle, color = scheme.onSurfaceVariant)
+        }
+        if (kind == MinutesStatusKind.updating) {
+            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { GroupedRowSpinner(shown = true) }
+        } else if (snapshot.canRefreshMinutes) {
+            IconButton(onClick = { presenter.refreshMinutes() }, modifier = Modifier.testTag("transcript.minutes.refresh")) {
+                Icon(ConclaveIcons.RefreshFill0, contentDescription = conclaveString("trn_refresh_minutes"), tint = scheme.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TranscriptRecapRow(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot) {
+    val scheme = MaterialTheme.colorScheme
     val recap = snapshot.recap
     val value = TranscriptCopy.recapValue(recap)
-    val valueText = if (value != null) conclaveString(value) else ""
-    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        HorizontalDivider(Modifier.padding(bottom = 16.dp), color = scheme.outlineVariant)
-        FilledTonalButton(
-            onClick = { presenter.postRecapToChat() },
-            enabled = snapshot.offersRecapToChat && recap != RecapPhase.posting,
-            contentPadding = PaddingValues(start = 16.dp, end = 24.dp),
-            modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.minutes.recap")
-                .semantics { if (valueText.isNotEmpty()) stateDescription = valueText },
-        ) {
-            if (recap == RecapPhase.posting) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-            } else {
-                Icon(if (recap == RecapPhase.posted) ConclaveIcons.CheckFill0 else ConclaveIcons.AutoAwesomeFill0,
-                    contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-            Spacer(Modifier.width(8.dp))
-            ConclaveText(conclaveString("trn_post_recap"), line = "transcript.minutes.recap")
-        }
-        if (recap == RecapPhase.failed) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ConclaveText(valueText, line = "transcript.minutes.recap.value", style = typography.bodySmall, color = scheme.error,
-                    modifier = Modifier.weight(1f, fill = false))
-                TextButton(onClick = { presenter.postRecapToChat() }, enabled = snapshot.offersRecapToChat,
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.minutes.recap.retry")) {
-                    ConclaveText(conclaveString("ds_try_again"), line = "transcript.minutes.recap.retry")
-                }
-            }
-        } else {
-            val detail = if (recap == RecapPhase.posted) valueText else conclaveString("trn_post_recap_detail")
-            ConclaveText(detail, line = "transcript.minutes.recap.detail", style = typography.bodySmall, color = scheme.onSurfaceVariant)
-        }
-    }
+    GroupedActionRow(
+        title = conclaveString("trn_post_recap"),
+        identifier = "transcript.minutes.recap",
+        onClick = { presenter.postRecapToChat() },
+        value = conclaveString(value ?: "trn_post_recap_detail"),
+        icon = if (recap == RecapPhase.posted) ConclaveIcons.CheckFill0 else ConclaveIcons.DescriptionFill0,
+        enabled = snapshot.offersRecapToChat || recap == RecapPhase.posting,
+        pending = recap == RecapPhase.posting,
+        valueColor = if (recap == RecapPhase.failed) scheme.error else scheme.onSurfaceVariant,
+    )
 }
 
 @Composable
-private fun TranscriptMinutesHeader(title: String) {
-    ConclaveText(title, line = "transcript.minutes.header.$title", style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp).semantics { heading() })
+private fun TranscriptMinutesHeader(section: MinutesSection) {
+    GroupedRowHeader(conclaveString(TranscriptCopy.section(section)), "transcript.minutes.header.${section.rawValue}",
+        opensPage = section == MinutesSection.summary)
 }
 
 @Composable
 private fun TranscriptMinutesEntry(entry: MinutesEntryModel) {
-    val scheme = MaterialTheme.colorScheme
     val parts = mutableListOf<String>()
     if (entry.owner.isNotEmpty()) parts.add(conclaveString("trn_owner", entry.owner))
     if (entry.due.isNotEmpty()) parts.add(conclaveString("trn_due", entry.due))
     val detail = parts.joinToString(" · ")
-    ListItem(
-        headlineContent = { ConclaveText(entry.text, line = "transcript.minutes.entry.${entry.id}") },
-        supportingContent = if (detail.isNotEmpty()) {
-            { ConclaveText(detail, line = "transcript.minutes.entry.${entry.id}.detail", color = scheme.onSurfaceVariant) }
-        } else null,
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("transcript.minutes.entry.${entry.id}"),
-    )
+    GroupedRow(Modifier.testTag("transcript.minutes.entry.${entry.id}")) {
+        GroupedRowText(entry.text, "transcript.minutes.entry.${entry.id}", detail.ifEmpty { null })
+    }
 }

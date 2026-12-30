@@ -32,17 +32,13 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -87,16 +83,18 @@ internal fun inCallPageReservation(
     tileVisible: Boolean,
     hasComposer: Boolean,
     bottomInset: Dp,
+    tileAtBottom: Boolean = !hasComposer,
 ): InCallPageReservation {
     val tile = miniTileReservationDp(landscape, tileVisible).dp
+    val top = !tileAtBottom && tileVisible
     return when (contentMode) {
         InCallPageContent.scroll -> InCallPageReservation(
-            top = if (hasComposer && tileVisible) tile else 16.dp,
-            bottom = if (!hasComposer && tileVisible) tile else 16.dp,
+            top = if (top) tile else 16.dp,
+            bottom = if (tileAtBottom && tileVisible) tile else 16.dp,
         )
         InCallPageContent.lazyList -> InCallPageReservation(
-            top = if (hasComposer && tileVisible) tile else 0.dp,
-            bottom = if (hasComposer) 0.dp else tile + bottomInset,
+            top = if (top) tile else 0.dp,
+            bottom = if (!hasComposer || (tileAtBottom && tileVisible)) tile + bottomInset else 0.dp,
         )
     }
 }
@@ -116,7 +114,7 @@ internal fun InCallPage(
     onDisposed: () -> Unit,
     miniTileVideo: (@Composable () -> Unit)? = null,
     composer: @Composable () -> Unit = {},
-    composerOverlaysContent: Boolean = false,
+    miniTileAtBottom: Boolean = !hasComposer,
     contentMode: InCallPageContent = InCallPageContent.scroll,
     snackbarHost: @Composable () -> Unit = {},
     hideMiniTileWithIme: Boolean = false,
@@ -131,19 +129,12 @@ internal fun InCallPage(
     }
     val imeVisible = WindowInsets.isImeVisible
     val configuration = LocalConfiguration.current
-    val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
     val landscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val margin = if (configuration.screenWidthDp >= 600) 24.dp else 16.dp
     val titleFocus = remember { FocusRequester() }
     val tileVisible = inCallPageTileVisible(miniTile != null, variant, hasComposer, hideMiniTileWithIme, imeVisible)
     val lazyList = contentMode == InCallPageContent.lazyList
-    val floatingComposer = hasComposer && composerOverlaysContent
-    var composerHeightPx by remember { mutableIntStateOf(0) }
-    val composerClearance = if (floatingComposer) {
-        if (composerHeightPx > 0) with(density) { composerHeightPx.toDp() } else 64.dp
-    } else 0.dp
-
     LaunchedEffect(Unit) {
         if (variant != InCallPageVariant.Sheet) {
 
@@ -184,22 +175,21 @@ internal fun InCallPage(
             val bottomInset = if (edgeToEdgeBottom) scaffoldBottom else 0.dp
             val bodyPadding = if (edgeToEdgeBottom) remember(insets) { PaddingAboveBottom(insets) } else insets
 
-            val tileClearance = if (tileVisible) miniTileReservationDp(landscape, true).dp else 0.dp
-            val reservation = inCallPageReservation(contentMode, landscape, tileVisible && !hasComposer, hasComposer, bottomInset)
+            val tileClearance = if (tileVisible && !miniTileAtBottom) miniTileReservationDp(landscape, true).dp else 0.dp
+            val reservation = inCallPageReservation(contentMode, landscape, tileVisible && miniTileAtBottom, hasComposer,
+                bottomInset, miniTileAtBottom)
             Column(Modifier.fillMaxSize().padding(bodyPadding).consumeWindowInsets(insets)) {
                 Box(Modifier.weight(1f).fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().padding(
-                        top = if (hasComposer) tileClearance else 0.dp,
-                    )) {
+                    Box(Modifier.fillMaxSize().padding(top = tileClearance)) {
                         if (lazyList) {
                             Column(Modifier.fillMaxSize().testTag("panel.body")) {
-                                content(PaddingValues(top = reservation.top, bottom = reservation.bottom + composerClearance))
+                                content(PaddingValues(top = reservation.top, bottom = reservation.bottom))
                             }
                         } else {
                             Column(
                                 Modifier.fillMaxSize().verticalScroll(rememberScrollState()).testTag("panel.body")
                                     .padding(horizontal = margin)
-                                    .padding(top = reservation.top, bottom = reservation.bottom + composerClearance),
+                                    .padding(top = reservation.top, bottom = reservation.bottom),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 content(PaddingValues(0.dp))
@@ -210,20 +200,15 @@ internal fun InCallPage(
                         CallMiniTile(
                             model = miniTile,
                             onReturnToCall = onClose,
-                            modifier = Modifier.align(if (hasComposer) Alignment.TopEnd else Alignment.BottomEnd).padding(16.dp)
+                            modifier = Modifier.align(if (miniTileAtBottom) Alignment.BottomEnd else Alignment.TopEnd).padding(16.dp)
                                 .padding(bottom = bottomInset),
                             video = miniTileVideo,
                         )
                     }
 
-                    if (floatingComposer) {
-                        Box(Modifier.align(Alignment.BottomCenter).onSizeChanged { size ->
-                            if (composerHeightPx != size.height) composerHeightPx = size.height
-                        }.padding(horizontal = margin, vertical = 8.dp)) { composer() }
-                        Box(Modifier.align(Alignment.BottomCenter).padding(bottom = composerClearance)) { snackbarHost() }
-                    } else if (hasComposer) Box(Modifier.align(Alignment.BottomCenter)) { snackbarHost() }
+                    if (hasComposer) Box(Modifier.align(Alignment.BottomCenter)) { snackbarHost() }
                 }
-                if (hasComposer && !floatingComposer) Box(Modifier.padding(horizontal = margin, vertical = 8.dp)) { composer() }
+                if (hasComposer) Box(Modifier.padding(horizontal = margin, vertical = 8.dp)) { composer() }
             }
         }
     }

@@ -20,17 +20,6 @@ enum TranscriptCopy {
     static var stopMenu: String { ConclaveStrings.text("Stop Live Notes\u{2026}") }
     static var shareTitle: String { ConclaveStrings.text("Conclave Transcript") }
 
-    static var kicker: String { ConclaveStrings.text("Live Notes") }
-    static var beta: String { ConclaveStrings.text("Beta") }
-    static var viewOnly: String { ConclaveStrings.text("View Only") }
-
-    static func startTitle(_ kind: TranscriptStartKind) -> String {
-        switch kind {
-        case .start: return ConclaveStrings.text("Capture the conversation")
-        case .takeover: return ConclaveStrings.text("Continue the transcript")
-        }
-    }
-
     static func startButton(_ kind: TranscriptStartKind) -> String {
         switch kind {
         case .start: return ConclaveStrings.text("Start Notes")
@@ -38,11 +27,13 @@ enum TranscriptCopy {
         }
     }
 
-    static func blurb(_ blurb: TranscriptBlurb) -> String {
-        switch blurb {
-        case .none: return ""
-        case .turnOn: return ConclaveStrings.text("Live transcript, answers, and meeting notes.")
-        case .viewOnly: return ConclaveStrings.text("The transcript will appear when the host starts it.")
+    static var waitingForHost: String { ConclaveStrings.text("Waiting for the host to start notes") }
+
+    static func about(_ tab: TranscriptTab) -> String {
+        switch tab {
+        case .transcript: return ConclaveStrings.text("Who said what, as they speak")
+        case .ask: return ConclaveStrings.text("Answers from the meeting so far")
+        case .minutes: return ConclaveStrings.text("Summary, decisions, and action items")
         }
     }
 
@@ -58,26 +49,8 @@ enum TranscriptCopy {
         }
     }
 
-    static func host(_ host: TranscriptHostKind, name: String) -> String {
-        switch host {
-        case .none: return ""
-        case .you: return ConclaveStrings.text("Hosted by you")
-        case .named: return ConclaveStrings.format("Hosted by %@", name)
-        case .following: return ConclaveStrings.text("Following live")
-        }
-    }
-
     static var pauseNotes: String { ConclaveStrings.text("Pause Live Notes") }
     static var resumeNotes: String { ConclaveStrings.text("Resume Live Notes") }
-    static var copied: String { ConclaveStrings.text("Copied") }
-
-    static func statusLine(_ status: TranscriptStatusKind, host: TranscriptHostKind, name: String, showsCopied: Bool) -> String {
-        let lead = TranscriptCopy.status(status)
-        let detail = showsCopied ? copied : TranscriptCopy.host(host, name: name)
-        if lead.isEmpty { return detail }
-        if detail.isEmpty { return lead }
-        return lead + " \u{00B7} " + detail
-    }
 
     static var stopTitle: String { ConclaveStrings.text("Stop Live Notes for Everyone?") }
     static var stopMessage: String { ConclaveStrings.text("The transcript and minutes so far stay available to export.") }
@@ -190,7 +163,6 @@ enum TranscriptCopy {
         }
     }
 
-    static var refresh: String { ConclaveStrings.text("Refresh") }
     static var refreshMinutes: String { ConclaveStrings.text("Refresh Minutes") }
     static var recapDetail: String { ConclaveStrings.text("Conclave writes a short recap in the room chat for everyone.") }
 

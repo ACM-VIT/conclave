@@ -24,6 +24,7 @@ enum TranscriptFixtureState: String, CaseIterable, Equatable {
 enum TranscriptFixtureScriptName: String, CaseIterable, Equatable {
 
     case stream10 = "stream:10"
+    case talk = "stream:talk"
 
     case growFiveLines
 
@@ -195,6 +196,8 @@ final class TranscriptFixtureDriver {
         switch script {
         case .stream10:
             streamPartials(10, finalize: true)
+        case .talk:
+            Task { @MainActor in await self.talkOver(wordMillis: 60.0) }
         case .growFiveLines:
             growNewestByFiveLines()
         case .stopFails:
@@ -227,6 +230,33 @@ final class TranscriptFixtureDriver {
             state.applyFinal(TranscriptSegmentModel(itemId: id, sequence: nextSegment, speakerUserId: TranscriptFixtureScript.samId,
                                                     speakerDisplayName: TranscriptFixtureScript.name(TranscriptFixtureScript.samId),
                                                     text: text + " ship it.", startMs: start, isFinal: true))
+        }
+    }
+
+    func talkOver(wordMillis: Double) async {
+        let words = ["so", "the", "deck", "is", "ready", "for", "review", "and", "we", "still", "need", "the", "numbers", "before", "Friday"]
+        let speakers = [TranscriptFixtureScript.averyId, TranscriptFixtureScript.samId]
+        for turn in 0..<14 {
+            let start = (state.orderedSegments.last?.startMs ?? TranscriptFixtureScript.baseMillis) + 4_000.0
+            let first = nextSegment + 1
+            nextSegment += speakers.count
+            for count in 1...words.count {
+                for index in 0..<speakers.count {
+                    let shown = words.prefix(count).joined(separator: " ")
+                    state.applyPartial(TranscriptSegmentModel(itemId: "talk-" + String(first + index), sequence: first + index,
+                                                              speakerUserId: speakers[index],
+                                                              speakerDisplayName: TranscriptFixtureScript.name(speakers[index]),
+                                                              text: shown, startMs: start + Double(index), isFinal: false))
+                    await sleep(wordMillis)
+                }
+            }
+            for index in 0..<speakers.count {
+                state.applyFinal(TranscriptSegmentModel(itemId: "talk-" + String(first + index), sequence: first + index,
+                                                        speakerUserId: speakers[index],
+                                                        speakerDisplayName: TranscriptFixtureScript.name(speakers[index]),
+                                                        text: words.joined(separator: " ") + " " + String(turn) + ".",
+                                                        startMs: start + Double(index), isFinal: true))
+            }
         }
     }
 

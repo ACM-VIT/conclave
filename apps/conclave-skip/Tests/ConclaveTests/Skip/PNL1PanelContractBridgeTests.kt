@@ -325,6 +325,12 @@ class PNL1PanelContractBridgeTests {
             inCallPageReservation(InCallPageContent.lazyList, landscape = false, tileVisible = true, hasComposer = true, bottomInset = 0.dp))
         assertEquals(InCallPageReservation(top = 0.dp, bottom = 0.dp),
             inCallPageReservation(InCallPageContent.lazyList, landscape = false, tileVisible = false, hasComposer = true, bottomInset = 0.dp))
+        assertEquals(InCallPageReservation(top = 0.dp, bottom = 160.dp),
+            inCallPageReservation(InCallPageContent.lazyList, landscape = false, tileVisible = true, hasComposer = true, bottomInset = 0.dp,
+                tileAtBottom = true))
+        assertEquals(InCallPageReservation(top = 0.dp, bottom = 0.dp),
+            inCallPageReservation(InCallPageContent.lazyList, landscape = false, tileVisible = false, hasComposer = true, bottomInset = 0.dp,
+                tileAtBottom = true))
         assertEquals(listOf("scroll", "lazyList"), InCallPageContent.values().map { it.name })
     }
 }
