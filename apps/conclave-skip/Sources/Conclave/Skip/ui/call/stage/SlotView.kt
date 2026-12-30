@@ -534,13 +534,10 @@ internal fun StageLiveVideo(
     backing: StageVideoBacking = StageVideoBacking.Texture, cornerRadiusPx: Float = 0f,
 ) {
     val track = remember(videoKey, userId, isLocal, isShare) { stageLiveTrack(userId, isLocal, isShare, videoKey) }
-    val wrapper = if (!isLocal && !isShare && videoKey.isNotEmpty()) {
-        MeetingViewModel.shared.webRTCClient.remoteVideoTrack(forUserId = userId)
-    } else null
     Box(Modifier.fillMaxSize()) {
         VideoTrackView(track = track, mirror = mirror, fit = fit == StageVideoFit.fit, rendererKey = "stage:$slotId", clearBeforeAttach = false,
             backing = backing, cornerRadiusPx = cornerRadiusPx)
-        if (wrapper != null && !wrapper.isReceivingFrames) {
+        if (!isReceivingStageVideo(userId, isLocal, isShare, videoKey)) {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(LocalConclaveExtendedColors.current.tile)) {
                 val density = TileChromePolicy.density(width = maxWidth.value.toDouble(), height = maxHeight.value.toDouble(), isSpotlight = isSpotlight)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -549,6 +546,11 @@ internal fun StageLiveVideo(
             }
         }
     }
+}
+
+internal fun isReceivingStageVideo(userId: String, isLocal: Boolean, isShare: Boolean, videoKey: String): Boolean {
+    if (isLocal || isShare || videoKey.isEmpty()) return true
+    return MeetingViewModel.shared.webRTCClient.remoteVideoTrack(forUserId = userId)?.isReceivingFrames ?: true
 }
 
 internal fun stageLiveTrack(userId: String, isLocal: Boolean, isShare: Boolean, videoKey: String): VideoTrack? {
