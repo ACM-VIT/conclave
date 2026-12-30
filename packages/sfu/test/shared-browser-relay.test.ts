@@ -122,6 +122,24 @@ describe("the picture everyone sees", () => {
     expect(viewer.resources).toEqual(["logo"]);
   });
 
+  it("starts over for a viewer whose draw failed while the next picture was being packed", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+    const { relay, join, draw } = start();
+    const settled = () => vi.waitFor(() => new Promise((resolve) => setImmediate(resolve)));
+    draw("page one");
+    const viewer = join("viewer", { isSlow: true });
+    await vi.waitFor(() => expect(viewer.headers).toHaveLength(1));
+    draw("page two");
+    relay.acknowledge("viewer", false);
+    await settled();
+    await settled();
+    expect(viewer.headers).toHaveLength(1);
+    vi.advanceTimersByTime(1_000);
+    await vi.waitFor(() => expect(viewer.headers).toHaveLength(2));
+    expect(viewer.headers[1].isReset).toBe(true);
+    expect(viewer.picture).toBe("page two");
+  });
+
   it("splits large resources so the meeting's own messages fit between them", async () => {
     const { relay, join, draw } = start();
     const noise = () => resourceEntry(2, Buffer.from(crypto.getRandomValues(new Uint8Array(50_000))));

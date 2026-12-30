@@ -29,6 +29,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 internal val LocalActivitySession = staticCompositionLocalOf<ActivitySession?> { null }
+
+internal val LocalIsStageCovered = compositionLocalOf { false }
 
 @Composable
 internal fun ActivityStageCard(stage: StagePresenter, modifier: Modifier = Modifier) {

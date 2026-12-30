@@ -129,7 +129,7 @@ test("back and forward follow the pages people opened, and the title stays curre
 
     await shared.goThroughHistory(-1);
     await shared.goThroughHistory(1);
-    await until(() => latest()?.url === `${url}next`, "the second page again");
+    await until(() => latest()?.url === `${url}next` && latest()?.title === "/next" && !latest()?.loading, "the second page again");
 
     await page.evaluate(`history.pushState({}, "", "/written"); document.title = "Written"`);
     await until(() => latest()?.title === "Written", "a title the page wrote itself");

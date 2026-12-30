@@ -209,7 +209,7 @@ export class SceneRelay {
       viewer.isEncoding = false;
     }
     if (this.viewers.get(viewer.id) !== viewer) return;
-    if (this.document === document) {
+    if (this.document === document && (step.isReset || viewer.document === document)) {
       viewer.document = document;
       viewer.nextResource = step.to;
       viewer.sceneId = step.scene?.id ?? (step.isReset ? 0 : viewer.sceneId);

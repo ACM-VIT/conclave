@@ -311,6 +311,16 @@ describe("the page's one mouse", () => {
     ]);
   });
 
+  it("keeps a key down until the last of two people lets go of it", () => {
+    use("maya", key("down", "b"));
+    use("sam", key("down", "b"));
+    const ups = () => onPage.filter((input) => "action" in input && input.action === "up");
+    use("maya", key("up", "b"));
+    expect(ups()).toHaveLength(0);
+    use("sam", key("up", "b"));
+    expect(ups()).toHaveLength(1);
+  });
+
   it("lets go of a key two people hold when the second one leaves", () => {
     use("maya", key("down", "b"));
     use("sam", key("down", "b"));

@@ -162,6 +162,7 @@ function WebinarViewerBar({
                 iconSize={20}
                 label="Q&A"
                 variant={isQaOpen ? "active" : "default"}
+                pressed={isQaOpen}
                 badge={isQaOpen ? 0 : unseenQaCount}
                 onClick={onToggleQa}
               />

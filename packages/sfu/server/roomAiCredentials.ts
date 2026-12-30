@@ -23,10 +23,7 @@ import {
 const isTextProvider = (provider: string): provider is AiTextProvider =>
   provider === "openai" || provider === "anthropic";
 
-const defaultTextModel = (provider: AiTextProvider): string =>
-  CURRENT_RESPONSE_MODELS.find((model) => model.provider === provider)!.id;
-
-type RoomAiKey = { apiKey: string; ownerId: string; textModel: string | null };
+type RoomAiKey = { apiKey: string; ownerId: string; textModel: string | null; textModels: readonly string[] };
 
 export class RoomAiCredentials {
   #keys = new Map<RoomAiProvider, RoomAiKey>();
@@ -91,7 +88,11 @@ export class RoomAiCredentials {
     const defaults = { ...env, ...(this.assistantModel ? { CONCLAVE_ASSISTANT_MODEL: this.assistantModel } : {}) };
     const settings = roomAiFeatureDefaults(defaults, this.featureSettings);
     for (const feature of Object.keys(AI_FEATURES).filter(isAiFeature)) {
-      if (this.#features[feature]?.model !== undefined) continue;
+      const chosen = this.#features[feature]?.model;
+      if (chosen !== undefined) {
+        if (!this.#mayUseModel(feature, chosen, env)) settings[feature] = { ...settings[feature], enabled: false };
+        continue;
+      }
       const { model } = resolveAiFeatureSettings(defaults, feature, settings);
       const working = this.#workingModel(feature, model, env);
       if (working !== model) settings[feature] = { ...settings[feature], model: working };
@@ -104,11 +105,17 @@ export class RoomAiCredentials {
       return [...this.#keys.values()].flatMap(({ textModel }) => textModel ?? []);
     const models = feature === "transcription" ? LIVE_TRANSCRIPT_TRANSCRIPTION_MODELS : feature === "answers" ? DECISION_MODELS : [];
     return models
-      .filter(({ provider }) => {
+      .filter(({ id, provider }) => {
         const key = this.#keys.get(provider);
-        return key && (feature !== "answers" || !isTextProvider(provider) || key.textModel);
+        return key && (feature !== "answers" || !isTextProvider(provider) || key.textModels.includes(id));
       })
       .map(({ id }) => id);
+  }
+
+  #mayUseModel(feature: AiFeature, model: string, env: AiEnvironment): boolean {
+    const provider = featureProvider(feature, model);
+    if (feature !== "answers" || !isTextProvider(provider) || getProviderApiKey(env, provider)) return true;
+    return this.#keys.get(provider)?.textModels.includes(model) ?? true;
   }
 
   #workingModel(feature: AiFeature, model: string, env: AiEnvironment): string {
@@ -128,6 +135,11 @@ export class RoomAiCredentials {
     const provider = featureProvider(feature, patch.model ?? current.model);
     const ownsKey = !getProviderApiKey(env, provider) && provider !== "elevenlabs" && this.#keys.get(provider)?.ownerId === actorId;
     if (!isHost && !ownsKey) throw new Error("Only a host or this provider's key contributor can change these settings.");
+    const saved = this.#features[feature]?.model;
+    const model = patch.model ?? saved;
+    const needsModel = model !== undefined && (model !== saved || patch.enabled === true);
+    if (needsModel && !this.#mayUseModel(feature, model, env))
+      throw new Error("This key can't use that model. Choose another one.");
     this.#features[feature] = { ...this.#features[feature], ...patch };
   }
 
@@ -178,17 +190,18 @@ export class RoomAiCredentials {
     isHost: boolean,
     env: AiEnvironment = {},
     {
-      textModel = isTextProvider(provider) ? defaultTextModel(provider) : null,
+      textModels = CURRENT_RESPONSE_MODELS.filter((model) => model.provider === provider).map(({ id }) => id),
+      textModel = textModels[0] ?? null,
       mayPickChatModel = true,
       operation = ++this.#lastOperation,
-    }: { textModel?: string | null; mayPickChatModel?: boolean; operation?: number } = {},
+    }: { textModels?: readonly string[]; textModel?: string | null; mayPickChatModel?: boolean; operation?: number } = {},
   ): void {
     const apiKey = input.trim();
     this.assertCanSet(provider, apiKey, actorId, isHost);
     if (operation < (this.#storedOperations.get(provider) ?? 0))
       throw new Error("This key changed while yours was checked. Try again.");
     this.#storedOperations.set(provider, operation);
-    this.#keys.set(provider, { apiKey, ownerId: actorId, textModel });
+    this.#keys.set(provider, { apiKey, ownerId: actorId, textModel, textModels });
     ++this.#keyRevision;
     if (isTextProvider(provider)) this.#catalogs.delete(provider);
     if (

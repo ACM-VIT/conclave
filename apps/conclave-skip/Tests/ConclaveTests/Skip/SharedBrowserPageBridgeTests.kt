@@ -1,5 +1,8 @@
 package conclave.module
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.net.Uri
 import android.view.KeyEvent
 import android.webkit.WebResourceRequest
@@ -150,6 +153,28 @@ class SharedBrowserPageBridgeTests {
         field.append("c")
         assertEquals(listOf("ab", "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown", "c"),
             told.map { JSONObject(it) }.map { it.optString("text").ifEmpty { it.optString("key") } })
+    }
+
+    @Test fun shortcutsOfARealKeyboardReachThePageAndNotTheHiddenField() {
+        val context = RuntimeEnvironment.getApplication()
+        val presenter = BrowserPagePresenter()
+        val told = mutableListOf<JSONObject>()
+        val copies = mutableListOf<BrowserPageCommand>()
+        presenter.apply(inputs())
+        presenter.setOnScreen(true)
+        presenter.pageStarted(key = presenter.model.pageKey) { told.add(JSONObject(it)) }
+        presenter.onCommand = { copies.add(it) }
+        val field = BrowserKeyboardField(context, presenter)
+        field.setShown(true)
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("", "one\ntwo"))
+        told.clear()
+        fun press(code: Int) =
+            field.onKeyShortcut(code, KeyEvent(0L, 0L, KeyEvent.ACTION_DOWN, code, 0, KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON))
+        for (code in listOf(KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_X, KeyEvent.KEYCODE_V)) assertTrue(press(code))
+        assertEquals(listOf("selectAll", "text"), told.map { it.getString("type") })
+        assertEquals("one\ntwo", told.last().getString("text"))
+        assertEquals(listOf(BrowserPageCommand.copy(isCut = false, browser = 1), BrowserPageCommand.copy(isCut = true, browser = 1)), copies)
+        assertEquals("nothing is selected in the hidden field", field.selectionStart, field.selectionEnd)
     }
 
     @Test fun onlyMeLeavesOthersWithoutControlsAndTheHostWithTheMenu() {

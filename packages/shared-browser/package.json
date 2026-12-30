@@ -11,9 +11,9 @@
         "dev": "tsx watch src/server.ts",
         "start": "node dist/server.js",
         "build": "tsc",
-        "build:observer": "node scripts/build-page-observer.mjs",
+        "build:page-scripts": "node scripts/build-page-scripts.mjs",
         "typecheck": "tsc --noEmit",
-        "test": "node scripts/build-page-observer.mjs --check && tsx --test test/*.test.ts"
+        "test": "node scripts/build-page-scripts.mjs --check && tsx --test test/*.test.ts"
     },
     "dependencies": {
         "cors": "^2.8.6",

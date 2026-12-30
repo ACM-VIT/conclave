@@ -57,6 +57,10 @@ private final class Rig {
         return commands.filter { if case .watch = $0 { return true } else { return false } }.count
     }
 
+    var lastCursors: String? {
+        return orders.last { $0.contains(#""type":"cursors""#) }
+    }
+
     func has(order part: String) -> Bool {
         return orders.contains { $0.contains(part) }
     }
@@ -106,9 +110,9 @@ struct SharedBrowserCursorTests {
         rig.startPage()
         rig.page.showCursors("[[1,10,20,0,0]]")
         rig.page.apply(inputs(connected: false, pointers: [maya]))
-        #expect(rig.orders.last == #"{"type":"cursors","cursors":[]}"#)
+        #expect(rig.lastCursors == #"{"type":"cursors","cursors":[]}"#)
         rig.page.showCursors("[[1,10,20,0,0]]")
-        #expect(rig.orders.last == #"{"type":"cursors","cursors":[]}"#, "a late list does not bring them back")
+        #expect(rig.lastCursors == #"{"type":"cursors","cursors":[]}"#, "a late list does not bring them back")
         rig.clock.finish()
     }
 
@@ -186,6 +190,30 @@ struct SharedBrowserPageTests {
         rig.page.apply(inputs(connected: false))
         rig.page.heard(#"{"type":"lost"}"#, key: first)
         #expect(rig.commands.last == .unwatch && rig.watches() == 2)
+        rig.clock.finish()
+    }
+
+    @Test func nothingIsTypedIntoAPageThatIsNotConnected() {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.startPage()
+        rig.draw()
+        rig.page.setTyping(true)
+        rig.page.apply(inputs(connected: false))
+        #expect(!rig.page.isTyping && rig.page.model.canUse, "the keyboard goes and the bar stays")
+        #expect(rig.has(order: #""canUse":false"#))
+        rig.orders = []
+        rig.commands = []
+        rig.page.setTyping(true)
+        rig.page.paste("lost")
+        rig.page.cut()
+        rig.page.heardInput("[]", key: rig.page.model.pageKey)
+        #expect(!rig.page.isTyping && rig.orders.isEmpty && rig.commands.isEmpty)
+
+        rig.page.apply(inputs())
+        #expect(rig.has(order: #""canUse":true"#))
+        rig.page.setTyping(true)
+        #expect(rig.page.isTyping)
         rig.clock.finish()
     }
 
