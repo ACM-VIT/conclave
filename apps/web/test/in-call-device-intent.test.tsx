@@ -78,6 +78,11 @@ const endCall = async (rig: InCallRig) => {
   });
 };
 
+const openProducers = () =>
+  world.producers.filter((producer) => !producer.closed).map((producer) => [producer.kind, producer.paused]);
+
+const asked = (event: string) => world.socketEvents.filter((sent) => sent.event === event);
+
 const liveCameraTrack = (rig: InCallRig) =>
   rig.rig().refs.localStreamRef.current?.getVideoTracks()[0] as unknown as FakeTrack;
 
@@ -156,7 +161,7 @@ const HANDOVER_ROWS = CAMERA_REQUESTERS.flatMap(([requester, request]) =>
 describe("in-call rig", () => {
   it("joins with the microphone and camera on, publishes both, and leaves nothing behind", async () => {
     const rig = await join();
-    expect(world.producers.filter((producer) => !producer.closed).map((producer) => [producer.kind, producer.paused])).toEqual([
+    expect(openProducers().sort()).toEqual([
       ["audio", false],
       ["video", false],
     ]);
@@ -164,6 +169,72 @@ describe("in-call rig", () => {
     await endCall(rig);
     await rig.settle();
     expect(leftAfterEnd(world)).toEqual([]);
+  });
+});
+
+describe("a join whose answer carries its transports", () => {
+  it("asks the server for nothing more before it publishes both devices", async () => {
+    const rig = await join();
+    expect(["updateMediaCapabilities", "createProducerTransport", "createConsumerTransport"].flatMap(asked)).toEqual([]);
+    expect(asked("joinRoom")[0].payload).toMatchObject({
+      transports: { producer: true, consumer: true },
+      mediaCapabilities: { webcam: { negotiationVersion: 3 } },
+    });
+    expect(asked("produce").map(({ payload }) => payload.producerId)).toEqual(
+      world.producers.map((producer) => producer.id),
+    );
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("sends the connect and both publishes without waiting for an answer to any of them", async () => {
+    current = await createInCallRig(world);
+    await setIntents(current, true, true);
+    world.holds.add("connectAck").add("produceAck");
+    let joining: Promise<unknown> = Promise.resolve();
+    await act(async () => {
+      joining = current!.rig().socket.joinRoom();
+    });
+    await until("the connect and both publishes", () => pendingOf("produceAck") === 2);
+    expect(pendingOf("connectAck")).toBe(1);
+    await releaseAll(current, joining);
+    expect(openProducers()).toHaveLength(2);
+    expect(unwanted(world, current.rig())).toEqual([]);
+  });
+
+  it("publishes again under a new id when the server refuses the first publish", async () => {
+    world.refusals.set("produce", 2);
+    const rig = await join();
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+    expect(openProducers()).toHaveLength(2);
+  });
+
+  it("goes through the usual recovery when the server cannot connect the transport", async () => {
+    world.refusals.set("connectProducerTransport", 1);
+    const rig = await join();
+    await until("a new send transport", () => asked("connectProducerTransport").length > 1);
+    expect(await sendingWithin(rig)).toEqual([]);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it.each([
+    ["the join route did not know the router", undefined],
+    ["the room's router can do something else", { codecs: [], headerExtensions: [] }],
+  ])("tells the server its abilities after the join when %s", async (_label, capabilities) => {
+    world.routeRtpCapabilities = capabilities;
+    const rig = await join();
+    expect(asked("updateMediaCapabilities")).toHaveLength(1);
+    expect(openProducers()).toHaveLength(2);
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
+  it("asks for its transports one by one when the answer has none", async () => {
+    world.sendsTransportsWithJoin = false;
+    const rig = await join();
+    expect(asked("createProducerTransport")).toHaveLength(1);
+    expect(asked("createConsumerTransport")).toHaveLength(1);
+    expect(openProducers()).toHaveLength(2);
+    expect(unwanted(world, rig.rig())).toEqual([]);
   });
 });
 
@@ -1184,7 +1255,7 @@ describe("an in-call capture that completes after the choice changed", () => {
     await act(async () => {
       joining = current!.rig().socket.joinRoom();
     });
-    await until("the microphone publish", () => pendingOf("produce") === 1);
+    await until("the join's publishes", () => pendingOf("produce") === 2);
 
     await act(async () => {
       await current!.rig().media.toggleMute();
@@ -1204,7 +1275,7 @@ describe("an in-call capture that completes after the choice changed", () => {
     await act(async () => {
       joining = current!.rig().socket.joinRoom();
     });
-    await until("the microphone publish", () => pendingOf("produce") === 1);
+    await until("the join's publishes", () => pendingOf("produce") === 2);
 
     await act(async () => {
       await current!.rig().media.toggleCamera();
@@ -1219,6 +1290,7 @@ describe("an in-call capture that completes after the choice changed", () => {
   it("turning the camera on just before the join publishes leaves the camera on and published once", async () => {
     current = await createInCallRig(world);
     await setIntents(current, true, false);
+    world.sendsTransportsWithJoin = false;
     world.holds.add("consumerTransport");
     let joining: Promise<unknown> = Promise.resolve();
     await act(async () => {
@@ -1512,6 +1584,7 @@ describe("a camera turned on just before the connection drops", () => {
 
 describe("a rejoin while a camera request is still waiting", () => {
   it("finishes while a camera pressed on during the reconnect is still opening", async () => {
+    world.sendsTransportsWithJoin = false;
     const { rig, requesting } = await reconnectWhile("consumerTransport", { camera: false });
     world.holds.add("capture");
     let turningOn: Promise<unknown> = Promise.resolve();

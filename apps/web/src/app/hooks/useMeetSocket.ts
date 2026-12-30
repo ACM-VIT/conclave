@@ -36,6 +36,16 @@ import {
   renewRoomRecoveryPass,
 } from "../lib/joined-room";
 import type { JoinInfoAnswer } from "../lib/join-info-request";
+import {
+  awaitConfirmation,
+  isLoadedFor,
+  loadDevice,
+  produceConfirmed,
+  reserveProducerIds,
+  takeReservedProducerId,
+  type LoadedDevice,
+} from "../lib/join-media";
+import type { JoinTransports } from "@conclave/meeting-core/join-transports";
 import { joinAnswerReportsSenderPacketCounts } from "@conclave/meeting-core/sender-packet-counts";
 import {
   USER_RETRY_REQUEST,
@@ -500,6 +510,22 @@ const startSocketAckTimeout = (
     return true;
   };
 };
+
+const requestTransport = (
+  socket: Socket,
+  event: "createProducerTransport" | "createConsumerTransport",
+): Promise<TransportResponse> =>
+  new Promise((resolve, reject) => {
+    const settle = startSocketAckTimeout(event, reject);
+    socket.emit(event, (response: TransportResponse | { error: string }) => {
+      if (!settle()) return;
+      if ("error" in response) reject(new ServerError(response.error));
+      else resolve(response);
+    });
+  });
+
+const isScreenShareAppData = (appData: unknown): boolean =>
+  typeof appData === "object" && appData !== null && "type" in appData && appData.type === "screen";
 
 type ConsumerVideoFlowSnapshot = {
   framesDecoded: number | null;
@@ -4124,166 +4150,173 @@ export function useMeetSocket({
   );
 
   const createProducerTransport = useCallback(
-    async (socket: Socket, device: Device): Promise<void> => {
-      return new Promise((resolve, reject) => {
-        const settleCreateTransport = startSocketAckTimeout(
-          "createProducerTransport",
-          reject,
-        );
-        socket.emit(
-          "createProducerTransport",
-          (response: TransportResponse | { error: string }) => {
-            if (!settleCreateTransport()) return;
-            if ("error" in response) {
-              reject(new ServerError(response.error));
-              return;
-            }
+    async (
+      socket: Socket,
+      device: Device,
+      answered?: JoinTransports<TransportResponse>["producer"],
+    ): Promise<void> => {
+      const response = answered ?? (await requestTransport(socket, "createProducerTransport"));
+      const relayOffers = offerRelays(
+        runtimeIceServersRef.current,
+        Date.now(),
+      );
+      const transport = device.createSendTransport({
+        ...response,
+        iceServers: resolveIceServers(relayOffers),
+        iceTransportPolicy: resolveIceTransportPolicy(relayOffers),
+      });
+      relayOffersRef.current.set(transport, relayOffers);
+      if (answered) reserveProducerIds(transport, answered.producerIds);
 
-            const relayOffers = offerRelays(
-              runtimeIceServersRef.current,
-              Date.now(),
-            );
-            const transport = device.createSendTransport({
-              ...response,
-              iceServers: resolveIceServers(relayOffers),
-              iceTransportPolicy: resolveIceTransportPolicy(relayOffers),
+      transport.on(
+        "connect",
+        (
+          { dtlsParameters }: { dtlsParameters: DtlsParameters },
+          callback: () => void,
+        ) => {
+          callback();
+          const failed = (error: Error) =>
+            escalateMediaPathFailure("producer", transport, {
+              reason: `The producer transport was not connected: ${error.message}`,
+              silentWhileConnected: false,
             });
-            relayOffersRef.current.set(transport, relayOffers);
+          const settleConnectTransport = startSocketAckTimeout(
+            "connectProducerTransport",
+            failed,
+          );
+          socket.emit(
+            "connectProducerTransport",
+            { transportId: transport.id, dtlsParameters },
+            (res: { success: boolean } | { error: string }) => {
+              if (settleConnectTransport() && "error" in res) {
+                failed(new ServerError(res.error));
+              }
+            },
+          );
+        },
+      );
 
-            transport.on(
-              "connect",
-              (
-                { dtlsParameters }: { dtlsParameters: DtlsParameters },
-                callback: () => void,
-                errback: (error: Error) => void,
-              ) => {
-                const settleConnectTransport = startSocketAckTimeout(
-                  "connectProducerTransport",
-                  errback,
-                );
-                socket.emit(
-                  "connectProducerTransport",
-                  { transportId: transport.id, dtlsParameters },
-                  (res: { success: boolean } | { error: string }) => {
-                    if (!settleConnectTransport()) return;
-                    if ("error" in res) errback(new ServerError(res.error));
-                    else callback();
-                  },
-                );
-              },
-            );
-
-            transport.on(
+      transport.on(
+        "produce",
+        (
+          {
+            kind,
+            rtpParameters,
+            appData,
+          }: {
+            kind: "audio" | "video";
+            rtpParameters: RtpParameters;
+            appData: unknown;
+          },
+          callback: (data: { id: string }) => void,
+          errback: (error: Error) => void,
+        ) => {
+          const reservedId = isScreenShareAppData(appData)
+            ? undefined
+            : takeReservedProducerId(transport, kind);
+          const published = new Promise<string>((resolve, reject) => {
+            const settleProduce = startSocketAckTimeout("produce", reject);
+            socket.emit(
               "produce",
-              (
-                {
-                  kind,
-                  rtpParameters,
-                  appData,
-                }: {
-                  kind: "audio" | "video";
-                  rtpParameters: RtpParameters;
-                  appData: unknown;
-                },
-                callback: (data: { id: string }) => void,
-                errback: (error: Error) => void,
-              ) => {
-                const settleProduce = startSocketAckTimeout(
-                  "produce",
-                  errback,
-                );
-                socket.emit(
-                  "produce",
-                  { transportId: transport.id, kind, rtpParameters, appData },
-                  (res: { producerId: string } | { error: string }) => {
-                    if (!settleProduce()) return;
-                    if ("error" in res) errback(new ServerError(res.error));
-                    else callback({ id: res.producerId });
-                  },
-                );
+              {
+                transportId: transport.id,
+                kind,
+                rtpParameters,
+                appData,
+                ...(reservedId ? { producerId: reservedId } : {}),
+              },
+              (res: { producerId: string } | { error: string }) => {
+                if (!settleProduce()) return;
+                if ("error" in res) reject(new ServerError(res.error));
+                else resolve(res.producerId);
               },
             );
+          });
+          if (reservedId) {
+            awaitConfirmation(transport, reservedId, published);
+            callback({ id: reservedId });
+          } else {
+            published.then((id) => callback({ id }), errback);
+          }
+        },
+      );
 
-            transport.on("connectionstatechange", (state: string) => {
-              console.info("[Meets] Producer transport state:", state);
-              if (
-                state === "closed" &&
-                intentionallyClosedTransportsRef.current.delete(transport)
-              ) {
-                return;
-              }
-              if (state === "connected") {
-                if (producerTransportDisconnectTimeoutRef.current) {
-                  window.clearTimeout(
-                    producerTransportDisconnectTimeoutRef.current,
-                  );
-                  producerTransportDisconnectTimeoutRef.current = null;
-                }
-                noteMediaPathConnected("producer", transport);
-                return;
-              }
+      transport.on("connectionstatechange", (state: string) => {
+        console.info("[Meets] Producer transport state:", state);
+        if (
+          state === "closed" &&
+          intentionallyClosedTransportsRef.current.delete(transport)
+        ) {
+          return;
+        }
+        if (state === "connected") {
+          if (producerTransportDisconnectTimeoutRef.current) {
+            window.clearTimeout(
+              producerTransportDisconnectTimeoutRef.current,
+            );
+            producerTransportDisconnectTimeoutRef.current = null;
+          }
+          noteMediaPathConnected("producer", transport);
+          return;
+        }
 
-              if (state === "disconnected") {
+        if (state === "disconnected") {
+          if (
+            !intentionalDisconnectRef.current &&
+            !producerTransportDisconnectTimeoutRef.current
+          ) {
+            producerTransportDisconnectTimeoutRef.current =
+              window.setTimeout(() => {
+                producerTransportDisconnectTimeoutRef.current = null;
                 if (
                   !intentionalDisconnectRef.current &&
-                  !producerTransportDisconnectTimeoutRef.current
+                  transport.connectionState === "disconnected"
                 ) {
-                  producerTransportDisconnectTimeoutRef.current =
-                    window.setTimeout(() => {
-                      producerTransportDisconnectTimeoutRef.current = null;
-                      if (
-                        !intentionalDisconnectRef.current &&
-                        transport.connectionState === "disconnected"
-                      ) {
-                        void attemptIceRestart("producer", transport).then((restarted) => {
-                          if (!restarted) {
-                            escalateMediaPathFailure("producer", transport, {
-                              reason: "Producer transport interrupted",
-                              silentWhileConnected: false,
-                            });
-                          }
-                        });
-                      }
-                    }, getTransportDisconnectGraceMs());
-                }
-                return;
-              }
-
-              if (producerTransportDisconnectTimeoutRef.current) {
-                window.clearTimeout(
-                  producerTransportDisconnectTimeoutRef.current,
-                );
-                producerTransportDisconnectTimeoutRef.current = null;
-              }
-
-              if (state === "failed") {
-                if (!intentionalDisconnectRef.current) {
                   void attemptIceRestart("producer", transport).then((restarted) => {
                     if (!restarted) {
                       escalateMediaPathFailure("producer", transport, {
-                        reason: "Producer transport failed",
+                        reason: "Producer transport interrupted",
                         silentWhileConnected: false,
                       });
                     }
                   });
                 }
-              } else if (state === "closed") {
-                if (!intentionalDisconnectRef.current) {
-                  setMeetError({
-                    code: "TRANSPORT_ERROR",
-                    message: "Producer transport closed",
-                    recoverable: true,
-                  });
-                  void handleReconnectRef.current?.();
-                }
+              }, getTransportDisconnectGraceMs());
+          }
+          return;
+        }
+
+        if (producerTransportDisconnectTimeoutRef.current) {
+          window.clearTimeout(
+            producerTransportDisconnectTimeoutRef.current,
+          );
+          producerTransportDisconnectTimeoutRef.current = null;
+        }
+
+        if (state === "failed") {
+          if (!intentionalDisconnectRef.current) {
+            void attemptIceRestart("producer", transport).then((restarted) => {
+              if (!restarted) {
+                escalateMediaPathFailure("producer", transport, {
+                  reason: "Producer transport failed",
+                  silentWhileConnected: false,
+                });
               }
             });
-
-            producerTransportRef.current = transport;
-            resolve();
-          },
-        );
+          }
+        } else if (state === "closed") {
+          if (!intentionalDisconnectRef.current) {
+            setMeetError({
+              code: "TRANSPORT_ERROR",
+              message: "Producer transport closed",
+              recoverable: true,
+            });
+            void handleReconnectRef.current?.();
+          }
+        }
       });
+
+      producerTransportRef.current = transport;
     },
     [
       producerTransportRef,
@@ -4403,131 +4436,123 @@ export function useMeetSocket({
   );
 
   const createConsumerTransport = useCallback(
-    async (socket: Socket, device: Device): Promise<void> => {
-      return new Promise((resolve, reject) => {
-        const settleCreateTransport = startSocketAckTimeout(
-          "createConsumerTransport",
-          reject,
-        );
-        socket.emit(
-          "createConsumerTransport",
-          (response: TransportResponse | { error: string }) => {
-            if (!settleCreateTransport()) return;
-            if ("error" in response) {
-              reject(new ServerError(response.error));
-              return;
-            }
+    async (
+      socket: Socket,
+      device: Device,
+      answered?: TransportResponse,
+    ): Promise<void> => {
+      const response = answered ?? (await requestTransport(socket, "createConsumerTransport"));
+      const relayOffers = offerRelays(
+        runtimeIceServersRef.current,
+        Date.now(),
+      );
+      const transport = device.createRecvTransport({
+        ...response,
+        iceServers: resolveIceServers(relayOffers),
+        iceTransportPolicy: resolveIceTransportPolicy(relayOffers),
+      });
+      relayOffersRef.current.set(transport, relayOffers);
 
-            const relayOffers = offerRelays(
-              runtimeIceServersRef.current,
-              Date.now(),
-            );
-            const transport = device.createRecvTransport({
-              ...response,
-              iceServers: resolveIceServers(relayOffers),
-              iceTransportPolicy: resolveIceTransportPolicy(relayOffers),
+      transport.on(
+        "connect",
+        (
+          { dtlsParameters }: { dtlsParameters: DtlsParameters },
+          callback: () => void,
+        ) => {
+          callback();
+          const failed = (error: Error) =>
+            escalateMediaPathFailure("consumer", transport, {
+              reason: `The consumer transport was not connected: ${error.message}`,
+              silentWhileConnected: false,
             });
-            relayOffersRef.current.set(transport, relayOffers);
+          const settleConnectTransport = startSocketAckTimeout(
+            "connectConsumerTransport",
+            failed,
+          );
+          socket.emit(
+            "connectConsumerTransport",
+            { transportId: transport.id, dtlsParameters },
+            (res: { success: boolean } | { error: string }) => {
+              if (settleConnectTransport() && "error" in res) {
+                failed(new ServerError(res.error));
+              }
+            },
+          );
+        },
+      );
 
-            transport.on(
-              "connect",
-              (
-                { dtlsParameters }: { dtlsParameters: DtlsParameters },
-                callback: () => void,
-                errback: (error: Error) => void,
-              ) => {
-                const settleConnectTransport = startSocketAckTimeout(
-                  "connectConsumerTransport",
-                  errback,
-                );
-                socket.emit(
-                  "connectConsumerTransport",
-                  { transportId: transport.id, dtlsParameters },
-                  (res: { success: boolean } | { error: string }) => {
-                    if (!settleConnectTransport()) return;
-                    if ("error" in res) errback(new ServerError(res.error));
-                    else callback();
-                  },
-                );
-              },
+      transport.on("connectionstatechange", (state: string) => {
+        console.info("[Meets] Consumer transport state:", state);
+        if (
+          state === "closed" &&
+          intentionallyClosedTransportsRef.current.delete(transport)
+        ) {
+          return;
+        }
+        if (state === "connected") {
+          if (consumerTransportDisconnectTimeoutRef.current) {
+            window.clearTimeout(
+              consumerTransportDisconnectTimeoutRef.current,
             );
+            consumerTransportDisconnectTimeoutRef.current = null;
+          }
+          noteMediaPathConnected("consumer", transport);
+          return;
+        }
 
-            transport.on("connectionstatechange", (state: string) => {
-              console.info("[Meets] Consumer transport state:", state);
-              if (
-                state === "closed" &&
-                intentionallyClosedTransportsRef.current.delete(transport)
-              ) {
-                return;
-              }
-              if (state === "connected") {
-                if (consumerTransportDisconnectTimeoutRef.current) {
-                  window.clearTimeout(
-                    consumerTransportDisconnectTimeoutRef.current,
-                  );
-                  consumerTransportDisconnectTimeoutRef.current = null;
-                }
-                noteMediaPathConnected("consumer", transport);
-                return;
-              }
-
-              if (state === "disconnected") {
+        if (state === "disconnected") {
+          if (
+            !intentionalDisconnectRef.current &&
+            !consumerTransportDisconnectTimeoutRef.current
+          ) {
+            consumerTransportDisconnectTimeoutRef.current =
+              window.setTimeout(() => {
+                consumerTransportDisconnectTimeoutRef.current = null;
                 if (
                   !intentionalDisconnectRef.current &&
-                  !consumerTransportDisconnectTimeoutRef.current
+                  transport.connectionState === "disconnected"
                 ) {
-                  consumerTransportDisconnectTimeoutRef.current =
-                    window.setTimeout(() => {
-                      consumerTransportDisconnectTimeoutRef.current = null;
-                      if (
-                        !intentionalDisconnectRef.current &&
-                        transport.connectionState === "disconnected"
-                      ) {
-                        void attemptIceRestart("consumer", transport).then((restarted) => {
-                          if (!restarted) {
-                            escalateMediaPathFailure("consumer", transport, {
-                              reason: "Consumer transport interrupted",
-                              silentWhileConnected: false,
-                            });
-                          }
-                        });
-                      }
-                    }, getTransportDisconnectGraceMs());
-                }
-                return;
-              }
-
-              if (consumerTransportDisconnectTimeoutRef.current) {
-                window.clearTimeout(
-                  consumerTransportDisconnectTimeoutRef.current,
-                );
-                consumerTransportDisconnectTimeoutRef.current = null;
-              }
-
-              if (state === "failed") {
-                if (!intentionalDisconnectRef.current) {
                   void attemptIceRestart("consumer", transport).then((restarted) => {
                     if (!restarted) {
                       escalateMediaPathFailure("consumer", transport, {
-                        reason: "Consumer transport failed",
+                        reason: "Consumer transport interrupted",
                         silentWhileConnected: false,
                       });
                     }
                   });
                 }
-              }
-              if (state === "closed") {
-                if (!intentionalDisconnectRef.current) {
-                  void handleReconnectRef.current?.();
-                }
+              }, getTransportDisconnectGraceMs());
+          }
+          return;
+        }
+
+        if (consumerTransportDisconnectTimeoutRef.current) {
+          window.clearTimeout(
+            consumerTransportDisconnectTimeoutRef.current,
+          );
+          consumerTransportDisconnectTimeoutRef.current = null;
+        }
+
+        if (state === "failed") {
+          if (!intentionalDisconnectRef.current) {
+            void attemptIceRestart("consumer", transport).then((restarted) => {
+              if (!restarted) {
+                escalateMediaPathFailure("consumer", transport, {
+                  reason: "Consumer transport failed",
+                  silentWhileConnected: false,
+                });
               }
             });
-
-            consumerTransportRef.current = transport;
-            resolve();
-          },
-        );
+          }
+        }
+        if (state === "closed") {
+          if (!intentionalDisconnectRef.current) {
+            void handleReconnectRef.current?.();
+          }
+        }
       });
+
+      consumerTransportRef.current = transport;
     },
     [
       consumerTransportRef,
@@ -4576,291 +4601,288 @@ export function useMeetSocket({
         setIsMuted(true);
       }
 
-      let audioTrack = committedMic();
-      if (audioTrack) {
-        try {
-          const rawAudioTrack = audioTrack;
-          const preparedTrack =
-            (await prepareAudioPublishTrack?.(audioTrack, generation)) ?? audioTrack;
-          if (preparedTrack.id !== rawAudioTrack.id) {
-            if (committedMic() === rawAudioTrack) {
-              const nextStream = new MediaStream([
-                ...committedStream().getTracks().filter((track) => track.kind !== "audio"),
-                preparedTrack,
-              ]);
-              localStreamRef.current = nextStream;
-              setLocalStream(nextStream);
-            } else {
-              stopNoiseCancellationForTrack(preparedTrack, { stopOutput: true, stopSource: false });
-            }
-          }
-          audioTrack = committedMic();
-          if (!audioTrack) throw new Error("The microphone was replaced while joining");
-          if ("contentHint" in audioTrack) {
-            audioTrack.contentHint = "speech";
-          }
-          setNoiseCancellationTrackEnabled(audioTrack, !shouldPauseAudio);
-          const audioProducer = await transport.produce({
-            track: audioTrack,
-            codecOptions: buildMicrophoneOpusCodecOptions(
-              getPublishNetworkProfile(),
-            ),
-            stopTracks: false,
-            appData: {
-              type: "webcam",
-              paused: shouldPauseAudio,
-            },
-          });
-
-          const pausedNow = pauseAudioNow();
-          setNoiseCancellationTrackEnabled(audioTrack, !pausedNow);
-          if (pausedNow) {
-            audioProducer.pause();
-          }
-          if (pausedNow !== shouldPauseAudio) {
-            socketRef.current?.emit(
-              "toggleMute",
-              { producerId: audioProducer.id, paused: pausedNow },
-              () => {},
-            );
-          }
-
-          if (generation !== captureGeneration()) {
-            discardJoinProducer(audioProducer);
-          } else if (installProducer(audioProducerRef, null, audioProducer, discardJoinProducer)) {
-            const audioProducerId = audioProducer.id;
-            audioProducer.on("transportclose", () => {
-              if (audioProducerRef.current?.id === audioProducerId) {
-                audioProducerRef.current = null;
-                if (deviceIntents.get().audio.chosen) {
-                  requestAudioProducerRecovery();
-                }
+      const publishMicrophone = async () => {
+        let audioTrack = committedMic();
+        if (audioTrack) {
+          try {
+            const rawAudioTrack = audioTrack;
+            const preparedTrack =
+              (await prepareAudioPublishTrack?.(audioTrack, generation)) ?? audioTrack;
+            if (preparedTrack.id !== rawAudioTrack.id) {
+              if (committedMic() === rawAudioTrack) {
+                const nextStream = new MediaStream([
+                  ...committedStream().getTracks().filter((track) => track.kind !== "audio"),
+                  preparedTrack,
+                ]);
+                localStreamRef.current = nextStream;
+                setLocalStream(nextStream);
+              } else {
+                stopNoiseCancellationForTrack(preparedTrack, { stopOutput: true, stopSource: false });
               }
+            }
+            audioTrack = committedMic();
+            if (!audioTrack) throw new Error("The microphone was replaced while joining");
+            if ("contentHint" in audioTrack) {
+              audioTrack.contentHint = "speech";
+            }
+            setNoiseCancellationTrackEnabled(audioTrack, !shouldPauseAudio);
+            const audioProducer = await produceConfirmed(transport, {
+              track: audioTrack,
+              codecOptions: buildMicrophoneOpusCodecOptions(
+                getPublishNetworkProfile(),
+              ),
+              stopTracks: false,
+              appData: {
+                type: "webcam",
+                paused: shouldPauseAudio,
+              },
             });
-          }
-        } catch (err) {
-          logCallError("[Meets] Failed to produce audio", err);
-          const liveMic = committedMic();
-          if (mediaIntent.isMicOn && claimIsCurrent(micClaim) && !pauseAudioNow()) {
-            if (liveMic) {
-              publicationWarnings.push("microphone publish retry scheduled");
-              setNoiseCancellationTrackEnabled(liveMic, true);
-              settleClaim(micClaim, true);
-              requestAudioProducerRecovery();
-            } else {
-              publicationWarnings.push("microphone publish failed");
-              settleClaim(micClaim, false);
+
+            const pausedNow = pauseAudioNow();
+            setNoiseCancellationTrackEnabled(audioTrack, !pausedNow);
+            if (pausedNow) {
+              audioProducer.pause();
+            }
+            if (pausedNow !== shouldPauseAudio) {
+              socketRef.current?.emit(
+                "toggleMute",
+                { producerId: audioProducer.id, paused: pausedNow },
+                () => {},
+              );
+            }
+
+            if (generation !== captureGeneration()) {
+              discardJoinProducer(audioProducer);
+            } else if (installProducer(audioProducerRef, null, audioProducer, discardJoinProducer)) {
+              const audioProducerId = audioProducer.id;
+              audioProducer.on("transportclose", () => {
+                if (audioProducerRef.current?.id === audioProducerId) {
+                  audioProducerRef.current = null;
+                  if (deviceIntents.get().audio.chosen) {
+                    requestAudioProducerRecovery();
+                  }
+                }
+              });
+            }
+          } catch (err) {
+            logCallError("[Meets] Failed to produce audio", err);
+            const liveMic = committedMic();
+            if (mediaIntent.isMicOn && claimIsCurrent(micClaim) && !pauseAudioNow()) {
+              if (liveMic) {
+                publicationWarnings.push("microphone publish retry scheduled");
+                setNoiseCancellationTrackEnabled(liveMic, true);
+                settleClaim(micClaim, true);
+                requestAudioProducerRecovery();
+              } else {
+                publicationWarnings.push("microphone publish failed");
+                settleClaim(micClaim, false);
+              }
             }
           }
+        } else if (mediaIntent.isMicOn && claimIsCurrent(micClaim)) {
+          const endedAudioTracks = committedStream()
+            .getAudioTracks()
+            .filter((track) => track.readyState !== "live");
+          if (endedAudioTracks.length > 0) {
+            console.warn("[Meets] Skipping ended microphone track(s):", {
+              stream: summarizeStreamForLog(committedStream()),
+              endedAudioTracks: endedAudioTracks.map(summarizeTrackForLog),
+            });
+            publicationWarnings.push("microphone track ended");
+          } else {
+            publicationWarnings.push("microphone track missing");
+          }
+          settleClaim(micClaim, false);
         }
-      } else if (mediaIntent.isMicOn && claimIsCurrent(micClaim)) {
-        const endedAudioTracks = committedStream()
-          .getAudioTracks()
-          .filter((track) => track.readyState !== "live");
-        if (endedAudioTracks.length > 0) {
-          console.warn("[Meets] Skipping ended microphone track(s):", {
-            stream: summarizeStreamForLog(committedStream()),
-            endedAudioTracks: endedAudioTracks.map(summarizeTrackForLog),
-          });
-          publicationWarnings.push("microphone track ended");
-        } else {
-          publicationWarnings.push("microphone track missing");
-        }
-        settleClaim(micClaim, false);
-      }
-
-      const reportPublicationWarnings = () => {
-        if (publicationWarnings.length === 0) return;
-        console.warn(
-          `[Meets] Continuing join without some local media: ${publicationWarnings.join(", ")}`
-        );
       };
 
-      if (!claimIsCurrent(cameraClaim)) {
-        reportPublicationWarnings();
-        return;
-      }
+      const publishCamera = async () => {
+        if (!claimIsCurrent(cameraClaim)) return;
 
-      if (shouldPauseVideo) {
-        dropVideoTracksForCameraOff(
-          committedStream(),
-          mediaIntent.isCameraOn
-            ? "host-disabled camera publish intent"
-            : "camera-off publish intent",
-        );
-        if (mediaIntent.isCameraOn) {
-          setIsCameraOff(true);
-        }
-        reportPublicationWarnings();
-        return;
-      }
-
-      await runCameraTrackOperation(async () => {
-        if (!claimIsCurrent(cameraClaim)) {
-          reportPublicationWarnings();
+        if (shouldPauseVideo) {
+          dropVideoTracksForCameraOff(
+            committedStream(),
+            mediaIntent.isCameraOn
+              ? "host-disabled camera publish intent"
+              : "camera-off publish intent",
+          );
+          if (mediaIntent.isCameraOn) {
+            setIsCameraOff(true);
+          }
           return;
         }
 
-        const requestedVideoTrack = getVideoPublishTrack?.(committedStream()) ?? null;
-        let videoTrack =
-          requestedVideoTrack?.readyState === "live" ? requestedVideoTrack : null;
-        if (requestedVideoTrack && requestedVideoTrack.readyState !== "live") {
-          console.warn("[Meets] Ignoring ended requested video publish track:", {
-            requestedVideoTrack: summarizeTrackForLog(requestedVideoTrack),
-            stream: summarizeStreamForLog(committedStream()),
-          });
-          if (refs.processedVideoTrackRef.current?.id === requestedVideoTrack.id) {
-            refs.processedVideoTrackRef.current = null;
+        await runCameraTrackOperation(async () => {
+          if (!claimIsCurrent(cameraClaim)) {
+            return;
           }
-        }
-        if (!videoTrack) {
-          videoTrack = getFirstLiveTrack(committedStream().getVideoTracks());
-        }
-        if (videoTrack) {
-          const quality = videoQualityRef.current;
-          const cameraPublishSettings = resolveEffectiveCameraPublishSettings(
-            mediaQualitySettingsRef.current.camera,
-            activeVideoEffectsCount > 0,
-          );
-          if ("contentHint" in videoTrack) {
-            videoTrack.contentHint = cameraPublishSettings.contentHint;
-          }
-          const preferredWebcamCodec = getPreferredWebcamCodec(
-            deviceRef.current,
-            webcamCodecPolicyRef.current,
-          );
-          try {
-            const videoProducer = await produceWebcamTrack({
-              transport,
-              track: videoTrack,
-              quality,
-              networkProfile: getPublishNetworkProfile(),
-              paused: shouldPauseVideo,
-              preferredCodec: preferredWebcamCodec,
-              codecPolicy: webcamCodecPolicyRef.current,
-              publishSettings: cameraPublishSettings,
-            });
 
-            if (!claimHolds(cameraClaim)) {
-              discardJoinProducer(videoProducer);
-              return;
-            }
-
-            if (!installProducer(videoProducerRef, null, videoProducer, discardJoinProducer)) return;
-            const videoProducerId = videoProducer.id;
-
-            videoProducer.on("transportclose", () => {
-              if (videoProducerRef.current?.id === videoProducerId) {
-                videoProducerRef.current = null;
-                if (!shouldPauseVideo) {
-                  requestCameraProducerRecovery();
-                }
-              }
-            });
-          } catch (err) {
-            const rawFallbackTrack =
-              requestedVideoTrack && videoTrack.id === requestedVideoTrack.id
-                ? getFirstLiveTrack(
-                    committedStream()
-                      .getVideoTracks()
-                      .filter((track) => track.id !== requestedVideoTrack.id),
-                  )
-                : null;
-
-            if (rawFallbackTrack) {
-              if ("contentHint" in rawFallbackTrack) {
-                rawFallbackTrack.contentHint = cameraPublishSettings.contentHint;
-              }
-              console.warn(
-                "[Meets] Processed camera publish failed; retrying raw camera:",
-                {
-                  error:
-                    err instanceof Error
-                      ? {
-                          name: err.name,
-                          message: err.message,
-                          stack: err.stack,
-                        }
-                      : err,
-                  processedTrack: summarizeTrackForLog(videoTrack),
-                  rawFallbackTrack: summarizeTrackForLog(rawFallbackTrack),
-                },
-              );
-              onPreferredVideoPublishTrackRejected?.(
-                videoTrack,
-                "join-raw-produce-fallback",
-              );
-              try {
-                const fallbackVideoProducer = await produceWebcamTrack({
-                  transport,
-                  track: rawFallbackTrack,
-                  quality,
-                  networkProfile: getPublishNetworkProfile(),
-                  paused: shouldPauseVideo,
-                  preferredCodec: preferredWebcamCodec,
-                  codecPolicy: webcamCodecPolicyRef.current,
-                  publishSettings: cameraPublishSettings,
-                });
-
-                if (!claimHolds(cameraClaim)) {
-                  discardJoinProducer(fallbackVideoProducer);
-                  return;
-                }
-
-                if (!installProducer(videoProducerRef, null, fallbackVideoProducer, discardJoinProducer)) return;
-                const fallbackVideoProducerId = fallbackVideoProducer.id;
-
-                fallbackVideoProducer.on("transportclose", () => {
-                  if (videoProducerRef.current?.id === fallbackVideoProducerId) {
-                    videoProducerRef.current = null;
-                    if (!shouldPauseVideo) {
-                      requestCameraProducerRecovery();
-                    }
-                  }
-                });
-                return;
-              } catch (fallbackErr) {
-                logCallError(
-                  "[Meets] Failed to produce raw fallback video",
-                  fallbackErr,
-                );
-                reportCurrentWebcamCodecFailure(fallbackErr);
-              }
-            } else {
-              logCallError("[Meets] Failed to produce video", err);
-              reportCurrentWebcamCodecFailure(err);
-            }
-
-            if (mediaIntent.isCameraOn && claimIsCurrent(cameraClaim)) {
-              const liveVideoTrack = getFirstLiveTrack(committedStream().getVideoTracks());
-              if (liveVideoTrack && claimHolds(cameraClaim)) {
-                publicationWarnings.push("camera publish retry scheduled");
-                requestCameraProducerRecovery();
-              } else {
-                publicationWarnings.push("camera publish failed");
-                settleClaim(cameraClaim, false);
-              }
-            }
-          }
-        } else if (mediaIntent.isCameraOn) {
-          const endedVideoTracks = committedStream()
-            .getVideoTracks()
-            .filter((track) => track.readyState !== "live");
-          if (endedVideoTracks.length > 0) {
-            console.warn("[Meets] Skipping ended camera track(s):", {
+          const requestedVideoTrack = getVideoPublishTrack?.(committedStream()) ?? null;
+          let videoTrack =
+            requestedVideoTrack?.readyState === "live" ? requestedVideoTrack : null;
+          if (requestedVideoTrack && requestedVideoTrack.readyState !== "live") {
+            console.warn("[Meets] Ignoring ended requested video publish track:", {
+              requestedVideoTrack: summarizeTrackForLog(requestedVideoTrack),
               stream: summarizeStreamForLog(committedStream()),
-              endedVideoTracks: endedVideoTracks.map(summarizeTrackForLog),
             });
-            publicationWarnings.push("camera track ended");
-            settleClaim(cameraClaim, false);
-          } else {
-            publicationWarnings.push("camera track missing, retry scheduled");
-            requestCameraProducerRecovery();
+            if (refs.processedVideoTrackRef.current?.id === requestedVideoTrack.id) {
+              refs.processedVideoTrackRef.current = null;
+            }
           }
-        }
+          if (!videoTrack) {
+            videoTrack = getFirstLiveTrack(committedStream().getVideoTracks());
+          }
+          if (videoTrack) {
+            const quality = videoQualityRef.current;
+            const cameraPublishSettings = resolveEffectiveCameraPublishSettings(
+              mediaQualitySettingsRef.current.camera,
+              activeVideoEffectsCount > 0,
+            );
+            if ("contentHint" in videoTrack) {
+              videoTrack.contentHint = cameraPublishSettings.contentHint;
+            }
+            const preferredWebcamCodec = getPreferredWebcamCodec(
+              deviceRef.current,
+              webcamCodecPolicyRef.current,
+            );
+            try {
+              const videoProducer = await produceWebcamTrack({
+                transport,
+                track: videoTrack,
+                quality,
+                networkProfile: getPublishNetworkProfile(),
+                paused: shouldPauseVideo,
+                preferredCodec: preferredWebcamCodec,
+                codecPolicy: webcamCodecPolicyRef.current,
+                publishSettings: cameraPublishSettings,
+              });
 
-        reportPublicationWarnings();
-      });
+              if (!claimHolds(cameraClaim)) {
+                discardJoinProducer(videoProducer);
+                return;
+              }
+
+              if (!installProducer(videoProducerRef, null, videoProducer, discardJoinProducer)) return;
+              const videoProducerId = videoProducer.id;
+
+              videoProducer.on("transportclose", () => {
+                if (videoProducerRef.current?.id === videoProducerId) {
+                  videoProducerRef.current = null;
+                  if (!shouldPauseVideo) {
+                    requestCameraProducerRecovery();
+                  }
+                }
+              });
+            } catch (err) {
+              const rawFallbackTrack =
+                requestedVideoTrack && videoTrack.id === requestedVideoTrack.id
+                  ? getFirstLiveTrack(
+                      committedStream()
+                        .getVideoTracks()
+                        .filter((track) => track.id !== requestedVideoTrack.id),
+                    )
+                  : null;
+
+              if (rawFallbackTrack) {
+                if ("contentHint" in rawFallbackTrack) {
+                  rawFallbackTrack.contentHint = cameraPublishSettings.contentHint;
+                }
+                console.warn(
+                  "[Meets] Processed camera publish failed; retrying raw camera:",
+                  {
+                    error:
+                      err instanceof Error
+                        ? {
+                            name: err.name,
+                            message: err.message,
+                            stack: err.stack,
+                          }
+                        : err,
+                    processedTrack: summarizeTrackForLog(videoTrack),
+                    rawFallbackTrack: summarizeTrackForLog(rawFallbackTrack),
+                  },
+                );
+                onPreferredVideoPublishTrackRejected?.(
+                  videoTrack,
+                  "join-raw-produce-fallback",
+                );
+                try {
+                  const fallbackVideoProducer = await produceWebcamTrack({
+                    transport,
+                    track: rawFallbackTrack,
+                    quality,
+                    networkProfile: getPublishNetworkProfile(),
+                    paused: shouldPauseVideo,
+                    preferredCodec: preferredWebcamCodec,
+                    codecPolicy: webcamCodecPolicyRef.current,
+                    publishSettings: cameraPublishSettings,
+                  });
+
+                  if (!claimHolds(cameraClaim)) {
+                    discardJoinProducer(fallbackVideoProducer);
+                    return;
+                  }
+
+                  if (!installProducer(videoProducerRef, null, fallbackVideoProducer, discardJoinProducer)) return;
+                  const fallbackVideoProducerId = fallbackVideoProducer.id;
+
+                  fallbackVideoProducer.on("transportclose", () => {
+                    if (videoProducerRef.current?.id === fallbackVideoProducerId) {
+                      videoProducerRef.current = null;
+                      if (!shouldPauseVideo) {
+                        requestCameraProducerRecovery();
+                      }
+                    }
+                  });
+                  return;
+                } catch (fallbackErr) {
+                  logCallError(
+                    "[Meets] Failed to produce raw fallback video",
+                    fallbackErr,
+                  );
+                  reportCurrentWebcamCodecFailure(fallbackErr);
+                }
+              } else {
+                logCallError("[Meets] Failed to produce video", err);
+                reportCurrentWebcamCodecFailure(err);
+              }
+
+              if (mediaIntent.isCameraOn && claimIsCurrent(cameraClaim)) {
+                const liveVideoTrack = getFirstLiveTrack(committedStream().getVideoTracks());
+                if (liveVideoTrack && claimHolds(cameraClaim)) {
+                  publicationWarnings.push("camera publish retry scheduled");
+                  requestCameraProducerRecovery();
+                } else {
+                  publicationWarnings.push("camera publish failed");
+                  settleClaim(cameraClaim, false);
+                }
+              }
+            }
+          } else if (mediaIntent.isCameraOn) {
+            const endedVideoTracks = committedStream()
+              .getVideoTracks()
+              .filter((track) => track.readyState !== "live");
+            if (endedVideoTracks.length > 0) {
+              console.warn("[Meets] Skipping ended camera track(s):", {
+                stream: summarizeStreamForLog(committedStream()),
+                endedVideoTracks: endedVideoTracks.map(summarizeTrackForLog),
+              });
+              publicationWarnings.push("camera track ended");
+              settleClaim(cameraClaim, false);
+            } else {
+              publicationWarnings.push("camera track missing, retry scheduled");
+              requestCameraProducerRecovery();
+            }
+          }
+        });
+      };
+
+      await Promise.all([publishMicrophone(), publishCamera()]);
+      if (publicationWarnings.length > 0) {
+        console.warn(
+          `[Meets] Continuing join without some local media: ${publicationWarnings.join(", ")}`,
+        );
+      }
     },
     [
       producerTransportRef,
@@ -7783,6 +7805,71 @@ export function useMeetSocket({
     videoFreezeStatsRef,
   ]);
 
+  const earlyDeviceRef = useRef<Promise<LoadedDevice | null>>(Promise.resolve(null));
+  const loadDeviceEarly = useCallback(
+    ({ rtpCapabilities }: JoinInfo) => {
+      if (!rtpCapabilities) return;
+      const previous = earlyDeviceRef.current;
+      earlyDeviceRef.current = (async () => {
+        const loaded = await previous;
+        if (isLoadedFor(loaded, rtpCapabilities)) return loaded;
+        const DeviceClass = prewarm?.Device ?? (await import("mediasoup-client")).Device;
+        return loadDevice(DeviceClass, rtpCapabilities);
+      })().catch((error: unknown) => {
+        console.warn("[Meets] Could not load the media device ahead of the join:", error);
+        return null;
+      });
+    },
+    [prewarm],
+  );
+
+  const refineMediaCapabilities = useCallback(
+    (socket: Socket, device: Device) =>
+      new Promise<void>((resolve) => {
+        const settle = startSocketAckTimeout(
+          "updateMediaCapabilities",
+          () => {
+            console.warn(
+              "[Meets] Loaded media capability refinement timed out; keeping the conservative room codec.",
+            );
+            resolve();
+          },
+          2500,
+        );
+        socket.emit(
+          "updateMediaCapabilities",
+          {
+            mediaCapabilities: detectLoadedDeviceWebcamCodecCapabilities(device, {
+              videoInputDeviceId: selectedVideoInputDeviceId,
+            }),
+          },
+          (
+            answer:
+              | { success: true; webcamCodecPolicy: WebcamCodecPolicy }
+              | { error: string },
+          ) => {
+            if (!settle()) return;
+            if ("error" in answer) {
+              console.warn(
+                "[Meets] Loaded media capability refinement was not applied; keeping the conservative room codec:",
+                answer.error,
+              );
+            } else {
+              applyWebcamCodecPolicyNotification({
+                ...answer.webcamCodecPolicy,
+                roomId:
+                  serverRoomIdRef.current ??
+                  currentRoomIdRef.current ??
+                  undefined,
+              });
+            }
+            resolve();
+          },
+        );
+      }),
+    [applyWebcamCodecPolicyNotification, currentRoomIdRef, selectedVideoInputDeviceId],
+  );
+
   const joinRoomInternal = useCallback(
     async (
       targetRoomId: string,
@@ -7815,14 +7902,20 @@ export function useMeetSocket({
       const DeviceClass = prewarm?.Device
         ? prewarm.Device
         : (await import("mediasoup-client")).Device;
-      const pendingDevice = new DeviceClass();
-      const mediaCapabilities = detectBrowserWebcamCodecCapabilities(
-        pendingDevice.handlerName,
-        {
-          videoInputDeviceId: selectedVideoInputDeviceId,
-          allowVp9SvcSend: true,
-        },
-      );
+      const early = await earlyDeviceRef.current;
+      const mediaCapabilities = early
+        ? detectLoadedDeviceWebcamCodecCapabilities(early.device, {
+            videoInputDeviceId: selectedVideoInputDeviceId,
+          })
+        : detectBrowserWebcamCodecCapabilities(new DeviceClass().handlerName, {
+            videoInputDeviceId: selectedVideoInputDeviceId,
+            allowVp9SvcSend: true,
+          });
+      const shouldProduce =
+        !!stream &&
+        !joinOptions.isRecorder &&
+        !bypassMediaPermissions &&
+        joinOptions.joinMode !== "webinar_attendee";
 
       if (!request.isNewest()) return "overtaken";
       assertJoinCurrent();
@@ -7846,6 +7939,7 @@ export function useMeetSocket({
             webinarInviteCode: joinOptions.webinarInviteCode,
             meetingInviteCode: joinOptions.meetingInviteCode,
             mediaCapabilities,
+            transports: { producer: shouldProduce, consumer: true },
             roomRecoveryPass:
               getJoinedRoom(targetRoomId)?.recoveryPass ?? undefined,
           },
@@ -8012,75 +8106,25 @@ export function useMeetSocket({
                 applyDisplayNameSnapshot(response.displayNameSnapshot);
               }
 
-              const device = pendingDevice;
-              await device.load({
-                routerRtpCapabilities: response.rtpCapabilities,
-              });
+              const loaded = isLoadedFor(early, response.rtpCapabilities)
+                ? early
+                : await loadDevice(DeviceClass, response.rtpCapabilities);
               assertJoinCurrent();
+              const { device } = loaded;
               deviceRef.current = device;
-              const loadedMediaCapabilities =
-                detectLoadedDeviceWebcamCodecCapabilities(device, {
-                  videoInputDeviceId: selectedVideoInputDeviceId,
-                });
-              await new Promise<void>((resolveCapabilities) => {
-                let settled = false;
-                const timeoutId = window.setTimeout(() => {
-                  if (settled) return;
-                  settled = true;
-                  console.warn(
-                    "[Meets] Loaded media capability refinement timed out; keeping the conservative room codec.",
-                  );
-                  resolveCapabilities();
-                }, 2500);
-                socket.emit(
-                  "updateMediaCapabilities",
-                  { mediaCapabilities: loadedMediaCapabilities },
-                  (
-                    capabilityResponse:
-                      | {
-                          success: true;
-                          webcamCodecPolicy: WebcamCodecPolicy;
-                        }
-                      | { error: string },
-                  ) => {
-                    if (settled) return;
-                    settled = true;
-                    window.clearTimeout(timeoutId);
-                    if ("error" in capabilityResponse) {
-                      console.warn(
-                        "[Meets] Loaded media capability refinement was not applied; keeping the conservative room codec:",
-                        capabilityResponse.error,
-                      );
-                      resolveCapabilities();
-                      return;
-                    }
-                    applyWebcamCodecPolicyNotification({
-                      ...capabilityResponse.webcamCodecPolicy,
-                      roomId:
-                        serverRoomIdRef.current ??
-                        currentRoomIdRef.current ??
-                        undefined,
-                    });
-                    resolveCapabilities();
-                  },
-                );
-              });
-              assertJoinCurrent();
+              if (loaded !== early) {
+                await refineMediaCapabilities(socket, device);
+                assertJoinCurrent();
+              }
               console.info(
                 `[Meets] Device loaded in ${(performance.now() - joinedTime).toFixed(0)}ms`,
               );
 
-              const shouldProduce =
-                !!stream &&
-                !joinOptions.isRecorder &&
-                !bypassMediaPermissions &&
-                joinOptions.joinMode !== "webinar_attendee";
-
               await Promise.all([
                 shouldProduce
-                  ? createProducerTransport(socket, device)
+                  ? createProducerTransport(socket, device, response.transports?.producer)
                   : Promise.resolve(),
-                createConsumerTransport(socket, device),
+                createConsumerTransport(socket, device, response.transports?.consumer),
               ]);
 
               assertJoinCurrent();
@@ -8163,7 +8207,7 @@ export function useMeetSocket({
       intentionalDisconnectRef,
       sessionIdRef,
       skipMutedMicWarmupRef,
-      applyWebcamCodecPolicyNotification,
+      refineMediaCapabilities,
       setWaitingMessage,
       setConnectionState,
       setHostUserId,
@@ -8386,6 +8430,7 @@ export function useMeetSocket({
             const socketUrl = sfuUrlOverride ?? sfuUrl;
 
             applyJoinAnswerIceServers(joinInfo);
+            loadDeviceEarly(joinInfo);
 
             if (adoptJoinIdentity?.(token, roomIdForJoin)) {
               identityRestartJoinInfoRef.current = {

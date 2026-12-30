@@ -9,6 +9,7 @@ import type {
   Transport,
 } from "mediasoup-client/types";
 import type { JoinRoomAnswerFields } from "./join-room-answer";
+import type { JoinTransports } from "./join-transports";
 
 export type ConnectionState =
   | "disconnected"
@@ -386,6 +387,7 @@ export interface WebcamCodecPolicy {
 
 export interface JoinRoomResponse extends JoinRoomAnswerFields {
   rtpCapabilities: RtpCapabilities;
+  transports?: JoinTransports<TransportResponse>;
   existingProducers: ProducerInfo[];
   displayNameSnapshot?: DisplayNameSnapshotEntry[];
   webcamCodecPolicy?: WebcamCodecPolicy;

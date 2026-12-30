@@ -12,7 +12,15 @@ import { getNoiseCancellationSourceTrack } from "../src/app/lib/noise-cancellati
 type Kind = "audio" | "video";
 type Listener = (event: Event) => void;
 
-export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "producerTransport" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints";
+export type Hold = "capture" | "noiseSetup" | "replaceTrack" | "produce" | "producerTransport" | "consumerTransport" | "toggleMute" | "resume" | "applyConstraints" | "connectAck" | "produceAck";
+
+const RTP_CAPABILITIES = {
+  codecs: [
+    { kind: "audio", mimeType: "audio/opus", clockRate: 48000, channels: 2, preferredPayloadType: 100, parameters: {} },
+    { kind: "video", mimeType: "video/VP8", clockRate: 90000, preferredPayloadType: 101, parameters: {} },
+  ],
+  headerExtensions: [],
+};
 
 export class World {
   tracks: FakeTrack[] = [];
@@ -27,6 +35,7 @@ export class World {
   roundTripsInFlight = 0;
   sent: Array<{ producer: string; source: string | null }> = [];
   refusals = new Map<string, number>();
+  unconnectedTransports = new Set<string>();
   captureRefusalName = "NotReadableError";
   cameraRefusesConstraints = false;
   contextsStartSuspended = false;
@@ -34,6 +43,9 @@ export class World {
   socketEvents: Array<{ event: string; payload: unknown }> = [];
   framesSent = new Map<string, number>();
   sfuJoined = false;
+  sendsTransportsWithJoin = true;
+  routeRtpCapabilities: object | undefined = RTP_CAPABILITIES;
+  reservedProducerIds: string[] = [];
   sfuProducerTransportId: string | null = null;
   sfu = new Map<string, { transportId: string; kind: Kind; type: string; paused: boolean; closed: boolean }>();
   private count = 0;
@@ -426,7 +438,6 @@ type TransportHandler = (...args: unknown[]) => void;
 
 class FakeTransport {
   closed = false;
-  connectionState = "connected";
   readonly appData = {};
   readonly observer = { on() {}, off() {} };
   private connected = false;
@@ -436,6 +447,10 @@ class FakeTransport {
     private readonly world: World,
     readonly id: string,
   ) {}
+
+  get connectionState() {
+    return this.world.unconnectedTransports.has(this.id) ? "connecting" : "connected";
+  }
 
   on(event: string, handler: TransportHandler) {
     this.handlers.set(event, handler);
@@ -488,14 +503,6 @@ class FakeTransport {
   }
 }
 
-const RTP_CAPABILITIES = {
-  codecs: [
-    { kind: "audio", mimeType: "audio/opus", clockRate: 48000, channels: 2, preferredPayloadType: 100, parameters: {} },
-    { kind: "video", mimeType: "video/VP8", clockRate: 90000, preferredPayloadType: 101, parameters: {} },
-  ],
-  headerExtensions: [],
-};
-
 export const makeDeviceClass = (world: World) =>
   class FakeDevice {
     handlerName = "Chrome111";
@@ -522,10 +529,37 @@ export const makeDeviceClass = (world: World) =>
     }
   };
 
+const openSfuTransport = (world: World, prefix: string) => ({
+  id: world.nextId(prefix),
+  iceParameters: {},
+  iceCandidates: [],
+  dtlsParameters: {},
+});
+
+const openSfuProducerTransport = (world: World) => {
+  world.closeSfuProducerTransport();
+  const transport = openSfuTransport(world, "sfu-send");
+  world.sfuProducerTransportId = transport.id;
+  return transport;
+};
+
+const answerJoinTransports = (world: World, wanted: { producer?: boolean; consumer?: boolean } | undefined) => {
+  if (!wanted || !world.sendsTransportsWithJoin) return {};
+  const producerIds = { audio: world.nextId("reserved-audio"), video: world.nextId("reserved-video") };
+  if (wanted.producer) world.reservedProducerIds = Object.values(producerIds);
+  return {
+    transports: {
+      ...(wanted.producer ? { producer: { ...openSfuProducerTransport(world), producerIds } } : {}),
+      ...(wanted.consumer ? { consumer: openSfuTransport(world, "sfu-recv") } : {}),
+    },
+  };
+};
+
 const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) => unknown> = {
-  joinRoom: (_payload, world) => {
+  joinRoom: (payload, world) => {
     world.sfuJoined = true;
     return {
+      ...answerJoinTransports(world, payload.transports as { producer?: boolean; consumer?: boolean } | undefined),
       rtpCapabilities: RTP_CAPABILITIES,
       existingProducers: [],
       hostUserId: "host#session",
@@ -536,20 +570,20 @@ const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) 
   updateMediaCapabilities: () => ({ error: "unsupported in this rig" }),
   createProducerTransport: (_payload, world) => {
     if (!world.sfuJoined) return { error: "Not in a room" };
-    world.closeSfuProducerTransport();
-    const id = world.nextId("sfu-send");
-    world.sfuProducerTransportId = id;
-    return { id, iceParameters: {}, iceCandidates: [], dtlsParameters: {} };
+    return openSfuProducerTransport(world);
   },
   createConsumerTransport: (_payload, world) => {
     if (!world.sfuJoined) return { error: "Not in a room" };
-    return { id: world.nextId("sfu-recv"), iceParameters: {}, iceCandidates: [], dtlsParameters: {} };
+    return openSfuTransport(world, "sfu-recv");
   },
   produce: (payload, world) => {
     if (world.sfuProducerTransportId === null) return { error: "Not ready to produce" };
     const transportId = String(payload.transportId);
     if (transportId !== world.sfuProducerTransportId) return { error: "Stale producer transport" };
-    const producerId = world.nextId("producer");
+    const reserved = payload.producerId as string | undefined;
+    if (reserved && !world.reservedProducerIds.includes(reserved)) return { error: "Unknown producer ID" };
+    world.reservedProducerIds = world.reservedProducerIds.filter((id) => id !== reserved);
+    const producerId = reserved ?? world.nextId("producer");
     const appData = (payload.appData ?? {}) as { type?: string; paused?: boolean };
     world.sfu.set(producerId, {
       transportId,
@@ -585,6 +619,9 @@ const ACK_HOLDS: Partial<Record<string, Hold>> = {
   createProducerTransport: "producerTransport",
   createConsumerTransport: "consumerTransport",
   toggleMute: "toggleMute",
+  connectProducerTransport: "connectAck",
+  connectConsumerTransport: "connectAck",
+  produce: "produceAck",
 };
 
 const createSocket = (world: World) => {
@@ -596,6 +633,9 @@ const createSocket = (world: World) => {
     if (typeof ack !== "function") return;
     const refusals = world.refusals.get(event) ?? 0;
     if (refusals > 0) world.refusals.set(event, refusals - 1);
+    if (refusals > 0 && /^connect\w+Transport$/.test(event)) {
+      world.unconnectedTransports.add(String(payload.transportId));
+    }
     const response =
       refusals > 0 ? { error: `the rig refused ${event}` } : (SFU_ACKS[event]?.(payload, world) ?? { success: true });
     const held = ACK_HOLDS[event];
@@ -867,7 +907,7 @@ export const createInCallRig = async (
         userId: "viewer#session",
         getJoinInfo: async () => {
           if (world.joinRefusal) throw new Error(world.joinRefusal);
-          return { token: "test-token", sfuUrl: "http://localhost:3031" };
+          return { token: "test-token", sfuUrl: "http://localhost:3031", rtpCapabilities: world.routeRtpCapabilities };
         },
         joinMode: "meeting",
         displayNameInput: "Viewer",

@@ -1,9 +1,11 @@
+import type { RtpCapabilities } from "@conclave/meeting-core/types";
 import { stampRelayLifetime } from "./relay-credentials";
 import { readResponseError } from "./utils";
 
 export type JoinInfoAnswer = {
   token: string;
   sfuUrl: string;
+  rtpCapabilities?: RtpCapabilities;
   guestId?: string;
   guestGrant?: string;
   iceServers?: RTCIceServer[];
