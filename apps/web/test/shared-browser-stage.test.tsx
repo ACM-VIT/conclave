@@ -36,16 +36,19 @@ let onClose: ReturnType<typeof vi.fn<() => void>>;
 beforeEach(() => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const observers = new Set<() => void>();
+  resizeStage = () => observers.forEach((notify) => notify());
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      constructor(notify: () => void) {
-        resizeStage = notify;
-      }
+      constructor(private readonly notify: () => void) {}
       observe() {
-        resizeStage();
+        observers.add(this.notify);
+        this.notify();
       }
-      disconnect() {}
+      disconnect() {
+        observers.delete(this.notify);
+      }
       unobserve() {}
     },
   );
@@ -56,6 +59,7 @@ beforeEach(() => {
   link = {
     assetsUrl: vi.fn(() => "http://sfu.example"),
     watch: vi.fn(() => () => undefined),
+    watchCursors: vi.fn(() => () => undefined),
     send: vi.fn(),
     resize: vi.fn(),
     copy: vi.fn(async () => ""),
@@ -88,6 +92,8 @@ const render = ({ page, ...props }: Partial<Omit<StageProps, "page">> & { page?:
         sharer={{ id: "maya#1", name: "Maya", isYou: false }}
         canUse
         isHost={false}
+        youId="you#1"
+        nameOf={(userId) => userId}
         link={link}
         onClose={onClose}
         {...props}

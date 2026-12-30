@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { attachPageInput } from "../lib/shared-browser/page-input";
 import type { SharedBrowserLink } from "../lib/shared-browser/page-link";
 import { showPagePicture } from "../lib/shared-browser/page-picture";
+import SharedBrowserCursors from "./SharedBrowserCursors";
 
 const isApple = () => /Mac|iPhone|iPad|iPod/.test(navigator.platform);
 
@@ -24,6 +25,8 @@ export default function SharedBrowserPage({
   canUse,
   isCovered,
   keyboardRef,
+  youId,
+  nameOf,
   onShown,
   onFailed,
 }: {
@@ -33,13 +36,15 @@ export default function SharedBrowserPage({
   canUse: boolean;
   isCovered: boolean;
   keyboardRef: RefObject<HTMLTextAreaElement | null>;
+  youId: string;
+  nameOf: (userId: string) => string;
   onShown: () => void;
   onFailed: () => void;
 }) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const pictureRef = useRef<HTMLDivElement>(null);
   const sizeRef = useRef<SharedBrowserPageSize | null>(null);
-  const [isShown, setIsShown] = useState(false);
+  const [size, setSize] = useState<SharedBrowserPageSize | null>(null);
 
   useEffect(() => {
     const frame = pictureRef.current;
@@ -50,9 +55,9 @@ export default function SharedBrowserPage({
       link,
       assetsUrl,
       rendererSha256,
-      onSize: (size) => {
-        sizeRef.current = size;
-        setIsShown(true);
+      onSize: (drawnSize) => {
+        sizeRef.current = drawnSize;
+        setSize(drawnSize);
         onShown();
       },
       onFailed,
@@ -79,9 +84,10 @@ export default function SharedBrowserPage({
     <div
       ref={surfaceRef}
       className={`absolute inset-0 ${canUse ? "touch-none select-none" : ""} ${isCovered ? "invisible" : ""}`}
-      data-shared-browser-page={isShown ? "shown" : "waiting"}
+      data-shared-browser-page={size ? "shown" : "waiting"}
     >
       <div ref={pictureRef} className="absolute inset-0" role="img" aria-label={label} />
+      <SharedBrowserCursors link={link} pageSize={size} youId={youId} nameOf={nameOf} />
       {canUse ? (
         <textarea
           ref={keyboardRef}

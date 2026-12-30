@@ -4,6 +4,7 @@ import { z } from "zod";
 import { CdpConnection, type CdpEvent } from "./cdpConnection.js";
 import { PageInputQueue, type PageInput } from "./pageInput.js";
 import { readSceneEnvelope } from "./sceneEnvelope.js";
+import { SELECTED_TEXT } from "./selection.js";
 
 export type PageSize = { width: number; height: number };
 
@@ -60,15 +61,7 @@ const ONE_VIEW_SCRIPT = `window.open = (address) => {
 
 const WHERE_SCRIPT = `JSON.stringify([location.href, String(document.title).slice(0, ${MAX_TITLE_LENGTH})])`;
 
-const SELECTION_SCRIPT = `(() => {
-    const field = document.activeElement;
-    const isField = field && typeof field.value === "string" && typeof field.selectionStart === "number";
-    if (isField && field.type === "password") return "";
-    const text = isField
-        ? field.value.slice(field.selectionStart, field.selectionEnd)
-        : String(getSelection());
-    return text.slice(0, ${MAX_SELECTION_LENGTH});
-})()`;
+const SELECTION_SCRIPT = `${SELECTED_TEXT}.slice(0, ${MAX_SELECTION_LENGTH})`;
 
 const nothing = z.unknown();
 const targetInfo = z.object({ targetId: z.string(), type: z.string(), url: z.string().default("") });
@@ -105,7 +98,10 @@ export class KitesurfPage {
     private targetId = "";
     private mainFrameId = "";
     private size: PageSize;
-    private readonly inputs = new PageInputQueue(({ method, params }) => this.call(method, params, nothing));
+    private readonly inputs = new PageInputQueue(
+        ({ method, params }) => this.call(method, params, nothing),
+        async (text) => (await this.evaluate(`${SELECTED_TEXT} === ${JSON.stringify(text)}`)) === true,
+    );
     private facts: PageFacts = { url: "", title: "", loading: false, canGoBack: false, canGoForward: false };
     private lastScene: Buffer | null = null;
     private isStreaming = false;

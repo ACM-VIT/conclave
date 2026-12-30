@@ -21,6 +21,8 @@ interface SharedBrowserStageProps {
   sharer: Sharer;
   canUse: boolean;
   isHost: boolean;
+  youId: string;
+  nameOf: (userId: string) => string;
   link: SharedBrowserLink;
   onClose: () => void;
 }
@@ -44,6 +46,8 @@ function SharedBrowserStage({
   sharer,
   canUse,
   isHost,
+  youId,
+  nameOf,
   link,
   onClose,
 }: SharedBrowserStageProps) {
@@ -131,6 +135,8 @@ function SharedBrowserStage({
             canUse={canUse}
             isCovered={notice !== null}
             keyboardRef={keyboardRef}
+            youId={youId}
+            nameOf={nameOf}
             onShown={showPicture}
             onFailed={failPicture}
           />

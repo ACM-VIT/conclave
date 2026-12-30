@@ -141,11 +141,71 @@ describe("the picture everyone sees", () => {
     expect(restartStream).not.toHaveBeenCalled();
     relay.addResources(resourceBatch(resourceEntry(2, large)));
     relay.addResources(resourceBatch(resourceEntry(2, large)));
-    expect(restartStream).toHaveBeenCalledTimes(1);
+    expect(restartStream).not.toHaveBeenCalled();
     draw("page");
     const viewer = join("viewer");
+    expect(restartStream).toHaveBeenCalledTimes(1);
     await vi.waitFor(() => expect(viewer.picture).toBe("page"));
     expect(viewer.resources).toHaveLength(2);
+  });
+
+  it("starts over again later, less and less often, while someone still misses a part", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const { relay, join, draw, restartStream } = start();
+      const large = Buffer.alloc(13 * 1024 * 1024);
+      const streamTooMuch = (page: string) => {
+        relay.reset();
+        relay.addResources(resourceBatch(resourceEntry(2, large), resourceEntry(2, large)));
+        draw(page);
+      };
+      const shows = async (page: string) => {
+        while (viewer.picture !== page) await new Promise((resolve) => setImmediate(resolve));
+      };
+      streamTooMuch("first");
+      const viewer = join("viewer");
+      await shows("first");
+      expect(restartStream).toHaveBeenCalledTimes(1);
+
+      streamTooMuch("second");
+      await shows("second");
+      vi.advanceTimersByTime(29_000);
+      expect(restartStream).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1_000);
+      expect(restartStream).toHaveBeenCalledTimes(2);
+
+      streamTooMuch("third");
+      await shows("third");
+      vi.advanceTimersByTime(59_000);
+      expect(restartStream).toHaveBeenCalledTimes(2);
+      relay.leave("viewer");
+      vi.advanceTimersByTime(600_000);
+      expect(restartStream).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not restart a healthy page for a part the last page was missing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const { relay, join, draw, restartStream } = start();
+    const large = Buffer.alloc(13 * 1024 * 1024);
+    const tooMuch = () => relay.addResources(resourceBatch(resourceEntry(2, large), resourceEntry(2, large)));
+    const shows = async (page: string) => {
+      while (viewer.picture !== page) await new Promise((resolve) => setImmediate(resolve));
+    };
+    tooMuch();
+    draw("first");
+    const viewer = join("viewer", { isSlow: true });
+    await shows("first");
+    tooMuch();
+    draw("second");
+    await shows("second");
+    expect(restartStream).toHaveBeenCalledTimes(1);
+    relay.reset();
+    draw("healthy");
+    vi.advanceTimersByTime(600_000);
+    expect(restartStream).toHaveBeenCalledTimes(1);
   });
 
   it("goes to a crowd in shared, slower steps", async () => {

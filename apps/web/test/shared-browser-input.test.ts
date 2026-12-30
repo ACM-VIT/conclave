@@ -88,6 +88,64 @@ const key = (type: "keydown" | "keyup", name: string, init: KeyboardEventInit = 
 };
 const settle = () => vi.advanceTimersByTimeAsync(20);
 
+describe("where the pointer is", () => {
+  const spots = () => sent.map((input) => ("x" in input ? input.x : input.type));
+
+  it("is told at once and then at most twenty times a second", async () => {
+    pointer("pointermove", 200, 300);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(spots()).toEqual([200]);
+    for (let step = 1; step <= 100; step += 1) {
+      pointer("pointermove", 200 + step, 300);
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(batches.length).toBeLessThanOrEqual(21);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(spots().at(-1)).toBe(400);
+  });
+
+  it("does not hold back a drag", async () => {
+    pointer("pointerdown", 200, 300, { button: 0, buttons: 1 });
+    pointer("pointermove", 210, 300, { buttons: 1 });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(spots()).toEqual([200, 220]);
+  });
+
+  it("is over when the pointer leaves the page, once", async () => {
+    pointer("pointermove", 200, 300);
+    pointer("pointermove", 200, 60);
+    pointer("pointermove", 210, 60);
+    pointer("pointerleave", 210, 40);
+    expect(spots()).toEqual([200, "leave"]);
+
+    pointer("pointermove", 200, 300);
+    pointer("pointerleave", 90, 300);
+    expect(spots()).toEqual([200, "leave", 200, "leave"]);
+  });
+
+  it("stays with a drag that goes off the page until the button is up", () => {
+    pointer("pointerdown", 200, 300, { button: 0, buttons: 1 });
+    pointer("pointerleave", 90, 300, { buttons: 1 });
+    expect(sent.at(-1)?.type).toBe("down");
+    pointer("pointerup", 90, 300, { button: 0, buttons: 0 });
+    pointer("pointerleave", 90, 300);
+    expect(sent.map(({ type }) => type)).toEqual(["down", "up", "leave"]);
+  });
+
+  it("stays a while after a finger lifts", () => {
+    pointer("pointerdown", 300, 300, { pointerType: "touch" });
+    pointer("pointerup", 300, 300, { pointerType: "touch" });
+    pointer("pointerleave", 300, 300, { pointerType: "touch" });
+    expect(sent.map(({ type }) => type)).toEqual(["move", "down", "up"]);
+  });
+
+  it("is over when the page is taken away", () => {
+    pointer("pointermove", 200, 300);
+    detach();
+    expect(spots()).toEqual([200, "leave"]);
+  });
+});
+
 describe("the mouse", () => {
   it("lands on the same spot of the page whatever size it is shown at", () => {
     clickAt(100, 100);
@@ -238,7 +296,7 @@ describe("the keyboard", () => {
     key("keydown", "x", { metaKey: true });
     await settle();
     expect(clipboard).toHaveLength(2);
-    expect(sent.at(0)).toMatchObject({ type: "key", key: "Delete" });
+    expect(sent).toEqual([{ type: "cut", text: "the selection" }]);
   });
 
   it("types what a phone's keyboard writes, including deletions", () => {

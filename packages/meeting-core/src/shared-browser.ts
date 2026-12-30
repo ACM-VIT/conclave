@@ -4,6 +4,7 @@ export const SHARED_BROWSER_MAX_ADDRESS_LENGTH = 2048;
 export const SHARED_BROWSER_MAX_TEXT_LENGTH = 20_000;
 export const SHARED_BROWSER_MAX_INPUTS = 64;
 
+const MAX_SELECTION_LENGTH = 100_000;
 const ENGINE_MAX_WIDTH = 2560;
 const ENGINE_MAX_HEIGHT = 1440;
 const PAGE_MIN_WIDTH = 1280;
@@ -68,6 +69,8 @@ export const sharedBrowserInput = z.discriminatedUnion("type", [
     text: z.string().min(1).max(SHARED_BROWSER_MAX_TEXT_LENGTH),
   }),
   z.object({ type: z.literal("selectAll") }),
+  z.object({ type: z.literal("cut"), text: z.string().min(1).max(MAX_SELECTION_LENGTH) }),
+  z.object({ type: z.literal("leave") }),
 ]);
 
 export const sharedBrowserInputs = z
@@ -101,6 +104,16 @@ export type SharedBrowserState = {
   page?: SharedBrowserPage;
   roomId?: string;
 };
+
+export type SharedBrowserCursorOwner = { key: number; userId: string };
+
+export type SharedBrowserCursor = [
+  ownerKey: number,
+  x: number,
+  y: number,
+  presses: number,
+  isTyping: 0 | 1,
+];
 
 export type SharedBrowserReply = { success: true } | { error: string };
 

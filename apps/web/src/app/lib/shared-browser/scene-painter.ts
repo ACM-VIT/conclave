@@ -8,6 +8,7 @@ import { SceneRenderer, type Picture } from "./scene-renderer";
 
 const LOAD_RETRY_DELAYS_MS = [500, 2_000];
 const FIRST_PICTURE_FONT_WAIT_MS = 1_500;
+const FONT_RETRY_MS = 15_000;
 const MAX_FAILED_DRAWS = 3;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -122,8 +123,18 @@ export class ScenePainter {
     const font = await load(url)
       .then((response) => response.arrayBuffer())
       .catch(() => null);
-    if (!font) return;
+    if (!font) {
+      void wait(FONT_RETRY_MS).then(() => {
+        this.fontLoads.delete(path);
+        this.askForMissingFonts();
+      });
+      return;
+    }
     this.fonts.set(path, new Uint8Array(font));
+    this.askForMissingFonts();
+  }
+
+  private askForMissingFonts(): void {
     this.enqueue(() => this.redrawWithNewFonts()).catch(() => undefined);
   }
 

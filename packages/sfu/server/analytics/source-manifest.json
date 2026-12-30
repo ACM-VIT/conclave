@@ -148,6 +148,8 @@
   "server/sharedBrowser/engineProtocol.ts",
   "server/sharedBrowser/engineWorker.ts",
   "server/sharedBrowser/kitesurfBrowsers.ts",
+  "server/sharedBrowser/pageCursors.ts",
+  "server/sharedBrowser/pageMouse.ts",
   "server/sharedBrowser/resourceBatch.ts",
   "server/sharedBrowser/sceneRelay.ts",
   "server/socket/auth.ts",

@@ -86,6 +86,12 @@ const frame = (
     gzipSync(body),
   );
 };
+const passTimeUntil = async (isDone: () => boolean): Promise<void> => {
+  while (!isDone()) {
+    await vi.advanceTimersByTimeAsync(100);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+};
 const change = (from: string, to: string) => mixScenes(Buffer.from(from), Buffer.from(to));
 
 it("draws a full scene and then the changes made to it", async () => {
@@ -134,16 +140,32 @@ it("shows the page without a font that is slow, then draws it again when it come
   const first = painter.paint(frame("scene one", { isReset: true, sceneId: 2 }, "text"));
   let isDrawn: boolean | null = null;
   void first.then((result) => (isDrawn = result));
-  while (isDrawn === null) {
-    await vi.advanceTimersByTimeAsync(100);
-    await new Promise((resolve) => setImmediate(resolve));
-  }
+  await passTimeUntil(() => isDrawn !== null);
   expect(isDrawn).toBe(true);
   expect(engine.drawn).toEqual(["scene zero", "scene one"]);
 
   deliver(new Response("font"));
   await vi.waitFor(() => expect(engine.drawn).toEqual(["scene zero", "scene one", "scene one"]));
   expect(engine.copies[1]?.fonts).toEqual(["/fonts/big.ttf"]);
+});
+
+it("asks for a font again after it could not be loaded", async () => {
+  await painter.paint(frame("scene zero", { isReset: true }));
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  engine.wantedFonts = ["/fonts/late.ttf"];
+  answer = async () => new Response("busy", { status: 503 });
+  const drawing = painter.paint(frame("scene one", { isReset: true, sceneId: 2 }, "text"));
+  let isDrawn: boolean | null = null;
+  void drawing.then((result) => (isDrawn = result));
+  const fontRequests = () => requests.filter((path) => path.startsWith("/browser/fonts/")).length;
+  await passTimeUntil(() => isDrawn !== null && fontRequests() === 3);
+  expect(isDrawn).toBe(true);
+  expect(engine.copies[1]?.fonts).toEqual([]);
+
+  answer = async () => new Response("font");
+  await passTimeUntil(() => engine.copies[1]?.fonts.length === 1);
+  expect(engine.copies[1]?.fonts).toEqual(["/fonts/late.ttf"]);
+  expect(engine.drawn.at(-1)).toBe("scene one");
 });
 
 it("asks for everything again after a failed drawing and gives up at the third", async () => {

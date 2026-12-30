@@ -111,6 +111,10 @@ describe("input from a viewer", () => {
     expect(sharedBrowserInputs.safeParse(payload).success).toBe(false);
   });
 
+  it("says when the pointer has left the page, and nothing about where it went", () => {
+    expect(sharedBrowserInputs.parse([{ type: "leave", x: 5, y: 5 }])).toEqual([{ type: "leave" }]);
+  });
+
   it("keeps only the fields it knows", () => {
     expect(sharedBrowserInputs.parse([{ ...press, extra: true }])).toEqual([press]);
   });

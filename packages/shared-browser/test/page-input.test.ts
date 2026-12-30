@@ -5,15 +5,20 @@ import { PageInputQueue } from "../src/kitesurf/pageInput.js";
 const queue = () => {
     const sent: { method: string; params: Record<string, unknown> }[] = [];
     const answers: (() => void)[] = [];
+    let check = (_selected: string): void => undefined;
     const inputs = new PageInputQueue((command) => {
         sent.push(command);
         return new Promise<void>((resolve) => answers.push(resolve));
-    });
+    }, (text) => new Promise((resolve) => (check = (selected) => resolve(selected === text))));
     const settle = async () => {
         answers.splice(0).forEach((answer) => answer());
         await new Promise((resolve) => setImmediate(resolve));
     };
-    return { inputs, sent, settle };
+    const answerSelection = async (selected: string) => {
+        check(selected);
+        await new Promise((resolve) => setImmediate(resolve));
+    };
+    return { inputs, sent, settle, answerSelection };
 };
 
 test("keeps only the newest pointer position while one is on its way", async () => {
@@ -54,4 +59,35 @@ test("a key types its text once, on the way down", () => {
         ["keyUp", undefined],
         ["rawKeyDown", undefined],
     ]);
+});
+
+test("a cut deletes what was copied before anyone else can act", async () => {
+    const { inputs, sent, answerSelection } = queue();
+    inputs.push({ type: "cut", text: "mine" });
+    inputs.push({ type: "text", text: "from someone else" });
+    assert.deepEqual(sent, []);
+    await answerSelection("mine");
+    assert.deepEqual(sent.map(({ params }) => params.key ?? params.text), ["Delete", "Delete", "from someone else"]);
+});
+
+test("a cut leaves the page alone when something else is selected by then", async () => {
+    const { inputs, sent, answerSelection } = queue();
+    inputs.push({ type: "cut", text: "mine" });
+    inputs.push({ type: "text", text: "from someone else" });
+    await answerSelection("theirs");
+    assert.deepEqual(sent.map(({ params }) => params.text), ["from someone else"]);
+});
+
+test("a flood of input during a cut stays small and never queues another wait", async () => {
+    const { inputs, sent, answerSelection } = queue();
+    inputs.push({ type: "cut", text: "mine" });
+    for (let index = 0; index < 1_000; index += 1) {
+        inputs.push({ type: "cut", text: "mine" });
+        inputs.push({ type: "text", text: String(index) });
+    }
+    await answerSelection("mine");
+    assert.deepEqual(sent.slice(0, 3).map(({ params }) => params.key ?? params.text), ["Delete", "Delete", "0"]);
+    assert.ok(sent.length < 300);
+    inputs.push({ type: "text", text: "after" });
+    assert.equal(sent.at(-1)?.params.text, "after");
 });

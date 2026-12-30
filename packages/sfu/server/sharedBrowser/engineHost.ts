@@ -119,7 +119,7 @@ export class EngineHost {
         onReset: () => relay.reset(),
         onResources: (batch) => relay.addResources(batch),
         onScene: (scene) => relay.addScene(scene),
-        onRenderer: (sha256, read) => void this.shareRenderer(room, sha256, read),
+        onRenderer: (sha256, read) => this.shareRenderer(room, sha256, read),
         onIdle: () => this.tell({ type: "idle", room }),
         onProblem: (message) => this.tell({ type: "problem", room, message }),
       },
@@ -150,17 +150,9 @@ export class EngineHost {
   }
 
   private async shareRenderer(room: string, sha256: string, read: () => Promise<Buffer>): Promise<void> {
-    try {
-      const isShared = this.sharedRenderers.includes(sha256);
-      const compressed = isShared ? null : new Uint8Array(await compress(await read()));
-      if (!isShared) this.sharedRenderers = [...this.sharedRenderers, sha256].slice(-MAX_RENDERERS);
-      this.tell({ type: "renderer", room, sha256, compressed });
-    } catch (error) {
-      this.tell({
-        type: "problem",
-        room,
-        message: error instanceof Error ? error.message : "The page renderer could not be read",
-      });
-    }
+    const isShared = this.sharedRenderers.includes(sha256);
+    const compressed = isShared ? null : new Uint8Array(await compress(await read()));
+    if (!isShared) this.sharedRenderers = [...this.sharedRenderers, sha256].slice(-MAX_RENDERERS);
+    this.tell({ type: "renderer", room, sha256, compressed });
   }
 }

@@ -1,7 +1,11 @@
 import type { Router } from "mediasoup/types";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SharedBrowserState } from "@conclave/meeting-core/shared-browser";
+import type {
+  SharedBrowserCursor,
+  SharedBrowserCursorOwner,
+  SharedBrowserState,
+} from "@conclave/meeting-core/shared-browser";
 import { sceneBytes, startFakeKitesurf } from "@conclave/shared-browser/test-fixtures";
 import { Admin } from "../config/classes/Admin.js";
 import { Client } from "../config/classes/Client.js";
@@ -12,12 +16,18 @@ import { createSfuState } from "../server/state.js";
 import type { OpenEngineLine } from "../server/sharedBrowser/engineLink.js";
 import { BrowserViewer } from "./support/browserViewer.js";
 
+const orders = vi.hoisted(() => [] as { type: string; viewer?: string }[]);
+
 vi.mock("../server/sharedBrowser/engineLink.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../server/sharedBrowser/engineLink.js")>();
   const { EngineHost } = await import("../server/sharedBrowser/engineHost.js");
   const openHere: OpenEngineLine = (settings, { onMessage }) => {
     const host = new EngineHost(settings, (message) => void Promise.resolve(message).then(onMessage));
-    return { post: (message) => host.receive(message), hangUp: () => undefined };
+    const post: ReturnType<OpenEngineLine>["post"] = (message) => {
+      orders.push(message);
+      host.receive(message);
+    };
+    return { post, hangUp: () => undefined };
   };
   return {
     ...original,
@@ -41,6 +51,7 @@ const cleanUps: (() => void)[] = [];
 let kitesurf: Kitesurf;
 
 beforeEach(async () => {
+  orders.length = 0;
   kitesurf = await startFakeKitesurf({ after: (cleanUp) => cleanUps.push(cleanUp) });
   vi.stubEnv("SFU_BROWSER_BACKEND", "kitesurf");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "account-1");
@@ -61,21 +72,35 @@ const meet = () => {
   const room = new Room({ id: "standup", clientId: "conclave", workerPid: null, router: {} as Router });
   state.rooms.set(room.channelId, room);
   const announced: { event: string; payload: SharedBrowserState }[] = [];
+  const sockets = new Map<string, { emit: (event: string, news: unknown) => void }>();
   const io = {
     to: () => ({ emit: (event: string, payload: SharedBrowserState) => announced.push({ event, payload }) }),
+    local: {
+      to: (ids: string[]) => ({
+        emit: (event: string, news: unknown) => ids.forEach((id) => sockets.get(id)?.emit(event, news)),
+      }),
+    },
   } as unknown as SocketIOServer;
 
   const enter = (id: string, kind: "host" | "guest" | "attendee") => {
     const handlers = new Map<string, Handler>();
     const viewer = new BrowserViewer();
+    let owners: SharedBrowserCursorOwner[] = [];
+    let cursors: SharedBrowserCursor[] = [];
     const socket = {
       id: `${id}-socket`,
       connected: true,
+      conn: { transport: { writable: true } },
       data: { user: {} },
       on: (event: string, handler: Handler) => handlers.set(event, handler),
       compress: () => socket,
-      emit: (_event: string, message: Buffer, ack: (isDrawn: boolean) => void) => ack(viewer.receive(message)),
+      emit: (event: string, news: unknown, ack?: (isDrawn: boolean) => void) => {
+        if (event === "browser:frame") ack?.(viewer.receive(news as Buffer));
+        if (event === "browser:cursorOwners") owners = news as SharedBrowserCursorOwner[];
+        if (event === "browser:cursors") cursors = news as SharedBrowserCursor[];
+      },
     };
+    sockets.set(socket.id, socket);
     const seated = socket as unknown as Socket;
     const client =
       kind === "host"
@@ -88,7 +113,14 @@ const meet = () => {
     registerSharedBrowserHandlers(context);
     const ask = (event: string, ...args: unknown[]): Promise<unknown> =>
       new Promise((resolve) => void handlers.get(event)!(...args, resolve));
-    return { ask, viewer, client };
+    const tell = (event: string): void => void handlers.get(event)!();
+    const pointing = () =>
+      cursors.map(([key]) => owners.find((owner) => owner.key === key)?.userId ?? "nobody").sort();
+    const drop = () => {
+      socket.connected = false;
+      void handlers.get("disconnect")?.("transport close");
+    };
+    return { ask, tell, viewer, client, socket, pointing, drop };
   };
   const latest = () => announced.filter(({ event }) => event === "browser:state").at(-1)?.payload;
   return { room, enter, announced, latest };
@@ -135,6 +167,19 @@ describe("sharing a page", () => {
     kitesurf.emitScene(sceneBytes("after!"));
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(guest.viewer.picture).toContain("before");
+  });
+
+  it("lets go of a viewer whose connection drops before they drew the last picture", async () => {
+    const { enter } = await launch();
+    const guest = enter("guest", "guest");
+    guest.socket.emit = () => undefined;
+    await guest.ask("browser:watch");
+    kitesurf.emitScene(sceneBytes("never drawn"));
+    guest.socket.connected = false;
+    guest.tell("disconnect");
+    const joined = orders.find(({ type }) => type === "join")?.viewer;
+    expect(joined).toBeDefined();
+    expect(orders.filter(({ type }) => type === "leave").map(({ viewer }) => viewer)).toEqual([joined]);
   });
 
   it("closes the engine's browser with the room", async () => {
@@ -188,7 +233,13 @@ describe("using the page", () => {
       });
     }
     expect(await host.ask("browser:input", click)).toEqual({ success: true });
-    await vi.waitFor(() => expect(kitesurf.sent("Input.dispatchMouseEvent")).toHaveLength(2));
+    await vi.waitFor(() =>
+      expect(kitesurf.sent("Input.dispatchMouseEvent").map(({ type }) => type)).toEqual([
+        "mousePressed",
+        "mouseReleased",
+        "mousePressed",
+      ]),
+    );
     expect(kitesurf.sent("Page.navigate").map(({ url }) => url)).toEqual(["https://example.com/", "https://example.org/"]);
   });
 
@@ -249,5 +300,52 @@ describe("using the page", () => {
     vi.stubEnv("CLOUDFLARE_BROWSER_RUN_BASE_URL", kitesurf.baseUrl);
     const { host } = await launch();
     expect(await host.ask("browser:copy")).toEqual({ text: "selected words" });
+  });
+});
+
+describe("pointing at the page", () => {
+  const move = [{ type: "move", x: 10, y: 20, buttons: 0, modifiers: 0 }];
+
+  const meetAndPoint = async () => {
+    const meeting = await launch();
+    const [guest, attendee] = [meeting.enter("guest", "guest"), meeting.enter("attendee", "attendee")];
+    for (const person of [meeting.host, guest, attendee]) await person.ask("browser:watch");
+    await meeting.host.ask("browser:input", move);
+    await guest.ask("browser:input", move);
+    await vi.waitFor(() => expect(attendee.pointing()).toEqual(["guest", "host"]));
+    return { ...meeting, guest, attendee };
+  };
+
+  it("shows everyone's cursor to a webinar attendee, who has none", async () => {
+    const { host, guest, attendee } = await meetAndPoint();
+    expect(await attendee.ask("browser:input", move)).toHaveProperty("error");
+    await host.ask("browser:input", move);
+    await vi.waitFor(() => expect(guest.pointing()).toEqual(["guest", "host"]));
+  });
+
+  it("keeps only the sharer's cursor once the page is theirs alone", async () => {
+    const { host, guest, attendee } = await meetAndPoint();
+    await host.ask("browser:setAccess", { access: "sharer" });
+    await vi.waitFor(() => expect(attendee.pointing()).toEqual(["host"]));
+    expect(await guest.ask("browser:input", move)).toHaveProperty("error");
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    expect(host.pointing()).toEqual(["host"]);
+  });
+
+  it.each([
+    ["loses their connection", ({ guest }: Awaited<ReturnType<typeof meetAndPoint>>) => guest.drop()],
+    ["is removed", ({ room }: Awaited<ReturnType<typeof meetAndPoint>>) => void room.removeClient("guest")],
+  ])("takes the cursor of someone who %s away at once", async (_name, leave) => {
+    const meeting = await meetAndPoint();
+    leave(meeting);
+    await vi.waitFor(() => expect(meeting.attendee.pointing()).toEqual(["host"]), { timeout: 500 });
+  });
+
+  it("stops sending cursors to someone who stopped watching", async () => {
+    const { host, guest, attendee } = await meetAndPoint();
+    await Promise.race([guest.ask("browser:unwatch"), Promise.resolve()]);
+    await host.ask("browser:input", [{ type: "leave" }]);
+    await vi.waitFor(() => expect(attendee.pointing()).toEqual(["guest"]));
+    expect(guest.pointing()).toEqual(["guest", "host"]);
   });
 });
