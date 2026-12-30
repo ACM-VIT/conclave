@@ -13,7 +13,7 @@ export type KitesurfStatus = "starting" | "live" | "reconnecting" | "failed";
 
 export type KitesurfSessionEvents = Omit<KitesurfPageEvents, "onLost"> & {
     onStatus: (status: KitesurfStatus) => void;
-    onRenderer: (sha256: string, read: () => Promise<Buffer>) => void;
+    onRenderer: (sha256: string, read: () => Promise<Buffer>) => Promise<void>;
     onIdle: () => void;
     onProblem: (message: string) => void;
 };
@@ -180,11 +180,16 @@ export class KitesurfSession {
         this.page = page;
         if (this.size !== size) this.act(() => page.resize(this.size));
         if (this.isAddressWaiting || !page.hasDocument) this.navigate(this.address);
+        try {
+            const manifest = await page.rendererManifest();
+            await events.onRenderer(manifest.sha256, () => page.readRenderer(manifest));
+        } catch (error) {
+            if (this.page === page) this.page = null;
+            page.close();
+            throw error;
+        }
+        if (this.page !== page) throw new Error("The shared browser lost its connection while opening");
         events.onStatus("live");
-        void page
-            .rendererManifest()
-            .then((manifest) => events.onRenderer(manifest.sha256, () => page.readRenderer(manifest)))
-            .catch((error: unknown) => this.report(error));
     }
 
     private learn(facts: PageFacts): void {

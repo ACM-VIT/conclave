@@ -28,7 +28,10 @@ const share = (t: TestContext, kitesurf: Kitesurf, { idleTimeoutMs = 60_000, ret
             onResources: (batch) => seen.resources.push(batch.toString()),
             onScene: ({ bytes }) => seen.scenes.push(bytes.subarray(16).toString()),
             onFacts: (facts) => seen.facts.push(facts),
-            onRenderer: (_sha256, read) => (seen.readRenderer = read),
+            onRenderer: async (_sha256, read) => {
+                seen.readRenderer = read;
+                await read();
+            },
             onIdle: () => (seen.idle += 1),
             onProblem: () => undefined,
         },
@@ -180,6 +183,45 @@ test("says so when it cannot come back, and tries again on reload", async (t) =>
     kitesurf.refuse(false);
     session.reload();
     await until(() => seen.statuses.at(-1) === "live", "the page after a retry");
+});
+
+test("comes back when the renderer could not be read", async (t) => {
+    let isFailing = false;
+    let asked = 0;
+    const kitesurf = await startFakeKitesurf(t, {
+        overrides: {
+            "Kitesurf.readSceneHost": ({ offset, length }) => {
+                asked += 1;
+                if (isFailing) throw new Error("the renderer is not ready");
+                return { dataB64: renderer.subarray(Number(offset), Number(offset) + Number(length)).toString("base64") };
+            },
+        },
+    });
+    const { session, seen } = share(t, kitesurf);
+    await session.start();
+    isFailing = true;
+    kitesurf.drop();
+    await until(() => seen.statuses.at(-1) === "failed", "the failure");
+    assert.equal(seen.statuses.filter((status) => status === "live").length, 1);
+    isFailing = false;
+    const before = asked;
+    session.reload();
+    await until(() => seen.statuses.at(-1) === "live", "the page after a retry");
+    assert.ok(asked > before);
+});
+
+test("does not start without a renderer", async (t) => {
+    const kitesurf = await startFakeKitesurf(t, {
+        overrides: {
+            "Kitesurf.getSceneHostManifest": () => {
+                throw new Error("no renderer");
+            },
+        },
+    });
+    const { session, seen } = share(t, kitesurf);
+    await assert.rejects(session.start(), /no renderer/);
+    assert.deepEqual(seen.statuses, ["starting"]);
+    assert.equal(kitesurf.requests.at(-1)?.method, "DELETE");
 });
 
 test("opens a new address after it gave up on the last one", async (t) => {
