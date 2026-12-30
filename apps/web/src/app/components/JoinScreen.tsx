@@ -30,6 +30,7 @@ import { resolveMeetingClientId } from "@/lib/sfu-client-id";
 import type { RoomInfo } from "@/lib/sfu-types";
 import type {
   ConnectionState,
+  JoinMode,
   MeetError,
   PrejoinMediaHandoff,
 } from "../lib/types";
@@ -38,7 +39,6 @@ import {
   DEFAULT_AUDIO_CONSTRAINTS,
 } from "../lib/constants";
 import {
-  generateRoomCode,
   PASTED_INPUT,
   applyFieldEdit,
   inputEditRange,
@@ -49,6 +49,8 @@ import {
   sanitizeInstitutionDisplayName,
   trackFieldHistory,
 } from "../lib/utils";
+import type { EarlyConnections } from "../lib/early-connection";
+import { useJoinIntent } from "../hooks/useJoinIntent";
 import { markMeetingCreatedHere } from "../lib/new-meeting";
 import type { SetupNotice } from "../lib/setup-notice";
 import RoomPresenceBadge from "./RoomPresenceBadge";
@@ -206,6 +208,8 @@ interface JoinScreenProps {
   onAudioInputDeviceChange?: (deviceId: string) => void;
   onVideoInputDeviceChange?: (deviceId: string) => void;
   onEnterStart?: (action: "new" | "join") => void;
+  earlyConnections: EarlyConnections;
+  joinMode: JoinMode;
 }
 
 const FIELD =
@@ -317,6 +321,8 @@ function JoinScreen({
   onAudioInputDeviceChange,
   onVideoInputDeviceChange,
   onEnterStart,
+  earlyConnections,
+  joinMode,
 }: JoinScreenProps) {
   const pageClientId = resolveMeetingClientId(clientId);
   const codeField = useCodeField(roomId, getMeetingLinkOrigins(), pageClientId, enableRoomRouting || forceJoinOnly);
@@ -862,22 +868,30 @@ function JoinScreen({
     onJoinRoom(destination.roomCode);
   }, [pending, hasIdentity, isAdmin, enableRoomRouting, forceJoinOnly, onJoinRoom, onRoomIdChange]);
 
+  const isRenamedGuest = Boolean(
+    user?.id?.startsWith("guest-") &&
+      liveDisplayName &&
+      liveDisplayName !== normalizeGuestName(user.name || ""),
+  );
+  const joiningAs =
+    user && hasIdentity && !isRenamedGuest
+      ? user
+      : liveDisplayName
+        ? { ...user, name: liveDisplayName }
+        : null;
   const ensureGuest = (): boolean => {
-    const name = liveDisplayName;
-    if (hasIdentity) {
-      if (
-        user?.id?.startsWith("guest-") &&
-        name &&
-        name !== normalizeGuestName(user.name || "")
-      ) {
-        onUserChange(buildGuestUser(name, user));
-      }
-      return true;
-    }
-    if (!name) return false;
-    onUserChange(buildGuestUser(name, user));
+    if (!joiningAs) return false;
+    if (joiningAs !== user) onUserChange(buildGuestUser(liveDisplayName, user));
     return true;
   };
+  const joinIntent = useJoinIntent({
+    earlyConnections,
+    joinMode,
+    joiningAs,
+    joinCode: codeField.lookup,
+    opensLinkSignedIn: isRoutedRoom && hasIdentity && isSignedInUser,
+    isBusy: Boolean(pending) || isLoading,
+  });
 
   const cancelRejoinRestore = useRejoinMediaRestore(initialMedia, (media, signal) => {
     hadCarriedMediaRef.current = true;
@@ -908,7 +922,7 @@ function JoinScreen({
     onEnterStart?.("new");
     commitPrejoinMedia(skipMutedMicWarmup);
     onIsAdminChange(true);
-    const roomId = generateRoomCode();
+    const roomId = joinIntent.takeNewMeetingCode();
     markMeetingCreatedHere(roomId);
     setPending({ mode: "new", destination: { roomCode: roomId, clientId: pageClientId } });
   };
@@ -1140,11 +1154,13 @@ function JoinScreen({
   const handleNameInputChange = (nextName: string) => {
     setGuestName(nextName);
     onDisplayNameInputChange(nextName);
+    joinIntent.nameTyped();
   };
 
   const joinButton = (
     <button
       onClick={joinMeeting}
+      {...joinIntent.handlersFor("join")}
       disabled={!canSubmit}
       className={isRoutedRoom ? CTA_PRIMARY : CTA_JOIN_INLINE}
     >
@@ -1398,6 +1414,7 @@ function JoinScreen({
               {!isRoutedRoom && (
                 <button
                   onClick={startMeeting}
+                  {...joinIntent.handlersFor("new")}
                   disabled={isLoading || !nameReady}
                   className={CTA_PRIMARY}
                 >

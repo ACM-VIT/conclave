@@ -49,6 +49,7 @@ export interface ControlsBarProps {
   clientId?: string;
   isMuted: boolean;
   isMicrophoneUnmuteDisabled?: boolean;
+  isMicrophoneStarting?: boolean;
   isCameraOff: boolean;
   isCameraEnableDisabled?: boolean;
   isAudioOnly?: boolean;
@@ -278,9 +279,12 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
         ? "Microphone disabled by host"
         : p.isMuted
           ? "Unmute"
-          : "Mute",
+          : p.isMicrophoneStarting
+            ? "Mute, microphone starting"
+            : "Mute",
       hotkey: HOTKEYS.toggleMute.keys,
       variant: p.isMuted ? "muted" : "default",
+      loading: Boolean(!p.isMuted && p.isMicrophoneStarting),
       disabled: Boolean(p.isMuted && p.isMicrophoneUnmuteDisabled),
       onPress: p.onToggleMute,
     },

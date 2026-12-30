@@ -14,6 +14,8 @@ export type JoinInfoRequest = {
   clientId: string;
   joinMode: JoinMode;
   guestFields?: GuestPassFields;
+  prepare?: boolean;
+  createsMeeting?: boolean;
   signal?: AbortSignal;
 };
 
@@ -29,6 +31,8 @@ export const requestJoinInfo = ({
   clientId,
   joinMode,
   guestFields,
+  prepare = false,
+  createsMeeting = isMeetingCreatedHere(roomId),
   signal,
 }: JoinInfoRequest): Promise<JoinInfoAnswer> =>
   fetchJoinInfo(
@@ -45,9 +49,10 @@ export const requestJoinInfo = ({
         user,
         isHost,
         allowRoomCreation: isKnownMeeting || getJoinedRoom(roomId) !== null,
-        createsMeeting: isMeetingCreatedHere(roomId),
+        createsMeeting,
         clientId,
         joinMode,
+        ...(prepare ? { prepare } : {}),
         ...guestFields,
       }),
     },

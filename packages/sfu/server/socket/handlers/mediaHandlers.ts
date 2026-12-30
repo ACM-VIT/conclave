@@ -816,7 +816,21 @@ export const registerMediaHandlers = (context: ConnectionContext): void => {
           }
         }
 
-        const producer = await currentClient.producerTransport.produce({
+        const { producerTransport } = currentClient;
+        const producerId = data.producerId;
+        if (
+          producerId !== undefined &&
+          !currentClient.takeReservedProducerId(producerTransport.id, kind, producerId)
+        ) {
+          if (capacityTransitionReservation) {
+            room.cancelWebcamReceiverCapacityTransition(capacityTransitionReservation);
+          }
+          respond(callback, { error: "Unknown producer ID" });
+          return;
+        }
+
+        const producer = await producerTransport.produce({
+          ...(producerId === undefined ? {} : { id: producerId }),
           kind,
           rtpParameters,
           appData: { type },

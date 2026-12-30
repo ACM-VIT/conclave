@@ -1,5 +1,6 @@
 import { readAiEnvironment } from "@conclave/ai/models";
 import { parseGuestJoinClaims } from "@conclave/meeting-core/guest-join-claims";
+import { joinTransportsRequestSchema } from "@conclave/meeting-core/join-transports";
 import { Admin } from "../../../config/classes/Admin.js";
 import { Client } from "../../../config/classes/Client.js";
 import type { Room, WaitingRequest } from "../../../config/classes/Room.js";
@@ -110,6 +111,7 @@ import { attachLegacyQaFeed } from "../../apps/authority/legacyWebinarQa.js";
 import { respond } from "./ack.js";
 import { emitChatHistorySnapshot } from "./chatHistory.js";
 import { emitGameSnapshot } from "./gameHandlers.js";
+import { openJoinTransports } from "./transportHandlers.js";
 import {
   clearBrowserState,
   getBrowserState,
@@ -1459,6 +1461,14 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
         });
         const joiningChannel = socket.join(roomChannelId);
         context.currentRoom.addClient(context.currentClient);
+        const transportsRequest = joinTransportsRequestSchema.safeParse(data?.transports);
+        const openingTransports = transportsRequest.success
+          ? openJoinTransports(
+              context,
+              { room, client: context.currentClient },
+              transportsRequest.data,
+            )
+          : null;
         if (isAdminJoin) {
           applyHostGrant(
             room,
@@ -1504,6 +1514,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           if (stopped()) return;
         }
         await joiningChannel;
+        const transports = await openingTransports;
         if (stopped() || refusedEnding(endingNow())) return;
 
         if (context.currentClient instanceof Admin && !context.currentClient.isObserver) {
@@ -1731,6 +1742,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
             ? { webinarSpeakerUserId: feedSnapshot.speakerUserId }
             : {}),
           webcamCodecPolicy: context.currentRoom.webcamCodecPolicy,
+          ...(transports ? { transports } : {}),
           ...(roomRecoveryPass ? { roomRecoveryPass } : {}),
           reportsSenderPacketCounts: true,
         });

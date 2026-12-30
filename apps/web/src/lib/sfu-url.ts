@@ -83,6 +83,9 @@ export const resolveSfuUrls = (): string[] => {
   return uniqueUrls(singletonUrls.length > 0 ? singletonUrls : [fallbackUrl]);
 };
 
+export const resolveDirectSfuUrls = (): string[] =>
+  splitUrlList(process.env.SFU_DIRECT_URLS);
+
 export const resolveSfuUrl = (): string => {
   const fallbackUrl = isProductionRuntime() ? PUBLIC_SFU_URL : LOCAL_DEV_SFU_URL;
   return resolveSfuUrls()[0] ?? productionSafeSfuUrl(fallbackUrl);

@@ -4,6 +4,7 @@ import { act, lazy, Suspense, type ComponentProps } from "react";
 import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
+import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
 
 vi.mock("@/lib/auth-client", () => ({
@@ -63,6 +64,8 @@ const render = ({ user, userEmail, roomLink = false }: ScreenProps) =>
           isAdmin={false}
           enableRoomRouting
           forceJoinOnly={roomLink}
+          earlyConnections={NO_EARLY_CONNECTIONS}
+          joinMode="meeting"
           clientId="conclave"
           showPermissionHint={false}
           rooms={[]}

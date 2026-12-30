@@ -10,6 +10,7 @@ import type { JoinMode } from "./lib/types";
 import type { RoomInfo } from "@/lib/sfu-types";
 import { resolveMeetingClientId } from "@/lib/sfu-client-id";
 import { requestJoinInfo } from "./lib/join-info";
+import type { AskForJoinInfo } from "./lib/join-info-request";
 import { getOrCreateSessionId, readResponseError } from "./lib/utils";
 
 const reactionAssets = [
@@ -63,17 +64,8 @@ export default function MeetsClientPage({
   const resolvedClientId = resolveMeetingClientId(sfuClientId);
   const usesRoomRouting = resolvedClientId === "conclave";
 
-  const getJoinInfo = useCallback(
-    (
-      roomId: string,
-      sessionId: string,
-      options?: {
-        user?: { id?: string; email?: string | null; name?: string | null };
-        isHost?: boolean;
-        joinMode?: JoinMode;
-        signal?: AbortSignal;
-      }
-    ) =>
+  const getJoinInfo = useCallback<AskForJoinInfo>(
+    (roomId, sessionId, options) =>
       guestPass.join((guestFields) =>
         requestJoinInfo({
           roomId,
@@ -84,6 +76,8 @@ export default function MeetsClientPage({
           clientId: resolvedClientId,
           joinMode: options?.joinMode ?? joinMode,
           guestFields,
+          prepare: options?.prepare,
+          createsMeeting: options?.createsMeeting,
           signal: options?.signal,
         }),
       ),
