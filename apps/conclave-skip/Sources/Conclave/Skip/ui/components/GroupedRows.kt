@@ -76,9 +76,13 @@ internal fun <T> LazyListScope.groupedItems(
     items: List<T>, key: (T) -> Any, contentType: (T) -> Any?, isRow: (T) -> Boolean, content: @Composable (T) -> Unit,
 ) {
     items(items.size, key = { key(items[it]) }, contentType = { contentType(items[it]) }) { index ->
-        val edges = groupedRowEdges(items, index, isRow)
-        if (edges == null) content(items[index]) else GroupedRowSegment(edges) { content(items[index]) }
+        GroupedRowPlace(groupedRowEdges(items, index, isRow)) { content(items[index]) }
     }
+}
+
+@Composable
+internal fun GroupedRowPlace(edges: GroupedRowEdges?, content: @Composable () -> Unit) {
+    if (edges == null) content() else GroupedRowSegment(edges, content = content)
 }
 
 internal class GroupedRowEntry(val key: String, val contentType: String, val content: @Composable () -> Unit)

@@ -161,7 +161,7 @@ internal fun ConclaveSectionHeader(title: String, identifier: String, modifier: 
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ConclaveText(title, line = "$identifier.title", style = style, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        ConclaveText(title, line = "$identifier.title", style = style, color = scheme.onSurfaceVariant, modifier = Modifier.weight(1f, fill = false))
         if (count != null) {
             ConclaveText(String.format(Locale.getDefault(), "%d", count), line = "$identifier.count",
                 style = rememberTabular(style), color = scheme.onSurfaceVariant)

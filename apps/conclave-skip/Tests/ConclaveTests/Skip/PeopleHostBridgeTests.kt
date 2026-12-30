@@ -149,6 +149,39 @@ class PeopleHostBridgeTests {
         assertEquals("ppl_access_signed_in", peopleAccessSummaryName(PeopleAccessSummary.signedInOnly.rawValue))
     }
 
+    @Test fun everyGroupOfPeopleKeepsItsRoundEndsWhileSearching() {
+        val p = people()
+        p.apply(PeopleFixtureScript.inputs(PeopleFixtureState.hostWaiting3))
+        fun groups(items: List<PeopleListItem>): List<List<String>> {
+            val whole = mutableListOf<List<String>>()
+            var open = mutableListOf<String>()
+            for (item in items) {
+                val edges = item.edges ?: continue
+                assertEquals("${item.key} starts a group", open.isEmpty(), edges.first)
+                open.add(item.key)
+                if (edges.last) {
+                    whole.add(open)
+                    open = mutableListOf()
+                }
+            }
+            assertTrue("the last group has its end", open.isEmpty())
+            return whole
+        }
+        val whole = groups(peopleListItems(p.snapshot, p.snapshot.sections.toList(), searching = false))
+        assertEquals(listOf("invite", "hostControls"), whole[0])
+        assertEquals(3, whole[1].size)
+        assertTrue(whole[1].all { it.startsWith("waiting:") })
+        assertEquals(6, whole.last().size)
+        assertTrue(whole.last().all { it.startsWith("inMeeting:") })
+
+        val name = p.rows.entry("u-avery").model.name
+        val found = PeopleSearchPolicy.filter(p.snapshot.sections, query = name).toList()
+        assertEquals(listOf(listOf("raisedHands:u-avery"), listOf("inMeeting:u-avery")),
+            groups(peopleListItems(p.snapshot, found, searching = true)))
+        val none = PeopleSearchPolicy.filter(p.snapshot.sections, query = "zz").toList()
+        assertTrue(peopleListItems(p.snapshot, none, searching = true).all { it.edges == null })
+    }
+
     @Test fun rowTextsFollowTheS50Order() {
         val context = RuntimeEnvironment.getApplication()
         val p = people()

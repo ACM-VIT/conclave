@@ -7,12 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.clickable
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,13 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -61,7 +56,6 @@ internal fun WebinarAttendeeRow(people: PeoplePresenter, rowKey: String, section
     val texts = remember(model, queueCount, context) { webinarAttendeeTextsOf(context, model, queueCount) }
     val identity = remember(model.avatarSeed) { ConclaveAvatarIdentity.fromSeed(model.avatarSeed) }
     val identifier = "people.row.$sectionId.${model.id}"
-    val scheme = MaterialTheme.colorScheme
     val hand = LocalConclaveExtendedColors.current.handRaised
     SideEffect { people.recompose?.record("$sectionId:${model.id}") }
     val action = model.actions.first
@@ -71,11 +65,11 @@ internal fun WebinarAttendeeRow(people: PeoplePresenter, rowKey: String, section
     val actions = if (action != null && action.isEnabled) {
         listOf(CustomAccessibilityAction(texts.actionLabel) { perform(); true })
     } else emptyList()
-    ListItem(
-        headlineContent = { ConclaveText(texts.name, line = "$identifier.name", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        supportingContent = { ConclaveText(texts.sub, line = "$identifier.detail") },
-        leadingContent = { ConclaveAvatar(identity, ConclaveAvatarSize.row.diameter.dp) },
-        trailingContent = {
+    GroupedRow(
+        Modifier.testTag(identifier).semantics { if (texts.states.isNotEmpty()) stateDescription = texts.states }
+            .semantics { if (actions.isNotEmpty()) customActions = actions },
+        leading = { ConclaveAvatar(identity, ConclaveAvatarSize.row.diameter.dp) },
+        trailing = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (model.isHandRaised && model.handOrder > 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically,
@@ -110,26 +104,18 @@ internal fun WebinarAttendeeRow(people: PeoplePresenter, rowKey: String, section
                 }
             }
         },
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
-            .semantics { if (texts.states.isNotEmpty()) stateDescription = texts.states }
-            .semantics { if (actions.isNotEmpty()) customActions = actions },
-    )
+    ) { PersonRowText(texts.name, texts.sub, identifier) }
 }
 
 @Composable
 internal fun WebinarWatchingRow(people: PeoplePresenter) {
     val count = people.attendeeCount
-    ListItem(
-        headlineContent = { ConclaveText(conclavePlural("ppl_watching", count, count), line = "people.attendees.watching") },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.testTag("people.attendees.watching"),
-    )
+    GroupedValueRow(conclavePlural("ppl_watching", count, count), value = null, "people.attendees.watching", ConclaveIcons.GroupsFill1)
 }
 
 @Composable
-internal fun WebinarAttendeesHeader(people: PeoplePresenter) {
-    ConclaveSectionHeader(title = conclaveString("ppl_attendees"), identifier = "people.section.attendees.header",
+internal fun WebinarAttendeesHeader(people: PeoplePresenter, opensPage: Boolean) {
+    GroupedRowHeader(title = conclaveString("ppl_attendees"), identifier = "people.section.attendees.header", opensPage,
         count = people.attendeeCount)
 }
 
@@ -151,19 +137,16 @@ internal fun WebinarAttendeesFooter(people: PeoplePresenter, snapshot: PeopleSna
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column {
-        if (name != null) ConclaveSectionFooter(text = conclaveString(name), identifier = "people.section.attendees.footer")
+        if (name != null) GroupedRowFooter(text = conclaveString(name), identifier = "people.section.attendees.footer")
         if (kind == WebinarFooterKind.empty) {
-            ListItem(
-                headlineContent = { ConclaveText(conclaveString("ppl_share_webinar_link"), line = "people.attendees.share") },
-                leadingContent = { Icon(ConclaveIcons.ShareFill0, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.testTag("people.attendees.share").clickable(role = Role.Button) {
+            GroupedRowGroup {
+                GroupedActionRow(conclaveString("ppl_share_webinar_link"), "people.attendees.share", icon = ConclaveIcons.ShareFill0, onClick = {
                     scope.launch {
                         val link = people.host.ensureWebinarLink() ?: return@launch
                         if (link.isNotEmpty()) stageShareMeetingLink(context, link, conclaveStringOf(context, "stg_webinar_fallback_title"))
                     }
-                },
-            )
+                })
+            }
         }
     }
 }
