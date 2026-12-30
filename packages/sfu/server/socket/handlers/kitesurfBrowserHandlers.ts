@@ -40,6 +40,12 @@ const isHost = (client: Client): boolean => client instanceof Admin && !client.i
 
 export const registerKitesurfBrowserHandlers = (context: ConnectionContext): void => {
   const { io, socket } = context;
+  let watchedChannelId: string | null = null;
+
+  const stopWatching = (): void => {
+    if (watchedChannelId) getKitesurfBrowsers().unwatch(watchedChannelId, socket.id);
+    watchedChannelId = null;
+  };
 
   const seatFor = (
     event: string,
@@ -222,6 +228,8 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
       return;
     }
     const { client, room, channelId } = seat;
+    stopWatching();
+    watchedChannelId = channelId;
     getKitesurfBrowsers().watch(channelId, {
       id: socket.id,
       isPresent: () => socket.connected && context.currentRoom === room && room.getClient(client.id) === client,
@@ -236,9 +244,8 @@ export const registerKitesurfBrowserHandlers = (context: ConnectionContext): voi
     respond(ack, { success: true });
   });
 
-  socket.on("browser:unwatch", () => {
-    if (context.currentRoom) getKitesurfBrowsers().unwatch(context.currentRoom.channelId, socket.id);
-  });
+  socket.on("browser:unwatch", stopWatching);
+  socket.on("disconnect", stopWatching);
 
   socket.on("browser:getState", (ack?: (state: SharedBrowserState) => void) => {
     const room = context.currentRoom;

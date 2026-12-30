@@ -12,12 +12,18 @@ import { createSfuState } from "../server/state.js";
 import type { OpenEngineLine } from "../server/sharedBrowser/engineLink.js";
 import { BrowserViewer } from "./support/browserViewer.js";
 
+const orders = vi.hoisted(() => [] as { type: string; viewer?: string }[]);
+
 vi.mock("../server/sharedBrowser/engineLink.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../server/sharedBrowser/engineLink.js")>();
   const { EngineHost } = await import("../server/sharedBrowser/engineHost.js");
   const openHere: OpenEngineLine = (settings, { onMessage }) => {
     const host = new EngineHost(settings, (message) => void Promise.resolve(message).then(onMessage));
-    return { post: (message) => host.receive(message), hangUp: () => undefined };
+    const post: ReturnType<OpenEngineLine>["post"] = (message) => {
+      orders.push(message);
+      host.receive(message);
+    };
+    return { post, hangUp: () => undefined };
   };
   return {
     ...original,
@@ -41,6 +47,7 @@ const cleanUps: (() => void)[] = [];
 let kitesurf: Kitesurf;
 
 beforeEach(async () => {
+  orders.length = 0;
   kitesurf = await startFakeKitesurf({ after: (cleanUp) => cleanUps.push(cleanUp) });
   vi.stubEnv("SFU_BROWSER_BACKEND", "kitesurf");
   vi.stubEnv("CLOUDFLARE_ACCOUNT_ID", "account-1");
@@ -88,7 +95,8 @@ const meet = () => {
     registerSharedBrowserHandlers(context);
     const ask = (event: string, ...args: unknown[]): Promise<unknown> =>
       new Promise((resolve) => void handlers.get(event)!(...args, resolve));
-    return { ask, viewer, client };
+    const tell = (event: string): void => void handlers.get(event)!();
+    return { ask, tell, viewer, client, socket };
   };
   const latest = () => announced.filter(({ event }) => event === "browser:state").at(-1)?.payload;
   return { room, enter, announced, latest };
@@ -135,6 +143,19 @@ describe("sharing a page", () => {
     kitesurf.emitScene(sceneBytes("after!"));
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(guest.viewer.picture).toContain("before");
+  });
+
+  it("lets go of a viewer whose connection drops before they drew the last picture", async () => {
+    const { enter } = await launch();
+    const guest = enter("guest", "guest");
+    guest.socket.emit = () => undefined;
+    await guest.ask("browser:watch");
+    kitesurf.emitScene(sceneBytes("never drawn"));
+    guest.socket.connected = false;
+    guest.tell("disconnect");
+    const joined = orders.find(({ type }) => type === "join")?.viewer;
+    expect(joined).toBeDefined();
+    expect(orders.filter(({ type }) => type === "leave").map(({ viewer }) => viewer)).toEqual([joined]);
   });
 
   it("closes the engine's browser with the room", async () => {
