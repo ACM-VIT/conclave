@@ -12,7 +12,6 @@ export interface TranscriptRelaySource {
 
 export interface TranscriptAudioRelayOptions {
   onAudioChunk: (audioBase64: string, speaker: TranscriptSpeaker) => void;
-  onCommit: (speaker: TranscriptSpeaker) => void;
   onClear: (speaker: TranscriptSpeaker) => void;
 }
 
@@ -22,9 +21,7 @@ type ConnectedSource = {
   processor: AudioWorkletNode | ScriptProcessorNode;
   speaker: TranscriptSpeaker;
   speechGateEnabled: boolean;
-  speechUntil: number;
-  lastChunkAt: number;
-  lastCommitAt: number;
+  lastSpeechAt: number;
   turnOpen: boolean;
   pendingChunks: Int16Array[];
   pendingSampleCount: number;
@@ -33,11 +30,12 @@ type ConnectedSource = {
 
 const TARGET_SAMPLE_RATE = 24000;
 const AUDIO_BATCH_TARGET_SAMPLES = 6000;
-const COMMIT_INTERVAL_MS = 1200;
+const TURN_CHECK_INTERVAL_MS = 200;
 const FALLBACK_PROCESSOR_SIZE = 8192;
 const PROCESSOR_KEEPALIVE_GAIN = 0.000001;
 const SPEECH_RMS_THRESHOLD = 0.004;
 const SPEECH_HANGOVER_MS = 450;
+const TURN_PAUSE_MS = 800;
 
 const hasLiveAudioTrack = (stream: MediaStream): boolean =>
   stream
@@ -100,11 +98,8 @@ const floatToPcm16Samples = (
 const isSpeechFrame = (connected: ConnectedSource, level: number): boolean => {
   if (!connected.speechGateEnabled) return true;
   const now = Date.now();
-  if (level >= SPEECH_RMS_THRESHOLD) {
-    connected.speechUntil = now + SPEECH_HANGOVER_MS;
-    return true;
-  }
-  return now <= connected.speechUntil;
+  if (level >= SPEECH_RMS_THRESHOLD) connected.lastSpeechAt = now;
+  return now - connected.lastSpeechAt <= SPEECH_HANGOVER_MS;
 };
 
 const isAudioWorkletProcessor = (
@@ -126,7 +121,7 @@ export class TranscriptAudioRelay {
   private context: AudioContext | null = null;
   private outputGain: GainNode | null = null;
   private connectedSources = new Map<string, ConnectedSource>();
-  private commitTimer: number | null = null;
+  private turnTimer: number | null = null;
   private workletModulePromise: Promise<void> | null = null;
   private workletUnavailable = false;
 
@@ -152,7 +147,7 @@ export class TranscriptAudioRelay {
       await this.context.resume();
     }
     await this.updateSources(sources);
-    this.startCommitTimer();
+    this.startTurnTimer();
   }
 
   async updateSources(sources: TranscriptRelaySource[]): Promise<void> {
@@ -162,7 +157,7 @@ export class TranscriptAudioRelay {
 
     for (const [id, connected] of this.connectedSources) {
       if (liveIds.has(id)) continue;
-      await this.flushAndCommit(connected);
+      await this.finishTurn(connected);
       this.disconnectSource(connected);
       this.connectedSources.delete(id);
     }
@@ -171,7 +166,7 @@ export class TranscriptAudioRelay {
       const existing = this.connectedSources.get(source.id);
       if (existing) {
         if (!isSameRelaySpeaker(existing.speaker, source.speaker)) {
-          await this.flushAndCommit(existing);
+          await this.finishTurn(existing);
         }
         existing.speaker = source.speaker;
         existing.speechGateEnabled = true;
@@ -183,12 +178,12 @@ export class TranscriptAudioRelay {
   }
 
   async stop(): Promise<void> {
-    if (this.commitTimer !== null) {
-      window.clearInterval(this.commitTimer);
-      this.commitTimer = null;
+    if (this.turnTimer !== null) {
+      window.clearInterval(this.turnTimer);
+      this.turnTimer = null;
     }
     for (const connected of this.connectedSources.values()) {
-      await this.flushAndCommit(connected);
+      await this.finishTurn(connected);
       this.disconnectSource(connected);
     }
     this.connectedSources.clear();
@@ -215,9 +210,7 @@ export class TranscriptAudioRelay {
       processor: await this.createProcessor(),
       speaker: relaySource.speaker,
       speechGateEnabled: true,
-      speechUntil: 0,
-      lastChunkAt: 0,
-      lastCommitAt: 0,
+      lastSpeechAt: Number.NEGATIVE_INFINITY,
       turnOpen: false,
       pendingChunks: [],
       pendingSampleCount: 0,
@@ -306,43 +299,30 @@ export class TranscriptAudioRelay {
     } catch {}
   }
 
-  private startCommitTimer(): void {
-    if (this.commitTimer !== null) return;
-    this.commitTimer = window.setInterval(() => {
-      for (const connected of this.connectedSources.values()) {
-        this.commitIfNeeded(connected);
-        this.clearEndedTurn(connected);
-      }
-    }, COMMIT_INTERVAL_MS);
+  private startTurnTimer(): void {
+    if (this.turnTimer !== null) return;
+    this.turnTimer = window.setInterval(() => {
+      for (const connected of this.connectedSources.values()) this.endPausedTurn(connected);
+    }, TURN_CHECK_INTERVAL_MS);
   }
 
-  private commitIfNeeded(connected: ConnectedSource): void {
-    this.flushQueuedAudio(connected);
-    if (connected.lastChunkAt <= connected.lastCommitAt) return;
-    connected.lastCommitAt = Date.now();
-    this.options.onCommit(connected.speaker);
-  }
-
-  private async flushAndCommit(connected: ConnectedSource): Promise<void> {
+  private async finishTurn(connected: ConnectedSource): Promise<void> {
     await this.flushProcessor(connected);
-    this.commitIfNeeded(connected);
-    if (connected.turnOpen) {
-      this.options.onClear(connected.speaker);
-      connected.turnOpen = false;
-    }
+    this.endTurn(connected);
   }
 
-  private clearEndedTurn(connected: ConnectedSource): void {
-    if (
-      !connected.turnOpen ||
-      connected.speechUntil === 0 ||
-      Date.now() <= connected.speechUntil
-    ) {
-      return;
-    }
-    this.commitIfNeeded(connected);
-    this.options.onClear(connected.speaker);
+  private endPausedTurn(connected: ConnectedSource): void {
+    const quietMs = Date.now() - connected.lastSpeechAt;
+    if (!connected.turnOpen || quietMs <= SPEECH_HANGOVER_MS) return;
+    this.flushQueuedAudio(connected);
+    if (quietMs >= TURN_PAUSE_MS) this.endTurn(connected);
+  }
+
+  private endTurn(connected: ConnectedSource): void {
+    if (!connected.turnOpen) return;
+    this.flushQueuedAudio(connected);
     connected.turnOpen = false;
+    this.options.onClear(connected.speaker);
   }
 
   private flushProcessor(connected: ConnectedSource): Promise<void> {
@@ -392,7 +372,6 @@ export class TranscriptAudioRelay {
     }
     connected.pendingChunks = [];
     connected.pendingSampleCount = 0;
-    connected.lastChunkAt = Date.now();
     this.options.onAudioChunk(
       arrayBufferToPcm16Base64(merged.buffer),
       connected.speaker,

@@ -18,7 +18,6 @@ const RTP_PAYLOAD_TYPE = 120;
 type WorkerEvent =
   | { type: "connect" }
   | { type: "chunk"; speaker: TranscriptSpeaker; bytes: number }
-  | { type: "commit"; speaker: TranscriptSpeaker }
   | { type: "clear"; speaker: TranscriptSpeaker }
   | { type: "close" };
 
@@ -83,11 +82,6 @@ class FakeWorkerClient implements TranscriptWorkerRelayConnection {
       speaker,
       bytes: Buffer.from(audio, "base64").length,
     });
-    return true;
-  }
-
-  commitAudio(speaker: TranscriptSpeaker): boolean {
-    this.events.push({ type: "commit", speaker });
     return true;
   }
 
@@ -277,8 +271,8 @@ describe("SfuTranscriptRelay realistic audio flow", () => {
     expect(chunkEvents.every((event) => event.bytes > 10_000)).toBe(true);
 
     await vi.advanceTimersByTimeAsync(1200);
-    const commitEvents = workerEvents.filter((event) => event.type === "commit");
-    expect(commitEvents.map((event) => event.speaker.userId)).toEqual([
+    const turnEnds = workerEvents.filter((event) => event.type === "clear");
+    expect(turnEnds.map((event) => event.speaker.userId)).toEqual([
       "u1",
       "u2",
     ]);
@@ -308,9 +302,7 @@ describe("SfuTranscriptRelay realistic audio flow", () => {
     expect(chunkEvents[0]?.bytes).toBeGreaterThan(10_000);
 
     await vi.advanceTimersByTimeAsync(1200);
-    expect(workerEvents.filter((event) => event.type === "commit")).toHaveLength(
-      1,
-    );
+    expect(workerEvents.filter((event) => event.type === "clear")).toHaveLength(1);
 
     relay.close();
   });
@@ -338,14 +330,12 @@ describe("SfuTranscriptRelay realistic audio flow", () => {
     );
 
     expect(workerEvents.filter((event) => event.type === "chunk")).toHaveLength(1);
-    expect(workerEvents.filter((event) => event.type === "commit")).toHaveLength(1);
     expect(workerEvents.filter((event) => event.type === "clear")).toHaveLength(1);
     expect(
       workerEvents
         .filter(
           (event) =>
             event.type === "chunk" ||
-            event.type === "commit" ||
             event.type === "clear",
         )
         .every((event) => event.speaker.userId === "u1"),
@@ -409,7 +399,6 @@ describe("SfuTranscriptRelay realistic audio flow", () => {
       workerEvents.filter(
         (event) =>
           event.type === "chunk" ||
-          event.type === "commit" ||
           event.type === "clear",
       ),
     ).toEqual([]);

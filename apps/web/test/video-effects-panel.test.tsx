@@ -131,10 +131,10 @@ it("clears every effect at once, and offers that only while something is on", as
   await render({ initialTab: "backgrounds" });
   const clearAll = () => container.querySelector<HTMLElement>('[aria-label="Clear all effects"]');
   expect(clearAll()).toBeNull();
-  await act(async () => byTestId("video-effects-background-ocean-terrace")?.click());
+  await act(async () => byTestId("video-effects-background-lemon-terrace")?.click());
   await act(async () => document.getElementById("video-effects-tab-filters")?.click());
   await act(async () => byTestId("video-effects-filter-cowboy")?.click());
-  expect([latest.background, latest.filter]).toEqual(["ocean-terrace", "cowboy"]);
+  expect([latest.background, latest.filter]).toEqual(["lemon-terrace", "cowboy"]);
 
   await act(async () => clearAll()?.click());
 
@@ -211,14 +211,14 @@ it("shows that a switch or an uploaded picture is loading, but only while the ca
   expect(busy()).toEqual([]);
 });
 
-it.each([["Delete Beach", "ocean-terrace"], ["Ocean terrace", "ocean-terrace"], ["Clear all effects", "none"]])("forgets a picture that was still opening when the person pressed %s", async (next, background) => {
+it.each([["Delete Beach", "lemon-terrace"], ["Lemon terrace", "lemon-terrace"], ["Clear all effects", "none"]])("forgets a picture that was still opening when the person pressed %s", async (next, background) => {
   stored.images = [{ id: "beach-1", name: "Beach" }];
   let open = () => {};
   stored.opening = new Promise((resolve) => { open = resolve; });
   await render({ initialTab: "backgrounds" });
   const press = (label: string) =>
     act(async () => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)?.click());
-  await press("Ocean terrace");
+  await press("Lemon terrace");
   await press("Use Beach");
   await press(next);
   await act(async () => open());
@@ -229,7 +229,7 @@ it.each([["Delete Beach", "ocean-terrace"], ["Ocean terrace", "ocean-terrace"], 
 
 it.each([
   ["Use Beach", "custom", "beach-1"],
-  ["Ocean terrace", "ocean-terrace", null],
+  ["Lemon terrace", "lemon-terrace", null],
   [null, "custom", "saved-Desk.png"],
 ])("keeps the newest choice when an upload finishes after pressing %s", async (next, background, id) => {
   vi.stubGlobal("createImageBitmap", async () => ({ width: 16, height: 9, close: () => {} }));

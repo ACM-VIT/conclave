@@ -137,7 +137,7 @@ const notes = async () => {
   });
   await say(host, { type: "audio.chunk", audio: AUDIO.speech });
   const caption = async (id: string, words: string) => {
-    await say(host, { type: "audio.commit" });
+    await say(host, { type: "audio.clear" });
     providers.at(-1)!.emit(openAiCommitted(id));
     providers.at(-1)!.emit(openAiFinal(id, words));
     await settle();

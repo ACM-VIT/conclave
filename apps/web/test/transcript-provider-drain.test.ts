@@ -122,15 +122,15 @@ describe("switching the caption language keeps speech the old provider already h
 
   it("OpenAI: saves a sentence the provider acknowledged before sending any of its text", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_1"));
     before.emit(openAiDelta("item_1", "First sentence"));
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_2"));
     await settle();
 
@@ -162,34 +162,34 @@ describe("switching the caption language keeps speech the old provider already h
 
   it("never lets the drain timeout replace a later final with an older partial", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_1"));
     before.emit(openAiDelta("item_1", "Friday"));
     await settle();
 
     await switchTo("hi");
     await speak();
-    await commit();
+    await endTurn();
     sockets[1].emit(openAiCommitted("item_1"));
     sockets[1].emit(openAiFinal("item_1", "Friday at noon"));
     await vi.advanceTimersByTimeAsync(15_000);
     expect(savedTexts()).toEqual(["Friday at noon"]);
 
     await vi.advanceTimersByTimeAsync(TRANSCRIPTION_LINE_DEADLINE_MS);
-    expect(savedTexts()).toEqual(["Friday", "Friday at noon"]);
+    expect(savedTexts()).toEqual([`Friday ${TRANSCRIPTION_GAP_MARKER}`, "Friday at noon"]);
   });
 
   it("saves what was on screen when the old provider never finishes", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_1"));
     before.emit(openAiDelta("item_1", "Friday"));
     await settle();
@@ -197,7 +197,7 @@ describe("switching the caption language keeps speech the old provider already h
     await switchTo("hi");
     await vi.advanceTimersByTimeAsync(TRANSCRIPTION_LINE_DEADLINE_MS + 100);
 
-    expect(savedTexts()).toEqual(["Friday"]);
+    expect(savedTexts()).toEqual([`Friday ${TRANSCRIPTION_GAP_MARKER}`]);
     expect(before.closed).toBe(true);
   });
 });
@@ -225,11 +225,11 @@ describe("drain cases reproduced across review rounds", () => {
 
   it("drains each replaced provider on its own when the language changes twice", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const english = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     english.emit(openAiCommitted("en_1"));
     english.emit(openAiDelta("en_1", "English words"));
     await settle();
@@ -237,7 +237,7 @@ describe("drain cases reproduced across review rounds", () => {
     await switchTo("hi");
     const hindi = sockets[1];
     await speak();
-    await commit();
+    await endTurn();
     hindi.emit(openAiCommitted("hi_1"));
     hindi.emit(openAiDelta("hi_1", "Hindi words"));
     await settle();
@@ -254,18 +254,18 @@ describe("drain cases reproduced across review rounds", () => {
 
   it("keeps earlier speech earlier when the old provider's text arrives after the new one's", async () => {
     vi.useFakeTimers();
-    const { room, sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { room, sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("old_1"));
     await settle();
 
     await switchTo("hi");
     const after = sockets[1];
     await speak();
-    await commit();
+    await endTurn();
     after.emit(openAiCommitted("new_1"));
     after.emit(openAiFinal("new_1", "After the switch."));
     await vi.advanceTimersByTimeAsync(500);
@@ -279,14 +279,14 @@ describe("drain cases reproduced across review rounds", () => {
 
   it("saves and broadcasts a repeated final only once", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts, broadcastFinals } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts, broadcastFinals } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("a"));
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("b"));
     await settle();
 
@@ -302,11 +302,11 @@ describe("drain cases reproduced across review rounds", () => {
 
   it("keeps draining words in the saved snapshot so a worker rollback does not lose them", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, lastSnapshotTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, lastSnapshotTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_1"));
     before.emit(openAiDelta("item_1", "Friday at noon"));
     await settle();
@@ -319,12 +319,12 @@ describe("drain cases reproduced across review rounds", () => {
 
   it("saves words a replaced provider first shows after the switch, so a restart keeps them", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, lastSnapshotTexts, lastSnapshotSegment, restartedTexts } =
+    const { sockets, start, switchTo, speak, endTurn, lastSnapshotTexts, lastSnapshotSegment, restartedTexts } =
       await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("late_partial"));
     await settle();
 
@@ -339,11 +339,11 @@ describe("drain cases reproduced across review rounds", () => {
 
   it("saves each new word of a draining line as it is shown", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, restartedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, restartedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_1"));
     before.emit(openAiDelta("item_1", "Friday"));
     await settle();
@@ -355,14 +355,14 @@ describe("drain cases reproduced across review rounds", () => {
     expect(await restartedTexts()).toEqual(["Friday at noon"]);
   });
 
-  it("keeps every drained line in the snapshot that finishes the drain", async () => {
+  it("keeps every drained line in each snapshot while the drain finishes", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, restartedTexts, snapshotCount } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, restartedTexts, snapshotCount } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     for (const [itemId, text] of [["item_1", "First line"], ["item_2", "Second line"]]) {
       await speak();
-      await commit();
+      await endTurn();
       before.emit(openAiCommitted(itemId));
       before.emit(openAiDelta(itemId, text));
       await settle();
@@ -373,20 +373,21 @@ describe("drain cases reproduced across review rounds", () => {
     await vi.advanceTimersByTimeAsync(TRANSCRIPTION_LINE_DEADLINE_MS + 100);
 
     expect(snapshotCount()).toBeGreaterThan(finishing);
-    expect(await restartedTexts(finishing)).toEqual(["First line", "Second line"]);
+    expect(await restartedTexts(finishing)).toEqual([`First line ${TRANSCRIPTION_GAP_MARKER}`, "Second line"]);
+    expect(await restartedTexts()).toEqual([`First line ${TRANSCRIPTION_GAP_MARKER}`, `Second line ${TRANSCRIPTION_GAP_MARKER}`]);
     expect(before.closed).toBe(true);
   });
 
   it("keeps commit order when only the later commit had a partial before the switch", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts, lastSnapshotTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts, lastSnapshotTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("first"));
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("second"));
     before.emit(openAiDelta("second", "Second"));
     await settle();
@@ -404,12 +405,12 @@ describe("drain cases reproduced across review rounds", () => {
 
   it("orders reverse-arriving finals across three switches and closes every old socket", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, stop, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, stop, savedTexts } = await fixture(OPENAI);
     await start("en");
     for (const [index, language] of ["en", "hi", "ta", "en"].entries()) {
       if (index > 0) await switchTo(language);
       await speak();
-      await commit();
+      await endTurn();
       sockets[index].emit(openAiCommitted(`item_${index}`));
       await settle();
       await vi.advanceTimersByTimeAsync(100);
@@ -510,14 +511,14 @@ describe("Sarvam drains until 10 s after its last audio", () => {
 describe("order inside a replaced provider", () => {
   it("keeps commit order when the old provider's finals arrive reversed", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("first"));
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("second"));
     await settle();
 
@@ -531,13 +532,13 @@ describe("order inside a replaced provider", () => {
 
   it("keeps commit order for commits acknowledged after the switch", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     await speak();
-    await commit();
+    await endTurn();
 
     await switchTo("hi");
     before.emit(openAiCommitted("first"));
@@ -559,12 +560,12 @@ const openAiItemFailed = (itemId: string) => ({
 describe("one utterance the provider cannot transcribe fails only that utterance", () => {
   it("OpenAI: the old provider keeps finishing the next utterance after the switch", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     for (const itemId of ["item_1", "item_2"]) {
       await speak();
-      await commit();
+      await endTurn();
       before.emit(openAiCommitted(itemId));
     }
     before.emit(openAiDelta("item_1", "First half"));
@@ -577,7 +578,7 @@ describe("one utterance the provider cannot transcribe fails only that utterance
     before.emit(openAiFinal("item_2", "Second sentence."));
     await settle();
 
-    expect(savedTexts()).toEqual(["First half", "Second sentence."]);
+    expect(savedTexts()).toEqual([`First half ${TRANSCRIPTION_GAP_MARKER}`, "Second sentence."]);
     expect(before.closed).toBe(true);
   });
 });
@@ -585,11 +586,11 @@ describe("one utterance the provider cannot transcribe fails only that utterance
 describe("drain lifetime", () => {
   it("closes the old socket at its lines' deadline even while the snapshot write is slow", async () => {
     vi.useFakeTimers();
-    const { room, sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { room, sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_1"));
     before.emit(openAiDelta("item_1", "Friday"));
     await settle();
@@ -605,7 +606,7 @@ describe("drain lifetime", () => {
       });
     await vi.advanceTimersByTimeAsync(TRANSCRIPTION_LINE_DEADLINE_MS + 100);
     expect(before.closed).toBe(true);
-    expect(savedTexts()).toEqual(["Friday"]);
+    expect(savedTexts()).toEqual([`Friday ${TRANSCRIPTION_GAP_MARKER}`]);
     storage.put = put;
     for (const release of held) release();
     await settle();
@@ -629,11 +630,11 @@ describe("drain lifetime", () => {
 
   it("stopping notes ends every drain and ignores what the old provider sends after", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, stop, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, stop, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("item_1"));
     before.emit(openAiDelta("item_1", "Half a sentence"));
     await settle();
@@ -743,14 +744,14 @@ describe("caption lines across a switch keep commit order", () => {
   it.each(Array.from({ length: 300 }, (_, index) => index + 1))("seed %i", async (seed) => {
     vi.useFakeTimers();
     const random = seeded(seed);
-    const { sockets, start, switchTo, speak, commit, savedTexts, broadcastPlacesByWords } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts, broadcastPlacesByWords } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     const oldIds = Array.from({ length: 1 + Math.floor(random() * 5) }, (_, index) => `old_${index}`);
     const ackedBeforeSwitch = Math.floor(random() * (oldIds.length + 1));
     for (const _ of oldIds) {
       await speak();
-      await commit();
+      await endTurn();
     }
     const acked = new Set<string>();
     const finished = new Set<string>();
@@ -790,7 +791,7 @@ describe("caption lines across a switch keep commit order", () => {
       } else if (move === "newCommit") {
         const id = newCommits.shift()!;
         await speak();
-        await commit();
+        await endTurn();
         after.emit(openAiCommitted(id));
         acked.add(id);
       } else {
@@ -814,15 +815,15 @@ describe("caption lines across a switch keep commit order", () => {
 describe("one place per line, fixed at commit", () => {
   it("keeps an earlier line with partial text ahead of a later line that finished before the switch", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts, broadcastPlacesByWords } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts, broadcastPlacesByWords } = await fixture(OPENAI);
     await start("en");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("earlier"));
     before.emit(openAiDelta("earlier", "Earlier"));
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("later"));
     before.emit(openAiFinal("later", "Later."));
     await settle();
@@ -875,14 +876,14 @@ describe("a switch never drops audio the old provider acknowledged", () => {
   it("gap-marks only the item that failed and keeps draining the rest", async () => {
     vi.useFakeTimers();
     vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("fr");
     const before = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("failed"));
     await speak();
-    await commit();
+    await endTurn();
     before.emit(openAiCommitted("healthy"));
     await settle();
 
@@ -904,18 +905,18 @@ describe("a switch never drops audio the old provider acknowledged", () => {
 
   it("keeps an acknowledged line whose final arrives 15 s after the switch, in speaking order", async () => {
     vi.useFakeTimers();
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("fr");
     const french = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     french.emit(openAiCommitted("fr_1"));
     await settle();
 
     await switchTo("de");
     const german = sockets[1];
     await speak();
-    await commit();
+    await endTurn();
     german.emit(openAiCommitted("de_1"));
     german.emit(openAiFinal("de_1", "German line."));
     await vi.advanceTimersByTimeAsync(15_000);
@@ -930,11 +931,11 @@ describe("a switch never drops audio the old provider acknowledged", () => {
   it("records a gap, and logs it, when an acknowledged line never arrives before the bound", async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    const { sockets, start, switchTo, speak, commit, savedTexts } = await fixture(OPENAI);
+    const { sockets, start, switchTo, speak, endTurn, savedTexts } = await fixture(OPENAI);
     await start("fr");
     const french = sockets[0];
     await speak();
-    await commit();
+    await endTurn();
     french.emit(openAiCommitted("fr_1"));
     await settle();
 
