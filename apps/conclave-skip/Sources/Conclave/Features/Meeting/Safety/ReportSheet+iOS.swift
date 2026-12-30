@@ -29,6 +29,7 @@ private struct ReportSheet: View {
             }
         }
         .presentationDetents(report.phase == ReportPhase.sent ? [.medium] : [.large])
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .presentationDragIndicator(report.canDismiss ? .visible : .hidden)
         .interactiveDismissDisabled(!report.canDismiss)
         .accessibilityIdentifier("report.sheet")
