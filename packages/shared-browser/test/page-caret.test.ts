@@ -298,6 +298,108 @@ test("Left and Right follow what is drawn in rich text", { skip: skipWithoutChro
     }
 });
 
+const richCursor = (page: Page) => () =>
+    page.evaluate(() => {
+        const { focusNode, focusOffset } = getSelection() as Selection;
+        const editor = document.querySelector("[contenteditable=true]") as HTMLElement;
+        const texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+        let before = 0;
+        while (texts.nextNode() && texts.currentNode !== focusNode) before += (texts.currentNode as Text).length;
+        return focusNode instanceof Text ? before + focusOffset : -1 - focusOffset;
+    });
+
+const putRichCursor = (page: Page, at: number) =>
+    page.$eval(
+        "[contenteditable=true]",
+        (editor, offset) => {
+            const texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+            let left = offset;
+            while (texts.nextNode() && left > (texts.currentNode as Text).length) left -= (texts.currentNode as Text).length;
+            (editor as HTMLElement).focus();
+            getSelection()?.collapse(texts.currentNode, left);
+        },
+        at,
+    );
+
+test("Left and Right cross rows and styled words in rich text one letter at a time", { skip: skipWithoutChrome }, async (t) => {
+    const { page, press } = await openShared(t, `<style>p { width: 150px; margin: 0; font: 16px/40px sans-serif; white-space: pre-wrap }</style><p></p>`);
+    await page.evaluate(() => addEventListener("keyup", () => (document.body.dataset.isPressed = "yes")));
+    for (const [html, direction] of [
+        ["one two שלום עולם טוב מאוד three four 12 חמש five שש six", "ltr"],
+        ["one two שלום עולם טוב מאוד three four 12 חמש five שש six", "rtl"],
+        ["one <b style='font-size: 28px'>two שלום</b> עולם <i>טוב מאוד</i> three four חמש five", "ltr"],
+        ["אחת <b>שתיים one</b> two <i>three</i> ארבע חמש four שש", "rtl"],
+        ["<b>שלום</b> world and then more words", "ltr"],
+    ] as const) {
+        const isRightToLeft = direction === "rtl";
+        const letters = await page.$eval(
+            "p",
+            (editor, source, dir) => {
+                editor.contentEditable = "true";
+                editor.dir = dir;
+                editor.innerHTML = source;
+                const texts = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+                const range = document.createRange();
+                const found = [];
+                while (texts.nextNode()) {
+                    const text = texts.currentNode as Text;
+                    for (let at = 0; at < text.length; at += 1) {
+                        range.setStart(text, at);
+                        range.setEnd(text, at + 1);
+                        const { left, right, top, height } = range.getClientRects()[0];
+                        found.push({ letter: text.data[at], left, right, row: Math.floor((top + height / 2 - editor.offsetTop) / 40) });
+                    }
+                }
+                return found;
+            },
+            html,
+            direction,
+        );
+        const value = letters.map(({ letter }) => letter).join("");
+        const levels = levelsOf(value, isRightToLeft);
+        const place = (at: number) => {
+            const { row, left, right } = letters[Math.min(at, value.length - 1)];
+            return { row, x: (levels[at] === "1") !== (at === value.length) ? right : left };
+        };
+        for (const [key, keyCode, way] of [["ArrowLeft", 37, -1], ["ArrowRight", 39, 1]] as const) {
+            const isOn = way === (isRightToLeft ? -1 : 1);
+            let at = isOn ? 0 : value.length;
+            await putRichCursor(page, at);
+            const rows = new Set([place(at).row]);
+            for (let presses = 0; presses <= value.length; presses += 1) {
+                press(key, keyCode);
+                await page.waitForFunction(() => document.body.dataset.isPressed, { polling: 5 });
+                await page.evaluate(() => delete document.body.dataset.isPressed);
+                const next = await richCursor(page)();
+                if (next === at) break;
+                const [from, to] = [place(at), place(next)];
+                const isRightWay = from.row === to.row ? (to.x - from.x) * way > -0.5 : to.row - from.row === (isOn ? 1 : -1);
+                assert.ok(isRightWay, `${key} in ${direction} "${value}" from ${at} to ${next}`);
+                rows.add(to.row);
+                at = next;
+            }
+            assert.equal(rows.size, place(value.length).row + 1, `${key} in ${direction} "${value}" stopped at ${at}`);
+        }
+    }
+});
+
+test("Left and Right stop at the edge of the text, or go on to what is next to it", { skip: skipWithoutChrome }, async (t) => {
+    const { page, press } = await openShared(t, `<div contenteditable="true"></div>`);
+    for (const [html, from, key, keyCode, to] of [
+        ["שלום", 0, "ArrowRight", 39, 0],
+        ["שלום", 4, "ArrowLeft", 37, 4],
+        ["<p>שלום</p><p>next</p>", 0, "ArrowRight", 39, 4],
+        ["שלום<br>next", 0, "ArrowRight", 39, 4],
+        ["\n  <b>שלום</b>\n  one", 5, "ArrowRight", 39, 4],
+        ["one <button contenteditable='false'></button>שלום", 4, "ArrowRight", 39, 8],
+    ] as const) {
+        await page.$eval("div", (editor, source) => (editor.innerHTML = source), html);
+        await putRichCursor(page, from);
+        press(key, keyCode);
+        await becomes(async () => `${html} ${await richCursor(page)()}`, `${html} ${to}`);
+    }
+});
+
 test("a space that hangs past the edge does not make a row of its own", { skip: skipWithoutChrome }, async (t) => {
     const { url, page, press } = await openShared(
         t,

@@ -9,6 +9,7 @@ import {
     type Layout,
     type Measure,
 } from "./caret.js";
+import { blockAround, richLineAt, spotAt, type Run } from "./richLine.js";
 
 type Field = HTMLInputElement | HTMLTextAreaElement;
 type Direction = "backward" | "forward";
@@ -59,19 +60,35 @@ const isAt = (field: Field, value: string, { anchor, focus }: Caret): boolean =>
 const place = (field: Field, { anchor, focus }: Caret): void =>
     field.setSelectionRange(Math.min(anchor, focus), Math.max(anchor, focus), focus < anchor ? "backward" : "forward");
 
-const copyOf = (field: HTMLTextAreaElement) => {
-    const style = getComputedStyle(field);
+const dress = (element: HTMLElement, style: CSSStyleDeclaration): void => {
+    for (const name of TEXT_STYLES) element.style.setProperty(name, style.getPropertyValue(name));
+};
+
+const copyOf = (element: HTMLElement) => {
+    const style = getComputedStyle(element);
+    const rowHeight = LINE_HEIGHT * parseFloat(style.fontSize);
     const host = document.createElement("div");
     host.style.cssText =
         "all:initial!important;position:fixed!important;top:0!important;left:0!important;visibility:hidden!important";
     const box = document.createElement("div");
-    for (const name of TEXT_STYLES) box.style.setProperty(name, style.getPropertyValue(name));
-    box.style.width = `${field.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)}px`;
+    dress(box, style);
+    box.style.width = `${element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)}px`;
     box.style.whiteSpace = ["nowrap", "pre"].includes(style.whiteSpace) ? "pre" : "pre-wrap";
-    box.style.lineHeight = `${LINE_HEIGHT}`;
+    box.style.lineHeight = `${rowHeight}px`;
     box.style.fontVariantLigatures = "none";
     host.attachShadow({ mode: "closed" }).append(box);
-    return { host, box, style, rowHeight: LINE_HEIGHT * parseFloat(style.fontSize) };
+    return { host, box, style, rowHeight };
+};
+
+const holderOf = ({ style, width }: Run): HTMLElement => {
+    const holder = document.createElement("span");
+    dress(holder, style);
+    holder.style.verticalAlign = "top";
+    if (width !== undefined) {
+        holder.style.display = "inline-block";
+        holder.style.width = `${width}px`;
+    }
+    return holder;
 };
 
 const isLineRightToLeft = (line: string, { direction, unicodeBidi }: CSSStyleDeclaration): boolean => {
@@ -80,28 +97,34 @@ const isLineRightToLeft = (line: string, { direction, unicodeBidi }: CSSStyleDec
 };
 
 const byRow =
-    (field: HTMLTextAreaElement): Measure =>
+    (element: HTMLElement, runs?: Run[]): Measure =>
     (line, offsets) => {
-        const { host, box, style, rowHeight } = copyOf(field);
+        const { host, box, style, rowHeight } = copyOf(element);
         const isRightToLeft = isLineRightToLeft(line, style);
         const levels = levelsOf(line, isRightToLeft);
         const endsInSpace = /\s$/.test(line);
         const text = endsInSpace ? line : line + (isRightToLeft ? RIGHT_TO_LEFT_MARK : LEFT_TO_RIGHT_MARK);
         const last = characterBefore(text, text.length);
-        const marks = new Map(
-            offsets.map((offset) => {
-                const start = Math.min(offset, last);
-                const mark = document.createElement("span");
-                mark.textContent = text.slice(start, characterAfter(text, start));
-                return [start, mark] as const;
-            }),
-        );
+        const starts = [...new Set(offsets.map((offset) => Math.min(offset, last)))];
+        const marks = new Map<number, HTMLElement>();
         let written = 0;
-        for (const [start, mark] of marks) {
-            box.append(text.slice(written, start), mark);
-            written = start + (mark.textContent?.length ?? 0);
+        const write = (holder: HTMLElement, end: number) => {
+            for (const start of starts.filter((at) => at >= written && at < end)) {
+                const mark = document.createElement("span");
+                mark.textContent = text.slice(start, Math.min(characterAfter(text, start), end));
+                holder.append(text.slice(written, start), mark);
+                marks.set(start, mark);
+                written = start + mark.textContent.length;
+            }
+            holder.append(text.slice(written, end));
+            written = end;
+        };
+        for (const run of runs ?? []) {
+            const holder = holderOf(run);
+            box.append(holder);
+            write(holder, written + run.text.length);
         }
-        box.append(text.slice(written));
+        write(box, text.length);
         document.documentElement.append(host);
         try {
             const origin = box.getBoundingClientRect();
@@ -117,20 +140,19 @@ const byRow =
         }
     };
 
-const onOneRow = (element: Element): Layout => {
+const laidOut = <T>(element: HTMLElement, isOneRow: boolean, act: (layout: Layout) => T, runs?: Run[]): T => {
     const style = getComputedStyle(element);
-    return { measure: byColumn, isRightToLeft: (line) => isLineRightToLeft(line, style) };
-};
-
-const laidOut = <T>(field: Field, act: (layout: Layout) => T): T => {
-    const flat = onOneRow(field);
-    if (field instanceof HTMLInputElement) return act(flat);
+    const flat: Layout = { measure: byColumn, isRightToLeft: (line) => isLineRightToLeft(line, style) };
+    if (isOneRow) return act(flat);
     try {
-        return act({ ...flat, measure: byRow(field) });
+        return act({ ...flat, measure: byRow(element, runs) });
     } catch {
         return act(flat);
     }
 };
+
+const laidOutField = <T>(field: Field, act: (layout: Layout) => T): T =>
+    laidOut(field, field instanceof HTMLInputElement, act);
 
 let lastMove: { field: Field; value: string; caret: Caret } | null = null;
 
@@ -157,7 +179,7 @@ const inField = (event: KeyboardEvent, field: Field): void => {
             const isMultiline = field instanceof HTMLTextAreaElement;
             const move = { key, byWord: ctrlKey, isExtending: shiftKey, isMultiline };
             const from = { ...caret, x: goalOf(field, caret) };
-            const next = laidOut(field, (layout) => moveCaret(value, from, move, layout));
+            const next = laidOutField(field, (layout) => moveCaret(value, from, move, layout));
             if (!next) return;
             event.preventDefault();
             place(field, next);
@@ -166,7 +188,7 @@ const inField = (event: KeyboardEvent, field: Field): void => {
         return;
     }
     if (caret.anchor !== caret.focus || field.readOnly) return;
-    const focus = laidOut(field, ({ measure }) => erasedTo(value, caret.focus, key, shiftKey, measure));
+    const focus = laidOutField(field, ({ measure }) => erasedTo(value, caret.focus, key, shiftKey, measure));
     const erased = { anchor: caret.focus, focus };
     place(field, erased);
     afterThePage(event, (isPrevented) => {
@@ -185,16 +207,24 @@ const watch = (editor: HTMLElement, selection: Selection): (() => boolean) => {
         selection.focusOffset === focusOffset;
 };
 
-const enterMixedText = (key: string, byWord: boolean, isForward: boolean, layout: Layout, selection: Selection): boolean => {
-    const { focusNode: node, focusOffset: focus } = selection;
-    if (!(node instanceof Text) || !selection.isCollapsed) return false;
-    const { data } = node;
-    const isRightToLeft = layout.isRightToLeft(data);
-    if (!isMixed(levelsOf(data, isRightToLeft), isRightToLeft)) return false;
+const moveInMixedLine = (key: string, byWord: boolean, block: HTMLElement, selection: Selection, step: () => void): boolean => {
+    const { focusNode: node, focusOffset: offset } = selection;
+    const line = node && selection.isCollapsed && richLineAt(block, { node, offset });
+    if (!line) return false;
+    const isRightToLeft = isLineRightToLeft(line.text, getComputedStyle(block));
+    if (!isMixed(levelsOf(line.text, isRightToLeft), isRightToLeft)) return false;
     const move = { key, byWord, isExtending: false, isMultiline: false };
-    const next = moveCaret(data, { anchor: focus, focus }, move, layout)?.focus ?? focus;
-    selection.collapse(node, next !== focus ? next : isForward ? data.length : 0);
-    return next !== focus;
+    const caret = { anchor: line.at, focus: line.at };
+    const next = laidOut(block, false, (layout) => moveCaret(line.text, caret, move, layout), line.runs)?.focus ?? line.at;
+    const isAtEdge = next === line.at;
+    const isOnward = (key === "ArrowRight") !== isRightToLeft;
+    const spot = spotAt(line, isAtEdge ? (isOnward ? line.text.length : 0) : next);
+    selection.collapse(spot.node, spot.offset);
+    if (!isAtEdge) return true;
+    const { focusNode: edgeNode, focusOffset: edgeOffset } = selection;
+    step();
+    if (selection.focusNode === edgeNode && selection.focusOffset === edgeOffset) selection.collapse(node, offset);
+    return true;
 };
 
 const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Selection): void => {
@@ -208,12 +238,11 @@ const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Select
             if (isPrevented || !isUntouched()) return;
             event.preventDefault();
             const isSideways = key === "ArrowLeft" || key === "ArrowRight";
-            const layout = onOneRow(focusNode.parentElement ?? editor);
-            const isTurned = isSideways && layout.isRightToLeft(focusNode.textContent ?? "");
-            const isForward = (move.direction === "forward") !== isTurned;
-            if (isSideways && !shiftKey && enterMixedText(key, ctrlKey, isForward, layout, selection)) return;
-            const direction = isForward ? "forward" : "backward";
-            selection.modify(shiftKey ? "extend" : "move", direction, ctrlKey ? move.far : move.granularity);
+            const block = blockAround(focusNode) ?? editor;
+            const isTurned = isSideways && isLineRightToLeft(focusNode.textContent ?? "", getComputedStyle(block));
+            const direction = (move.direction === "forward") !== isTurned ? "forward" : "backward";
+            const step = () => selection.modify(shiftKey ? "extend" : "move", direction, ctrlKey ? move.far : move.granularity);
+            if (!isSideways || shiftKey || !moveInMixedLine(key, ctrlKey, block, selection, step)) step();
         });
         return;
     }
