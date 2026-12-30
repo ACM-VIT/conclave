@@ -186,13 +186,19 @@ enum RoomAIPolicy {
         return false
     }
 
+    private static func firstModel(_ provider: RoomAIProvider, for feature: RoomAIFeatureID, in state: RoomAIState) -> String? {
+        if feature == RoomAIFeatureID.transcription { return listeningModels.first(where: { $0.provider == provider })?.id }
+        if let key = provider.key(in: state), key.source == "room" { return key.model }
+        return writingModels.first(where: { $0.provider == provider })?.id
+    }
+
     static func modelsToUse(_ provider: RoomAIProvider, for use: RoomAIUse, in state: RoomAIState) -> [RoomAIModelChange] {
         var result: [RoomAIModelChange] = []
         for feature in use.features where isEnabled(feature, in: state) && feature.keyProviders.contains(provider) {
             if hasKey(RoomAIPolicy.provider(feature, in: state), in: state) { continue }
-            let model = feature == RoomAIFeatureID.transcription
-                ? listeningModels.first(where: { $0.provider == provider })?.id : provider.key(in: state)?.model
-            if let model { result.append(RoomAIModelChange(feature: feature, model: model)) }
+            if let model = firstModel(provider, for: feature, in: state) {
+                result.append(RoomAIModelChange(feature: feature, model: model))
+            }
         }
         return result
     }

@@ -296,6 +296,23 @@ struct RoomAITests {
         #expect(sent == ["addKey ", "setModel gpt-6-luna"] && presenter.request == nil && presenter.status(.assistant) == .on)
     }
 
+    @Test func aKeyForACompanyThatIsIncludedMovesTheFeatureToIt() async throws {
+        let included = RoomAIKey(source: "deployment", ownerId: nil)
+        func state(_ model: String) -> RoomAIState {
+            RoomAIState(features: RoomAIFeatures(assistant: RoomAIFeature(model: model, enabled: nil)), openai: included)
+        }
+        let presenter = Self.presenter(state("claude-opus-5-5"), isHost: true)
+        var sent: [String] = []
+        presenter.perform = { command in
+            sent.append(command.kind.rawValue + " " + command.model)
+            return RoomAIConfigureResponse(state: state(command.kind == .setModel ? command.model : "claude-opus-5-5"), error: nil)
+        }
+        #expect(!presenter.hasKey(for: .assistant, host: .chat, carryOn: {}))
+        try #require(presenter.request).editor.editKey(Self.openAIKey)
+        await presenter.addRequestedKey()
+        #expect(sent == ["addKey ", "setModel gpt-6.1-sol"] && presenter.request == nil && presenter.status(.assistant) == .on)
+    }
+
     @Test func aKeyThatCannotWriteLeavesTheWritingWhereItWas() async throws {
         let claude = RoomAIFeatures(assistant: RoomAIFeature(model: "claude-opus-5-5", enabled: nil))
         let presenter = Self.presenter(RoomAIState(features: claude))
