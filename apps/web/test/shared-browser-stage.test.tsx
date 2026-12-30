@@ -182,7 +182,7 @@ describe("the size of the page", () => {
   it("follows the stage of the person who shares, once it stops changing", () => {
     render({ sharer: { id: "maya#1", name: "Maya", isYou: true } });
     act(() => vi.advanceTimersByTime(0));
-    expect(link.resize).toHaveBeenCalledExactlyOnceWith({ width: 1500, height: 750 });
+    expect(link.resize).toHaveBeenCalledExactlyOnceWith({ width: 1280, height: 640 });
 
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
     resizeStage();
@@ -192,7 +192,7 @@ describe("the size of the page", () => {
     expect(link.resize).toHaveBeenCalledTimes(1);
     act(() => vi.advanceTimersByTime(50));
     expect(link.resize).toHaveBeenCalledTimes(2);
-    expect(link.resize).toHaveBeenLastCalledWith({ width: 1500, height: 900 });
+    expect(link.resize).toHaveBeenLastCalledWith({ width: 1280, height: 768 });
   });
 
   it("is not changed by anyone else's stage", () => {

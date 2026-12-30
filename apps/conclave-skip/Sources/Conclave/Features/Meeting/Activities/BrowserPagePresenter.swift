@@ -195,6 +195,9 @@ final class BrowserPagePresenter {
         case "shown":
             hasPicture = true
             settle()
+        case "lost":
+            stopWatching()
+            settle()
         case "failed":
             showUndrawable()
         case "resize":
