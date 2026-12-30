@@ -134,8 +134,9 @@ export const attachPageInput = ({
 
   const copySelection = async (isCut: boolean) => {
     try {
-      await writeClipboard(copy());
-      if (isCut) press(keyInput("Delete", 46));
+      const text = copy();
+      await writeClipboard(text);
+      if (isCut) line.push({ type: "cut", text: await text });
     } catch {
       return;
     }

@@ -238,7 +238,7 @@ describe("the keyboard", () => {
     key("keydown", "x", { metaKey: true });
     await settle();
     expect(clipboard).toHaveLength(2);
-    expect(sent.at(0)).toMatchObject({ type: "key", key: "Delete" });
+    expect(sent).toEqual([{ type: "cut", text: "the selection" }]);
   });
 
   it("types what a phone's keyboard writes, including deletions", () => {

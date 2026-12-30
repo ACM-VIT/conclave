@@ -20,10 +20,12 @@ export type PageInput =
           modifiers: number;
       }
     | { type: "text"; text: string }
-    | { type: "selectAll" };
+    | { type: "selectAll" }
+    | { type: "cut"; text: string };
 
 type Move = Extract<PageInput, { type: "move" }>;
 type Wheel = Extract<PageInput, { type: "wheel" }>;
+type Cut = Extract<PageInput, { type: "cut" }>;
 type Command = { method: string; params: Record<string, unknown> };
 
 const SELECT_ALL_SCRIPT = `(() => {
@@ -33,7 +35,9 @@ const SELECT_ALL_SCRIPT = `(() => {
     else getSelection().selectAllChildren(document.body);
 })()`;
 
-const commandFor = (input: PageInput): Command => {
+const DELETE_KEY = { type: "key", key: "Delete", code: "Delete", keyCode: 46, text: "", modifiers: 0 } as const;
+
+const commandFor = (input: Exclude<PageInput, Cut>): Command => {
     switch (input.type) {
         case "move":
             return {
@@ -96,11 +100,17 @@ export class PageInputQueue {
     private move: Move | null = null;
     private wheel: Wheel | null = null;
     private isPumping = false;
+    private held: PageInput[] | null = null;
 
-    constructor(private readonly dispatch: (command: Command) => Promise<unknown>) {}
+    constructor(
+        private readonly dispatch: (command: Command) => Promise<unknown>,
+        private readonly isSelected: (text: string) => Promise<boolean>,
+    ) {}
 
     push(input: PageInput): void {
-        if (input.type === "move") {
+        if (this.held) {
+            this.held.push(input);
+        } else if (input.type === "move") {
             this.move = input;
             void this.pump();
         } else if (input.type === "wheel") {
@@ -112,8 +122,20 @@ export class PageInputQueue {
             void this.pump();
         } else {
             for (let next = this.takePointer(); next; next = this.takePointer()) void this.run(next);
-            void this.run(input);
+            void (input.type === "cut" ? this.cut(input) : this.run(input));
         }
+    }
+
+    private async cut({ text }: Cut): Promise<void> {
+        const held: PageInput[] = [];
+        this.held = held;
+        const isStillSelected = await this.isSelected(text).catch(() => false);
+        this.held = null;
+        if (isStillSelected) {
+            this.push({ ...DELETE_KEY, action: "down" });
+            this.push({ ...DELETE_KEY, action: "up" });
+        }
+        for (const input of held) this.push(input);
     }
 
     private takePointer(): Move | Wheel | null {
@@ -123,7 +145,7 @@ export class PageInputQueue {
         return next;
     }
 
-    private run(input: PageInput): Promise<unknown> {
+    private run(input: Exclude<PageInput, Cut>): Promise<unknown> {
         return this.dispatch(commandFor(input)).catch(() => undefined);
     }
 
