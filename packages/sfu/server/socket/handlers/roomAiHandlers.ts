@@ -192,10 +192,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
           const { label } = AI_PROVIDERS[provider];
           if (check.result !== "accepted")
             throw new Error(check.result === "rejected" ? `${label} didn't accept this key.` : `Couldn't reach ${label}. Try again.`);
-          const choosesModel = appliesRequestedModel();
-          room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, model === null ? null : check.model, operation);
-          if (choosesModel && typeof model === "string")
-            room.aiCredentials.setModel(model, client.id, isHost(), env);
+          room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, model === undefined ? check.model : model, operation);
         } else if (typeof model !== "string") {
           throw new Error("Enter an API key.");
         } else {

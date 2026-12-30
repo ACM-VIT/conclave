@@ -188,6 +188,30 @@ describe("room AI credentials", () => {
     expect(room.aiCredentials.get("openai")).toBe("sk-newer");
   });
 
+  it.each([
+    ["the server picks", {}, {}],
+    ["the website suggests", { model: "gpt-6-luna" }, { model: "gpt-6.1-sol" }],
+  ])("moves the model %s to one the replacement key can use", async (_, first, second) => {
+    const { room, configure } = joined();
+    answerProviders(200, { data: [{ id: "gpt-6-luna" }] });
+    expect(await configure({ provider: "openai", apiKey: "sk-first", ...first })).toMatchObject({ state: { assistantModel: "gpt-6-luna" } });
+    answerProviders(200, { data: [{ id: "gpt-6.1-sol" }] });
+    expect(await configure({ provider: "openai", apiKey: "sk-second", ...second })).toMatchObject({ state: { assistantModel: "gpt-6.1-sol" } });
+    const chosen = await configure({ provider: "openai", model: "gpt-5.6-terra" });
+    expect(chosen).toMatchObject({ state: { assistantModel: "gpt-5.6-terra" } });
+    expect(await configure({ provider: "openai", apiKey: "sk-third", ...second })).toMatchObject({ state: { assistantModel: "gpt-5.6-terra" } });
+    expect(room.aiCredentials.get("openai")).toBe("sk-third");
+  });
+
+  it("forgets an automatic model when its key is removed", () => {
+    const keys = new RoomAiCredentials();
+    keys.set("openai", "sk-fixture", "alice", false);
+    keys.remove("openai", "alice", false);
+    expect(keys.assistantModel).toBeNull();
+    keys.set("anthropic", "sk-ant-fixture", "alice", false);
+    expect(keys.assistantModel).toBe("claude-sonnet-5-5");
+  });
+
   it("keeps the first saved room model when concurrent key shares suggest different initial models", async () => {
     const pending: Array<() => void> = [];
     vi.stubGlobal("fetch", vi.fn(() => new Promise<Response>((resolve) => pending.push(() => resolve(Response.json({ data: [] }))))));
