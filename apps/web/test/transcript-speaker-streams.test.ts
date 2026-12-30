@@ -142,6 +142,27 @@ describe("OpenAI: every person has a stream of their own", () => {
     expect(shown()).toEqual([["ada", "First one."], ["ada", "Second one."]]);
   });
 
+  it("shows a person's new name on what they say next, and keeps the old one on what they said before", async () => {
+    const { talk, lane, endTurn, viewerTranscript } = await startNotes();
+    const renamed = { ...ada, displayName: "Ada Lovelace" };
+    const streams = new Set<FakeProviderSocket>();
+    for (const [index, speaker] of [ada, renamed].entries()) {
+      await talk(500, speaker);
+      const stream = await lane(speaker);
+      streams.add(stream);
+      await endTurn(speaker);
+      stream.emit(openAiCommitted(`item_${index}`));
+      stream.emit(openAiFinal(`item_${index}`, `Line ${index}.`));
+      await settle();
+    }
+
+    expect(streams.size).toBe(1);
+    expect(viewerTranscript().segments.map(({ speakerDisplayName, text }) => [speakerDisplayName, text])).toEqual([
+      ["Ada", "Line 0."],
+      ["Ada Lovelace", "Line 1."],
+    ]);
+  });
+
   it("cuts a very long speech at its first quiet moment, and only cuts mid speech when there is none", async () => {
     const { talk, sendAudio, lane } = await startNotes();
     const breathe = async () => {
