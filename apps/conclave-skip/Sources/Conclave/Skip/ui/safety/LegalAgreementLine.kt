@@ -26,7 +26,7 @@ internal fun legalAgreementText(text: String, terms: String, privacy: String, li
     }
 
 @Composable
-internal fun LegalAgreementLine(agreement: LegalAgreement, modifier: Modifier = Modifier, textAlign: TextAlign = TextAlign.Center) {
+internal fun LegalAgreementLine(agreement: LegalAgreement, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val text = conclaveString(if (agreement == LegalAgreement.starting) "saf_agree_starting" else "saf_agree_joining")
     val terms = conclaveString("saf_terms")
@@ -36,6 +36,6 @@ internal fun LegalAgreementLine(agreement: LegalAgreement, modifier: Modifier = 
             NativeExternalHandoff.openWebLink(url)
         }
     }
-    Text(linked, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp), color = scheme.onSurfaceVariant, textAlign = textAlign,
+    Text(linked, style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, letterSpacing = 0.sp), color = scheme.onSurfaceVariant, textAlign = TextAlign.Center,
         modifier = modifier.fillMaxWidth().testTag("legal.agreement"))
 }

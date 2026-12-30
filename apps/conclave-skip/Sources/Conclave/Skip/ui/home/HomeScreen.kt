@@ -62,7 +62,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -275,17 +274,16 @@ private fun RejoinCardItem(card: RejoinCard, modifier: Modifier = Modifier, onRe
             modifier = Modifier.semantics { contentDescription = rejoinLabel }, compact = true)
     }
     ConclaveCard(modifier.testTag("home.rejoin.card")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (stacked) {
+        if (stacked) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 words(Modifier)
                 rejoin()
-            } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    words(Modifier.weight(1f))
-                    rejoin()
-                }
             }
-            LegalAgreementLine(LegalAgreement.joining, textAlign = TextAlign.Start)
+        } else {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                words(Modifier.weight(1f))
+                rejoin()
+            }
         }
     }
 }

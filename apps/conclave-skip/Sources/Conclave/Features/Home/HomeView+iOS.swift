@@ -324,28 +324,25 @@ private struct RejoinCardRow: View {
         let layout = dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(spacing: 12))
-        VStack(alignment: .leading, spacing: 12) {
-            layout {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(card.title)
-                        .font(.body.weight(.medium))
-                        .foregroundStyle(HostingTheme.text)
-                        .lineLimit(2)
-                    Text(subtitle)
-                        .modifier(HomeRowDetail())
-                        .foregroundStyle(HostingTheme.secondaryText)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .combine)
-                Button(action: onRejoin) {
-                    Text(ConclaveStrings.text("Rejoin"))
-                        .fixedSize()
-                }
-                .buttonStyle(ConclaveBrandButtonStyle(isMain: false, isCompact: true))
-                .accessibilityLabel(ConclaveStrings.format("Rejoin %@", card.title))
-                .accessibilityIdentifier("home.rejoin")
+        layout {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(card.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(HostingTheme.text)
+                    .lineLimit(2)
+                Text(subtitle)
+                    .modifier(HomeRowDetail())
+                    .foregroundStyle(HostingTheme.secondaryText)
             }
-            LegalAgreementLine(agreement: .joining, isLeading: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+            Button(action: onRejoin) {
+                Text(ConclaveStrings.text("Rejoin"))
+                    .fixedSize()
+            }
+            .buttonStyle(ConclaveBrandButtonStyle(isMain: false, isCompact: true))
+            .accessibilityLabel(ConclaveStrings.format("Rejoin %@", card.title))
+            .accessibilityIdentifier("home.rejoin")
         }
         .padding(16)
         .conclaveCard()
