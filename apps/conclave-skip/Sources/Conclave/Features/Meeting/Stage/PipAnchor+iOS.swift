@@ -44,22 +44,12 @@ struct StagePipAnchor: View {
     @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        let choice = stage.pipTarget
-        let _ = stage.frameSizes.revision
-        let picture = stage.frameSizes.size(slotId: choice.slotId)
-        let tile = PipTargetPolicy.frame(choice: choice, frames: stage.currentFrames(), canvasWidth: Double(size.width),
-                                         originX: 0, originY: 0, scale: 1, isRightToLeft: layoutDirection == .rightToLeft,
-                                         frameSize: picture, isGroup: stage.pip.isGroup)
-        let shape = PipShapePolicy.shape(showsWholePicture: tile?.showsWholePicture ?? false, isGroup: stage.pip.isGroup,
-                                         pictureWidth: picture.width, pictureHeight: picture.height, current: nil)
-        let target = PipShapePolicy.sourceRect(tile, shape: shape)
-        let width = max(1, CGFloat((target?.right ?? 1) - (target?.left ?? 0)))
-        let height = max(1, CGFloat((target?.bottom ?? 1) - (target?.top ?? 0)))
+        let start = startRect()
         Color.clear
             .overlay(alignment: .topLeading) {
                 StagePipAnchorView()
-                    .frame(width: width, height: height)
-                    .offset(x: CGFloat(target?.left ?? 0), y: CGFloat(target?.top ?? 0))
+                    .frame(width: max(1, start.width), height: max(1, start.height))
+                    .offset(x: start.minX, y: start.minY)
             }
 
             .environment(\.layoutDirection, .leftToRight)
@@ -69,6 +59,22 @@ struct StagePipAnchor: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
+    }
+
+    private func startRect() -> CGRect {
+        let choice = stage.pipTarget
+        _ = stage.frameSizes.revision
+        let picture = stage.frameSizes.size(slotId: choice.slotId)
+        guard let tile = PipTargetPolicy.frame(choice: choice, frames: stage.currentFrames(), canvasWidth: Double(size.width),
+                                               originX: 0, originY: 0, scale: 1, isRightToLeft: layoutDirection == .rightToLeft,
+                                               frameSize: picture, isGroup: stage.pip.isGroup) else { return .zero }
+        if stage.pip.isGroup && !tile.showsWholePicture {
+            return CGRect(x: tile.left, y: tile.top, width: tile.right - tile.left, height: tile.bottom - tile.top)
+        }
+        let shape = PipShapePolicy.shape(showsWholePicture: tile.showsWholePicture, isGroup: stage.pip.isGroup, pictureWidth: picture.width,
+                                         pictureHeight: picture.height, current: nil)
+        guard let cut = PipShapePolicy.sourceRect(tile, shape: shape) else { return .zero }
+        return CGRect(x: cut.left, y: cut.top, width: cut.right - cut.left, height: cut.bottom - cut.top)
     }
 }
 
