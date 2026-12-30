@@ -69,6 +69,7 @@ Two follow-up rooms with two receivers fell outside the calibration cohort. The 
 
 - A Chrome upgrade that changes any of these behaviors can invalidate runs, and the harness reports it as invalid rather than as a product regression.
 - Lowering a floor needs new measured runs.
+- The pristine latency ceilings describe the machine they were measured on. A slower or busier machine can miss them without a regression, so compare it with its own baseline run.
 
 ## Alternatives considered
 
