@@ -67,7 +67,7 @@ enum ActivityStagePolicy {
     }
 
     static func liveKinds(_ inputs: StageInputs) -> [String] {
-        if inputs.isWebinarAttendee { return [] }
+        if inputs.isWebinarAttendee { return liveKinds(activeAppId: "", isBrowserActive: inputs.isBrowserActive, isGameActive: false) }
         return liveKinds(activeAppId: inputs.activeAppId, isBrowserActive: inputs.isBrowserActive, isGameActive: inputs.isGameActive)
     }
 

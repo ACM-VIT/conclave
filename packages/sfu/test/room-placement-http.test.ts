@@ -388,6 +388,20 @@ describe("room placement HTTP API", () => {
       expect(createRouter).toHaveBeenCalledTimes(2);
     });
 
+    it("does not hold up a join for a worker that stopped answering", async () => {
+      let finish = (_router: unknown) => {};
+      const createRouter = vi.fn(() => new Promise<never>((resolve) => { finish = resolve as typeof finish; }));
+      const close = vi.fn();
+      const { url } = withWorker(await startPlacementApp(healthy), createRouter);
+      const both = await Promise.all([enter(url), enter(url)]);
+      for (const answer of both) expect(answer).toMatchObject({ status: 200, entry: { local: true, rtpCapabilities: null } });
+      expect(await enter(url)).toMatchObject({ entry: { rtpCapabilities: null } });
+      expect(createRouter).toHaveBeenCalledTimes(1);
+      finish({ rtpCapabilities: { codecs: [] }, close });
+      await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+      expect(await enter(url)).toMatchObject({ entry: { rtpCapabilities: { codecs: [] } } });
+    });
+
     it("needs the shared secret and says when the registry is down", async () => {
       const { url, registry } = withWorker(await startPlacementApp(healthy));
       expect((await fetch(`${url}/routing/entries/conclave/room-1`, { method: "POST" })).status).toBe(401);

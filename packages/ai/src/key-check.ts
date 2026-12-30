@@ -8,7 +8,7 @@ import type { RoomAiProvider } from "@conclave/ai/room";
 import { fetchAiModelCatalog } from "#catalog-server";
 
 export type ProviderKeyCheck =
-  | { result: "accepted"; model: string | null }
+  | { result: "accepted"; model: string | null; models: string[] }
   | { result: "rejected" | "unreachable" };
 
 const CHECK_TIMEOUT_MS = 7000;
@@ -62,7 +62,7 @@ const checkTextProviderKey = async (
   const preferred = CURRENT_RESPONSE_MODELS.find((model) => model.provider === provider)?.id;
   const offered = (id: string | undefined) => catalog.models.find((entry) => entry.id === id);
   const model = offered(wantedModel) ?? offered(preferred) ?? catalog.models[0];
-  return { result: "accepted", model: model?.id ?? null };
+  return { result: "accepted", model: model?.id ?? null, models: catalog.models.map(({ id }) => id) };
 };
 
 export async function checkProviderKey(options: {
@@ -83,7 +83,7 @@ export async function checkProviderKey(options: {
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
     });
     if (rejected.includes(status)) return { result: "rejected" };
-    return ok || confirmed.includes(status) ? { result: "accepted", model: null } : { result: "unreachable" };
+    return ok || confirmed.includes(status) ? { result: "accepted", model: null, models: [] } : { result: "unreachable" };
   } catch {
     return { result: "unreachable" };
   }

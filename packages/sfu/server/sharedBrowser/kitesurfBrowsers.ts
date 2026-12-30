@@ -161,8 +161,7 @@ export class KitesurfBrowsers {
   input(channelId: string, person: PagePerson, inputs: SharedBrowserInput[]): void {
     const room = this.rooms.get(channelId);
     if (!room) return;
-    room.keys.follow(person.id, inputs);
-    this.pass(channelId, room.mouse.take(person.id, inputs));
+    this.pass(channelId, room.mouse.take(person.id, room.keys.follow(person.id, inputs)));
     room.cursors.follow(person, inputs);
   }
 

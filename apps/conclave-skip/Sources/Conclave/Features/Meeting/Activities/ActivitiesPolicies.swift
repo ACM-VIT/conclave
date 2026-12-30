@@ -169,12 +169,8 @@ enum BrowserURLValidationPolicy {
         if trimmed.contains(" ") || trimmed.contains("\n") || trimmed.contains("\t") || trimmed.contains("\r") {
             return BrowserValidation.spaces
         }
-        let lowercased = trimmed.lowercased()
-        var candidate = trimmed
-        if !(lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://")) {
-            if hasScheme(trimmed) { return BrowserValidation.scheme }
-            candidate = "https://" + trimmed
-        }
+        let candidate = address(trimmed)
+        if candidate != trimmed && hasScheme(trimmed) { return BrowserValidation.scheme }
         guard let components = URLComponents(string: candidate),
               let scheme = components.scheme?.lowercased(),
               scheme == "http" || scheme == "https",
@@ -184,6 +180,13 @@ enum BrowserURLValidationPolicy {
             return BrowserValidation.invalid
         }
         return BrowserValidation.none
+    }
+
+    static func address(_ input: String) -> String {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+        if lowercased.hasPrefix("http://") || lowercased.hasPrefix("https://") { return trimmed }
+        return "https://" + trimmed
     }
 
     static func hasScheme(_ value: String) -> Bool {

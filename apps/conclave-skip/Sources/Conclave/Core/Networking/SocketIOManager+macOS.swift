@@ -41,6 +41,9 @@ final class SocketIOManager {
     var onWebinarStageInviteUsed: ((WebinarStageInviteUsedNotification) -> Void)?
     var onBrowserState: ((BrowserStateNotification) -> Void)?
     var onBrowserClosed: ((BrowserClosedNotification) -> Void)?
+    var onBrowserFrame: ((Data, @escaping (Bool) -> Void) -> Void)?
+    var onBrowserCursorOwners: (([SharedBrowserCursorOwner]) -> Void)?
+    var onBrowserCursors: ((String) -> Void)?
     var onAppsState: ((AppsStateNotification) -> Void)?
     var onAppsYjsUpdate: ((AppsYjsUpdateNotification) -> Void)?
     var onAppsAwareness: ((AppsAwarenessNotification) -> Void)?
@@ -346,6 +349,14 @@ final class SocketIOManager {
     }
     func closeBrowser() async throws { }
     func sendBrowserActivity() { }
+    var connectedSfuURL: String { "" }
+    func watchBrowser() async throws { }
+    func unwatchBrowser() { }
+    func sendBrowserInput(_ inputs: String) { }
+    func resizeBrowser(width: Int, height: Int) { }
+    func controlBrowser(_ action: String) async throws { }
+    func setBrowserAccess(_ access: SharedBrowserAccess) async throws { }
+    func copyFromBrowser() async throws -> String { "" }
     func getAppsState() async throws -> AppsStateNotification {
         AppsStateNotification(activeAppId: nil, locked: false, roomId: nil)
     }
