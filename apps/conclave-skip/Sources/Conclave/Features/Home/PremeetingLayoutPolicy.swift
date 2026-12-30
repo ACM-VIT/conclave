@@ -23,10 +23,6 @@ enum PremeetingLayoutPolicy {
         (availableHeight - markHeight) / 2.0 >= noticeHeight
     }
 
-    static func sideMargin(width: Double, maxContentWidth: Double) -> Double {
-        max(minimumMargin, (width - maxContentWidth) / 2.0)
-    }
-
     static func lobbyCompositionWidth(width: Double) -> Double {
         let available = max(0.0, width - minimumMargin * 2.0)
         return min(available, lobbyPreviewMaxWidth + lobbySpacing + lobbyColumnWidth)
