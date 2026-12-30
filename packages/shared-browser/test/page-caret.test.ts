@@ -397,10 +397,10 @@ test("Left and Right stop at the edge of the text, or go on to what is next to i
         [INLINE_EDITOR, 10, "ArrowRight", 39, 11],
         [INLINE_EDITOR, 11, "ArrowRight", 39, 11],
         [INLINE_EDITOR, 0, "ArrowLeft", 37, 0],
-        ["<span style='white-space: nowrap'>אב גד הו</span>", 6, "ArrowRight", 39, 5],
+        ["<p style='width: 20px'><span style='white-space: nowrap'>אב גד הו</span></p>", 6, "ArrowRight", 39, 5],
     ] as const) {
         await page.evaluate((source, isInline) => {
-            document.body.innerHTML = isInline ? `<div>${source}</div>` : `<div contenteditable="true" style="width: 30px">${source}</div>`;
+            document.body.innerHTML = isInline ? `<div>${source}</div>` : `<div contenteditable="true">${source}</div>`;
         }, html, html === INLINE_EDITOR);
         await putRichCursor(page, from);
         press(key, keyCode);
