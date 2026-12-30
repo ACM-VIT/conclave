@@ -26,9 +26,6 @@ enum HostingTheme {
         if traits.userInterfaceStyle == .dark { return .secondaryLabel }
         return color(DesignTokens.iosAppTextSecondaryLightHighContrast)
     })
-    static let panelBackground = Color(uiColor: UIColor { traits in
-        UIColor.systemGroupedBackground.resolvedColor(with: traits.modifyingTraits { $0.userInterfaceLevel = .elevated })
-    })
     static let floatingActionLabel = Color(uiColor: UIColor { traits in
         if traits.userInterfaceStyle == .dark {
             return color(traits.accessibilityContrast == .high ? DesignTokens.coralBrightHighContrast : DesignTokens.coralBright)

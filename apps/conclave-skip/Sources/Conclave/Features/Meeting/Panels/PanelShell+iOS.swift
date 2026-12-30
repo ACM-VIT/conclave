@@ -144,7 +144,7 @@ extension PanelShell where Page == Never {
 private struct PanelPageBackground: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
-            content.containerBackground(HostingTheme.panelBackground, for: .navigation)
+            content.containerBackground(Color(uiColor: .systemGroupedBackground), for: .navigation)
         } else {
             content
         }
