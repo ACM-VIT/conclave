@@ -29,7 +29,7 @@ Other people's cursors are drawn in the page, by the layer the website uses. The
 
 Cut is offered only while the keyboard is open, since a page without a text field has nothing to delete. The app copies first and asks the page to delete that same text only when the copy has arrived.
 
-The app stops watching five seconds after the page leaves the screen or the app goes to the background. The website waits fifteen. A phone pays for the traffic and the battery, and starting again takes one full frame.
+The app stops watching five seconds after the page leaves the screen, a panel covers all of it or the app goes to the background. The website waits fifteen. A phone pays for the traffic and the battery, and starting again takes one full frame.
 
 ## Consequences
 
