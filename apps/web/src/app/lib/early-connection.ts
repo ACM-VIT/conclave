@@ -4,6 +4,7 @@ import {
   EARLY_CONNECTION_REFUSED,
 } from "@conclave/meeting-core/early-connection";
 import type { JoinInfoAnswer } from "./join-info-request";
+import { EARLY_JOIN_ROOM_ACK_TIMEOUT_MS } from "./join-timeouts";
 import type { JoinMode } from "./types";
 
 const OPENINGS_AT_ONCE = 6;
@@ -40,6 +41,12 @@ const keyOf = ({ roomId, isHost, joinMode, user }: IntendedJoin): string => {
   const account = user?.id && !user.id.startsWith("guest-") ? [user.id, user.email ?? null] : null;
   return JSON.stringify([roomId, isHost, joinMode, account, user?.name?.trim() ?? ""]);
 };
+
+const whenAborted = (signal: AbortSignal): Promise<null> =>
+  new Promise((resolve) => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener("abort", () => resolve(null), { once: true });
+  });
 
 export const createEarlyConnections = ({ askToJoin, openSocket }: EarlyConnectionSources) => {
   let held: Held | null = null;
@@ -124,7 +131,11 @@ export const createEarlyConnections = ({ askToJoin, openSocket }: EarlyConnectio
       return null;
     }
     const { request, ready } = held;
-    const found = await ready;
+    const tooSlow = setTimeout(() => {
+      if (held?.request === request) drop();
+    }, EARLY_JOIN_ROOM_ACK_TIMEOUT_MS);
+    const found = await Promise.race([ready, whenAborted(request.signal)]);
+    clearTimeout(tooSlow);
     return request.signal.aborted ? null : found;
   };
 

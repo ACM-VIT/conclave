@@ -107,6 +107,23 @@ describe("a click on a page that got ready", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
+  it.each([
+    ["refuses the join", "joinRoom"],
+    ["is gone", "connect"],
+  ])("asks again when only the answer came early and its server %s", async (_what, step) => {
+    const rig = await readyPage({ refusesEarlySockets: true });
+    world.refusals.set(step, 1);
+    world.refusalMessages.set("joinRoom", "Meeting server is draining. Reconnecting you to a healthy server.");
+
+    await clickJoin(rig);
+    await joined(rig);
+
+    expect(world.joinRequests).toEqual([{ prepare: true }, { prepare: false }]);
+    expect(rig.io).toHaveBeenCalledTimes(2);
+    expect(rig.rig().state.meetError).toBeNull();
+    expect(unwanted(world, rig.rig())).toEqual([]);
+  });
+
   it("tells the person when the normal way is refused too, and stops there", async () => {
     const rig = await readyPage();
     world.refusals.set("joinRoom", 2);

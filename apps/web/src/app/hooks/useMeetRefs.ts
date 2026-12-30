@@ -129,7 +129,7 @@ export function useMeetRefs() {
     (options?: ReconnectRequest) => void | Promise<void>
   >(async () => {});
   const connectSocketRef = useRef<
-    ((roomId: string, options?: { sfuUrlOverride?: string }) => Promise<unknown>) | null
+    ((roomId: string, options?: { sfuUrlOverride?: string }) => Promise<Socket>) | null
   >(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const audioAnalyserMapRef = useRef<Map<string, AudioAnalyserEntry>>(

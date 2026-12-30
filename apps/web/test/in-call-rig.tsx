@@ -6,6 +6,7 @@ import { useMeetMedia } from "../src/app/hooks/useMeetMedia";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMeetState } from "../src/app/hooks/useMeetState";
+import { EARLY_CONNECTION_REFUSED } from "@conclave/meeting-core/early-connection";
 import { createEarlyConnections } from "../src/app/lib/early-connection";
 import { captureGeneration, captureHeldCanvas } from "../src/app/lib/media-captures";
 import { DEFAULT_MEDIA_QUALITY_SETTINGS, type MediaQualitySettings } from "../src/app/lib/media-quality-settings";
@@ -467,6 +468,10 @@ class FakeTransport {
     this.closed = true;
   }
 
+  changeState(state: string) {
+    this.handlers.get("connectionstatechange")?.(state);
+  }
+
   async restartIce() {}
 
   async getStats() {
@@ -796,12 +801,13 @@ export type InCallRigOptions = {
   noiseCancellation?: boolean;
   picks?: Partial<Record<Kind, string>>;
   requestMeetingInviteCode?: () => Promise<string | null>;
+  refusesEarlySockets?: boolean;
 };
 export const VIEWER = { id: "viewer", name: "Viewer" };
 
 export const createInCallRig = async (
   world: World,
-  { noiseCancellation = false, picks = {}, requestMeetingInviteCode }: InCallRigOptions = {},
+  { noiseCancellation = false, picks = {}, requestMeetingInviteCode, refusesEarlySockets = false }: InCallRigOptions = {},
 ) => {
   const askToJoin = async (prepare: boolean) => {
     world.joinRequests.push({ prepare });
@@ -812,6 +818,7 @@ export const createInCallRig = async (
   const earlyConnections = createEarlyConnections({
     askToJoin: () => askToJoin(true),
     openSocket: async () => {
+      if (refusesEarlySockets) throw new Error(EARLY_CONNECTION_REFUSED);
       early.socket.connected = true;
       return early.socket as unknown as Socket;
     },
@@ -820,6 +827,10 @@ export const createInCallRig = async (
   let connections = 0;
   const io = vi.fn(() => {
     setTimeout(() => {
+      if (world.refuse("connect")) {
+        dispatch("connect_error", new Error("websocket error"));
+        return;
+      }
       connections += 1;
       socket.id = `socket-${connections}`;
       socket.connected = true;

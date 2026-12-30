@@ -278,12 +278,35 @@ describe("a call that shows before its media is ready", () => {
     expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
-  it("says the microphone sends only once the path to the server is open", async () => {
+  it("says the microphone sends only while the path to the server is open", async () => {
     const rig = await enter("sendPath");
     await until("both publishes", () => openProducers().length === 2);
-    expect(rig.rig().socket.isSendPathOpen).toBe(false);
+    const isOpen = () => rig.rig().socket.isSendPathOpen;
+    expect(isOpen()).toBe(false);
     await releaseAll(rig);
-    expect(rig.rig().socket.isSendPathOpen).toBe(true);
+    expect(isOpen()).toBe(true);
+
+    const transport = rig.rig().refs.producerTransportRef.current as unknown as {
+      changeState: (state: string) => void;
+    };
+    await act(async () => transport.changeState("disconnected"));
+    expect(isOpen()).toBe(false);
+    await act(async () => transport.changeState("connected"));
+    expect(isOpen()).toBe(true);
+  });
+
+  it("opens one way to send when something else needs it during the join", async () => {
+    world.sendsTransportsWithJoin = false;
+    const rig = await enter("producerTransport");
+    let sharing: Promise<boolean> = Promise.resolve(false);
+    await act(async () => {
+      sharing = rig.rig().socket.ensureProducerTransport();
+    });
+    await releaseAll(rig);
+    expect(await sharing).toBe(true);
+    expect(asked("createProducerTransport")).toHaveLength(1);
+    expect(openProducers()).toHaveLength(2);
+    expect(unwanted(world, rig.rig())).toEqual([]);
   });
 
   it.each([

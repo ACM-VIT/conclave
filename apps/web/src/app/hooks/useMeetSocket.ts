@@ -1249,7 +1249,7 @@ export function useMeetSocket({
   const foregroundRecoveryTimeoutRef = useRef<number | null>(null);
   const heldJoinInfoRef = useRef<HeldJoinInfo<JoinInfo> | null>(null);
   const connectionRequestRef = useRef<AbortController | null>(null);
-  const socketCameEarlyRef = useRef(false);
+  const earlyUseRef = useRef<"answer" | "socket" | null>(null);
   const lastJoinInfoSourceRef = useRef<"held" | "fresh">("fresh");
   const runtimeIceServersRef = useRef<RuntimeIceServers>(NO_RUNTIME_ICE_SERVERS);
   const relayOffersRef = useRef(new WeakMap<Transport, RelayOffer[]>());
@@ -4154,6 +4154,7 @@ export function useMeetSocket({
       device: Device,
       answered?: JoinTransports<TransportResponse>["producer"],
     ): Promise<void> => {
+      setIsSendPathOpen(false);
       const response = answered ?? (await requestTransport(socket, "createProducerTransport"));
       const relayOffers = offerRelays(
         runtimeIceServersRef.current,
@@ -4246,6 +4247,9 @@ export function useMeetSocket({
         ) {
           return;
         }
+        if (producerTransportRef.current === transport) {
+          setIsSendPathOpen(state === "connected");
+        }
         if (state === "connected") {
           if (producerTransportDisconnectTimeoutRef.current) {
             window.clearTimeout(
@@ -4254,7 +4258,6 @@ export function useMeetSocket({
             producerTransportDisconnectTimeoutRef.current = null;
           }
           noteMediaPathConnected("producer", transport);
-          setIsSendPathOpen(true);
           return;
         }
 
@@ -4330,6 +4333,16 @@ export function useMeetSocket({
     ],
   );
 
+  const shareProducerTransportOpening = useCallback((opening: Promise<boolean>) => {
+    producerTransportCreatePromiseRef.current = opening;
+    void opening.finally(() => {
+      if (producerTransportCreatePromiseRef.current === opening) {
+        producerTransportCreatePromiseRef.current = null;
+      }
+    });
+    return opening;
+  }, []);
+
   const ensureProducerTransport = useCallback(
     async (
       options: ProducerTransportEnsureOptions = {},
@@ -4367,6 +4380,10 @@ export function useMeetSocket({
         producerTransportRef.current = null;
       }
 
+      if (producerTransportCreatePromiseRef.current) {
+        return producerTransportCreatePromiseRef.current;
+      }
+
       const socket = socketRef.current;
       const device = deviceRef.current;
       if (!socket?.connected || !device) {
@@ -4378,13 +4395,9 @@ export function useMeetSocket({
         return false;
       }
 
-      if (producerTransportCreatePromiseRef.current) {
-        return producerTransportCreatePromiseRef.current;
-      }
-
       const codecResetEpochSatisfiedByCreation =
         pendingCameraCodecTransportResetEpochRef.current;
-      producerTransportCreatePromiseRef.current = (async () => {
+      return shareProducerTransportOpening((async () => {
         try {
           await createProducerTransport(socket, device);
           const transport = producerTransportRef.current;
@@ -4415,12 +4428,8 @@ export function useMeetSocket({
         } catch (err) {
           logCallError("[Meets] Failed to create producer transport", err);
           return false;
-        } finally {
-          producerTransportCreatePromiseRef.current = null;
         }
-      })();
-
-      return producerTransportCreatePromiseRef.current;
+      })());
     },
     [
       createProducerTransport,
@@ -4429,6 +4438,7 @@ export function useMeetSocket({
       republishScreenShare,
       screenProducerRef,
       screenShareStreamRef,
+      shareProducerTransportOpening,
       socketRef,
     ],
   );
@@ -7926,7 +7936,7 @@ export function useMeetSocket({
         const settleJoinRoom = startSocketAckTimeout(
           "joinRoom",
           reject,
-          socketCameEarlyRef.current
+          earlyUseRef.current === "socket"
             ? EARLY_JOIN_ROOM_ACK_TIMEOUT_MS
             : JOIN_ROOM_ACK_TIMEOUT_MS,
         );
@@ -8119,7 +8129,7 @@ export function useMeetSocket({
               const endPublishing = () => {
                 if (request.isNewest()) setIsPublishingJoinMedia(false);
               };
-              const setUpMedia = async () => {
+              const prepareDevice = async () => {
                 const loaded = isLoadedFor(early, response.rtpCapabilities)
                   ? early
                   : await loadDevice(DeviceClass, response.rtpCapabilities);
@@ -8133,12 +8143,26 @@ export function useMeetSocket({
                 console.info(
                   `[Meets] Device loaded in ${(performance.now() - joinedTime).toFixed(0)}ms`,
                 );
-
+                return device;
+              };
+              const openSendPath = async (preparing: Promise<Device>) =>
+                createProducerTransport(socket, await preparing, response.transports?.producer);
+              const setUpMedia = async () => {
+                const preparing = prepareDevice();
+                const sendPath = shouldProduce ? openSendPath(preparing) : null;
+                if (sendPath) {
+                  void shareProducerTransportOpening(
+                    sendPath.then(
+                      () => Boolean(getUsableProducerTransport(producerTransportRef.current)),
+                      () => false,
+                    ),
+                  );
+                }
                 await Promise.all([
-                  shouldProduce
-                    ? createProducerTransport(socket, device, response.transports?.producer)
-                    : Promise.resolve(),
-                  createConsumerTransport(socket, device, response.transports?.consumer),
+                  sendPath,
+                  preparing.then((device) =>
+                    createConsumerTransport(socket, device, response.transports?.consumer),
+                  ),
                 ]);
 
                 assertJoinCurrent();
@@ -8482,6 +8506,7 @@ export function useMeetSocket({
             socketRoomIdRef.current = roomIdForJoin;
             const earlySocket = early?.takeSocket() ?? null;
             isOpeningSocket = earlySocket === null;
+            earlyUseRef.current = earlySocket ? "socket" : early ? "answer" : null;
             const socket =
               earlySocket ??
               (await openSfuSocket({
@@ -8496,7 +8521,6 @@ export function useMeetSocket({
               socket.disconnect();
               throw new ConnectionCancelled();
             }
-            socketCameEarlyRef.current = earlySocket !== null;
             type SocketListener = Parameters<typeof socket.on>[1];
             const onLive = ((event: Parameters<typeof socket.on>[0], handler: SocketListener) =>
               socket.on(event, (...args: unknown[]) => {
@@ -10139,6 +10163,12 @@ export function useMeetSocket({
               reject(err);
               return;
             }
+            const connectAgain = connectSocketRef.current;
+            if (isOpeningSocket && earlyUseRef.current === "answer" && connectAgain) {
+              console.info("[Meets] The early answer names a server that is gone; asking again.");
+              resolve(connectAgain(targetRoomId));
+              return;
+            }
             if (err instanceof MeetFailure && err.reason === "timeout") {
               reject(err);
               return;
@@ -11165,7 +11195,7 @@ export function useMeetSocket({
               nextJoinOptions,
               "behind-the-call",
             );
-            socketCameEarlyRef.current = false;
+            earlyUseRef.current = null;
             if (joinResult === "overtaken") return;
             telemetry.capture("meet_join_success", {
               joinMode: nextJoinOptions.joinMode,
@@ -11215,7 +11245,7 @@ export function useMeetSocket({
 
             if (!shouldPromptMeetingInviteCode && !shouldPromptWebinarInviteCode) {
               if (
-                !socketCameEarlyRef.current ||
+                !earlyUseRef.current ||
                 joinGeneration !== reconnectGenerationRef.current ||
                 intentionalDisconnectRef.current
               ) {

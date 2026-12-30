@@ -98,6 +98,18 @@ describe("a connection opened before the click", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it("is waited for at most four seconds, and then the click asks the normal way", async () => {
+    connects = () => {};
+    await getReady();
+    let found: unknown = "waiting";
+    void early.find(CLICK).then((answered) => (found = answered));
+    await vi.advanceTimersByTimeAsync(3_900);
+    expect(found).toBe("waiting");
+    await vi.advanceTimersByTimeAsync(200);
+    expect(found).toBeNull();
+    expect(requests[0].signal.aborted).toBe(true);
+  });
+
   it("is asked for once however often the person points at the button", async () => {
     await getReady();
     await getReady();
