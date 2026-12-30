@@ -1,10 +1,12 @@
 import {
+  AI_PROVIDERS,
   getProviderApiKey,
   getResponseProvider,
   isResponseModel,
   readAiEnvironment,
   isProviderApiKey,
 } from "@conclave/ai/models";
+import { checkProviderKey } from "@conclave/ai/server";
 import { isRoomAiProvider, type RoomAiState } from "@conclave/ai/room";
 import { isAiFeature } from "@conclave/ai/room-settings";
 import jwt from "jsonwebtoken";
@@ -121,7 +123,7 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
   );
   socket.on(
     "ai:configure",
-    (input: unknown, callback: (result: unknown) => void) => {
+    async (input: unknown, callback: (result: unknown) => void) => {
       if (typeof callback !== "function") return;
       const member = active();
       if (!member) {
@@ -155,52 +157,50 @@ export const registerRoomAiHandlers = (context: ConnectionContext): void => {
         return;
       }
       try {
-        const host = member.client instanceof Admin;
+        const { provider, model } = data;
+        const { room, client } = member;
         const env = readAiEnvironment(process.env);
-        const modelIsOnlySuggested = typeof data.apiKey === "string";
-        const applyRequestedModel =
-          typeof data.model === "string" &&
-          (!modelIsOnlySuggested ||
-            !member.room.aiCredentials.hasAssistantModelSelection);
+        const isHost = () => client instanceof Admin;
+        const appliesRequestedModel = () =>
+          typeof model === "string" &&
+          (typeof data.apiKey !== "string" ||
+            !room.aiCredentials.hasAssistantModelSelection);
         if (
-          data.model !== undefined &&
-          data.model !== null &&
-          (typeof data.model !== "string" ||
-            !isResponseModel(data.model) ||
-            getResponseProvider(data.model) !== data.provider)
+          model !== undefined &&
+          model !== null &&
+          (typeof model !== "string" ||
+            !isResponseModel(model) ||
+            getResponseProvider(model) !== provider)
         ) {
           throw new Error("Choose a supported model for this provider.");
         }
-        if (data.model !== undefined && data.remove === true) {
+        if (model !== undefined && data.remove === true) {
           throw new Error("Remove a key or change its model separately.");
         }
-        if (applyRequestedModel && !host && getProviderApiKey(env, data.provider)) {
+        if (appliesRequestedModel() && !isHost() && getProviderApiKey(env, provider)) {
           throw new Error("Only a host can change deployment-backed models.");
         }
-        if (data.remove === true)
-          member.room.aiCredentials.remove(
-            data.provider,
-            member.client.id,
-            host,
-          );
-        else if (typeof data.apiKey === "string")
-          member.room.aiCredentials.set(
-            data.provider,
-            data.apiKey,
-            member.client.id,
-            host,
-            env,
-            { selectDefaultModel: data.model !== null },
-          );
-        else if (typeof data.model !== "string")
+        if (data.remove === true) {
+          room.aiCredentials.remove(provider, client.id, isHost());
+        } else if (typeof data.apiKey === "string") {
+          const apiKey = data.apiKey.trim();
+          const operation = room.aiCredentials.beginKeyCheck(provider, apiKey, client.id, isHost());
+          const check = await checkProviderKey({ provider, apiKey, env, wantedModel: model ?? undefined });
+          const current = active();
+          if (current?.room !== room || current.client !== client)
+            throw new Error("The meeting connection changed. Please try again.");
+          const { label } = AI_PROVIDERS[provider];
+          if (check.result !== "accepted")
+            throw new Error(check.result === "rejected" ? `${label} didn't accept this key.` : `Couldn't reach ${label}. Try again.`);
+          room.aiCredentials.set(provider, apiKey, client.id, isHost(), env, {
+            textModel: check.model,
+            mayPickChatModel: model !== null,
+            operation,
+          });
+        } else if (typeof model !== "string") {
           throw new Error("Enter an API key.");
-        if (applyRequestedModel && typeof data.model === "string") {
-          member.room.aiCredentials.setModel(
-            data.model,
-            member.client.id,
-            host,
-            env,
-          );
+        } else {
+          room.aiCredentials.setModel(model, client.id, isHost(), env);
         }
         const state = member.room.aiCredentials.status(
           readAiEnvironment(process.env),
