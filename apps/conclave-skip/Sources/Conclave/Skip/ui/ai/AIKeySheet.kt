@@ -34,6 +34,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -127,8 +129,8 @@ internal fun AIKeySheetContent(roomAI: RoomAIPresenter, request: RoomAIKeyReques
     val company = if (request.use == null) editor.provider else editor.recognized
     val title = company?.label ?: conclaveString(AICopy.useName(request.use ?: RoomAIUse.assistant))
     val missing = request.status == RoomAIKeyStatus.missing
-    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).semantics { paneTitle = title }) {
-        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 10.dp).semantics { paneTitle = title }) {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             AIKeySheetHeader(request, company, title)
             if (missing) key(editor) { AIKeyEntry(editor, submit) } else AIStoredKey(roomAI, request)
         }
@@ -214,9 +216,20 @@ private fun Modifier.keyFieldFrame(problem: String?, isFocused: Boolean = false)
 private fun AIKeyFieldLabel(text: String, identifier: String, isProblem: Boolean) {
     val scheme = MaterialTheme.colorScheme
     ConclaveText(text, line = "$identifier.label", color = if (isProblem) scheme.error else scheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.sp),
-        modifier = if (isProblem) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
+        style = fieldLabelStyle, modifier = if (isProblem) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier)
 }
+
+@Composable
+private fun AIKeyFieldRoom() {
+    if (LocalDensity.current.fontScale <= 1f) return
+    Column(Modifier.alpha(0f).clearAndSetSemantics {}) {
+        Text("", minLines = 2, style = fieldLabelStyle)
+        Text("", style = fieldTextStyle)
+    }
+}
+
+private val fieldLabelStyle: TextStyle
+    @Composable get() = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp, lineHeight = 17.sp, letterSpacing = 0.sp)
 
 private val fieldTextStyle: TextStyle
     @Composable get() = MaterialTheme.typography.bodyLarge.copy(fontSize = 16.sp, lineHeight = 22.sp, letterSpacing = 0.sp, color = MaterialTheme.colorScheme.onSurface)
@@ -247,6 +260,7 @@ private fun AIKeyField(
             decorationBox = { input ->
                 Box(Modifier.heightIn(min = FieldMinHeight).padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     contentAlignment = Alignment.CenterStart) {
+                    AIKeyFieldRoom()
                     Column {
                         if (isFilled) AIKeyFieldLabel(problem ?: label, identifier, isProblem = problem != null)
                         Box(contentAlignment = Alignment.CenterStart) {
@@ -305,12 +319,12 @@ private fun AIKeyEntryButtons(editor: RoomAIKeyEditor, onSubmit: () -> Unit) {
         )
     }
     if (LocalDensity.current.fontScale > StackedButtonsFontScale) {
-        Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             add(Modifier.fillMaxWidth())
             AIGetKeyButton(editor.choices.toList(), Modifier.fillMaxWidth())
         }
     } else {
-        Row(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             AIGetKeyButton(editor.choices.toList(), Modifier.weight(1f))
             add(Modifier.weight(1f))
         }
@@ -373,9 +387,12 @@ private fun AIStoredKey(roomAI: RoomAIPresenter, request: RoomAIKeyRequest) {
         Modifier.keyFieldFrame(problem).testTag("ai.key").semantics(mergeDescendants = true) {}.padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f)) {
-            if (problem != null) AIKeyFieldLabel(problem, "ai.key", isProblem = true)
-            ConclaveText(AICopy.keyOf(LocalContext.current, request.status, roomAI.keyOwnerName(provider)), line = "ai.key.value", style = fieldTextStyle)
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            AIKeyFieldRoom()
+            Column {
+                if (problem != null) AIKeyFieldLabel(problem, "ai.key", isProblem = true)
+                ConclaveText(AICopy.keyOf(LocalContext.current, request.status, roomAI.keyOwnerName(provider)), line = "ai.key.value", style = fieldTextStyle)
+            }
         }
         Icon(ConclaveIcons.CheckFill0, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface)
     }
@@ -385,7 +402,7 @@ private fun AIStoredKey(roomAI: RoomAIPresenter, request: RoomAIKeyRequest) {
 @Composable
 private fun AIRemoveKeyButton(roomAI: RoomAIPresenter, provider: RoomAIProvider) {
     var confirms by remember { mutableStateOf(false) }
-    AIKeySheetButton(conclaveString("ai_remove_confirm"), "ai.key.remove", Modifier.padding(top = 18.dp).fillMaxWidth(), isDestructive = true,
+    AIKeySheetButton(conclaveString("ai_remove_confirm"), "ai.key.remove", Modifier.padding(top = 6.dp).fillMaxWidth(), isDestructive = true,
         pending = roomAI.pending == provider.rawValue, onClick = { confirms = true })
     if (confirms) {
         ConclaveDialog(

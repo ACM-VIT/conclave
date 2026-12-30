@@ -149,6 +149,17 @@ private struct AIKeyTerms: View {
     }
 }
 
+private struct AIKeyFieldHeight: ViewModifier {
+    @ScaledMetric(relativeTo: .caption) private var labelLine: CGFloat = 16
+    @ScaledMetric(relativeTo: .body) private var keyLine: CGFloat = 22
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    func body(content: Content) -> some View {
+        let enlarged = max(AIKeySheetMetrics.fieldHeight, labelLine * 2 + keyLine + 12)
+        content.frame(maxWidth: .infinity, minHeight: textSize > .large ? enlarged : AIKeySheetMetrics.fieldHeight, alignment: .leading)
+    }
+}
+
 private struct AIKeyFieldFrame: ViewModifier {
     let hasProblem: Bool
     var isFocused = false
@@ -156,7 +167,7 @@ private struct AIKeyFieldFrame: ViewModifier {
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: AIKeySheetMetrics.fieldRadius, style: .continuous)
         content
-            .frame(maxWidth: .infinity, minHeight: AIKeySheetMetrics.fieldHeight, alignment: .leading)
+            .modifier(AIKeyFieldHeight())
             .background(AIKeySheetMetrics.fill, in: shape)
             .overlay { shape.strokeBorder(edge, lineWidth: AIKeySheetMetrics.edgeWidth).allowsHitTesting(false) }
     }
@@ -233,7 +244,7 @@ private struct AIKeyField: View {
             }
             .padding(.leading, AIKeySheetMetrics.margin)
             .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: AIKeySheetMetrics.fieldHeight, alignment: .leading)
+            .modifier(AIKeyFieldHeight())
             .contentShape(Rectangle())
             .onTapGesture { isFocused = true }
             if isFilled {

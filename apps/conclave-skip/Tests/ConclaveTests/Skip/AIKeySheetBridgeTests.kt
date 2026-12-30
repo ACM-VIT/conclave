@@ -3,9 +3,12 @@ package conclave.module
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.unit.Density
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,8 +28,12 @@ class AIKeySheetBridgeTests {
 
     @After fun dispose() = stage.close()
 
-    @Test fun nothingMovesWhileAKeyIsCheckedAndRefused() {
-        val editor = show(presenter()) { it.openKey(RoomAIProvider.openai, on = AIConsentHost.panel) }.editor
+    @Test fun nothingMovesWhileAKeyIsCheckedAndRefused() = expectNothingMoves(fontScale = 1f)
+
+    @Test fun nothingMovesAtTheLargestTextEither() = expectNothingMoves(fontScale = 2f)
+
+    private fun expectNothingMoves(fontScale: Float) {
+        val editor = show(presenter(), fontScale) { it.openKey(RoomAIProvider.openai, on = AIConsentHost.panel) }.editor
         val buttons = listOf("ai.key.get", "ai.key.add")
         val field = heights("ai.key.field")
         val before = buttons.map { stage.tagged(it).boundsInRoot }
@@ -120,10 +127,12 @@ class AIKeySheetBridgeTests {
         applyRoom(if (owner == null) RoomAIState() else RoomAIState(openai = RoomAIKey(source = "room", ownerId = owner)))
     }
 
-    private fun show(roomAI: RoomAIPresenter, open: (RoomAIPresenter) -> Unit): RoomAIKeyRequest {
+    private fun show(roomAI: RoomAIPresenter, fontScale: Float = 1f, open: (RoomAIPresenter) -> Unit): RoomAIKeyRequest {
         open(roomAI)
         val request = roomAI.request(AIConsentHost.panel)!!
-        stage.show { AIKeySheetContent(roomAI, request) }
+        stage.show {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) { AIKeySheetContent(roomAI, request) }
+        }
         return request
     }
 }
