@@ -8,14 +8,11 @@ final class IOSMicTestAudio {
     private var player: AVAudioPlayer?
     private var files: [URL] = []
     private var failed = false
-    private var preparing = false
-    private var generation = 0
 
     var hasPermission: Bool { AVAudioSession.sharedInstance().recordPermission == .granted }
 
     var status: MicTestAudioStatus {
         if failed { return .failed }
-        if preparing { return .recorded }
         if let recorder { return recorder.isRecording ? .recording : .recorded }
         if let player { return player.isPlaying ? .playing : .idle }
         return .idle
@@ -50,59 +47,24 @@ final class IOSMicTestAudio {
     }
 
     func play() {
-        guard let recorder, !preparing else { return }
+        guard let recorder else { return }
         recorder.stop()
         self.recorder = nil
-        preparing = true
-        let source = recorder.url
-        let output = FileManager.default.temporaryDirectory.appendingPathComponent("mic-replay-\(UUID().uuidString).caf")
-        files.append(output)
-        let token = generation
-        Task { [weak self] in
-            let succeeded = await Task.detached(priority: .userInitiated) {
-                do {
-                    let input = try AVAudioFile(forReading: source)
-                    guard input.length > 0,
-                          let buffer = AVAudioPCMBuffer(pcmFormat: input.processingFormat, frameCapacity: AVAudioFrameCount(input.length)) else { return false }
-                    try input.read(into: buffer)
-                    guard let channels = buffer.floatChannelData else { return false }
-                    for channel in 0..<Int(buffer.format.channelCount) {
-                        for frame in 0..<Int(buffer.frameLength) {
-                            channels[channel][frame] *= 2
-                        }
-                    }
-                    let file = try AVAudioFile(forWriting: output, settings: buffer.format.settings)
-                    try file.write(from: buffer)
-                    return true
-                } catch {
-                    return false
-                }
-            }.value
-            guard let self, self.generation == token else {
-                try? FileManager.default.removeItem(at: source)
-                try? FileManager.default.removeItem(at: output)
-                return
-            }
-            self.preparing = false
-            guard succeeded else { self.failed = true; return }
-            do {
-                let player = try AVAudioPlayer(contentsOf: output)
-                player.volume = NativeRuntimeConfig.playbackVolume(1)
-                self.player = player
-                if !player.play() { self.failed = true }
-            } catch {
-                self.failed = true
-            }
+        do {
+            let player = try AVAudioPlayer(contentsOf: recorder.url)
+            player.volume = NativeRuntimeConfig.playbackVolume(1)
+            self.player = player
+            if !player.play() { failed = true }
+        } catch {
+            failed = true
         }
     }
 
     func stop() {
-        generation += 1
         recorder?.stop()
         recorder = nil
         player?.stop()
         player = nil
-        preparing = false
         failed = false
         for url in files { try? FileManager.default.removeItem(at: url) }
         files.removeAll()

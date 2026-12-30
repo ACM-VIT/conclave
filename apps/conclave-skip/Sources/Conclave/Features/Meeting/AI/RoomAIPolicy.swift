@@ -186,13 +186,18 @@ enum RoomAIPolicy {
         return false
     }
 
+    private static func firstModel(_ provider: RoomAIProvider, for feature: RoomAIFeatureID, in state: RoomAIState) -> String? {
+        if feature == RoomAIFeatureID.transcription { return listeningModels.first(where: { $0.provider == provider })?.id }
+        if let key = provider.key(in: state), key.source == "room" { return key.model }
+        return writingModels.first(where: { $0.provider == provider })?.id
+    }
+
     static func modelsToUse(_ provider: RoomAIProvider, for use: RoomAIUse, in state: RoomAIState) -> [RoomAIModelChange] {
         var result: [RoomAIModelChange] = []
         for feature in use.features where isEnabled(feature, in: state) && feature.keyProviders.contains(provider) {
             if hasKey(RoomAIPolicy.provider(feature, in: state), in: state) { continue }
-            let options = feature == RoomAIFeatureID.transcription ? listeningModels : writingModels
-            if let option = options.first(where: { $0.provider == provider }) {
-                result.append(RoomAIModelChange(feature: feature, model: option.id))
+            if let model = firstModel(provider, for: feature, in: state) {
+                result.append(RoomAIModelChange(feature: feature, model: model))
             }
         }
         return result
@@ -232,14 +237,34 @@ enum RoomAIPolicy {
         return names.joined(separator: ", ")
     }
 
-    static func models(_ feature: RoomAIFeatureID, in state: RoomAIState, userId: String, isHost: Bool) -> [RoomAIModel] {
+    private static func writingModels(_ catalogs: [RoomAICatalog]) -> [RoomAIModel] {
+        var result: [RoomAIModel] = []
+        for provider in [RoomAIProvider.openai, RoomAIProvider.anthropic] {
+            let known = writingModels.filter { $0.provider == provider }
+            guard let live = catalogs.first(where: { $0.provider == provider.rawValue && $0.isLive }) else {
+                result.append(contentsOf: known)
+                continue
+            }
+            let usable = known.filter { option in live.models.contains(where: { $0.id == option.id }) }
+            if usable.isEmpty {
+                for model in live.models { result.append(RoomAIModel(id: model.id, label: model.label, provider: provider)) }
+            } else {
+                result.append(contentsOf: usable)
+            }
+        }
+        return result
+    }
+
+    static func models(_ feature: RoomAIFeatureID, in state: RoomAIState, userId: String, isHost: Bool,
+                       catalogs: [RoomAICatalog] = []) -> [RoomAIModel] {
         let current = model(feature, in: state)
         var result: [RoomAIModel] = []
-        for option in feature == RoomAIFeatureID.transcription ? listeningModels : writingModels {
+        for option in feature == RoomAIFeatureID.transcription ? listeningModels : writingModels(catalogs) {
             if option.id == current || canChoose(option.provider, in: state, userId: userId, isHost: isHost) { result.append(option) }
         }
         if !result.contains(where: { $0.id == current }) {
-            result.insert(RoomAIModel(id: current, label: current, provider: provider(feature, in: state)), at: 0)
+            let label = catalogs.flatMap { $0.models }.first(where: { $0.id == current })?.label ?? modelLabel(feature, in: state)
+            result.insert(RoomAIModel(id: current, label: label, provider: provider(feature, in: state)), at: 0)
         }
         return result
     }

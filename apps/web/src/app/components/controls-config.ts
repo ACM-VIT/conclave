@@ -2,6 +2,7 @@ import type { RegisterableHotkey } from "@tanstack/hotkeys";
 import {
   AudioLines,
   Blocks,
+  Bot,
   Gamepad2,
   FileText,
   Globe,
@@ -18,7 +19,6 @@ import {
   ScanFace,
   Settings,
   Shield,
-  Sparkles,
   StickyNote,
   TerminalSquare,
   Users,
@@ -523,7 +523,7 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   if (p.onToggleAiSettings) {
     overflow.push({
       id: "ai-settings",
-      icon: Sparkles,
+      icon: Bot,
       label: "Room AI",
       active: p.isAiSettingsOpen,
       onPress: p.onToggleAiSettings,

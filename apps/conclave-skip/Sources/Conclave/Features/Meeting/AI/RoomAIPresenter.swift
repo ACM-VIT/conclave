@@ -62,6 +62,30 @@ struct RoomAIConfigureResponse: Codable, Equatable {
     let error: String?
 }
 
+struct RoomAICatalogsRequest: Codable, Equatable {
+    static let event = "ai:models"
+
+    let roomId: String
+}
+
+struct RoomAICatalogModel: Codable, Equatable {
+    let id: String
+    let label: String
+}
+
+struct RoomAICatalog: Codable, Equatable {
+    let provider: String
+    let source: String
+    let models: [RoomAICatalogModel]
+
+    var isLive: Bool { source == "live" }
+}
+
+struct RoomAICatalogsResponse: Codable, Equatable {
+    let catalogs: [RoomAICatalog]?
+    let error: String?
+}
+
 @MainActor
 @Observable
 final class RoomAIKeyEditor {
@@ -173,7 +197,10 @@ final class RoomAIPresenter {
     private(set) var pending = ""
     private(set) var failure = ""
     private(set) var failureText = ""
+    private(set) var catalogs: [RoomAICatalog] = []
+    private(set) var roomChanges = 0
 
+    @ObservationIgnored var loadCatalogs: (() async -> [RoomAICatalog])? = nil
     @ObservationIgnored var perform: ((RoomAICommand) async -> RoomAIConfigureResponse)? = nil
     @ObservationIgnored var personName: ((String) -> String?)? = nil
     @ObservationIgnored private var editors: [String: RoomAIKeyEditor] = [:]
@@ -189,6 +216,7 @@ final class RoomAIPresenter {
     func applyRoom(_ next: RoomAIState) {
         if state != next { state = next }
         if !isKnown { isKnown = true }
+        roomChanges += 1
         followOpenRequest()
     }
 
@@ -224,7 +252,14 @@ final class RoomAIPresenter {
     }
 
     func models(_ feature: RoomAIFeatureID) -> [RoomAIModel] {
-        RoomAIPolicy.models(feature, in: state, userId: inputs.userId, isHost: inputs.isHost)
+        RoomAIPolicy.models(feature, in: state, userId: inputs.userId, isHost: inputs.isHost, catalogs: catalogs)
+    }
+
+    func refreshModels() async {
+        guard let loadCatalogs else { return }
+        let changes = roomChanges
+        let next = await loadCatalogs()
+        if changes == roomChanges && next != catalogs { catalogs = next }
     }
 
     func showsSettings(_ use: RoomAIUse) -> Bool {
@@ -396,6 +431,8 @@ final class RoomAIPresenter {
         state = RoomAIState()
         isKnown = false
         notesKeys = []
+        catalogs = []
+        roomChanges += 1
         abandonRequest()
         editors = [:]
         pending = ""

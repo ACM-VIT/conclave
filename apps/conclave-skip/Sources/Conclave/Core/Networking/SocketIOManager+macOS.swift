@@ -108,6 +108,7 @@ final class SocketIOManager {
     var testReportAnswer = ReportSubmitResponse.sent
     var testTranscriptToken: TranscriptTokenResponse?
     var testRoomAI: (@MainActor () async throws -> RoomAIState)?
+    var testAICatalogs: [RoomAICatalog] = []
     var testConfigureRoomAI: (@MainActor (RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse)?
     var testAck: (@MainActor (String, Data) async throws -> Data)?
     var testGameCatalog: [GameCatalogEntry] = []
@@ -426,6 +427,9 @@ final class SocketIOManager {
     func configureRoomAI(_ request: RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse {
         guard let testConfigureRoomAI else { return RoomAIConfigureResponse.unanswered }
         return try await testConfigureRoomAI(request)
+    }
+    func loadAIModels(_ request: RoomAICatalogsRequest) async throws -> RoomAICatalogsResponse {
+        RoomAICatalogsResponse(catalogs: testAICatalogs, error: nil)
     }
     func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
         testReports.append(request)

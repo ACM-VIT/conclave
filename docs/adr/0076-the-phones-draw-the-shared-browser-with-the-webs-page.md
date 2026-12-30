@@ -33,7 +33,7 @@ The app stops watching five seconds after the page leaves the screen or the app 
 
 - A change to the web's codec, painter or input rules reaches the phones by generating the page again. The check names the command.
 - The page adds about 470 KB to each app.
-- Zooming in enlarges a picture drawn at the page's own size, so text gets softer. The engine draws at one pixel per point only.
+- Zooming in enlarges the picture for a moment. Once it rests, the visible part is drawn again as sharp as the screen ([0079](0079-the-shared-browser-is-drawn-as-sharp-as-the-screen.md)).
 - A single tap reaches the page 250 ms late, because it could be the first half of a double tap.
 - When a phone shares, the page takes the shape of the phone's stage. People on laptops then see a tall page with space on both sides.
 - On Android the page needs `WEB_MESSAGE_LISTENER`. An older system web view shows the failed state.

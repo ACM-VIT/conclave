@@ -29,6 +29,13 @@ struct RoomAIFeatures: Codable, Equatable {
 struct RoomAIKey: Codable, Equatable {
     let source: String?
     let ownerId: String?
+    let model: String?
+
+    init(source: String?, ownerId: String?, model: String? = nil) {
+        self.source = source
+        self.ownerId = ownerId
+        self.model = model
+    }
 }
 
 struct RoomAIState: Codable, Equatable {
