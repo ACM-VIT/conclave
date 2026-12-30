@@ -251,10 +251,33 @@ describe("room AI credentials", () => {
     const keys = new RoomAiCredentials();
     const judge = () => resolveAiFeatureSettings({}, "answers", keys.effectiveFeatureSettings({})).model;
     const before = judge();
-    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModels: [] });
+    expect(judge()).toBe(before);
+    keys.set("openai", "sk-sol-only", "alice", false, {}, { textModels: ["gpt-6.1-sol"] });
     expect(judge()).toBe(before);
     keys.set("openai", "sk-text", "alice", false);
     expect(judge()).toBe("gpt-6-luna");
+  });
+
+  it("keeps a chosen judge but does not use it with a key that lacks it", () => {
+    const keys = new RoomAiCredentials();
+    const judge = (env = {}) => resolveAiFeatureSettings({}, "answers", keys.effectiveFeatureSettings(env));
+    const choose = (model: string) => keys.configureFeature("answers", { model }, "host", true);
+    const solOnly = { textModels: ["gpt-6.1-sol"] };
+    keys.set("openai", "sk-sol-only", "host", true, {}, solOnly);
+    expect(() => choose("gpt-6-luna")).toThrow("can't use that model");
+    keys.set("openai", "sk-text", "host", true);
+    choose("gpt-6-luna");
+    expect(judge()).toMatchObject({ model: "gpt-6-luna", enabled: true });
+    keys.set("openai", "sk-sol-only", "host", true, {}, solOnly);
+    expect(judge()).toMatchObject({ model: "gpt-6-luna", enabled: false });
+    expect(judge({ OPENAI_API_KEY: "sk-deployment" }).enabled).toBe(true);
+    keys.configureFeature("answers", { model: "gpt-6-luna", enabled: false, timeoutMs: 4_000 }, "host", true);
+    expect(judge()).toMatchObject({ model: "gpt-6-luna", enabled: false, timeoutMs: 4_000 });
+    expect(() => keys.configureFeature("answers", { enabled: true }, "host", true)).toThrow("can't use that model");
+    keys.set("openai", "sk-text", "host", true);
+    keys.configureFeature("answers", { enabled: true }, "host", true);
+    expect(judge()).toMatchObject({ model: "gpt-6-luna", enabled: true });
   });
 
   it("stores audio-only room keys without an automatic text selection", async () => {
@@ -300,7 +323,7 @@ describe("room AI credentials", () => {
     expect(model("minutes")).toBe("gpt-6-luna");
     expect(model("questions")).toBe("gpt-6-luna");
     expect(model("minutes", { OPENAI_API_KEY: "sk-deployment" })).toBe("gpt-6.1-sol");
-    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModels: [] });
     keys.set("anthropic", "sk-ant-second", "alice", false);
     expect(model("minutes")).toBe("claude-sonnet-5-5");
   });

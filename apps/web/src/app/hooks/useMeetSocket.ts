@@ -1992,6 +1992,12 @@ export function useMeetSocket({
       if (!screenStream || !videoTrack) {
         return false;
       }
+      if (
+        !options.replaceCurrent &&
+        screenProducerRef.current?.closed === false
+      ) {
+        return true;
+      }
 
       const transport = producerTransportRef.current;
       if (!transport || transport.closed) {

@@ -1,3 +1,4 @@
+import pageCaret from "../pageCaret.generated.json" with { type: "json" };
 import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
@@ -287,7 +288,7 @@ export class KitesurfPage {
         this.sessionId = attached.sessionId;
         await Promise.all([
             this.call("Page.enable", {}, nothing),
-            this.call("Page.addScriptToEvaluateOnNewDocument", { source: ONE_VIEW_SCRIPT }, nothing),
+            this.call("Page.addScriptToEvaluateOnNewDocument", { source: `${ONE_VIEW_SCRIPT}\n${pageCaret}` }, nothing),
             this.browserCall("Target.setDiscoverTargets", { discover: true }, nothing),
             this.resize(this.size),
         ]);

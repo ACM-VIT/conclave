@@ -279,6 +279,14 @@ describe("the keyboard", () => {
     expect(controls).toEqual(["forward"]);
   });
 
+  it("deletes back to the start of the line with Command and Backspace on a Mac", () => {
+    expect(key("keydown", "Backspace", { metaKey: true }).defaultPrevented).toBe(true);
+    expect(sent).toMatchObject([
+      { action: "down", key: "Backspace", modifiers: 10 },
+      { action: "up", key: "Backspace" },
+    ]);
+  });
+
   it("leaves the browser its own shortcuts", () => {
     for (const init of [{ metaKey: true }, { metaKey: true, shiftKey: true }]) {
       expect(key("keydown", "t", init).defaultPrevented).toBe(false);
