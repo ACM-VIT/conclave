@@ -30,6 +30,7 @@ let listener: FrameListener | null;
 let isHidden: boolean;
 let onFailed: ReturnType<typeof vi.fn<() => void>>;
 let stop: () => void;
+let stage: { width: number; height: number };
 
 const link = {
   watch: (onFrame: FrameListener) => {
@@ -53,7 +54,10 @@ beforeEach(() => {
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (isHidden ? "hidden" : "visible"));
   listener = null;
   onFailed = vi.fn();
+  stage = { width: 700, height: 400 };
+  vi.stubGlobal("devicePixelRatio", 2);
   frame = document.createElement("div");
+  vi.spyOn(frame, "getBoundingClientRect").mockImplementation(() => stage as DOMRect);
   stop = showPagePicture({
     frame,
     link,
@@ -79,6 +83,17 @@ it("tells the server what became of each frame", () => {
   FakeWorker.last.say({ type: "drawn", id: ids[0], isDrawn: true });
   FakeWorker.last.say({ type: "drawn", id: ids[1], isDrawn: false });
   expect(answers).toEqual([["first", true], ["second", false]]);
+});
+
+it("asks for as many pixels as the screen has, before the first frame and after a resize", () => {
+  const looks = () => FakeWorker.last.orders.filter((order) => order.type === "look");
+  expect(FakeWorker.last.orders[1]).toEqual({ type: "look", room: { width: 1400, height: 800 }, closeUp: null });
+  stage = { width: 900, height: 500 };
+  window.dispatchEvent(new Event("resize"));
+  window.dispatchEvent(new Event("resize"));
+  vi.advanceTimersByTime(1_000);
+  expect(looks()).toHaveLength(2);
+  expect(looks()[1]).toMatchObject({ room: { width: 1800, height: 1000 } });
 });
 
 it("stops the frames of a tab nobody has looked at for a while and starts them again", () => {

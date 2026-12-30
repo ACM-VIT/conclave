@@ -1,15 +1,52 @@
+import type { SharedBrowserPageSize } from "@conclave/meeting-core/shared-browser";
 import {
   mixScenes,
   readSharedBrowserFrame,
   splitSharedBrowserBody,
   type SharedBrowserFrameHeader,
 } from "@conclave/meeting-core/shared-browser-frame";
+import { fitPage } from "./page-geometry";
+import type { PictureRoom } from "./painter-messages";
+import { cutScene, sceneSize, type SceneArea } from "./scene-area";
 import { SceneRenderer, type Picture } from "./scene-renderer";
 
 const LOAD_RETRY_DELAYS_MS = [500, 2_000];
 const FIRST_PICTURE_FONT_WAIT_MS = 1_500;
 const FONT_RETRY_MS = 15_000;
 const MAX_FAILED_DRAWS = 3;
+const MAX_PICTURE_SIDE = 4_096;
+const MAX_PICTURE_PIXELS = 8_000_000;
+const SMOOTH_DRAW_MS = 50;
+const MOVING_DETAIL = [1, 0.75, 0.5];
+const ROOM_TO_SHARPEN = 1.5;
+const SHARPEN_AFTER_MS = 200;
+
+export type PictureFrame = {
+  showPage: (picture: Picture, page: SharedBrowserPageSize) => void;
+  showCloseUp: (picture: Picture, area: SceneArea) => void;
+  hideCloseUp: () => void;
+};
+
+export type Look = { room: PictureRoom; closeUp: SceneArea | null };
+
+const pixelsIn = ({ width, height, scale }: SceneArea) => width * height * scale * scale;
+
+const withDetail = (area: SceneArea, detail: number): SceneArea => ({ ...area, scale: area.scale * detail });
+
+const wholePage = (page: SharedBrowserPageSize, room: PictureRoom): SceneArea => {
+  const { scale } = fitPage({ left: 0, top: 0, ...room }, page);
+  return {
+    left: 0,
+    top: 0,
+    ...page,
+    scale: Math.min(
+      scale,
+      MAX_PICTURE_SIDE / page.width,
+      MAX_PICTURE_SIDE / page.height,
+      Math.sqrt(MAX_PICTURE_PIXELS / (page.width * page.height)),
+    ),
+  };
+};
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -35,11 +72,17 @@ export class ScenePainter {
   private scene: { id: number; bytes: Uint8Array } | null = null;
   private work: Promise<unknown> = Promise.resolve();
   private failedDraws = 0;
+  private look: Look | null = null;
+  private shown: { scene: Uint8Array; scale: number } | null = null;
+  private msPerPixel = 0;
+  private detail = 1;
+  private isPlain = false;
+  private sharpenTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly assetsUrl: string,
     rendererSha256: string,
-    private readonly show: (picture: Picture) => void,
+    private readonly frame: PictureFrame,
   ) {
     this.renderer = WebAssembly.compileStreaming(
       load(new URL(`/browser/renderer/${rendererSha256}.wasm`, assetsUrl).href),
@@ -55,12 +98,17 @@ export class ScenePainter {
         if (isDrawn) this.failedDraws = 0;
         return isDrawn;
       } catch (error) {
-        this.scenes = null;
+        this.startOverPlainly();
         this.failedDraws += 1;
         if (this.failedDraws >= MAX_FAILED_DRAWS) throw error;
         return false;
       }
     });
+  }
+
+  lookAt(look: Look): void {
+    this.look = look;
+    this.drawAgain();
   }
 
   private enqueue<Result>(task: () => Promise<Result> | Result): Promise<Result> {
@@ -93,7 +141,61 @@ export class ScenePainter {
       this.addFonts(scenes);
     }
     this.scene = { id: header.sceneId, bytes };
-    return scenes.draw(bytes, this.show);
+    return this.draw(true);
+  }
+
+  private draw(isMoving: boolean): boolean {
+    const { scenes, scene } = this;
+    if (!scenes || !scene) return false;
+    const look = this.isPlain ? null : this.look;
+    clearTimeout(this.sharpenTimer);
+    const page = sceneSize(scene.bytes);
+    const whole = look ? wholePage(page, look.room) : { left: 0, top: 0, ...page, scale: 1 };
+    const closeUp = look?.closeUp ?? null;
+    this.detail = isMoving ? this.smoothDetail(pixelsIn(whole) + (closeUp ? pixelsIn(closeUp) : 0)) : 1;
+    if (this.detail < 1) this.sharpenTimer = setTimeout(() => this.drawAgain(), SHARPEN_AFTER_MS);
+    if (!this.drawPage(scenes, scene.bytes, withDetail(whole, this.detail))) return false;
+    if (!closeUp || !this.drawCloseUp(scenes, scene.bytes, withDetail(closeUp, this.detail))) this.frame.hideCloseUp();
+    return true;
+  }
+
+  private smoothDetail(pixels: number): number {
+    const isSmooth = (detail: number) => {
+      const isSharper = detail > this.detail;
+      return this.msPerPixel * pixels * detail ** 2 * (isSharper ? ROOM_TO_SHARPEN : 1) <= SMOOTH_DRAW_MS;
+    };
+    return MOVING_DETAIL.find(isSmooth) ?? Math.min(...MOVING_DETAIL);
+  }
+
+  private drawPage(scenes: SceneRenderer, scene: Uint8Array, area: SceneArea): boolean {
+    if (this.shown?.scene === scene && this.shown.scale === area.scale) return true;
+    const isDrawn = this.timed(area, () =>
+      scenes.draw(cutScene(scene, area) ?? scene, (picture) => this.frame.showPage(picture, sceneSize(scene))),
+    );
+    this.shown = isDrawn ? { scene, scale: area.scale } : null;
+    return isDrawn;
+  }
+
+  private drawCloseUp(scenes: SceneRenderer, scene: Uint8Array, area: SceneArea): boolean {
+    const cut = cutScene(scene, area);
+    return !!cut && this.timed(area, () => scenes.draw(cut, (picture) => this.frame.showCloseUp(picture, area)));
+  }
+
+  private timed(area: SceneArea, draw: () => boolean): boolean {
+    const startedAt = performance.now();
+    const isDrawn = draw();
+    const msPerPixel = (performance.now() - startedAt) / pixelsIn(area);
+    this.msPerPixel = this.msPerPixel === 0 ? msPerPixel : (this.msPerPixel + msPerPixel) / 2;
+    return isDrawn;
+  }
+
+  private drawAgain(): void {
+    this.enqueue(() => this.draw(false)).catch(() => this.startOverPlainly());
+  }
+
+  private startOverPlainly(): void {
+    this.scenes = null;
+    this.isPlain = true;
   }
 
   private nextScene(header: SharedBrowserFrameHeader, received: Uint8Array): Uint8Array | null {
@@ -139,7 +241,8 @@ export class ScenePainter {
   }
 
   private redrawWithNewFonts(): void {
-    const { scenes, scene } = this;
-    if (scenes && this.addFonts(scenes) && scene) scenes.draw(scene.bytes, this.show);
+    if (!this.scenes || !this.addFonts(this.scenes)) return;
+    this.shown = null;
+    this.draw(false);
   }
 }

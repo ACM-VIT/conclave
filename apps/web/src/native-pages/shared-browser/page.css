@@ -17,10 +17,14 @@ canvas {
   -webkit-tap-highlight-color: transparent;
 }
 
+.paper,
 canvas {
   position: absolute;
   left: 0;
   top: 0;
+}
+
+.paper {
   transform-origin: 0 0;
 }
 

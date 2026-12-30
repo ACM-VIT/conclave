@@ -3,6 +3,7 @@ import type { SharedBrowserLink } from "./page-link";
 import type { PainterNews, PainterOrder } from "./painter-messages";
 
 const KEEP_WATCHING_HIDDEN_MS = 15_000;
+const LOOK_AFTER_MS = 150;
 
 export type PagePictureOptions = {
   frame: HTMLElement;
@@ -38,6 +39,7 @@ export const showPagePicture = ({
   let lastFrame = 0;
   let stopWatching: (() => void) | null = null;
   let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
+  let lookTimer: ReturnType<typeof setTimeout> | undefined;
 
   const watch = () => {
     stopWatching ??= link.watch((message, onDrawn) => {
@@ -56,8 +58,22 @@ export const showPagePicture = ({
     if (document.visibilityState === "hidden") hiddenTimer = setTimeout(rest, KEEP_WATCHING_HIDDEN_MS);
     else watch();
   };
+  const look = () => {
+    const { width, height } = frame.getBoundingClientRect();
+    if (width === 0 || height === 0) return;
+    const room = { width: width * devicePixelRatio, height: height * devicePixelRatio };
+    order({ type: "look", room, closeUp: null }, []);
+  };
+  const lookSoon = () => {
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(look, LOOK_AFTER_MS);
+  };
+  const resizes = new ResizeObserver(lookSoon);
   const stop = () => {
     clearTimeout(hiddenTimer);
+    clearTimeout(lookTimer);
+    resizes.disconnect();
+    window.removeEventListener("resize", lookSoon);
     document.removeEventListener("visibilitychange", followVisibility);
     rest();
     painter.terminate();
@@ -77,6 +93,8 @@ export const showPagePicture = ({
       case "size":
         onSize({ width: news.width, height: news.height });
         return;
+      case "closeUp":
+        return;
       case "failed":
         fail();
     }
@@ -84,6 +102,9 @@ export const showPagePicture = ({
 
   const surface = canvas.transferControlToOffscreen();
   order({ type: "start", canvas: surface, assetsUrl, rendererSha256 }, [surface]);
+  look();
+  resizes.observe(frame);
+  window.addEventListener("resize", lookSoon);
   document.addEventListener("visibilitychange", followVisibility);
   followVisibility();
 

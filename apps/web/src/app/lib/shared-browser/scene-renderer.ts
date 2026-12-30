@@ -1,3 +1,5 @@
+import { askForSharperImages } from "./scene-images";
+
 const OP_PUT_RESOURCES = 1;
 const OP_PENDING_FONTS = 5;
 const OP_PUT_FONT = 6;
@@ -6,6 +8,7 @@ const OP_ABANDON_IMAGE = 9;
 const OP_DRAW = 14;
 
 const PICTURE_HEAD_BYTES = 8;
+const SHARP_IMAGE_BYTES = 24 * 1024 * 1024;
 const NOTHING = new Uint8Array();
 
 type RendererExports = {
@@ -22,12 +25,14 @@ const decoder = new TextDecoder();
 
 export class SceneRenderer {
   private readonly engine: RendererExports;
+  private sharpImageRoom = SHARP_IMAGE_BYTES;
 
   constructor(module: WebAssembly.Module) {
     this.engine = new WebAssembly.Instance(module).exports as RendererExports;
   }
 
   addResources(batch: Uint8Array): void {
+    this.sharpImageRoom -= askForSharperImages(batch, this.sharpImageRoom);
     this.call(OP_PUT_RESOURCES, batch);
     for (const image of this.askList<string>(OP_PENDING_IMAGES)) {
       this.call(OP_ABANDON_IMAGE, encoder.encode(image));
