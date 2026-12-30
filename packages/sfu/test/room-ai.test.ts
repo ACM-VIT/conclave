@@ -251,7 +251,9 @@ describe("room AI credentials", () => {
     const keys = new RoomAiCredentials();
     const judge = () => resolveAiFeatureSettings({}, "answers", keys.effectiveFeatureSettings({})).model;
     const before = judge();
-    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModels: [] });
+    expect(judge()).toBe(before);
+    keys.set("openai", "sk-sol-only", "alice", false, {}, { textModels: ["gpt-6.1-sol"] });
     expect(judge()).toBe(before);
     keys.set("openai", "sk-text", "alice", false);
     expect(judge()).toBe("gpt-6-luna");
@@ -300,7 +302,7 @@ describe("room AI credentials", () => {
     expect(model("minutes")).toBe("gpt-6-luna");
     expect(model("questions")).toBe("gpt-6-luna");
     expect(model("minutes", { OPENAI_API_KEY: "sk-deployment" })).toBe("gpt-6.1-sol");
-    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModel: null });
+    keys.set("openai", "sk-audio-only", "alice", false, {}, { textModels: [] });
     keys.set("anthropic", "sk-ant-second", "alice", false);
     expect(model("minutes")).toBe("claude-sonnet-5-5");
   });
