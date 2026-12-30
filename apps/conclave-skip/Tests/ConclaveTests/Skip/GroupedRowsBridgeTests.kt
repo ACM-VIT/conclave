@@ -94,6 +94,26 @@ class GroupedRowsBridgeTests {
         assertEquals(0, presses)
     }
 
+    @Test fun choosingAnAudioOutputMovesNoRow() {
+        val speaker = ConclaveAudioRouteRow(id = "speaker", kind = "speaker", name = "Speaker", selected = true)
+        val buds = ConclaveAudioRouteRow(id = "buds", kind = "bluetooth", name = "Buds", selected = false)
+        var rows by mutableStateOf(listOf(speaker, buds))
+        val chosen = mutableListOf<String>()
+        stage.show { AudioRouteList(rows, "routes", "Switching") { chosen += it.id } }
+        val tags = listOf("routes.speaker", "routes.buds")
+        val before = tags.map { stage.tagged(it).boundsInRoot }
+        assertEquals(listOf(true, false), tags.map { stage.tagged(it).config.getOrNull(SemanticsProperties.Selected) })
+        stage.press(stage.tagged("routes.buds"))
+        assertEquals(listOf("buds"), chosen)
+        rows = listOf(speaker, buds.copy(pending = true))
+        stage.settle()
+        assertEquals(before, tags.map { stage.tagged(it).boundsInRoot })
+        assertEquals("Switching", stage.tagged("routes.buds").config.getOrNull(SemanticsProperties.StateDescription))
+        rows = listOf(speaker.copy(selected = false), buds.copy(selected = true))
+        stage.settle()
+        assertEquals(before, tags.map { stage.tagged(it).boundsInRoot })
+    }
+
     @Test fun theTitleSitsBesideTheBackArrowOnEveryPage() {
         var page by mutableStateOf("Settings")
         var subtitle by mutableStateOf("")

@@ -7,24 +7,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.key
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -48,48 +40,17 @@ internal fun SettingsOutputPage(settings: SettingsPresenter, reservation: Paddin
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.output"), contentPadding = reservation) {
         groupedRows {
             row("routes", "routes") {
-                SettingsRouteRows(rows, switching) { id ->
-                    if (settings.requestRoute(id = id) == ControlTapResult.dispatched) {
+                AudioRouteList(rows, "settings.output.routes", switching) { chosen ->
+                    if (settings.requestRoute(id = chosen.id) == ControlTapResult.dispatched) {
                         haptics.gesture(FeedbackKind.selectionChanged)
-                        val chosen = rows.firstOrNull { it.id == id }
-                        if (chosen != null) {
-                            @Suppress("DEPRECATION")
-                            view.announceForAccessibility(chosen.name)
-                        }
+                        @Suppress("DEPRECATION")
+                        view.announceForAccessibility(chosen.name)
                     }
                 }
             }
         }
         item(key = "gap", contentType = "gap") { GroupedRowGap() }
         groupedRows { row("testSound", "action") { SettingsTestSoundItem(settings) } }
-    }
-}
-
-private fun settingsRouteIcon(kind: String): ImageVector = when (kind) {
-    "receiver" -> ConclaveIcons.PhoneInTalkFill1
-    "wired" -> ConclaveIcons.HeadphonesFill1
-    "speaker" -> ConclaveIcons.VolumeUpFill1
-    else -> conclaveRouteIcon(kind)
-}
-
-@Composable
-private fun SettingsRouteRows(rows: List<ConclaveAudioRouteRow>, switching: String, onSelect: (String) -> Unit) {
-    GroupedRowStack(Modifier.testTag("settings.output.routes").selectableGroup()) {
-        for (row in rows) {
-            key(row.id) {
-                val identifier = "settings.output.routes.${row.id}"
-                GroupedRow(
-                    Modifier.testTag(identifier).selectable(selected = row.selected, role = Role.RadioButton, onClick = { onSelect(row.id) })
-                        .semantics { if (row.pending) stateDescription = switching },
-                    leading = { GroupedRowIcon(settingsRouteIcon(row.kind)) },
-                    trailing = {
-                        Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                            if (row.pending) GroupedRowSpinner(shown = true) else RadioButton(selected = row.selected, onClick = null)
-                        }
-                    },
-                ) { GroupedRowText(row.name, identifier) }
-            }
-        }
     }
 }
 

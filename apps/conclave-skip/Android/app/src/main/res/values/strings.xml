@@ -484,7 +484,6 @@
     <string name="pm_mic_restricted">Microphone access is restricted on this device.</string>
     <string name="pm_audio">Audio</string>
     <string name="pm_choose_audio">Choose audio output</string>
-    <string name="pm_state_selected">Selected</string>
     <string name="pm_name">Name</string>
     <string name="pm_your_name">Your name</string>
     <string name="pm_switch">Switch</string>

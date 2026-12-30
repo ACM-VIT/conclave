@@ -60,6 +60,8 @@ internal val ColorScheme.groupedRow: Color get() = if (isLight) surfaceContainer
 
 internal val ColorScheme.groupedRowTile: Color get() = if (isLight) surfaceContainerHighest else surfaceBright
 
+internal val ColorScheme.groupedRowSheet: Color get() = if (isLight) background else surfaceContainerLow
+
 internal val ColorScheme.switchOffTrack: Color get() = if (isLight) surfaceDim else outlineVariant
 
 internal fun ColorScheme.dimmed(color: Color, enabled: Boolean): Color =
