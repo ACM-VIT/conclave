@@ -15,6 +15,9 @@ final class PipPictureStack: UIView {
     var pictureRatio = 0.0 { didSet { if pictureRatio != oldValue { setNeedsLayout() } } }
     var onChange: ((PipPictureLane) -> Void)? = nil
 
+    override var frame: CGRect { didSet { if frame.size != oldValue.size { layoutIfNeeded() } } }
+    override var bounds: CGRect { didSet { if bounds.size != oldValue.size { layoutIfNeeded() } } }
+
     init() {
         super.init(frame: .zero)
         isUserInteractionEnabled = false
@@ -133,6 +136,7 @@ final class PipPictureLane {
         receiving = nil
         isReceiving = true
         pictureSize = .zero
+        view.setPictureRatio(0)
         #if canImport(WebRTC)
         sink.detach()
         sink.renderer.startOver()
@@ -146,6 +150,7 @@ final class PipPictureLane {
         #endif
         if size == pictureSize { return }
         pictureSize = size
+        if size.height > 0 { view.setPictureRatio(size.width / size.height) }
         onChange?()
     }
 
