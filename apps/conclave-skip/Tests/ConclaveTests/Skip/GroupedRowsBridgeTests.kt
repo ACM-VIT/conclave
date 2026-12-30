@@ -1,0 +1,124 @@
+package conclave.module
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TopAppBarScrollBehavior
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.state.ToggleableState
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@OptIn(ExperimentalMaterial3Api::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE, sdk = [28])
+class GroupedRowsBridgeTests {
+    private val stage by lazy { ComposeTestStage() }
+
+    @After fun dispose() = stage.close()
+
+    @Test fun aRowIsRoundWhereItsGroupStartsAndEnds() {
+        val items = listOf("header", "a", "b", "c", "gap", "alone", "footer", "last")
+        val edges = items.indices.map { groupedRowEdges(items, it) { item -> item !in setOf("header", "gap", "footer") } }
+        assertNull(edges[0])
+        assertEquals(GroupedRowEdges(first = true, last = false), edges[1])
+        assertEquals(GroupedRowEdges(first = false, last = false), edges[2])
+        assertEquals(GroupedRowEdges(first = false, last = true), edges[3])
+        assertNull(edges[4])
+        assertEquals(GroupedRowEdges(first = true, last = true), edges[5])
+        assertEquals(GroupedRowEdges(first = true, last = true), edges[7])
+    }
+
+    @Test fun theRowAndItsSwitchAreTwoTargetsWithTheirOwnNames() {
+        var opened = 0
+        val changes = mutableListOf<Boolean>()
+        stage.show {
+            GroupedSplitSwitchRow("Chat assistant", "GPT-6.1 Sol", checked = true, identifier = "use", icon = ConclaveIcons.AutoAwesomeFill1,
+                onClick = { opened += 1 }, onCheckedChange = { changes += it })
+        }
+        val row = stage.tagged("use")
+        val switch = stage.tagged("use.switch")
+        assertEquals(Role.Button, row.config.getOrNull(SemanticsProperties.Role))
+        assertEquals(listOf("Chat assistant", "GPT-6.1 Sol"), row.config.getOrNull(SemanticsProperties.Text)?.map { it.text })
+        assertEquals(Role.Switch, switch.config.getOrNull(SemanticsProperties.Role))
+        assertEquals(listOf("Chat assistant"), switch.config.getOrNull(SemanticsProperties.ContentDescription))
+        assertEquals(ToggleableState.On, switch.config.getOrNull(SemanticsProperties.ToggleableState))
+        val least = 48 * stage.density
+        for (target in listOf(row, switch)) {
+            assertTrue(target.boundsInRoot.height >= least)
+            assertTrue(target.boundsInRoot.width >= least)
+        }
+        assertTrue("the two targets do not overlap", row.boundsInRoot.right <= switch.boundsInRoot.left)
+        stage.press(row)
+        assertEquals(1, opened)
+        assertTrue(changes.isEmpty())
+        stage.press(switch)
+        assertEquals(1, opened)
+        assertEquals(listOf(false), changes)
+    }
+
+    @Test fun savingShowsOnTheRowWithoutMovingAnything() {
+        var saving by mutableStateOf(false)
+        var presses = 0
+        stage.show {
+            Column {
+                GroupedSplitSwitchRow("Live notes", "OpenAI", checked = saving, identifier = "split", icon = ConclaveIcons.DescriptionFill1,
+                    onClick = {}, pending = saving, onCheckedChange = { presses += 1 })
+                GroupedSwitchRow("Lock meeting", saving, "switch", pending = saving, pendingState = "Updating") { presses += 1 }
+                GroupedActionRow("Mute everyone", "action", { presses += 1 }, pending = saving)
+            }
+        }
+        val tags = listOf("split", "split.switch", "switch", "action")
+        val before = tags.map { stage.tagged(it).boundsInRoot }
+        saving = true
+        stage.settle()
+        assertEquals(before, tags.map { stage.tagged(it).boundsInRoot })
+        assertEquals("Updating", stage.tagged("switch").config.getOrNull(SemanticsProperties.StateDescription))
+        for (tag in tags.drop(1)) {
+            val node = stage.tagged(tag)
+            assertTrue("$tag waits for the answer", node.config.getOrNull(SemanticsProperties.Disabled) != null)
+            assertTrue("$tag says that it waits", node.config.getOrNull(SemanticsProperties.StateDescription) != null)
+        }
+        assertFalse("the details stay open to a tap", stage.tagged("split").config.getOrNull(SemanticsProperties.Disabled) != null)
+        assertEquals(0, presses)
+    }
+
+    @Test fun theTitleShrinksIntoTheBarAndANewPageStartsWithItOpen() {
+        var page by mutableStateOf("Settings")
+        var scroll: TopAppBarScrollBehavior? = null
+        stage.show {
+            val current = rememberPageTitleScroll(page)
+            scroll = current
+            ConclavePageTitleBar(page, current, navigationIcon = {}, modifier = Modifier.testTag("bar"),
+                expandedModifier = Modifier.testTag("large"), collapsedModifier = Modifier.testTag("small"))
+        }
+        val density = stage.density
+        val open = stage.tagged("bar").boundsInRoot.height
+        assertTrue(open > 64 * density + 1)
+        assertEquals("Settings", stage.tagged("large").config.getOrNull(SemanticsProperties.Text)?.single()?.text)
+        assertTrue("only one title is read out", stage.nodes().none { it.config.getOrNull(SemanticsProperties.TestTag) == "small" })
+        scroll!!.nestedScrollConnection.onPreScroll(Offset(0f, -2000f), NestedScrollSource.UserInput)
+        stage.settle()
+        assertEquals(64 * density, stage.tagged("bar").boundsInRoot.height, 1f)
+        assertEquals("Settings", stage.tagged("small").config.getOrNull(SemanticsProperties.Text)?.single()?.text)
+        page = "General"
+        stage.settle()
+        assertEquals(open, stage.tagged("bar").boundsInRoot.height, 1f)
+        assertEquals("General", stage.tagged("large").config.getOrNull(SemanticsProperties.Text)?.single()?.text)
+    }
+}

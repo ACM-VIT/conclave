@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -33,6 +31,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -125,6 +125,7 @@ internal fun InCallPage(
     hideMiniTileWithIme: Boolean = false,
     isNested: Boolean = false,
     onBack: (() -> Unit)? = null,
+    largeTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.(reservation: PaddingValues) -> Unit,
 ) {
@@ -157,18 +158,32 @@ internal fun InCallPage(
     val sidePaneSides = WindowInsetsSides.Top + WindowInsetsSides.End + WindowInsetsSides.Bottom
     val navigation = inCallPageNavigation(variant, isNested)
     val navigate: () -> Unit = if (navigation == InCallPageNavigation.Back && onBack != null) onBack else onClose
+    val titleScroll = if (largeTitle) rememberPageTitleScroll(title) else null
     HostingTheme(inCall = appearance == PanelAppearance.inCall) {
         Scaffold(
-            modifier = Modifier.fillMaxSize().imePadding().testTag("panel.page")
+            modifier = Modifier.fillMaxSize().imePadding()
+                .then(if (titleScroll != null) Modifier.nestedScroll(titleScroll.nestedScrollConnection) else Modifier).testTag("panel.page")
                 .semantics { paneTitle = title; isTraversalGroup = true },
             contentWindowInsets = if (sidePane) WindowInsets.safeDrawing.only(sidePaneSides) else WindowInsets.safeDrawing,
             snackbarHost = { if (!hasComposer) snackbarHost() },
             topBar = {
-                TopAppBar(
+                val barInsets = if (sidePane) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End)
+                    else TopAppBarDefaults.windowInsets
+                val focusedTitle = Modifier.testTag("panel.title").focusRequester(titleFocus).focusable()
+                if (titleScroll != null) {
+                    ConclavePageTitleBar(
+                        title = title,
+                        scroll = titleScroll,
+                        navigationIcon = { PanelNavigationIcon(title, navigation, navigate) },
+                        expandedModifier = focusedTitle,
+                        collapsedModifier = Modifier.testTag("panel.title"),
+                        windowInsets = barInsets,
+                        actions = actions,
+                    )
+                } else TopAppBar(
                     title = {
                         Column {
-                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.testTag("panel.title").focusRequester(titleFocus).focusable().semantics { heading() })
+                            Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = focusedTitle.semantics { heading() })
                             if (!subtitle.isNullOrEmpty()) {
                                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.testTag(subtitleIdentifier))
@@ -177,18 +192,15 @@ internal fun InCallPage(
                     },
                     navigationIcon = { PanelNavigationIcon(title, navigation, navigate) },
                     actions = actions,
-                    windowInsets = if (sidePane) TopAppBarDefaults.windowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.End)
-                        else TopAppBarDefaults.windowInsets,
+                    windowInsets = barInsets,
                 )
             },
         ) { insets ->
 
             val edgeToEdgeBottom = lazyList && !hasComposer
-            val bottomInset = if (edgeToEdgeBottom) insets.calculateBottomPadding() else 0.dp
-            val bodyPadding = if (edgeToEdgeBottom) {
-                PaddingValues(start = insets.calculateStartPadding(layoutDirection), top = insets.calculateTopPadding(),
-                    end = insets.calculateEndPadding(layoutDirection), bottom = 0.dp)
-            } else insets
+            val scaffoldBottom by remember(insets) { derivedStateOf { insets.calculateBottomPadding() } }
+            val bottomInset = if (edgeToEdgeBottom) scaffoldBottom else 0.dp
+            val bodyPadding = if (edgeToEdgeBottom) remember(insets) { PaddingAboveBottom(insets) } else insets
 
             val tileClearance = if (tileVisible) miniTileReservationDp(landscape, true).dp else 0.dp
             val reservation = inCallPageReservation(contentMode, landscape, tileVisible && !hasComposer, hasComposer, bottomInset)
@@ -199,7 +211,9 @@ internal fun InCallPage(
                     )) {
                         if (lazyList) {
                             Column(Modifier.fillMaxSize().testTag("panel.body")) {
-                                content(PaddingValues(top = reservation.top, bottom = reservation.bottom + composerClearance))
+                                PageTitleContent(titleScroll, title) {
+                                    content(PaddingValues(top = reservation.top, bottom = reservation.bottom + composerClearance))
+                                }
                             }
                         } else {
                             Column(
