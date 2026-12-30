@@ -397,6 +397,7 @@ final class TranscriptService {
             state.errorMessage = nil
         }
 
+        if type.hasPrefix("qa."), let id = envelope["id"] as? String { sentRequests.removeValue(forKey: id) }
         if Self.notesTextTypes.contains(type) && !state.notes.isRunning { return }
         switch type {
         case "snapshot":

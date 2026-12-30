@@ -58,6 +58,7 @@ private struct AIConsentSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .presentationDetents([.height(contentHeight)])
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
         .presentationDragIndicator(.visible)
         .modifier(AIConsentSheetSizing())
         .task { isTitleFocused = true }

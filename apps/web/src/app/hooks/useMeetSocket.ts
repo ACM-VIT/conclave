@@ -9100,8 +9100,19 @@ export function useMeetSocket({
                     const nextReactions = snapshot.reactions?.length
                       ? snapshot.reactions
                       : undefined;
-                    if (message.reactions === nextReactions) return message;
-                    return { ...message, reactions: nextReactions };
+                    const { isMissingFromRoom } =
+                      message as AssistantChatMessage;
+                    if (
+                      message.reactions === nextReactions &&
+                      !isMissingFromRoom
+                    ) {
+                      return message;
+                    }
+                    return {
+                      ...message,
+                      reactions: nextReactions,
+                      isMissingFromRoom: false,
+                    };
                   });
 
                   const seen = new Set(

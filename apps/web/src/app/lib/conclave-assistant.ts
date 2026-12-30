@@ -103,6 +103,7 @@ export interface AssistantChatMessage extends ChatMessage {
   tasks?: AssistantTask[];
   toolApproval?: AssistantToolApproval;
   removal?: AssistantRemoval;
+  isMissingFromRoom?: boolean;
 }
 
 export const mergeAssistantTask = (
@@ -134,10 +135,12 @@ export const completeAssistantTasks = (
 
 export const messagesForAi = (messages: ChatMessage[]): ChatMessage[] =>
   messages.filter((message) => {
-    const { removal, assistantStatus } = message as AssistantChatMessage;
+    const { removal, assistantStatus, isMissingFromRoom } =
+      message as AssistantChatMessage;
     return (
       isConfirmedPublicMessage(message) &&
       !removal &&
+      !isMissingFromRoom &&
       assistantStatus !== "streaming"
     );
   });
