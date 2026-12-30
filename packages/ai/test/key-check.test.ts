@@ -23,11 +23,18 @@ describe("provider key check", () => {
     ["sarvam", "fixture", 502, "unreachable"],
     ["cloudflare", "0123456789:fixture", 503, "unreachable"],
     ["typesafe", "fixture", 302, "unreachable"],
+    ["sarvam", "fixture", 404, "unreachable"],
+    ["sarvam", "fixture", 405, "unreachable"],
+    ["cloudflare", "0123456789:fixture", 405, "unreachable"],
+    ["typesafe", "fixture", 404, "unreachable"],
+    ["typesafe", "fixture", 405, "unreachable"],
     ["openai", "sk-fixture", 403, "accepted"],
     ["anthropic", "sk-ant-fixture", 429, "accepted"],
     ["sarvam", "fixture", 400, "accepted"],
     ["sarvam", "fixture", 429, "accepted"],
     ["cloudflare", "0123456789:fixture", 200, "accepted"],
+    ["cloudflare", "0123456789:fixture", 429, "accepted"],
+    ["typesafe", "fixture", 429, "accepted"],
     ["typesafe", "fixture", 200, "accepted"],
   ] as const)("%s %s answering %i is %s", async (provider, apiKey, status, result) => {
     answer(status);
