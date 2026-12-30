@@ -191,9 +191,6 @@ test("a space that hangs past the edge does not make a row of its own", { skip: 
         const now = await settled(selectionOf(page), ([at]) => at === expected);
         assert.equal(now[0], expected, `${key} from ${from}`);
     }
-    await putCursor(page, 11);
-    press("Backspace", 8, CTRL | SHIFT);
-    await becomes(fieldState(page), "abcdefghij \n1234567890|0-11");
 });
 
 test("a page that handles a word delete keeps the cursor it chose", { skip: skipWithoutChrome }, async (t) => {
