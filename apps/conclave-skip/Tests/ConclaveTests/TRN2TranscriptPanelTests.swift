@@ -137,7 +137,7 @@ struct TRN2TranscriptPanelTests {
         let viewOnly = fixture(.viewOnly).presenter.snapshot
         #expect(viewOnly.body == .startCard && viewOnly.isViewOnly && !viewOnly.offersStart && viewOnly.blurb == .viewOnly)
         let takeover = fixture(.takeover).presenter.snapshot
-        #expect(takeover.startKind == .takeover && takeover.offersStart && takeover.blurb == .takeoverBringKey)
+        #expect(takeover.startKind == .takeover && takeover.offersStart && takeover.blurb == .none)
         let controller = fixture(.liveController).presenter.snapshot
         #expect(controller.body == .content && controller.status == .live && controller.host == .you)
         #expect(controller.canPause && controller.canStop && controller.tabs == [.transcript, .ask, .minutes])
@@ -292,9 +292,8 @@ struct TRN2TranscriptPanelTests {
         presenter.select(.minutes)
         presenter.select(.ask)
         #expect(presenter.drafts.ask == "half a question")
-        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk-test", sarvam: "")
         presenter.panelDidClose()
-        #expect(presenter.drafts.ask == "half a question" && presenter.drafts.typedKeys == .none, "keys clear on close")
+        #expect(presenter.drafts.ask == "half a question")
     }
 
     @Test func minutesSectionsStatusAndRefresh() throws {
@@ -343,37 +342,37 @@ struct TRN2TranscriptPanelTests {
         #expect(minutes.contains("## Action Items") && minutes.contains("- Send the deck to the design group (Avery Lee - Friday)"))
     }
 
-    @Test func keyCoverageFollowsTheWebStartCard() {
-        func keys(known: Bool = true, openAI: Bool, sarvam: Bool) -> TranscriptKeys {
-            TranscriptKeys.make(isKnown: known, workerHasOpenAI: openAI, workerHasSarvam: sarvam, room: AIConsentFixtures.room,
-                                qaModel: "gpt-5.6-luna")
-        }
-        let onlySarvam = keys(openAI: false, sarvam: true)
-        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(known: false, openAI: true, sarvam: true)) == .unknown)
-        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(openAI: true, sarvam: false)) == .covered)
-        #expect(TranscriptKeyPolicy.coverage(picked: .sarvam, keys: onlySarvam) == .sarvamNeedsOpenAI)
-        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: onlySarvam) == .needsKeys)
-        #expect(!TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: " ", sarvam: "")))
-        #expect(TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: "sk", sarvam: "")))
-        let options = TranscriptKeyPolicy.options(picked: .sarvam, assistantModel: "gpt-5.6-luna", keys: onlySarvam,
-                                                  typed: TranscriptTypedKeys(openAI: "sk", sarvam: "unused"))
-        #expect(options.apiKey == nil && options.assistantApiKey == "sk" && options.transcriptModel == "saaras:v3"
-                && options.qaModel == "gpt-5.6-luna")
-        #expect(TranscriptKeyPolicy.optionsStartExpanded(.needsKeys) && !TranscriptKeyPolicy.optionsStartExpanded(.covered))
-    }
-
-    @Test func startUsesTheOptionsAndClearsTheKeys() {
+    @Test func startGoesOutAtOnceWhenEveryKeyIsThere() {
         let driver = fixture(.idle)
         let presenter = driver.presenter
-        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk", sarvam: "")
-        #expect(presenter.start(options: TranscriptStartOptions()))
-        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live && presenter.drafts.typedKeys == .none)
+        #expect(presenter.start())
+        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live)
         #expect(presenter.announcement?.kind == .started)
         let takeover = fixture(.takeover)
-        #expect(takeover.presenter.start(options: TranscriptStartOptions(apiKey: "sk")))
+        #expect(takeover.presenter.start())
         #expect(takeover.presenter.callLog == ["takeover"])
         let relay = fixture(.relayUnavailable)
-        #expect(!relay.presenter.start(options: TranscriptStartOptions()) && relay.presenter.callLog.isEmpty)
+        #expect(!relay.presenter.start() && relay.presenter.callLog.isEmpty)
+    }
+
+    @Test func startingAgainAfterSomeoneElsesNotesAsksForAKeyAndCarriesOn() async throws {
+        let keys = RoomAIPresenter()
+        keys.applyRoom(RoomAIState())
+        keys.perform = { _ in RoomAIConfigureResponse(state: RoomAIState(openai: RoomAIKey(source: "room", ownerId: "me")), error: nil) }
+        let driver = TranscriptFixtureDriver(fixture: .liveFollower,
+                                             presenter: TranscriptPresenter(aiConsent: AIConsentFixtures.accepted(), roomAI: keys))
+        driver.state.applyCapabilities(start: true, takeover: true, stop: false, ask: true)
+        driver.state.applyProviderKeyAvailability(openAI: false, sarvam: false)
+        driver.state.sessionStatus = "ended"
+        let transcript = driver.presenter
+        #expect(transcript.snapshot.status == .ended && transcript.snapshot.offersStart)
+        #expect(!transcript.start() && transcript.callLog.isEmpty)
+        let request = try #require(keys.request(on: .transcript))
+        request.editor.editKey("sk-abcdefghijklmnop")
+        await keys.addRequestedKey()
+        #expect(keys.request == nil && transcript.callLog.isEmpty, "the sheet closes first")
+        keys.requestDidClose()
+        #expect(transcript.callLog == ["start"])
     }
 
     @Test func liveNotesFailedPublishesOncePerSession() {
@@ -559,7 +558,7 @@ struct TRN2TranscriptPanelTests {
         #expect(AskRowPolicy.state(status: .streaming, answer: "x", isUnsent: false, isTimedOut: true, settledError: false) == .timedOut)
         #expect(AskRowPolicy.state(status: .error, answer: "", isUnsent: true, isTimedOut: false, settledError: false) == .notSent)
         #expect(TranscriptTab.allCases.count == 3 && StopPhase.allCases.count == 4 && RecapPhase.allCases.count == 4
-                && KeyCoverage.allCases.count == 4 && AskRowState.allCases.count == 6 && MinutesSection.allCases.count == 6)
+                && AskRowState.allCases.count == 6 && MinutesSection.allCases.count == 6)
     }
 }
 #endif

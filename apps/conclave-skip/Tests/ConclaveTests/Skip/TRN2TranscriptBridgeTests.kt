@@ -198,8 +198,7 @@ class TRN2TranscriptBridgeTests {
         val names = mutableListOf<String>()
         for (tab in TranscriptTab.allCases) names.add(TranscriptCopy.tab(tab))
         for (kind in TranscriptStartKind.allCases) { names.add(TranscriptCopy.startTitle(kind)); names.add(TranscriptCopy.startButton(kind)) }
-        for (blurb in TranscriptBlurb.allCases) names.add(TranscriptCopy.blurb(blurb))
-        for (coverage in KeyCoverage.allCases) names.add(TranscriptCopy.coverage(coverage))
+        for (blurb in TranscriptBlurb.allCases) TranscriptCopy.blurb(blurb)?.let { names.add(it) }
         for (status in TranscriptStatusKind.allCases) TranscriptCopy.status(status)?.let { names.add(it) }
         for (host in TranscriptHostKind.allCases) TranscriptCopy.host(host)?.let { names.add(it) }
         for (issue in TranscriptIssue.allCases) TranscriptCopy.issue(issue)?.let { names.add(it) }

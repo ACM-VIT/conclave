@@ -7,9 +7,6 @@
     "%@ (You)" : {
       "extractionState" : "manual"
     },
-    "%@ API Key" : {
-      "extractionState" : "manual"
-    },
     "%@ Is Running" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -157,6 +154,9 @@
     "%@ joined the stage." : {
       "extractionState" : "manual"
     },
+    "%@ key" : {
+      "extractionState" : "manual"
+    },
     "%@ leaves the stage and keeps watching as an attendee. They can’t rejoin as a panelist while webinar mode is on." : {
       "extractionState" : "manual"
     },
@@ -217,9 +217,6 @@
       "extractionState" : "manual"
     },
     "%@ tapped, %@" : {
-      "extractionState" : "manual"
-    },
-    "%@ times" : {
       "extractionState" : "manual"
     },
     "%@ turned off by another host." : {
@@ -680,9 +677,6 @@
     "A blocked guest can still join from another device." : {
       "extractionState" : "manual"
     },
-    "A headset or car audio can also change the microphone." : {
-      "extractionState" : "manual"
-    },
     "A host is here" : {
       "extractionState" : "manual"
     },
@@ -712,6 +706,13 @@
     },
     "Add details" : {
       "extractionState" : "manual"
+    },
+    "Add key" : {
+      "extractionState" : "manual"
+    },
+    "Added by you" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "AI" : {
       "extractionState" : "manual"
@@ -816,16 +817,10 @@
     "Add a Name" : {
       "extractionState" : "manual"
     },
-    "Add an OpenAI key for answers and notes." : {
-      "extractionState" : "manual"
-    },
     "Add to Calendar" : {
       "extractionState" : "manual"
     },
     "Add to Queue" : {
-      "extractionState" : "manual"
-    },
-    "Add your key to continue." : {
       "extractionState" : "manual"
     },
     "Add your name" : {
@@ -861,9 +856,6 @@
     "Allow Chat" : {
       "extractionState" : "manual"
     },
-    "Allow Guests" : {
-      "extractionState" : "manual"
-    },
     "Allow Participants to Turn On Video" : {
       "extractionState" : "manual"
     },
@@ -880,9 +872,6 @@
       "extractionState" : "manual"
     },
     "Allowed" : {
-      "extractionState" : "manual"
-    },
-    "Allowed people skip the waiting room, even when the meeting is locked. Blocked people can’t join and are removed if they’re here." : {
       "extractionState" : "manual"
     },
     "Almost There" : {
@@ -924,9 +913,6 @@
       "extractionState" : "manual"
     },
     "Answered by %@" : {
-      "extractionState" : "manual"
-    },
-    "Anyone with the old link can no longer join. You’ll get a new link to share." : {
       "extractionState" : "manual"
     },
     "App" : {
@@ -1373,9 +1359,6 @@
     "Captions" : {
       "extractionState" : "manual"
     },
-    "Captions show on the stage while live notes are on. To change how captions look, open Settings, then Accessibility, then Subtitles & Captioning." : {
-      "extractionState" : "manual"
-    },
     "Captions will appear here." : {
       "extractionState" : "manual"
     },
@@ -1421,9 +1404,6 @@
       "extractionState" : "manual"
     },
     "Change Your Name" : {
-      "extractionState" : "manual"
-    },
-    "Changes apply to an active share right away." : {
       "extractionState" : "manual"
     },
     "Character Counter %lld %lld" : {
@@ -1475,9 +1455,6 @@
           }
         }
       }
-    },
-    "Chat and Messages" : {
-      "extractionState" : "manual"
     },
     "Chat cleared" : {
       "extractionState" : "manual"
@@ -1757,7 +1734,7 @@
     "Clapping Hands" : {
       "extractionState" : "manual"
     },
-    "Clear Link" : {
+    "Clear" : {
       "extractionState" : "manual"
     },
     "Clear Names" : {
@@ -1873,9 +1850,6 @@
     "Conclave answered: %@" : {
       "extractionState" : "manual"
     },
-    "Conclave can go below this when your connection or device is under pressure." : {
-      "extractionState" : "manual"
-    },
     "Conclave can post a recap of the meeting to chat before the call ends." : {
       "extractionState" : "manual"
     },
@@ -1909,12 +1883,6 @@
       "extractionState" : "manual"
     },
     "Connection Lost" : {
-      "extractionState" : "manual"
-    },
-    "Connection Quality" : {
-      "extractionState" : "manual"
-    },
-    "Connection details aren’t available right now." : {
       "extractionState" : "manual"
     },
     "Connection interrupted" : {
@@ -2196,9 +2164,6 @@
     "Create Your Voice" : {
       "extractionState" : "manual"
     },
-    "Creates a file without names, messages or meeting codes that you can send to support." : {
-      "extractionState" : "manual"
-    },
     "Creating" : {
       "extractionState" : "manual"
     },
@@ -2217,17 +2182,10 @@
     "Custom" : {
       "extractionState" : "manual"
     },
-    "Custom Link" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
     "Dark" : {
       "extractionState" : "manual"
     },
     "Data Saver" : {
-      "extractionState" : "manual"
-    },
-    "Data Saver is on, so video is sent at up to 360p." : {
       "extractionState" : "manual"
     },
     "Decisions" : {
@@ -2561,6 +2519,18 @@
     "Following live" : {
       "extractionState" : "manual"
     },
+    "For chat, notes, voice and games" : {
+      "extractionState" : "manual"
+    },
+    "For chat, written notes and games" : {
+      "extractionState" : "manual"
+    },
+    "For judging game answers" : {
+      "extractionState" : "manual"
+    },
+    "For notes in Indian languages" : {
+      "extractionState" : "manual"
+    },
     "Force Opaque Controls" : {
       "extractionState" : "manual"
     },
@@ -2588,7 +2558,7 @@
     "Full-Quality Bitrate" : {
       "extractionState" : "manual"
     },
-    "Gain affects this test only. The replay doesn’t include noise suppression." : {
+    "Get a key" : {
       "extractionState" : "manual"
     },
     "Get answers drawn from everything that’s been said so far." : {
@@ -2638,13 +2608,7 @@
     "General" : {
       "extractionState" : "manual"
     },
-    "Generating…" : {
-      "extractionState" : "manual"
-    },
     "Gesture Route" : {
-      "extractionState" : "manual"
-    },
-    "Get notified about private messages and mentions while you’re in another app." : {
       "extractionState" : "manual"
     },
     "Get ready" : {
@@ -3220,6 +3184,9 @@
     "Listening for the Room" : {
       "extractionState" : "manual"
     },
+    "Listens with %@" : {
+      "extractionState" : "manual"
+    },
     "Live" : {
       "extractionState" : "manual"
     },
@@ -3305,9 +3272,6 @@
       "extractionState" : "manual"
     },
     "Lock App Editing" : {
-      "extractionState" : "manual"
-    },
-    "Lock Attendees" : {
       "extractionState" : "manual"
     },
     "Lock Editing" : {
@@ -3521,9 +3485,6 @@
     "Long shot" : {
       "extractionState" : "manual"
     },
-    "Low bandwidth. Audio is being prioritized." : {
-      "extractionState" : "manual"
-    },
     "Low time" : {
       "extractionState" : "manual"
     },
@@ -3594,16 +3555,10 @@
     "Maximum Tiles" : {
       "extractionState" : "manual"
     },
-    "Measuring your connection" : {
-      "extractionState" : "manual"
-    },
     "Measuring…" : {
       "extractionState" : "manual"
     },
     "Media Type" : {
-      "extractionState" : "manual"
-    },
-    "Meeting Access" : {
       "extractionState" : "manual"
     },
     "Meeting Code or Link" : {
@@ -3634,9 +3589,6 @@
       "extractionState" : "manual"
     },
     "Message Everyone" : {
-      "extractionState" : "manual"
-    },
-    "Message Notifications" : {
       "extractionState" : "manual"
     },
     "Message from %@: %@" : {
@@ -3723,9 +3675,6 @@
       "extractionState" : "manual"
     },
     "Mirror My Video" : {
-      "extractionState" : "manual"
-    },
-    "Mirroring changes only your view. Data Saver lowers the video you send and receive." : {
       "extractionState" : "manual"
     },
     "Missed" : {
@@ -3858,6 +3807,10 @@
     "Needs %lld players" : {
       "extractionState" : "manual"
     },
+    "Needs a key" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
     "Needs Attention" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -3867,9 +3820,6 @@
       "generatesSymbol" : false
     },
     "Network interrupted" : {
-      "extractionState" : "manual"
-    },
-    "New Code" : {
       "extractionState" : "manual"
     },
     "New meeting" : {
@@ -3940,9 +3890,6 @@
     "No clock" : {
       "extractionState" : "manual"
     },
-    "No data yet" : {
-      "extractionState" : "manual"
-    },
     "No dismissed questions." : {
       "extractionState" : "manual"
     },
@@ -3964,12 +3911,6 @@
     "No one here yet" : {
       "extractionState" : "manual"
     },
-    "No one is blocked." : {
-      "extractionState" : "manual"
-    },
-    "No one is on the allow list." : {
-      "extractionState" : "manual"
-    },
     "No one is watching yet. Share the webinar link to invite viewers." : {
       "extractionState" : "manual"
     },
@@ -3983,9 +3924,6 @@
       "extractionState" : "manual"
     },
     "Noise Suppression" : {
-      "extractionState" : "manual"
-    },
-    "Noise suppression applies to your microphone in the meeting. The test follows it." : {
       "extractionState" : "manual"
     },
     "Non-text, needs 3" : {
@@ -4039,9 +3977,6 @@
       "extractionState" : "manual"
     },
     "Notice sent" : {
-      "extractionState" : "manual"
-    },
-    "Notices appear at the top of everyone’s screen for 60 seconds." : {
       "extractionState" : "manual"
     },
     "Notifications" : {
@@ -4152,9 +4087,6 @@
     "Open to all" : {
       "extractionState" : "manual"
     },
-    "OpenAI Key for Ask and Minutes" : {
-      "extractionState" : "manual"
-    },
     "Opening %@" : {
       "extractionState" : "manual"
     },
@@ -4226,9 +4158,6 @@
       "extractionState" : "manual"
     },
     "Panelists" : {
-      "extractionState" : "manual"
-    },
-    "Participant Media" : {
       "extractionState" : "manual"
     },
     "Participants" : {
@@ -4316,9 +4245,6 @@
     "Personal" : {
       "extractionState" : "manual"
     },
-    "Personal voices aren’t available in the app yet. Messages use the system voice." : {
-      "extractionState" : "manual"
-    },
     "Phase" : {
       "extractionState" : "manual"
     },
@@ -4372,9 +4298,6 @@
     "Photos can be up to 6 MB." : {
       "extractionState" : "manual"
     },
-    "Photos in Chat" : {
-      "extractionState" : "manual"
-    },
     "Picks are sent to the host to approve." : {
       "extractionState" : "manual"
     },
@@ -4405,9 +4328,6 @@
     "Play Voice Message" : {
       "extractionState" : "manual"
     },
-    "Play Voice Messages" : {
-      "extractionState" : "manual"
-    },
     "Playback, seeking and the queue. Off means host only." : {
       "extractionState" : "manual"
     },
@@ -4415,9 +4335,6 @@
       "extractionState" : "manual"
     },
     "Playing" : {
-      "extractionState" : "manual"
-    },
-    "Plays for everyone when you send a voice message." : {
       "extractionState" : "manual"
     },
     "Plus Points %lld" : {
@@ -4494,9 +4411,6 @@
     "Private" : {
       "extractionState" : "manual"
     },
-    "Private Messages" : {
-      "extractionState" : "manual"
-    },
     "Private message" : {
       "extractionState" : "manual"
     },
@@ -4522,9 +4436,6 @@
       "extractionState" : "manual"
     },
     "Public Access" : {
-      "extractionState" : "manual"
-    },
-    "Public access lets people watch from the webinar link. Lock attendees stops new attendees from joining. Attendee Q&A lets attendees ask questions." : {
       "extractionState" : "manual"
     },
     "Put It to a Vote" : {
@@ -4705,9 +4616,6 @@
     "Record Voice" : {
       "extractionState" : "manual"
     },
-    "Record about a minute of speech to make a voice that sounds like you." : {
-      "extractionState" : "manual"
-    },
     "Record and Replay" : {
       "extractionState" : "manual"
     },
@@ -4773,6 +4681,10 @@
     },
     "Remove Image" : {
       "extractionState" : "manual"
+    },
+    "Remove key" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Remove Link Preview" : {
       "extractionState" : "manual"
@@ -4878,9 +4790,6 @@
     "Resolution" : {
       "extractionState" : "manual"
     },
-    "Restore Recommended Settings" : {
-      "extractionState" : "manual"
-    },
     "Results" : {
       "extractionState" : "manual"
     },
@@ -4891,9 +4800,6 @@
       "extractionState" : "manual"
     },
     "Resume Notes" : {
-      "extractionState" : "manual"
-    },
-    "Resume with Conclave’s shared key." : {
       "extractionState" : "manual"
     },
     "Resumed at %@" : {
@@ -4930,17 +4836,6 @@
       "extractionState" : "manual"
     },
     "Room Code" : {
-      "extractionState" : "manual"
-    },
-    "Rotate Link" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "Rotate Link…" : {
-      "extractionState" : "manual",
-      "generatesSymbol" : false
-    },
-    "Rotate Webinar Link?" : {
       "extractionState" : "manual"
     },
     "Round %lld Results" : {
@@ -4982,9 +4877,6 @@
     "Save" : {
       "extractionState" : "manual"
     },
-    "Save Link" : {
-      "extractionState" : "manual"
-    },
     "Saved" : {
       "extractionState" : "manual"
     },
@@ -4992,9 +4884,6 @@
       "extractionState" : "manual"
     },
     "Scores and progress are lost for everyone." : {
-      "extractionState" : "manual"
-    },
-    "Screen Share Quality" : {
       "extractionState" : "manual"
     },
     "Screen sharing isn’t allowed on this device." : {
@@ -5164,16 +5053,10 @@
     "Share Photo" : {
       "extractionState" : "manual"
     },
-    "Share Quality" : {
-      "extractionState" : "manual"
-    },
     "Share Screen" : {
       "extractionState" : "manual"
     },
     "Share Webinar Link" : {
-      "extractionState" : "manual"
-    },
-    "Share this link with people who should watch. Rotating it stops the old link from working." : {
       "extractionState" : "manual"
     },
     "Shared Browser" : {
@@ -5186,9 +5069,6 @@
       "extractionState" : "manual"
     },
     "Shared by %@" : {
-      "extractionState" : "manual"
-    },
-    "Shares sound from apps that allow it. Your call audio is never included." : {
       "extractionState" : "manual"
     },
     "Sharing" : {
@@ -5210,9 +5090,6 @@
       "extractionState" : "manual"
     },
     "Show Chat" : {
-      "extractionState" : "manual"
-    },
-    "Show Chat Previews" : {
       "extractionState" : "manual"
     },
     "Show Full Video" : {
@@ -5269,9 +5146,6 @@
     "Sign Out…" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "Sign in to create a personal voice for voice messages. Until then, messages use the system voice." : {
-      "extractionState" : "manual"
     },
     "Sign in to join" : {
       "extractionState" : "manual"
@@ -5366,9 +5240,6 @@
     "Sound for Raised Hands" : {
       "extractionState" : "manual"
     },
-    "Sounds play only on this device." : {
-      "extractionState" : "manual"
-    },
     "Spam or scam" : {
       "extractionState" : "manual"
     },
@@ -5400,9 +5271,6 @@
       "extractionState" : "manual"
     },
     "Standard" : {
-      "extractionState" : "manual"
-    },
-    "Standard Voice" : {
       "extractionState" : "manual"
     },
     "Standings" : {
@@ -5646,12 +5514,6 @@
     "Terms of Use" : {
       "extractionState" : "manual"
     },
-    "Test" : {
-      "extractionState" : "manual"
-    },
-    "Test Gain" : {
-      "extractionState" : "manual"
-    },
     "Text Size" : {
       "extractionState" : "manual"
     },
@@ -5830,9 +5692,6 @@
       "extractionState" : "manual"
     },
     "The word was %@" : {
-      "extractionState" : "manual"
-    },
-    "These details describe your connection only." : {
       "extractionState" : "manual"
     },
     "They can’t join this meeting. If they’re here, they’re removed now." : {
@@ -6044,9 +5903,6 @@
     "Turning Off Cameras…" : {
       "extractionState" : "manual"
     },
-    "Turning these off also mutes microphones or stops cameras that are on. Hosts aren’t affected." : {
-      "extractionState" : "manual"
-    },
     "Turns off the video you send and receive in this call. Your camera stays off until you turn it on." : {
       "extractionState" : "manual"
     },
@@ -6118,9 +5974,6 @@
     "Unmute Browser Audio" : {
       "extractionState" : "manual"
     },
-    "Unmute to test your microphone." : {
-      "extractionState" : "manual"
-    },
     "Unmute your microphone" : {
       "extractionState" : "manual"
     },
@@ -6190,9 +6043,6 @@
     "Usage: /tts followed by your message" : {
       "extractionState" : "manual"
     },
-    "Use 3 to 32 lowercase letters, numbers or hyphens." : {
-      "extractionState" : "manual"
-    },
     "Use 40 characters or fewer." : {
       "extractionState" : "manual"
     },
@@ -6203,9 +6053,6 @@
       "extractionState" : "manual"
     },
     "Used the shared browser" : {
-      "extractionState" : "manual"
-    },
-    "User Key or Email" : {
       "extractionState" : "manual"
     },
     "Using the shared browser" : {
@@ -6270,9 +6117,6 @@
     "Voice" : {
       "extractionState" : "manual"
     },
-    "Voice Isolation and Wide Spectrum are set by the system." : {
-      "extractionState" : "manual"
-    },
     "Voice Message" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -6327,9 +6171,6 @@
       "extractionState" : "manual"
     },
     "Voice messages will use the system voice." : {
-      "extractionState" : "manual"
-    },
-    "Voices You Hear" : {
       "extractionState" : "manual"
     },
     "Vote" : {
@@ -6407,17 +6248,6 @@
     "Watching" : {
       "extractionState" : "manual"
     },
-    "Watching Count %lld %lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld / %lld"
-          }
-        }
-      }
-    },
     "We Hit a Snag" : {
       "extractionState" : "manual"
     },
@@ -6445,13 +6275,7 @@
     "Webinar Ended" : {
       "extractionState" : "manual"
     },
-    "Webinar Link" : {
-      "extractionState" : "manual"
-    },
     "Webinar Mode" : {
-      "extractionState" : "manual"
-    },
-    "Webinar Settings" : {
       "extractionState" : "manual"
     },
     "Webinar Waiting Count %lld" : {
@@ -6478,9 +6302,6 @@
       }
     },
     "Webinar link unavailable." : {
-      "extractionState" : "manual"
-    },
-    "Webinar mode lets people watch from the webinar link without joining the call." : {
       "extractionState" : "manual"
     },
     "Website" : {
@@ -6883,6 +6704,9 @@
     "Write a Convincing Lie" : {
       "extractionState" : "manual"
     },
+    "Writes with %@" : {
+      "extractionState" : "manual"
+    },
     "Yawn" : {
       "extractionState" : "manual"
     },
@@ -6920,9 +6744,6 @@
       "extractionState" : "manual"
     },
     "You haven’t asked anything yet." : {
-      "extractionState" : "manual"
-    },
-    "You hear this for speakers without a personal voice." : {
       "extractionState" : "manual"
     },
     "You lost a heart" : {
@@ -7041,19 +6862,7 @@
     "Your camera pauses while you're outside Conclave." : {
       "extractionState" : "manual"
     },
-    "Your connection is a little unstable." : {
-      "extractionState" : "manual"
-    },
-    "Your connection is struggling. Quality is reduced automatically." : {
-      "extractionState" : "manual"
-    },
     "Your connection is very poor. Audio may cut out." : {
-      "extractionState" : "manual"
-    },
-    "Your connection looks good." : {
-      "extractionState" : "manual"
-    },
-    "Your key is only used for this meeting." : {
       "extractionState" : "manual"
     },
     "Your microphone is paused in the meeting while you record." : {
@@ -7330,58 +7139,16 @@
     "your current meeting" : {
       "extractionState" : "manual"
     },
-    "Anyone with the link can join" : {
-      "extractionState" : "manual"
-    },
-    "Ask for a Code to Join" : {
-      "extractionState" : "manual"
-    },
-    "Code" : {
-      "extractionState" : "manual"
-    },
     "Conclave invite code: %@" : {
-      "extractionState" : "manual"
-    },
-    "Current Code" : {
-      "extractionState" : "manual"
-    },
-    "Everyone who joins needs this code, even with the meeting link." : {
       "extractionState" : "manual"
     },
     "Generate a Code" : {
       "extractionState" : "manual"
     },
-    "Invite Code Is On" : {
-      "extractionState" : "manual"
-    },
     "Join my Conclave meeting: %@\nInvite code: %@" : {
       "extractionState" : "manual"
     },
-    "New people wait until a host lets them in" : {
-      "extractionState" : "manual"
-    },
-    "People enter a code to join" : {
-      "extractionState" : "manual"
-    },
-    "People who aren’t signed in can join" : {
-      "extractionState" : "manual"
-    },
-    "Save New Code" : {
-      "extractionState" : "manual"
-    },
     "Share Code" : {
-      "extractionState" : "manual"
-    },
-    "Short codes are easier to read out and type." : {
-      "extractionState" : "manual"
-    },
-    "The current code was set earlier or by another host. Set a new one to see and share it." : {
-      "extractionState" : "manual"
-    },
-    "Turn Off Invite Code…" : {
-      "extractionState" : "manual"
-    },
-    "Turn On Invite Code" : {
       "extractionState" : "manual"
     },
     "Turn Off the Invite Code?" : {
@@ -7406,21 +7173,6 @@
       "extractionState" : "manual"
     },
     "Muted for you" : {
-      "extractionState" : "manual"
-    },
-    "Ask Attendees for a Code" : {
-      "extractionState" : "manual"
-    },
-    "Attendees need this code to watch, even with the webinar link." : {
-      "extractionState" : "manual"
-    },
-    "Attendee Code Is On" : {
-      "extractionState" : "manual"
-    },
-    "Turn On Attendee Code" : {
-      "extractionState" : "manual"
-    },
-    "Turn Off Attendee Code…" : {
       "extractionState" : "manual"
     },
     "Conclave attendee code: %@" : {
@@ -7483,6 +7235,225 @@
       "extractionState" : "manual"
     },
     "The voice assistant is on. What you say, your name, the chat and live notes are sent to %@." : {
+      "extractionState" : "manual"
+    },
+    "AI Providers" : {
+      "extractionState" : "manual"
+    },
+    "Access" : {
+      "extractionState" : "manual"
+    },
+    "Account ID" : {
+      "extractionState" : "manual"
+    },
+    "Add" : {
+      "extractionState" : "manual"
+    },
+    "Added" : {
+      "extractionState" : "manual"
+    },
+    "Added by %@" : {
+      "extractionState" : "manual"
+    },
+    "Added by You" : {
+      "extractionState" : "manual"
+    },
+    "Allow Images" : {
+      "extractionState" : "manual"
+    },
+    "Allow Private Messages" : {
+      "extractionState" : "manual"
+    },
+    "Allow Reactions" : {
+      "extractionState" : "manual"
+    },
+    "Allow Voice Messages" : {
+      "extractionState" : "manual"
+    },
+    "Anything using it stops for everyone." : {
+      "extractionState" : "manual"
+    },
+    "Attendee Link" : {
+      "extractionState" : "manual"
+    },
+    "Attendees can’t watch without this code." : {
+      "extractionState" : "manual"
+    },
+    "Block Guests" : {
+      "extractionState" : "manual"
+    },
+    "Change Code" : {
+      "extractionState" : "manual"
+    },
+    "Chat Assistant" : {
+      "extractionState" : "manual"
+    },
+    "Chat Previews" : {
+      "extractionState" : "manual"
+    },
+    "Check the account ID and the key." : {
+      "extractionState" : "manual"
+    },
+    "Checking" : {
+      "extractionState" : "manual"
+    },
+    "Couldn’t save. Try again." : {
+      "extractionState" : "manual"
+    },
+    "Data Saver is on." : {
+      "extractionState" : "manual"
+    },
+    "Email or User Key" : {
+      "extractionState" : "manual"
+    },
+    "Everyone here can use it until the meeting ends. Your account pays." : {
+      "extractionState" : "manual"
+    },
+    "Everyone in the Meeting" : {
+      "extractionState" : "manual"
+    },
+    "Game Questions" : {
+      "extractionState" : "manual"
+    },
+    "Have Messages Read Aloud" : {
+      "extractionState" : "manual"
+    },
+    "Included" : {
+      "extractionState" : "manual"
+    },
+    "Just You" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Key" : {
+      "extractionState" : "manual"
+    },
+    "Keys" : {
+      "extractionState" : "manual"
+    },
+    "Listens With" : {
+      "extractionState" : "manual"
+    },
+    "Message Privately" : {
+      "extractionState" : "manual"
+    },
+    "Model" : {
+      "extractionState" : "manual"
+    },
+    "Needs a Key" : {
+      "extractionState" : "manual"
+    },
+    "New people can’t join without this code." : {
+      "extractionState" : "manual"
+    },
+    "No One" : {
+      "extractionState" : "manual"
+    },
+    "No names, messages or meeting codes" : {
+      "extractionState" : "manual"
+    },
+    "Not Set Up" : {
+      "extractionState" : "manual"
+    },
+    "On for Everyone" : {
+      "extractionState" : "manual"
+    },
+    "Paste your %@ key" : {
+      "extractionState" : "manual"
+    },
+    "People Can" : {
+      "extractionState" : "manual"
+    },
+    "Play Automatically" : {
+      "extractionState" : "manual"
+    },
+    "Private Messages and Mentions" : {
+      "extractionState" : "manual"
+    },
+    "Quality" : {
+      "extractionState" : "manual"
+    },
+    "React" : {
+      "extractionState" : "manual"
+    },
+    "Remove Key" : {
+      "extractionState" : "manual"
+    },
+    "Remove the %@ Key?" : {
+      "extractionState" : "manual"
+    },
+    "Replace Link" : {
+      "extractionState" : "manual"
+    },
+    "Replace Link…" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Replace the Link?" : {
+      "extractionState" : "manual"
+    },
+    "Screen Sharing" : {
+      "extractionState" : "manual"
+    },
+    "Send Images" : {
+      "extractionState" : "manual"
+    },
+    "Sound" : {
+      "extractionState" : "manual"
+    },
+    "Stop New Attendees" : {
+      "extractionState" : "manual"
+    },
+    "That isn’t a key from %@." : {
+      "extractionState" : "manual"
+    },
+    "That key is from %@." : {
+      "extractionState" : "manual"
+    },
+    "The current link will stop working." : {
+      "extractionState" : "manual"
+    },
+    "Turn Off…" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Turn On" : {
+      "extractionState" : "manual"
+    },
+    "Turn On Video" : {
+      "extractionState" : "manual"
+    },
+    "Type a Code" : {
+      "extractionState" : "manual"
+    },
+    "Type a New Code" : {
+      "extractionState" : "manual"
+    },
+    "Use a key from %@." : {
+      "extractionState" : "manual"
+    },
+    "Voice Assistant" : {
+      "extractionState" : "manual"
+    },
+    "Writes With" : {
+      "extractionState" : "manual"
+    },
+    "%lld here now" : {
+      "extractionState" : "manual"
+    },
+    "Get Link" : {
+      "extractionState" : "manual"
+    },
+    "Link Ending" : {
+      "extractionState" : "manual"
+    },
+    "That didn’t work. Try again." : {
+      "extractionState" : "manual"
+    },
+    "Use 3 or more letters, numbers or hyphens." : {
+      "extractionState" : "manual"
+    },
+    "Unmute to Test" : {
       "extractionState" : "manual"
     },
     "Address: %@" : {

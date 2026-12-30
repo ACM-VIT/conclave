@@ -73,7 +73,8 @@ SEMANTICS_EVIDENCE = {
 }
 COUNTS = {'concepts': 36, 'material_names': 48, 'artwork': 54, 'bindings': 58, 'sf_literals': 50}
 MIRRORED = ('arrow_back.fill0', 'send.fill1')
-ADDITIVE_24PX = {'auto_awesome.fill0': '1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796'}
+ADDITIVE_24PX = {'auto_awesome.fill0': '1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796',
+                 'auto_awesome.fill1': '74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47'}
 ROLES = ('button', 'switch', 'checkbox', 'status', 'decorative')
 LABELED_ROLES = ('button', 'switch', 'checkbox')
 FILL_BASES = ('requirement', 'derived_requirement', 'recommendation')

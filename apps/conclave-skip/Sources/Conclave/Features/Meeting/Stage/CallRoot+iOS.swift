@@ -42,6 +42,7 @@ struct CallRoot: View {
             StageCanvas(stage: stage, renderers: renderers, chrome: chromeVisibility)
                 .modifier(StageCoverReader(panels: shell.panels, adapter: panelHost, window: window))
                 .peopleStageConfirmations(people)
+                .modifier(AIKeySheetHost(roomAI: shell.roomAI, host: .stage))
                 .modifier(AIConsentSheetHost(consent: shell.aiConsent, host: .stage))
                 .accessibilitySortPriority(3)
 

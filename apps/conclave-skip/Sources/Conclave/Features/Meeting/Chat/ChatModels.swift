@@ -405,6 +405,13 @@ struct ChatReturnedMessage: Equatable {
     let replyRowId: String
 }
 
+struct ChatHeldQuestion: Equatable {
+    let callSession: Int
+    let draftKey: String
+    let text: String
+    let request: ChatCommandRequest
+}
+
 struct ChatAgreedPhoto: Equatable {
     let caption: String
     let draftKey: String

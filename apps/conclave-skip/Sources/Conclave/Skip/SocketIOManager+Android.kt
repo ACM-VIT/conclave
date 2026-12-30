@@ -1353,6 +1353,16 @@ internal class SocketIOManager {
         return JSONDecoder().decode(RoomAISettingsResponse::class, from = data).state
     }
 
+    internal suspend fun configureRoomAI(request: RoomAIConfigureRequest): RoomAIConfigureResponse {
+        val data = emitAllowingServerError(RoomAIConfigureRequest.event, request)
+        return JSONDecoder().decode(RoomAIConfigureResponse::class, from = data)
+    }
+
+    internal suspend fun loadAIModels(request: RoomAICatalogsRequest): RoomAICatalogsResponse {
+        val data = emitAllowingServerError(RoomAICatalogsRequest.event, request)
+        return JSONDecoder().decode(RoomAICatalogsResponse::class, from = data)
+    }
+
     internal suspend fun submitReport(request: ReportSubmitRequest): ReportSubmitResponse {
         if (!isConnected) throw ErrorException("Socket not connected")
         val data = emitAllowingServerError(ReportSubmitRequest.event, request)

@@ -1,25 +1,19 @@
 package conclave.module
 
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -27,35 +21,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
 
 private val AccessFieldMaxWidth = 440.dp
 
@@ -66,11 +61,7 @@ internal class HostCodePageModel(
     val knownCode: String,
     val saving: Boolean,
     val savedToken: Int,
-    val introTitle: String,
-    val introBody: String,
-    val onTitle: String,
-    val turnOn: String,
-    val turnOff: String,
+    val consequence: String,
     val copyLabel: String,
     val shareText: (String) -> String,
 )
@@ -87,11 +78,7 @@ internal fun InviteCodePage(people: PeoplePresenter, reservation: PaddingValues,
         knownCode = host.knownInviteCode,
         saving = snapshot.inviteCodePhase == HostFieldPhase.sending,
         savedToken = snapshot.inviteCodeSavedSerial,
-        introTitle = conclaveString("hst_code_intro_title"),
-        introBody = conclaveString("hst_code_intro_body"),
-        onTitle = conclaveString("hst_code_on_title"),
-        turnOn = conclaveString("hst_code_turn_on"),
-        turnOff = conclaveString("hst_remove_code"),
+        consequence = conclaveString("hst_code_consequence"),
         copyLabel = conclaveString("hst_invite_code"),
         shareText = { code ->
             val link = people.stage.layout.meetingLink
@@ -117,7 +104,6 @@ internal fun HostCodePage(
 ) {
     val snapshot = people.host.snapshot
     val context = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
     val tag = model.tag
     val blocked = snapshot.blockedReason != MeetingBlockedReason.none.rawValue
     val status = HostInviteCodePolicy.status(requiresCode = model.requiresCode, knownCode = model.knownCode)
@@ -140,23 +126,11 @@ internal fun HostCodePage(
     }
     val reason = hostReasonOf(context, snapshot.blockedReason)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(16.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
             .testTag(model.pageTag),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        when (status) {
-            HostInviteCodeStatus.off -> Column(Modifier.widthIn(max = AccessFieldMaxWidth), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                ConclaveText(model.introTitle, line = "$tag.intro.title", style = MaterialTheme.typography.titleMedium)
-                ConclaveText(model.introBody, line = "$tag.intro.body", style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant)
-            }
-            HostInviteCodeStatus.onKnown -> HostCodeCurrentCard(model, snackbar)
-            HostInviteCodeStatus.onUnknown -> HostCodeCard {
-                ConclaveText(model.onTitle, line = "$tag.on.title", style = MaterialTheme.typography.titleMedium)
-                ConclaveText(conclaveString("hst_code_unknown"), line = "$tag.unknown",
-                    style = MaterialTheme.typography.bodyMedium, color = scheme.onSurfaceVariant)
-            }
-        }
+        if (status == HostInviteCodeStatus.onKnown) HostCodeCurrentCard(model, snackbar)
         OutlinedTextField(
             value = text,
             onValueChange = {
@@ -166,7 +140,7 @@ internal fun HostCodePage(
             modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth).testTag("$tag.field"),
             enabled = !model.saving && !blocked,
             label = {
-                ConclaveText(conclaveString(if (status == HostInviteCodeStatus.off) "hst_code_label" else "hst_new_code"),
+                ConclaveText(conclaveString(if (status == HostInviteCodeStatus.off) "hst_type_code" else "hst_type_new_code"),
                     line = "$tag.field.label")
             },
             trailingIcon = {
@@ -178,45 +152,30 @@ internal fun HostCodePage(
                     Icon(ConclaveIcons.RefreshFill0, contentDescription = conclaveString("hst_code_generate"))
                 }
             },
-            supportingText = { ConclaveText(reason ?: conclaveString("hst_code_hint"), line = "$tag.field.footer") },
+            supportingText = { ConclaveText(reason ?: model.consequence, line = "$tag.field.footer") },
             singleLine = true,
             textStyle = MaterialTheme.typography.bodyLarge.monospaced(),
             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false,
                 keyboardType = KeyboardType.Ascii, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (canSave) save() else keyboard?.hide() }),
         )
-        Button(
-            onClick = { save() },
-            enabled = canSave,
-            modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth).heightIn(min = 52.dp).testTag("$tag.save"),
-        ) {
-            if (model.saving) {
-                CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = scheme.onPrimary)
-            } else {
-                ConclaveText(if (status == HostInviteCodeStatus.off) model.turnOn else conclaveString("hst_code_save_new"),
-                    line = "$tag.save")
-            }
-        }
+        ConclaveButton(
+            title = conclaveString(if (status == HostInviteCodeStatus.off) "hst_turn_on" else "hst_change_code"),
+            role = ConclaveButtonRole.Primary, identifier = "$tag.save", onClick = { save() },
+            modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth), enabled = canSave, pending = model.saving,
+        )
         if (status != HostInviteCodeStatus.off) {
-            TextButton(
-                onClick = onClear,
-                enabled = !model.saving && !blocked,
-                colors = ButtonDefaults.textButtonColors(contentColor = scheme.error),
-                modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth).heightIn(min = 48.dp).testTag("$tag.remove"),
-            ) { ConclaveText(model.turnOff, line = "$tag.remove") }
+            ConclaveButton(title = conclaveString("hst_turn_off"), role = ConclaveButtonRole.Destructive, identifier = "$tag.remove",
+                onClick = onClear, modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth),
+                enabled = !model.saving && !blocked)
         }
     }
 }
 
 @Composable
 private fun HostCodeCard(content: @Composable ColumnScope.() -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = scheme.surfaceContainer,
-        border = BorderStroke(1.dp, scheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth),
-    ) {
+    Surface(shape = GroupedRowGroupShape, color = MaterialTheme.colorScheme.groupedRow,
+        modifier = Modifier.fillMaxWidth().widthIn(max = AccessFieldMaxWidth)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = content)
     }
 }
@@ -224,14 +183,11 @@ private fun HostCodeCard(content: @Composable ColumnScope.() -> Unit) {
 @Composable
 private fun HostCodeCurrentCard(model: HostCodePageModel, snackbar: SnackbarHostState) {
     val context = LocalContext.current
-    val scheme = MaterialTheme.colorScheme
     val scope = rememberCoroutineScope()
     val haptics = rememberConclaveHaptics()
     val tag = model.tag
     val code = model.knownCode
     HostCodeCard {
-        ConclaveText(conclaveString("hst_code_current"), line = "$tag.current.label",
-            style = MaterialTheme.typography.labelLarge, color = scheme.onSurfaceVariant)
         ConclaveText(code, line = "$tag.current.value",
             style = MaterialTheme.typography.headlineMedium.monospaced().copy(letterSpacing = 3.sp),
             modifier = Modifier.testTag("$tag.current"))
@@ -256,7 +212,7 @@ private fun HostCodeCurrentCard(model: HostCodePageModel, snackbar: SnackbarHost
     }
 }
 
-internal enum class AccessItemKind { Field, Buttons, Footer, Loading, Header, Empty, Allowed, Blocked }
+internal enum class AccessItemKind { Field, Buttons, Loading, Header, Empty, Allowed, Blocked }
 
 internal data class AccessListItem(val key: String, val kind: AccessItemKind, val value: String = "")
 
@@ -264,7 +220,6 @@ internal fun accessListItems(access: HostAccessSummary): List<AccessListItem> {
     val items = mutableListOf<AccessListItem>()
     items.add(AccessListItem("field", AccessItemKind.Field))
     items.add(AccessListItem("buttons", AccessItemKind.Buttons))
-    items.add(AccessListItem("footer", AccessItemKind.Footer))
     val loading = access.isRefreshing && access.allowedCount == 0 && access.blockedCount == 0
     if (loading) items.add(AccessListItem("loading", AccessItemKind.Loading))
     items.add(AccessListItem("h:allowed", AccessItemKind.Header, "allowed"))
@@ -301,7 +256,9 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
         modifier = Modifier.fillMaxSize().testTag("host.page.accessList"),
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = reservation) {
-            items(items, key = { it.key }, contentType = { it.kind }) { item ->
+            groupedItems(items, key = { it.key }, contentType = { it.kind }, isRow = {
+                it.kind == AccessItemKind.Empty || it.kind == AccessItemKind.Allowed || it.kind == AccessItemKind.Blocked
+            }) { item ->
                 when (item.kind) {
                     AccessItemKind.Field -> OutlinedTextField(
                         value = keyDraft,
@@ -309,7 +266,7 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
                             keyDraft = it
                             host.drafts.accessKey = it
                         },
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth()
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth()
                             .widthIn(max = AccessFieldMaxWidth).testTag("host.access.field"),
                         enabled = !blocked,
                         label = { ConclaveText(conclaveString("hst_key_label"), line = "host.access.field.label") },
@@ -336,21 +293,19 @@ internal fun AccessListPage(people: PeoplePresenter, reservation: PaddingValues,
                             ConclaveText(conclaveString("hst_block"), line = "host.access.block")
                         }
                     }
-                    AccessItemKind.Footer -> ConclaveSectionFooter(text = conclaveString("hst_list_footer"), identifier = "host.access.footer")
                     AccessItemKind.Loading -> ConclaveLoadingStatus(identifier = "host.access.loading",
                         label = conclaveString("hst_access_loading"))
                     AccessItemKind.Header -> if (item.value == "allowed") {
-                        ConclaveSectionHeader(title = conclaveString("hst_allowed"), identifier = "host.access.allowed.header",
-                            count = access.allowedCount)
+                        GroupedRowHeader(title = conclaveString("hst_allowed"), identifier = "host.access.allowed.header",
+                            count = access.allowedCount.takeIf { it > 0 })
                     } else {
-                        ConclaveSectionHeader(title = conclaveString("hst_blocked"), identifier = "host.access.blocked.header",
-                            count = access.blockedCount)
+                        GroupedRowHeader(title = conclaveString("hst_blocked"), identifier = "host.access.blocked.header",
+                            count = access.blockedCount.takeIf { it > 0 })
                     }
-                    AccessItemKind.Empty -> ConclaveText(
-                        conclaveString(if (item.value == "allowed") "hst_allowed_empty" else "hst_blocked_empty"),
-                        line = "host.access.${item.value}.empty", color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    )
+                    AccessItemKind.Empty -> GroupedRow {
+                        ConclaveText(conclaveString("hst_no_one"), line = "host.access.${item.value}.empty",
+                            style = groupedRowTitleStyle, color = scheme.onSurfaceVariant)
+                    }
                     AccessItemKind.Allowed -> AccessKeyRow(
                         title = accessTitle(item.value, access),
                         supporting = if (access.lockedAllowed.contains(item.value)) conclaveString("hst_also_locked") else null,
@@ -385,20 +340,12 @@ private fun AccessKeyRow(
     title: String, supporting: String?, actionLabel: String, pending: Boolean, enabled: Boolean, identifier: String,
     onAction: () -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.key") },
-        supportingContent = if (supporting == null) null else { { ConclaveText(supporting, line = "$identifier.value") } },
-        trailingContent = {
-            if (pending) {
-                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-            } else {
-                IconButton(onClick = onAction, enabled = enabled, modifier = Modifier.testTag("$identifier.action")) {
-                    Icon(ConclaveIcons.CloseFill0, contentDescription = actionLabel, tint = scheme.onSurfaceVariant)
-                }
+    GroupedRow(Modifier.testTag(identifier), trailing = {
+        Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+            if (pending) GroupedRowSpinner(shown = true)
+            else IconButton(onClick = onAction, enabled = enabled, modifier = Modifier.testTag("$identifier.action")) {
+                Icon(ConclaveIcons.CloseFill0, contentDescription = actionLabel, tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        },
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier),
-    )
+        }
+    }) { GroupedRowText(title, identifier, supporting) }
 }

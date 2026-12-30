@@ -48,16 +48,18 @@ struct NoticeComposerPage: View {
                     .disabled(sending)
                 }
             }
-            Section {
-                ConclaveBanner(kind: NoticeComposerPreview.bannerKind(level),
-                               text: NoticeComposerPreview.text(sender: people.localName(), message: draft),
-                               surface: .inCall, announces: false, identifier: "host.notice.preview")
-                    .environment(\.colorScheme, .dark)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(NoticeComposerPreview.accessibilityLabel(level: level, sender: people.localName(), message: draft))
-            } header: {
-                Text(ConclaveStrings.text("Preview"))
+            if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Section {
+                    ConclaveBanner(kind: NoticeComposerPreview.bannerKind(level),
+                                   text: NoticeComposerPreview.text(sender: people.localName(), message: draft),
+                                   surface: .inCall, announces: false, identifier: "host.notice.preview")
+                        .environment(\.colorScheme, .dark)
+                        .frame(maxWidth: 560, alignment: .leading)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(NoticeComposerPreview.accessibilityLabel(level: level, sender: people.localName(), message: draft))
+                } header: {
+                    Text(ConclaveStrings.text("Preview"))
+                }
             }
             Section {
                 Button {

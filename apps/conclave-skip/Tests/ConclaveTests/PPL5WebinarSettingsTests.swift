@@ -198,9 +198,13 @@ struct PPL5WebinarSettingsTests {
     @Test func theCustomLinkIsSanitizedLiveAndNeedsThreeCharacters() {
         #expect(WebinarSettingsPolicy.sanitizedSlug("Design Week_2026!") == "designweek2026")
         #expect(WebinarSettingsPolicy.sanitizedSlug(String(repeating: "a", count: 40)).count == 32)
-        #expect(!WebinarSettingsPolicy.canSaveSlug("ab", isPending: false, isBlocked: false))
-        #expect(WebinarSettingsPolicy.canSaveSlug("design-week", isPending: false, isBlocked: false))
-        #expect(!WebinarSettingsPolicy.canSaveSlug("design-week", isPending: true, isBlocked: false))
+        #expect(!WebinarSettingsPolicy.canSaveSlug("ab", current: "lxgrs", isPending: false, isBlocked: false))
+        #expect(WebinarSettingsPolicy.canSaveSlug("design-week", current: "lxgrs", isPending: false, isBlocked: false))
+        #expect(!WebinarSettingsPolicy.canSaveSlug("design-week", current: "lxgrs", isPending: true, isBlocked: false))
+        #expect(!WebinarSettingsPolicy.canSaveSlug("lxgrs", current: "lxgrs", isPending: false, isBlocked: false))
+        #expect(WebinarSettingsPolicy.slugNote("lxgrs", current: "lxgrs") == .none)
+        #expect(WebinarSettingsPolicy.slugNote("design-week", current: "lxgrs") == .endsCurrentLink)
+        #expect(WebinarSettingsPolicy.slugNote("ab", current: "lxgrs") == .tooShort)
     }
 
     @Test func hostControlsDispatchTheAttendeeQaSwitchAndReportFieldSaves() {

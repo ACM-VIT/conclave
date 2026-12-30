@@ -6,93 +6,187 @@
   "axis_evidence": "packages/ui-tokens/icons/vendor/material-symbols/axis-family-evidence.json",
   "files": {
     "assets/symbols/web/account_circle/materialsymbolsrounded/account_circle_24px.svg": "a00a7e524203f2196358884c04eda55fe5cfa461351b6401b92f4e0ecedb7595",
+    "assets/symbols/web/account_circle/materialsymbolsrounded/account_circle_fill1_24px.svg": "003993f2f5df4a81c57b2e64b215207917e8968467309a5ba78143c481e87bc9",
     "assets/symbols/web/add/materialsymbolsrounded/add_24px.svg": "747fe04ec3eb546a96f514a5d2df9e81be53397818b83f05630519ab008bb6e9",
+    "assets/symbols/web/add_reaction/materialsymbolsrounded/add_reaction_fill1_24px.svg": "fffa7f2ee14903b160900b0d936b8bc5aabbb431e1c3f04baa2d91a9720796e0",
     "assets/symbols/web/arrow_downward/materialsymbolsrounded/arrow_downward_24px.svg": "f434d017632890936ecce60902286240b82682e18cebba6ec7a6aff2f93308ac",
     "assets/symbols/web/arrow_upward/materialsymbolsrounded/arrow_upward_24px.svg": "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5",
     "assets/symbols/web/arrow_upward/materialsymbolsrounded/arrow_upward_fill1_24px.svg": "28f6a3032188778a7760394d22a91b0b85aa20395c7da20e091f36b51dc5d8b5",
     "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_24px.svg": "1063105af20333199d63de238ae67b803f56bccf9cf593967e0b8cd4f5107796",
+    "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_fill1_24px.svg": "74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47",
     "assets/symbols/web/backspace/materialsymbolsrounded/backspace_24px.svg": "94907e1155db6b6b29fbd05429ee6de52f145540937aba5e4561912fcfb727bf",
+    "assets/symbols/web/bug_report/materialsymbolsrounded/bug_report_fill1_24px.svg": "6d2842401fa761e4b3c6e0845f67057a8d9a462b8f59e91556d7c9c8accae6f5",
+    "assets/symbols/web/call/materialsymbolsrounded/call_fill1_24px.svg": "799229c2538fa32f883fd41afff038016cf0cbeed0ed84da4b6bc1a5653d3464",
+    "assets/symbols/web/cameraswitch/materialsymbolsrounded/cameraswitch_fill1_24px.svg": "86fe003a923a48c60360ba8df2a44fd0f1dd50a53652d2e65bea7107b57b343e",
+    "assets/symbols/web/campaign/materialsymbolsrounded/campaign_24px.svg": "118ecbf427bc48f199c6adf34747d195b13ba73a6e7173461ed3306026ea8512",
+    "assets/symbols/web/campaign/materialsymbolsrounded/campaign_fill1_24px.svg": "25382ee6e3586b204832ae15ed050c3c4efa02a57508425d044f7498d1fbfc70",
     "assets/symbols/web/check_circle/materialsymbolsrounded/check_circle_fill1_24px.svg": "d13fdbc7bbbcf696b792411c8cb5a74915b95d4bb6d4c62f5b09c70d7ade6052",
+    "assets/symbols/web/content_copy/materialsymbolsrounded/content_copy_fill1_24px.svg": "890dda607898cbcee0d2de88a50abb3ef20bd67180eed6be01d8469d211f0594",
     "assets/symbols/web/content_paste/materialsymbolsrounded/content_paste_24px.svg": "ecabc7b59e8540b6e0f2946043b6c32f2dc54591ec50496165a61c7a9b53db72",
+    "assets/symbols/web/contrast/materialsymbolsrounded/contrast_fill1_24px.svg": "156a9ba3f9f56c1dd8d6d409d2ebd99b2ce2749215a34b0b61aa120715551320",
     "assets/symbols/web/crop/materialsymbolsrounded/crop_24px.svg": "d7b0bd5273ec86cfd76b3b6bd906afbff567ecaca5a14bed95c85438e7ca6afc",
+    "assets/symbols/web/data_saver_on/materialsymbolsrounded/data_saver_on_fill1_24px.svg": "2893f1d2770274b9a6a71e4a1c5a2e41b918442cfc66deb2c3eeaf72ad6ae87c",
+    "assets/symbols/web/delete/materialsymbolsrounded/delete_fill1_24px.svg": "d932b52a02d23183afeec148f4cd6401eba87c7a61752d41dfac7f5706729d21",
+    "assets/symbols/web/description/materialsymbolsrounded/description_fill1_24px.svg": "831673d91483d18e3a9040c1ddee06c150886bc5d6e4a97ef5004fba997afc50",
     "assets/symbols/web/do_not_touch/materialsymbolsrounded/do_not_touch_24px.svg": "0812e6041d610a3baac5c0aff73e6804a9d7301104e88f2e9d6c1166b9334c59",
+    "assets/symbols/web/do_not_touch/materialsymbolsrounded/do_not_touch_fill1_24px.svg": "d5471efa0f3d6c866cc1227574e7c9f18f776f37f0cfe26d40732152be5b494c",
     "assets/symbols/web/donut_large/materialsymbolsrounded/donut_large_24px.svg": "7faa2f24e57adcdf33e26828c14c10178aa3e07b4be4c47da90a6d8130c49f38",
+    "assets/symbols/web/doorbell/materialsymbolsrounded/doorbell_fill1_24px.svg": "64528b62804e820edd4022e96150433fb5d4be05fd38f6e411d73e02ac6f4d67",
     "assets/symbols/web/edit/materialsymbolsrounded/edit_24px.svg": "65d2e92a5a2d761c82125ecd95aa6fd8a389b6153a631ccc260c9aa658f65ef6",
+    "assets/symbols/web/edit/materialsymbolsrounded/edit_fill1_24px.svg": "0d34fb12d4ab2a21189183a6549c0ed419a35ee7a6c404ce1e76f47975d2339f",
     "assets/symbols/web/emoji_events/materialsymbolsrounded/emoji_events_fill1_24px.svg": "94c10298797bf21bbd15d35cfa2f8dbba78cbd793bd77367261c8a0ed094b911",
     "assets/symbols/web/expand_more/materialsymbolsrounded/expand_more_24px.svg": "be3caefbe027b3fd65e88c363b86cc7af9f4bc71fa7c5187fcb02b0e40988a3d",
     "assets/symbols/web/fit_screen/materialsymbolsrounded/fit_screen_24px.svg": "6b35e4299997666c0daf1817a3f39d854fcb5d015435e18fda19b9962b2a8ae0",
+    "assets/symbols/web/flip/materialsymbolsrounded/flip_fill1_24px.svg": "999789fb2faa0c13d8a96062af2eb5a234c68bbfa239b82740fb8ce2c3455aaa",
+    "assets/symbols/web/gavel/materialsymbolsrounded/gavel_fill1_24px.svg": "c9d9c2ee043fc3ecb6b85c236dfe92191d809d67d30b2e58624e73383a820049",
+    "assets/symbols/web/groups/materialsymbolsrounded/groups_fill1_24px.svg": "3117aceee1c2dc5ecb2916cbb9af39ad579084fae5d39ef607c385f274057556",
+    "assets/symbols/web/headphones/materialsymbolsrounded/headphones_fill1_24px.svg": "295c9e92c51e0d7fe1129e2a9184b83f274817a90226911d1f256bac9f039386",
     "assets/symbols/web/hearing/materialsymbolsrounded/hearing_24px.svg": "75e45277b6e9b8e4e39a2a31516ad054ee16f611f1372d4869757bd33b1c198a",
+    "assets/symbols/web/help/materialsymbolsrounded/help_fill1_24px.svg": "e73cf5f83f6a80263b33e8002a44a14beebf3cc3bb7aceca93a24dd592f2fe64",
+    "assets/symbols/web/high_quality/materialsymbolsrounded/high_quality_fill1_24px.svg": "5b6b145e45f801ebcdac64ea2bfa55fbe85e1eb930a4d9dae99361c46ad1e87b",
     "assets/symbols/web/history/materialsymbolsrounded/history_24px.svg": "98a0aacd0f8de1393b7fd627f3a4958986c33009192d59f022269505df6dbe51",
+    "assets/symbols/web/image/materialsymbolsrounded/image_fill1_24px.svg": "3f1434df817fcda97b88f85d18baa5b986ca1e991618411f6a32ceed5f6b2f83",
+    "assets/symbols/web/info/materialsymbolsrounded/info_fill1_24px.svg": "c57db3e00e7235905dfb943ecc5b564148f82ed807284597418f9d8744b0f569",
+    "assets/symbols/web/key/materialsymbolsrounded/key_24px.svg": "c3e65b94904b66ace89ab50a249a9e33deaf0d4a54009ae6fbf642aee6fe772e",
+    "assets/symbols/web/key/materialsymbolsrounded/key_fill1_24px.svg": "764108781342a699fcd39694dede584cec80310af0e84f2ce87b09fbbd2a8d67",
     "assets/symbols/web/keyboard/materialsymbolsrounded/keyboard_24px.svg": "0a86d3a3fed03e8cc446e30345a81c947e6c8b24d618ba5b60e6b23d5066e289",
     "assets/symbols/web/link/materialsymbolsrounded/link_24px.svg": "9c56fecf20eadbb91ff1cde7d8bf45030fc598d7c12824cfa67d5fd98d87fa9d",
+    "assets/symbols/web/lock_open/materialsymbolsrounded/lock_open_fill1_24px.svg": "8b04b9da6f1d81751f3a1867d712ca4b8d228dc3c8b8268d94d4e1e6de91794e",
+    "assets/symbols/web/logout/materialsymbolsrounded/logout_fill1_24px.svg": "d8edf27a9c5debaf0a1d8361bc8596d0e3972f4f80ce8c245627db90ec5f2b85",
+    "assets/symbols/web/mail/materialsymbolsrounded/mail_fill1_24px.svg": "dfbbc2052a050c40acb282a2dc6e001fe3de775e6457b7e30b50f92fe990d50a",
+    "assets/symbols/web/mic/materialsymbolsrounded/mic_24px.svg": "6d0f8ca553dc6371ea726c6c5832972e91235ff2bee88f719a22588537029499",
     "assets/symbols/web/move_down/materialsymbolsrounded/move_down_24px.svg": "4ced9e47b8447535eb743c0cd1892da3cc2e5afd5bc4ee5a15d90b4c05d1b15d",
     "assets/symbols/web/move_up/materialsymbolsrounded/move_up_24px.svg": "474de990c1f7cb7b59a15b85669e4db6761717c8df96d2863d7f294e2137f875",
+    "assets/symbols/web/noise_control_on/materialsymbolsrounded/noise_control_on_fill1_24px.svg": "084a452eb69203fce242c8a59ff0f44e73eee5f75dca1cadb157e6991bc4124e",
+    "assets/symbols/web/notifications/materialsymbolsrounded/notifications_24px.svg": "02392c5f1f11a3095e8b91fd3b7a5d3c4e26cad986f1cf59ac285337bd61e95f",
+    "assets/symbols/web/notifications/materialsymbolsrounded/notifications_fill1_24px.svg": "d6a01ce75c567d75c1dc41f30b41fb7239a86a793aa8c3bdad15aa1025c07acb",
     "assets/symbols/web/pause/materialsymbolsrounded/pause_fill1_24px.svg": "25be92a75759fac11fa809ba44340de5327657e896dcd6363fc480b2191d2809",
+    "assets/symbols/web/person_remove/materialsymbolsrounded/person_remove_fill1_24px.svg": "910086430b4b8cc9f636fd2b5016b2bd1a660de2dfbac940a34cd79feef30bc9",
+    "assets/symbols/web/phone_in_talk/materialsymbolsrounded/phone_in_talk_fill1_24px.svg": "1869bca5c38184f75db49558a1b282f8e8a014795d38f077f21aacdd27ea0912",
     "assets/symbols/web/picture_in_picture_alt/materialsymbolsrounded/picture_in_picture_alt_24px.svg": "493c6b7ca8832a17c8ea12946e6140693c0ed8bfc4d80c46f136bd6b747d6ea1",
     "assets/symbols/web/play_arrow/materialsymbolsrounded/play_arrow_fill1_24px.svg": "a0a39a2aef0c113c0ce19dfe2f59dbc363d9619d7af5a97f0cbd286c880d29e8",
     "assets/symbols/web/podcasts/materialsymbolsrounded/podcasts_24px.svg": "22c72ff83b6672f680396fe99508dd8dbe5ae36637b8b0a8f1dfd1e848e55e23",
+    "assets/symbols/web/policy/materialsymbolsrounded/policy_fill1_24px.svg": "310ca0e86321fb3169b21ad38699a9a81f2bb613496c5518c5df5c741424d465",
+    "assets/symbols/web/public/materialsymbolsrounded/public_fill1_24px.svg": "5b8ad24e63e4a2f601728fe0e589df9ca943b813ad24a71635c803a677e1ecc0",
+    "assets/symbols/web/quiz/materialsymbolsrounded/quiz_fill1_24px.svg": "d2d3efce3d6f455cfbf42607c036188cacb575b5f252f713eeeb0e4072421b9b",
     "assets/symbols/web/record_voice_over/materialsymbolsrounded/record_voice_over_24px.svg": "9129d3ad631a66fcd6d0e5ed97f0e7234b2111672d0f35f8afe464ad906bdea7",
+    "assets/symbols/web/record_voice_over/materialsymbolsrounded/record_voice_over_fill1_24px.svg": "0f768dad9ab125fef8ff8f94560b6b717aa11a9d28649f47f1831e83298a4ec8",
     "assets/symbols/web/refresh/materialsymbolsrounded/refresh_24px.svg": "9287665cb15b61441487cb2d579ba5630f9b249dbcaa5991e7028aa6f925edf8",
     "assets/symbols/web/reply/materialsymbolsrounded/reply_24px.svg": "0457bba15b60dcb2a23a97bceabfd86f99c11a7f3f5083b76ad0c7a29215255d",
+    "assets/symbols/web/settings/materialsymbolsrounded/settings_fill1_24px.svg": "349d48c9515c5cc92bfd22fc5cab61a6d9b90e680825edfa5f77e15f4b2265ef",
+    "assets/symbols/web/shield_person/materialsymbolsrounded/shield_person_fill1_24px.svg": "c9fb1485332bb1ba9cf3b5582997223062207ef5da9294406b48b227c2bf0524",
     "assets/symbols/web/smart_display/materialsymbolsrounded/smart_display_24px.svg": "67842cb205e9f4d4aae3a626f1af282f3c33b6ea6a3a2587a77b029ea55e6e5c",
+    "assets/symbols/web/sports_esports/materialsymbolsrounded/sports_esports_fill1_24px.svg": "ac20652b182bf7f5b45b2979a42381f487c291d94f04772f876f93b2d3e9d868",
     "assets/symbols/web/stop/materialsymbolsrounded/stop_fill1_24px.svg": "461106881100fa958bb90b2e1aae721e71f9f88b7de0b926c712b2c9c536c7a5",
+    "assets/symbols/web/subtitles/materialsymbolsrounded/subtitles_fill1_24px.svg": "69cdefd049ef7de6598497dea77b15e57787319b9d8c52a1af58c4e7c4d5d5e5",
     "assets/symbols/web/timer/materialsymbolsrounded/timer_24px.svg": "72c794f81c9d703f7b538f3c2af9f01623e2203d59a5ac2fcbaf0f17fdf3e8e3",
+    "assets/symbols/web/touch_app/materialsymbolsrounded/touch_app_fill1_24px.svg": "2c140df017f68731ff58a7d7fefb6f59a45c2c99c53fc0712acdccbe155d09e7",
     "assets/symbols/web/usb/materialsymbolsrounded/usb_24px.svg": "3e49861984c453903831aa2cc28ee063f4974b5a29e34adebf64ae3ebdaaeaa5",
     "assets/symbols/web/video_call/materialsymbolsrounded/video_call_24px.svg": "8f626488e1e8ee35b9caab9246c1b2d74eb833af43067de09f5fa5c6c777578f",
+    "assets/symbols/web/videocam/materialsymbolsrounded/videocam_24px.svg": "61930a865dbcadc1ca5bb51994be9ca4b7cf7fe1b1870f88f69bcbc54bab2e28",
     "assets/symbols/web/view_quilt/materialsymbolsrounded/view_quilt_24px.svg": "4865f5368d49843edb92d3aff3b03367a273d817f06fd9c2e059d5cfdfb57027",
     "assets/symbols/web/visibility/materialsymbolsrounded/visibility_24px.svg": "024cf2e18ddffaed7d0f9e6872f7a09a76cc81349414a3869ae47a1f412b30ce",
     "assets/symbols/web/visibility_off/materialsymbolsrounded/visibility_off_24px.svg": "ab88d1ce3372969907d0294f8b7596e5f635797a87fce1ee2e372f866088fee6",
     "assets/symbols/web/volume_off/materialsymbolsrounded/volume_off_fill1_24px.svg": "21365d21291e3037b73a5d28d3afc27fca062c1ed9531c77bb798fc6ee9822cd",
+    "assets/symbols/web/volume_up/materialsymbolsrounded/volume_up_fill1_24px.svg": "62300695b3e149d7f61f74721bea9e36876158c88248eb3fda6c80a2891b889d",
+    "assets/symbols/web/wifi/materialsymbolsrounded/wifi_24px.svg": "f7c825d97360b22a97e7b5636fbf68ef08fab3de679811553d3eb07590163488",
     "assets/symbols/web/wifi_off/materialsymbolsrounded/wifi_off_24px.svg": "dbeddf5cbfcaaaa541b3a9399ac52a7b4117c2fd1b6463b6dfb32847dddb56cf",
     "evidence/name_availability.plist": "67d30d40b0d0b4b72fbd94ee8e5b49332b087e7a5c905b5654dd8e0a30a42ef6",
-    "evidence/sf-availability.json": "7c8a4ca1d0d8600f479d9788a7cce7f9c3c0b87e947d6d2cafb2ed1f79dd9c7d",
+    "evidence/sf-availability.json": "bcb6c795787fca5fe5b819fe3c1e97822ca1b269a0b668078c8de2af856dd8d4",
     "http/account_circle.fill0.json": "f3dccb124ceb9c9a092e06a77ed1076e0e5769387b0bb30031a7183c1f48e97d",
+    "http/account_circle.fill1.json": "434953b0211009c92a5abc303ef3d95ba041ad5d7917e0c2e9b5d7bfff24f9f0",
     "http/add.fill0.json": "29ae121c67979e7ccac4d1d1d5d2fe96ad0168c1af29a65a0b36c41f60341dc8",
+    "http/add_reaction.fill1.json": "6bf71c0a43c9e5e4fc2c29bb181f5e4e9c94ee150aa9012bf02b8a730b39f124",
     "http/arrow_downward.fill0.json": "5ae0e82495e3e0ffaad575e04980cd22ed9eeb96592fbb115b45a163376f8c40",
     "http/arrow_upward.fill0.json": "44196899e9fe65ccc6a095f9e20bc96735c18e0d1962d0a1240522cfb6687449",
     "http/arrow_upward.fill1.json": "24a56d7c979886c4c6b73f7ff4e4c97af8977f7f16f65c4b59702f11de79e7ff",
     "http/auto_awesome.fill0.json": "e91b57a2de0f4821881f5f8478b173eb7ab11791eab22dc067cc3bd0998b7c30",
+    "http/auto_awesome.fill1.json": "34dda32dd487bb62c49f7b0b5d09ef3baf87eaaa5a9bd05951decb0bbb2704a7",
     "http/backspace.fill0.json": "9364dfef25b99faefb56156b4caccec276332ce3d03500dec83b901080784e1a",
+    "http/bug_report.fill1.json": "8ca5414cc0d48085f9ab8cb975256d270ad4d075c5b7e585e5c912fa61f468f9",
+    "http/call.fill1.json": "228ca39dc6f786119e8ba8629c429ad14b458063198c56913a1d55415dd903ee",
+    "http/cameraswitch.fill1.json": "8dd3daca33b2176a25547cf5ed7454dbb79ae8992140455c23f63876d33a8eb2",
+    "http/campaign.fill0.json": "eb0d1b5f01a1f3304cc2ce21bc01eddabd15d053fecf8850826af0285a033471",
+    "http/campaign.fill1.json": "5d765886f4b48cebcfc461457ce15d8bc618a794a1b93fc2fd578dda0f614a92",
     "http/check_circle.fill1.json": "099041ea6b131c755c890a82170a6eb98059218d5df237a35723ab22e514fbed",
+    "http/content_copy.fill1.json": "ac5b27cc9b3300ae9e8cbfe87d1ed45ec51871e51c1d6e28fb183a48e98d0705",
     "http/content_paste.fill0.json": "2c966dd84f12256b067913d6d7aaaeae54cca1053d1be39f7ce51621d8e97fd6",
+    "http/contrast.fill1.json": "9d30c7cd3d3d700b91f4e63f23ca5f9da876974d5b69527ce5a965ae0c980d32",
     "http/crop.fill0.json": "4414b586f5ac213e418c7fb987411e9e76e6253c3036bd254f0146cec9f743df",
+    "http/data_saver_on.fill1.json": "d37cf7e295918dd423fa291a0f200162e56840c5e9b8509a053f553fae59447f",
+    "http/delete.fill1.json": "46b79375175fa8e128225f14c538669f20df34c9c4ce190dedce6cec068b07bf",
+    "http/description.fill1.json": "a8b35127d702e46ea2fdea16645387bc2f7d485d2c418d5e2e3ece2f5ddff99e",
     "http/do_not_touch.fill0.json": "e77d49a5c8ff835685f2ff9dced75622761e80923fdfffb52f61cc13f3cb7ac6",
+    "http/do_not_touch.fill1.json": "5c5b0acc036cdc3fa6421737f2f2f8b5011ba73fbe4fc4eba075296f63a4f7ae",
     "http/donut_large.fill0.json": "48125214f833097de54c5b466f7226ea708bf51c9f976eca879192b499388a9d",
+    "http/doorbell.fill1.json": "a0802b92769f3f9321692d5c325581f2d236b3218fb5dffeb23ef3a5eb27b6a2",
     "http/edit.fill0.json": "73acb1ec97754e838364349e46b2af6157c4532787f0d75a3395a70eca4364aa",
+    "http/edit.fill1.json": "a5ebaad945de4f4aae92f8c5dd84d3396eabe3cc6e359b4bbfc5306fefe255e0",
     "http/emoji_events.fill1.json": "0aa00515a703d7e4b59b9fb48e017de1cb89eb75e77458d0f64b0638cf3fc3b6",
     "http/expand_more.fill0.json": "1f1bab896836f2e9064f71e99926a0eb8991e4ea7d9a5ee5189779493d102bd3",
     "http/fit_screen.fill0.json": "383fbee7be8339b1dbeb074b6d73120b2f26fa2b1582b2580a16abc9acc25e72",
+    "http/flip.fill1.json": "d101a1820fdb3ad3a1038817a1b08e20b971f2c46871d15a8320ee31d1b03b6e",
+    "http/gavel.fill1.json": "2e06522663c0dc2c757e2d7b3c888786c56095a382cc6f1bbf54b2e26fa8ccf5",
+    "http/groups.fill1.json": "cbd3b7f8863caeecef5caf2e69f8226380fb195c788641443a113eb2b74d93e8",
+    "http/headphones.fill1.json": "2a450750a2eccd7658ebe5e994c417170a49ee50c5ef19905392db35da17ad26",
     "http/hearing.fill0.json": "434a0505e3ea6b0f3f52c3f4ef9e909125795964acaa928903c881d53784e013",
+    "http/help.fill1.json": "df1767ca53e1432672a7664ca9773331699a107ac0841d1c409edf514b9c7b3f",
+    "http/high_quality.fill1.json": "a7850b9b15eade0badb3782775b37cc35aa76a35835710f7baa4640703fc7877",
     "http/history.fill0.json": "ce9c555c4d46936a622a3cab0d3c41701a6449521b91f3ca849aa23c67d40fc1",
+    "http/image.fill1.json": "0afda24d3b0722e006b5488628ed20d8e8d0ec45d7398b4b4984c4328bbe4070",
+    "http/info.fill1.json": "d5e40fbaf11edf860d3ec43665211410f3625e9625f06a76a035e8d77267abc1",
+    "http/key.fill0.json": "5fe1f3fd653bb08b9627d912268cde499a825630d48747a0e502ebd39c355e0c",
+    "http/key.fill1.json": "7b15d8db136f186ae4c242aa5fb1e01a8a308d01b921ed06a608ee54e3fcd49a",
     "http/keyboard.fill0.json": "1fe6aa4776cea56c8d8cb981a783563520133334fc7ebacb3bbb302db3dbd237",
     "http/link.fill0.json": "44dd9de0752ef507069898701c37350e868469ae2e5e0d449386a679ffc60ef7",
+    "http/lock_open.fill1.json": "8aacb83f02d398560093bd416f77f94bc1414d51f6194630b1edde3244f00213",
+    "http/logout.fill1.json": "b21be55419bf80dfccb306bd79742695d0bf26d63a76924e6dfae4aa0d1f7579",
+    "http/mail.fill1.json": "f5438cab2c237938b00ddac9afd7d3a884f8a5c0dff4dc71ad1193e14dbd3ec0",
+    "http/mic.fill0.json": "30ac632ee39b2488a7ac912c4adedb68b153c51ffd9152158c828cb79af50260",
     "http/move_down.fill0.json": "83f5f2568b180bc5a6ec5e95f484d8d1d3693eb82c00d9e0f8f5f40fd6c5d25d",
     "http/move_up.fill0.json": "6303fed17092ce73836061df1979fd78e1d7b41049d775ce0069b739395a771e",
+    "http/noise_control_on.fill1.json": "1fd5b43f92a75a685dad3931e192aeaa89e9430b576495d2c098c91b378f0cd4",
+    "http/notifications.fill0.json": "ad445124e96989fd42af4fed3ceb5523408d8e45cb71c7267e2af4796c954c0a",
+    "http/notifications.fill1.json": "560f8f7ba193c11bc3059f743dc8810efa91a73230461e63368de83d969c9d28",
     "http/pause.fill1.json": "0e14234c75b4ad039983dd6c6dbe4777911f8eb3a06422a8a422419847b25278",
+    "http/person_remove.fill1.json": "d10527ccd92984ccbbce8ce850a29703d83ad80110af236d7ed5dbbc71f0e3d6",
+    "http/phone_in_talk.fill1.json": "2cda0318683ecd6a87c410ce21ef953720115a56a2f38fb53fb9ca791f0ae979",
     "http/picture_in_picture_alt.fill0.json": "0e3102b815e0d7cfaca97c5784a31cefed25df961d458fba7bf6381536aab7d5",
     "http/play_arrow.fill1.json": "21604c552c0fee708f51eee1a79dcbdf2c949f8ea219e80c1de42536ea2ee8d8",
     "http/podcasts.fill0.json": "9008f1dea8d3eb64e97e00e47adfa9e8fbbcf1dd044d780df772b8aedd6a96d2",
+    "http/policy.fill1.json": "4688a391ba27b446394780346d0e8c7828ff7c7445a680c9993333c697c4a82a",
+    "http/public.fill1.json": "f5a755cc771af3c97c5024e932a50d01453514b01642d4b9079ca7dea446be50",
+    "http/quiz.fill1.json": "ab81dd0e62d8d4bae0722a7ac88c20120736ec622e7ac98b4961de97b0442b27",
     "http/record_voice_over.fill0.json": "290534919d916609f36cbd6056bbb4581d9c9391e1d73bd211d9064e468e398b",
+    "http/record_voice_over.fill1.json": "4aaf1e8d6ff50d3780400b041b0729bc9f9aaed32c4b84f04afd42854c57a916",
     "http/refresh.fill0.json": "cea7ee0296ab0d1b878ffc0ffec081d977b29c3b7253a35d00eeafb835d1c1fe",
     "http/reply.fill0.json": "f0aae3201270b488d4ce8a3a96ece8b773d579ca22fe58e78a1a1faa8612a86c",
+    "http/settings.fill1.json": "ddd41809ed903e77df82ccb8b4038c3177efbea81ecead5a01541079dafd782e",
+    "http/shield_person.fill1.json": "92f4cd91b67013f9404653db08948ff081a2d7135a8cae4b60e0e4505d52f213",
     "http/smart_display.fill0.json": "0c1fc328a4a35c0cd2f349565637f95fd4ffe8c42224f6fc7aa639faea9862a4",
+    "http/sports_esports.fill1.json": "f5434c358605f2d6042bb7a87be5d7f47dd7d8e95be871b9f1e4e264772ea48d",
     "http/stop.fill1.json": "f8120c4f09d060f13c8eb7e40692e5b92ba7235ab77d5cabc48a18b491a39f9d",
+    "http/subtitles.fill1.json": "22fdd1e9373b6fc2abd9ab1fec0264f1960fff37554230425fefd00c4877e52f",
     "http/timer.fill0.json": "60976fca7076a7d2b89dd46ca2d489b7b5bdcafea42263c669164e8d9633de09",
+    "http/touch_app.fill1.json": "396d4d7cb6c45529bbf90ce8f535e6640935c9ef23ae4ec7bbbfb9b9be956854",
     "http/usb.fill0.json": "94000b115fd1d55f10b7f450aa4c8576a992d9cb014f9344251e6bc471ffb148",
     "http/video_call.fill0.json": "d262bf1bdb83d5054eb27ae8d423c3dbaa208681b9bd1173b933b4ab0db301a2",
+    "http/videocam.fill0.json": "313505bacaf578accd66c5dcaf851b8d35d85dd4151aeb4b8a45154ebf098fef",
     "http/view_quilt.fill0.json": "ff40727548ea3155f830c8e981ceb7418bdbdd9ee99347e10e181023d73c8297",
     "http/visibility.fill0.json": "d93c2cb454768ba241980f178451b62b51b0adf96ee559e147e256e8ffe5f717",
     "http/visibility_off.fill0.json": "4bc47ddb4a5f2eedf916707fb3d4b5da3207d4366e6ef0bb36b99d5b902d1856",
     "http/volume_off.fill1.json": "5c3a875386ee1b5b501dcd7ef83133a64c6f963e9976314ae4c6d027ea4d93da",
+    "http/volume_up.fill1.json": "1199f90a838d907c1c1e295226a03ac5b19d23027afa99026da6d725ac7cc2b1",
+    "http/wifi.fill0.json": "b1893ea7b00a4b71ccb36e992b0f84851891b7cc9249f33f4c6c83500e371854",
     "http/wifi_off.fill0.json": "d23acd6023ad48696e85c80641c80d690d71ce658910649a702b9384755e0012"
   },
   "decisions": {
-    "P01": "Requested symbols use FILL 0 by default; solid playback/stop/pause, record, trophy, success and speaker-off use FILL 1. Upvote includes both states. All labels are examples for localized owners, never runtime vector descriptions.",
+    "P01": "Requested symbols use FILL 0 by default; solid playback/stop/pause, record, trophy, success and speaker-off use FILL 1. Settings rows show FILL 1 inside their icon tile. Upvote includes both states. All labels are examples for localized owners, never runtime vector descriptions.",
     "P02": "Reply and Backspace mirror in RTL. Vertical directions, fixed media transport and all other new artwork do not. Original mirroring is unchanged.",
     "P03": "USB and hearing aid use iOS cable.connector and ear.badge.waveform. Android-only drag indicator uses iOS line.3.horizontal as an explicit portable fallback. Requested xmark.bubble is absent from the Apple catalog; dismiss_question explicitly uses iOS13 xmark.circle. Optional labelled whiteboard/browser/Q&A controls remain text-only."
   },
   "history": {
-    "fresh_pinned_acquisitions": 39,
+    "fresh_pinned_acquisitions": 86,
     "historical_exact_matches": 0
   },
   "artwork": [
@@ -158,6 +252,15 @@
       "kotlin_property": "BackspaceFill0",
       "local_path": "assets/symbols/web/backspace/materialsymbolsrounded/backspace_24px.svg",
       "sha256": "94907e1155db6b6b29fbd05429ee6de52f145540937aba5e4561912fcfb727bf"
+    },
+    {
+      "id": "campaign.fill0",
+      "name": "campaign",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "CampaignFill0",
+      "local_path": "assets/symbols/web/campaign/materialsymbolsrounded/campaign_24px.svg",
+      "sha256": "118ecbf427bc48f199c6adf34747d195b13ba73a6e7173461ed3306026ea8512"
     },
     {
       "id": "check_circle.fill1",
@@ -259,6 +362,15 @@
       "sha256": "98a0aacd0f8de1393b7fd627f3a4958986c33009192d59f022269505df6dbe51"
     },
     {
+      "id": "key.fill0",
+      "name": "key",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "KeyFill0",
+      "local_path": "assets/symbols/web/key/materialsymbolsrounded/key_24px.svg",
+      "sha256": "c3e65b94904b66ace89ab50a249a9e33deaf0d4a54009ae6fbf642aee6fe772e"
+    },
+    {
       "id": "keyboard.fill0",
       "name": "keyboard",
       "fill": 0,
@@ -277,6 +389,15 @@
       "sha256": "9c56fecf20eadbb91ff1cde7d8bf45030fc598d7c12824cfa67d5fd98d87fa9d"
     },
     {
+      "id": "mic.fill0",
+      "name": "mic",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "MicFill0",
+      "local_path": "assets/symbols/web/mic/materialsymbolsrounded/mic_24px.svg",
+      "sha256": "6d0f8ca553dc6371ea726c6c5832972e91235ff2bee88f719a22588537029499"
+    },
+    {
       "id": "move_down.fill0",
       "name": "move_down",
       "fill": 0,
@@ -293,6 +414,15 @@
       "kotlin_property": "MoveUpFill0",
       "local_path": "assets/symbols/web/move_up/materialsymbolsrounded/move_up_24px.svg",
       "sha256": "474de990c1f7cb7b59a15b85669e4db6761717c8df96d2863d7f294e2137f875"
+    },
+    {
+      "id": "notifications.fill0",
+      "name": "notifications",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "NotificationsFill0",
+      "local_path": "assets/symbols/web/notifications/materialsymbolsrounded/notifications_24px.svg",
+      "sha256": "02392c5f1f11a3095e8b91fd3b7a5d3c4e26cad986f1cf59ac285337bd61e95f"
     },
     {
       "id": "pause.fill1",
@@ -403,6 +533,15 @@
       "sha256": "8f626488e1e8ee35b9caab9246c1b2d74eb833af43067de09f5fa5c6c777578f"
     },
     {
+      "id": "videocam.fill0",
+      "name": "videocam",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "VideocamFill0",
+      "local_path": "assets/symbols/web/videocam/materialsymbolsrounded/videocam_24px.svg",
+      "sha256": "61930a865dbcadc1ca5bb51994be9ca4b7cf7fe1b1870f88f69bcbc54bab2e28"
+    },
+    {
       "id": "view_quilt.fill0",
       "name": "view_quilt",
       "fill": 0,
@@ -439,6 +578,15 @@
       "sha256": "21365d21291e3037b73a5d28d3afc27fca062c1ed9531c77bb798fc6ee9822cd"
     },
     {
+      "id": "wifi.fill0",
+      "name": "wifi",
+      "fill": 0,
+      "autoMirror": false,
+      "kotlin_property": "WifiFill0",
+      "local_path": "assets/symbols/web/wifi/materialsymbolsrounded/wifi_24px.svg",
+      "sha256": "f7c825d97360b22a97e7b5636fbf68ef08fab3de679811553d3eb07590163488"
+    },
+    {
       "id": "wifi_off.fill0",
       "name": "wifi_off",
       "fill": 0,
@@ -446,6 +594,375 @@
       "kotlin_property": "WifiOffFill0",
       "local_path": "assets/symbols/web/wifi_off/materialsymbolsrounded/wifi_off_24px.svg",
       "sha256": "dbeddf5cbfcaaaa541b3a9399ac52a7b4117c2fd1b6463b6dfb32847dddb56cf"
+    },
+    {
+      "id": "account_circle.fill1",
+      "name": "account_circle",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "AccountCircleFill1",
+      "local_path": "assets/symbols/web/account_circle/materialsymbolsrounded/account_circle_fill1_24px.svg",
+      "sha256": "003993f2f5df4a81c57b2e64b215207917e8968467309a5ba78143c481e87bc9"
+    },
+    {
+      "id": "shield_person.fill1",
+      "name": "shield_person",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "ShieldPersonFill1",
+      "local_path": "assets/symbols/web/shield_person/materialsymbolsrounded/shield_person_fill1_24px.svg",
+      "sha256": "c9fb1485332bb1ba9cf3b5582997223062207ef5da9294406b48b227c2bf0524"
+    },
+    {
+      "id": "info.fill1",
+      "name": "info",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "InfoFill1",
+      "local_path": "assets/symbols/web/info/materialsymbolsrounded/info_fill1_24px.svg",
+      "sha256": "c57db3e00e7235905dfb943ecc5b564148f82ed807284597418f9d8744b0f569"
+    },
+    {
+      "id": "volume_up.fill1",
+      "name": "volume_up",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "VolumeUpFill1",
+      "local_path": "assets/symbols/web/volume_up/materialsymbolsrounded/volume_up_fill1_24px.svg",
+      "sha256": "62300695b3e149d7f61f74721bea9e36876158c88248eb3fda6c80a2891b889d"
+    },
+    {
+      "id": "auto_awesome.fill1",
+      "name": "auto_awesome",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "AutoAwesomeFill1",
+      "local_path": "assets/symbols/web/auto_awesome/materialsymbolsrounded/auto_awesome_fill1_24px.svg",
+      "sha256": "74b97bf6dc9b38275f5726b11bf3fd1b757bc94a3efe2063751de6f9c788ac47"
+    },
+    {
+      "id": "do_not_touch.fill1",
+      "name": "do_not_touch",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "DoNotTouchFill1",
+      "local_path": "assets/symbols/web/do_not_touch/materialsymbolsrounded/do_not_touch_fill1_24px.svg",
+      "sha256": "d5471efa0f3d6c866cc1227574e7c9f18f776f37f0cfe26d40732152be5b494c"
+    },
+    {
+      "id": "edit.fill1",
+      "name": "edit",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "EditFill1",
+      "local_path": "assets/symbols/web/edit/materialsymbolsrounded/edit_fill1_24px.svg",
+      "sha256": "0d34fb12d4ab2a21189183a6549c0ed419a35ee7a6c404ce1e76f47975d2339f"
+    },
+    {
+      "id": "notifications.fill1",
+      "name": "notifications",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "NotificationsFill1",
+      "local_path": "assets/symbols/web/notifications/materialsymbolsrounded/notifications_fill1_24px.svg",
+      "sha256": "d6a01ce75c567d75c1dc41f30b41fb7239a86a793aa8c3bdad15aa1025c07acb"
+    },
+    {
+      "id": "campaign.fill1",
+      "name": "campaign",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "CampaignFill1",
+      "local_path": "assets/symbols/web/campaign/materialsymbolsrounded/campaign_fill1_24px.svg",
+      "sha256": "25382ee6e3586b204832ae15ed050c3c4efa02a57508425d044f7498d1fbfc70"
+    },
+    {
+      "id": "key.fill1",
+      "name": "key",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "KeyFill1",
+      "local_path": "assets/symbols/web/key/materialsymbolsrounded/key_fill1_24px.svg",
+      "sha256": "764108781342a699fcd39694dede584cec80310af0e84f2ce87b09fbbd2a8d67"
+    },
+    {
+      "id": "record_voice_over.fill1",
+      "name": "record_voice_over",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "RecordVoiceOverFill1",
+      "local_path": "assets/symbols/web/record_voice_over/materialsymbolsrounded/record_voice_over_fill1_24px.svg",
+      "sha256": "0f768dad9ab125fef8ff8f94560b6b717aa11a9d28649f47f1831e83298a4ec8"
+    },
+    {
+      "id": "settings.fill1",
+      "name": "settings",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "SettingsFill1",
+      "local_path": "assets/symbols/web/settings/materialsymbolsrounded/settings_fill1_24px.svg",
+      "sha256": "349d48c9515c5cc92bfd22fc5cab61a6d9b90e680825edfa5f77e15f4b2265ef"
+    },
+    {
+      "id": "lock_open.fill1",
+      "name": "lock_open",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "LockOpenFill1",
+      "local_path": "assets/symbols/web/lock_open/materialsymbolsrounded/lock_open_fill1_24px.svg",
+      "sha256": "8b04b9da6f1d81751f3a1867d712ca4b8d228dc3c8b8268d94d4e1e6de91794e"
+    },
+    {
+      "id": "person_remove.fill1",
+      "name": "person_remove",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "PersonRemoveFill1",
+      "local_path": "assets/symbols/web/person_remove/materialsymbolsrounded/person_remove_fill1_24px.svg",
+      "sha256": "910086430b4b8cc9f636fd2b5016b2bd1a660de2dfbac940a34cd79feef30bc9"
+    },
+    {
+      "id": "add_reaction.fill1",
+      "name": "add_reaction",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "AddReactionFill1",
+      "local_path": "assets/symbols/web/add_reaction/materialsymbolsrounded/add_reaction_fill1_24px.svg",
+      "sha256": "fffa7f2ee14903b160900b0d936b8bc5aabbb431e1c3f04baa2d91a9720796e0"
+    },
+    {
+      "id": "image.fill1",
+      "name": "image",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "ImageFill1",
+      "local_path": "assets/symbols/web/image/materialsymbolsrounded/image_fill1_24px.svg",
+      "sha256": "3f1434df817fcda97b88f85d18baa5b986ca1e991618411f6a32ceed5f6b2f83"
+    },
+    {
+      "id": "description.fill1",
+      "name": "description",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "DescriptionFill1",
+      "local_path": "assets/symbols/web/description/materialsymbolsrounded/description_fill1_24px.svg",
+      "sha256": "831673d91483d18e3a9040c1ddee06c150886bc5d6e4a97ef5004fba997afc50"
+    },
+    {
+      "id": "sports_esports.fill1",
+      "name": "sports_esports",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "SportsEsportsFill1",
+      "local_path": "assets/symbols/web/sports_esports/materialsymbolsrounded/sports_esports_fill1_24px.svg",
+      "sha256": "ac20652b182bf7f5b45b2979a42381f487c291d94f04772f876f93b2d3e9d868"
+    },
+    {
+      "id": "public.fill1",
+      "name": "public",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "PublicFill1",
+      "local_path": "assets/symbols/web/public/materialsymbolsrounded/public_fill1_24px.svg",
+      "sha256": "5b8ad24e63e4a2f601728fe0e589df9ca943b813ad24a71635c803a677e1ecc0"
+    },
+    {
+      "id": "noise_control_on.fill1",
+      "name": "noise_control_on",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "NoiseControlOnFill1",
+      "local_path": "assets/symbols/web/noise_control_on/materialsymbolsrounded/noise_control_on_fill1_24px.svg",
+      "sha256": "084a452eb69203fce242c8a59ff0f44e73eee5f75dca1cadb157e6991bc4124e"
+    },
+    {
+      "id": "flip.fill1",
+      "name": "flip",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "FlipFill1",
+      "local_path": "assets/symbols/web/flip/materialsymbolsrounded/flip_fill1_24px.svg",
+      "sha256": "999789fb2faa0c13d8a96062af2eb5a234c68bbfa239b82740fb8ce2c3455aaa"
+    },
+    {
+      "id": "high_quality.fill1",
+      "name": "high_quality",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "HighQualityFill1",
+      "local_path": "assets/symbols/web/high_quality/materialsymbolsrounded/high_quality_fill1_24px.svg",
+      "sha256": "5b6b145e45f801ebcdac64ea2bfa55fbe85e1eb930a4d9dae99361c46ad1e87b"
+    },
+    {
+      "id": "data_saver_on.fill1",
+      "name": "data_saver_on",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "DataSaverOnFill1",
+      "local_path": "assets/symbols/web/data_saver_on/materialsymbolsrounded/data_saver_on_fill1_24px.svg",
+      "sha256": "2893f1d2770274b9a6a71e4a1c5a2e41b918442cfc66deb2c3eeaf72ad6ae87c"
+    },
+    {
+      "id": "cameraswitch.fill1",
+      "name": "cameraswitch",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "CameraswitchFill1",
+      "local_path": "assets/symbols/web/cameraswitch/materialsymbolsrounded/cameraswitch_fill1_24px.svg",
+      "sha256": "86fe003a923a48c60360ba8df2a44fd0f1dd50a53652d2e65bea7107b57b343e"
+    },
+    {
+      "id": "contrast.fill1",
+      "name": "contrast",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "ContrastFill1",
+      "local_path": "assets/symbols/web/contrast/materialsymbolsrounded/contrast_fill1_24px.svg",
+      "sha256": "156a9ba3f9f56c1dd8d6d409d2ebd99b2ce2749215a34b0b61aa120715551320"
+    },
+    {
+      "id": "touch_app.fill1",
+      "name": "touch_app",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "TouchAppFill1",
+      "local_path": "assets/symbols/web/touch_app/materialsymbolsrounded/touch_app_fill1_24px.svg",
+      "sha256": "2c140df017f68731ff58a7d7fefb6f59a45c2c99c53fc0712acdccbe155d09e7"
+    },
+    {
+      "id": "subtitles.fill1",
+      "name": "subtitles",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "SubtitlesFill1",
+      "local_path": "assets/symbols/web/subtitles/materialsymbolsrounded/subtitles_fill1_24px.svg",
+      "sha256": "69cdefd049ef7de6598497dea77b15e57787319b9d8c52a1af58c4e7c4d5d5e5"
+    },
+    {
+      "id": "bug_report.fill1",
+      "name": "bug_report",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "BugReportFill1",
+      "local_path": "assets/symbols/web/bug_report/materialsymbolsrounded/bug_report_fill1_24px.svg",
+      "sha256": "6d2842401fa761e4b3c6e0845f67057a8d9a462b8f59e91556d7c9c8accae6f5"
+    },
+    {
+      "id": "gavel.fill1",
+      "name": "gavel",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "GavelFill1",
+      "local_path": "assets/symbols/web/gavel/materialsymbolsrounded/gavel_fill1_24px.svg",
+      "sha256": "c9d9c2ee043fc3ecb6b85c236dfe92191d809d67d30b2e58624e73383a820049"
+    },
+    {
+      "id": "policy.fill1",
+      "name": "policy",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "PolicyFill1",
+      "local_path": "assets/symbols/web/policy/materialsymbolsrounded/policy_fill1_24px.svg",
+      "sha256": "310ca0e86321fb3169b21ad38699a9a81f2bb613496c5518c5df5c741424d465"
+    },
+    {
+      "id": "help.fill1",
+      "name": "help",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "HelpFill1",
+      "local_path": "assets/symbols/web/help/materialsymbolsrounded/help_fill1_24px.svg",
+      "sha256": "e73cf5f83f6a80263b33e8002a44a14beebf3cc3bb7aceca93a24dd592f2fe64"
+    },
+    {
+      "id": "mail.fill1",
+      "name": "mail",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "MailFill1",
+      "local_path": "assets/symbols/web/mail/materialsymbolsrounded/mail_fill1_24px.svg",
+      "sha256": "dfbbc2052a050c40acb282a2dc6e001fe3de775e6457b7e30b50f92fe990d50a"
+    },
+    {
+      "id": "call.fill1",
+      "name": "call",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "CallFill1",
+      "local_path": "assets/symbols/web/call/materialsymbolsrounded/call_fill1_24px.svg",
+      "sha256": "799229c2538fa32f883fd41afff038016cf0cbeed0ed84da4b6bc1a5653d3464"
+    },
+    {
+      "id": "doorbell.fill1",
+      "name": "doorbell",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "DoorbellFill1",
+      "local_path": "assets/symbols/web/doorbell/materialsymbolsrounded/doorbell_fill1_24px.svg",
+      "sha256": "64528b62804e820edd4022e96150433fb5d4be05fd38f6e411d73e02ac6f4d67"
+    },
+    {
+      "id": "logout.fill1",
+      "name": "logout",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "LogoutFill1",
+      "local_path": "assets/symbols/web/logout/materialsymbolsrounded/logout_fill1_24px.svg",
+      "sha256": "d8edf27a9c5debaf0a1d8361bc8596d0e3972f4f80ce8c245627db90ec5f2b85"
+    },
+    {
+      "id": "delete.fill1",
+      "name": "delete",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "DeleteFill1",
+      "local_path": "assets/symbols/web/delete/materialsymbolsrounded/delete_fill1_24px.svg",
+      "sha256": "d932b52a02d23183afeec148f4cd6401eba87c7a61752d41dfac7f5706729d21"
+    },
+    {
+      "id": "groups.fill1",
+      "name": "groups",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "GroupsFill1",
+      "local_path": "assets/symbols/web/groups/materialsymbolsrounded/groups_fill1_24px.svg",
+      "sha256": "3117aceee1c2dc5ecb2916cbb9af39ad579084fae5d39ef607c385f274057556"
+    },
+    {
+      "id": "content_copy.fill1",
+      "name": "content_copy",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "ContentCopyFill1",
+      "local_path": "assets/symbols/web/content_copy/materialsymbolsrounded/content_copy_fill1_24px.svg",
+      "sha256": "890dda607898cbcee0d2de88a50abb3ef20bd67180eed6be01d8469d211f0594"
+    },
+    {
+      "id": "quiz.fill1",
+      "name": "quiz",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "QuizFill1",
+      "local_path": "assets/symbols/web/quiz/materialsymbolsrounded/quiz_fill1_24px.svg",
+      "sha256": "d2d3efce3d6f455cfbf42607c036188cacb575b5f252f713eeeb0e4072421b9b"
+    },
+    {
+      "id": "phone_in_talk.fill1",
+      "name": "phone_in_talk",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "PhoneInTalkFill1",
+      "local_path": "assets/symbols/web/phone_in_talk/materialsymbolsrounded/phone_in_talk_fill1_24px.svg",
+      "sha256": "1869bca5c38184f75db49558a1b282f8e8a014795d38f077f21aacdd27ea0912"
+    },
+    {
+      "id": "headphones.fill1",
+      "name": "headphones",
+      "fill": 1,
+      "autoMirror": false,
+      "kotlin_property": "HeadphonesFill1",
+      "local_path": "assets/symbols/web/headphones/materialsymbolsrounded/headphones_fill1_24px.svg",
+      "sha256": "295c9e92c51e0d7fe1129e2a9184b83f274817a90226911d1f256bac9f039386"
     }
   ],
   "concepts": [
@@ -532,6 +1049,21 @@
           "decision_id": "P01",
           "references": [
             "B3-T1:R2"
+          ],
+          "accessibility": {
+            "label": "Account",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "account_circle.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
           ],
           "accessibility": {
             "label": "Account",
@@ -849,6 +1381,21 @@
             "role": "button",
             "icon_exposure": "decorative_in_labeled_owner"
           }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "shield_person.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Host controls item",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
         }
       ]
     },
@@ -911,6 +1458,21 @@
             "role": "button",
             "icon_exposure": "decorative_in_labeled_owner"
           }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "info.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Meeting info",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
         }
       ]
     },
@@ -935,6 +1497,21 @@
           "decision_id": "P01",
           "references": [
             "B8-T6:R4"
+          ],
+          "accessibility": {
+            "label": "Speaker route",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "volume_up.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
           ],
           "accessibility": {
             "label": "Speaker route",
@@ -1090,6 +1667,21 @@
           "decision_id": "P01",
           "references": [
             "B5-T7:R5"
+          ],
+          "accessibility": {
+            "label": "Voice message",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "record_voice_over.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
           ],
           "accessibility": {
             "label": "Voice message",
@@ -1360,6 +1952,21 @@
             "role": "decorative",
             "icon_exposure": "decorative_in_labeled_owner"
           }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "auto_awesome.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Assistant",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
         }
       ]
     },
@@ -1450,6 +2057,21 @@
             "label": null,
             "value": "Request declined",
             "role": "status",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "do_not_touch.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Lower all hands",
+            "value": null,
+            "role": "button",
             "icon_exposure": "decorative_in_labeled_owner"
           }
         }
@@ -1600,6 +2222,21 @@
           "decision_id": "P01",
           "references": [
             "B3-T3:R4"
+          ],
+          "accessibility": {
+            "label": "Change name",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "edit.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
           ],
           "accessibility": {
             "label": "Change name",
@@ -1994,6 +2631,1167 @@
       ],
       "ios_system": [],
       "bindings": []
+    },
+    {
+      "id": "notifications",
+      "concept": "Notifications",
+      "canonical_sf_cell": "bell",
+      "canonical_material_cell": "notifications",
+      "canonical_label_cell": "Notifications",
+      "sf_symbols": [
+        {
+          "name": "bell",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "action",
+          "artwork": "notifications.fill0",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Notifications",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "notifications.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Notifications",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "notice",
+      "concept": "Notice",
+      "canonical_sf_cell": "megaphone",
+      "canonical_material_cell": "campaign",
+      "canonical_label_cell": "Notice",
+      "sf_symbols": [
+        {
+          "name": "megaphone",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "status",
+          "artwork": "campaign.fill0",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B3-T3:R4"
+          ],
+          "accessibility": {
+            "label": null,
+            "value": "Notice",
+            "role": "status",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "campaign.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Notice",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "invite_code",
+      "concept": "Invite code",
+      "canonical_sf_cell": "key",
+      "canonical_material_cell": "key",
+      "canonical_label_cell": "Invite code",
+      "sf_symbols": [
+        {
+          "name": "key",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "action",
+          "artwork": "key.fill0",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B3-T3:R4"
+          ],
+          "accessibility": {
+            "label": "Invite code",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        },
+        {
+          "state": "settings_row",
+          "artwork": "key.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Invite code",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "microphone_settings",
+      "concept": "Microphone settings",
+      "canonical_sf_cell": "mic",
+      "canonical_material_cell": "mic",
+      "canonical_label_cell": "Microphone settings",
+      "sf_symbols": [
+        {
+          "name": "mic",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "action",
+          "artwork": "mic.fill0",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Microphone settings",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "camera_settings",
+      "concept": "Camera settings",
+      "canonical_sf_cell": "video",
+      "canonical_material_cell": "videocam",
+      "canonical_label_cell": "Camera settings",
+      "sf_symbols": [
+        {
+          "name": "video",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "action",
+          "artwork": "videocam.fill0",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Camera settings",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "connection",
+      "concept": "Connection",
+      "canonical_sf_cell": "wifi",
+      "canonical_material_cell": "wifi",
+      "canonical_label_cell": "Connection",
+      "sf_symbols": [
+        {
+          "name": "wifi",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "action",
+          "artwork": "wifi.fill0",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Connection",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "settings_item",
+      "concept": "Settings item",
+      "canonical_sf_cell": "gearshape.fill",
+      "canonical_material_cell": "settings",
+      "canonical_label_cell": "Settings",
+      "sf_symbols": [
+        {
+          "name": "gearshape.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "settings.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Settings",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "unlocked_item",
+      "concept": "Unlocked meeting item",
+      "canonical_sf_cell": "lock.open.fill",
+      "canonical_material_cell": "lock_open",
+      "canonical_label_cell": "Lock meeting",
+      "sf_symbols": [
+        {
+          "name": "lock.open.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "lock_open.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Lock meeting",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "block_guests",
+      "concept": "Block guests",
+      "canonical_sf_cell": "person.fill.badge.minus",
+      "canonical_material_cell": "person_remove",
+      "canonical_label_cell": "Block guests",
+      "sf_symbols": [
+        {
+          "name": "person.fill.badge.minus",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "person_remove.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Block guests",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "reactions_item",
+      "concept": "Reactions item",
+      "canonical_sf_cell": "face.smiling.inverse",
+      "canonical_material_cell": "add_reaction",
+      "canonical_label_cell": "React",
+      "sf_symbols": [
+        {
+          "name": "face.smiling.inverse",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "add_reaction.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "React",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "images_item",
+      "concept": "Images item",
+      "canonical_sf_cell": "photo.fill",
+      "canonical_material_cell": "image",
+      "canonical_label_cell": "Send images",
+      "sf_symbols": [
+        {
+          "name": "photo.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "image.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Send images",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "live_notes_item",
+      "concept": "Live notes item",
+      "canonical_sf_cell": "doc.text.fill",
+      "canonical_material_cell": "description",
+      "canonical_label_cell": "Live notes",
+      "sf_symbols": [
+        {
+          "name": "doc.text.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "description.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Live notes",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "games_item",
+      "concept": "Games item",
+      "canonical_sf_cell": "gamecontroller.fill",
+      "canonical_material_cell": "sports_esports",
+      "canonical_label_cell": "Game questions",
+      "sf_symbols": [
+        {
+          "name": "gamecontroller.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "sports_esports.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Game questions",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "public_item",
+      "concept": "Public item",
+      "canonical_sf_cell": "globe",
+      "canonical_material_cell": "public",
+      "canonical_label_cell": "Public",
+      "sf_symbols": [
+        {
+          "name": "globe",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "public.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Public",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "noise_suppression",
+      "concept": "Noise suppression",
+      "canonical_sf_cell": "waveform.badge.minus",
+      "canonical_material_cell": "noise_control_on",
+      "canonical_label_cell": "Noise suppression",
+      "sf_symbols": [
+        {
+          "name": "waveform.badge.minus",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "noise_control_on.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Noise suppression",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "mirror",
+      "concept": "Mirror",
+      "canonical_sf_cell": "arrow.left.and.right.righttriangle.left.righttriangle.right.fill",
+      "canonical_material_cell": "flip",
+      "canonical_label_cell": "Mirror my video",
+      "sf_symbols": [
+        {
+          "name": "arrow.left.and.right.righttriangle.left.righttriangle.right.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "flip.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Mirror my video",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "camera_quality",
+      "concept": "Camera quality",
+      "canonical_sf_cell": "slider.horizontal.3",
+      "canonical_material_cell": "high_quality",
+      "canonical_label_cell": "Camera quality",
+      "sf_symbols": [
+        {
+          "name": "slider.horizontal.3",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "high_quality.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Camera quality",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "data_saver",
+      "concept": "Data saver",
+      "canonical_sf_cell": "arrow.up.arrow.down.circle.fill",
+      "canonical_material_cell": "data_saver_on",
+      "canonical_label_cell": "Data saver",
+      "sf_symbols": [
+        {
+          "name": "arrow.up.arrow.down.circle.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "data_saver_on.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Data saver",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "camera_choice",
+      "concept": "Camera choice",
+      "canonical_sf_cell": "arrow.triangle.2.circlepath.camera.fill",
+      "canonical_material_cell": "cameraswitch",
+      "canonical_label_cell": "Camera",
+      "sf_symbols": [
+        {
+          "name": "arrow.triangle.2.circlepath.camera.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "cameraswitch.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Camera",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "appearance",
+      "concept": "Appearance",
+      "canonical_sf_cell": "circle.lefthalf.filled",
+      "canonical_material_cell": "contrast",
+      "canonical_label_cell": "Appearance",
+      "sf_symbols": [
+        {
+          "name": "circle.lefthalf.filled",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "contrast.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Appearance",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "show_controls",
+      "concept": "Show controls",
+      "canonical_sf_cell": "hand.tap.fill",
+      "canonical_material_cell": "touch_app",
+      "canonical_label_cell": "Always show controls",
+      "sf_symbols": [
+        {
+          "name": "hand.tap.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "touch_app.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Always show controls",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "caption_style",
+      "concept": "Caption style",
+      "canonical_sf_cell": "textformat.size",
+      "canonical_material_cell": "subtitles",
+      "canonical_label_cell": "Caption style",
+      "sf_symbols": [
+        {
+          "name": "textformat.size",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "subtitles.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Caption style",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "crash_reports",
+      "concept": "Crash reports",
+      "canonical_sf_cell": "ladybug.fill",
+      "canonical_material_cell": "bug_report",
+      "canonical_label_cell": "Share crash reports",
+      "sf_symbols": [
+        {
+          "name": "ladybug.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "bug_report.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Share crash reports",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "terms",
+      "concept": "Terms",
+      "canonical_sf_cell": "building.columns.fill",
+      "canonical_material_cell": "gavel",
+      "canonical_label_cell": "Terms of use",
+      "sf_symbols": [
+        {
+          "name": "building.columns.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "gavel.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Terms of use",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "privacy",
+      "concept": "Privacy",
+      "canonical_sf_cell": "checkmark.shield.fill",
+      "canonical_material_cell": "policy",
+      "canonical_label_cell": "Privacy policy",
+      "sf_symbols": [
+        {
+          "name": "checkmark.shield.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "policy.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Privacy policy",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "support",
+      "concept": "Support",
+      "canonical_sf_cell": "questionmark.circle.fill",
+      "canonical_material_cell": "help",
+      "canonical_label_cell": "Support",
+      "sf_symbols": [
+        {
+          "name": "questionmark.circle.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "help.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Support",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "message_notifications",
+      "concept": "Message notifications",
+      "canonical_sf_cell": "envelope.fill",
+      "canonical_material_cell": "mail",
+      "canonical_label_cell": "Private messages and mentions",
+      "sf_symbols": [
+        {
+          "name": "envelope.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "mail.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Private messages and mentions",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "call_notification",
+      "concept": "Call notification",
+      "canonical_sf_cell": "phone.fill",
+      "canonical_material_cell": "call",
+      "canonical_label_cell": "Call notification",
+      "sf_symbols": [
+        {
+          "name": "phone.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "call.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Call notification",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "knock_sound",
+      "concept": "Knock sound",
+      "canonical_sf_cell": "bell.and.waves.left.and.right.fill",
+      "canonical_material_cell": "doorbell",
+      "canonical_label_cell": "Sound for join requests",
+      "sf_symbols": [
+        {
+          "name": "bell.and.waves.left.and.right.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "doorbell.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Sound for join requests",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sign_out",
+      "concept": "Sign out",
+      "canonical_sf_cell": "rectangle.portrait.and.arrow.right",
+      "canonical_material_cell": "logout",
+      "canonical_label_cell": "Sign out",
+      "sf_symbols": [
+        {
+          "name": "rectangle.portrait.and.arrow.right",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "logout.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Sign out",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "delete_item",
+      "concept": "Delete item",
+      "canonical_sf_cell": "trash.fill",
+      "canonical_material_cell": "delete",
+      "canonical_label_cell": "Delete account",
+      "sf_symbols": [
+        {
+          "name": "trash.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "delete.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Delete account",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "attendees_item",
+      "concept": "Attendees item",
+      "canonical_sf_cell": "person.3.fill",
+      "canonical_material_cell": "groups",
+      "canonical_label_cell": "Max attendees",
+      "sf_symbols": [
+        {
+          "name": "person.3.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "groups.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Max attendees",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "copy_link_item",
+      "concept": "Copy link item",
+      "canonical_sf_cell": "doc.on.doc.fill",
+      "canonical_material_cell": "content_copy",
+      "canonical_label_cell": "Copy link",
+      "sf_symbols": [
+        {
+          "name": "doc.on.doc.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "content_copy.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Copy link",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "qa_item",
+      "concept": "Questions item",
+      "canonical_sf_cell": "questionmark.bubble.fill",
+      "canonical_material_cell": "quiz",
+      "canonical_label_cell": "Attendee questions",
+      "sf_symbols": [
+        {
+          "name": "questionmark.bubble.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "quiz.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Attendee questions",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "earpiece_item",
+      "concept": "Earpiece item",
+      "canonical_sf_cell": "phone.fill",
+      "canonical_material_cell": "phone_in_talk",
+      "canonical_label_cell": "Earpiece",
+      "sf_symbols": [
+        {
+          "name": "phone.fill",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "phone_in_talk.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Earpiece",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
+    },
+    {
+      "id": "headset_item",
+      "concept": "Headset item",
+      "canonical_sf_cell": "headphones",
+      "canonical_material_cell": "headphones",
+      "canonical_label_cell": "Wired headset",
+      "sf_symbols": [
+        {
+          "name": "headphones",
+          "context": "Requested canonical artwork; localized owner supplies semantics."
+        }
+      ],
+      "ios_system": [],
+      "bindings": [
+        {
+          "state": "settings_row",
+          "artwork": "headphones.fill1",
+          "fill_basis": "recommendation",
+          "decision_id": "P01",
+          "references": [
+            "B2-T2:R2"
+          ],
+          "accessibility": {
+            "label": "Wired headset",
+            "value": null,
+            "role": "button",
+            "icon_exposure": "decorative_in_labeled_owner"
+          }
+        }
+      ]
     }
   ],
   "sf_literals": [
@@ -2001,49 +3799,84 @@
     "arrow.down",
     "arrow.down.circle",
     "arrow.down.right.and.arrow.up.left",
+    "arrow.left.and.right.righttriangle.left.righttriangle.right.fill",
+    "arrow.triangle.2.circlepath.camera.fill",
     "arrow.up",
+    "arrow.up.arrow.down.circle.fill",
     "arrow.up.circle",
     "arrow.up.left.and.arrow.down.right",
     "arrow.uturn.backward",
     "arrowshape.turn.up.left",
+    "bell",
+    "bell.and.waves.left.and.right.fill",
+    "building.columns.fill",
     "cable.connector",
     "camera.filters",
     "checkmark.circle.fill",
+    "checkmark.shield.fill",
     "chevron.down",
     "chevron.right",
     "circle.circle",
+    "circle.lefthalf.filled",
     "clock.arrow.circlepath",
     "delete.backward",
     "doc.on.clipboard",
+    "doc.on.doc.fill",
+    "doc.text.fill",
     "dot.radiowaves.left.and.right",
     "ear.badge.waveform",
+    "envelope.fill",
     "exclamationmark.circle.fill",
     "eye",
     "eye.slash",
+    "face.smiling.inverse",
+    "gamecontroller.fill",
+    "gearshape.fill",
+    "globe",
     "hand.raised.slash",
+    "hand.tap.fill",
+    "headphones",
     "info.circle",
+    "key",
     "keyboard",
+    "ladybug.fill",
     "link",
     "lock.fill",
+    "lock.open.fill",
+    "megaphone",
+    "mic",
     "pause.fill",
     "pencil",
+    "person.3.fill",
     "person.badge.shield.checkmark.fill",
     "person.crop.circle",
+    "person.fill.badge.minus",
+    "phone.fill",
+    "photo.fill",
     "pip.enter",
     "pip.exit",
     "play.fill",
     "play.rectangle",
     "plus",
+    "questionmark.bubble.fill",
+    "questionmark.circle.fill",
     "rectangle.3.group",
+    "rectangle.portrait.and.arrow.right",
+    "slider.horizontal.3",
     "sparkles",
     "speaker.slash.fill",
     "speaker.wave.2",
     "speaker.wave.2.fill",
     "stop.fill",
+    "textformat.size",
     "timer",
+    "trash.fill",
     "trophy.fill",
+    "video",
     "video.badge.plus",
     "waveform",
+    "waveform.badge.minus",
+    "wifi",
     "wifi.slash"
   ],
   "aliases": {
