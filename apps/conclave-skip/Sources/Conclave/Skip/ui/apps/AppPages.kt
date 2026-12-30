@@ -347,7 +347,7 @@ private fun AppWatchMediaRow(
 ) {
     GroupedRow(modifier.testTag(identifier), trailing = if (stacked) null else buttons) {
         GroupedRowText(title, identifier, detail.ifEmpty { null }, titleLines = 2, valueLines = 1)
-        if (stacked) buttons?.invoke()
+        if (stacked && buttons != null) Box(Modifier.padding(top = 8.dp)) { buttons() }
     }
 }
 
@@ -456,6 +456,7 @@ internal fun AppWatchRequestRow(host: AppHostPresenter, watch: WatchPageModel, r
         AppWatchButtons(shown = !pending, pending = pending, alignment = Alignment.CenterStart) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { host.answerWatchRequest(request.id, approve = true) }, enabled = !pending,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                     modifier = Modifier.heightIn(min = 48.dp).testTag("app.watch.request.approve")) {
                     Text(conclaveString("app_watch_add_to_queue"))
                 }
