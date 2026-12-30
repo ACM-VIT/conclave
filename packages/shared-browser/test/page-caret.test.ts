@@ -383,6 +383,8 @@ test("Left and Right cross rows and styled words in rich text one letter at a ti
     }
 });
 
+const INLINE_EDITOR = "before <span contenteditable='true'>abc אבג def</span> after";
+
 test("Left and Right stop at the edge of the text, or go on to what is next to it", { skip: skipWithoutChrome }, async (t) => {
     const { page, press } = await openShared(t, `<div contenteditable="true"></div>`);
     for (const [html, from, key, keyCode, to] of [
@@ -392,8 +394,14 @@ test("Left and Right stop at the edge of the text, or go on to what is next to i
         ["שלום<br>next", 0, "ArrowRight", 39, 4],
         ["\n  <b>שלום</b>\n  one", 5, "ArrowRight", 39, 4],
         ["one <button contenteditable='false'></button>שלום", 4, "ArrowRight", 39, 8],
+        [INLINE_EDITOR, 10, "ArrowRight", 39, 11],
+        [INLINE_EDITOR, 11, "ArrowRight", 39, 11],
+        [INLINE_EDITOR, 0, "ArrowLeft", 37, 0],
+        ["<span style='white-space: nowrap'>אב גד הו</span>", 6, "ArrowRight", 39, 5],
     ] as const) {
-        await page.$eval("div", (editor, source) => (editor.innerHTML = source), html);
+        await page.evaluate((source, isInline) => {
+            document.body.innerHTML = isInline ? `<div>${source}</div>` : `<div contenteditable="true" style="width: 30px">${source}</div>`;
+        }, html, html === INLINE_EDITOR);
         await putRichCursor(page, from);
         press(key, keyCode);
         await becomes(async () => `${html} ${await richCursor(page)()}`, `${html} ${to}`);

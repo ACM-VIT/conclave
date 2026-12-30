@@ -15,10 +15,10 @@ export const blockAround = (node: Node): HTMLElement | null => {
     return block;
 };
 
-export const spotAt = ({ spots }: RichLine, index: number): Spot => {
-    if (index < spots.length) return spots[index];
-    const { node, offset } = spots[spots.length - 1];
-    return { node, offset: offset + 1 };
+export const spotAt = ({ spots }: RichLine, index: number, editor: HTMLElement): Spot | null => {
+    if (index < spots.length && editor.contains(spots[index].node)) return spots[index];
+    const before = index > 0 ? spots[index - 1] : undefined;
+    return before && editor.contains(before.node) ? { node: before.node, offset: before.offset + 1 } : null;
 };
 
 export const richLineAt = (block: HTMLElement, focus: Spot): RichLine | null => {

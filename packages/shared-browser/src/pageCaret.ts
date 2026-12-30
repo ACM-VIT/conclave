@@ -64,6 +64,8 @@ const dress = (element: HTMLElement, style: CSSStyleDeclaration): void => {
     for (const name of TEXT_STYLES) element.style.setProperty(name, style.getPropertyValue(name));
 };
 
+const wrapping = ({ whiteSpace }: CSSStyleDeclaration): string => (["nowrap", "pre"].includes(whiteSpace) ? "pre" : "pre-wrap");
+
 const copyOf = (element: HTMLElement) => {
     const style = getComputedStyle(element);
     const rowHeight = LINE_HEIGHT * parseFloat(style.fontSize);
@@ -73,7 +75,7 @@ const copyOf = (element: HTMLElement) => {
     const box = document.createElement("div");
     dress(box, style);
     box.style.width = `${element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)}px`;
-    box.style.whiteSpace = ["nowrap", "pre"].includes(style.whiteSpace) ? "pre" : "pre-wrap";
+    box.style.whiteSpace = wrapping(style);
     box.style.lineHeight = `${rowHeight}px`;
     box.style.fontVariantLigatures = "none";
     host.attachShadow({ mode: "closed" }).append(box);
@@ -84,6 +86,7 @@ const holderOf = ({ style, width }: Run): HTMLElement => {
     const holder = document.createElement("span");
     dress(holder, style);
     holder.style.verticalAlign = "top";
+    holder.style.whiteSpace = wrapping(style);
     if (width !== undefined) {
         holder.style.display = "inline-block";
         holder.style.width = `${width}px`;
@@ -207,7 +210,14 @@ const watch = (editor: HTMLElement, selection: Selection): (() => boolean) => {
         selection.focusOffset === focusOffset;
 };
 
-const moveInMixedLine = (key: string, byWord: boolean, block: HTMLElement, selection: Selection, step: () => void): boolean => {
+const moveInMixedLine = (
+    key: string,
+    byWord: boolean,
+    editor: HTMLElement,
+    block: HTMLElement,
+    selection: Selection,
+    step: () => void,
+): boolean => {
     const { focusNode: node, focusOffset: offset } = selection;
     const line = node && selection.isCollapsed && richLineAt(block, { node, offset });
     if (!line) return false;
@@ -218,7 +228,8 @@ const moveInMixedLine = (key: string, byWord: boolean, block: HTMLElement, selec
     const next = laidOut(block, false, (layout) => moveCaret(line.text, caret, move, layout), line.runs)?.focus ?? line.at;
     const isAtEdge = next === line.at;
     const isOnward = (key === "ArrowRight") !== isRightToLeft;
-    const spot = spotAt(line, isAtEdge ? (isOnward ? line.text.length : 0) : next);
+    const spot = spotAt(line, isAtEdge ? (isOnward ? line.text.length : 0) : next, editor);
+    if (!spot) return true;
     selection.collapse(spot.node, spot.offset);
     if (!isAtEdge) return true;
     const { focusNode: edgeNode, focusOffset: edgeOffset } = selection;
@@ -241,8 +252,11 @@ const inRichText = (event: KeyboardEvent, editor: HTMLElement, selection: Select
             const block = blockAround(focusNode) ?? editor;
             const isTurned = isSideways && isLineRightToLeft(focusNode.textContent ?? "", getComputedStyle(block));
             const direction = (move.direction === "forward") !== isTurned ? "forward" : "backward";
-            const step = () => selection.modify(shiftKey ? "extend" : "move", direction, ctrlKey ? move.far : move.granularity);
-            if (!isSideways || shiftKey || !moveInMixedLine(key, ctrlKey, block, selection, step)) step();
+            const step = () => {
+                selection.modify(shiftKey ? "extend" : "move", direction, ctrlKey ? move.far : move.granularity);
+                if (!editor.contains(selection.focusNode)) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+            };
+            if (!isSideways || shiftKey || !moveInMixedLine(key, ctrlKey, editor, block, selection, step)) step();
         });
         return;
     }
