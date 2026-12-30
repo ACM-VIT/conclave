@@ -1,5 +1,6 @@
 import type { RtpCapabilities } from "@conclave/meeting-core/types";
 import { stampRelayLifetime } from "./relay-credentials";
+import type { JoinMode } from "./types";
 import { readResponseError } from "./utils";
 
 export type JoinInfoAnswer = {
@@ -18,6 +19,19 @@ export type JoinInfoAnswer = {
   relayExpiresAt?: number;
   relayIssuedAt?: number;
 };
+
+export type AskForJoinInfo = (
+  roomId: string,
+  sessionId: string,
+  options?: {
+    user?: { id?: string; email?: string | null; name?: string | null };
+    isHost?: boolean;
+    joinMode?: JoinMode;
+    prepare?: boolean;
+    createsMeeting?: boolean;
+    signal?: AbortSignal;
+  },
+) => Promise<JoinInfoAnswer>;
 
 export const JOIN_INFO_REQUEST_TIMEOUT_MS = 15000;
 

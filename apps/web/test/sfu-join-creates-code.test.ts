@@ -108,6 +108,17 @@ describe("room placement for an unassigned code", () => {
     expect(jwt.verify(token, SECRET)).toMatchObject({ email: ana.user.email, clientId: "acme", createsCode: true });
   });
 
+  it.each([
+    ["holds a place for a join", {}, true],
+    ["holds none for a page that only gets ready", { prepare: true }, false],
+  ])("%s", async (_what, body, reserve) => {
+    getSession.mockResolvedValue(ana);
+    await tokenFor({ isHost: true, createsMeeting: true, ...body });
+    expect(vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)).reserve)).toEqual([
+      reserve,
+    ]);
+  });
+
   it.each([404, 405, 501])("does not sign a join token when the SFU answers %s", async (status) => {
     getSession.mockResolvedValue(ana);
     vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));

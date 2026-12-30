@@ -33,6 +33,7 @@ const logSecretFingerprint = (secret: string): void => {
 type JoinRequestBody = {
   roomId?: string;
   sessionId?: string;
+  prepare?: boolean;
   /**
    * Sending this field at all, with any value, marks a client that takes its
    * guest identity from the join token instead of deriving
@@ -323,7 +324,7 @@ export async function POST(request: Request) {
       clientId,
       roomId,
       joinMode,
-      reserve: true,
+      reserve: body?.prepare !== true,
     }),
     isScheduledHostRoom && !isWebinarAttendeeJoin && normalizedSessionEmail
       ? lookupScheduledWebinarByRoomId(clientId, roomId)
