@@ -2840,6 +2840,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func ensureCameraPermission() async throws {
+        await CameraDeviceLookup.waitForFirstRead()
         let status = cameraAuthorizationStatus
         if status == .notDetermined {
             let granted = await CameraDeviceLookup.requestAccess()
@@ -2867,7 +2868,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
     }
 
-    private var cameraAuthorizationStatus: AVAuthorizationStatus {
+    private var cameraAuthorizationStatus: AVAuthorizationStatus? {
         #if DEBUG && targetEnvironment(simulator)
         if NativeRuntimeConfig.usesFakeCamera { return .authorized }
         #endif
@@ -3392,7 +3393,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     func getCameraDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        CameraDeviceLookup.device(position: position)
+        CameraDeviceLookup.knownDevice(position: position)
     }
 
     func selectFormat(for device: AVCaptureDevice, targetWidth: Int32, targetHeight: Int32) throws -> AVCaptureDevice.Format {
@@ -5948,7 +5949,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         let session = AVCaptureSession()
         session.sessionPreset = .medium
 
-        guard let device = CameraDeviceLookup.device(position: .front) else {
+        guard let device = CameraDeviceLookup.knownDevice(position: .front) else {
             return
         }
 

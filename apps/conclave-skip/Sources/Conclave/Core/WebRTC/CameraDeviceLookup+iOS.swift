@@ -31,8 +31,22 @@ enum CameraDeviceLookup {
         AVCaptureDevice.authorizationStatus(for: .video)
     }
 
-    static var authorizationStatus: AVAuthorizationStatus { authorization.value }
-    static var hasCamera: Bool { !inventory.value.devices.isEmpty }
+    static var authorizationStatus: AVAuthorizationStatus? { authorization.latest }
+    static var hasCamera: Bool? { inventory.latest.map { !$0.devices.isEmpty } }
+    static var isRead: Bool { inventory.latest != nil && authorization.latest != nil }
+
+    static func afterFirstRead(_ body: @escaping @MainActor @Sendable () -> Void) {
+        inventory.afterFirstRead {
+            authorization.afterFirstRead { Task { @MainActor in body() } }
+        }
+    }
+
+    static func waitForFirstRead() async {
+        if isRead { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            afterFirstRead { continuation.resume() }
+        }
+    }
 
     static func prepare() {
         inventory.reload()
@@ -70,7 +84,14 @@ enum CameraDeviceLookup {
     }
 
     static func device(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        let current = inventory.value
+        device(position: position, in: inventory.value)
+    }
+
+    static func knownDevice(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
+        inventory.latest.flatMap { device(position: position, in: $0) }
+    }
+
+    private static func device(position: AVCaptureDevice.Position, in current: CameraInventory) -> AVCaptureDevice? {
         let chosen = CameraDeviceSelectionPolicy.select(current.devices.map { candidate($0) }, wanted: candidatePosition(position),
                                                         systemPreferredId: current.systemPreferredId)
         guard let chosen else { return nil }
@@ -78,7 +99,7 @@ enum CameraDeviceLookup {
     }
 
     static func canSwitch() -> Bool {
-        let current = inventory.value
+        guard let current = inventory.latest else { return false }
         return CameraDeviceSelectionPolicy.canSwitch(current.devices.map { candidate($0) }, systemPreferredId: current.systemPreferredId)
     }
 }

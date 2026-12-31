@@ -71,6 +71,37 @@ struct ENT3LobbyTests {
         #expect(presenter.snapshotPublishCount == count)
     }
 
+    @Test func aSlowFirstCameraReadingNeitherHoldsTheLobbyNorShowsAWrongState() async {
+        let presenter = presenter()
+        _ = openLinkLobby(presenter)
+        let hold = DispatchSemaphore(value: 0)
+        let hasCamera = SystemReading(label: "test.camera") { () -> Bool in
+            _ = hold.wait(timeout: .now() + 2)
+            return false
+        }
+        func pushPermissions() {
+            presenter.applyPermissions(
+                microphone: .granted,
+                camera: EntryPolicies.mediaPermissionState(authorization: .authorized, hasDevice: hasCamera.latest),
+                canAskAgainMicrophone: false, canAskAgainCamera: false
+            )
+        }
+
+        hasCamera.reload()
+        pushPermissions()
+        #expect(hasCamera.latest == nil)
+        #expect(presenter.lobbyMedia?.cameraPermission == .granted)
+        #expect(presenter.lobbyMedia?.preview == .off)
+        #expect(EntryPolicies.mediaPermissionState(authorization: nil, hasDevice: nil) == .notDetermined)
+
+        hold.signal()
+        await withCheckedContinuation { continuation in
+            hasCamera.afterFirstRead { continuation.resume() }
+        }
+        pushPermissions()
+        #expect(presenter.lobbyMedia?.preview == .unavailable)
+    }
+
     @Test func thePrimaryNeedsANameForGuestsAndAConnection() {
         let presenter = presenter(guestName: "")
         _ = openLinkLobby(presenter)

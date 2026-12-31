@@ -12,11 +12,20 @@ final class SystemReading<Value: Sendable>: @unchecked Sendable {
         self.read = read
     }
 
+    var latest: Value? { lock.withLock { stored } }
+
     var value: Value {
         if let current = lock.withLock({ stored }) { return current }
         return queue.sync {
             if let current = lock.withLock({ stored }) { return current }
             return store(read())
+        }
+    }
+
+    func afterFirstRead(_ body: @escaping @Sendable () -> Void) {
+        queue.async {
+            if self.latest == nil { self.store(self.read()) }
+            body()
         }
     }
 

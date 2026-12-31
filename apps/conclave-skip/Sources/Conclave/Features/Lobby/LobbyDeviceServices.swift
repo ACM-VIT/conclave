@@ -37,8 +37,10 @@ enum MediaPermissionStatusProvider {
     }
 
     #if os(iOS) && !SKIP
-    private static func cameraAuthorization() -> PlatformCaptureAuthorization {
+    private static func cameraAuthorization() -> PlatformCaptureAuthorization? {
         switch CameraDeviceLookup.authorizationStatus {
+        case .none:
+            return nil
         case .authorized:
             return .authorized
         case .notDetermined:
@@ -281,6 +283,11 @@ enum LobbyProductionHooks {
 
     static func pushPermissions(_ presenter: PremeetingPresenter?) {
         guard let presenter else { return }
+        #if os(iOS) && !SKIP
+        if !CameraDeviceLookup.isRead {
+            CameraDeviceLookup.afterFirstRead { [weak presenter] in LobbyProductionHooks.pushPermissions(presenter) }
+        }
+        #endif
         presenter.applyPermissions(
             microphone: MediaPermissionStatusProvider.status(LobbyMediaKind.microphone),
             camera: MediaPermissionStatusProvider.status(LobbyMediaKind.camera),
