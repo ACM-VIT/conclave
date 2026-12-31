@@ -1,0 +1,25 @@
+package conclave.module
+
+import android.os.Handler
+import android.os.Looper
+import org.robolectric.RuntimeEnvironment
+
+private object NobodyListening : CallAudioRouterListener {
+    override fun routeApplied(session: Long, result: CallAudioRouteResult) {}
+    override fun devicesChanged(session: Long, reading: CallAudioRouteReading, added: Boolean, removed: Boolean) {}
+    override fun routeMoved(session: Long, reading: CallAudioRouteReading, moves: Int) {}
+    override fun otherCallAudioChanged(session: Long, hasAudio: Boolean) {}
+}
+
+internal fun useQuietCallAudio(media: WebRTCClient) {
+    fun set(name: String, value: Any) =
+        WebRTCClient::class.java.getDeclaredField(name).apply { isAccessible = true }.set(media, value)
+
+    val mainHandler = Handler(Looper.getMainLooper())
+    val lane = CallAudioLane(mainHandler)
+    set("mainHandler", mainHandler)
+    set("callAudioLane", lane)
+    set("callAudioRouter\$delegate", lazyOf(CallAudioRouter(RuntimeEnvironment.getApplication(), lane, NobodyListening)))
+    set("callAudioRepair", CallAudioRepairPacer(now = { 0L }, schedule = { _, _ -> }, cancel = {}))
+    set("lastAppliedAudioRouteSignature", "settled")
+}
