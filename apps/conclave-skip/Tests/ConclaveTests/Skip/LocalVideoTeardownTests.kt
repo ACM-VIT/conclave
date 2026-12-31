@@ -1555,4 +1555,65 @@ class LocalVideoTeardownTests {
             settle()
         }
     }
+
+    private inner class CallCameras(val media: WebRTCClient) {
+        val events = CopyOnWriteArrayList<String>()
+        val devices = readyToStart(media, events)
+        val handlers = CopyOnWriteArrayList<CameraVideoCapturer.CameraEventsHandler>()
+        val opened: List<String> get() = devices.cameras.map { it.cameraId }
+
+        init {
+            media.openCameraCapturer = { _, name, handler ->
+                handlers.add(handler)
+                FakeCapturer(null, "camera ${handlers.size}", events, hardware = hardware, cameraId = name)
+                    .also { it.reportsTarget = true }
+                    .also { devices.cameras.add(it) }
+            }
+        }
+    }
+
+    @Test
+    fun aLobbyCameraStillStartingWhenTheCallTakesOverNeverStarts() {
+        LocalPreviewController.shared.resetCallCamera()
+        val sharedRelease = CameraPreviewController.onReleased
+        val lobby = LocalPreviewController()
+        try {
+            LocalPreviewController::class.java.getDeclaredField("machine").apply { isAccessible = true }
+                .set(lobby, LocalPreviewPolicy.next(LocalPreviewMachine.initial, event = LocalPreviewEvent.start))
+            val call = CallCameras(joinedCall().first)
+            val start = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { call.media.startProducingVideo() } }
+            advanceMainUntil { start.isCompleted }
+            assertEquals(listOf("1"), call.opened)
+            assertFalse("the lobby could still take the camera from the call", LocalPreviewPolicy.mayCapture(lobby.machine))
+            assertTrue(lobby.isPublishLatched)
+        } finally {
+            CameraPreviewController.onReleased = sharedRelease
+        }
+    }
+
+    @Test
+    fun aCallCameraWaitsForTheLobbyCameraThatIsStillOpening() {
+        val call = CallCameras(joinedCall().first)
+        PreviewCameraOpens.shared.requested("1")
+        val start = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { call.media.startProducingVideo() } }
+        advanceMain(3_000)
+        assertEquals("the call opened its camera under a pending lobby open", emptyList<String>(), call.opened)
+
+        PreviewCameraOpens.shared.opened("1")
+        advanceMainUntil { start.isCompleted }
+        PreviewCameraOpens.shared.closed("1")
+        assertTrue(runBlocking { start.await() }.isSuccess)
+        assertEquals(listOf("1"), call.opened)
+    }
+
+    @Test
+    fun aLobbyCameraThatNeverOpensDelaysTheCallCameraOnlyOnce() {
+        val call = CallCameras(joinedCall().first)
+        PreviewCameraOpens.shared.requested("1")
+        val start = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { call.media.startProducingVideo() } }
+        advanceMain(PreviewCameraOpens.OPEN_WAIT_MILLIS + 1_000)
+        advanceMainUntil { start.isCompleted }
+        assertEquals(listOf("1"), call.opened)
+        assertTrue(runBlocking { PreviewCameraOpens.shared.awaitPendingOpen() })
+    }
 }

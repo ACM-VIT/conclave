@@ -267,9 +267,10 @@ internal class LocalPreviewController internal constructor() {
                     return@addListener
                 }
                 unbindCurrent()
-                val preview = Preview.Builder().build()
+                val preview = PreviewCameraOpens.shared.buildPreview()
                 previewView?.let { preview.setSurfaceProvider(it.surfaceProvider) }
                 val camera = provider.bindToLifecycle(activity, selection.selector, preview)
+                PreviewCameraOpens.shared.bound(camera)
                 boundProvider = provider
                 boundPreview = preview
                 CameraPreviewController.markBound(provider, preview)
@@ -311,8 +312,8 @@ internal class LocalPreviewController internal constructor() {
     }
 
     private fun handleRelease(released: Preview?) {
-        if (releasingOwnPreview || released == null) return
-        if (released !== boundPreview) return
+        if (releasingOwnPreview || released !== boundPreview) return
+        if (!LocalPreviewPolicy.mayCapture(machine)) return
         isScopedPreviewActive = false
         scopedReopenedLatch = false
         captureLastFrame()

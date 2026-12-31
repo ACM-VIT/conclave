@@ -8361,6 +8361,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         withContext(Dispatchers.Main.immediate) {
             CameraPreviewController.releasePreview()
         }
+        if (!PreviewCameraOpens.shared.awaitPendingOpen()) {
+            debugLog("[WebRTC] The lobby camera never finished opening; opening the call camera")
+        }
         delay(PRE_JOIN_CAMERA_RELEASE_SETTLE_MS)
     }
 
