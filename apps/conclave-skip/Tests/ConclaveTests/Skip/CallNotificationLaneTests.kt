@@ -3,6 +3,7 @@ package conclave.module
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.app.Person
 import android.content.Intent
 import android.os.Looper
 import java.util.concurrent.Executor
@@ -19,6 +20,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowNotificationManager
 
 internal class HeldExecutor : Executor {
     private val waiting = ArrayDeque<Runnable>()
@@ -32,15 +37,32 @@ internal class HeldExecutor : Executor {
     }
 }
 
+@Implements(NotificationManager::class)
+class InterruptedNotificationManager : ShadowNotificationManager() {
+    var beforePosting: (() -> Unit)? = null
+
+    @Implementation
+    override fun notify(tag: String?, id: Int, notification: Notification) {
+        val interrupt = beforePosting
+        beforePosting = null
+        interrupt?.invoke()
+        super.notify(tag, id, notification)
+    }
+}
+
 class OngoingNotificationTests {
     private val lane = HeldExecutor()
     private val steps = mutableListOf<String>()
+    private var duringBuild: (String) -> Unit = {}
     private var duringPost: (String) -> Unit = {}
     private val ongoing = OngoingNotification<String>(
         background = lane,
-        post = {
-            steps += "post $it"
-            duringPost(it)
+        post = { content, isNewest ->
+            duringBuild(content)
+            if (isNewest()) {
+                steps += "post $content"
+                duringPost(content)
+            }
         },
         cancel = { steps += "cancel" },
     )
@@ -60,7 +82,7 @@ class OngoingNotificationTests {
     @Test
     fun anUpdateThatNeverRanIsNotPostedAfterTheCallEnded() {
         ongoing.update("muted")
-        ongoing.end()
+        ongoing.end { true }
 
         lane.drain()
 
@@ -69,7 +91,7 @@ class OngoingNotificationTests {
 
     @Test
     fun aCallThatEndsDuringAPostTakesThatNotificationAwayAgain() {
-        duringPost = { ongoing.end() }
+        duringPost = { ongoing.end { true } }
         ongoing.update("muted")
 
         lane.drain()
@@ -86,10 +108,32 @@ class OngoingNotificationTests {
 
         assertEquals(listOf("post older", "post newer"), steps)
     }
+
+    @Test
+    fun contentReplacedWhileItIsBuiltIsNotPosted() {
+        duringBuild = { if (it == "older") ongoing.shownElsewhere("newer") }
+        ongoing.update("older")
+
+        lane.drain()
+
+        assertEquals(listOf("post newer"), steps)
+    }
+
+    @Test
+    fun theEndOfAnOldCallLeavesTheNextCallsNotificationAlone() {
+        ongoing.update("first call")
+        lane.drain()
+        ongoing.shownElsewhere("second call")
+        ongoing.end { it == "first call" }
+
+        lane.drain()
+
+        assertEquals(listOf("post first call"), steps)
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(manifest = Config.NONE, sdk = [33])
+@Config(manifest = Config.NONE, sdk = [33], shadows = [InterruptedNotificationManager::class])
 class CallNotificationLaneTests {
     private val context get() = RuntimeEnvironment.getApplication()
     private val lane = HeldExecutor()
@@ -120,22 +164,25 @@ class CallNotificationLaneTests {
         CallActionDispatcher.attach(previousPresence ?: CallPresence())
     }
 
-    private fun model(muted: Boolean) = CallNotificationModel(
-        presenceSession = 7, title = "Test call", joinedAtMillis = 1000.0,
+    private fun model(muted: Boolean, title: String = "Test call") = CallNotificationModel(
+        presenceSession = 7, title = title, joinedAtMillis = 1000.0,
         isMuted = muted, isCameraOn = false, isPresenting = false, isAttendee = false,
         status = CallNotificationStatusKind.none.rawValue,
         action = (if (muted) CallNotificationActionKind.unmute else CallNotificationActionKind.mute).rawValue,
         showsChronometer = true,
     )
 
-    private fun deliver(action: String, muted: Boolean) {
+    private fun deliver(action: String, muted: Boolean, title: String = "Test call") {
         val intent = Intent(action)
-        model(muted).putInto(intent)
+        model(muted, title).putInto(intent)
         service.onStartCommand(intent, 0, 1)
     }
 
     private fun posted(): Notification? =
         shadowOf(context.getSystemService(NotificationManager::class.java)).getNotification(CallForegroundService.NOTIFICATION_ID)
+
+    private fun shownTitle(): CharSequence? =
+        posted()?.extras?.getParcelable(Notification.EXTRA_CALL_PERSON, Person::class.java)?.name
 
     @Test
     fun pressingMuteDoesNotBuildOrPostTheNotificationOnTheTouchThread() {
@@ -177,6 +224,24 @@ class CallNotificationLaneTests {
         assertNull(posted())
         assertEquals(false, CallForegroundService.isRunning)
         assertEquals(false, CallForegroundService.updateRunning(model(muted = false), fixtureOnly = false))
+    }
+
+    @Test
+    fun anOldCallThatIsStillPostingDoesNotReplaceTheNextCall() {
+        val notifications = Shadow.extract<InterruptedNotificationManager>(context.getSystemService(NotificationManager::class.java))
+        deliver(CallForegroundService.ACTION_UPDATE, muted = false)
+        notifications.beforePosting = {
+            service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+            service.onDestroy()
+            service = Robolectric.buildService(CallForegroundService::class.java).create().get()
+            deliver(CallForegroundService.ACTION_START, muted = true, title = "Next call")
+            assertEquals("Next call", shownTitle())
+        }
+
+        lane.drain()
+
+        assertNull("the old call never posted", notifications.beforePosting)
+        assertEquals("Next call", shownTitle())
     }
 
     @Test

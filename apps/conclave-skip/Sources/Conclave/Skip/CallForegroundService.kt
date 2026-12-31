@@ -76,16 +76,23 @@ class CallForegroundService : Service() {
             ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
                 Thread(work, "ConclaveCallNotification").apply { isDaemon = true }
             }.apply { allowCoreThreadTimeOut(true) }
+
+        private val ongoing = OngoingNotification<Content>(
+            background = { work -> notificationLane.execute(work) },
+            post = { content, isNewest -> content.service.postNotification(content, isNewest) },
+            cancel = { content ->
+                content.service.getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+            },
+        )
     }
 
-    private class Content(val model: CallNotificationModel?, val hostsProjection: Boolean)
+    private class Content(
+        val service: CallForegroundService,
+        val model: CallNotificationModel?,
+        val hostsProjection: Boolean,
+    )
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val ongoing = OngoingNotification<Content>(
-        background = { work -> notificationLane.execute(work) },
-        post = ::postNotification,
-        cancel = { getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID) },
-    )
 
     private var model: CallNotificationModel? = null
     private var fixtureOnly = false
@@ -165,15 +172,15 @@ class CallForegroundService : Service() {
     override fun onDestroy() {
         endProjectionHosting()
         releaseCallWakeLock()
-        ongoing.end()
-        running = null
+        ongoing.end { it.service === this }
+        if (running === this) running = null
         super.onDestroy()
     }
 
     private fun stopCallService() {
         endProjectionHosting()
         releaseCallWakeLock()
-        ongoing.end()
+        ongoing.end { it.service === this }
         stopForegroundCompat()
         running = null
         heldTypeMask = 0
@@ -237,7 +244,7 @@ class CallForegroundService : Service() {
             startOrUpdateForeground(forced = false, userInitiated = userInitiated)
         } catch (t: Throwable) {
             ScreenShareAndroidLog.warn("dropRefused", t)
-            ongoing.update(Content(model, hostsProjection = false))
+            ongoing.update(Content(this, model, hostsProjection = false))
         }
     }
 
@@ -247,10 +254,11 @@ class CallForegroundService : Service() {
         }
     }
 
-    private fun postNotification(content: Content) {
+    private fun postNotification(content: Content, isNewest: () -> Boolean) {
         try {
             val channel = ensureChannel()
             val notification = buildNotification(content.model, content.hostsProjection, channel)
+            if (!isNewest()) return
             if (Build.VERSION.SDK_INT < 33 || isGranted(android.Manifest.permission.POST_NOTIFICATIONS)) {
                 getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
             }
@@ -258,7 +266,7 @@ class CallForegroundService : Service() {
             if (Looper.myLooper() == Looper.getMainLooper()) {
                 CallActionDispatcher.reportSurface(status)
             } else {
-                mainHandler.post { if (isRunning) CallActionDispatcher.reportSurface(status) }
+                mainHandler.post { if (running === this) CallActionDispatcher.reportSurface(status) }
             }
         } catch (t: Throwable) {
             debugLog("[Call] Failed to post the call notification: ${t}")
@@ -287,7 +295,7 @@ class CallForegroundService : Service() {
     private fun startOrUpdateForeground(forced: Boolean, userInitiated: Boolean) {
         val current = model
         val hostsProjection = !fixtureOnly && ScreenCaptureManager.callServiceHostsProjection()
-        val content = Content(current, hostsProjection)
+        val content = Content(this, current, hostsProjection)
         val wanted = CallServiceTypes.mask(
             Build.VERSION.SDK_INT, fixtureOnly, isGranted(android.Manifest.permission.RECORD_AUDIO),
             isGranted(android.Manifest.permission.CAMERA), current?.isCameraOn == true, hostsProjection,

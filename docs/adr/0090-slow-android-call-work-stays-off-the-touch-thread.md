@@ -17,7 +17,7 @@ The audio work also repeated itself. The app sets the sound route, Android repor
 - mediasoup calls run on lanes. The send transport and the receive transport each have their own, and `Device.load` and transport creation share a third. The work of one transport stays in the order it was asked for.
 - A result that comes back from a lane counts only if the call, the transport and the producer are still the ones it was asked for. Otherwise it is closed on the same lane.
 - Sound levels shown on screen are the last finished reading. Asking for one starts the next reading and never waits.
-- The call notification is built and posted on its own thread, newest content only. `startForeground` stays on the main thread, because Android ends the app when that call comes late.
+- The call notification is built and posted on its own thread, newest content only. All call services in the app share one order, and `startForeground` counts in it. A service that is still posting when the next call starts cannot leave its text on that call. `startForeground` stays on the main thread, because Android ends the app when that call comes late.
 - A change in a running call goes straight to the running service. Starting the service again for each mute press blocked the main thread for up to 507 ms.
 - Settings for the small window are sent from their own thread, newest only. Opening the window and turning automatic opening off stay on the main thread. They drop older settings that are still waiting and let one that is being sent finish first, because automatic opening must be off before another app opens on top.
 

@@ -4,8 +4,8 @@ import java.util.concurrent.Executor
 
 internal class OngoingNotification<T : Any>(
     private val background: Executor,
-    private val post: (T) -> Unit,
-    private val cancel: () -> Unit,
+    private val post: (T, isNewest: () -> Boolean) -> Unit,
+    private val cancel: (T) -> Unit,
 ) {
     @Volatile private var wanted: T? = null
     private var posted: T? = null
@@ -19,16 +19,18 @@ internal class OngoingNotification<T : Any>(
         wanted = content
     }
 
-    fun end() {
+    fun end(isFromEndedCall: (T) -> Boolean) {
+        if (wanted?.let(isFromEndedCall) == false) return
         wanted = null
         background.execute { catchUp() }
     }
 
     private fun catchUp() {
         while (wanted !== posted) {
+            val previous = posted
             val next = wanted
             posted = next
-            if (next == null) cancel() else post(next)
+            if (next != null) post(next) { wanted === next } else if (previous != null) cancel(previous)
         }
     }
 }
