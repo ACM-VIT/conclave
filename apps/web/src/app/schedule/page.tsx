@@ -2,18 +2,12 @@ import { Suspense } from "react";
 import { headers as nextHeaders } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import RouteLoadingState from "../components/RouteLoadingState";
 import ScheduleClient from "./schedule-client";
+import ScheduleLoading from "./schedule-loading";
 
 export default function SchedulePage() {
   return (
-    <Suspense
-      fallback={
-        <RouteLoadingState
-          title="Loading scheduler"
-        />
-      }
-    >
+    <Suspense fallback={<ScheduleLoading />}>
       <ScheduleContent />
     </Suspense>
   );
