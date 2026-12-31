@@ -15,6 +15,7 @@ struct ChatComposer: View {
     @State private var showsPhotoPicker = false
     @State private var pickedItem: PhotosPickerItem? = nil
     @State private var pasteboardHasImage = false
+    @State private var pasteboardChanges = 0
 
     @State private var dismissedPreviewURL = ""
 
@@ -209,15 +210,16 @@ struct ChatComposer: View {
         }
         .modifier(ChatPhotoPasteDestination { acceptPhotos($0) })
 
-        .task {
-            refreshPasteboard()
-            refreshHardwareKeyboard()
+        .task { refreshHardwareKeyboard() }
+        .task(id: pasteboardChanges) {
+            let hasImage = await ClipboardReader.hasImages()
+            if !Task.isCancelled && pasteboardHasImage != hasImage { pasteboardHasImage = hasImage }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in
-            refreshPasteboard()
+            pasteboardChanges += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            refreshPasteboard()
+            pasteboardChanges += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
             refreshHardwareKeyboard()
@@ -225,11 +227,6 @@ struct ChatComposer: View {
         .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
             refreshHardwareKeyboard()
         }
-    }
-
-    private func refreshPasteboard() {
-        let hasImage = UIPasteboard.general.hasImages
-        if pasteboardHasImage != hasImage { pasteboardHasImage = hasImage }
     }
 
     @discardableResult

@@ -172,7 +172,7 @@ internal fun CameraPreviewView(
                         return@Runnable
                     }
 
-                    val preview = Preview.Builder().build().also {
+                    val preview = PreviewCameraOpens.shared.buildPreview().also {
                         it.setSurfaceProvider(previewView.surfaceProvider)
                     }
 
@@ -191,7 +191,9 @@ internal fun CameraPreviewView(
                     previewView.scaleX = if (cameraSelection.mirrored) -1f else 1f
                     boundProvider = cameraProvider
                     boundPreview = preview
-                    cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelection.selector, preview)
+                    PreviewCameraOpens.shared.bound(
+                        cameraProvider.bindToLifecycle(lifecycleOwner, cameraSelection.selector, preview)
+                    )
                     CameraPreviewController.markBound(cameraProvider, preview)
                     onFacingResolved(cameraSelection.facing)
                 } catch (t: Throwable) {

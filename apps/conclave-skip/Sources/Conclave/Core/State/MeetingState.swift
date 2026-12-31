@@ -384,6 +384,7 @@ final class MeetingState {
 
     var participants: [String: Participant] = [:] {
         didSet {
+            if oldValue == participants { return }
 
             isUniqueRemoteCacheValid = false
             if oldValue.count != participants.count {
@@ -428,6 +429,7 @@ final class MeetingState {
     }
     var displayNames: [String: String] = [:] {
         didSet {
+            if oldValue == displayNames { return }
             onStageInputChanged?(); onChatInputChanged?(ChatInputChange.roster); onPeopleInputChanged?()
             if isBrowserActive { onActivityInputChanged?() }
         }

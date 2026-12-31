@@ -568,7 +568,10 @@ final class MeetingViewModel {
     }
     private var pendingProducerContexts: [String: SocketEventContext] = [:]
     private var producerInfosById: [String: ProducerInfo] = [:] {
-        didSet { requestStageRefresh(); requestPeopleRefresh() }
+        didSet {
+            if oldValue == producerInfosById { return }
+            requestStageRefresh(); requestPeopleRefresh()
+        }
     }
     private var consumingProducerIds: Set<String> = []
     private var deferredProducerConsumes: [String: PendingProducerRetryItem] = [:]
@@ -1557,7 +1560,9 @@ final class MeetingViewModel {
                 }
                 self.networkQualityHint = quality
                 guard self.state.connectionState == .joined else { return }
-                let sample = self.webRTCClient.sampleConnectionQualitySample()
+                let context = self.currentSocketEventContext()
+                let sample = await self.webRTCClient.sampleConnectionQualitySample()
+                guard self.isCurrentSocketEvent(context), self.state.connectionState == .joined else { return }
                 self.applyConnectionQualitySample(sample)
                 self.applyAdaptiveVideoQuality(self.publishConnectionQuality)
                 await self.applyRemoteConsumerBandwidthPolicy()
@@ -7108,7 +7113,8 @@ final class MeetingViewModel {
                 qualityTick += 1
                 if qualityTick >= freezeInterval {
                     qualityTick = 0
-                    let sample = self.webRTCClient.sampleConnectionQualitySample()
+                    let sample = await self.webRTCClient.sampleConnectionQualitySample()
+                    guard !Task.isCancelled, self.isCurrentSocketEvent(pollContext) else { return }
                     self.applyConnectionQualitySample(sample)
                     self.applyAdaptiveVideoQuality(self.publishConnectionQuality)
                     await self.applyRemoteConsumerBandwidthPolicy()
@@ -10220,21 +10226,8 @@ final class MeetingViewModel {
         guard CallSessionCoordinator.shared.isInCall else { return }
         CallScreenAwake.setActive(true)
         #if os(iOS) && !SKIP
-        CallAudioSession.shared.setCategoryOptionsProvider { [weak self] in
-            self?.webRTCClient.currentCallAudioSessionOptions()
-                ?? CallAudioSession.voiceCallCategoryOptions()
-        }
         CallAudioSession.shared.setRouteReassertionHandler { [weak self] in
-            guard let self else { return }
-            self.normalizeSelectedAudioDeviceState()
-            self.webRTCClient.recoverCallAudioSessionAfterRouteChange()
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.reassertLocalAudioPublishingIfNeeded(
-                    context: self.currentSocketEventContext(),
-                    confirmServerUnmuted: true
-                )
-            }
+            self?.webRTCClient.recoverCallAudioSessionAfterRouteChange()
         }
         CallAudioSession.shared.begin()
         #endif
@@ -10301,6 +10294,9 @@ final class MeetingViewModel {
             state.isResumingFromBackground = false
             return
         }
+        #if SKIP
+        webRTCClient.retryPausedCamera()
+        #endif
         guard refresh == .full else {
             if refresh == .light {
                 runLightForegroundRefresh()
@@ -10435,8 +10431,6 @@ final class MeetingViewModel {
         cameraHoldTransitionTask?.cancel()
         cameraHoldTransitionTask = nil
         #if os(iOS) && !SKIP
-        CallAudioSession.shared.setCategoryOptionsProvider(nil)
-        CallAudioSession.shared.setRouteReassertionHandler(nil)
         CallAudioSession.shared.end()
         #endif
         #if SKIP
@@ -13070,7 +13064,7 @@ final class MeetingViewModel {
         }
 
         settings.stats.source = { [weak self] in
-            self?.webRTCClient.sampleConnectionStatsCounters()
+            await self?.webRTCClient.sampleConnectionStatsCounters()
         }
         settings.onCommand = { [weak self] command in
             self?.performSettingsCommand(command)

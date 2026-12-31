@@ -592,6 +592,40 @@ struct StageViewModelWiringTests {
         return viewModel
     }
 
+    @Test func producerReportsThatChangeNothingRefreshNothing() {
+        let viewModel = makeJoinedViewModel()
+        func report(pausedMicOf muted: Int? = nil) {
+            for index in 0..<12 {
+                for kind in ["audio", "video"] {
+                    let producer = ProducerInfo(
+                        producerId: "\(kind)-\(index)",
+                        producerUserId: "person-\(index)@example.com#session-\(index)",
+                        kind: kind,
+                        type: ProducerType.webcam.rawValue,
+                        paused: kind == "audio" && index == muted,
+                        roomId: "room-a"
+                    )
+                    viewModel.markRemoteParticipantPresent(producer.producerUserId)
+                    viewModel.handleProducerState(producer)
+                }
+            }
+        }
+        func counts() -> [Int] {
+            [viewModel.stageRefreshCount, viewModel.controlsRefreshCount, viewModel.peopleRefreshCount]
+        }
+
+        report()
+        #expect(viewModel.state.participants.count == 12)
+        let settled = counts()
+        for _ in 0..<5 { report() }
+        #expect(counts() == settled)
+
+        report(pausedMicOf: 3)
+        #expect(zip(counts(), settled).allSatisfy { $0 > $1 })
+        #expect(viewModel.stage.inputs == viewModel.makeStageInputs())
+        #expect(viewModel.people.inputs == viewModel.makePeopleInputs())
+    }
+
     @Test func everyStageFieldRefreshesTheStageExactlyOnceAndShellOnlyFieldsNever() {
         let viewModel = makeJoinedViewModel()
         let state = viewModel.state

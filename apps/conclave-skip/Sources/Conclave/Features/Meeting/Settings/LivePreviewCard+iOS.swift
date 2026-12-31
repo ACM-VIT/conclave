@@ -263,7 +263,6 @@ final class SettingsPreviewHostView: UIView {
         backgroundColor = UIColor(HostingTheme.token(DesignTokens.iosInCallTile))
         clipsToBounds = true
         isUserInteractionEnabled = false
-        previewView.previewLayer.videoGravity = .resizeAspectFill
         previewView.frame = bounds
         previewView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(previewView)
@@ -287,13 +286,13 @@ final class SettingsPreviewHostView: UIView {
         switch next {
         case .local:
             detachTrack()
-            if previewView.previewLayer.session !== LocalPreviewController.shared.captureSession {
-                previewView.previewLayer.session = LocalPreviewController.shared.captureSession
-            }
             previewView.isHidden = false
+            if previewView.hold(LocalPreviewController.shared.settingsLayer) {
+                LocalPreviewController.shared.showInSettings()
+            }
             if previewView.transform != transform { previewView.transform = transform }
         case .published:
-            previewView.previewLayer.session = nil
+            hidePreview()
             previewView.isHidden = true
             attachSentTrack(transform: transform)
         case .none:
@@ -303,8 +302,14 @@ final class SettingsPreviewHostView: UIView {
 
     @MainActor
     func detach() {
-        previewView.previewLayer.session = nil
+        hidePreview()
         detachTrack()
+    }
+
+    @MainActor
+    private func hidePreview() {
+        guard previewView.release(LocalPreviewController.shared.settingsLayer) else { return }
+        LocalPreviewController.shared.hideFromSettings()
     }
 
     @MainActor
@@ -332,11 +337,30 @@ final class SettingsPreviewHostView: UIView {
 }
 
 final class SettingsPreviewLayerView: UIView {
-    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    private weak var held: CALayer?
 
-    var previewLayer: AVCaptureVideoPreviewLayer {
+    func hold(_ preview: AVCaptureVideoPreviewLayer) -> Bool {
+        guard preview.superlayer !== layer else { return false }
+        preview.videoGravity = .resizeAspectFill
+        layer.addSublayer(preview)
+        held = preview
+        setNeedsLayout()
+        return true
+    }
 
-        layer as! AVCaptureVideoPreviewLayer
+    func release(_ preview: CALayer) -> Bool {
+        guard preview.superlayer === layer else { return false }
+        preview.removeFromSuperlayer()
+        held = nil
+        return true
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        held?.frame = bounds
+        CATransaction.commit()
     }
 }
 

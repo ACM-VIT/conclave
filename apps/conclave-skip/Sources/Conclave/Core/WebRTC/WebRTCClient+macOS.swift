@@ -149,8 +149,7 @@ final class WebRTCClient {
         try? await testCallGate?("cleanup(notifyLocalState: \(notifyLocalState))")
     }
     func checkVideoFreezes() async { testPictureChecks += 1 }
-    func sampleConnectionQuality() -> ConnectionQuality { .unknown }
-    func sampleConnectionQualitySample() -> ConnectionQualitySample {
+    func sampleConnectionQualitySample() async -> ConnectionQualitySample {
         ConnectionQualitySample(
             publishQuality: .unknown,
             receiveQuality: .unknown,
@@ -346,6 +345,6 @@ final class WebRTCClient {
         LocalVideoMirrorPolicy.mirrors(isFront: currentCameraFacing == .front, preference: LocalVideoMirrorPreference.shared.isOn)
     }
     func cameraCaptureCapability() -> CameraCaptureCapability { CameraCaptureCapability.unknown }
-    func sampleConnectionStatsCounters() -> ConnectionStatsCounters? { testConnectionStats }
+    func sampleConnectionStatsCounters() async -> ConnectionStatsCounters? { testConnectionStats }
 }
 #endif

@@ -1,158 +1,129 @@
-
-
-#if os(iOS) && !SKIP
+#if !SKIP
 import Foundation
-import AVFoundation
-#if canImport(WebRTC)
-import WebRTC
-#endif
+import os
 
 @MainActor
 final class CallAudioSession {
-    static let shared = CallAudioSession()
-
-    private var isObserving = false
+    private let worker: CallAudioWorker
+    let lane: CallAudioLane
+    private let owner: AudioRouteOwner
+    private let names: CallAudioBuiltInNames
+    private let wait: @Sendable (UInt64) async -> Void
+    private let latestChoices = OSAllocatedUnfairLock(initialState: CallAudioChoices())
+    private var choicesRevision = 0
+    private var outputRevision = 0
+    private var callGeneration = 0
+    private var captureRoute: CallAudioRoute?
+    private var lastReapply: (routeId: String, atMillis: Double)?
 
     private var isCallActive = false
     private var routeReassertionHandler: (() -> Void)?
-    private var categoryOptionsProvider: (() -> AVAudioSession.CategoryOptions)?
-
-    var routeStateProvider: (() -> AudioRoutePlatformState?)?
-
-    var routeApplier: (() -> Void)?
-
-    private(set) var surface: CallSystemSurfaceKind = .none
-    private(set) var surfaceStatus: CallSurfaceStatus = .inactive
-
-    private(set) var isCallKitSessionActive = false
-
-    private(set) var selfActivationCount = 0
-
-    private(set) var lastPlan: [AudioSessionStep] = []
-    private var isSelfActivated = false
-
     private var activationWanted = false
     private var servicesResetTask: Task<Void, Never>?
     private var activationRetryTask: Task<Void, Never>?
 
-    private init() {
-        prepareWebRTCManualAudio()
+    private(set) var reading = CallAudioReading()
+    private(set) var surface: CallSystemSurfaceKind = .none
+    private(set) var surfaceStatus: CallSurfaceStatus = .inactive
+    private(set) var isCallKitSessionActive = false
+    private(set) var selfActivationCount = 0
+    private(set) var settingsSentCount = 0
+
+    static let refusedReapplyWindowMillis: Double = 3_000
+
+    init(
+        system: any CallAudioSystem,
+        owner: AudioRouteOwner,
+        lane: CallAudioLane,
+        names: CallAudioBuiltInNames,
+        wait: @escaping @Sendable (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0) }
+    ) {
+        self.worker = CallAudioWorker(system: system)
+        self.owner = owner
+        self.lane = lane
+        self.names = names
+        self.wait = wait
     }
 
-    nonisolated static func voiceCallCategoryOptions(defaultToSpeaker: Bool = true) -> AVAudioSession.CategoryOptions {
-        var options: AVAudioSession.CategoryOptions = [
+    var choices: CallAudioChoices { latestChoices.withLock { $0 } }
 
-            .allowBluetoothHFP,
-            .allowBluetoothA2DP
-        ]
-        if defaultToSpeaker {
-            options.insert(.defaultToSpeaker)
-        }
-        return options
-    }
+    var platformState: AudioRoutePlatformState { CallAudioPlanner.platformState(of: reading, names: names) }
 
-    nonisolated static func voiceCallCategoryOptions(for session: AVAudioSession) -> AVAudioSession.CategoryOptions {
-        voiceCallCategoryOptions(
-            defaultToSpeaker: CallAudioRoutePolicy.shouldDefaultToSpeaker(
-                selectedOutputId: nil,
-                hasExternalOutputRoute: hasExternalCallAudioOutputRoute(in: session)
-            )
+    func attachRouteChoices() {
+        setOutputChoice(CallAudioChoices())
+        owner.backend = AudioRouteBackend(
+            applyOutput: { [weak self] id in self?.applyOutput(id) ?? false },
+            adoptOutput: { [weak self] id in self?.adoptOutput(id) },
+            applyInput: { [weak self] id in self?.applyInput(id) ?? false },
+            requestBluetoothAccess: {},
+            refresh: { [weak self] in self?.publish() }
         )
-    }
-
-    nonisolated static func hasExternalCallAudioOutputRoute(in session: AVAudioSession) -> Bool {
-        let externalOutputPorts: Set<AVAudioSession.Port> = [
-            .bluetoothHFP,
-            .bluetoothA2DP,
-            .headphones,
-            .usbAudio,
-            .carAudio
-        ]
-        return session.currentRoute.outputs.contains { externalOutputPorts.contains($0.portType) }
-    }
-
-    nonisolated static func configureCallCategory(on session: AVAudioSession, options: AVAudioSession.CategoryOptions) throws {
-        try session.setCategory(.playAndRecord, mode: .voiceChat, options: options)
-        try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
-    }
-
-    nonisolated static func routeId(for route: AVAudioSessionRouteDescription) -> String {
-        guard let output = route.outputs.first else { return "" }
-        switch output.portType {
-        case .builtInSpeaker:
-            return "speaker"
-        case .builtInReceiver:
-            return "receiver"
-        default:
-            return output.uid
-        }
+        perform([], .routine, label: "attach")
     }
 
     func begin() {
-        isCallActive = true
-        perform(AudioActivationPolicy.steps(site: .callBegin, surface: surface, status: surfaceStatus), label: "begin")
-        startObserving()
-        AudioRouteOwner.shared.callAudioDidStart()
+        if !isCallActive {
+            isCallActive = true
+            callGeneration += 1
+            captureRoute = nil
+        }
+        perform(steps(.callBegin), .outside, label: "begin", inSameCall: { [weak self] _ in
+            self?.owner.callAudioDidStart()
+        })
     }
 
     func end() {
         isCallActive = false
+        callGeneration += 1
         activationWanted = false
         servicesResetTask?.cancel()
         servicesResetTask = nil
         activationRetryTask?.cancel()
         activationRetryTask = nil
-        categoryOptionsProvider = nil
         routeReassertionHandler = nil
-        stopObserving()
-        perform(AudioActivationPolicy.endSteps(), label: "end")
-        AudioRouteOwner.shared.callAudioDidEnd()
+        captureRoute = nil
+        lastReapply = nil
+        perform(AudioActivationPolicy.endSteps(), .routine, label: "end")
+        owner.callAudioDidEnd()
     }
 
-    func handleCallKitActivation() {
-        isCallKitSessionActive = true
-        activationWanted = false
-        prepareWebRTCManualAudio()
-        perform(AudioActivationPolicy.callKitDidActivateSteps(), label: "callKitDidActivate")
-    }
-
-    func handleCallKitDeactivation() {
-        isCallKitSessionActive = false
-        perform(AudioActivationPolicy.callKitDidDeactivateSteps(), label: "callKitDidDeactivate")
-    }
-
-    func maintainBackgroundCall() {
-        guard isCallActive else { return }
-        perform(AudioActivationPolicy.steps(site: .background, surface: surface, status: surfaceStatus), label: "background")
-    }
-
-    func activateIfAllowed(site: AudioActivationSite) throws {
-        let plan = AudioActivationPolicy.activationSteps(site: site, surface: surface, status: surfaceStatus)
-        if plan.isEmpty {
-            if surface == .callKit && surfaceStatus == .starting {
-                activationWanted = true
-            }
-            return
-        }
-        try run(plan)
+    func deactivate() {
+        perform([.setInactive], .routine, label: "deactivate")
     }
 
     func setRouteReassertionHandler(_ handler: (() -> Void)?) {
         routeReassertionHandler = handler
     }
 
-    func setCategoryOptionsProvider(_ provider: (() -> AVAudioSession.CategoryOptions)?) {
-        categoryOptionsProvider = provider
+    func configure() async throws {
+        let outcome = await withCheckedContinuation { continuation in
+            perform(configureSteps(), .routine, label: "configure", always: { continuation.resume(returning: $0) })
+        }
+        if let error = outcome.error { throw error }
     }
 
-    func prepareWebRTCManualAudio() {
-        guard AudioActivationPolicy.usesManualWebRTCAudio else { return }
-        #if canImport(WebRTC)
-        let rtc = RTCAudioSession.sharedInstance()
-        guard !rtc.useManualAudio else { return }
-        rtc.useManualAudio = true
-        rtc.isAudioEnabled = isCallKitSessionActive || isSelfActivated
-        #endif
+    func refresh() {
+        perform(configureSteps(), .routine, label: "refresh")
+    }
+
+    func prepareForSystemCall(_ completion: @escaping @MainActor @Sendable () -> Void) {
+        perform([.setCategory], .outside, label: "systemCallStart", always: { _ in completion() })
+    }
+
+    func handleCallKitActivation() {
+        isCallKitSessionActive = true
+        activationWanted = false
+        perform(AudioActivationPolicy.callKitDidActivateSteps(), .outside, label: "callKitDidActivate")
+    }
+
+    func handleCallKitDeactivation() {
+        isCallKitSessionActive = false
+        perform(AudioActivationPolicy.callKitDidDeactivateSteps(), .routine, label: "callKitDidDeactivate")
+    }
+
+    func maintainBackgroundCall() {
+        guard isCallActive else { return }
+        perform(steps(.background), .routine, label: "background")
     }
 
     func makePresenceAdapter() -> CallPresenceAdapter {
@@ -170,224 +141,236 @@ final class CallAudioSession {
               CallPresencePhasePolicy.isCallInProgress(new.phase),
               isCallActive || activationWanted else { return }
         activationWanted = false
-
-        perform(AudioActivationPolicy.steps(site: .surfaceRefused, surface: new.surface, status: new.surfaceStatus), label: "surfaceRefused")
+        perform(steps(.surfaceRefused), .outside, label: "surfaceRefused")
     }
 
-    private func perform(_ steps: [AudioSessionStep], label: String) {
-        do {
-            try run(steps)
-        } catch {
-            debugLog("[CallAudio] \(label) failed: \(error.localizedDescription)")
-        }
-    }
-
-    private func run(_ steps: [AudioSessionStep]) throws {
-        lastPlan = steps
-        let session = AVAudioSession.sharedInstance()
-        for step in steps {
-            switch step {
-            case .setCategory:
-                try Self.configureCallCategory(
-                    on: session,
-                    options: categoryOptionsProvider?() ?? Self.voiceCallCategoryOptions(for: session)
-                )
-            case .applyRoute:
-                routeApplier?()
-            case .setActive:
-                try performFallbackActivation(session)
-            case .enableWebRTCAudio:
-                setWebRTCAudioEnabled(true)
-            case .notifyWebRTCActivated:
-                notifyWebRTC(activated: true, session: session)
-            case .notifyWebRTCDeactivated:
-                notifyWebRTC(activated: false, session: session)
-            case .disableWebRTCAudio:
-                setWebRTCAudioEnabled(false)
-            case .setInactive:
-                deactivateSession(session)
+    func routeChanged(rawReason: Int) {
+        guard isCallActive else { return }
+        let reason = AudioRouteChangeReason.fromIOSRawValue(rawReason)
+        let generation = callGeneration
+        lane.submit { [weak self, worker, lane] in
+            let reading = worker.read()
+            lane.deliver { [weak self] in
+                guard let self, self.isCallActive, self.callGeneration == generation else { return }
+                self.reading = reading
+                self.answerRouteChange(reason)
             }
         }
     }
 
-    private func performFallbackActivation(_ session: AVAudioSession) throws {
-        try session.setActive(true)
-        isSelfActivated = true
-        selfActivationCount += 1
+    func interruptionBegan(reasonValue: Int) {
+        guard isCallActive else { return }
+        owner.reportInterruptionEvent(AudioInterruptionPolicy.beganEvent(reasonRawValue: reasonValue))
     }
 
-    private func deactivateSession(_ session: AVAudioSession) {
-        isSelfActivated = false
-        do {
-            try session.setActive(false, options: [.notifyOthersOnDeactivation])
-        } catch {
-            debugLog("[CallAudio] deactivate failed: \(error.localizedDescription)")
-        }
-    }
-
-    private func setWebRTCAudioEnabled(_ enabled: Bool) {
-        guard AudioActivationPolicy.usesManualWebRTCAudio else { return }
-        #if canImport(WebRTC)
-        let rtc = RTCAudioSession.sharedInstance()
-        if !rtc.useManualAudio {
-            prepareWebRTCManualAudio()
-        }
-        rtc.isAudioEnabled = enabled
-        #endif
-    }
-
-    private func notifyWebRTC(activated: Bool, session: AVAudioSession) {
-        guard AudioActivationPolicy.usesManualWebRTCAudio else { return }
-        #if canImport(WebRTC)
-        let rtc = RTCAudioSession.sharedInstance()
-        if activated {
-            rtc.audioSessionDidActivate(session)
-        } else {
-            rtc.audioSessionDidDeactivate(session)
-        }
-        #endif
-    }
-
-    private func performWithActivationRetry(_ site: AudioActivationSite) {
+    func interruptionEnded() {
+        guard isCallActive else { return }
         activationRetryTask?.cancel()
         activationRetryTask = nil
-        do {
-            try run(AudioActivationPolicy.steps(site: site, surface: surface, status: surfaceStatus))
-        } catch {
-            debugLog("[CallAudio] \(site.rawValue) failed: \(error.localizedDescription)")
-            activationRetryTask = Task { @MainActor [weak self] in
-                for delay in [250_000_000, 1_000_000_000] as [UInt64] {
-                    try? await Task.sleep(nanoseconds: delay)
-                    guard let self, self.isCallActive, !Task.isCancelled else { return }
-                    do {
-                        try self.run(AudioActivationPolicy.steps(site: site, surface: self.surface, status: self.surfaceStatus))
-                        return
-                    } catch {
-                        debugLog("[CallAudio] \(site.rawValue) retry failed: \(error.localizedDescription)")
-                    }
+        perform(steps(.interruptionEnded), .outside, label: "interruptionEnded", restartsCapture: true, inSameCall: { [weak self] outcome in
+            guard let self else { return }
+            self.owner.reportInterruptionEvent(.ended)
+            if outcome.error != nil { self.retryActivationAfterInterruption() }
+        })
+    }
+
+    func mediaServicesWereReset() {
+        guard isCallActive else { return }
+        servicesResetTask?.cancel()
+        servicesResetTask = nil
+        rebuildAfterMediaServicesReset { [weak self] recovered in
+            guard let self else { return }
+            if recovered {
+                self.owner.reportInterruptionEvent(.servicesRecovered)
+                return
+            }
+            let generation = self.callGeneration
+            self.servicesResetTask = Task { @MainActor [weak self, wait = self.wait] in
+                await wait(2_000_000_000)
+                guard let self, !Task.isCancelled, self.callGeneration == generation else { return }
+                self.owner.reportInterruptionEvent(.servicesReset)
+                self.rebuildAfterMediaServicesReset { [weak self] recovered in
+                    if recovered { self?.owner.reportInterruptionEvent(.servicesRecovered) }
                 }
             }
         }
     }
 
-    private func startObserving() {
-        guard !isObserving else { return }
-        isObserving = true
-        let center = NotificationCenter.default
-        center.addObserver(
-            self,
-            selector: #selector(handleInterruption(_:)),
-            name: AVAudioSession.interruptionNotification,
-            object: nil
-        )
-        center.addObserver(
-            self,
-            selector: #selector(handleRouteChange(_:)),
-            name: AVAudioSession.routeChangeNotification,
-            object: nil
-        )
-        center.addObserver(
-            self,
-            selector: #selector(handleMediaServicesReset(_:)),
-            name: AVAudioSession.mediaServicesWereResetNotification,
-            object: nil
-        )
+    func applyOutput(_ id: String) -> Bool {
+        let outputId = Self.selection(id)
+        var next = choices
+        if let outputId, outputId != next.outputId, CallAudioPlanner.ownInput(ofOutput: outputId, in: reading) != nil {
+            next.inputId = nil
+        }
+        next.outputId = outputId
+        let revision = setOutputChoice(next)
+        perform(configureSteps(), .outside, label: "output", always: { [weak self] outcome in
+            guard outcome.error != nil else { return }
+            self?.outputRequestFailed(outputId, revision: revision)
+        })
+        Task { @MainActor [weak self, wait] in
+            await wait(3_100_000_000)
+            self?.checkOutputRequest(revision: revision)
+        }
+        return true
     }
 
-    private func stopObserving() {
-        guard isObserving else { return }
-        isObserving = false
-        let center = NotificationCenter.default
-        center.removeObserver(self, name: AVAudioSession.interruptionNotification, object: nil)
-        center.removeObserver(self, name: AVAudioSession.routeChangeNotification, object: nil)
-        center.removeObserver(self, name: AVAudioSession.mediaServicesWereResetNotification, object: nil)
+    func applyInput(_ id: String) -> Bool {
+        let inputId = Self.selection(id)
+        if let inputId, !reading.availableInputs.contains(where: { $0.id == inputId }) { return false }
+        var next = choices
+        next.inputId = inputId
+        setChoices(next)
+        perform(configureSteps(), .outside, label: "input")
+        return true
     }
 
-    @objc nonisolated private func handleInterruption(_ notification: Notification) {
-        guard let info = notification.userInfo,
-              let typeValue = info[AVAudioSessionInterruptionTypeKey] as? UInt else {
-            return
-        }
-        let reasonValue = Int((info[AVAudioSessionInterruptionReasonKey] as? UInt) ?? 0)
-        Task { @MainActor in
-            self.processInterruption(typeValue: typeValue, reasonValue: reasonValue)
-        }
+    private func adoptOutput(_ id: String) {
+        var next = choices
+        next.outputId = Self.selection(id)
+        setOutputChoice(next)
     }
 
-    @objc nonisolated private func handleRouteChange(_ notification: Notification) {
-        let rawReason = Int((notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt) ?? 0)
-        var previousId = ""
-        if let previous = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription {
-            previousId = Self.routeId(for: previous)
-        }
-        let previousRouteId = previousId
-        Task { @MainActor in
-            self.processRouteChange(rawReason: rawReason, previousId: previousRouteId)
-        }
+    private static func selection(_ id: String) -> String? {
+        let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
-    @objc nonisolated private func handleMediaServicesReset(_ notification: Notification) {
-        Task { @MainActor in
-            self.processMediaServicesReset()
-        }
+    private func setChoices(_ next: CallAudioChoices) {
+        latestChoices.withLock { $0 = next }
+        choicesRevision += 1
     }
 
-    private func processInterruption(typeValue: UInt, reasonValue: Int) {
-        guard isCallActive, let type = AVAudioSession.InterruptionType(rawValue: typeValue) else { return }
-        switch type {
-        case .began:
-
-            AudioRouteOwner.shared.reportInterruptionEvent(AudioInterruptionPolicy.beganEvent(reasonRawValue: reasonValue))
-        case .ended:
-
-            performWithActivationRetry(.interruptionEnded)
-            routeReassertionHandler?()
-            AudioRouteOwner.shared.reportInterruptionEvent(.ended)
-        @unknown default:
-            break
-        }
+    @discardableResult
+    private func setOutputChoice(_ next: CallAudioChoices) -> Int {
+        setChoices(next)
+        outputRevision += 1
+        return outputRevision
     }
 
-    private func processRouteChange(rawReason: Int, previousId: String) {
+    private func outputRequestFailed(_ outputId: String?, revision: Int) {
+        guard revision == outputRevision else { return }
+        owner.requestDidFail(id: outputId ?? "")
+        adoptOutput(owner.preferredRouteIntent)
+    }
+
+    private func checkOutputRequest(revision: Int) {
         guard isCallActive else { return }
-        let reason = AudioRouteChangeReason.fromIOSRawValue(rawReason)
-
-        guard reason != .categoryChange else { return }
-        guard let state = routeStateProvider?() else { return }
-        let action = AudioRouteOwner.shared.handleRouteChange(reason, previousId: previousId, state: state)
-        if action.restartsCapture {
-
-            routeReassertionHandler?()
-        }
+        owner.checkPendingTimeout()
+        guard revision == outputRevision, owner.route.phase == .failed else { return }
+        adoptOutput(owner.preferredRouteIntent)
     }
 
-    private func processMediaServicesReset() {
-        guard isCallActive else { return }
-        servicesResetTask?.cancel()
-        servicesResetTask = nil
-        if rebuildAfterMediaServicesReset() {
-            AudioRouteOwner.shared.reportInterruptionEvent(.servicesRecovered)
-            return
+    private func steps(_ site: AudioActivationSite) -> [AudioSessionStep] {
+        AudioActivationPolicy.steps(site: site, surface: surface, status: surfaceStatus)
+    }
+
+    private func configureSteps() -> [AudioSessionStep] {
+        let activation = AudioActivationPolicy.activationSteps(site: .webRTCConfigure, surface: surface, status: surfaceStatus)
+        if activation.isEmpty, surface == .callKit, surfaceStatus == .starting {
+            activationWanted = true
         }
-        servicesResetTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard let self, !Task.isCancelled, self.isCallActive else { return }
-            AudioRouteOwner.shared.reportInterruptionEvent(.servicesReset)
-            if self.rebuildAfterMediaServicesReset() {
-                AudioRouteOwner.shared.reportInterruptionEvent(.servicesRecovered)
+        return [.setCategory] + activation + [.applyRoute]
+    }
+
+    private func perform(
+        _ steps: [AudioSessionStep],
+        _ cause: CallAudioCause,
+        label: String,
+        restartsCapture: Bool = false,
+        always: (@MainActor @Sendable (CallAudioOutcome) -> Void)? = nil,
+        inSameCall: (@MainActor @Sendable (CallAudioOutcome) -> Void)? = nil
+    ) {
+        let generation = callGeneration
+        let revision = choicesRevision
+        lane.submit { [weak self, worker, latestChoices, lane] in
+            let outcome = worker.run(steps, choices: latestChoices.withLock { $0 }, cause: cause)
+            lane.deliver { [weak self] in
+                self?.accept(outcome, generation: generation, revision: revision, restartsCapture: restartsCapture, label: label)
+                always?(outcome)
+                if self?.callGeneration == generation { inSameCall?(outcome) }
             }
         }
     }
 
-    private func rebuildAfterMediaServicesReset() -> Bool {
-        do {
-            try run(AudioActivationPolicy.steps(site: .mediaServicesReset, surface: surface, status: surfaceStatus))
-            routeReassertionHandler?()
-            return true
-        } catch {
-            debugLog("[CallAudio] media services rebuild failed: \(error.localizedDescription)")
-            return false
+    private func accept(_ outcome: CallAudioOutcome, generation: Int, revision: Int, restartsCapture: Bool, label: String) {
+        selfActivationCount += outcome.activations
+        settingsSentCount += outcome.settingsSent
+        if let error = outcome.error {
+            debugLog("[CallAudio] \(label) failed: \(error.localizedDescription)")
         }
+        guard generation == callGeneration else { return }
+        reading = outcome.reading
+        if revision == choicesRevision {
+            latestChoices.withLock { $0 = outcome.choices }
+        }
+        guard isCallActive else { return }
+        if outcome.settingsSent > 0 {
+            owner.noteOwnRouteRequest(targetId: outcome.choices.outputId ?? "")
+        }
+        let settles = outcome.enforcedChoices || captureRoute == nil
+        let moved = settles && settleCaptureRoute()
+        publish()
+        if restartsCapture || moved { routeReassertionHandler?() }
+    }
+
+    private func settleCaptureRoute() -> Bool {
+        let previous = captureRoute
+        captureRoute = reading.route
+        guard let previous else { return false }
+        return previous.portIds != reading.route.portIds
+    }
+
+    private func publish() {
+        guard isCallActive else { return }
+        owner.publish(platformState)
+    }
+
+    private func answerRouteChange(_ reason: AudioRouteChangeReason) {
+        let isDeviceChange = reason == .newDeviceAvailable || reason == .oldDeviceUnavailable
+        let isOwnResult = captureRoute?.portIds == reading.route.portIds
+        guard reason != .categoryChange, isDeviceChange || !isOwnResult else {
+            publish()
+            return
+        }
+
+        let state = platformState
+        let wasRefused = !isDeviceChange && lastReapply.map {
+            $0.routeId == owner.preferredRouteIntent
+                && owner.nowMillis() - $0.atMillis <= Self.refusedReapplyWindowMillis
+        } == true
+        let action = owner.handleRouteChange(
+            wasRefused ? .routeOverride : reason,
+            previousId: captureRoute.map { CallAudioPlanner.optionId(of: $0, in: state.options) } ?? "",
+            state: state
+        )
+        lastReapply = action.kind == .reapplyIntent ? (owner.preferredRouteIntent, owner.nowMillis()) : nil
+        if action.targetId.isEmpty {
+            adoptOutput(owner.preferredRouteIntent)
+            perform(configureSteps(), .outside, label: "routeChange")
+        }
+    }
+
+    private func retryActivationAfterInterruption() {
+        let generation = callGeneration
+        activationRetryTask = Task { @MainActor [weak self, wait] in
+            for delay in [250_000_000, 1_000_000_000] as [UInt64] {
+                await wait(delay)
+                guard let self, self.callGeneration == generation, !Task.isCancelled else { return }
+                let outcome = await withCheckedContinuation { continuation in
+                    self.perform(self.steps(.interruptionEnded), .outside, label: "interruptionEnded retry", always: {
+                        continuation.resume(returning: $0)
+                    })
+                }
+                if outcome.error == nil { return }
+            }
+        }
+    }
+
+    private func rebuildAfterMediaServicesReset(_ completion: @escaping @MainActor @Sendable (Bool) -> Void) {
+        perform(steps(.mediaServicesReset), .outside, label: "mediaServicesReset", restartsCapture: true, inSameCall: { outcome in
+            completion(outcome.error == nil)
+        })
     }
 }
 #endif

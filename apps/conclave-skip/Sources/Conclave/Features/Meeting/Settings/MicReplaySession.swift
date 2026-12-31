@@ -68,7 +68,7 @@ final class MicTestAudio: MicTestAudioDriver {
     #if SKIP
     private let native = NativeMicTestAudio()
     #elseif os(iOS)
-    private let native = IOSMicTestAudio()
+    private let native = LanedMicTest(device: IOSMicTestDevice(), lane: CallAudioSession.shared.lane)
     #endif
 
     var hasPermission: Bool {

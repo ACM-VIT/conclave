@@ -15,7 +15,7 @@ enum MediaPermissionStatusProvider {
             if NativeRuntimeConfig.usesFakeCamera { return .granted }
             #endif
             return EntryPolicies.mediaPermissionState(authorization: cameraAuthorization(),
-                                                      hasDevice: AVCaptureDevice.default(for: .video) != nil)
+                                                      hasDevice: CameraDeviceLookup.hasCamera)
         case .microphone:
             return EntryPolicies.mediaPermissionState(authorization: microphoneAuthorization(), hasDevice: true)
         }
@@ -37,8 +37,10 @@ enum MediaPermissionStatusProvider {
     }
 
     #if os(iOS) && !SKIP
-    private static func cameraAuthorization() -> PlatformCaptureAuthorization {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
+    private static func cameraAuthorization() -> PlatformCaptureAuthorization? {
+        switch CameraDeviceLookup.authorizationStatus {
+        case .none:
+            return nil
         case .authorized:
             return .authorized
         case .notDetermined:
@@ -76,9 +78,7 @@ enum MediaPermissionStatusProvider {
                 return
             }
             #endif
-            AVCaptureDevice.requestAccess(for: .video) { granted in
-                DispatchQueue.main.async { completion(granted) }
-            }
+            Task { @MainActor in completion(await CameraDeviceLookup.requestAccess()) }
         case .microphone:
             AVAudioApplication.requestRecordPermission { granted in
                 DispatchQueue.main.async { completion(granted) }
@@ -217,6 +217,9 @@ enum LobbyProductionHooks {
                                     isFrontCamera: preview.facing == LocalCameraFacing.front,
                                     interruption: preview.interruption)
         }
+        #if os(iOS) && !SKIP
+        CameraDeviceLookup.onReload = { [weak presenter] in LobbyProductionHooks.pushPermissions(presenter) }
+        #endif
         hooks.startPreview = { facing in
             preview.start(facing: facing)
         }
@@ -283,6 +286,11 @@ enum LobbyProductionHooks {
 
     static func pushPermissions(_ presenter: PremeetingPresenter?) {
         guard let presenter else { return }
+        #if os(iOS) && !SKIP
+        if !CameraDeviceLookup.isRead {
+            CameraDeviceLookup.afterFirstRead { [weak presenter] in LobbyProductionHooks.pushPermissions(presenter) }
+        }
+        #endif
         presenter.applyPermissions(
             microphone: MediaPermissionStatusProvider.status(LobbyMediaKind.microphone),
             camera: MediaPermissionStatusProvider.status(LobbyMediaKind.camera),
