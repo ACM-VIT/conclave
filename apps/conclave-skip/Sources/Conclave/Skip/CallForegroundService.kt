@@ -58,11 +58,19 @@ class CallForegroundService : Service() {
         const val EXTRA_FIXTURE = "conclave.systemFixture"
 
         @Volatile
-        var isRunning: Boolean = false
-            private set
+        private var running: CallForegroundService? = null
+
+        val isRunning: Boolean
+            get() = running != null
 
         @Volatile
         internal var lastModel: CallNotificationModel? = null
+
+        internal fun updateRunning(model: CallNotificationModel, fixtureOnly: Boolean): Boolean {
+            val service = running ?: return false
+            service.mainHandler.post { if (running === service) service.show(model, fixtureOnly, forced = false) }
+            return true
+        }
 
         internal var notificationLane: Executor =
             ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
@@ -103,22 +111,12 @@ class CallForegroundService : Service() {
                 return if (isRunning) START_STICKY else START_NOT_STICKY
             }
             ACTION_UPDATE, ACTION_START -> {
-                model = CallNotificationModel.fromIntent(intent) ?: model ?: lastModel
-                fixtureOnly = intent.getBooleanExtra(EXTRA_FIXTURE, false)
-                try {
-                    ensureCallWakeLock()
-                    startOrUpdateForeground(forced = intent.action == ACTION_START, userInitiated = false)
-                } catch (t: Throwable) {
-
-                    debugLog("[Call] Failed to start or update the foreground call service: ${t}")
-                    CallActionDispatcher.reportSurface(CallSurfaceStatus.refused)
-                    if (!isRunning) {
-                        releaseCallWakeLock()
-                        stopSelf()
-                        return START_NOT_STICKY
-                    }
-                }
-                return START_STICKY
+                val next = CallNotificationModel.fromIntent(intent) ?: model ?: lastModel
+                show(next, intent.getBooleanExtra(EXTRA_FIXTURE, false), forced = intent.action == ACTION_START)
+                if (isRunning) return START_STICKY
+                releaseCallWakeLock()
+                stopSelf()
+                return START_NOT_STICKY
             }
             else -> {
                 if (PipController.isInCall && lastModel != null) {
@@ -135,6 +133,18 @@ class CallForegroundService : Service() {
                 }
                 return START_NOT_STICKY
             }
+        }
+    }
+
+    private fun show(next: CallNotificationModel?, fixture: Boolean, forced: Boolean) {
+        model = next
+        fixtureOnly = fixture
+        try {
+            ensureCallWakeLock()
+            startOrUpdateForeground(forced = forced, userInitiated = false)
+        } catch (t: Throwable) {
+            debugLog("[Call] Failed to start or update the foreground call service: ${t}")
+            CallActionDispatcher.reportSurface(CallSurfaceStatus.refused)
         }
     }
 
@@ -156,7 +166,7 @@ class CallForegroundService : Service() {
         endProjectionHosting()
         releaseCallWakeLock()
         ongoing.end()
-        isRunning = false
+        running = null
         super.onDestroy()
     }
 
@@ -165,7 +175,7 @@ class CallForegroundService : Service() {
         releaseCallWakeLock()
         ongoing.end()
         stopForegroundCompat()
-        isRunning = false
+        running = null
         heldTypeMask = 0
         isForegroundHeld = false
         isFixtureOnly = false
@@ -301,7 +311,7 @@ class CallForegroundService : Service() {
             }
             CallServiceForegroundCommand.NOTIFY_ONLY -> ongoing.update(content)
         }
-        isRunning = true
+        running = this
         isFixtureOnly = fixtureOnly
         lastModel = current
         val microphone = Build.VERSION.SDK_INT >= 29 && (heldTypeMask and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0

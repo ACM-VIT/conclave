@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Intent
+import android.os.Looper
 import java.util.concurrent.Executor
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -19,7 +20,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-private class HeldExecutor : Executor {
+internal class HeldExecutor : Executor {
     private val waiting = ArrayDeque<Runnable>()
 
     override fun execute(work: Runnable) {
@@ -146,6 +147,36 @@ class CallNotificationLaneTests {
         lane.drain()
         assertNotNull(posted())
         assertTrue(before !== posted())
+    }
+
+    @Test
+    fun aMutePressReachesTheRunningServiceWithoutStartingItAgain() {
+        useThisTestsContext()
+        val presence = CallPresence()
+        fun apply(muted: Boolean) = presence.apply(
+            CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.inCall, isMuted = muted),
+        )
+        presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering))
+        apply(muted = true)
+        presence.adapters = CallNotificationBridge.presenceAdapters(presence)
+
+        for (muted in listOf(false, true, false)) apply(muted)
+        shadowOf(Looper.getMainLooper()).idle()
+
+        assertNull("the running service was started again", shadowOf(context).nextStartedService)
+        assertEquals(false, CallForegroundService.lastModel?.isMuted)
+    }
+
+    @Test
+    fun aMutePressThatArrivesAfterTheCallEndedDoesNotBringTheServiceBack() {
+        assertTrue(CallForegroundService.updateRunning(model(muted = false), fixtureOnly = false))
+        service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
+        shadowOf(Looper.getMainLooper()).idle()
+        lane.drain()
+
+        assertNull(posted())
+        assertEquals(false, CallForegroundService.isRunning)
+        assertEquals(false, CallForegroundService.updateRunning(model(muted = false), fixtureOnly = false))
     }
 
     @Test
