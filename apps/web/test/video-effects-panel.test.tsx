@@ -56,6 +56,7 @@ function Harness({ blocked = false, ...props }: HarnessProps) {
       effects={effects}
       onEffectsChange={setEffects}
       localStream={null}
+      mirrorLocalPreview
       isCameraOff
       status="off"
       error={null}

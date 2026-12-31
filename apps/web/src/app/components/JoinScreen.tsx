@@ -64,6 +64,8 @@ import {
   isCaptureBlocked,
   type BlockedDevice,
 } from "../lib/blocked-media";
+import { useMirrorMyVideo } from "../hooks/useMirrorMyVideo";
+import { isSelfViewMirrored } from "../lib/mirror-my-video";
 import { useClipboardCopy } from "../hooks/useClipboardCopy";
 import { useCodeField } from "../hooks/useCodeField";
 import { applyRejoinMedia, saveRejoinIntent, type RejoinMedia } from "../lib/rejoin-intent";
@@ -401,6 +403,7 @@ function JoinScreen({
     ? videoEffectsBridgeState.debugStats
     : null;
   const previewStream = processedPreviewStream ?? localStream;
+  const mirrorLocalPreview = isSelfViewMirrored(useMirrorMyVideo(), localStream);
   const cameraPermissionState = useMediaPermissionState("camera");
   const microphonePermissionState = useMediaPermissionState("microphone");
   const [blockedRequests, setBlockedRequests] = useState<BlockedRequest[]>([]);
@@ -1179,7 +1182,7 @@ function JoinScreen({
                   autoPlay
                   muted
                   playsInline
-                  className={`absolute inset-0 h-full w-full -scale-x-100 object-cover ${isCameraOn ? "" : "hidden"}`}
+                  className={`absolute inset-0 h-full w-full object-cover ${isCameraOn ? "" : "hidden"} ${mirrorLocalPreview ? "scale-x-[-1]" : ""}`}
                 />
                 <div className="pointer-events-none relative z-10 flex min-h-0 flex-1 flex-col gap-2 p-3 pb-4">
                   <div className="@container flex h-8 shrink-0 items-start justify-between gap-2">
@@ -1552,6 +1555,7 @@ function JoinScreen({
           effects={videoEffects}
           onEffectsChange={onVideoEffectsChange}
           localStream={previewStream}
+          mirrorLocalPreview={mirrorLocalPreview}
           isCameraOff={!isCameraOn}
           status={videoEffectsStatus}
           error={videoEffectsError}
