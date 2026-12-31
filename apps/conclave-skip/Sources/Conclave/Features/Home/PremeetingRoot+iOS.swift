@@ -88,6 +88,7 @@ struct NativeAppRoot<InterimCall: View>: View {
         anchors.clear()
         guard premeeting.root.root == .call, !callCoversPremeeting else { return }
         callCoversPremeeting = true
+        CallEntryTiming.shared.callShown()
 
         AccessibilityNotification.ScreenChanged().post()
     }

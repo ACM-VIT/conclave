@@ -673,6 +673,7 @@ final class PremeetingPresenter {
             return
         }
         guard primaryReason(for: target) == .none else { return }
+        CallEntryTiming.shared.tapped()
         if target.intent == .newMeeting && lobbyHooks?.fetchPresence != nil {
             isStarting = true
             let routeId = target.routeId

@@ -116,6 +116,7 @@ internal fun EntryExpansionLayer(start: Rect, hostOrigin: Offset, onFinished: ()
 internal fun StageEntryFinishedEffect(settled: Boolean) {
     LaunchedEffect(settled) {
         if (settled) {
+            CallEntryTiming.shared.callShown()
             SystemNotifications.shared.stageEntryFinished()
         }
     }

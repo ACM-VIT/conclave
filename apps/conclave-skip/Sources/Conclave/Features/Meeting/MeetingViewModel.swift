@@ -3079,6 +3079,9 @@ final class MeetingViewModel {
             pendingIceRestartTasks[transportKind]?.cancel()
             pendingIceRestartTasks[transportKind] = nil
             recordTransportConnectedMilestoneIfNeeded(stateName: stateName)
+            if transportKind == "producer", DiagnosticsTransportMilestonePolicy.isConnectedState(stateName) {
+                CallEntryTiming.shared.sendRouteOpened()
+            }
         case "disconnected":
             guard state.connectionState == .joined,
                   socketManager.isConnected,
@@ -3351,6 +3354,7 @@ final class MeetingViewModel {
                     await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                     return
                 }
+                CallEntryTiming.shared.ownMediaPublished(microphone: !state.isMuted, camera: !state.isCameraOff)
             }
 
             let mediaContext = currentSocketEventContext()
