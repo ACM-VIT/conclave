@@ -2620,11 +2620,12 @@ export function useMeetSocket({
 
   const refuseEntry = useCallback(
     (error: MeetError | null) => {
+      if (isCardWaitingForCaptures()) intentionalDisconnectRef.current = true;
       returnLocalMedia();
       if (error) setMeetError(error);
       setConnectionState("error");
     },
-    [returnLocalMedia, setConnectionState, setMeetError],
+    [intentionalDisconnectRef, returnLocalMedia, setConnectionState, setMeetError],
   );
 
   const stopReconnecting = useCallback(
