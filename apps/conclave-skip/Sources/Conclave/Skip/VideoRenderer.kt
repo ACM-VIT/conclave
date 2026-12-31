@@ -32,19 +32,29 @@ internal fun VideoTrackView(
     clearBeforeAttach: Boolean = true,
     backing: StageVideoBacking = StageVideoBacking.Texture,
     cornerRadiusPx: Float = 0f,
+    picture: TilePicture? = null,
 ) {
     val rendererLifecycleKey = rendererKey ?: if (useOverlaySurface) "overlay" else "meeting"
     if (backing != StageVideoBacking.Texture && track == null) {
         Box(Modifier.fillMaxSize().background(Color(DesignTokens.androidInCallBackground)))
         return
     }
-    HostedVideoTrack(track, mirror, fit, rendererLifecycleKey, clearBeforeAttach, backing, cornerRadiusPx)
+    HostedVideoTrack(track, mirror, fit, rendererLifecycleKey, clearBeforeAttach, backing, cornerRadiusPx, picture)
+}
+
+private class ShownPictureTurn(private var picture: TilePicture?, private var turn: Int) {
+    fun moveTo(picture: TilePicture?, turn: Int): Boolean {
+        if (this.picture === picture && this.turn == turn) return false
+        this.picture = picture
+        this.turn = turn
+        return true
+    }
 }
 
 @Composable
 private fun HostedVideoTrack(
     track: VideoTrack?, mirror: Boolean, fit: Boolean, rendererLifecycleKey: Any, clearBeforeAttach: Boolean,
-    backing: StageVideoBacking, cornerRadiusPx: Float,
+    backing: StageVideoBacking, cornerRadiusPx: Float, picture: TilePicture?,
 ) {
     val context = LocalContext.current
     val ledger = LocalRendererLedger.current
@@ -58,10 +68,14 @@ private fun HostedVideoTrack(
         created
     }
 
-    DisposableEffect(track, host, clearBeforeAttach) {
-        if (clearBeforeAttach || track == null) {
+    val turn = picture?.turn ?: 0
+    val shown = remember(host) { ShownPictureTurn(picture, turn) }
+    DisposableEffect(track, host, clearBeforeAttach, picture, turn) {
+        val isNewTurn = shown.moveTo(picture, turn)
+        if (clearBeforeAttach || track == null || isNewTurn) {
             host.clearImage()
         }
+        host.onPicture = if (picture == null) null else { { picture.drawn(inTurn = turn) } }
         val attachment = VideoSinkAttachment.attach(track, host.sink)
         onDispose {
             attachment.detach()

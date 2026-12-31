@@ -56,7 +56,8 @@ internal fun NativePipOverlay(stage: StagePresenter, status: PipStatus, modifier
     val pictureRatio = stage.frameSizes.size(choice.slotId).ratio
     val isDrawn = choice.isPage || !choice.isShare || pictureRatio > 0.0
     val isReceiving = isReceivingStageVideo(choice.userId, isLocal = choice.isLocal, isShare = choice.isShare, videoKey = videoKey)
-    val hasPicture = rendersVideo && isDrawn && (choice.isPage || (isReceiving && videoKey.isNotEmpty()))
+    val isWaiting = person != null && !choice.isShare && stage.tileChrome.entry(choice.userId).picture.isWaiting
+    val hasPicture = rendersVideo && isDrawn && !isWaiting && (choice.isPage || (isReceiving && videoKey.isNotEmpty()))
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val width = maxWidth.value.toDouble()

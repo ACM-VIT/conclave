@@ -1,14 +1,18 @@
 package conclave.module
 
 import android.opengl.EGL14
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,10 +62,10 @@ class PipContentBridgeTests {
         assertEquals("p:maya", stage.pip.shown.slotId)
     }
 
-    private fun call(sharer: String = "", shareVideoKey: String = "", mayasCamera: String = ""): StageInputs {
+    private fun call(sharer: String = "", shareVideoKey: String = "", mayasCamera: String = "", isMayasCameraOff: Boolean = true): StageInputs {
         val people = listOf("you" to "You", "maya" to "Maya", "leo" to "Leo").mapIndexed { serial, (id, name) ->
             StageParticipantInput.make(userId = id, displayName = name, isLocal = id == "you", isScreenSharing = id == sharer,
-                joinSerial = serial, videoKey = if (id == "maya") mayasCamera else "", shareVideoKey = if (id == sharer) shareVideoKey else "")
+                isCameraOff = id != "maya" || isMayasCameraOff, joinSerial = serial, videoKey = if (id == "maya") mayasCamera else "", shareVideoKey = if (id == sharer) shareVideoKey else "")
         }
         return StageInputs.make(callSession = 1, isInCall = true, localUserId = "you", participants = skip.lib.Array(people),
             screenShareUserId = sharer)
@@ -113,5 +117,64 @@ class PipContentBridgeTests {
         assertEquals(StageKind.presentation, stage.layout.kind)
         assertTrue(renderers.compositions("p:maya") > 0)
         assertNull(renderers.serial("stage:p:maya"))
+    }
+
+    private fun mayaSends(id: String) {
+        MeetingViewModel.shared.webRTCClient.remoteVideoTracks["maya"] =
+            VideoTrackWrapper(id = id, userId = "maya", isLocal = false, track = VideoTrack(1L))
+        stage.apply(call(mayasCamera = id, isMayasCameraOff = false))
+        compose.settle()
+    }
+
+    private fun showsMayasAvatar(): Boolean {
+        compose.settle()
+        return compose.nodes(merged = false).any { it.config.getOrNull(SemanticsProperties.TestTag) == "stage.avatar.p:maya" }
+    }
+
+    private fun videoHosts(view: View): List<VideoHost> =
+        listOfNotNull(view as? VideoHost) + if (view is ViewGroup) (0 until view.childCount).flatMap { videoHosts(view.getChildAt(it)) } else emptyList()
+
+    private fun mayasPictureNotice(): () -> Unit = videoHosts(compose.activity.window.decorView).firstNotNullOf { it.onPicture }
+
+    @Test
+    fun aTileShowsTheAvatarUntilItsFirstPictureAndNotForAReplacedTrack() {
+        stage.apply(call(isMayasCameraOff = false))
+        showStage()
+        assertTrue(showsMayasAvatar())
+        mayaSends("camera")
+        assertTrue(showsMayasAvatar())
+        mayasPictureNotice()()
+        assertFalse(showsMayasAvatar())
+        mayaSends("camera-2")
+        assertFalse(showsMayasAvatar())
+        stage.apply(call(isMayasCameraOff = false))
+        assertTrue(showsMayasAvatar())
+    }
+
+    @Test
+    fun aCameraTurnedOffAndOnWithinOneFrameWaitsForANewPictureOnTheSameTrack() {
+        showStage()
+        mayaSends("camera")
+        val before = mayasPictureNotice()
+        before()
+        assertFalse(showsMayasAvatar())
+        stage.apply(call())
+        stage.apply(call(mayasCamera = "camera", isMayasCameraOff = false))
+        assertTrue(showsMayasAvatar())
+        before()
+        assertTrue(showsMayasAvatar())
+        mayasPictureNotice()()
+        assertFalse(showsMayasAvatar())
+    }
+
+    @Test
+    fun theWindowShowsTheAvatarUntilTheFirstPicture() {
+        mayaSends("camera")
+        stage.pip.setShowing(true)
+        compose.show { NativePipOverlay(stage, PipStatus.none) }
+        assertEquals("Maya", words())
+        val picture = stage.tileChrome.entry("maya").picture
+        picture.drawn(inTurn = picture.turn)
+        assertEquals("[sys_pip_content]", words())
     }
 }

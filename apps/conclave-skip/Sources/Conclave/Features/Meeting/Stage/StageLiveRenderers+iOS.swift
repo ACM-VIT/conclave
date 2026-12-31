@@ -15,19 +15,48 @@ struct StageLiveVideo: View {
     let isMirrored: Bool
     let avatarSeed: String
     let isSpotlight: Bool
+    let picture: TilePicture?
 
     var body: some View {
+        surface
+            .overlay {
+                if let picture, picture.isWaiting {
+                    TileAvatarCover(avatarSeed: avatarSeed, isSpotlight: isSpotlight)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var surface: some View {
         #if canImport(WebRTC)
         if !isLocal, !isShare, !videoKey.isEmpty,
            let wrapper = MeetingViewModel.shared.webRTCClient.remoteVideoTrack(forUserId: userId) {
-            StageLiveRemoteVideo(wrapper: wrapper, slotId: slotId, fit: fit, avatarSeed: avatarSeed, isSpotlight: isSpotlight)
+            StageLiveRemoteVideo(wrapper: wrapper, slotId: slotId, fit: fit, avatarSeed: avatarSeed, isSpotlight: isSpotlight,
+                                 picture: picture)
         } else {
             StageVideoSurface(track: StageLiveTracks.track(userId: userId, isLocal: isLocal, isShare: isShare, videoKey: videoKey),
-                              fit: fit, isMirrored: isMirrored, slotId: slotId)
+                              fit: fit, isMirrored: isMirrored, slotId: slotId, picture: picture, turn: picture?.turn ?? 0)
         }
         #else
         Color.clear
         #endif
+    }
+}
+
+struct TileAvatarCover: View {
+    let avatarSeed: String
+    let isSpotlight: Bool
+
+    var body: some View {
+        GeometryReader { proxy in
+            let density = TileChromePolicy.density(width: Double(proxy.size.width), height: Double(proxy.size.height),
+                                                   isSpotlight: isSpotlight)
+            ZStack {
+                HostingTheme.token(DesignTokens.iosInCallTile)
+                ConclaveAvatar(identity: ConclaveAvatarIdentity.fromSeed(avatarSeed), size: .tile,
+                               diameter: CGFloat(TileChromePolicy.avatarSize(density)))
+            }
+        }
     }
 }
 
@@ -38,18 +67,14 @@ private struct StageLiveRemoteVideo: View {
     let fit: StageVideoFit
     let avatarSeed: String
     let isSpotlight: Bool
+    let picture: TilePicture?
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack {
-                StageVideoSurface(track: wrapper.rtcVideoTrack, fit: fit, isMirrored: false, slotId: slotId)
-                if !wrapper.isReceivingFrames {
-                    let density = TileChromePolicy.density(width: Double(proxy.size.width), height: Double(proxy.size.height),
-                                                           isSpotlight: isSpotlight)
-                    HostingTheme.token(DesignTokens.iosInCallTile)
-                    ConclaveAvatar(identity: ConclaveAvatarIdentity.fromSeed(avatarSeed), size: .tile,
-                                   diameter: CGFloat(TileChromePolicy.avatarSize(density)))
-                }
+        ZStack {
+            StageVideoSurface(track: wrapper.rtcVideoTrack, fit: fit, isMirrored: false, slotId: slotId, picture: picture,
+                              turn: picture?.turn ?? 0)
+            if !wrapper.isReceivingFrames {
+                TileAvatarCover(avatarSeed: avatarSeed, isSpotlight: isSpotlight)
             }
         }
     }
@@ -75,6 +100,8 @@ struct StageVideoSurface: UIViewRepresentable {
     let isMirrored: Bool
 
     var slotId: String = ""
+    var picture: TilePicture? = nil
+    var turn = 0
 
     func makeCoordinator() -> Coordinator {
         Coordinator()
@@ -90,18 +117,18 @@ struct StageVideoSurface: UIViewRepresentable {
 
         view.delegate = context.coordinator.sizes
         context.coordinator.sizes.configure(slotId: slotId, store: context.environment.rendererFrameSizes)
-        context.coordinator.attach(track: track, to: view)
+        context.coordinator.attach(track: track, to: view, picture: picture, turn: turn)
         return view
     }
 
     func updateUIView(_ uiView: RTCMTLVideoView, context: Context) {
-        context.coordinator.attach(track: track, to: uiView)
+        context.coordinator.attach(track: track, to: uiView, picture: picture, turn: turn)
         context.coordinator.sizes.configure(slotId: slotId, store: context.environment.rendererFrameSizes)
         apply(to: uiView)
     }
 
     static func dismantleUIView(_ uiView: RTCMTLVideoView, coordinator: Coordinator) {
-        coordinator.attach(track: nil, to: uiView)
+        coordinator.attach(track: nil, to: uiView, picture: nil, turn: 0)
         coordinator.sizes.detach()
     }
 
@@ -112,17 +139,67 @@ struct StageVideoSurface: UIViewRepresentable {
         if view.transform != transform { view.transform = transform }
     }
 
+    @MainActor
     final class Coordinator {
         weak var attachedTrack: RTCVideoTrack?
 
         let sizes = RendererFrameSizeObserver()
+        private let firstPicture = FirstPictureWatch()
+        private weak var picture: TilePicture?
+        private var turn = 0
 
-        func attach(track: RTCVideoTrack?, to view: RTCMTLVideoView) {
-            if attachedTrack === track { return }
+        func attach(track: RTCVideoTrack?, to view: RTCMTLVideoView, picture: TilePicture?, turn: Int) {
+            if attachedTrack === track && self.picture === picture && self.turn == turn { return }
             attachedTrack?.remove(view)
             attachedTrack = track
+            self.picture = picture
+            self.turn = turn
+            firstPicture.stop()
+            sizes.onPictureSize = nil
+            if track != nil, let picture, picture.isWaiting {
+                firstPicture.start { [weak picture] in picture?.drawn(inTurn: turn) }
+                sizes.onPictureSize = { [firstPicture] in firstPicture.pictureArrived() }
+            }
             track?.add(view)
         }
+    }
+}
+
+@MainActor
+final class FirstPictureWatch: NSObject {
+    private static let framesPerSecond = 30
+    private static let framesUntilOnScreen = 3
+
+    private var onScreen: (@MainActor () -> Void)?
+    private var link: CADisplayLink?
+    private var framesLeft = 0
+
+    func start(_ onScreen: @escaping @MainActor () -> Void) {
+        stop()
+        self.onScreen = onScreen
+    }
+
+    func pictureArrived() {
+        if onScreen == nil || link != nil { return }
+        framesLeft = Self.framesUntilOnScreen
+        let next = CADisplayLink(target: self, selector: #selector(step))
+        next.preferredFramesPerSecond = Self.framesPerSecond
+        next.add(to: .main, forMode: .common)
+        link = next
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        onScreen = nil
+    }
+
+    @objc private func step() {
+        framesLeft -= 1
+        if framesLeft > 0 { return }
+        let shown = onScreen
+        stop()
+        shown?()
     }
 }
 #endif

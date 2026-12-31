@@ -3,8 +3,44 @@ import Observation
 
 @MainActor
 @Observable
+final class TilePicture {
+    #if SKIP
+    static let ownPictureOutlivesItsTrack = false
+    #else
+    static let ownPictureOutlivesItsTrack = true
+    #endif
+
+    private(set) var isWaiting = false
+    private(set) var turn = 0
+    @ObservationIgnored private var isCameraOn = false
+    @ObservationIgnored private var hasTrack = false
+
+    func follow(_ participant: StageParticipantInput) {
+        let camera = !participant.isCameraOff
+        let track = camera && (!participant.videoKey.isEmpty
+            || (participant.isLocal && TilePicture.ownPictureOutlivesItsTrack))
+        let isLost = (isCameraOn && !camera) || (hasTrack && !track)
+        let begins = camera && (isLost || !isCameraOn)
+        isCameraOn = camera
+        hasTrack = track
+        if isLost { turn += 1 }
+        if begins {
+            if !isWaiting { isWaiting = true }
+        } else if !camera && isWaiting {
+            isWaiting = false
+        }
+    }
+
+    func drawn(inTurn drawnTurn: Int) {
+        if drawnTurn == turn && isWaiting { isWaiting = false }
+    }
+}
+
+@MainActor
+@Observable
 final class TileChromeEntry {
     private(set) var model: TileChromeModel
+    @ObservationIgnored let picture = TilePicture()
 
     init(model: TileChromeModel) {
         self.model = model
