@@ -78,6 +78,8 @@ private struct LobbyPreviewVideo: View {
             if showsSurface {
                 LocalPreviewSurface(sessionId: media.previewSessionId)
                     .id(media.previewSessionId)
+                    .scaleEffect(x: LocalVideoMirrorPolicy.flipsSystemPreview(
+                        isFront: media.isFrontCamera, preference: LocalVideoMirrorPreference.shared.isOn) ? -1 : 1)
                     .accessibilityIgnoresInvertColors()
             } else {
                 LobbyCameraOffContent(media: media, compact: compact)
@@ -274,14 +276,7 @@ struct LocalPreviewSurface: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: LocalPreviewLayerView, context: Context) {
-        let mirrored = LocalVideoMirrorPolicy.mirrors(isFront: LocalPreviewController.shared.facing == .front,
-                                                      preference: LocalVideoMirrorPreference.shared.isOn)
-        if let connection = uiView.previewLayer.connection, connection.isVideoMirroringSupported {
-            if connection.automaticallyAdjustsVideoMirroring { connection.automaticallyAdjustsVideoMirroring = false }
-            if connection.isVideoMirrored != mirrored { connection.isVideoMirrored = mirrored }
-        }
-    }
+    func updateUIView(_ uiView: LocalPreviewLayerView, context: Context) {}
 }
 
 final class LocalPreviewLayerView: UIView {
