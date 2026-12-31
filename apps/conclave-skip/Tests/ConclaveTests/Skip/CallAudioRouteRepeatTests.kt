@@ -30,6 +30,7 @@ class CountingAudioManager : ShadowAudioManager() {
     var refusalMillis = 0L
     var saysNoAtOnce = false
     var landingMillis = 0L
+    val landings = mutableListOf<AudioDeviceInfo>()
     var now: AudioDeviceInfo? = null
         private set
 
@@ -65,6 +66,7 @@ class CountingAudioManager : ShadowAudioManager() {
 
     private fun land(device: AudioDeviceInfo) {
         now = device
+        landings.add(device)
         callOnCommunicationDeviceChangedListeners(device)
     }
 
@@ -148,11 +150,13 @@ class CallAudioRouteRepeatTests {
         audio.startOn(speaker)
         join(speaker, phone)
         audio.landingMillis = 500
+        audio.landings.clear()
         media.selectAudioOutput("out:1")
         if (waitMillis > 0) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(waitMillis))
         media.selectAudioOutput("out:2")
         pass(seconds = 60)
 
+        assertTrue(audio.landings.none { it === phone })
         assertTrue(audio.now === speaker)
         assertEquals("out:2", field("selectedAudioOutputDeviceId").get(media))
     }
