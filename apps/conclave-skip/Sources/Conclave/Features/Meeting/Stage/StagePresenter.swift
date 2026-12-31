@@ -620,6 +620,7 @@ final class StagePresenter {
 
         for participant in present {
             tileChrome.write(tileModel(participant))
+            tileChrome.entry(for: participant.userId).picture.follow(participant)
         }
         tileChrome.prune(keeping: presentIds)
         speaking.prune(keeping: presentIds)

@@ -990,6 +990,41 @@ class VideoRenderingTests {
         assertEveryFrameGivenBack()
     }
 
+    private fun assertPictureIsAnnouncedOncePerImage(host: VideoHost) {
+        var pictures = 0
+        host.onPicture = { pictures += 1 }
+        fun draw() {
+            host.sink.onFrame(frame())
+            backend.settle()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+        assertEquals(0, pictures)
+        repeat(3) { draw() }
+        assertEquals(1, pictures)
+        host.clearImage()
+        draw()
+        assertEquals(2, pictures)
+        host.clearImage()
+        host.sink.onFrame(frame())
+        backend.settle()
+        host.clearImage()
+        backend.settle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(2, pictures)
+    }
+
+    @Test fun aSurfaceTileAnnouncesItsPictureOnceAndAgainAfterAClear() {
+        val host = surfaceHost()
+        host.surfaceAvailable("window")
+        assertPictureIsAnnouncedOncePerImage(host)
+    }
+
+    @Test fun aTextureTileAnnouncesItsPictureOnceAndAgainAfterAClear() {
+        val host = textureHost()
+        host.onSurfaceTextureAvailable(CountingTexture(), 320, 180)
+        assertPictureIsAnnouncedOncePerImage(host)
+    }
+
     @Test fun losingTheSurfaceCoversTheTileAgainAndAnOldFirstFrameCannotUncoverTheNewSurface() {
         val ledger = RendererIdentityLedger()
         val host = surfaceHost()

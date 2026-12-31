@@ -24,6 +24,7 @@ internal interface VideoHost {
     val sink: VideoSink
 
     val hasFrame: Boolean
+    var onPicture: (() -> Unit)?
     fun setMirror(mirror: Boolean)
     fun setFit(fit: Boolean)
 
@@ -173,7 +174,11 @@ internal class SurfaceVideoHost(
             }
         },
         onFirstFramePresented = { token ->
-            videoHostMain.post { if (!released && surfaceLive && token == presentationToken) hasFrame = true }
+            videoHostMain.post {
+                if (released || !surfaceLive || token != presentationToken) return@post
+                hasFrame = true
+                onPicture?.invoke()
+            }
         },
         onBufferSizeShown = { token, width, height ->
             videoHostMain.post {
@@ -185,6 +190,7 @@ internal class SurfaceVideoHost(
     )
     override var hasFrame by mutableStateOf(false)
         private set
+    override var onPicture: (() -> Unit)? = null
     override val view: View get() = this
     override val sink: VideoSink get() = renderer
 
@@ -326,7 +332,9 @@ internal class TextureVideoHost(context: Context, private val backend: VideoRend
                 records.frameSizeChanged(width, height)
             }
         },
-        onFirstFramePresented = {},
+        onFirstFramePresented = { token ->
+            videoHostMain.post { if (!released && token == presentationToken) onPicture?.invoke() }
+        },
     )
     private var fit = false
 
@@ -339,6 +347,7 @@ internal class TextureVideoHost(context: Context, private val backend: VideoRend
     private val textureTransform = Matrix()
 
     override val hasFrame: Boolean get() = true
+    override var onPicture: (() -> Unit)? = null
     override val view: View get() = this
     override val sink: VideoSink get() = renderer
 
