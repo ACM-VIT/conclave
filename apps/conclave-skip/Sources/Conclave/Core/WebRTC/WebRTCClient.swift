@@ -2121,6 +2121,8 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     private let receiveTransportConnectGate = ReceiveTransportConnectGate()
     private let transportStatsQueue = DispatchQueue(label: "conclave.webrtc.transport-stats", qos: .utility)
+    private var microphoneLevel = 0.0
+    private var isReadingMicrophoneLevel = false
 
     nonisolated let transportConnectOutcomes = TransportConnectOutcomes()
 
@@ -5268,7 +5270,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         parseAudioLevel(statsJson, requiredType: "inbound-rtp")
     }
 
-    private static func parseAudioLevel(_ statsJson: String, requiredType: String? = nil) -> Double? {
+    nonisolated private static func parseAudioLevel(_ statsJson: String, requiredType: String? = nil) -> Double? {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
@@ -6848,8 +6850,25 @@ extension WebRTCClient {
     }
 
     func sampleLocalMicrophoneLevel() -> Double {
-        guard localAudioEnabled, rtcLocalAudioTrack?.isEnabled == true, let audioProducer else { return 0 }
-        return Self.parseAudioLevel(audioProducer.stats) ?? 0
+        guard localAudioEnabled, rtcLocalAudioTrack?.isEnabled == true, let audioProducer else {
+            microphoneLevel = 0
+            return 0
+        }
+        readMicrophoneLevel(of: audioProducer)
+        return microphoneLevel
+    }
+
+    private func readMicrophoneLevel(of producer: Producer) {
+        guard !isReadingMicrophoneLevel else { return }
+        isReadingMicrophoneLevel = true
+        let handle = SendTransportOperationHandle(producer: producer)
+        Task {
+            let level = try? await performTransportOperation(on: transportStatsQueue) {
+                handle.producer.flatMap { $0.closed ? nil : $0.stats }.flatMap { Self.parseAudioLevel($0) }
+            }
+            isReadingMicrophoneLevel = false
+            if audioProducer === producer { microphoneLevel = level ?? 0 }
+        }
     }
 
     func playTestTone() {
