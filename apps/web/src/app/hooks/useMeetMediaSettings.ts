@@ -68,7 +68,6 @@ export function useMeetMediaSettings({
   );
   const [videoQuality, setVideoQualityState] =
     useState<VideoQuality>(initialVideoQuality);
-  const [isMirrorCamera, setIsMirrorCamera] = useState(true);
   const [isVideoSettingsOpen, setIsVideoSettingsOpen] = useState(false);
   const [isNoiseCancellationEnabled, setIsNoiseCancellationEnabled] = useState(
     getInitialNoiseCancellationEnabled,
@@ -219,8 +218,6 @@ export function useMeetMediaSettings({
     mediaQualitySettings,
     mediaQualitySettingsRef,
     setMediaQualitySettings,
-    isMirrorCamera,
-    setIsMirrorCamera,
     isVideoSettingsOpen,
     setIsVideoSettingsOpen,
     isNoiseCancellationEnabled,

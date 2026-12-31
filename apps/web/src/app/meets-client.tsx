@@ -121,6 +121,7 @@ import {
   createProducerTransportNetworkProfileSetter,
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
 } from "./lib/producer-transport-network-profile";
+import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
 import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
@@ -165,6 +166,7 @@ import {
   getBrowserNetworkSnapshot,
 } from "./lib/network-information";
 import { resolveEffectiveCameraPublishSettings } from "./lib/media-quality-settings";
+import { isSelfViewMirrored, writeMirrorMyVideo } from "./lib/mirror-my-video";
 import { ServerError } from "./lib/server-error";
 import {
   clearMediaDeviceError,
@@ -996,8 +998,6 @@ export default function MeetsClient({
     mediaQualitySettings,
     mediaQualitySettingsRef,
     setMediaQualitySettings,
-    isMirrorCamera,
-    setIsMirrorCamera,
     selectedAudioInputDeviceId,
     setSelectedAudioInputDeviceId,
     selectedAudioOutputDeviceId,
@@ -1014,6 +1014,8 @@ export default function MeetsClient({
     initialAudioInputDeviceId: rejoinMedia?.microphoneId,
     initialVideoInputDeviceId: rejoinMedia?.cameraId,
   });
+
+  const isMirrorCamera = useMirrorMyVideo();
 
   const cameraPublishSettings = useMemo(
     () =>
@@ -1618,7 +1620,10 @@ export default function MeetsClient({
     ? ((processedSourceIsLocalPreview ? processedLocalStream : null) ??
       cameraPreview.stream)
     : null;
-  const mirrorLocalPreview = isMirrorCamera;
+  const mirrorLocalPreview = isSelfViewMirrored(
+    isMirrorCamera,
+    videoEffectsSourceStream,
+  );
   const getVideoPublishTrack = useCallback(
     (stream?: MediaStream | null) => {
       const rawTrack =
@@ -2960,6 +2965,7 @@ export default function MeetsClient({
   useMeetPictureInPicture({
     isJoined: connectionState === "joined",
     localStream: displayLocalStream,
+    mirrorLocalPreview,
     participants,
     activeSpeakerId: effectiveActiveSpeakerId,
     presentationStream,
@@ -3452,7 +3458,7 @@ export default function MeetsClient({
         participants={participants}
         isMirrorCamera={isMirrorCamera}
         mirrorLocalPreview={mirrorLocalPreview}
-        onToggleMirror={() => setIsMirrorCamera((prev) => !prev)}
+        onToggleMirror={() => writeMirrorMyVideo(!isMirrorCamera)}
         mediaQualitySettings={mediaQualitySettings}
         onMediaQualitySettingsChange={setMediaQualitySettings}
         selectedAudioInputDeviceId={selectedAudioInputDeviceId}

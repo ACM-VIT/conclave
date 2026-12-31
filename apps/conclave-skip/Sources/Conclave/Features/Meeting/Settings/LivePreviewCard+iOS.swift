@@ -91,10 +91,13 @@ private struct SettingsLivePreviewContent: View {
     }
 
     var body: some View {
-        let mirrored = LocalVideoMirrorPolicy.mirrors(isFront: video.cameraFacing == "front", preference: video.mirrorsSelfView)
+        let isFront = video.cameraFacing == "front"
+        let isFlipped = surfaceMode == .local
+            ? LocalVideoMirrorPolicy.flipsSystemPreview(isFront: isFront, preference: video.mirrorsSelfView)
+            : LocalVideoMirrorPolicy.mirrors(isFront: isFront, preference: video.mirrorsSelfView)
         ZStack {
             if surfaceMode != .none {
-                SettingsPreviewSurface(key: presentationID, mode: surfaceMode, mirrored: mirrored,
+                SettingsPreviewSurface(key: presentationID, mode: surfaceMode, isFlipped: isFlipped,
                                        sessionId: video.previewSessionId)
                     .accessibilityHidden(true)
                     .accessibilityIgnoresInvertColors()
@@ -278,8 +281,9 @@ final class SettingsPreviewHostView: UIView {
     }
 
     @MainActor
-    func apply(mode next: SettingsPreviewSurfaceMode, mirrored: Bool) {
+    func apply(mode next: SettingsPreviewSurfaceMode, isFlipped: Bool) {
         mode = next
+        let transform = isFlipped ? CGAffineTransform(scaleX: -1, y: 1) : .identity
         switch next {
         case .local:
             detachTrack()
@@ -287,15 +291,11 @@ final class SettingsPreviewHostView: UIView {
                 previewView.previewLayer.session = LocalPreviewController.shared.captureSession
             }
             previewView.isHidden = false
-            if let connection = previewView.previewLayer.connection, connection.isVideoMirroringSupported {
-
-                if connection.automaticallyAdjustsVideoMirroring { connection.automaticallyAdjustsVideoMirroring = false }
-                if connection.isVideoMirrored != mirrored { connection.isVideoMirrored = mirrored }
-            }
+            if previewView.transform != transform { previewView.transform = transform }
         case .published:
             previewView.previewLayer.session = nil
             previewView.isHidden = true
-            attachSentTrack(mirrored: mirrored)
+            attachSentTrack(transform: transform)
         case .none:
             detach()
         }
@@ -308,7 +308,7 @@ final class SettingsPreviewHostView: UIView {
     }
 
     @MainActor
-    private func attachSentTrack(mirrored: Bool) {
+    private func attachSentTrack(transform: CGAffineTransform) {
         #if canImport(WebRTC)
         let track = MeetingViewModel.shared.webRTCClient.getLocalVideoTrack()
         if attachedTrack !== track {
@@ -317,7 +317,6 @@ final class SettingsPreviewHostView: UIView {
             track?.add(trackView)
         }
         trackView.isHidden = track == nil
-        let transform = mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
         if trackView.transform != transform { trackView.transform = transform }
         #endif
     }
@@ -361,7 +360,7 @@ final class SettingsPreviewContainerView: UIView {
 struct SettingsPreviewSurface: UIViewRepresentable {
     let key: Int
     let mode: SettingsPreviewSurfaceMode
-    let mirrored: Bool
+    let isFlipped: Bool
 
     let sessionId: Int
 
@@ -371,12 +370,12 @@ struct SettingsPreviewSurface: UIViewRepresentable {
         container.clipsToBounds = true
         let host = SettingsPreviewRendererCache.shared.hostView(for: key)
         container.embed(host)
-        host.apply(mode: mode, mirrored: mirrored)
+        host.apply(mode: mode, isFlipped: isFlipped)
         return container
     }
 
     func updateUIView(_ uiView: SettingsPreviewContainerView, context: Context) {
-        uiView.host?.apply(mode: mode, mirrored: mirrored)
+        uiView.host?.apply(mode: mode, isFlipped: isFlipped)
     }
 
     static func dismantleUIView(_ uiView: SettingsPreviewContainerView, coordinator: ()) {
