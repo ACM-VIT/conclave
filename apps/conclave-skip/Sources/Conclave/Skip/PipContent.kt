@@ -169,9 +169,15 @@ private fun pipLabelTitle(label: PipLabelModel, kind: PipTitleKind): String? = w
 
 private class FirstPictureSink(private val onPicture: () -> Unit) : VideoSink {
     private val isWaiting = AtomicBoolean(true)
+    private val report = Runnable { onPicture() }
 
     override fun onFrame(frame: VideoFrame) {
-        if (isWaiting.compareAndSet(true, false)) videoHostMain.post(onPicture)
+        if (isWaiting.compareAndSet(true, false)) videoHostMain.post(report)
+    }
+
+    fun cancel() {
+        isWaiting.set(false)
+        videoHostMain.removeCallbacks(report)
     }
 }
 
@@ -183,7 +189,10 @@ internal fun PipNextPicture(stage: StagePresenter) {
     DisposableEffect(next, videoKey) {
         val sink = FirstPictureSink { stage.pip.pictureReady(slotId = next.slotId) }
         val attachment = VideoSinkAttachment.attach(stageLiveTrack(next.userId, next.isLocal, next.isShare, videoKey), sink)
-        onDispose { attachment.detach() }
+        onDispose {
+            attachment.detach()
+            sink.cancel()
+        }
     }
 }
 
