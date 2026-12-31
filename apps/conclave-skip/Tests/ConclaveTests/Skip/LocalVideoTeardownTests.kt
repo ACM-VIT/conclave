@@ -7,13 +7,17 @@ import java.time.Duration
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -1707,6 +1711,29 @@ class LocalVideoTeardownTests {
             }
         }
         assertEquals("a paused camera opened after it was no longer wanted", emptyList<String>(), reopened)
+    }
+
+    @Test
+    fun aPausedCameraStaysClosedWhileLeavingWaitsForOtherWork() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        call.evict(by = "camera app")
+        val otherWorkDone = CompletableDeferred<Unit>()
+        val otherWork = CoroutineScope(Dispatchers.Main.immediate).launch {
+            withContext(NonCancellable) { otherWorkDone.await() }
+        }
+        WebRTCClient::class.java.getDeclaredField("plannedConsumerResetCoordinatorJob")
+            .apply { isAccessible = true }.set(call.media, otherWork)
+        val leaving = CoroutineScope(Dispatchers.Main.immediate).launch {
+            call.media.cleanup(notifyLocalState = false, preserveCallAudioRouting = true)
+        }
+        hardware.close("1", "camera app")
+        repeat(5) { advanceMain(4_000); settle() }
+        assertFalse("leaving did not wait", leaving.isCompleted)
+        assertEquals("the camera opened while the person was leaving", listOf("1"), call.opened)
+        otherWorkDone.complete(Unit)
+        advanceMainUntil { leaving.isCompleted }
     }
 
     @Test

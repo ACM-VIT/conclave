@@ -5243,6 +5243,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         preserveCallAudioRouting: Boolean = false,
     ) {
         configurationGeneration += 1
+        cancelCameraReturn()
         endCameraWaits()
         deviceLoadJob?.cancel()
         deviceLoadJob = null
