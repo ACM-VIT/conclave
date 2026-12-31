@@ -93,7 +93,7 @@ class CallAudioRouteRepeatTests {
 
     @Before
     fun allowBluetooth() {
-        skip.foundation.ProcessInfo.launch(context)
+        useThisTestsContext()
         shadowOf(RuntimeEnvironment.getApplication()).grantPermissions(android.Manifest.permission.BLUETOOTH_CONNECT)
     }
 

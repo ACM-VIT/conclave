@@ -33,7 +33,7 @@ class CallAudioFocusTests {
 
     @Before
     fun joinTheCall() {
-        skip.foundation.ProcessInfo.launch(context)
+        useThisTestsContext()
         media = WebRTCClient()
         media.callAudioLane = CallAudioLane(Handler(Looper.getMainLooper()))
         presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering, isMuted = true))

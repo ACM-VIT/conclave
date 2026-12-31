@@ -51,7 +51,7 @@ class BundledSettingReadTests {
     @After
     fun restore() {
         forgetSettings()
-        ProcessInfo.launch(application)
+        useThisTestsContext()
     }
 
     @Test

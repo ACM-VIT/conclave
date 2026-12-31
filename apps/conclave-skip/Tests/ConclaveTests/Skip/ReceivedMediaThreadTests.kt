@@ -158,7 +158,7 @@ class ReceivedMediaThreadTests {
 
     @Before
     fun joinWithOneRemoteCamera() {
-        skip.foundation.ProcessInfo.launch(RuntimeEnvironment.getApplication())
+        useThisTestsContext()
         val wire = make(RoomSocket::class.java)
         wire.emitted = emitted
         val socket = make(SocketIOManager::class.java)

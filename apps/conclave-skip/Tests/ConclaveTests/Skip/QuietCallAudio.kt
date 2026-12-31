@@ -14,6 +14,11 @@ private object NobodyListening : CallAudioRouterListener {
     override fun otherCallAudioChanged(session: Long, hasAudio: Boolean) {}
 }
 
+internal fun useThisTestsContext() {
+    skip.foundation.ProcessInfo::class.java.getDeclaredField("launchContext").apply { isAccessible = true }
+        .set(skip.foundation.ProcessInfo.processInfo, null)
+}
+
 internal fun useQuietCallAudio(media: WebRTCClient) {
     fun set(name: String, value: Any) =
         WebRTCClient::class.java.getDeclaredField(name).apply { isAccessible = true }.set(media, value)
