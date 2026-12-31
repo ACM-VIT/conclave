@@ -180,14 +180,25 @@ struct CaptionAppearance: Equatable {
         let opacity = MACaptionAppearanceGetBackgroundOpacity(.user, &opacityBehavior)
         var sizeBehavior = MACaptionAppearanceBehavior.useContentIfAvailable
         let size = MACaptionAppearanceGetRelativeCharacterSize(.user, &sizeBehavior)
-        let foreground: Color? = foregroundBehavior == .useValue ? Color(cgColor: foregroundColor) : nil
         var background: Color? = nil
         let hidesBackground = opacityBehavior == .useValue && opacity <= 0
         if backgroundBehavior == .useValue && !hidesBackground {
             background = Color(cgColor: backgroundColor.copy(alpha: 1) ?? backgroundColor)
         }
+        let usesForeground = foregroundBehavior == .useValue && (background != nil || isReadableOnStrip(foregroundColor))
+        let foreground: Color? = usesForeground ? Color(cgColor: foregroundColor) : nil
         let relative: CGFloat = sizeBehavior == .useValue && size > 0 ? size : 1
         return CaptionAppearance(foreground: foreground, background: background, relativeSize: relative)
+    }
+
+    private static func isReadableOnStrip(_ color: CGColor) -> Bool {
+        var red: CGFloat = 0
+        var green: CGFloat = 0
+        var blue: CGFloat = 0
+        guard UIColor(cgColor: color).getRed(&red, green: &green, blue: &blue, alpha: nil) else { return false }
+        let channel: (CGFloat) -> Int64 = { Int64((min(max($0, 0), 1) * 255).rounded()) }
+        let argb = 0xFF00_0000 + channel(red) * 0x1_0000 + channel(green) * 0x100 + channel(blue)
+        return ContrastRatio.meets(ContrastRatio.wcag(foreground: argb, background: DesignTokens.iosInCallSurface), .text)
     }
 
     var ink: Color { foreground ?? HostingTheme.token(DesignTokens.iosInCallText) }
