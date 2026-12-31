@@ -181,6 +181,31 @@ describe("the camera and microphone the card opened", () => {
     expect(liveDevices().sort()).toEqual(idsOnCard().sort());
   });
 
+  it.each([
+    ["Cancel", () => rig.rig().socket.abandonEntry()],
+    ["a no from the host", () => rig.dispatch("joinRejected", { roomId: "test-room", hostName: null })],
+  ])("comes back live when the camera was still waiting for its effect at %s", async (_name, stop) => {
+    rig = await createInCallRig(world);
+    const stream = await captureUserMedia({ audio: true });
+    card = stream.getTracks() as unknown as FakeTrack[];
+    await waitToBeLetIn();
+    await act(async () => rig.rig().setVideoEffects(1));
+    const { refs, media } = rig.rig();
+    let toggled: Promise<unknown> | undefined;
+    await act(async () => {
+      toggled = Promise.resolve(media.toggleCamera());
+      while (!refs.localStreamRef.current?.getVideoTracks().length) await Promise.resolve();
+      stop();
+    });
+    await act(async () => {
+      await toggled;
+    });
+    await rig.settle();
+
+    expect(card.map(({ kind }) => kind).sort()).toEqual(["audio", "video"]);
+    expect(liveDevices().sort()).toEqual(idsOnCard().sort());
+  });
+
   it("does not come back on when it was turned off while waiting", async () => {
     rig = await createInCallRig(world);
     await openDevicesOnCard();

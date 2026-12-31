@@ -40,6 +40,7 @@ import {
   captureGeneration,
   holdClone,
   isCaptureReleased,
+  wasReturnedSince,
 } from "../lib/media-captures";
 import { createCameraSession, type CameraCaptureHolder, type CameraSession } from "../lib/camera-session";
 import { captureOrDefault } from "../lib/picked-device";
@@ -1554,6 +1555,14 @@ export function useMeetMedia({
       } catch {}
     },
     [detachNoiseCancellationSourceHandler, intentionalTrackStopsRef]
+  );
+
+  const stopOwnTrack = useCallback(
+    (track: MediaStreamTrack, generation: number) => {
+      if (wasReturnedSince(getNoiseCancellationSourceTrack(track) ?? track, generation)) return;
+      stopLocalTrack(track);
+    },
+    [stopLocalTrack],
   );
 
   const commitLocalStream = useCallback(
@@ -3686,7 +3695,7 @@ export function useMeetMedia({
       if (!createdTrack) return;
       const track = createdTrack;
       createdTrack = null;
-      stopLocalTrack(track);
+      stopOwnTrack(track, claim.generation);
       const currentStream = localStreamRef.current;
       if (currentStream?.getTracks().includes(track)) {
         commitLocalStream(
@@ -3823,6 +3832,7 @@ export function useMeetMedia({
     openDevices,
     prepareAudioPublishTrack,
     stopLocalTrack,
+    stopOwnTrack,
     buildAudioConstraints,
     emitToggleMute,
     audioProducerRef,
@@ -3945,7 +3955,7 @@ export function useMeetMedia({
     const removeCreatedTrackFromLocalStream = () => {
       if (!createdTrack) return;
       const sourceTrack = getNoiseCancellationSourceTrack(createdTrack);
-      stopLocalTrack(createdTrack);
+      stopOwnTrack(createdTrack, claim.generation);
       const currentStream = localStreamRef.current;
       const tracksToRemove = new Set(
         [createdTrack.id, sourceTrack?.id].filter(
@@ -4153,6 +4163,7 @@ export function useMeetMedia({
     openDevices,
     prepareAudioPublishTrack,
     stopLocalTrack,
+    stopOwnTrack,
     buildAudioConstraints,
     producerTransportRef,
     ensureProducerTransportRef,
@@ -4375,7 +4386,7 @@ export function useMeetMedia({
       if (!createdTrack) return;
       const track = createdTrack;
       createdTrack = null;
-      stopLocalTrack(track);
+      stopOwnTrack(track, claim.generation);
       const currentStream = localStreamRef.current;
       if (currentStream?.getTracks().includes(track)) {
         commitLocalStream(
@@ -4595,6 +4606,7 @@ export function useMeetMedia({
     attachLocalVideoTrackHandlers,
     handleLocalTrackEnded,
     stopLocalTrack,
+    stopOwnTrack,
     socketRef,
     deviceRef,
     videoProducerRef,
@@ -5650,7 +5662,7 @@ export function useMeetMedia({
     };
     const removeCreatedTrackFromLocalStream = () => {
       if (!createdTrack) return;
-      stopLocalTrack(createdTrack);
+      stopOwnTrack(createdTrack, claim.generation);
       const currentStream = localStreamRef.current;
       if (currentStream?.getTracks().includes(createdTrack)) {
         const remaining = currentStream
@@ -5890,6 +5902,7 @@ export function useMeetMedia({
     attachLocalVideoTrackHandlers,
     handleLocalTrackEnded,
     stopLocalTrack,
+    stopOwnTrack,
     commitLocalStream,
     setLocalStream,
     setIsCameraOff,

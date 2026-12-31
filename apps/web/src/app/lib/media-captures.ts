@@ -111,6 +111,9 @@ export const onCapturesReturned = (
 
 export const isCardWaitingForCaptures = (): boolean => returnOwners.size > 0;
 
+export const wasReturnedSince = (track: MediaStreamTrack, requestedIn: number): boolean =>
+  requestedIn !== generation && heldTracks.has(track);
+
 const releaseCapturesExcept = (kept: ReadonlySet<MediaStreamTrack>): void => {
   generation += 1;
   for (const listener of [...releaseListeners]) {
