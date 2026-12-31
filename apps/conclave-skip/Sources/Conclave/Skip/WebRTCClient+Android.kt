@@ -5901,7 +5901,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             configureCallAudioMode(unmuted = shouldLocalAudioCaptureStayActive())
             return
         }
-        if (!shouldLocalAudioCaptureStayActive()) return
+        if (!shouldLocalAudioCaptureStayActive()) {
+            refreshCallAudioReading()
+            return
+        }
         requestCallAudioRoute()
         applyLocalAudioCaptureState(true)
     }
@@ -5910,9 +5913,19 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val known = callAudioReading
         if (isCallAudioModeActive && known != null) return known
         if (known == null) return callAudioRouter.read().also { callAudioReading = it }
-        val session = callAudioSession
-        callAudioRouter.refresh { reading -> onCallAudioSession(session) { callAudioReading = reading } }
+        refreshCallAudioReading()
         return known
+    }
+
+    private fun refreshCallAudioReading() {
+        val session = callAudioSession
+        callAudioRouter.refresh { reading ->
+            onCallAudioSession(session) {
+                val isNewReading = reading.signature != callAudioReading?.signature
+                callAudioReading = reading
+                if (isNewReading) publishRouteState()
+            }
+        }
     }
 
     internal fun availableAudioInputs(): skip.lib.Array<AudioDevice> =
@@ -6127,8 +6140,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun requestBluetoothAccessFromRouteSheet() {
-        if (Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()) {
+        if (Build.VERSION.SDK_INT < 31) {
             publishRouteState()
+            return
+        }
+        if (PermissionHelper.hasBluetoothConnectPermission()) {
+            takeGrantedBluetoothRoute()
             return
         }
         val activity = UIApplication.shared.androidActivity
