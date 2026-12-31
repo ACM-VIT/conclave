@@ -39,12 +39,6 @@
   Cache-Control: public, max-age=31536000, immutable
   Cross-Origin-Resource-Policy: same-origin
 
-/conclave-animation.lottie
-  Cache-Control: public, max-age=31536000, immutable
-
-/conclave-lock.mp3
-  Cache-Control: public, max-age=31536000, immutable
-
 /apple-touch-icon.svg
   Cache-Control: public, max-age=31536000, immutable
 

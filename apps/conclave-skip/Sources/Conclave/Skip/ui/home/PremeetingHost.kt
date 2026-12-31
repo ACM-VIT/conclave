@@ -139,8 +139,7 @@ private fun Modifier.onTouchDown(action: () -> Unit): Modifier = pointerInput(Un
 private fun PremeetingPipOverlay(shell: MeetingShellPresenter, stage: StagePresenter, entrySettled: Boolean) {
     if (!PipController.pipAwaitsCallRoot(entrySettled)) return
     HostingTheme(inCall = true) {
-        NativePipOverlay(stage, CallPresencePhasePolicy.phase(sessionPhase = shell.session.phase,
-            interruption = AudioInterruptionKind.none), Modifier.background(LocalConclaveExtendedColors.current.stage),
+        NativePipOverlay(stage, pipCallStatus(shell), Modifier.background(LocalConclaveExtendedColors.current.stage),
             rendersVideo = false)
     }
 }

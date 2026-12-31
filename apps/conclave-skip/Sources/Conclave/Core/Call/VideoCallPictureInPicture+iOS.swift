@@ -3,9 +3,6 @@ import AVKit
 import Observation
 import SwiftUI
 import UIKit
-#if canImport(WebRTC)
-import WebRTC
-#endif
 
 @MainActor
 @Observable
@@ -23,42 +20,30 @@ final class PipWindowState {
 }
 
 @MainActor
-@Observable
-final class PipOverlayState {
-    private(set) var phase: CallPresencePhase = .idle
-    private(set) var stage: StagePresenter? = nil
-
-    func update(phase next: CallPresencePhase) {
-        if phase != next { phase = next }
-    }
-
-    func attach(stage next: StagePresenter) {
-        if stage !== next { stage = next }
-    }
-}
-
-@MainActor
 final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     static let shared = VideoCallPictureInPicture()
 
     let machine = PipLifetimeMachine()
-    private let callViewController = AVPictureInPictureVideoCallViewController()
-    private let videoView = SampleBufferVideoCallView()
-    private let overlayState = PipOverlayState()
-    private var overlay: UIHostingController<PipOverlayView>? = nil
+    private var callViewController: AVPictureInPictureVideoCallViewController? = nil
+    private var overlayState = PipOverlayState()
+    private var pictures = PipPictureStack()
+    private var shape: PipAspect? = nil
 
     private var controller: AVPictureInPictureController? = nil
-    #if canImport(WebRTC)
-    private var sink: PipVideoTrackSink? = nil
-    #endif
+    private var suspension: NSKeyValueObservation? = nil
     private weak var presence: CallPresence?
     private weak var stage: StagePresenter?
     private weak var anchor: UIView?
     private var snapshot = CallPresenceSnapshot.idle
     private var anchorRevision = 0
+    private var isWindowUp = false
     private var reportedActive = false
     private var reportedAvailability = PipAvailability.unsupported
     private var sceneObservers: [NSObjectProtocol] = []
+    private var ownStop: Task<Void, Never>? = nil
+    private var missedStart: Task<Void, Never>? = nil
+    private var possibility: NSKeyValueObservation? = nil
+    private var stopBeganAtMillis = -1.0
 
     private override init() {
         super.init()
@@ -67,9 +52,8 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
     func makeAdapter(for presence: CallPresence, stage: StagePresenter) -> CallPresenceAdapter {
         self.presence = presence
         self.stage = stage
-        overlayState.attach(stage: stage)
-        buildContentIfNeeded()
         observeSceneIfNeeded()
+        followTargets()
         return CallPresenceAdapter(name: "pictureInPicture") { [weak self] old, new in
             self?.presenceDidChange(from: old, to: new)
         }
@@ -86,12 +70,13 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     private func presenceDidChange(from old: CallPresenceSnapshot, to new: CallPresenceSnapshot) {
         snapshot = new
-        overlayState.update(phase: new.phase)
+        overlayState.update(status: PipContentPolicy.status(phase: new.phase, interruption: new.interruption))
         refreshAnchor()
         let target = new.pipTarget
         apply(machine.presenceChanged(phase: new.phase, targetSlotId: target?.slotId ?? "",
                                       videoWidth: target?.videoWidth ?? 0, videoHeight: target?.videoHeight ?? 0,
                                       anchorRevision: effectiveAnchorRevision))
+        refreshShape()
         reportAvailability()
     }
 
@@ -146,6 +131,44 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         refreshAnchor()
         apply(machine.sceneChanged(phase))
         reportAvailability()
+        if phase == .background { watchForMissedStart() }
+        if phase == .active { missedStart?.cancel() }
+    }
+
+    private func stopBegan() {
+        if stopBeganAtMillis < 0.0 { stopBeganAtMillis = DiagnosticsClock.monotonicMillis() }
+    }
+
+    private func note(_ code: String) {
+        CallDiagnostics.shared.record(code: "pip." + code)
+    }
+
+    private func watchForMissedStart() {
+        missedStart?.cancel()
+        guard controller != nil, PipParamsPolicy.isEligiblePhase(snapshot.phase), !machine.isPictureInPictureActive else { return }
+        missedStart = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(PipLifetimePolicy.missedStartCheckMillis * 1_000_000.0))
+            guard !Task.isCancelled, let self, self.machine.scene == .background, !self.machine.isPictureInPictureActive,
+                  let controller = self.controller else { return }
+            let source = self.anchor?.bounds.size ?? .zero
+            let content = self.callViewController?.preferredContentSize ?? .zero
+            let codes = PipMissedStartPolicy.codes(
+                isPossible: controller.isPictureInPicturePossible,
+                startsAutomatically: controller.canStartPictureInPictureAutomaticallyFromInline,
+                hasSourceWindow: self.anchor?.window != nil, sourceWidth: Double(source.width), sourceHeight: Double(source.height),
+                contentWidth: Double(content.width), contentHeight: Double(content.height),
+                systemSaysUp: controller.isPictureInPictureActive)
+            for code in codes { self.note(code) }
+        }
+    }
+
+    private func awaitSystemRestore() {
+        ownStop?.cancel()
+        ownStop = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(PipLifetimePolicy.ownStopGraceMillis * 1_000_000.0))
+            guard !Task.isCancelled, let self else { return }
+            self.apply(self.machine.ownStopDue())
+        }
     }
 
     private func apply(_ actions: [PipLifetimeAction]) {
@@ -155,18 +178,27 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
                 createController()
             case .updateSource:
                 updateSource()
-            case .retargetSink:
-                retargetSink()
+            case .retargetSink, .attachSink:
+                refreshLanes()
             case .resizeContent:
-                resizeContent()
-            case .attachSink:
-                attachSink()
+                refreshShape()
             case .detachSink:
-                detachSink()
+                if !actions.contains(.releaseController) { clearLanes() }
             case .disableAutomaticStart:
                 controller?.canStartPictureInPictureAutomaticallyFromInline = false
             case .stopPictureInPicture:
-                if controller?.isPictureInPictureActive == true { controller?.stopPictureInPicture() }
+                if controller?.isPictureInPictureActive == true {
+                    note("stop.own")
+                    stopBegan()
+                    controller?.stopPictureInPicture()
+                }
+            case .renewController:
+                note("stop.slow")
+                releaseController()
+                createController()
+                refreshShape()
+            case .awaitSystemRestore:
+                awaitSystemRestore()
             case .releaseController:
                 releaseController()
             case .restoreCall:
@@ -181,68 +213,128 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     private func createController() {
         guard controller == nil, let anchor, AVPictureInPictureController.isPictureInPictureSupported() else { return }
-        buildContentIfNeeded()
-        let source = AVPictureInPictureController.ContentSource(activeVideoCallSourceView: anchor,
-                                                                contentViewController: callViewController)
+        let content = makeContent()
+        let source = AVPictureInPictureController.ContentSource(activeVideoCallSourceView: anchor, contentViewController: content)
         let created = AVPictureInPictureController(contentSource: source)
         created.canStartPictureInPictureAutomaticallyFromInline = true
         created.delegate = self
+        suspension = created.observe(\.isPictureInPictureSuspended, options: [.new]) { [weak self] _, change in
+            let isStashed = change.newValue ?? false
+            Task { @MainActor in self?.stashChanged(isStashed) }
+        }
+        possibility = created.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, change in
+            let isPossible = change.newValue ?? false
+            Task { @MainActor in self?.note(isPossible ? "possible" : "notPossible") }
+        }
+        note("controller.created")
+        callViewController = content
         controller = created
     }
 
+    private func stashChanged(_ isStashed: Bool) {
+        guard controller != nil else { return }
+        note(isStashed ? "stashed" : "unstashed")
+        MeetingViewModel.shared.setPipStashed(isStashed)
+    }
+
     private func updateSource() {
-        guard let controller, let anchor else { return }
+        guard let controller, let anchor, let callViewController else { return }
+        note("source.updated")
         controller.contentSource = AVPictureInPictureController.ContentSource(activeVideoCallSourceView: anchor,
                                                                               contentViewController: callViewController)
     }
 
     private func releaseController() {
-        guard let current = controller else { return }
-        current.canStartPictureInPictureAutomaticallyFromInline = false
-        current.contentSource = nil
-        current.delegate = nil
+        controller?.canStartPictureInPictureAutomaticallyFromInline = false
+        controller?.contentSource = nil
+        controller?.delegate = nil
+        suspension = nil
+        possibility = nil
+        ownStop?.cancel()
+        ownStop = nil
+        missedStart?.cancel()
+        missedStart = nil
+        stopBeganAtMillis = -1.0
         controller = nil
+        callViewController = nil
+        shape = nil
+        isWindowUp = false
+        pictures.stop()
+        overlayState.stop()
+        pictures = PipPictureStack()
+        overlayState = PipOverlayState()
     }
 
-    private func resizeContent() {
-        let width = machine.videoWidth
-        let height = machine.videoHeight
-
-        guard width > 0, height > 0 else { return }
-        let size = CGSize(width: width, height: height)
-        if callViewController.preferredContentSize != size { callViewController.preferredContentSize = size }
+    private func followTargets() {
+        withObservationTracking {
+            _ = stage?.pip.shown
+            _ = stage?.pip.next
+            _ = stage?.pip.shownVideoKey
+            _ = stage?.pip.nextVideoKey
+            _ = stage?.pip.isGroup
+            _ = stage?.pip.followsPage
+            _ = stage?.frameSizes.revision
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.followTargets()
+                self?.refreshLanes()
+                self?.refreshShape()
+            }
+        }
     }
 
-    private func attachSink() {
-        #if canImport(WebRTC)
-        let track = targetTrack()
-        videoView.setFitsWholeFrame(snapshot.pipTarget?.isShare ?? false)
-        sink?.attach(track)
-        #endif
+    private func refreshLanes() {
+        guard let pip = stage?.pip, machine.isSinkAttached else { return }
+        pictures.isGroup = pip.isGroup
+        pictures.show(pip.shown, videoKey: pip.shownVideoKey)
+        pictures.prepare(pip.next, videoKey: pip.nextVideoKey)
+        let holdsPage = isWindowUp && (pip.followsPage || pip.shown.isPage)
+        pictures.hold(page: holdsPage ? MeetingViewModel.shared.activitySession.browserPage.surface as? BrowserPageHost : nil,
+                      isShown: pip.shown.isPage)
+        overlayState.update(hasPicture: pip.shown.isPage || pictures.shown.hasPicture)
     }
 
-    private func retargetSink() {
-        #if canImport(WebRTC)
-        guard let sink, sink.isAttached || machine.isSinkAttached else { return }
-        let track = targetTrack()
-        if sink.track === track { return }
-
-        videoView.clear()
-        videoView.setFitsWholeFrame(snapshot.pipTarget?.isShare ?? false)
-        sink.attach(track)
-        #endif
+    private func windowChanged(isUp: Bool) {
+        isWindowUp = isUp
+        refreshLanes()
     }
 
-    private func detachSink() {
-        #if canImport(WebRTC)
-        sink?.detach()
-        #endif
-        videoView.clear()
+    private func clearLanes() {
+        pictures.clear()
+        overlayState.update(hasPicture: false)
     }
 
-    fileprivate func targetBindingChanged() {
-        guard machine.isSinkAttached else { return }
-        retargetSink()
+    private func pictureChanged(in lane: PipPictureLane) {
+        if lane === pictures.shown {
+            if stage?.pip.shown.isPage == true { return }
+            overlayState.update(hasPicture: lane.hasPicture)
+            refreshShape()
+        } else if lane.hasPicture {
+            stage?.pip.pictureReady(slotId: lane.choice.slotId, videoKey: lane.videoKey)
+        }
+    }
+
+    private func refreshShape() {
+        guard controller != nil, let stage, !stage.pip.shown.isEmpty else { return }
+        let pip = stage.pip
+        var width = Int(pictures.shown.pictureSize.width)
+        var height = Int(pictures.shown.pictureSize.height)
+        if width == 0 || pictures.shown.choice != pip.shown {
+            let known = stage.frameSizes.size(slotId: pip.shown.slotId)
+            width = known.width
+            height = known.height
+        }
+        let picture = RendererFrameSize(width: width, height: height)
+        pictures.pictureRatio = picture.ratio
+        overlayState.update(pictureRatio: picture.ratio)
+        let next = PipShapePolicy.shape(showsWholePicture: pip.shown.showsWholePicture, isGroup: pip.isGroup,
+                                        pictureWidth: width, pictureHeight: height, current: shape)
+        if next == shape { return }
+        shape = next
+        if isWindowUp { pictures.layOutInPresentShape() }
+        let shortSide = 720.0
+        callViewController?.preferredContentSize = next.ratio >= 1.0 ? CGSize(width: shortSide * next.ratio, height: shortSide)
+                                                                   : CGSize(width: shortSide, height: shortSide / next.ratio)
     }
 
     private func restoreCall() {
@@ -250,50 +342,34 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         presence.handle(.returnToCall, source: .pictureInPicture, presenceSession: snapshot.presenceSession)
     }
 
-    #if canImport(WebRTC)
-
-    private func targetTrack() -> RTCVideoTrack? {
-        guard let stage else { return nil }
-        let choice = stage.pipTarget
-        if choice.isEmpty { return nil }
-        var key = stage.bindings.binding(for: choice.slotId).videoKey
-        if key.isEmpty, let row = stage.inputs.participant(choice.userId) {
-            key = choice.isShare ? row.shareVideoKey : (row.isCameraOff ? "" : row.videoKey)
-        }
-        return StageLiveTracks.track(userId: choice.userId, isLocal: false, isShare: choice.isShare, videoKey: key)
-    }
-    #endif
-
-    private func buildContentIfNeeded() {
-        if overlay != nil { return }
-        let root = callViewController.view!
+    private func makeContent() -> AVPictureInPictureVideoCallViewController {
+        let content = AVPictureInPictureVideoCallViewController()
+        if let stage { overlayState.attach(stage: stage) }
+        overlayState.update(status: PipContentPolicy.status(phase: snapshot.phase, interruption: snapshot.interruption))
+        let root = content.view!
         root.backgroundColor = UIColor(HostingTheme.token(DesignTokens.iosInCallStage))
         root.isUserInteractionEnabled = false
-        videoView.frame = root.bounds
-        videoView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        root.addSubview(videoView)
-        let hosting = UIHostingController(rootView: PipOverlayView(state: overlayState, onBindingChange: { [weak self] in
-            self?.targetBindingChanged()
-        }))
+        pictures.frame = root.bounds
+        pictures.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        pictures.onChange = { [weak self] lane in self?.pictureChanged(in: lane) }
+        root.addSubview(pictures)
+        let hosting = UIHostingController(rootView: PipOverlayView(state: overlayState))
         hosting.view.backgroundColor = .clear
         hosting.view.isUserInteractionEnabled = false
         hosting.view.frame = root.bounds
         hosting.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        callViewController.addChild(hosting)
+        content.addChild(hosting)
         root.addSubview(hosting.view)
-        hosting.didMove(toParent: callViewController)
-        overlay = hosting
-        #if canImport(WebRTC)
-        if sink == nil { sink = PipVideoTrackSink(renderer: PipSampleBufferRenderer(view: videoView)) }
-        #endif
+        hosting.didMove(toParent: content)
+        return content
     }
 
     var readout: String {
         let target = snapshot.pipTarget
         let model = PipParamsModel(
             presenceSession: snapshot.presenceSession,
-            aspect: PipParamsPolicy.aspect(width: machine.videoWidth, height: machine.videoHeight),
-            sourceRect: PipParamsPolicy.sourceRect(target),
+            aspect: shape ?? PipAspect.square,
+            sourceRect: PipShapePolicy.sourceRect(target, shape: shape ?? PipAspect.square),
             actions: [],
             autoEnterEnabled: controller?.canStartPictureInPictureAutomaticallyFromInline ?? false,
             title: snapshot.title,
@@ -302,8 +378,15 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         return PipParamsPolicy.readout(model)
     }
 
+    nonisolated func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        MainActor.assumeIsolated { windowChanged(isUp: true) }
+    }
+
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
+            missedStart?.cancel()
+            stopBeganAtMillis = -1.0
+            note("started")
             apply(machine.pictureInPictureStarted())
             reportAvailability()
         }
@@ -311,7 +394,10 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                                 failedToStartPictureInPictureWithError error: Error) {
+        let failure = error as NSError
         MainActor.assumeIsolated {
+            note("start.failed." + PipFailurePolicy.label(domain: failure.domain, code: failure.code))
+            windowChanged(isUp: false)
             apply(machine.pictureInPictureFailedToStart())
             reportAvailability()
         }
@@ -319,138 +405,42 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     nonisolated func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
+            ownStop?.cancel()
+            stopBegan()
+            note("stopping")
             machine.pictureInPictureWillStop()
+            #if DEBUG && targetEnvironment(simulator)
+            if NativeRuntimeConfig.fakeSlowWindowStop { Thread.sleep(forTimeInterval: 5.5) }
+            #endif
         }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
-            apply(machine.pictureInPictureStopped())
+            ownStop?.cancel()
+            let leavesDuringReturn = machine.leavesDuringReturn
+            let took = stopBeganAtMillis < 0.0 ? 0.0 : DiagnosticsClock.monotonicMillis() - stopBeganAtMillis
+            stopBeganAtMillis = -1.0
+            note(machine.scene == .active ? "stopped" : "stopped.away")
+            windowChanged(isUp: false)
+            apply(machine.pictureInPictureStopped(tookMillis: took))
+            if machine.leavesDuringReturn != leavesDuringReturn { note("return.leftDuring") }
+            MeetingViewModel.shared.setPipStashed(false)
             reportAvailability()
+            if machine.scene == .background { watchForMissedStart() }
         }
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
         MainActor.assumeIsolated {
+            ownStop?.cancel()
+            stopBegan()
+            note("restore.asked")
             apply(machine.restoreRequested())
+            anchor?.window?.layoutIfNeeded()
         }
         completionHandler(true)
-    }
-}
-
-struct PipOverlayView: View {
-    let state: PipOverlayState
-    let onBindingChange: @MainActor () -> Void
-
-    var body: some View {
-        if let stage = state.stage {
-            PipStageOverlay(stage: stage, phase: state.phase, onBindingChange: onBindingChange)
-        } else {
-            Color.clear
-        }
-    }
-}
-
-private struct PipStageOverlay: View {
-    let stage: StagePresenter
-    let phase: CallPresencePhase
-    let onBindingChange: @MainActor () -> Void
-    @State private var width: CGFloat = 0
-
-    var body: some View {
-        let choice = stage.pipTarget
-        let chrome = choice.isEmpty ? nil : stage.tileChrome.entry(for: choice.userId).model
-        let videoKey = choice.isEmpty ? "" : stage.bindings.binding(for: choice.slotId).videoKey
-        let hasVideo = !videoKey.isEmpty && (choice.isShare || !(chrome?.isCameraOff ?? true))
-        let model = PipContentPolicy.content(choice: choice, name: chrome?.displayName ?? "", isMuted: chrome?.isMuted ?? false,
-                                             hasVideo: hasVideo, phase: phase, windowWidth: Double(width))
-        ZStack {
-            switch model.kind {
-            case .solo:
-                HostingTheme.token(DesignTokens.iosInCallStage)
-                Text(ConclaveStrings.text("You’re the Only One Here"))
-                    .font(.footnote.weight(.semibold))
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-                    .padding(12)
-            case .avatar:
-                HostingTheme.token(DesignTokens.iosInCallStage)
-                VStack(spacing: 6) {
-                    ConclaveAvatar(identity: ConclaveAvatarIdentity.make(name: model.name, id: model.userId), size: .lobby,
-                                   diameter: min(CGFloat(ConclaveAvatarSize.lobby.diameter), max(24, width * 0.28)))
-                    if model.showsNamePill {
-                        Text(model.name)
-                            .font(.caption)
-                            .lineLimit(1)
-                            .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-                    }
-                }
-                .padding(8)
-            case .video:
-                Color.clear
-            }
-            if model.kind == .video && model.showsNamePill {
-                PipNamePill(name: model.name, isMuted: model.isMuted)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .padding(8)
-            }
-            if model.status != .none {
-                PipStatusLabel(status: model.status)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .padding(8)
-            }
-        }
-        .environment(\.colorScheme, .dark)
-        .onGeometryChange(for: CGFloat.self) { proxy in proxy.size.width } action: { next in
-            if next != width { width = next }
-        }
-        .onChange(of: PipBindingKey(slotId: choice.slotId, videoKey: videoKey)) { _, _ in
-            onBindingChange()
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.kind == .solo ? ConclaveStrings.text("You’re the Only One Here")
-                                                : ConclaveStrings.format("Video of %@", model.name))
-        .accessibilityValue(model.isMuted ? ConclaveStrings.text("Muted") : "")
-    }
-}
-
-private struct PipBindingKey: Equatable {
-    let slotId: String
-    let videoKey: String
-}
-
-private struct PipNamePill: View {
-    let name: String
-    let isMuted: Bool
-
-    var body: some View {
-        HStack(spacing: 4) {
-            if isMuted {
-                Image(systemName: ConclaveSymbols.micSlashFill)
-            }
-            Text(name)
-                .lineLimit(1)
-        }
-        .font(.caption)
-        .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(HostingTheme.inCallLabelScrim, in: Capsule())
-    }
-}
-
-private struct PipStatusLabel: View {
-    let status: PipStatusPill
-
-    var body: some View {
-        Text(status == .onHold ? ConclaveStrings.text("On hold") : ConclaveStrings.text("Reconnecting"))
-            .font(.caption)
-            .lineLimit(1)
-            .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(HostingTheme.inCallLabelScrim, in: Capsule())
     }
 }
 #endif

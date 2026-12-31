@@ -23,6 +23,10 @@ private final class Clock {
         return true
     }
 
+    func waits(_ millis: Int) -> Int {
+        waiting.filter { $0.millis == millis }.count
+    }
+
     func finish() {
         for wait in waiting { wait.go.resume() }
         waiting = []
@@ -254,6 +258,51 @@ struct SharedBrowserPageTests {
         #expect(!rig.page.model.hasPicture, "the page that was replaced says nothing")
         rig.draw()
         #expect(rig.page.model.notice == .none)
+        rig.clock.finish()
+    }
+
+    @Test func aFloatingPageIsStillWatchedAfterTheStageIsGone() async {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.page.heard(#"{"type":"shown","width":1280,"height":960}"#, key: rig.page.model.pageKey)
+        #expect(rig.page.pageSize == RendererFrameSize(width: 1280, height: 960))
+        rig.page.setFloating(true)
+        rig.page.setOnScreen(false)
+        #expect(await rig.clock.pass(SharedBrowserTimeouts.keepWatchingMillis))
+        #expect(rig.watches() == 1 && !rig.commands.contains(.unwatch))
+        rig.page.setFloating(false)
+        #expect(rig.commands.last == .unwatch)
+        rig.clock.finish()
+    }
+
+    @Test func aPageThatFloatedInTheLastCallIsNotWatchedUnseenInTheNext() async {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.page.setFloating(true)
+        rig.page.setOnScreen(false)
+        #expect(await rig.clock.pass(SharedBrowserTimeouts.keepWatchingMillis))
+        rig.page.reset()
+        let watches = rig.watches()
+        rig.page.apply(inputs())
+        #expect(rig.watches() == watches)
+        rig.clock.finish()
+    }
+
+    @Test func aPageThatReloadsUnseenIsGivenUpOnlyWhenSomebodyWaitsForIt() async {
+        let rig = Rig()
+        rig.page.apply(inputs())
+        rig.draw()
+        rig.page.setFloating(true)
+        rig.page.setOnScreen(false)
+        #expect(await rig.clock.pass(SharedBrowserTimeouts.keepWatchingMillis))
+        let timers = rig.clock.waits(SharedBrowserTimeouts.firstFrameMillis)
+        rig.page.pageEnded(key: rig.page.model.pageKey)
+        for _ in 0..<50 { await Task.yield() }
+        #expect(rig.watches() == 2 && rig.clock.waits(SharedBrowserTimeouts.firstFrameMillis) == timers)
+        rig.page.setOnScreen(true)
+        #expect(await settle { rig.clock.waits(SharedBrowserTimeouts.firstFrameMillis) == timers + 1 })
+        #expect(await rig.clock.pass(SharedBrowserTimeouts.firstFrameMillis))
+        #expect(rig.page.model.notice == .undrawable)
         rig.clock.finish()
     }
 

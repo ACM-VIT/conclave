@@ -346,24 +346,37 @@ enum NoticeCopy {
     }
 }
 
-@MainActor
 enum NoticeSoundOutput {
-    private static var players: [String: AVAudioPlayer] = [:]
+    private static let lane = NoticeSoundLane()
 
     static func play(_ kind: String) {
-        let name = NoticeSoundKind.assetName(kind)
-        var player = players[name]
-        if player == nil {
-            guard let url = Bundle.module.url(forResource: name, withExtension: "mp3"),
-                  let created = try? AVAudioPlayer(contentsOf: url) else { return }
-            created.volume = NativeRuntimeConfig.playbackVolume(0.6)
-            created.prepareToPlay()
-            players[name] = created
-            player = created
+        lane.play(NoticeSoundKind.assetName(kind), volume: NativeRuntimeConfig.playbackVolume(0.6))
+    }
+}
+
+final class NoticeSoundLane: @unchecked Sendable {
+    private static let longestWait = DispatchTimeInterval.seconds(1)
+
+    private let queue = DispatchQueue(label: "com.acmvit.conclave.notice-sound", qos: .userInitiated)
+    private var players: [String: AVAudioPlayer] = [:]
+
+    func play(_ name: String, volume: Float) {
+        let deadline = DispatchTime.now() + NoticeSoundLane.longestWait
+        queue.async {
+            guard DispatchTime.now() < deadline, let player = self.player(name) else { return }
+            player.volume = volume
+            player.currentTime = 0
+            player.play()
         }
-        guard let ready = player else { return }
-        ready.currentTime = 0
-        ready.play()
+    }
+
+    private func player(_ name: String) -> AVAudioPlayer? {
+        if let ready = players[name] { return ready }
+        guard let url = Bundle.module.url(forResource: name, withExtension: "mp3"),
+              let created = try? AVAudioPlayer(contentsOf: url) else { return nil }
+        created.prepareToPlay()
+        players[name] = created
+        return created
     }
 }
 #endif

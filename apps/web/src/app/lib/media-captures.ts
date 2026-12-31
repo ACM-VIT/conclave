@@ -2,6 +2,7 @@ import { logCallError } from "./call-error-capture";
 
 const heldTracks = new Set<MediaStreamTrack>();
 const releaseListeners = new Set<() => void>();
+const returnOwners = new Set<(tracks: MediaStreamTrack[]) => void>();
 let generation = 0;
 
 const stopTrack = (track: MediaStreamTrack) => {
@@ -99,7 +100,21 @@ export const onCapturesReleased = (listener: () => void): (() => void) => {
   };
 };
 
-export const releaseAllCaptures = (): void => {
+export const onCapturesReturned = (
+  owner: (tracks: MediaStreamTrack[]) => void,
+): (() => void) => {
+  returnOwners.add(owner);
+  return () => {
+    returnOwners.delete(owner);
+  };
+};
+
+export const isCardWaitingForCaptures = (): boolean => returnOwners.size > 0;
+
+export const wasReturnedSince = (track: MediaStreamTrack, requestedIn: number): boolean =>
+  requestedIn !== generation && heldTracks.has(track);
+
+const releaseCapturesExcept = (kept: ReadonlySet<MediaStreamTrack>): void => {
   generation += 1;
   for (const listener of [...releaseListeners]) {
     try {
@@ -110,5 +125,17 @@ export const releaseAllCaptures = (): void => {
   }
   const tracks = [...heldTracks];
   heldTracks.clear();
-  tracks.forEach(stopTrack);
+  for (const track of tracks) {
+    if (kept.has(track)) heldTracks.add(track);
+    else stopTrack(track);
+  }
+};
+
+export const releaseAllCaptures = (): void => releaseCapturesExcept(new Set());
+
+export const returnCaptures = (tracks: readonly MediaStreamTrack[]): void => {
+  const owner = [...returnOwners].at(-1);
+  releaseCapturesExcept(new Set(owner ? tracks : []));
+  if (owner) owner([...tracks]);
+  else tracks.forEach(stopTrack);
 };

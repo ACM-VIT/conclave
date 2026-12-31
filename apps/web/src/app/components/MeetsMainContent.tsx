@@ -9,26 +9,19 @@ import type {
 } from "react";
 import {
   ChartBar,
-  CircleAlert,
   Globe,
   Headphones,
-  Home,
-  KeyRound,
   Loader2,
-  LogOut,
   MessageCircleQuestion,
   MonitorPlay,
-  Plus,
-  RefreshCw,
-  Unplug,
   VolumeX,
-  WifiOff,
 } from "lucide-react";
 import type { Socket } from "socket.io-client";
 import type { RoomInfo } from "@/lib/sfu-types";
 import ChatOverlay from "./ChatOverlay";
 import MeetingPanelBoundary, { meetingPanelKey } from "./MeetingPanelBoundary";
-import JoinScreen from "./JoinScreen";
+import AttendeeEntry from "./AttendeeEntry";
+import JoinScreen, { type MeetingMedia } from "./JoinScreen";
 import type { RoomAiController } from "../hooks/useRoomAi";
 import { useElementSize } from "../hooks/useElementSize";
 import type { ConfirmAiUse } from "../hooks/useAiConsent";
@@ -61,7 +54,6 @@ import WebinarViewerBar, {
 } from "./WebinarViewer";
 import { QaPanel } from "./qa/QaPanel";
 import { PollsPanel } from "./polls/PollsPanel";
-import TermsLine from "./TermsLine";
 import ToastQueue, { type ToastItem } from "./ToastQueue";
 import KnockPrompt from "./KnockPrompt";
 import MeetingAnnouncer from "./MeetingAnnouncer";
@@ -103,7 +95,6 @@ import type {
   MeetingConfigSnapshot,
   MeetingUpdateRequest,
   Participant,
-  ReconnectRecoveryStatus,
   ReactionOption,
   SendChatMessageOptions,
   WebinarConfigSnapshot,
@@ -122,7 +113,9 @@ import {
   isBrowserVideoUserId,
   isSystemUserId,
 } from "../lib/utils";
-import { hiddenSetupView, type SetupNotice } from "../lib/setup-notice";
+import type { EntryAction, JoinCardPhase } from "../lib/join-card";
+import type { SetupNotice } from "../lib/setup-notice";
+import type { WebinarDetails } from "../lib/webinar-words";
 import type { RejoinMedia } from "../lib/rejoin-intent";
 import { useApps, useAuthorityRuntime, useGame } from "@conclave/apps-sdk";
 import { GamePanel } from "./games/GamePanel";
@@ -152,11 +145,6 @@ import type { TtsSystemVoiceOption } from "../hooks/useMeetTts";
 import type { OwnVoice } from "../lib/own-voice";
 import { getRenderableParticipantVideoStream } from "../lib/participant-media";
 import { prewarmVideoEffectsAssetsDeferred } from "../lib/video-effects-lazy";
-import ReconnectInviteCodeForm from "./ReconnectInviteCodeForm";
-import {
-  describeRecoveryCard,
-  formatReconnectAttemptLabel,
-} from "../lib/reconnect-recovery-status";
 
 const loadChatPanel = () => import("./ChatPanel");
 const loadTranscriptPanel = () => import("./TranscriptPanel");
@@ -164,7 +152,18 @@ const ChatPanel = lazy(loadChatPanel);
 const TranscriptPanel = lazy(loadTranscriptPanel);
 const DevMeetToolsPanel = lazy(() => import("./DevMeetToolsPanel"));
 
+export interface MeetingEntry {
+  phase: JoinCardPhase;
+  media: MeetingMedia;
+  hasLeft: boolean;
+  onStart: (action: EntryAction) => void;
+  onCancel: () => void;
+  onDismiss: () => void;
+  onInviteCode: (inviteCode: string) => void;
+}
+
 interface MeetsMainContentProps {
+  entry: MeetingEntry;
   roomAi: RoomAiController;
   awaitingTopicConsent: boolean;
   mediaBlockedNotice?: ReactNode;
@@ -175,12 +174,9 @@ interface MeetsMainContentProps {
   viewSettings: MeetViewSettings;
   onViewSettingsChange: Dispatch<SetStateAction<MeetViewSettings>>;
   connectionState: ConnectionState;
-  isLoading: boolean;
   roomId: string;
   setRoomId: Dispatch<SetStateAction<string>>;
   joinRoomById: (roomId: string) => void;
-  retryReconnect?: (options?: { inviteCode?: string }) => Promise<void> | void;
-  reconnectRecoveryStatus?: ReconnectRecoveryStatus | null;
   hideJoinUI?: boolean;
   isWebinarAttendee?: boolean;
   enableRoomRouting: boolean;
@@ -266,9 +262,6 @@ interface MeetsMainContentProps {
   sendReaction: (reaction: ReactionOption) => void;
   leaveRoom: () => void;
   endRoomForEveryone?: () => Promise<boolean> | boolean;
-  onGoHome?: () => void;
-  onStartNewMeeting?: () => void;
-  onEnterMeetingStart?: (action: "new" | "join") => void;
   earlyConnections: EarlyConnections;
   joinMode: JoinMode;
   isParticipantsOpen: boolean;
@@ -331,7 +324,6 @@ interface MeetsMainContentProps {
   onClearBrowserError?: () => void;
   isBrowserAudioMuted: boolean;
   onToggleBrowserAudio: () => void;
-  meetError?: MeetError | null;
   mediaError?: MeetError | null;
   setupNotice?: SetupNotice | null;
   prejoinInitialMedia?: RejoinMedia | null;
@@ -369,7 +361,7 @@ interface MeetsMainContentProps {
   webinarRole?: "attendee" | "participant" | "host" | null;
   webinarSpeakerUserId?: string | null;
   webinarLink?: string | null;
-  webinarTitle?: string;
+  webinar?: WebinarDetails | null;
   /** The old events' Q&A list for this connection, null until it is sent one. */
   webinarQaEntries?: WebinarQaEntry[] | null;
   webinarQaListFromThisConnection?: boolean;
@@ -474,17 +466,15 @@ const getGameDockMaxWidth = (
 
 export default function MeetsMainContent({
   isJoined,
+  entry,
   awaitingTopicConsent,
   isMobile = false,
   viewSettings,
   onViewSettingsChange,
   connectionState,
-  isLoading,
   roomId,
   setRoomId,
   joinRoomById,
-  retryReconnect,
-  reconnectRecoveryStatus,
   hideJoinUI = false,
   isWebinarAttendee = false,
   enableRoomRouting,
@@ -564,9 +554,6 @@ export default function MeetsMainContent({
   sendReaction,
   leaveRoom,
   endRoomForEveryone,
-  onGoHome,
-  onStartNewMeeting,
-  onEnterMeetingStart,
   earlyConnections,
   joinMode,
   isParticipantsOpen,
@@ -631,7 +618,6 @@ export default function MeetsMainContent({
   onStartVoiceAgent,
   onStopVoiceAgent,
   onClearVoiceAgentError,
-  meetError,
   mediaError,
   setupNotice,
   prejoinInitialMedia,
@@ -659,7 +645,7 @@ export default function MeetsMainContent({
   webinarRole,
   webinarSpeakerUserId,
   webinarLink,
-  webinarTitle,
+  webinar = null,
   webinarQaEntries: legacyQaEntries = null,
   webinarQaListFromThisConnection = false,
   onForgetWebinarQaEntries,
@@ -2005,88 +1991,6 @@ export default function MeetsMainContent({
     isAudioOnly: viewSettings.audioOnlyMode,
     connectionStats,
   });
-  const isTerminalMeetingError =
-    Boolean(meetError) && meetError?.recoverable === false;
-  const canRetryRecovery = !isTerminalMeetingError && !isNetworkOffline;
-  const isReconnectRetryBusy =
-    reconnectRecoveryStatus?.phase === "connecting" ||
-    reconnectRecoveryStatus?.phase === "joining";
-  const needsInviteCodeToRejoin =
-    reconnectRecoveryStatus?.needsInviteCode === true &&
-    !isTerminalMeetingError &&
-    !isNetworkOffline;
-  const reconnectRetryAt = reconnectRecoveryStatus?.retryAt ?? null;
-  const [reconnectCountdownSeconds, setReconnectCountdownSeconds] =
-    useState<number | null>(null);
-
-  useEffect(() => {
-    if (!reconnectRetryAt) {
-      setReconnectCountdownSeconds(null);
-      return;
-    }
-
-    const updateCountdown = () => {
-      setReconnectCountdownSeconds(
-        Math.max(0, Math.ceil((reconnectRetryAt - Date.now()) / 1000)),
-      );
-    };
-
-    updateCountdown();
-    const intervalId = window.setInterval(updateCountdown, 250);
-    return () => {
-      window.clearInterval(intervalId);
-    };
-  }, [reconnectRetryAt]);
-
-  const reconnectAttemptLabel = isTerminalMeetingError
-    ? null
-    : formatReconnectAttemptLabel(reconnectRecoveryStatus ?? null, {
-        waitingForNetwork: isNetworkOffline,
-      });
-  const isRestoringAfterReconnect =
-    connectionState === "connected" || connectionState === "joining";
-  // The ring spins only while a reconnect is running. A card that waits on
-  // the user or on the network shows a still icon instead.
-  const RecoveryWaitingIcon = isNetworkOffline
-    ? WifiOff
-    : isTerminalMeetingError
-      ? CircleAlert
-      : needsInviteCodeToRejoin
-        ? KeyRound
-        : isRestoringAfterReconnect
-          ? null
-          : connectionState === "error" ||
-              reconnectRecoveryStatus?.phase === "failed"
-            ? Unplug
-            : null;
-  const {
-    title: recoveryTitle,
-    detail: recoveryDetail,
-    lastError: reconnectLastError,
-  } = describeRecoveryCard({
-    isOffline: isNetworkOffline,
-    isRestoring: isRestoringAfterReconnect,
-    terminalMessage: isTerminalMeetingError ? (meetError?.message ?? "") : null,
-    needsInviteCode: needsInviteCodeToRejoin,
-    status: reconnectRecoveryStatus ?? null,
-    countdownSeconds: reconnectCountdownSeconds,
-    canRetry: canRetryRecovery,
-    errorMessage: meetError?.message ?? null,
-  });
-  const leaveRecoveryButton = (
-      <button
-        type="button"
-        onClick={isTerminalMeetingError ? (onGoHome ?? leaveRoom) : leaveRoom}
-        className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-[#fafafa]/15 px-4 text-[12.5px] font-medium text-[#fafafa]/76 transition-colors hover:border-[#fafafa]/35 hover:bg-[#fafafa]/10 hover:text-[#fafafa]"
-      >
-        {isTerminalMeetingError ? (
-          <Home size={14} strokeWidth={1.8} />
-        ) : (
-          <LogOut size={14} strokeWidth={1.8} />
-        )}
-        {isTerminalMeetingError ? "Go home" : "Leave"}
-      </button>
-  );
   const openWhiteboard = useCallback(() => {
     void handleOpenWhiteboard();
   }, [handleOpenWhiteboard]);
@@ -2264,6 +2168,7 @@ export default function MeetsMainContent({
   };
   return (
     <div
+      data-reconnecting={isRecoveringMeeting || undefined}
       className={`flex-1 flex flex-col relative ${
         isJoined
           ? isWebinarAttendee
@@ -2273,115 +2178,6 @@ export default function MeetsMainContent({
       }`}
       style={mainContentStyle}
     >
-      {isRecoveringMeeting && (
-        <div
-          className="absolute inset-0 z-[95] flex items-center justify-center bg-[#050506]/70 px-4 backdrop-blur-md animate-fade-in"
-          aria-live="assertive"
-          aria-label="Reconnecting to the meeting"
-        >
-          <section
-            className="w-full max-w-[400px] rounded-2xl border border-[#fafafa]/12 bg-[#131316]/95 px-7 py-8 text-center shadow-2xl"
-            style={{ fontFamily: "'PolySans Trial', sans-serif" }}
-            role="dialog"
-            aria-modal="true"
-          >
-            {RecoveryWaitingIcon ? (
-              <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#fafafa]/10 bg-[#F95F4A]/10">
-                <RecoveryWaitingIcon
-                  size={18}
-                  strokeWidth={1.8}
-                  className="text-[#F95F4A]"
-                  aria-hidden="true"
-                />
-              </div>
-            ) : (
-              <div className="relative mx-auto h-11 w-11">
-                <div className="absolute inset-0 rounded-full border-2 border-[#fafafa]/10" />
-                <div className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-[#F95F4A]" />
-                <div className="absolute inset-[5px] rounded-full bg-[#F95F4A]/10" />
-              </div>
-            )}
-            <h2
-              className="mt-5 text-balance text-[17px] leading-tight text-[#fafafa]"
-              style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-            >
-              {recoveryTitle}
-            </h2>
-            <p className="mx-auto mt-2 max-w-[280px] text-pretty text-[12.5px] leading-relaxed text-[#fafafa]/60">
-              {recoveryDetail}
-            </p>
-            {reconnectAttemptLabel ? (
-              <p className="mt-2.5 text-[11px] font-medium uppercase tracking-[0.16em] text-[#fafafa]/38">
-                {reconnectAttemptLabel}
-              </p>
-            ) : null}
-            {reconnectLastError ? (
-              <div className="mx-auto mt-4 w-full max-w-[320px] rounded-xl border border-[#fafafa]/8 bg-[#fafafa]/[0.03] px-3.5 py-2.5 text-left">
-                <p className="text-[9.5px] font-semibold uppercase tracking-[0.16em] text-[#fafafa]/40">
-                  Last error
-                </p>
-                <p className="mt-1 break-words text-[11.5px] leading-relaxed text-[#fafafa]/55">
-                  {reconnectLastError}
-                </p>
-              </div>
-            ) : null}
-            {needsInviteCodeToRejoin ? (
-              <ReconnectInviteCodeForm
-                isBusy={isReconnectRetryBusy}
-                onSubmit={(inviteCode) => {
-                  void retryReconnect?.({ inviteCode });
-                }}
-              >
-                {leaveRecoveryButton}
-              </ReconnectInviteCodeForm>
-            ) : (
-              <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
-                {canRetryRecovery ? (
-                  <button
-                    type="button"
-                    disabled={isReconnectRetryBusy}
-                    onClick={() => {
-                      if (retryReconnect) {
-                        void retryReconnect();
-                        return;
-                      }
-                      void joinRoomById(roomId);
-                    }}
-                    className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-[#F95F4A]/45 bg-[#F95F4A]/20 px-4 text-[12.5px] font-medium text-[#fafafa] transition-colors hover:border-[#F95F4A]/70 hover:bg-[#F95F4A]/35 disabled:cursor-not-allowed disabled:border-[#fafafa]/12 disabled:bg-[#fafafa]/8 disabled:text-[#fafafa]/42"
-                  >
-                    <RefreshCw
-                      size={14}
-                      strokeWidth={1.8}
-                      className={isReconnectRetryBusy ? "animate-spin" : undefined}
-                    />
-                    {isReconnectRetryBusy
-                      ? "Retrying"
-                      : reconnectRecoveryStatus?.phase === "failed"
-                        ? "Try again"
-                        : "Retry now"}
-                  </button>
-                ) : null}
-                {isTerminalMeetingError && onStartNewMeeting ? (
-                  <button
-                    type="button"
-                    onClick={onStartNewMeeting}
-                    className="inline-flex h-9 items-center justify-center gap-2 rounded-full border border-[#F95F4A]/45 bg-[#F95F4A]/20 px-4 text-[12.5px] font-medium text-[#fafafa] transition-colors hover:border-[#F95F4A]/70 hover:bg-[#F95F4A]/35"
-                  >
-                    <Plus size={14} strokeWidth={1.8} />
-                    New Meeting
-                  </button>
-                ) : null}
-                {leaveRecoveryButton}
-                {isTerminalMeetingError && onStartNewMeeting ? (
-                  <div className="w-full">
-                    <TermsLine action="starting" />
-                  </div>
-                ) : null}
-              </div>
-            )}
-          </section>
-        </div>
-      )}
       {isJoined && !isWebinarAttendee ? (
         <MeetingAnnouncer
           isLive={connectionState === "joined"}
@@ -2407,13 +2203,11 @@ export default function MeetsMainContent({
           <InCallNotice show={Boolean(mediaBlockedNotice)}>{mediaBlockedNotice}</InCallNotice>
           <InCallNotice show={Boolean(mediaErrorNotice)}>{mediaErrorNotice}</InCallNotice>
           <InCallNotice show={Boolean(errorNotice)}>{errorNotice}</InCallNotice>
-          {!isRecoveringMeeting && (!isWebinarAttendee || serverRestartNotice) ? (
-            <ConnectionBanner
-              state={connectionState}
-              isOffline={isNetworkOffline}
-              serverRestartNotice={serverRestartNotice}
-            />
-          ) : null}
+          <ConnectionBanner
+            state={connectionState}
+            isOffline={isNetworkOffline}
+            serverRestartNotice={serverRestartNotice}
+          />
           <InCallNotice show={!isWebinarAttendee && participantAudioBlocked}>
             <InCallNoticeCard
               tone="warning"
@@ -2591,58 +2385,26 @@ export default function MeetsMainContent({
       ) : null}
       {!isJoined ? (
         hideJoinUI ? (
-          (() => {
-            const view = hiddenSetupView({
-              notice: setupNotice,
-              errorMessage: meetError?.message ?? "",
-              isLoading,
-            });
-            return (
-              <main className="flex min-h-dvh items-center justify-center bg-[#0a0a0b] px-6 py-10 text-[#fafafa]">
-                <div className="w-full max-w-md text-center">
-                  {view.busy ? (
-                    <div className="relative mx-auto mb-5 h-9 w-9">
-                      <div className="absolute inset-0 rounded-full border-2 border-[#fafafa]/10" />
-                      <div className="absolute inset-0 animate-spin rounded-full border-2 border-transparent border-t-[#F95F4A]" />
-                    </div>
-                  ) : null}
-                  <h1
-                    className="text-balance text-[24px] leading-tight text-[#fafafa]"
-                    style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-                  >
-                    {view.headline}
-                  </h1>
-                  <p className="mx-auto mt-3 max-w-[340px] text-pretty text-[13.5px] leading-relaxed text-[#fafafa]/55">
-                    {view.body}
-                  </p>
-                  {view.action === "home" ? (
-                    <a
-                      href="/"
-                      className="mt-7 inline-flex h-11 items-center justify-center rounded-full bg-[#F95F4A] px-6 text-[14px] font-medium text-white transition-[filter] duration-150 hover:brightness-105"
-                    >
-                      Back to home
-                    </a>
-                  ) : view.action === "retry" ? (
-                    <button
-                      type="button"
-                      onClick={() => window.location.reload()}
-                      className="mt-7 inline-flex h-11 items-center justify-center rounded-full bg-[#F95F4A] px-6 text-[14px] font-medium text-white transition-[filter] duration-150 hover:brightness-105"
-                    >
-                      Try again
-                    </button>
-                  ) : null}
-                </div>
-              </main>
-            );
-          })()
+          <AttendeeEntry
+            phase={entry.phase}
+            notice={setupNotice ?? null}
+            hasLeft={entry.hasLeft}
+            isWebinar={isWebinarAttendee}
+            webinar={webinar}
+            onInviteCode={entry.onInviteCode}
+            onRetry={() => joinRoomById(roomId)}
+          />
         ) : (
           <JoinScreen
             roomId={roomId}
             onRoomIdChange={setRoomId}
-            isLoading={isLoading}
+            phase={entry.phase}
+            meetingMedia={entry.media}
+            onCancelEntry={entry.onCancel}
+            onDismissEntry={entry.onDismiss}
+            onInviteCode={entry.onInviteCode}
             user={user}
             userEmail={userEmail}
-            connectionState={connectionState}
             isAdmin={isAdmin}
             enableRoomRouting={enableRoomRouting}
             forceJoinOnly={forceJoinOnly}
@@ -2667,7 +2429,7 @@ export default function MeetsMainContent({
             selectedVideoInputDeviceId={selectedVideoInputDeviceId}
             onAudioInputDeviceChange={onAudioInputDeviceChange}
             onVideoInputDeviceChange={onVideoInputDeviceChange}
-            onEnterStart={onEnterMeetingStart}
+            onEnterStart={entry.onStart}
             earlyConnections={earlyConnections}
             joinMode={joinMode}
           />
@@ -2742,13 +2504,14 @@ export default function MeetsMainContent({
           ) : (
             <div className="flex min-h-0 flex-1 items-center justify-center p-6">
               <WebinarWaitingCard
+                webinar={webinar}
                 attendeeCount={webinarConfig?.attendeeCount ?? 0}
               />
             </div>
           )}
 
           <WebinarViewerBar
-            title={webinarTitle}
+            title={webinar?.title}
             attendeeCount={webinarConfig?.attendeeCount ?? 0}
             hasLiveStage={webinarStageIsLive || Boolean(sharedPageStage)}
             qaEnabled={isWebinarQaEnabled}
@@ -3164,6 +2927,7 @@ export default function MeetsMainContent({
                 onEffectsChange: onVideoEffectsChange,
                 onRecenterFraming: onVideoEffectsRecenter,
                 localStream: panelPreviewStream,
+                mirrorLocalPreview,
                 isCameraOff: effectiveIsCameraOff && !panelPreviewIsLocalOnly,
                 status: videoEffectsStatus,
                 error: videoEffectsError,

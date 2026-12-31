@@ -123,9 +123,11 @@ private fun ParticipantTile(
     renderers: StageRenderers, modifier: Modifier,
 ) {
     var slotSize by remember(sourceSlot.id) { mutableStateOf(IntSize.Zero) }
-    val fit = stage.videoFit(slot = sourceSlot, slotWidth = slotSize.width.toDouble(), slotHeight = slotSize.height.toDouble())
+    val bare = PipController.chromeHiddenForPip
+    val isShare = sourceSlot.id.startsWith("share:")
+    val fit = if (PipController.inPipMode) { if (isShare) StageVideoFit.fit else StageVideoFit.fill }
+        else stage.videoFit(slot = sourceSlot, slotWidth = slotSize.width.toDouble(), slotHeight = slotSize.height.toDouble())
     val slot = StageSlot(id = sourceSlot.id, role = sourceSlot.role, userId = sourceSlot.userId, fit = fit)
-    val isShare = slot.id.startsWith("share:")
     val model = stageSlotModel(entry.model, isShare)
     val role = slot.role
     val minimized = role == StageSlotRole.selfMinimized
@@ -163,20 +165,21 @@ private fun ParticipantTile(
     }
 
     val paused = model.isLocal && !isShare && !model.isCameraOff && stage.chrome.isCameraPaused
-    val bare = PipController.inPipMode
 
     val chromeVisibility = LocalStageChromeVisibility.current
     val viewport = LocalStageViewport.current ?: stage.viewport
     val tileInsets = StageViewportPolicy.tileInsets(kind = kind, role = role, viewport = viewport)
-    val stripHides = role == StageSlotRole.rail
+    val stripHides = !bare && role == StageSlotRole.rail
         && ShareZoomPolicy.railHidesWithChrome(kind = kind, role = role, isCompactHeight = StageLayoutPolicy.isCompactHeight(viewport))
     val stripHidden = stripHides && (chromeVisibility?.state?.isHidden ?: false)
     val reduceMotion = rememberReduceMotion()
     val stripAlpha = animateFloatAsState(if (stripHidden) 0f else 1f,
         if (reduceMotion || !stripHides) snap<Float>() else ConclaveMotion.chromeFade<Float>(), label = "stage.strip")
 
-    val backing = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots),
+    val stageBacking = StageVideoBackingPolicy.backing(role = role, hasRail = StageVideoBackingPolicy.hasRail(stage.layout.slots),
         fadesWithChrome = stripHides || stripAlpha.value < 1f)
+    val keptBacking = remember { KeptVideoBacking() }
+    val backing = keptBacking.backing(stageBacking, isFloating = bare)
     val backedRadius = if (bare) 0f else with(LocalDensity.current) { stageCornerRadius(role).toPx() }
 
     val drag = remember { SelfViewDragState() }
@@ -533,13 +536,10 @@ internal fun StageLiveVideo(
     backing: StageVideoBacking = StageVideoBacking.Texture, cornerRadiusPx: Float = 0f,
 ) {
     val track = remember(videoKey, userId, isLocal, isShare) { stageLiveTrack(userId, isLocal, isShare, videoKey) }
-    val wrapper = if (!isLocal && !isShare && videoKey.isNotEmpty()) {
-        MeetingViewModel.shared.webRTCClient.remoteVideoTrack(forUserId = userId)
-    } else null
     Box(Modifier.fillMaxSize()) {
         VideoTrackView(track = track, mirror = mirror, fit = fit == StageVideoFit.fit, rendererKey = "stage:$slotId", clearBeforeAttach = false,
             backing = backing, cornerRadiusPx = cornerRadiusPx)
-        if (wrapper != null && !wrapper.isReceivingFrames) {
+        if (!isReceivingStageVideo(userId, isLocal, isShare, videoKey)) {
             androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(LocalConclaveExtendedColors.current.tile)) {
                 val density = TileChromePolicy.density(width = maxWidth.value.toDouble(), height = maxHeight.value.toDouble(), isSpotlight = isSpotlight)
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -548,6 +548,11 @@ internal fun StageLiveVideo(
             }
         }
     }
+}
+
+internal fun isReceivingStageVideo(userId: String, isLocal: Boolean, isShare: Boolean, videoKey: String): Boolean {
+    if (isLocal || isShare || videoKey.isEmpty()) return true
+    return MeetingViewModel.shared.webRTCClient.remoteVideoTrack(forUserId = userId)?.isReceivingFrames ?: true
 }
 
 internal fun stageLiveTrack(userId: String, isLocal: Boolean, isShare: Boolean, videoKey: String): VideoTrack? {

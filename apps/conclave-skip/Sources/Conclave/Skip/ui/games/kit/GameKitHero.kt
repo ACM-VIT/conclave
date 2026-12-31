@@ -324,15 +324,16 @@ internal fun GameKitNameStack(voters: Iterable<GameNamedPlayer>) {
     val extra = GameKitNameStackPolicy.overflow(list.size)
     val label = list.joinToString(", ") { it.name }
     val ext = LocalConclaveExtendedColors.current
-    Row(Modifier.clearAndSetSemantics { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
-        shown.forEachIndexed { index, voter ->
-            Box(Modifier.offset(x = (-6 * index).dp).border(2.dp, ext.tile, CircleShape)) {
+    Row(Modifier.clearAndSetSemantics { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy((-6).dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        for (voter in shown) {
+            Box(Modifier.border(2.dp, ext.tile, CircleShape)) {
                 ConclaveAvatar(name = voter.name, id = voter.id, size = ConclaveAvatarSize.mention)
             }
         }
         if (extra > 0) {
             Text("+" + extra, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.offset(x = (-6 * shown.size + 10).dp))
+                modifier = Modifier.padding(start = 10.dp))
         }
     }
 }

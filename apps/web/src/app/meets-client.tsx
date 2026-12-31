@@ -32,15 +32,17 @@ import { wheelApp } from "@conclave/apps-sdk/wheel/web";
 import { whiteboardApp } from "@conclave/apps-sdk/whiteboard/web";
 import MeetsErrorBanner from "./components/MeetsErrorBanner";
 import MeetsHeader from "./components/MeetsHeader";
-import MeetsMainContent from "./components/MeetsMainContent";
-import MeetsWaitingScreen from "./components/MeetsWaitingScreen";
-import MeetingEnterOverlay from "./components/MeetingEnterOverlay";
+import MeetsMainContent, { type MeetingEntry } from "./components/MeetsMainContent";
+import { JoinCardLoading } from "./components/JoinCardLoading";
+import { WebinarCardLoading } from "./components/WebinarCard";
 import MeetingOutcomeScreen from "./components/MeetingOutcomeScreen";
 import AiConsentDialog from "./components/AiConsentDialog";
 import GameAnswersConsent from "./components/games/GameAnswersConsent";
 import InCallNoticeCard from "./components/InCallNoticeCard";
 import PersonSafetyProvider from "./components/PersonSafety";
 import {
+  listCallPeople,
+  nameOfEndingHost,
   reconnectEndedCall,
   type CallOutcome,
   type CallOutcomeKind,
@@ -119,9 +121,11 @@ import {
   createProducerTransportNetworkProfileSetter,
   PRODUCER_TRANSPORT_PROFILE_ACK_TIMEOUT_MS,
 } from "./lib/producer-transport-network-profile";
+import { useMirrorMyVideo } from "./hooks/useMirrorMyVideo";
 import { useScreenWakeLock } from "./hooks/useScreenWakeLock";
 import { useMeetingAddress } from "./hooks/useMeetingAddress";
-import { isKnocking, settledConnectionState } from "./lib/knocking";
+import { joinCardPhase, meetingOwnsMedia, type EntryAction } from "./lib/join-card";
+import { settledConnectionState } from "./lib/knocking";
 import { useSharedBrowser } from "./hooks/useSharedBrowser";
 import { useVoiceAgentParticipant } from "./hooks/useVoiceAgentParticipant";
 import { useVoiceAssistantNotice } from "./hooks/useVoiceAssistantNotice";
@@ -162,19 +166,19 @@ import {
   getBrowserNetworkSnapshot,
 } from "./lib/network-information";
 import { resolveEffectiveCameraPublishSettings } from "./lib/media-quality-settings";
+import { isSelfViewMirrored, writeMirrorMyVideo } from "./lib/mirror-my-video";
 import { ServerError } from "./lib/server-error";
 import {
   clearMediaDeviceError,
-  generateRoomCode,
   isSystemUserId,
   sanitizeInstitutionDisplayName,
 } from "./lib/utils";
-import { markMeetingCreatedHere } from "./lib/new-meeting";
 import type { VideoEffectsBridgeState } from "./components/VideoEffectsBridge";
 import { logCallError } from "./lib/call-error-capture";
 import { deriveInCallAlerts } from "./lib/in-call-alerts";
 import { NETWORK_BLOCKED_MESSAGE } from "./lib/media-path-recovery";
 import type { SetupNotice } from "./lib/setup-notice";
+import type { WebinarDetails } from "./lib/webinar-words";
 import {
   clearRejoinIntent,
   readRejoinIntent,
@@ -450,7 +454,7 @@ export type MeetsClientProps = {
   joinMode?: JoinMode;
   autoJoinOnMount?: boolean;
   hideJoinUI?: boolean;
-  webinarTitle?: string;
+  webinar?: WebinarDetails | null;
   getRooms?: () => Promise<RoomInfo[]>;
   getRoom?: (roomId: string) => Promise<RoomInfo | null>;
   reactionAssets?: string[];
@@ -468,7 +472,7 @@ export default function MeetsClient({
   joinMode = "meeting",
   autoJoinOnMount = false,
   hideJoinUI = false,
-  webinarTitle,
+  webinar,
   getRooms,
   getRoom,
   reactionAssets,
@@ -477,10 +481,11 @@ export default function MeetsClient({
   const authSessionUser = authSession?.user;
   const [currentUser, setCurrentUser] = useState<MeetUser | undefined>(user);
   const [currentIsAdmin, setCurrentIsAdmin] = useState(isAdmin);
-  const [pendingNewMeetingRoomId, setPendingNewMeetingRoomId] =
-    useState<string | null>(null);
   const [setupNotice, setSetupNotice] = useState<SetupNotice | null>(null);
+  const [entryAction, setEntryAction] = useState<EntryAction | null>(null);
+  const [inviteCodePrompt, setInviteCodePrompt] = useState<{ wasWrong: boolean } | null>(null);
   const [callOutcome, setCallOutcome] = useState<CallOutcome | null>(null);
+  const [hasLeft, setHasLeft] = useState(false);
   const [rejoinMedia, setRejoinMedia] = useState(() =>
     typeof window === "undefined"
       ? null
@@ -629,10 +634,10 @@ export default function MeetsClient({
     setMeetError,
     mediaError,
     setMediaError,
-    waitingMessage,
+    waitingRoom,
     isPublishingJoinMedia,
     setIsPublishingJoinMedia,
-    setWaitingMessage,
+    setWaitingRoom,
     pendingUsers,
     setPendingUsers,
     isParticipantsOpen,
@@ -691,6 +696,33 @@ export default function MeetsClient({
     setAdminNotice,
   } = useMeetState({ initialRoomId, deviceIntents: refs.deviceIntents });
   if (rejoinMedia && connectionState === "joined") setRejoinMedia(null);
+  const [lastSettledState, setLastSettledState] = useState(connectionState);
+  const settledState = settledConnectionState(lastSettledState, connectionState);
+  if (settledState !== lastSettledState) setLastSettledState(settledState);
+  if (entryAction && connectionState === "joined") setEntryAction(null);
+  const entryError = meetError ?? (connectionState === "error" ? mediaError : null);
+  const entryPhase = useMemo(
+    () =>
+      joinCardPhase({
+        action: entryAction,
+        connectionState,
+        settledState,
+        waitingRoom,
+        notice: setupNotice,
+        inviteCode: inviteCodePrompt,
+        error: entryError,
+      }),
+    [
+      connectionState,
+      entryAction,
+      entryError,
+      inviteCodePrompt,
+      settledState,
+      setupNotice,
+      waitingRoom,
+    ],
+  );
+  const isEnteringMeeting = settledState !== "joined" && meetingOwnsMedia(entryPhase);
   const consumeRejoinMedia = useCallback(() => setRejoinMedia(null), []);
 
   const [serverActiveSpeakerAvailable, setServerActiveSpeakerAvailable] =
@@ -966,8 +998,6 @@ export default function MeetsClient({
     mediaQualitySettings,
     mediaQualitySettingsRef,
     setMediaQualitySettings,
-    isMirrorCamera,
-    setIsMirrorCamera,
     selectedAudioInputDeviceId,
     setSelectedAudioInputDeviceId,
     selectedAudioOutputDeviceId,
@@ -984,6 +1014,8 @@ export default function MeetsClient({
     initialAudioInputDeviceId: rejoinMedia?.microphoneId,
     initialVideoInputDeviceId: rejoinMedia?.cameraId,
   });
+
+  const isMirrorCamera = useMirrorMyVideo();
 
   const cameraPublishSettings = useMemo(
     () =>
@@ -1292,7 +1324,9 @@ export default function MeetsClient({
   } = useMeetMedia({
     isObserverMode: isWebinarAttendee,
     deviceIntents: refs.deviceIntents,
+    cameraSessionRef: refs.cameraSessionRef,
     connectionState,
+    isEnteringMeeting,
     isMuted,
     setIsMuted,
     isCameraOff,
@@ -1587,7 +1621,10 @@ export default function MeetsClient({
     ? ((processedSourceIsLocalPreview ? processedLocalStream : null) ??
       cameraPreview.stream)
     : null;
-  const mirrorLocalPreview = isMirrorCamera;
+  const mirrorLocalPreview = isSelfViewMirrored(
+    isMirrorCamera,
+    videoEffectsSourceStream,
+  );
   const getVideoPublishTrack = useCallback(
     (stream?: MediaStream | null) => {
       const rawTrack =
@@ -2323,55 +2360,21 @@ export default function MeetsClient({
   const inviteCodeResolverRef = useRef<((value: string | null) => void) | null>(
     null,
   );
-  const [isInviteCodePromptOpen, setIsInviteCodePromptOpen] = useState(false);
-  const [inviteCodePromptMode, setInviteCodePromptMode] = useState<
-    "meeting" | "webinar"
-  >("webinar");
-  const [inviteCodeInput, setInviteCodeInput] = useState("");
-  const [inviteCodePromptError, setInviteCodePromptError] = useState<
-    string | null
-  >(null);
-
-  const resolveInviteCodePrompt = useCallback((value: string | null) => {
-    inviteCodeResolverRef.current?.(value);
+  const answerInviteCodePrompt = useCallback((inviteCode: string | null) => {
+    const resolve = inviteCodeResolverRef.current;
     inviteCodeResolverRef.current = null;
-    setIsInviteCodePromptOpen(false);
-    setInviteCodeInput("");
-    setInviteCodePromptError(null);
+    setInviteCodePrompt(null);
+    resolve?.(inviteCode);
   }, []);
-
-  const requestWebinarInviteCode = useCallback(async () => {
-    return new Promise<string | null>((resolve) => {
-      inviteCodeResolverRef.current = resolve;
-      setInviteCodePromptMode("webinar");
-      setInviteCodeInput("");
-      setInviteCodePromptError(null);
-      setIsInviteCodePromptOpen(true);
-    });
-  }, []);
-
-  const requestMeetingInviteCode = useCallback(async () => {
-    return new Promise<string | null>((resolve) => {
-      inviteCodeResolverRef.current = resolve;
-      setInviteCodePromptMode("meeting");
-      setInviteCodeInput("");
-      setInviteCodePromptError(null);
-      setIsInviteCodePromptOpen(true);
-    });
-  }, []);
-
-  const handleSubmitInviteCodePrompt = useCallback(() => {
-    const trimmed = inviteCodeInput.trim();
-    if (!trimmed) {
-      setInviteCodePromptError("Invite code is required.");
-      return;
-    }
-    resolveInviteCodePrompt(trimmed);
-  }, [inviteCodeInput, resolveInviteCodePrompt]);
-
-  const handleCancelInviteCodePrompt = useCallback(() => {
-    resolveInviteCodePrompt(null);
-  }, [resolveInviteCodePrompt]);
+  const requestInviteCode = useCallback(
+    (prompt: { wasWrong: boolean }) =>
+      new Promise<string | null>((resolve) => {
+        inviteCodeResolverRef.current?.(null);
+        inviteCodeResolverRef.current = resolve;
+        setInviteCodePrompt(prompt);
+      }),
+    [],
+  );
 
   useEffect(() => {
     return () => {
@@ -2385,8 +2388,16 @@ export default function MeetsClient({
   const showsCallOutcome =
     joinMode === "meeting" && !hideJoinUI && !isWebinarAttendee;
   const callJoinedAtRef = useRef<number | null>(null);
-  const latestRoomIdRef = useRef(roomId);
-  latestRoomIdRef.current = roomId;
+  const latestCall = {
+    roomId,
+    participants,
+    userId,
+    hostUserId,
+    hostUserIds,
+    resolveDisplayName,
+  };
+  const latestCallRef = useRef(latestCall);
+  latestCallRef.current = latestCall;
   useEffect(() => {
     if (connectionState === "joined" && callJoinedAtRef.current === null) {
       callJoinedAtRef.current = Date.now();
@@ -2396,18 +2407,36 @@ export default function MeetsClient({
   const endCall = useCallback(
     (
       kind: CallOutcomeKind,
-      detail: string | null = null,
-      rejoinMedia: RejoinMedia | null = null,
+      {
+        detail = null,
+        endedBy = null,
+        rejoinMedia = null,
+      }: {
+        detail?: string | null;
+        endedBy?: string | null;
+        rejoinMedia?: RejoinMedia | null;
+      } = {},
     ): boolean => {
       stopTts();
       const joinedAt = callJoinedAtRef.current;
-      const endedRoomId = latestRoomIdRef.current.trim();
+      const call = latestCallRef.current;
+      const endedRoomId = call.roomId.trim();
       if (!showsCallOutcome || !endedRoomId || (joinedAt === null && kind !== "endedByHost")) return false;
       callJoinedAtRef.current = null;
+      const people = listCallPeople({
+        userIds: Array.from(call.participants.values())
+          .filter(({ userId, isLeaving }) => !isLeaving && !isSystemUserId(userId))
+          .map(({ userId }) => userId),
+        myUserId: call.userId,
+        hostUserIds: new Set(call.hostUserId ? [call.hostUserId, ...call.hostUserIds] : call.hostUserIds),
+        nameOf: call.resolveDisplayName,
+      });
       setCallOutcome({
         kind,
         roomId: endedRoomId,
         detail,
+        hostName: nameOfEndingHost(people, endedBy),
+        people,
         rejoinMedia,
         durationMs: joinedAt === null ? null : Date.now() - joinedAt,
       });
@@ -2417,7 +2446,7 @@ export default function MeetsClient({
   );
 
   const handleRemoteCallEnded = useCallback(
-    (ending: RemoteCallEnding) => endCall(ending.kind, ending.detail),
+    ({ kind, detail, endedBy }: RemoteCallEnding) => endCall(kind, { detail, endedBy }),
     [endCall],
   );
 
@@ -2426,14 +2455,13 @@ export default function MeetsClient({
     setSetupNotice(null);
     setMeetError(null);
     setMediaError(null);
-    setWaitingMessage(null);
-    setPendingNewMeetingRoomId(null);
+    setWaitingRoom(null);
     setCurrentIsAdmin(false);
     setRoomId("");
     if (typeof window !== "undefined") {
       window.location.assign("/");
     }
-  }, [endCall, setMeetError, setRoomId, setWaitingMessage]);
+  }, [endCall, setMeetError, setRoomId, setWaitingRoom]);
 
   const webinarConfigRef = useRef(webinarConfig);
   webinarConfigRef.current = webinarConfig;
@@ -2462,8 +2490,7 @@ export default function MeetsClient({
     adoptJoinIdentity,
     getJoinInfo,
     joinMode,
-    requestWebinarInviteCode,
-    requestMeetingInviteCode,
+    requestInviteCode,
     displayNameInput,
     localStream,
     setLocalStream,
@@ -2478,7 +2505,7 @@ export default function MeetsClient({
     setMeetError,
     setSetupNotice,
     setIsPublishingJoinMedia,
-    setWaitingMessage,
+    setWaitingRoom,
     setHostUserId,
     setHostUserIds,
     setServerRestartNotice,
@@ -2797,7 +2824,7 @@ export default function MeetsClient({
     meetError,
     mediaPathHealth: socket.mediaPathHealth,
   });
-  const reconnectRecoveryStatus = socket.reconnectRecoveryStatus;
+  const reconnectPhase = socket.reconnectPhase;
   const getMeetingConfig = socket.getMeetingConfig;
   const getWebinarConfig = socket.getWebinarConfig;
 
@@ -2808,69 +2835,6 @@ export default function MeetsClient({
     void getWebinarConfig?.();
   }, [connectionState, canModerateMeeting, getMeetingConfig, getWebinarConfig]);
 
-  const handleGoHome = useCallback(() => {
-    handleStopVoiceAgent();
-    socket.cleanup();
-    setMeetError(null);
-    setMediaError(null);
-    setSetupNotice(null);
-    setWaitingMessage(null);
-    setPendingNewMeetingRoomId(null);
-    setCurrentIsAdmin(false);
-    setRoomId("");
-    if (typeof window !== "undefined") {
-      window.location.assign("/");
-    }
-  }, [
-    handleStopVoiceAgent,
-    setMeetError,
-    setRoomId,
-    setWaitingMessage,
-    socket.cleanup,
-  ]);
-
-  const startNewMeeting = useCallback((keepAudioOnly: boolean) => {
-    const targetRoomId = generateRoomCode();
-    markMeetingCreatedHere(targetRoomId);
-    const pendingMediaIntent = publishIntent(refs.deviceIntents.get());
-    const skipMutedMicWarmup = refs.skipMutedMicWarmupRef.current;
-    handleStopVoiceAgent();
-    socket.cleanup();
-    refs.deviceIntents.dispatch({
-      type: "set",
-      audio: pendingMediaIntent.isMicOn,
-      video: pendingMediaIntent.isCameraOn,
-    });
-    refs.skipMutedMicWarmupRef.current = skipMutedMicWarmup;
-    if (!keepAudioOnly) {
-      setViewSettings((settings) => ({ ...settings, audioOnlyMode: false }));
-    }
-    setMeetError(null);
-    setMediaError(null);
-    setSetupNotice(null);
-    setWaitingMessage(null);
-    setCurrentIsAdmin(true);
-    setRoomId(targetRoomId);
-    setPendingNewMeetingRoomId(targetRoomId);
-  }, [
-    handleStopVoiceAgent,
-    refs.deviceIntents,
-    refs.skipMutedMicWarmupRef,
-    setMeetError,
-    setRoomId,
-    setWaitingMessage,
-    socket.cleanup,
-  ]);
-
-  const handleStartNewMeeting = useCallback(() => startNewMeeting(false), [startNewMeeting]);
-
-  useEffect(() => {
-    if (!pendingNewMeetingRoomId || !isAdminFlag) return;
-    const targetRoomId = pendingNewMeetingRoomId;
-    setPendingNewMeetingRoomId(null);
-    void joinRoomById(targetRoomId);
-  }, [isAdminFlag, joinRoomById, pendingNewMeetingRoomId]);
-
   const leaveRoom = useCallback(() => {
     const rejoinMedia: RejoinMedia = {
       isMicOn: !isMuted,
@@ -2880,6 +2844,8 @@ export default function MeetsClient({
       cameraId: selectedVideoInputDeviceId,
     };
     const kind = connectionState === "joined" ? "left" : "connectionLost";
+    const refusal =
+      connectionState === "error" && meetError?.recoverable === false ? meetError.message : null;
     handleStopVoiceAgent();
     playNotificationSoundForEvents("leave");
     shouldResetMeetingSurfaceOnDisconnectRef.current = true;
@@ -2888,13 +2854,14 @@ export default function MeetsClient({
     setViewSettings((settings) => ({ ...settings, audioOnlyMode: false }));
     setIsCameraOff(true);
     setIsMuted(true);
-    endCall(kind, null, rejoinMedia);
+    if (!endCall(kind, { detail: refusal, rejoinMedia })) setHasLeft(true);
   }, [
     connectionState,
     endCall,
     handleStopVoiceAgent,
     isCameraOff,
     isMuted,
+    meetError,
     playNotificationSoundForEvents,
     selectedAudioInputDeviceId,
     selectedVideoInputDeviceId,
@@ -2908,18 +2875,15 @@ export default function MeetsClient({
     leaveRoomCommandRef.current = leaveRoom;
   }, [leaveRoom]);
 
-  const reconnectPhase = reconnectRecoveryStatus?.phase;
-  const failureRecoverable = meetError?.recoverable;
   useEffect(() => {
     const ended = reconnectEndedCall({
       phase: reconnectPhase,
       connectionState,
       wasInCall: callJoinedAtRef.current !== null,
       showsOutcome: showsCallOutcome,
-      recoverable: failureRecoverable,
     });
     if (ended) leaveRoomCommandRef.current?.();
-  }, [connectionState, failureRecoverable, reconnectPhase, showsCallOutcome]);
+  }, [connectionState, reconnectPhase, showsCallOutcome]);
 
   const toggleBrowserAudio = useCallback(() => {
     if (browserAudioNeedsGesture) {
@@ -3002,6 +2966,7 @@ export default function MeetsClient({
   useMeetPictureInPicture({
     isJoined: connectionState === "joined",
     localStream: displayLocalStream,
+    mirrorLocalPreview,
     participants,
     activeSpeakerId: effectiveActiveSpeakerId,
     presentationStream,
@@ -3068,7 +3033,7 @@ export default function MeetsClient({
   useCallQualityMetrics({
     connectionState,
     meetError,
-    reconnectRecoveryStatus,
+    reconnectPhase,
     admittedAt: socket.admittedAt,
     reconnectInFlight: socket.reconnectInFlight,
     participantCount,
@@ -3222,73 +3187,70 @@ export default function MeetsClient({
     debugStateRef: adaptivePublishDebugRef,
   });
 
-  const [enterAction, setEnterAction] = useState<"new" | "join" | null>(null);
-  const [enterErrored, setEnterErrored] = useState(false);
-
-  const handleEnterMeetingStart = useCallback(
-    (action: "new" | "join") => {
+  const handleEntryStart = useCallback(
+    (action: EntryAction) => {
       setMeetError(null);
       setSetupNotice(null);
-      setEnterErrored(false);
-      setEnterAction(action);
+      setEntryAction(action);
+      setConnectionState((state) => (state === "error" ? "connecting" : state));
     },
-    [setMeetError],
+    [setConnectionState, setMeetError],
   );
 
-  const handleEnterRetry = useCallback(() => {
-    setMeetError(null);
-    setSetupNotice(null);
-    setEnterErrored(false);
-    setConnectionState("connecting");
-    if (enterAction === "new") {
-      startNewMeeting(true);
-    } else if (roomId) {
-      void joinRoomById(roomId);
-    }
-  }, [
-    enterAction,
-    joinRoomById,
-    startNewMeeting,
-    roomId,
-    setConnectionState,
-    setMeetError,
-  ]);
-
-  // "Check your meeting code": the visitor chose to start a meeting of their
-  // own. It gets a code of its own too, so it is never mistaken for the
-  // meeting the code they followed belongs, or belonged, to.
-  const handleStartMeetingInstead = useCallback(() => {
-    setEnterErrored(false);
-    setEnterAction("new");
-    startNewMeeting(true);
-  }, [startNewMeeting]);
-
-  const handleEnterDismiss = useCallback(() => {
-    setEnterAction(null);
-    setEnterErrored(false);
+  const handleEntryDismiss = useCallback(() => {
+    setEntryAction(null);
     setMeetError(null);
     setSetupNotice(null);
     setConnectionState("disconnected");
   }, [setConnectionState, setMeetError]);
 
-  useEffect(() => {
-    if (!enterAction) return;
-    if (connectionState === "joined" || connectionState === "waiting") {
-      setEnterAction(null);
-      setEnterErrored(false);
-      return;
-    }
-    setEnterErrored(connectionState === "error" || Boolean(meetError));
-  }, [enterAction, connectionState, meetError]);
+  const abandonEntry = socket.abandonEntry;
+  const handleEntryCancel = useCallback(() => {
+    abandonEntry();
+    answerInviteCodePrompt(null);
+    handleEntryDismiss();
+  }, [abandonEntry, answerInviteCodePrompt, handleEntryDismiss]);
 
-  useEffect(() => {
-    if (!enterAction || enterErrored) return;
-    const timeout = window.setTimeout(() => {
-      setEnterAction(null);
-      setEnterErrored(false);
-    }, 20000);
-    return () => window.clearTimeout(timeout);
-  }, [enterAction, enterErrored]);
+  const setEntryAudioOnly = useCallback((audioOnlyMode: boolean) => {
+    setViewSettings((settings) =>
+      settings.audioOnlyMode === audioOnlyMode ? settings : { ...settings, audioOnlyMode },
+    );
+  }, []);
+  const entry = useMemo<MeetingEntry>(
+    () => ({
+      phase: entryPhase,
+      media: {
+        stream: localStream,
+        effects: shouldRunVideoEffects ? videoEffectsBridgeState : null,
+        isMicOn: !isMuted,
+        isCameraOn: !isCameraOff,
+        toggleMic: () => void toggleMute(),
+        toggleCamera: () => void toggleCamera(),
+        setAudioOnly: setEntryAudioOnly,
+      },
+      hasLeft,
+      onStart: handleEntryStart,
+      onCancel: handleEntryCancel,
+      onDismiss: handleEntryDismiss,
+      onInviteCode: answerInviteCodePrompt,
+    }),
+    [
+      answerInviteCodePrompt,
+      entryPhase,
+      handleEntryCancel,
+      handleEntryDismiss,
+      handleEntryStart,
+      hasLeft,
+      isCameraOff,
+      isMuted,
+      localStream,
+      setEntryAudioOnly,
+      shouldRunVideoEffects,
+      toggleCamera,
+      toggleMute,
+      videoEffectsBridgeState,
+    ],
+  );
 
   const isMicrophoneStarting =
     connectionState === "joined" &&
@@ -3307,20 +3269,16 @@ export default function MeetsClient({
     roomId,
   });
 
-  // Where the tab last stood, kept across the states it passes through
-  // while reconnecting.
-  const [lastSettledState, setLastSettledState] = useState(connectionState);
-  const settledState = settledConnectionState(lastSettledState, connectionState);
-  if (settledState !== lastSettledState) setLastSettledState(settledState);
-
-  if (!mounted) return null;
-
-  const isRoomNotFound = enterErrored && meetError?.code === "ROOM_NOT_FOUND";
-  const isLoading =
-    connectionState === "connecting" ||
-    connectionState === "joining" ||
-    connectionState === "reconnecting" ||
-    connectionState === "waiting";
+  if (!mounted) {
+    return hideJoinUI || joinMode === "webinar_attendee" ? (
+      <WebinarCardLoading />
+    ) : (
+      <JoinCardLoading
+        roomCode={forceJoinOnly ? (initialRoomId ?? "") : null}
+        account={user ?? null}
+      />
+    );
+  }
 
   const renderWithApps = (content: React.ReactNode) => (
     <>
@@ -3374,96 +3332,8 @@ export default function MeetsClient({
           </AuthorityProvider>
         </GameProvider>
       </AppsProvider>
-      <MeetingEnterOverlay
-        show={enterAction !== null}
-        action={enterAction}
-        error={
-          enterErrored
-            ? (meetError ?? mediaError ?? {
-                code: "UNKNOWN",
-                message: "",
-                recoverable: true,
-              })
-            : null
-        }
-        roomId={roomId}
-        dismissLabel={
-          isRoomNotFound && forceJoinOnly
-            ? "Return to home screen"
-            : "Back to setup"
-        }
-        onRetry={handleEnterRetry}
-        onDismiss={
-          isRoomNotFound && forceJoinOnly ? handleGoHome : handleEnterDismiss
-        }
-        onStartNewMeeting={isRoomNotFound ? handleStartMeetingInstead : undefined}
-      />
     </>
   );
-  const inviteCodePromptTitle =
-    inviteCodePromptMode === "meeting"
-      ? "Meeting Invite Code"
-      : "Webinar Invite Code";
-  const inviteCodePromptMessage =
-    inviteCodePromptMode === "meeting"
-      ? "Enter the invite code to join this meeting."
-      : "Enter the invite code to join this webinar.";
-  const inviteCodePrompt = isInviteCodePromptOpen ? (
-    <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/75 px-4">
-      <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#111111] p-5 shadow-2xl">
-        <h2 className="text-sm font-semibold text-[#fafafa]">
-          {inviteCodePromptTitle}
-        </h2>
-        <p className="mt-1 text-xs text-[#fafafa]/75">
-          {inviteCodePromptMessage}
-        </p>
-        <input
-          value={inviteCodeInput}
-          onChange={(event) => {
-            setInviteCodeInput(event.target.value);
-            if (inviteCodePromptError) {
-              setInviteCodePromptError(null);
-            }
-          }}
-          autoFocus
-          autoCapitalize="none"
-          autoCorrect="off"
-          spellCheck={false}
-          placeholder="Invite code"
-          className="mt-4 w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2.5 text-sm text-[#fafafa] outline-none focus:border-[#fafafa]/35"
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              handleSubmitInviteCodePrompt();
-            }
-            if (event.key === "Escape") {
-              event.preventDefault();
-              handleCancelInviteCodePrompt();
-            }
-          }}
-        />
-        {inviteCodePromptError ? (
-          <p className="mt-2 text-xs text-[#F95F4A]">{inviteCodePromptError}</p>
-        ) : null}
-        <div className="mt-4 flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={handleCancelInviteCodePrompt}
-            className="rounded-xl border border-white/15 px-3 py-2 text-[11px] uppercase tracking-[0.14em] text-[#fafafa]/82 transition-colors hover:border-white/25 hover:text-[#fafafa]"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={handleSubmitInviteCodePrompt}
-            className="rounded-xl bg-[#F95F4A] px-3 py-2 text-[11px] uppercase tracking-[0.14em] text-white transition-opacity hover:opacity-90"
-          >
-            Continue
-          </button>
-        </div>
-      </div>
-    </div>
-  ) : null;
   const voiceAgentKeyPrompt = (
     <VoiceAgentDialog
       open={isVoiceAgentDialogOpen}
@@ -3503,20 +3373,11 @@ export default function MeetsClient({
     );
   }
 
-  if (isKnocking(connectionState, settledState)) {
-    return renderWithApps(
-      <MeetsWaitingScreen
-        waitingMessage={waitingMessage}
-        roomId={roomId}
-        isAdmin={canModerateMeeting}
-      />,
-    );
-  }
-
   return renderWithApps(
     <div className="flex flex-col h-full w-full bg-[#18181b] text-white">
       <MeetsHeader isJoined={isJoined} />
       <MeetsMainContent
+        entry={entry}
         awaitingTopicConsent={aiConsentRequest?.use === "gameQuestions"}
         mediaBlockedNotice={
           connectionState === "joined" && inCallAlerts.mediaBlocked ? (
@@ -3553,12 +3414,9 @@ export default function MeetsClient({
         viewSettings={viewSettings}
         onViewSettingsChange={setViewSettings}
         connectionState={connectionState}
-        isLoading={isLoading}
         roomId={roomId}
         setRoomId={setRoomId}
         joinRoomById={joinRoomById}
-        retryReconnect={retryReconnect}
-        reconnectRecoveryStatus={reconnectRecoveryStatus}
         hideJoinUI={hideJoinUI || joinMode === "webinar_attendee"}
         isWebinarAttendee={isWebinarAttendee}
         enableRoomRouting={enableRoomRouting}
@@ -3604,7 +3462,7 @@ export default function MeetsClient({
         participants={participants}
         isMirrorCamera={isMirrorCamera}
         mirrorLocalPreview={mirrorLocalPreview}
-        onToggleMirror={() => setIsMirrorCamera((prev) => !prev)}
+        onToggleMirror={() => writeMirrorMyVideo(!isMirrorCamera)}
         mediaQualitySettings={mediaQualitySettings}
         onMediaQualitySettingsChange={setMediaQualitySettings}
         selectedAudioInputDeviceId={selectedAudioInputDeviceId}
@@ -3646,11 +3504,6 @@ export default function MeetsClient({
         endRoomForEveryone={
           canModerateMeeting ? socket.endRoomForEveryone : undefined
         }
-        onGoHome={handleGoHome}
-        onStartNewMeeting={
-          joinMode === "meeting" ? handleStartNewMeeting : undefined
-        }
-        onEnterMeetingStart={handleEnterMeetingStart}
         earlyConnections={earlyConnections}
         joinMode={joinMode}
         isParticipantsOpen={isParticipantsOpen}
@@ -3765,7 +3618,6 @@ export default function MeetsClient({
         browserAudioPlaybackAttemptToken={browserAudioPlaybackAttempt}
         onBrowserAudioAutoplayBlocked={handleBrowserAudioAutoplayBlocked}
         onBrowserAudioPlaybackStarted={handleBrowserAudioPlaybackStarted}
-        meetError={meetError}
         mediaError={mediaError}
         setupNotice={setupNotice}
         prejoinInitialMedia={rejoinMedia}
@@ -3785,7 +3637,7 @@ export default function MeetsClient({
         webinarRole={webinarRole}
         webinarSpeakerUserId={webinarSpeakerUserId}
         webinarLink={webinarLink}
-        webinarTitle={webinarTitle}
+        webinar={webinar}
         webinarQaEntries={webinarQaEntries}
         webinarQaListFromThisConnection={webinarQaListFromThisConnection}
         onForgetWebinarQaEntries={forgetWebinarQaEntries}
@@ -3843,7 +3695,6 @@ export default function MeetsClient({
         onStopVoiceAgent={canModerateMeeting ? handleStopVoiceAgent : undefined}
         onClearVoiceAgentError={voiceAgent.clearError}
       />
-      {inviteCodePrompt}
       {voiceAgentKeyPrompt}
     </div>,
   );

@@ -1,9 +1,1 @@
-import RouteLoadingState from "../components/RouteLoadingState";
-
-export default function Loading() {
-  return (
-    <RouteLoadingState
-      title="Preparing sign-in"
-    />
-  );
-}
+export { default } from "./sign-in-card";

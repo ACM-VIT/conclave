@@ -12,7 +12,7 @@ final class ReceiveTransportConnectGate {
     func perform<T: Sendable>(
         transportId: String,
         firstOperation: @escaping @MainActor () async throws -> T,
-        connectedOperation: @MainActor () throws -> T
+        connectedOperation: @MainActor () async throws -> T
     ) async throws -> T {
         while let task = pending[transportId] {
             waitingCallers += 1
@@ -20,7 +20,7 @@ final class ReceiveTransportConnectGate {
             waitingCallers -= 1
         }
         if connectedTransportId == transportId {
-            return try connectedOperation()
+            return try await connectedOperation()
         }
         let work = Task { @MainActor in
             try await firstOperation()

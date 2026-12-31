@@ -220,6 +220,30 @@ struct TRN1CaptionsTests {
         #expect(texts.last == "avery: again")
     }
 
+    @Test func aCorrectionOutsideTheVisibleWordsSendsNoCaption() {
+        let state = TranscriptState()
+        var texts: [String] = []
+        state.onCaptionChanged = { line in texts.append(line.text) }
+        let rest = (1...60).map { "word" + String($0) }.joined(separator: " ")
+        state.applyFinal(segment("a", 1, "Avery", "their " + rest, final: true))
+        state.applyFinal(segment("a", 1, "Avery", "there " + rest, final: true))
+        #expect(texts.count == 1)
+        #expect(state.orderedSegments.map(\.text) == ["there " + rest])
+        state.applyFinal(segment("a", 1, "Avery", "there " + rest + " again", final: true))
+        #expect(texts.count == 2)
+        state.applyFinal(segment("b", 2, "Avery", "there " + rest + " again", final: true))
+        #expect(texts.count == 3)
+    }
+
+    @Test func aChosenCaptionColorIsUsedOnlyWhereItCanBeRead() {
+        let black: Int64 = 0xFF00_0000
+        let yellow: Int64 = 0xFFFF_FF00
+        #expect(!CaptionLinePolicy.usesChosenColor(black, isChosen: true, hasBackground: false))
+        #expect(CaptionLinePolicy.usesChosenColor(yellow, isChosen: true, hasBackground: false))
+        #expect(CaptionLinePolicy.usesChosenColor(black, isChosen: true, hasBackground: true))
+        #expect(!CaptionLinePolicy.usesChosenColor(yellow, isChosen: false, hasBackground: true))
+    }
+
     @Test func transcriptStateSendsCaptionsForLiveDeltasOnly() {
         let state = TranscriptState()
         var lines: [CaptionLine] = []

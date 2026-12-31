@@ -233,7 +233,7 @@ struct StageVisibilityReporter: View {
 
         let pipTarget = PipTargetPolicy.frame(choice: choice, frames: frames, canvasWidth: viewport.width, originX: 0, originY: 0,
                                               scale: 1, isRightToLeft: layoutDirection == .rightToLeft,
-                                              frameSize: stage.frameSizes.size(slotId: choice.slotId))
+                                              frameSize: stage.frameSizes.size(slotId: choice.slotId), isGroup: stage.pip.isGroup)
         let report = StageVisibilityPolicy.report(frames: frames, slots: layout.slots, viewport: viewport, kind: layout.kind,
                                                   coverage: coverage, chromeHidden: chrome.state.isHidden, isInPip: PipWindowState.shared.isShowing,
                                                   pipTarget: pipTarget)

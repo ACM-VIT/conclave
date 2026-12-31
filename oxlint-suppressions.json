@@ -181,7 +181,7 @@
   },
   "packages/sfu/config/classes/Room.ts": {
     "conclave/no-comments": {
-      "count": 175
+      "count": 172
     }
   },
   "packages/sfu/config/config.ts": {
@@ -421,7 +421,7 @@
   },
   "packages/sfu/server/rooms.ts": {
     "conclave/no-comments": {
-      "count": 35
+      "count": 32
     }
   },
   "packages/sfu/server/scheduledWebinarScheduler.ts": {
@@ -436,7 +436,7 @@
   },
   "packages/sfu/server/socket/auth.ts": {
     "conclave/no-comments": {
-      "count": 5
+      "count": 3
     }
   },
   "packages/sfu/server/socket/context.ts": {
@@ -456,7 +456,7 @@
   },
   "packages/sfu/server/socket/handlers/adminHandlers.ts": {
     "conclave/no-comments": {
-      "count": 8
+      "count": 2
     }
   },
   "packages/sfu/server/socket/handlers/appsHandlers.ts": {
@@ -481,7 +481,7 @@
   },
   "packages/sfu/server/socket/handlers/joinRoom.ts": {
     "conclave/no-comments": {
-      "count": 96
+      "count": 92
     }
   },
   "packages/sfu/server/socket/handlers/mediaHandlers.ts": {
@@ -671,7 +671,7 @@
   },
   "packages/sfu/test/join-room-lifecycle.test.ts": {
     "conclave/no-comments": {
-      "count": 9
+      "count": 8
     }
   },
   "packages/sfu/test/knock-by-default.test.ts": {

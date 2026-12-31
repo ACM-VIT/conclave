@@ -50,27 +50,41 @@ internal object ConclaveMotion {
     fun <T> zoomSnap(): SpringSpec<T> = spatialDefault()
 }
 
+internal class ReduceMotionSetting private constructor(private val context: Context) :
+    ContentObserver(Handler(Looper.getMainLooper())) {
+    var isOn by mutableStateOf(ConclaveMotion.reduceMotion(context))
+        private set
+
+    fun read() {
+        isOn = ConclaveMotion.reduceMotion(context)
+    }
+
+    override fun onChange(selfChange: Boolean) = read()
+
+    companion object {
+        private var watched: ReduceMotionSetting? = null
+
+        fun watching(context: Context): ReduceMotionSetting {
+            watched?.takeIf { it.context === context }?.let { return it }
+            watched?.let { it.context.contentResolver.unregisterContentObserver(it) }
+            val setting = ReduceMotionSetting(context)
+            context.contentResolver.registerContentObserver(
+                Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, setting)
+            watched = setting
+            return setting
+        }
+    }
+}
+
 @Composable
 internal fun rememberReduceMotion(): Boolean {
     val context = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var reduce by remember(context) { mutableStateOf(ConclaveMotion.reduceMotion(context)) }
-    DisposableEffect(context, lifecycle) {
-        val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-            override fun onChange(selfChange: Boolean) {
-                reduce = ConclaveMotion.reduceMotion(context)
-            }
-        }
-        val resumed = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) reduce = ConclaveMotion.reduceMotion(context)
-        }
-        context.contentResolver.registerContentObserver(
-            Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, observer)
+    val setting = remember(context) { ReduceMotionSetting.watching(context) }
+    DisposableEffect(setting, lifecycle) {
+        val resumed = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) setting.read() }
         lifecycle.addObserver(resumed)
-        onDispose {
-            lifecycle.removeObserver(resumed)
-            context.contentResolver.unregisterContentObserver(observer)
-        }
+        onDispose { lifecycle.removeObserver(resumed) }
     }
-    return reduce
+    return setting.isOn
 }

@@ -1106,6 +1106,22 @@ class VideoRenderingTests {
         assertEveryFrameGivenBack()
     }
 
+    @Test fun aTileThatComesBackStartsWithTheBufferOfItsLastPicture() {
+        val store = RendererFrameSizeStore()
+        val left = VideoHostRecords()
+        left.attachFrameSizes(store, "p:r1")
+        left.frameSizeChanged(160, 90)
+        left.detachFrameSizes()
+        val host = surfaceHost()
+        host.attachFrameSizes(store, "p:r1")
+        host.layout(0, 0, 1032, 400)
+        assertEquals(VideoBufferSize(160, 62), host.bufferSize)
+        host.surfaceAvailable("window")
+        showPicture(host, 160, 62, frame(160, 90))
+        assertEquals("the first picture was followed by a resize", VideoBufferSize(160, 62), host.bufferSize)
+        assertEveryFrameGivenBack()
+    }
+
     @Test fun aSurfaceTileAsksForItsNextBufferSizeOnlyOnceTheLastOneIsOnScreen() {
         val host = surfaceHost()
         host.layout(0, 0, 1032, 400)

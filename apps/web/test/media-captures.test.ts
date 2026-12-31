@@ -4,8 +4,11 @@ import {
   captureGeneration,
   captureUserMedia,
   isCaptureReleased,
+  isCardWaitingForCaptures,
   onCapturesReleased,
+  onCapturesReturned,
   releaseAllCaptures,
+  returnCaptures,
 } from "../src/app/lib/media-captures";
 import { getUserMediaWithTimeout } from "../src/app/lib/media-capture-timeout";
 
@@ -126,5 +129,60 @@ describe("the capture ledger", () => {
     releaseAllCaptures();
     owners.forEach((owner) => expect(owner).toHaveBeenCalledOnce());
     consoleError.mockRestore();
+  });
+});
+
+describe("handing captures back to the join card", () => {
+  const cameraTrack = async () => (await captureUserMedia({ video: true })).getTracks()[0];
+
+  it("keeps only the returned track live, stops the rest, and still owns it afterwards", async () => {
+    const taken: MediaStreamTrack[][] = [];
+    const stop = onCapturesReturned((tracks) => taken.push(tracks));
+    const kept = await cameraTrack();
+    await captureDisplayMedia({ video: true });
+
+    returnCaptures([kept]);
+
+    expect(taken).toEqual([[kept]]);
+    expect(live()).toEqual([kept.id]);
+    releaseAllCaptures();
+    expect(live()).toEqual([]);
+    stop();
+  });
+
+  it("still ends a capture that was waiting for permission", async () => {
+    const stop = onCapturesReturned(() => {});
+    hold = true;
+    const pending = captureUserMedia({ video: true });
+
+    returnCaptures([]);
+    grants.forEach((give) => give());
+
+    await expect(pending).rejects.toSatisfy(isCaptureReleased);
+    expect(live()).toEqual([]);
+    stop();
+  });
+
+  it("stops the track when no card is there to take it", async () => {
+    const stop = onCapturesReturned(() => {});
+    stop();
+    expect(isCardWaitingForCaptures()).toBe(false);
+    const track = await cameraTrack();
+
+    returnCaptures([track]);
+
+    expect(live()).toEqual([]);
+  });
+
+  it("gives the track to one card only, the newest", async () => {
+    const [older, newer] = [vi.fn(), vi.fn()];
+    const stops = [onCapturesReturned(older), onCapturesReturned(newer)];
+    const track = await cameraTrack();
+
+    returnCaptures([track]);
+
+    expect(older).not.toHaveBeenCalled();
+    expect(newer).toHaveBeenCalledExactlyOnceWith([track]);
+    stops.forEach((stop) => stop());
   });
 });

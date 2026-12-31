@@ -10,11 +10,11 @@ struct SYS4PipPoliciesTests {
         PipTargetFrame(slotId: slotId, left: left, top: top, right: right, bottom: bottom, videoWidth: width, videoHeight: height)
     }
 
-    static func snapshot(phase: CallPresencePhase = .live, isMuted: Bool = false, isAttendee: Bool = false,
+    static func snapshot(phase: CallPresencePhase = .live, isMuted: Bool = false, isAttendee: Bool = false, isAudioOnly: Bool = false,
                          target: PipTargetFrame? = nil, title: String = "lily-zoro-iris", session: Int = 3) -> CallPresenceSnapshot {
         CallPresenceSnapshot(
             revision: 1, presenceSession: session, callSession: 1, phase: phase, title: title, roomId: title,
-            joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: false, isPresenting: false, isAttendee: isAttendee,
+            joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: false, isAudioOnly: isAudioOnly, isPresenting: false, isAttendee: isAttendee,
             surface: .none, surfaceStatus: .inactive, interruption: .none, pip: .eligible, isInPictureInPicture: false,
             pipTarget: target, keepsScreenAwake: true, proximityArmed: false, cameraContinuesInBackground: false,
             endReason: .none
@@ -36,17 +36,26 @@ struct SYS4PipPoliciesTests {
 
     @Test func sourceRectIsTheSlotBoundsInWindowPxOrNothing() {
         let laidOut = Self.frame(left: 10.4, top: 20.6, right: 370.4, bottom: 660.2, width: 720, height: 1280)
-        #expect(PipParamsPolicy.sourceRect(laidOut) == PipSourceRect(left: 10, top: 21, right: 370, bottom: 660))
+        #expect(PipShapePolicy.sourceRect(laidOut, shape: PipAspect(width: 9, height: 16)) == PipSourceRect(left: 11, top: 21, right: 370, bottom: 660))
 
-        #expect(PipParamsPolicy.sourceRect(Self.frame(width: 720, height: 1280)) == nil)
-        #expect(PipParamsPolicy.sourceRect(nil) == nil)
+        #expect(PipShapePolicy.sourceRect(Self.frame(width: 720, height: 1280), shape: .square) == nil)
+        #expect(PipShapePolicy.sourceRect(nil, shape: .square) == nil)
         #expect(laidOut.hasBounds && laidOut.hasVideoSize && !laidOut.isShare)
         #expect(Self.frame("share:r2").isShare)
     }
 
+    @Test func audioOnlyModeOffersNoCameraButtonInTheWindow() {
+        func actions(isAudioOnly: Bool) -> [PipActionKind] {
+            PipParamsPolicy.params(snapshot: Self.snapshot(isAudioOnly: isAudioOnly), availability: .eligible, canUseCamera: true,
+                                   current: nil).actions
+        }
+        #expect(actions(isAudioOnly: false) == [.mute, .cameraOn, .leave])
+        #expect(actions(isAudioOnly: true) == [.mute, .leave])
+    }
+
     @Test func paramsComeFromTheSnapshotAndItsTargetFrame() {
         let target = Self.frame(left: 0, top: 100, right: 360, bottom: 740, width: 720, height: 1280)
-        let muted = PipParamsPolicy.params(snapshot: Self.snapshot(isMuted: true, target: target), availability: .eligible)
+        let muted = PipParamsPolicy.params(snapshot: Self.snapshot(isMuted: true, target: target), availability: .eligible, canUseCamera: false, current: nil)
         #expect(muted.aspect == PipAspect(width: 9, height: 16))
         #expect(muted.sourceRect == PipSourceRect(left: 0, top: 100, right: 360, bottom: 740))
         #expect(muted.actions == [.unmute, .leave])
@@ -55,25 +64,25 @@ struct SYS4PipPoliciesTests {
         #expect(muted.subtitle == .muted)
         #expect(muted.presenceSession == 3)
 
-        let unmuted = PipParamsPolicy.params(snapshot: Self.snapshot(isMuted: false), availability: .eligible)
+        let unmuted = PipParamsPolicy.params(snapshot: Self.snapshot(isMuted: false), availability: .eligible, canUseCamera: false, current: nil)
         #expect(unmuted.actions == [.mute, .leave])
         #expect(unmuted.subtitle == PipSubtitleKind.none)
-        #expect(unmuted.aspect == PipAspect.standard)
+        #expect(unmuted.aspect == PipAspect.square)
         #expect(unmuted.sourceRect == nil)
 
-        let attendee = PipParamsPolicy.params(snapshot: Self.snapshot(isMuted: true, isAttendee: true), availability: .eligible)
+        let attendee = PipParamsPolicy.params(snapshot: Self.snapshot(isMuted: true, isAttendee: true), availability: .eligible, canUseCamera: false, current: nil)
         #expect(attendee.actions == [.leave])
         #expect(attendee.subtitle == PipSubtitleKind.none)
 
-        #expect(PipParamsPolicy.params(snapshot: Self.snapshot(phase: .recovering, isMuted: true), availability: .eligible).subtitle == .reconnecting)
-        #expect(PipParamsPolicy.params(snapshot: Self.snapshot(phase: .onHold, isMuted: true), availability: .eligible).subtitle == .onHold)
+        #expect(PipParamsPolicy.params(snapshot: Self.snapshot(phase: .recovering, isMuted: true), availability: .eligible, canUseCamera: false, current: nil).subtitle == .reconnecting)
+        #expect(PipParamsPolicy.params(snapshot: Self.snapshot(phase: .onHold, isMuted: true), availability: .eligible, canUseCamera: false, current: nil).subtitle == .onHold)
 
         for availability in [PipAvailability.suppressed, .disabledByUser, .active, .notEligible, .unsupported] {
-            #expect(!PipParamsPolicy.params(snapshot: Self.snapshot(), availability: availability).autoEnterEnabled)
+            #expect(!PipParamsPolicy.params(snapshot: Self.snapshot(), availability: availability, canUseCamera: false, current: nil).autoEnterEnabled)
         }
 
-        #expect(PipParamsPolicy.params(snapshot: Self.snapshot(target: target), availability: .eligible)
-                == PipParamsPolicy.params(snapshot: Self.snapshot(target: target), availability: .eligible))
+        #expect(PipParamsPolicy.params(snapshot: Self.snapshot(target: target), availability: .eligible, canUseCamera: false, current: nil)
+                == PipParamsPolicy.params(snapshot: Self.snapshot(target: target), availability: .eligible, canUseCamera: false, current: nil))
     }
 
     @Test func actionNamesAreTheGeneratedDrawablesAndMatchTheCallNotification() {
@@ -90,7 +99,7 @@ struct SYS4PipPoliciesTests {
         #expect(PipParamsPolicy.subtitleName(.onHold) == "sys_pip_on_hold")
         #expect(PipParamsPolicy.subtitleName(.none) == "")
         let target = Self.frame(left: 0, top: 100, right: 360, bottom: 740, width: 720, height: 1280)
-        let model = PipParamsPolicy.params(snapshot: Self.snapshot(target: target), availability: .eligible)
+        let model = PipParamsPolicy.params(snapshot: Self.snapshot(target: target), availability: .eligible, canUseCamera: false, current: nil)
         #expect(PipParamsPolicy.readout(model) == "aspect=9:16 rect=0,100,360,740 autoEnter=1")
         #expect(PipParamsPolicy.readout(PipParamsModel.inactive) == "aspect=16:9 rect=none autoEnter=0")
     }
@@ -122,40 +131,6 @@ struct SYS4PipPoliciesTests {
         #expect(!PipEntryPolicy.entersOnUserLeaveHint(api: 31, availability: .eligible, isRequestingCapture: false))
         #expect(!PipEntryPolicy.entersOnUserLeaveHint(api: 29, availability: .suppressed, isRequestingCapture: false))
         #expect(!PipEntryPolicy.entersOnUserLeaveHint(api: 30, availability: .eligible, isRequestingCapture: true))
-    }
-
-    @Test func contentFollowsTheTargetAndTheWindowWidth() {
-        let choice = PipTargetChoice(slotId: "p:r2", userId: "r2", isShare: false)
-        let camera = StageParticipantInput.make(userId: "r2", displayName: "Avery", isMuted: true, isCameraOff: false,
-                                                joinSerial: 2, videoKey: "probe:r2")
-        let video = PipContentPolicy.content(choice: choice, participant: camera, phase: .live, windowWidth: 240)
-        #expect(video.kind == .video && video.name == "Avery" && video.isMuted && video.showsNamePill && video.status == .none)
-
-        #expect(!PipContentPolicy.content(choice: choice, participant: camera, phase: .live, windowWidth: 159).showsNamePill)
-        #expect(PipContentPolicy.content(choice: choice, participant: camera, phase: .live, windowWidth: 160).showsNamePill)
-
-        let off = StageParticipantInput.make(userId: "r2", displayName: "Avery", isCameraOff: true, joinSerial: 2)
-        #expect(PipContentPolicy.content(choice: choice, participant: off, phase: .live, windowWidth: 240).kind == .avatar)
-
-        let alone = PipContentPolicy.content(choice: PipTargetChoice.none, participant: nil, phase: .live, windowWidth: 240)
-        #expect(alone.kind == .solo && !alone.showsNamePill)
-
-        let shareChoice = PipTargetChoice(slotId: "share:r1", userId: "r1", isShare: true)
-        let sharing = StageParticipantInput.make(userId: "r1", displayName: "Kai", isScreenSharing: true, joinSerial: 1,
-                                                 shareVideoKey: "probe:share:r1")
-        let share = PipContentPolicy.content(choice: shareChoice, participant: sharing, phase: .live, windowWidth: 240)
-        #expect(share.kind == .video && share.isShare)
-
-        #expect(PipContentPolicy.content(choice: choice, participant: camera, phase: .recovering, windowWidth: 240).status == .reconnecting)
-        #expect(PipContentPolicy.content(choice: choice, participant: camera, phase: .onHold, windowWidth: 240).status == .onHold)
-        #expect(PipContentPolicy.status(phase: .live) == PipStatusPill.none)
-    }
-
-    @Test func theNativeRootLaysOutOnlyTheTargetInPip() {
-        let frames = PipStageLayoutPolicy.frames(targetSlotId: "p:r2", width: 240, height: 135)
-        #expect(frames == [StageFrame(slotId: "p:r2", x: 0, y: 0, width: 240, height: 135)])
-        #expect(PipStageLayoutPolicy.frames(targetSlotId: "", width: 240, height: 135).isEmpty)
-        #expect(PipStageLayoutPolicy.frames(targetSlotId: "p:r2", width: 0, height: 135).isEmpty)
     }
 
     @Test func theControllerIsBuiltOnceAtTheFirstLiveAndStoppedBeforeReleaseAtEnding() {
@@ -197,15 +172,17 @@ struct SYS4PipPoliciesTests {
         #expect(machine.constructions == 2)
     }
 
-    @Test func reopeningConclaveDuringPipStopsOnceAndRestoresOnce() {
+    @Test func reopeningConclaveDuringPipWaitsForTheSystemThenStopsOnceAndRestoresOnce() {
         let machine = PipLifetimeMachine()
         _ = machine.presenceChanged(phase: .live, targetSlotId: "p:r1", videoWidth: 0, videoHeight: 0, anchorRevision: 1)
         #expect(machine.sceneChanged(.inactive) == [.attachSink])
         _ = machine.sceneChanged(.background)
         #expect(machine.pictureInPictureStarted() == [.suspendFeedback])
-        #expect(machine.sceneChanged(.active) == [.stopPictureInPicture, .restoreCall])
+        #expect(machine.sceneChanged(.active) == [.restoreCall, .awaitSystemRestore])
 
         #expect(machine.sceneChanged(.active).isEmpty)
+        #expect(machine.ownStopDue() == [.stopPictureInPicture])
+        #expect(machine.ownStopDue().isEmpty)
         #expect(machine.pictureInPictureStopped() == [.resumeFeedback, .detachSink])
         #expect(machine.stopRequests == 1 && machine.restores == 1)
 

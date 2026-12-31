@@ -117,6 +117,7 @@ struct SYS2AudioRoutingTests {
         let enable = steps.firstIndex(of: .enableWebRTCAudio)
         #expect(notify != nil && enable != nil)
         #expect((notify ?? 99) < (enable ?? -1))
+        #expect(steps.last == .applyRoute, "a route the system refuses must not leave the call without sound")
         #expect(!steps.contains(.setActive))
         #expect(AudioActivationPolicy.callKitDidDeactivateSteps() == [.disableWebRTCAudio, .notifyWebRTCDeactivated])
         #expect(AudioActivationPolicy.endSteps() == [.disableWebRTCAudio, .setInactive])

@@ -1,6 +1,7 @@
 "use client";
 
 import { memo } from "react";
+import { APP_ICON_URL } from "../../lib/site-icons";
 
 interface AndroidUpsellSheetProps {
   isOpen: boolean;
@@ -30,7 +31,7 @@ function AndroidUpsellSheet({ isOpen, onClose }: AndroidUpsellSheetProps) {
             <div className="flex items-center gap-3">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#F95F4A]/25 bg-[#1a0f12]">
                 <img
-                  src="/logo.png"
+                  src={APP_ICON_URL}
                   alt="Conclave app logo"
                   className="h-8 w-8 object-contain"
                 />

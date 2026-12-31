@@ -7,6 +7,7 @@ import {
   useSyncExternalStore,
   type SetStateAction,
 } from "react";
+import type { WaitingRoomStatus } from "@conclave/meeting-core/waiting-room";
 import { setDeviceOff, type DeviceIntentStore } from "../lib/device-intent";
 import { participantReducer } from "../lib/participant-reducer";
 import { clampMeetVolume, DEFAULT_MEET_VOLUME } from "../lib/meet-volume";
@@ -59,7 +60,7 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
   const [activeSpeakerId, setActiveSpeakerId] = useState<string | null>(null);
   const [meetError, setMeetError] = useState<MeetError | null>(null);
   const [mediaError, setMediaError] = useState<MeetError | null>(null);
-  const [waitingMessage, setWaitingMessage] = useState<string | null>(null);
+  const [waitingRoom, setWaitingRoom] = useState<WaitingRoomStatus | null>(null);
   const [pendingUsers, setPendingUsers] = useState<Map<string, string>>(
     new Map(),
   );
@@ -147,8 +148,8 @@ export function useMeetState({ initialRoomId, deviceIntents }: UseMeetStateOptio
     setMeetError,
     mediaError,
     setMediaError,
-    waitingMessage,
-    setWaitingMessage,
+    waitingRoom,
+    setWaitingRoom,
     pendingUsers,
     setPendingUsers,
     isParticipantsOpen,

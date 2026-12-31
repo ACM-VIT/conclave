@@ -430,6 +430,11 @@ final class AudioRouteOwner {
         }
     }
 
+    func requestDidFail(id: String) {
+        guard phase == .switching, pendingId == id else { return }
+        failPending()
+    }
+
     func checkPendingTimeout() {
         guard phase == .switching, pendingStartedMillis >= 0 else { return }
         guard nowMillis() - pendingStartedMillis >= AudioRouteChangePolicy.requestTimeoutMillis else { return }

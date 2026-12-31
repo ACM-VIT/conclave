@@ -35,7 +35,7 @@ class SYS15MilestonesBridgeTests {
 
     private fun snapshot(phase: CallPresencePhase, session: Int): CallPresenceSnapshot = CallPresenceSnapshot(
         revision = 1, presenceSession = session, callSession = session, phase = phase, title = "lily-zoro-iris",
-        roomId = "lily-zoro-iris", joinedAtMillis = 1_000.0, isMuted = true, isCameraOn = false, isPresenting = false,
+        roomId = "lily-zoro-iris", joinedAtMillis = 1_000.0, isMuted = true, isCameraOn = false, isAudioOnly = false, isPresenting = false,
         isAttendee = false, surface = CallSystemSurfaceKind.none, surfaceStatus = CallSurfaceStatus.inactive,
         interruption = AudioInterruptionKind.none, pip = PipAvailability.eligible, isInPictureInPicture = false,
         pipTarget = null, keepsScreenAwake = true, proximityArmed = false, cameraContinuesInBackground = false,

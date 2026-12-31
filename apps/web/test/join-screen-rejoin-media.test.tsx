@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
+import { CARD_BEFORE_JOINING } from "./support/join-card";
 import { releaseAllCaptures } from "../src/app/lib/media-captures";
 import { clearRejoinIntent, readRejoinIntent, saveRejoinIntent } from "../src/app/lib/rejoin-intent";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
@@ -106,10 +107,9 @@ function RoomPage({
           onJoin(id);
           setJoined(true);
         }}
-        isLoading={false}
+        {...CARD_BEFORE_JOINING}
         user={{ id: "member", name: "Guest" }}
         userEmail=""
-        connectionState="idle"
         isAdmin={isAdmin}
         enableRoomRouting={!suppliedRoomId}
         forceJoinOnly={!home && !suppliedRoomId}

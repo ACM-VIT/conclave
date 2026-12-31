@@ -246,6 +246,7 @@
     <string name="sys_pip_content">Video of %1$s</string>
     <string name="sys_pip_reconnecting">Reconnecting…</string>
     <string name="sys_pip_on_hold">On hold</string>
+    <string name="sys_pip_audio_paused">Audio paused</string>
 
     <string name="sys_notif_off">Notifications are off for Conclave</string>
     <string name="sys_call_notif_title">Call notification</string>
@@ -744,6 +745,9 @@
     <string name="stg_pip_mute">Mute</string>
     <string name="stg_pip_unmute">Unmute</string>
     <string name="stg_pip_muted">Muted</string>
+    <string name="stg_pip_waiting">%1$d waiting</string>
+    <string name="stg_pip_camera_on">Turn camera on</string>
+    <string name="stg_pip_camera_off">Turn camera off</string>
     <string name="stg_reset_zoom">Reset zoom</string>
     <string name="stg_zoom_in">Zoom in</string>
     <string name="stg_zoom_out">Zoom out</string>

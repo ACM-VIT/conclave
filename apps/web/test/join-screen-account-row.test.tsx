@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
+import { CARD_BEFORE_JOINING } from "./support/join-card";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
 
 vi.mock("@/lib/auth-client", () => ({
@@ -57,10 +58,9 @@ const render = ({ user, userEmail, roomLink = false }: ScreenProps) =>
           roomId={roomLink ? "kite-moss-pale" : ""}
           onRoomIdChange={noop}
           onJoinRoom={noop}
-          isLoading={false}
+          {...CARD_BEFORE_JOINING}
           user={user}
           userEmail={userEmail}
-          connectionState="idle"
           isAdmin={false}
           enableRoomRouting
           forceJoinOnly={roomLink}
@@ -90,7 +90,8 @@ const accountLines = () => {
 };
 
 const heading = () => container.querySelector("h1")?.textContent;
-const headingIntro = () => container.querySelector("h1")?.nextElementSibling?.textContent ?? null;
+const headingIntro = () =>
+  container.querySelector("h1")?.parentElement?.nextElementSibling?.textContent ?? null;
 
 describe("the signed-in account row", () => {
   it("shows the name, then the account email", async () => {

@@ -998,6 +998,27 @@ struct LocalToggleGuardRecoveryTests {
     }
 
     @Test
+    func noRepairSendsTheCameraWhileItIsPausedByTheSystem() async {
+        let call = RejoinHarness()
+        #expect(await call.join(cameraOff: false))
+        let session = call.generation
+        defer { LocalPreviewController.shared.resetCallCamera() }
+
+        call.media.hasLocalVideoProducer = false
+        let startsBefore = call.calls.count("startProducingVideo", inGeneration: session)
+        call.viewModel.state.isLocalCameraPaused = true
+        call.media.onLocalVideoProducerLost?()
+        for _ in 0..<200 { await Task.yield() }
+        #expect(call.calls.count("startProducingVideo", inGeneration: session) == startsBefore)
+        #expect(!call.viewModel.state.isCameraOff)
+
+        call.viewModel.state.isLocalCameraPaused = false
+        call.media.onLocalVideoProducerLost?()
+        #expect(await settle { call.calls.count("startProducingVideo", inGeneration: session) == startsBefore + 1 })
+        await call.finish()
+    }
+
+    @Test
     func cameraOffDuringAPublishingReassertWins() async {
         let call = RejoinHarness()
         #expect(await call.join(cameraOff: false))

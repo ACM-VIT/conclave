@@ -585,6 +585,10 @@ enum LocalVideoMirrorPolicy {
         isFront && preference
     }
 
+    static func flipsSystemPreview(isFront: Bool, preference: Bool) -> Bool {
+        isFront && !preference
+    }
+
     static let mirrorsSentStream = false
 }
 

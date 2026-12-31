@@ -203,6 +203,7 @@
   "server/transcript/rtp.ts",
   "server/transcript/sfuTranscriptRelay.ts",
   "server/transcript/workerClient.ts",
+  "server/waitingRoom.ts",
   "server/webcamCodecPolicy.ts",
   "server/webcamReceiverCapacityProof.ts",
   "server/webcamTopLayerDemand.ts",

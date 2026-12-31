@@ -5,7 +5,9 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
+import { CARD_BEFORE_JOINING } from "./support/join-card";
 import { clearRejoinIntent, readRejoinIntent, saveRejoinIntent } from "../src/app/lib/rejoin-intent";
+import { writeMirrorMyVideo } from "../src/app/lib/mirror-my-video";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
 
 vi.mock("@/lib/auth-client", () => ({
@@ -49,7 +51,7 @@ const failure = (name: string) => Object.assign(new Error(name), { name });
 function openTrack(kind: Kind, deviceId: string) {
   const track = new browser.MediaStreamTrack(PropertySymbol.illegalConstructor);
   track[PropertySymbol.kind] = kind;
-  Object.assign(track, { getSettings: () => ({ deviceId }) });
+  Object.assign(track, { getSettings: () => ({ deviceId, facingMode: deviceId === "cam-rear" ? "environment" : undefined }) });
   tracks.push(track as unknown as MediaStreamTrack);
   return track as unknown as MediaStreamTrack;
 }
@@ -152,10 +154,9 @@ function Meeting() {
         roomId={ROOM.roomId}
         onRoomIdChange={noop}
         onJoinRoom={() => setInCall(true)}
-        isLoading={false}
+        {...CARD_BEFORE_JOINING}
         user={{ id: "member", name: "Sam" }}
         userEmail=""
-        connectionState="disconnected"
         isAdmin={false}
         enableRoomRouting
         forceJoinOnly={false}
@@ -240,6 +241,29 @@ const releaseCaptures = async () => {
   await act(async () => waiting.forEach((release) => release()));
   await settle();
 };
+
+const isPictureMirrored = () => container.querySelector("video")!.classList.contains("scale-x-[-1]");
+
+it("shows my picture the way I last chose, before the first call and after it", async () => {
+  await openCard();
+  await click(TURN_ON.video);
+  expect(isPictureMirrored()).toBe(true);
+
+  await click("Join");
+  writeMirrorMyVideo(false);
+  await click("Leave call");
+  await click(TURN_ON.video);
+  expect(isPictureMirrored()).toBe(false);
+});
+
+it("shows a rear camera as it is", async () => {
+  plugged.video = ["cam-a", "cam-rear"];
+  await openCard();
+  await click(TURN_ON.video);
+  expect(isPictureMirrored()).toBe(true);
+  await pick("video", "cam-rear");
+  expect(isPictureMirrored()).toBe(false);
+});
 
 describe.each([
   ["video", "cam-b", "cam-a"],

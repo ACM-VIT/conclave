@@ -129,7 +129,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const showPage = () => painter.say({ type: "size", ...PAGE });
+const showPage = (size = PAGE) => painter.say({ type: "size", ...size });
 
 describe("pictures", () => {
   it("hands each frame to the painter and reports only what the painter drew", async () => {
@@ -159,6 +159,15 @@ describe("pictures", () => {
     showPage();
     expect(shown()).toEqual({ left: 0, top: FIT_TOP, scale: FIT });
     expect(told.filter(({ type }) => type === "shown")).toHaveLength(1);
+  });
+
+  it("tells the app the new size of the page when it changes", () => {
+    showPage();
+    showPage({ width: 390, height: 700 });
+    expect(told.filter(({ type }) => type === "shown")).toEqual([
+      { type: "shown", ...PAGE },
+      { type: "shown", width: 390, height: 700 },
+    ]);
   });
 
   it("asks for a page as sharp as the screen before the first picture", () => {

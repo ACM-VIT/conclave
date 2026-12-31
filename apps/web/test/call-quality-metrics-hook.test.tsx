@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConnectionState,
   Producer,
-  ReconnectRecoveryStatus,
+  ReconnectRecoveryPhase,
   Transport,
   VideoQuality,
 } from "../src/app/lib/types";
@@ -63,7 +63,7 @@ const fakeCameraProducer = () => ({
 
 type HarnessProps = {
   state: ConnectionState;
-  reconnect?: ReconnectRecoveryStatus | null;
+  reconnect?: ReconnectRecoveryPhase | null;
   admittedAt?: number | null;
   reconnectInFlight?: boolean;
 };
@@ -84,7 +84,7 @@ const mount = (consumer: ReturnType<typeof fakeConsumerTransport> = fakeConsumer
     useCallQualityMetrics({
       connectionState: state,
       meetError: null,
-      reconnectRecoveryStatus: reconnect,
+      reconnectPhase: reconnect,
       reconnectInFlight,
       admittedAt,
       participantCount: 2,
@@ -103,16 +103,6 @@ const mount = (consumer: ReturnType<typeof fakeConsumerTransport> = fakeConsumer
 
 const capturedSummary = () =>
   telemetryMock.capture.mock.calls.find(([name]) => name === "call_summary")?.[1];
-
-const gaveUp: ReconnectRecoveryStatus = {
-  phase: "failed",
-  attempt: 8,
-  maxAttempts: 8,
-  message: "Could not reconnect after several attempts.",
-  lastError: "Connection timed out",
-  retryAt: null,
-  updatedAt: 0,
-};
 
 beforeEach(() => {
   telemetryMock.enabled = true;
@@ -196,7 +186,7 @@ describe("useCallQualityMetrics", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     await render({ state: "reconnecting" });
     await vi.advanceTimersByTimeAsync(20_000);
-    await render({ state: "error", reconnect: gaveUp });
+    await render({ state: "error", reconnect: "failed" });
 
     expect(capturedSummary()).toMatchObject({
       end_reason: "reconnect_failed",

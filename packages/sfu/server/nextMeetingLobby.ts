@@ -2,6 +2,7 @@ import type { Socket } from "socket.io";
 import type { WaitingRequest } from "../config/classes/Room.js";
 import { isGuestUserKey } from "./identity.js";
 import type { SfuState } from "./state.js";
+import { tellWaitingAlone } from "./waitingRoom.js";
 
 // What someone still knocking is told when the meeting they knock on ends.
 // Older apps match "no one to let you in".
@@ -94,10 +95,7 @@ export const waitForNextMeeting = (
     waiting.map((guest) => ({ ...guest, retryAt, reconnectUntil: null })),
   );
   for (const guest of waiting) {
-    guest.socket.emit("waitingRoomStatus", {
-      message: MEETING_ENDED_WHILE_WAITING,
-      roomId: room.id,
-    });
+    tellWaitingAlone(guest.socket, room.id, MEETING_ENDED_WHILE_WAITING);
   }
 };
 

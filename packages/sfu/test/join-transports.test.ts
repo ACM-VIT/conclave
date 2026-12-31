@@ -13,7 +13,7 @@ import { registerTransportHandlers } from "../server/socket/handlers/transportHa
 import { createSfuState } from "../server/state.js";
 import { getOrCreateWebinarRoomConfig } from "../server/webinar.js";
 
-type TransportAnswer = { id: string; producerIds: { audio: string; video: string } };
+type TransportAnswer = { id: string; iceCandidates: { ip: string; address: string }[]; producerIds: { audio: string; video: string } };
 type Answer = {
   error?: string;
   status?: string;
@@ -189,6 +189,14 @@ describe("a join that asks for its transports", () => {
     finish();
     await vi.waitFor(() => expect(late[0]?.closed).toBe(true));
     expect(person.context.currentClient?.consumerTransport ?? null).toBeNull();
+  });
+
+  it("names each address the way phones read it and the way browsers do", async () => {
+    const person = openRoom().host();
+    const { transports } = await person.ask("joinRoom", { roomId: "room", transports: { producer: true } });
+    const candidates = transports?.producer?.iceCandidates ?? [];
+    expect(candidates).not.toHaveLength(0);
+    for (const { ip, address } of candidates) expect({ ip, address }).toEqual({ ip: "127.0.0.1", address: "127.0.0.1" });
   });
 
   it("still lets the person in when the transports cannot be made", async () => {

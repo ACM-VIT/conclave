@@ -1,6 +1,7 @@
 import { readAiEnvironment } from "@conclave/ai/models";
 import { parseGuestJoinClaims } from "@conclave/meeting-core/guest-join-claims";
 import { joinTransportsRequestSchema } from "@conclave/meeting-core/join-transports";
+import { ASKED_TOO_OFTEN_ERROR } from "@conclave/meeting-core/waiting-room";
 import { Admin } from "../../../config/classes/Admin.js";
 import { Client } from "../../../config/classes/Client.js";
 import type { Room, WaitingRequest } from "../../../config/classes/Room.js";
@@ -43,6 +44,7 @@ import {
   lobbyGuestOf,
   resumeNextMeetingLobby,
 } from "../../nextMeetingLobby.js";
+import { tellStartedWaiting, tellWaitingAlone } from "../../waitingRoom.js";
 import type { RoomEnding } from "../../roomEndings.js";
 import { ROOM_OPEN_DEADLINE_MS } from "../../joinDeadlines.js";
 import {
@@ -675,10 +677,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           // lobby, which nothing took them out of.
           const keepWaiting = (): boolean => {
             if (!parked || parkedChannelId !== roomChannelId) return false;
-            socket.emit("waitingRoomStatus", {
-              message: MEETING_ENDED_WHILE_WAITING,
-              roomId,
-            });
+            tellWaitingAlone(socket, roomId, MEETING_ENDED_WHILE_WAITING);
             respond(callback, {
               roomId,
               rtpCapabilities: { codecs: [], headerExtensions: [] },
@@ -1281,6 +1280,13 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           return;
         }
         if (
+          waitingReason && needsReadmission && !room.pendingClients.has(userKey) &&
+          !room.mayAskAgain(userKey, guestProof, guestLink, Date.now())
+        ) {
+          respond(callback, { error: ASKED_TOO_OFTEN_ERROR });
+          return;
+        }
+        if (
           !waitingReason &&
           !isWebinarAttendeeJoin &&
           !hasPrivilegedJoinAccess &&
@@ -1323,14 +1329,7 @@ export const registerJoinRoomHandler = (context: ConnectionContext): void => {
           context.pendingRoomChannelId = roomChannelId;
           context.pendingUserKey = userKey;
 
-          if (waitingReason === "locked") {
-            socket.emit("waitingRoomStatus", {
-              message: "This meeting is locked. Waiting for the host to let you in.",
-              roomId,
-            });
-          } else if (!room.hasActiveAdmin()) {
-            socket.emit("waitingRoomStatus", { message: "No one to let you in.", roomId });
-          }
+          tellStartedWaiting(room, socket, waitingReason);
 
           publishLobby(room, waitingReason === "locked" ? { reason: "locked" } : undefined);
 

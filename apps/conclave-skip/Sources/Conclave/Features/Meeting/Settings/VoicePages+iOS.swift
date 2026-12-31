@@ -53,7 +53,8 @@ struct SettingsVoicePage<Route: Hashable>: View {
         }
         .formStyle(.grouped)
         .task {
-            settings.setStandardVoices(TtsSpeaker.standardVoiceOptions())
+            let voices = await TtsSpeaker.loadStandardVoiceOptions()
+            if !Task.isCancelled { settings.setStandardVoices(voices) }
         }
         .confirmationDialog(ConclaveStrings.text("Delete Your Voice?"), isPresented: $confirmDelete, titleVisibility: .visible) {
             Button(ConclaveStrings.text("Delete"), role: .destructive) { settings.deletePersonalVoice() }

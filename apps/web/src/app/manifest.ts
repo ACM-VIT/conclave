@@ -1,4 +1,5 @@
 import type { MetadataRoute } from "next";
+import { APPLE_TOUCH_ICON_URL, FAVICON_URL } from "@/lib/site-icons";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -11,12 +12,12 @@ export default function manifest(): MetadataRoute.Manifest {
     theme_color: "#131316",
     icons: [
       {
-        src: "/favicon.svg",
+        src: FAVICON_URL,
         sizes: "any",
         type: "image/svg+xml",
       },
       {
-        src: "/apple-touch-icon.svg",
+        src: APPLE_TOUCH_ICON_URL,
         sizes: "any",
         type: "image/svg+xml",
       },

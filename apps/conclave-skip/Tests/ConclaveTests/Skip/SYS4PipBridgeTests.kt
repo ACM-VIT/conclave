@@ -1,6 +1,7 @@
 package conclave.module
 
 import android.content.Intent
+import android.graphics.Point
 import android.graphics.Rect
 import android.util.Rational
 import android.view.KeyEvent
@@ -24,6 +25,8 @@ class SYS4PipBridgeTests {
         private val english = mapOf(
             "stg_pip_mute" to "Mute",
             "stg_pip_unmute" to "Unmute",
+            "stg_pip_camera_on" to "Turn camera on",
+            "stg_pip_camera_off" to "Turn camera off",
             "ds_leave_call" to "Leave call",
             "stg_pip_muted" to "Muted",
             "sys_pip_reconnecting" to "Reconnecting…",
@@ -54,7 +57,7 @@ class SYS4PipBridgeTests {
         session: Int = 3,
     ): CallPresenceSnapshot = CallPresenceSnapshot(
         revision = 1, presenceSession = session, callSession = 1, phase = phase, title = "lily-zoro-iris",
-        roomId = "lily-zoro-iris", joinedAtMillis = 1_000.0, isMuted = isMuted, isCameraOn = false, isPresenting = false,
+        roomId = "lily-zoro-iris", joinedAtMillis = 1_000.0, isMuted = isMuted, isCameraOn = false, isAudioOnly = false, isPresenting = false,
         isAttendee = isAttendee, surface = CallSystemSurfaceKind.none, surfaceStatus = CallSurfaceStatus.inactive,
         interruption = AudioInterruptionKind.none, pip = PipAvailability.eligible, isInPictureInPicture = false,
         pipTarget = pipTarget, keepsScreenAwake = true, proximityArmed = false, cameraContinuesInBackground = false,
@@ -65,13 +68,13 @@ class SYS4PipBridgeTests {
     @Config(sdk = [33])
     fun paramsCarryTheTargetAspectRectAbsoluteActionsAndTheApi33TitleAndSubtitle() {
         val context = RuntimeEnvironment.getApplication()
-        val model = PipParamsPolicy.params(snapshot = snapshot(isMuted = true, pipTarget = target), availability = PipAvailability.eligible)
+        val model = PipParamsPolicy.params(snapshot = snapshot(isMuted = true, pipTarget = target), availability = PipAvailability.eligible, canUseCamera = true, current = null)
         val resolver = RecordingResolver()
         val params = PipManager.buildParams(context, model, resolver)
         assertEquals(Rational(9, 16), params.aspectRatio)
         assertEquals(Rect(0, 100, 360, 740), params.sourceRectHint)
-        assertEquals(listOf("Unmute", "Leave call"), params.actions.map { it.title.toString() })
-        assertEquals(listOf("conclave_mic_off_fill1", "conclave_call_end_fill1"), resolver.drawables)
+        assertEquals(listOf("Unmute", "Turn camera on", "Leave call"), params.actions.map { it.title.toString() })
+        assertEquals(listOf("conclave_mic_off_fill1", "conclave_videocam_off_fill1", "conclave_call_end_fill1"), resolver.drawables)
         assertEquals("lily-zoro-iris", params.title?.toString())
         assertEquals("Muted", params.subtitle?.toString())
         assertTrue(params.isAutoEnterEnabled)
@@ -85,29 +88,54 @@ class SYS4PipBridgeTests {
 
     @Test
     @Config(sdk = [33])
-    fun attendeesGetOnlyLeaveWideFramesClampAndNoFrameKeepsSixteenByNine() {
+    fun attendeesGetOnlyLeaveASharedPictureKeepsRoomForItsLabelAndNoPictureIsSquare() {
         val context = RuntimeEnvironment.getApplication()
         val attendee = RecordingResolver()
         val attendeeParams = PipManager.buildParams(context,
-            PipParamsPolicy.params(snapshot = snapshot(isMuted = true, isAttendee = true), availability = PipAvailability.eligible), attendee)
+            PipParamsPolicy.params(snapshot = snapshot(isMuted = true, isAttendee = true), availability = PipAvailability.eligible, canUseCamera = true, current = null), attendee)
         assertEquals(listOf("Leave call"), attendeeParams.actions.map { it.title.toString() })
         assertEquals(listOf("conclave_call_end_fill1"), attendee.drawables)
         assertNull(attendeeParams.subtitle)
 
         val wide = PipTargetFrame(slotId = "share:r2", left = 0.0, top = 0.0, right = 900.0, bottom = 300.0, videoWidth = 900, videoHeight = 300)
         val wideParams = PipManager.buildParams(context,
-            PipParamsPolicy.params(snapshot = snapshot(pipTarget = wide), availability = PipAvailability.eligible), RecordingResolver())
-        assertEquals(Rational(239, 100), wideParams.aspectRatio)
+            PipParamsPolicy.params(snapshot = snapshot(pipTarget = wide), availability = PipAvailability.eligible, canUseCamera = true, current = null), RecordingResolver())
+        assertEquals(Rational(2000, 907), wideParams.aspectRatio)
 
         val fallback = Rect(0, 0, 1080, 2340)
         val bare = PipManager.buildParams(context,
-            PipParamsPolicy.params(snapshot = snapshot(phase = CallPresencePhase.recovering), availability = PipAvailability.suppressed),
+            PipParamsPolicy.params(snapshot = snapshot(phase = CallPresencePhase.recovering), availability = PipAvailability.suppressed, canUseCamera = false, current = null),
             RecordingResolver(), fallbackRect = fallback)
-        assertEquals(Rational(16, 9), bare.aspectRatio)
+        assertEquals(Rational(1, 1), bare.aspectRatio)
         assertEquals(fallback, bare.sourceRectHint)
         assertEquals("Reconnecting…", bare.subtitle?.toString())
 
         assertFalse(bare.isAutoEnterEnabled)
+    }
+
+    @Test
+    @Config(sdk = [34])
+    fun theWindowPositionTheSystemAddsIsTakenOffTheRectangleTheCallGrowsBackOutOf() {
+        val model = PipParamsPolicy.params(snapshot = snapshot(pipTarget = target), availability = PipAvailability.active, canUseCamera = true,
+            current = null)
+        val params = PipManager.buildParams(RuntimeEnvironment.getApplication(), model, RecordingResolver(), addedOrigin = Point(571, 1396))
+        val stored = Rect(params.sourceRectHint)
+        stored.offset(571, 1396)
+        assertEquals(Rect(0, 100, 360, 740), stored)
+    }
+
+    @Test
+    @Config(sdk = [33])
+    fun theCameraActionIsLeftOutWhenTheSystemHasRoomForTwoOrTheCameraIsNotAllowed() {
+        val context = RuntimeEnvironment.getApplication()
+        val allowed = PipParamsPolicy.params(snapshot = snapshot(), availability = PipAvailability.eligible, canUseCamera = true, current = null)
+        val two = PipManager.buildParams(context, allowed, RecordingResolver(), actionLimit = 2)
+        assertEquals(listOf("Mute", "Leave call"), two.actions.map { it.title.toString() })
+        val three = PipManager.buildParams(context, allowed, RecordingResolver(), actionLimit = 3)
+        assertEquals(listOf("Mute", "Turn camera on", "Leave call"), three.actions.map { it.title.toString() })
+
+        val refused = PipParamsPolicy.params(snapshot = snapshot(), availability = PipAvailability.eligible, canUseCamera = false, current = null)
+        assertEquals(listOf("Mute", "Leave call"), PipManager.buildParams(context, refused, RecordingResolver()).actions.map { it.title.toString() })
     }
 
     @Test
@@ -193,15 +221,18 @@ class SYS4PipBridgeTests {
         val mute = shadowOf(PipManager.actionIntent(context, PipActionKind.mute, 7))
         val unmute = shadowOf(PipManager.actionIntent(context, PipActionKind.unmute, 7))
         val leave = shadowOf(PipManager.actionIntent(context, PipActionKind.leave, 7))
+        val cameraOn = shadowOf(PipManager.actionIntent(context, PipActionKind.cameraOn, 7))
+        val cameraOff = shadowOf(PipManager.actionIntent(context, PipActionKind.cameraOff, 7))
         assertEquals(PipManager.ACTION_PIP_MUTE, mute.savedIntent.action)
         assertEquals(PipManager.ACTION_PIP_UNMUTE, unmute.savedIntent.action)
         assertEquals(PipManager.ACTION_PIP_LEAVE, leave.savedIntent.action)
-        for (pending in listOf(mute, unmute, leave)) {
+        for (pending in listOf(mute, unmute, cameraOn, cameraOff, leave)) {
             assertEquals(7, pending.savedIntent.getIntExtra(CallActionDispatcher.EXTRA_PRESENCE_SESSION, -1))
             assertEquals(CallActionReceiver::class.java.name, pending.savedIntent.component?.className)
             assertFalse(pending.requestCode in 10..13)
         }
-        assertEquals(3, setOf(mute.requestCode, unmute.requestCode, leave.requestCode).size)
+        assertEquals(5, setOf(mute, unmute, cameraOn, cameraOff, leave).map { it.requestCode }.toSet().size)
+        assertEquals(5, setOf(mute, unmute, cameraOn, cameraOff, leave).map { it.savedIntent.action }.toSet().size)
     }
 
     @Test
@@ -218,6 +249,8 @@ class SYS4PipBridgeTests {
         assertEquals(SystemCommandResult.dispatched, CallActionDispatcher.lastResult)
         assertEquals(SystemCallSource.pictureInPicture, commands.last().source)
         assertEquals(SystemCallCommandKind.mute, commands.last().kind)
+        assertTrue(PipManager.handleActionIntent(Intent(PipManager.ACTION_PIP_CAMERA_ON).putExtra(CallActionDispatcher.EXTRA_PRESENCE_SESSION, first)))
+        assertEquals(SystemCallCommandKind.cameraOn, commands.last().kind)
 
         presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.home, roomLabel = "lily-zoro-iris"))
         presence.apply(CallPresenceInputs.make(callSession = 2, sessionPhase = MeetingPhaseKind.entering, roomLabel = "lily-zoro-iris", isMuted = false))
@@ -265,13 +298,14 @@ class SYS4PipBridgeTests {
         assertEquals(PipAspect(width = 9, height = 16), PipParamsPolicy.aspect(width = 720, height = 1280))
         assertEquals(PipAspect.widest, PipParamsPolicy.aspect(width = 900, height = 300))
         assertEquals(PipAspect.standard, PipParamsPolicy.aspect(width = 0, height = 0))
-        assertEquals(PipSourceRect(left = 0, top = 100, right = 360, bottom = 740), PipParamsPolicy.sourceRect(target))
-        assertEquals(listOf(PipActionKind.unmute, PipActionKind.leave), PipParamsPolicy.actions(isMuted = true, isAttendee = false).toList())
+        assertEquals(PipSourceRect(left = 0, top = 100, right = 360, bottom = 740), PipShapePolicy.sourceRect(target, shape = PipAspect(width = 9, height = 16)))
+        assertEquals(listOf(PipActionKind.unmute, PipActionKind.cameraOff, PipActionKind.leave),
+            PipParamsPolicy.actions(isMuted = true, isCameraOn = true, canUseCamera = true, isAttendee = false).toList())
         assertEquals(PipAvailability.suppressed, PipAvailabilityPolicy.availability(isSupported = true, isAllowedByUser = true,
             isSuppressed = true, isActive = false, phase = CallPresencePhase.live))
         assertEquals(PipMinimizeAction.moveTaskToBack, PipEntryPolicy.minimize(availability = PipAvailability.disabledByUser))
         assertEquals("aspect=9:16 rect=0,100,360,740 autoEnter=1", PipParamsPolicy.readout(
-            PipParamsPolicy.params(snapshot = snapshot(pipTarget = target), availability = PipAvailability.eligible)))
+            PipParamsPolicy.params(snapshot = snapshot(pipTarget = target), availability = PipAvailability.eligible, canUseCamera = true, current = null)))
         assertFalse(ExternalHandoffPolicy.suppressesAutoEnter(ExternalHandoffKind.systemSettings))
         assertEquals(ExternalHandoffKind.webLink, ExternalHandoffPolicy.kind(url = "https://example.com"))
         assertTrue(CameraContinuityPolicy.continuesInBackground(isCameraOn = true, multitaskingCameraAccessEnabled = false,
@@ -282,8 +316,9 @@ class SYS4PipBridgeTests {
             targetSlotId = "p:r1", videoWidth = 0, videoHeight = 0, anchorRevision = 1).toList())
         assertEquals(listOf(PipLifetimeAction.attachSink), machine.sceneChanged(PipScenePhase.inactive).toList())
         assertEquals(listOf(PipLifetimeAction.suspendFeedback), machine.pictureInPictureStarted().toList())
-        assertEquals(listOf(PipLifetimeAction.stopPictureInPicture, PipLifetimeAction.restoreCall),
+        assertEquals(listOf(PipLifetimeAction.restoreCall, PipLifetimeAction.awaitSystemRestore),
             machine.sceneChanged(PipScenePhase.active).toList())
+        assertEquals(listOf(PipLifetimeAction.stopPictureInPicture), machine.ownStopDue().toList())
         assertEquals(listOf(PipLifetimeAction.disableAutomaticStart, PipLifetimeAction.stopPictureInPicture,
             PipLifetimeAction.resumeFeedback, PipLifetimeAction.detachSink, PipLifetimeAction.releaseController),
             machine.presenceChanged(phase = CallPresencePhase.ending, targetSlotId = "p:r1", videoWidth = 0, videoHeight = 0,
