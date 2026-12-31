@@ -424,6 +424,7 @@ final class TranscriptState {
     @ObservationIgnored var onCaptionChanged: ((CaptionLine) -> Void)? = nil
     @ObservationIgnored var onCaptionsReplaced: (([CaptionLine]) -> Void)? = nil
     @ObservationIgnored private var captionSequences: [String: Int] = [:]
+    @ObservationIgnored private var captionLines: [String: CaptionLine] = [:]
 
     var phase: LiveNotesPhase {
         TranscriptPhasePolicy.phase(sessionStatus: sessionStatus, hasSnapshot: hasSessionSnapshot, failedAttempts: failedAttempts,
@@ -736,8 +737,13 @@ final class TranscriptState {
 
     private func publishCaption(_ segment: TranscriptSegmentModel) {
         let speaker = CaptionLinePolicy.speakerId(segment)
-        if let shown = captionSequences[speaker], segment.sequence < shown { return }
+        let line = CaptionLinePolicy.line(from: segment)
+        if let shown = captionSequences[speaker] {
+            if segment.sequence < shown { return }
+            if segment.sequence == shown && captionLines[speaker] == line { return }
+        }
         captionSequences[speaker] = segment.sequence
+        captionLines[speaker] = line
         var isNewest = true
         for sequence in captionSequences.values {
             if sequence > segment.sequence { isNewest = false }
@@ -754,10 +760,13 @@ final class TranscriptState {
         }
         let heard = captionSequences
         captionSequences = [:]
+        captionLines = [:]
         var lines: [CaptionLine] = []
         for (speaker, segment) in newest {
+            let line = CaptionLinePolicy.line(from: segment)
             captionSequences[speaker] = segment.sequence
-            if segment.sequence >= heard[speaker] ?? segment.sequence { lines.append(CaptionLinePolicy.line(from: segment)) }
+            captionLines[speaker] = line
+            if segment.sequence >= heard[speaker] ?? segment.sequence { lines.append(line) }
         }
         onCaptionsReplaced?(lines)
     }
