@@ -18,7 +18,6 @@ final class LocalPreviewController {
     private(set) var scopedStartCount = 0
     private(set) var scopedStopCount = 0
 
-    private(set) var mirrorsSelfView = true
     private var scopedReopenedLatch = false
 
     private(set) var machine = LocalPreviewMachine.initial
@@ -153,12 +152,6 @@ final class LocalPreviewController {
     func releaseScopedPreviewForCallCamera() {
         guard isScopedPreviewActive else { return }
         handOffToCall()
-        publish()
-    }
-
-    func setMirrorPreference(_ on: Bool) {
-        guard on != mirrorsSelfView else { return }
-        mirrorsSelfView = on
         publish()
     }
 

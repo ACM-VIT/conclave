@@ -56,6 +56,7 @@ interface VideoEffectsPanelProps {
   effects: VideoEffectsState;
   onEffectsChange: Dispatch<SetStateAction<VideoEffectsState>>;
   localStream: MediaStream | null;
+  mirrorLocalPreview: boolean;
   isCameraOff: boolean;
   status: VideoEffectsRuntimeStatus;
   error: string | null;
@@ -379,6 +380,7 @@ function Section({
 
 function VideoEffectsPreview({
   stream,
+  isMirrored,
   isCameraOff,
   hasLiveVideo,
   className,
@@ -391,6 +393,7 @@ function VideoEffectsPreview({
   onStopPreview,
 }: {
   stream: MediaStream | null;
+  isMirrored: boolean;
   isCameraOff: boolean;
   hasLiveVideo: boolean;
   className: string;
@@ -441,9 +444,9 @@ function VideoEffectsPreview({
         autoPlay
         muted
         playsInline
-        className={`absolute inset-0 h-full w-full scale-x-[-1] object-cover ${
+        className={`absolute inset-0 h-full w-full object-cover ${
           shouldShowVideo ? "" : "hidden"
-        }`}
+        } ${isMirrored ? "scale-x-[-1]" : ""}`}
       />
       {!shouldShowVideo ? (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-[10px] px-[12px] text-center">
@@ -542,6 +545,7 @@ export default function VideoEffectsPanel({
   effects,
   onEffectsChange,
   localStream,
+  mirrorLocalPreview,
   isCameraOff,
   status,
   error,
@@ -1016,6 +1020,7 @@ export default function VideoEffectsPanel({
               : "mx-4 aspect-video shrink-0 rounded-xl"
           }
           stream={localStream}
+          isMirrored={mirrorLocalPreview}
           isCameraOff={isCameraOff}
           hasLiveVideo={hasLiveVideo}
           onToggleCamera={onToggleCamera}
