@@ -20,6 +20,9 @@ There is one owner of the live tracks at any time, and an entry that stops hands
 3. Only wanted tracks go back: a device turned off while waiting is stopped, and a capture still pending at that moment is dropped. A noise-cancelled microphone goes back as its source track, and the processed copy is stopped.
 4. Being removed, the room ending and the room closing still release everything through `releaseAllCaptures`. The person is not trying to get in any more.
 5. With no card on the page to take them, `returnCaptures` stops the tracks. A hand-back can never leave a camera on with nothing showing it.
+6. The meeting's camera session lets go of those tracks (`handOver`) before its choices are released, because releasing them stops every camera the session still owns.
+7. An entry that handed its tracks back is over. A network that returns or a focused window does not pick it up again.
+8. Effects run once. The card's own effects stop when the meeting's are ready, and start fresh when the camera comes back.
 
 ## Consequences
 
@@ -39,6 +42,7 @@ There is one owner of the live tracks at any time, and an entry that stops hands
 ## Code
 
 - `apps/web/src/app/lib/media-captures.ts`: `returnCaptures`, `onCapturesReturned`, `releaseAllCaptures`
+- `apps/web/src/app/lib/camera-session.ts`: `handOver`
 - `apps/web/src/app/hooks/useMeetSocket.ts`: `capturesInUse`, `abandonEntry`, `returnLocalMedia`, `refuseEntry`
 - `apps/web/src/app/components/JoinScreen.tsx`: `takeBackPreview`, `meetingMedia`
 - `apps/web/test/join-card-hand-back.test.tsx`: one capture and the same tracks after a "no", a cancel and a refusal
