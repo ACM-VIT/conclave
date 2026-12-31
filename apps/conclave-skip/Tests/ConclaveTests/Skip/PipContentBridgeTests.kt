@@ -84,7 +84,7 @@ class PipContentBridgeTests {
         stage.apply(call(sharer = "leo", shareVideoKey = "screen"))
         assertEquals("Maya", words())
 
-        stage.pip.pictureReady(slotId = "share:leo")
+        stage.pip.pictureReady(slotId = "share:leo", videoKey = stage.pip.nextVideoKey)
         assertEquals("[ds_is_presenting]", words())
     }
 

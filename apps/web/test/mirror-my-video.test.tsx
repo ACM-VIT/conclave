@@ -142,8 +142,8 @@ const drawnScale = async ({ mirrorLocalPreview, share }: { mirrorLocalPreview: b
     translate: () => {},
     scale: (x: number) => { scale *= x; },
     drawImage: () => drawn.push(scale),
-    measureText: () => { drawn.push(scale); return { width: 10 }; },
-    fillRect: () => {}, beginPath: () => {}, roundRect: () => {}, fill: () => {}, fillText: () => {},
+    measureText: () => ({ width: 10 }),
+    fillRect: () => {}, beginPath: () => {}, roundRect: () => {}, fill: () => {}, fillText: () => drawn.push(scale),
   };
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
   Object.assign(HTMLCanvasElement.prototype, { captureStream: () => Object.assign(new MediaStream(), { getTracks: () => [] }) });

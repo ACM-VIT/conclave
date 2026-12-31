@@ -10,11 +10,11 @@ struct SYS4PipPoliciesTests {
         PipTargetFrame(slotId: slotId, left: left, top: top, right: right, bottom: bottom, videoWidth: width, videoHeight: height)
     }
 
-    static func snapshot(phase: CallPresencePhase = .live, isMuted: Bool = false, isAttendee: Bool = false,
+    static func snapshot(phase: CallPresencePhase = .live, isMuted: Bool = false, isAttendee: Bool = false, isAudioOnly: Bool = false,
                          target: PipTargetFrame? = nil, title: String = "lily-zoro-iris", session: Int = 3) -> CallPresenceSnapshot {
         CallPresenceSnapshot(
             revision: 1, presenceSession: session, callSession: 1, phase: phase, title: title, roomId: title,
-            joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: false, isPresenting: false, isAttendee: isAttendee,
+            joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: false, isAudioOnly: isAudioOnly, isPresenting: false, isAttendee: isAttendee,
             surface: .none, surfaceStatus: .inactive, interruption: .none, pip: .eligible, isInPictureInPicture: false,
             pipTarget: target, keepsScreenAwake: true, proximityArmed: false, cameraContinuesInBackground: false,
             endReason: .none
@@ -42,6 +42,15 @@ struct SYS4PipPoliciesTests {
         #expect(PipShapePolicy.sourceRect(nil, shape: .square) == nil)
         #expect(laidOut.hasBounds && laidOut.hasVideoSize && !laidOut.isShare)
         #expect(Self.frame("share:r2").isShare)
+    }
+
+    @Test func audioOnlyModeOffersNoCameraButtonInTheWindow() {
+        func actions(isAudioOnly: Bool) -> [PipActionKind] {
+            PipParamsPolicy.params(snapshot: Self.snapshot(isAudioOnly: isAudioOnly), availability: .eligible, canUseCamera: true,
+                                   current: nil).actions
+        }
+        #expect(actions(isAudioOnly: false) == [.mute, .cameraOn, .leave])
+        #expect(actions(isAudioOnly: true) == [.mute, .leave])
     }
 
     @Test func paramsComeFromTheSnapshotAndItsTargetFrame() {

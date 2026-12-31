@@ -37,7 +37,7 @@ struct SYS5ProximityTests {
                          keepsScreenAwake: Bool = true, proximityArmed: Bool = false, revision: Int = 1) -> CallPresenceSnapshot {
         CallPresenceSnapshot(
             revision: revision, presenceSession: 1, callSession: 1, phase: phase, title: "lily-zoro-iris",
-            roomId: "lily-zoro-iris", joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: isCameraOn, isPresenting: false,
+            roomId: "lily-zoro-iris", joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: isCameraOn, isAudioOnly: false, isPresenting: false,
             isAttendee: false, surface: .none, surfaceStatus: .inactive, interruption: .none, pip: .eligible,
             isInPictureInPicture: false, pipTarget: nil, keepsScreenAwake: keepsScreenAwake, proximityArmed: proximityArmed,
             cameraContinuesInBackground: false, endReason: .none

@@ -310,7 +310,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
             overlayState.update(hasPicture: lane.hasPicture)
             refreshShape()
         } else if lane.hasPicture {
-            stage?.pip.pictureReady(slotId: lane.choice.slotId)
+            stage?.pip.pictureReady(slotId: lane.choice.slotId, videoKey: lane.videoKey)
         }
     }
 

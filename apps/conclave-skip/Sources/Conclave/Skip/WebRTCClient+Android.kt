@@ -6045,8 +6045,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun adoptOwnerOutputTarget(deviceId: String) {
-        val trimmed = deviceId.trim()
-        selectedAudioOutputDeviceId = if (trimmed.isEmpty()) null else trimmed
+        val adopted = deviceId.trim().ifEmpty { null }
+        if (adopted == selectedAudioOutputDeviceId) return
+        selectedAudioOutputDeviceId = adopted
+        requestCallAudioRoute()
     }
 
     private fun ensureRouteOwnerAttached() {

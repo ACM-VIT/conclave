@@ -216,7 +216,8 @@ internal class CallAudioRouter(
     private fun place(target: AudioDeviceInfo?, request: CallAudioRouteRequest, reading: CallAudioRouteReading): Boolean {
         val now = SystemClock.uptimeMillis()
         val ask = asks.getOrPut(CallRouteDevices.key(target)) { Ask() }
-        if (CallRouteDevices.isSame(reading.current, target)) {
+        val isLeaving = waitingFor != null && !CallRouteDevices.isSame(waitingFor, target)
+        if (CallRouteDevices.isSame(reading.current, target) && !isLeaving) {
             landed(ask, now)
             return false
         }

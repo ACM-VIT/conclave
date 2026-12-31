@@ -1,5 +1,4 @@
 #if os(iOS) && !SKIP
-import Accelerate
 import AVFoundation
 import CoreMedia
 import CoreVideo
@@ -188,29 +187,10 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
         var created: CVPixelBuffer?
         guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &created) == kCVReturnSuccess,
               let target = created else { return nil }
-        CVPixelBufferLockBaseAddress(target, [])
-        defer { CVPixelBufferUnlockBaseAddress(target, []) }
-        guard let lumaBase = CVPixelBufferGetBaseAddressOfPlane(target, 0),
-              let chromaBase = CVPixelBufferGetBaseAddressOfPlane(target, 1) else { return nil }
-        let lumaStride = CVPixelBufferGetBytesPerRowOfPlane(target, 0)
-        let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(target, 1)
-        let luma = lumaBase.assumingMemoryBound(to: UInt8.self)
-        let sourceLumaStride = Int(source.strideY)
-        for row in 0..<height {
-            memcpy(luma + row * lumaStride, source.dataY + row * sourceLumaStride, width)
-        }
-        let chroma = [(source.dataU, source.strideU), (source.dataV, source.strideV)].map { data, stride in
-            vImage_Buffer(data: UnsafeMutableRawPointer(mutating: data), height: vImagePixelCount(source.chromaHeight),
-                          width: vImagePixelCount(source.chromaWidth), rowBytes: Int(stride))
-        }
-        let status = chroma.withUnsafeBufferPointer { planes in
-            var from: [UnsafePointer<vImage_Buffer>?] = planes.indices.map { index in planes.baseAddress.map { $0 + index } }
-            var to: [UnsafeMutableRawPointer?] = [chromaBase, chromaBase + 1]
-            return vImageConvert_PlanarToChunky8(&from, &to, 2, 2, vImagePixelCount(source.chromaWidth), vImagePixelCount(source.chromaHeight),
-                                                 chromaStride, vImage_Flags(kvImageDoNotTile))
-        }
-        guard status == kvImageNoError else { return nil }
-        return target
+        let frame = PlanarFrame(width: width, height: height, luma: .init(data: source.dataY, stride: Int(source.strideY)),
+                                blue: .init(data: source.dataU, stride: Int(source.strideU)),
+                                red: .init(data: source.dataV, stride: Int(source.strideV)))
+        return frame.copy(into: target) ? target : nil
     }
 
     private func pixelBufferPool(width: Int, height: Int) -> CVPixelBufferPool? {

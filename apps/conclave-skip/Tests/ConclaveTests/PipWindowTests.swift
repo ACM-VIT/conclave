@@ -163,9 +163,9 @@ struct PipWindowTests {
         #expect(rig.pip.receivedUserIds == ["maya", "leo"])
         #expect(rig.stage.bindings.binding(for: "p:leo").videoKey == "track:leo")
 
-        rig.pip.pictureReady(slotId: "p:maya")
+        rig.pip.pictureReady(slotId: "p:maya", videoKey: rig.pip.nextVideoKey)
         #expect(rig.pip.shown == choice("maya"))
-        rig.pip.pictureReady(slotId: "p:leo")
+        rig.pip.pictureReady(slotId: "p:leo", videoKey: rig.pip.nextVideoKey)
         #expect(rig.pip.shown == choice("leo") && rig.pip.next.isEmpty && rig.pip.receivedUserIds == ["leo"])
         rig.clock.finish()
     }
@@ -195,7 +195,7 @@ struct PipWindowTests {
         #expect(rig.pip.shown == choice("maya") && rig.pip.next == share)
         for _ in 0..<50 { await Task.yield() }
         #expect(rig.clock.asked.isEmpty, "a slow share leaves the person in the window and never a black one")
-        rig.pip.pictureReady(slotId: "share:maya")
+        rig.pip.pictureReady(slotId: "share:maya", videoKey: rig.pip.nextVideoKey)
         #expect(rig.pip.shown == share)
 
         rig.stage.apply(inputs([you, maya, leo]))
@@ -226,8 +226,22 @@ struct PipWindowTests {
         #expect(told == 1 && rig.pip.shown == choice("maya") && rig.pip.nextVideoKey == "track:share:maya")
         for _ in 0..<50 { await Task.yield() }
         #expect(rig.clock.asked.isEmpty)
-        rig.pip.pictureReady(slotId: mayasShare.slotId)
+        rig.pip.pictureReady(slotId: mayasShare.slotId, videoKey: rig.pip.nextVideoKey)
         #expect(rig.pip.shown == mayasShare && rig.pip.next.isEmpty)
+    }
+
+    @Test func aPictureOfTheOldShareDoesNotOpenTheNewOne() {
+        let rig = Rig()
+        rig.stage.apply(mayaSharesVideo)
+        let oldKey = rig.pip.nextVideoKey
+        let restarted = StageParticipantInput.make(userId: "maya", displayName: "Maya", isLocal: false, isMuted: false,
+                                                   isCameraOff: false, isScreenSharing: true, joinSerial: 1,
+                                                   videoKey: "track:maya", shareVideoKey: "track:share:again")
+        rig.stage.apply(inputs([you, restarted, leo], share: "maya"))
+        rig.pip.pictureReady(slotId: mayasShare.slotId, videoKey: oldKey)
+        #expect(rig.pip.shown == choice("maya") && rig.pip.next == mayasShare)
+        rig.pip.pictureReady(slotId: mayasShare.slotId, videoKey: "track:share:again")
+        #expect(rig.pip.shown == mayasShare)
     }
 
     @Test func whileAShareHasNoPictureTheWindowKeepsFollowingThePeople() async {
@@ -241,7 +255,7 @@ struct PipWindowTests {
         rig.stage.apply(inputs([you, person("maya", isSharing: true, hasShareVideo: false, serial: 1)], share: "maya"))
         #expect(rig.pip.shown == choice("maya") && rig.pip.next == mayasShare, "nobody who left stays in the window")
         rig.stage.apply(inputs([you, person("maya", isSharing: true, serial: 1)], share: "maya"))
-        rig.pip.pictureReady(slotId: mayasShare.slotId)
+        rig.pip.pictureReady(slotId: mayasShare.slotId, videoKey: rig.pip.nextVideoKey)
         #expect(rig.pip.shown == mayasShare)
         rig.clock.finish()
     }
@@ -251,7 +265,7 @@ struct PipWindowTests {
         rig.stage.apply(mayaStartsSharing)
         rig.stage.apply(inputs([you, maya, leo]))
         #expect(rig.pip.shown == choice("maya") && rig.pip.next.isEmpty)
-        rig.pip.pictureReady(slotId: mayasShare.slotId)
+        rig.pip.pictureReady(slotId: mayasShare.slotId, videoKey: rig.pip.nextVideoKey)
         #expect(rig.pip.shown == choice("maya"))
     }
 
@@ -300,7 +314,7 @@ struct PipWindowTests {
 
         rig.stage.setShowsVideoOverActivity(true)
         #expect(rig.pip.shown.isPage && rig.pip.next == choice("maya"))
-        rig.pip.pictureReady(slotId: "p:maya")
+        rig.pip.pictureReady(slotId: "p:maya", videoKey: rig.pip.nextVideoKey)
         #expect(rig.pip.shown == choice("maya"))
         rig.stage.setShowsVideoOverActivity(false)
         #expect(rig.pip.shown.isPage)
@@ -531,6 +545,31 @@ struct PipReceiveTests {
         viewModel.callPresence.reportPictureInPicture(active: false, availability: .eligible)
         #expect(await settle { !pip.isShowing && client.testBandwidthPolicyCalls > calls })
         #expect(viewModel.stage.visibility.isInPip && client.testLastVisibleUserIds == ["maya", "leo"])
+        clock.finish()
+    }
+
+    @Test func aCallThatEndsWhileTheWindowIsOpeningLeavesNothingForTheNextCall() async {
+        let viewModel = call()
+        let client = viewModel.webRTCClient
+        viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .entering, roomLabel: "room"))
+        viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .inCall, roomLabel: "room"))
+        let clock = HandoverClock()
+        viewModel.stage.pip.sleep = { millis in
+            if millis != PipWindowPresenter.arrivalMillis { await clock.sleep(millis) }
+        }
+        viewModel.callPresence.reportPictureInPicture(active: false, availability: .eligible)
+        viewModel.handleAppEnteredBackground()
+        #expect(await settle { clock.asked == [PipWindowPresenter.openingMillis] && viewModel.stage.pip.arrival == nil })
+        viewModel.setPipStashed(true)
+        viewModel.setPipStashed(false)
+        #expect(await settle { client.testLastPausesUnseen })
+
+        let calls = client.testBandwidthPolicyCalls
+        viewModel.deactivateCallPresence()
+        viewModel.setPipStashed(true)
+        viewModel.setPipStashed(false)
+        #expect(await settle { client.testBandwidthPolicyCalls > calls })
+        #expect(!client.testLastPausesUnseen)
         clock.finish()
     }
 

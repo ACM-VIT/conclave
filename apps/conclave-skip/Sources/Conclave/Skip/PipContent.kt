@@ -187,7 +187,7 @@ internal fun PipNextPicture(stage: StagePresenter) {
     if (next.isEmpty || next.isPage) return
     val videoKey = stage.pip.nextVideoKey
     DisposableEffect(next, videoKey) {
-        val sink = FirstPictureSink { stage.pip.pictureReady(slotId = next.slotId) }
+        val sink = FirstPictureSink { stage.pip.pictureReady(slotId = next.slotId, videoKey = videoKey) }
         val attachment = VideoSinkAttachment.attach(stageLiveTrack(next.userId, next.isLocal, next.isShare, videoKey), sink)
         onDispose {
             attachment.detach()

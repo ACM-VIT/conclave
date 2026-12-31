@@ -35,6 +35,7 @@ final class PipWindowPresenter {
 
     static let handoverLimitMillis = 1_500.0
     static let arrivalMillis = 10_000.0
+    static let openingMillis = 2_500.0
     static let mediumPictureShortSide = 480.0
 
     var receivedUserIds: [String] {
@@ -112,8 +113,8 @@ final class PipWindowPresenter {
         onTargetsChanged?()
     }
 
-    func pictureReady(slotId: String) {
-        if next.isEmpty || next.slotId != slotId { return }
+    func pictureReady(slotId: String, videoKey: String) {
+        if next.isEmpty || next.slotId != slotId || nextVideoKey != videoKey { return }
         show(next)
     }
 

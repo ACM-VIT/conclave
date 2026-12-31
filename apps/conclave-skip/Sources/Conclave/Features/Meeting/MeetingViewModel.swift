@@ -9761,6 +9761,7 @@ final class MeetingViewModel {
             isWebinarAttendee: session.isWebinarAttendee,
             isMuted: state.isMuted,
             isCameraOff: state.isCameraOff,
+            isAudioOnly: state.isAudioOnlyMode,
             isScreenSharing: state.isScreenSharing,
             joinedAtMillis: presenceJoinedAtMillis,
             isMicrophonePending: isMuteToggleInFlight,
@@ -10425,6 +10426,7 @@ final class MeetingViewModel {
         CallSessionCoordinator.shared.unregister(self)
         CallScreenAwake.setActive(false)
         isPipStashed = false
+        endPipStart()
         isCameraSuspendedForHold = false
         cameraHoldRevision += 1
         cameraHoldGeneration += 1
@@ -10491,8 +10493,9 @@ final class MeetingViewModel {
         rememberWhatTheCallReceives()
         endPipStart()
         isPipStarting = true
+        let wait = stage.pip.sleep
         pipStartTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            await wait(PipWindowPresenter.openingMillis)
             guard !Task.isCancelled, let self else { return }
             self.isPipStarting = false
             self.scheduleRemoteConsumerBandwidthPolicyUpdate()

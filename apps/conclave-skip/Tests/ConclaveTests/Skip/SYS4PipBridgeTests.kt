@@ -57,7 +57,7 @@ class SYS4PipBridgeTests {
         session: Int = 3,
     ): CallPresenceSnapshot = CallPresenceSnapshot(
         revision = 1, presenceSession = session, callSession = 1, phase = phase, title = "lily-zoro-iris",
-        roomId = "lily-zoro-iris", joinedAtMillis = 1_000.0, isMuted = isMuted, isCameraOn = false, isPresenting = false,
+        roomId = "lily-zoro-iris", joinedAtMillis = 1_000.0, isMuted = isMuted, isCameraOn = false, isAudioOnly = false, isPresenting = false,
         isAttendee = isAttendee, surface = CallSystemSurfaceKind.none, surfaceStatus = CallSurfaceStatus.inactive,
         interruption = AudioInterruptionKind.none, pip = PipAvailability.eligible, isInPictureInPicture = false,
         pipTarget = pipTarget, keepsScreenAwake = true, proximityArmed = false, cameraContinuesInBackground = false,

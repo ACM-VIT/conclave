@@ -96,6 +96,7 @@ final class PipPictureStack: UIView {
 final class PipPictureLane {
     let view = SampleBufferVideoCallView()
     private(set) var choice = PipTargetChoice.none
+    private(set) var videoKey = ""
     private(set) var pictureSize = CGSize.zero
     private(set) var isReceiving = true
 
@@ -110,6 +111,7 @@ final class PipPictureLane {
 
     func show(_ next: PipTargetChoice, videoKey: String) {
         #if canImport(WebRTC)
+        self.videoKey = videoKey
         let track = StageLiveTracks.track(userId: next.userId, isLocal: next.isLocal, isShare: next.isShare, videoKey: videoKey)
         if choice == next && sink.track === track { return }
         forget()
