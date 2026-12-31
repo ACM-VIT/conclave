@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import nextConfig from "../next.config";
 import {
   APPLE_TOUCH_ICON_URL,
   APP_ICON_URL,
@@ -19,4 +20,13 @@ describe("site icons", () => {
       expect(version).toBe(digest.slice(0, 8));
     },
   );
+
+  it("sends old favicon links to the current picture without browsers remembering where", async () => {
+    const redirects = await nextConfig.redirects?.();
+    expect(redirects).toContainEqual({
+      source: "/favicon.ico",
+      destination: FAVICON_URL,
+      permanent: false,
+    });
+  });
 });

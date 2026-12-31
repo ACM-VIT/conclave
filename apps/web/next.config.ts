@@ -109,7 +109,7 @@ const nextConfig: NextConfig = {
       {
         source: "/favicon.ico",
         destination: FAVICON_URL,
-        permanent: true,
+        permanent: false,
       },
     ];
   },
