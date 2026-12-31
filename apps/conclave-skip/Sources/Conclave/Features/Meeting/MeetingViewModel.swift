@@ -6999,7 +6999,7 @@ final class MeetingViewModel {
         state.connectionState = shouldStayInMeetingShell ? ConnectionState.joining : ConnectionState.connecting
         let shouldCleanupExistingMediaBeforeJoin = !reuseExistingSocket && webRTCClient.isConfigured
 
-        Task {
+        Task { @MainActor in
             do {
                 if shouldCleanupExistingMediaBeforeJoin {
                     await stopScreenCaptureManager(source: ScreenShareStopSource.recovery)

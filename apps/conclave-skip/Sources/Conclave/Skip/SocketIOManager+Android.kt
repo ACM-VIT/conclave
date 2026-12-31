@@ -15,8 +15,10 @@ import skip.lib.ErrorException
 import java.util.Base64
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 private const val ACK_TIMEOUT_MS = 30_000L
@@ -510,7 +512,7 @@ internal class SocketIOManager {
 
         try {
             val data = emitAllowingServerError(SocketEvent.joinRoom, request, timeoutMs)
-            val errorObject = jsonObject(dataToString(data))
+            val errorObject = withContext(Dispatchers.Default) { jsonObject(dataToString(data)) }
             val errorMessage = errorObject?.let { stringField(it, "error") }
             if (errorMessage != null) {
                 pendingRoomAliases = emptySet()
@@ -522,8 +524,11 @@ internal class SocketIOManager {
                 throw ErrorException(errorMessage)
             }
 
-            extractRawObjectField(data, "rtpCapabilities")?.let { routerRtpCapabilitiesJson = it }
-            val response = decodeJoinRoomResponse(data, transports = extractRawObjectField(data, "transports"))
+            val (rtpCapabilitiesJson, response) = withContext(Dispatchers.Default) {
+                extractRawObjectField(data, "rtpCapabilities") to
+                    decodeJoinRoomResponse(data, transports = extractRawObjectField(data, "transports"))
+            }
+            rtpCapabilitiesJson?.let { routerRtpCapabilitiesJson = it }
             val resolvedRoomId = response.roomId ?: requestedRoomId
             if (response.status == "waiting") {
                 activeRoomId = null
