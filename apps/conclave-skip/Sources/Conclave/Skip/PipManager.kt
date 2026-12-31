@@ -217,7 +217,20 @@ object PipManager {
         PipActionKind.leave -> android.R.drawable.ic_menu_close_clear_cancel
     }
 
+    private class ActionIntents(val context: Context, val presenceSession: Int) {
+        val made = mutableMapOf<PipActionKind, PendingIntent>()
+    }
+
+    private var actionIntents: ActionIntents? = null
+
     internal fun actionIntent(context: Context, kind: PipActionKind, presenceSession: Int): PendingIntent {
+        val app = context.applicationContext
+        val intents = actionIntents?.takeIf { it.context === app && it.presenceSession == presenceSession }
+            ?: ActionIntents(app, presenceSession).also { actionIntents = it }
+        return intents.made.getOrPut(kind) { makeActionIntent(app, kind, presenceSession) }
+    }
+
+    private fun makeActionIntent(context: Context, kind: PipActionKind, presenceSession: Int): PendingIntent {
         val action = when (kind) {
             PipActionKind.mute -> ACTION_PIP_MUTE
             PipActionKind.unmute -> ACTION_PIP_UNMUTE
