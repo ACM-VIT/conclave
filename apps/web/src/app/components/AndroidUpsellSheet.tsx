@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { APP_ICON_URL } from "@/lib/site-icons";
+import { APP_ICON_URL } from "../../lib/site-icons";
 
 interface AndroidUpsellSheetProps {
   isOpen: boolean;
