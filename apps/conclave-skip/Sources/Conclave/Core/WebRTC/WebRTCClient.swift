@@ -564,7 +564,10 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var runtimeIceServersJSON: String?
     private var configurationGeneration = 0
 
-    var isConfigured: Bool { device != nil }
+    private static let deviceLoadQueue = DispatchQueue(label: "conclave.webrtc.device-load", qos: .userInitiated)
+    private var deviceLoadTask: Task<Void, Never>?
+
+    var isConfigured: Bool { device != nil || deviceLoadTask != nil }
 
     func hasBrokenTransport() -> Bool {
         transportConnectionStates.values.contains { state in
@@ -584,6 +587,7 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     struct ConsumerInfo {
         let consumer: Consumer
+        let operationQueue: DispatchQueue
         let producerId: String
         let userId: String
         let kind: String
@@ -1463,7 +1467,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
 
         if closeConsumer {
-            info.consumer.close()
+            closeReceiveConsumer(info.consumer, on: info.operationQueue)
             if notifyServer {
                 socketManager?.closeConsumer(consumerId: consumerId)
             }
@@ -2116,6 +2120,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var receiveTransportOperationQueue: DispatchQueue?
 
     private let receiveTransportConnectGate = ReceiveTransportConnectGate()
+    private let transportStatsQueue = DispatchQueue(label: "conclave.webrtc.transport-stats", qos: .utility)
 
     nonisolated let transportConnectOutcomes = TransportConnectOutcomes()
 
@@ -2200,14 +2205,37 @@ final class WebRTCClient: NSObject, ObservableObject {
         self.runtimeIceServersJSON = (trimmedIceServers?.isEmpty == false) ? trimmedIceServers : nil
 
         self.device = nil
-        let device = Device(pcFactory: Self.factory)
-        do {
-            let capabilities = try encodeJSONString(rtpCapabilities)
-            try device.load(with: capabilities)
-            self.device = device
-        } catch {
-            debugLog("[WebRTC] Failed to load device capabilities: \(error)")
+        startDeviceLoad(rtpCapabilities)
+    }
+
+    private func startDeviceLoad(_ rtpCapabilities: RtpCapabilities) {
+        let generation = configurationGeneration
+        let loadingDevice = Device(pcFactory: Self.factory)
+        deviceLoadTask = Task { [weak self] in
+            guard let self else { return }
+            var loaded = false
+            do {
+                let capabilities = try encodeJSONString(rtpCapabilities)
+                let handle = ReceiveTransportOperationHandle(device: loadingDevice)
+                try await performTransportOperation(on: Self.deviceLoadQueue) {
+                    try handle.device?.load(with: capabilities)
+                }
+                loaded = true
+            } catch {
+                debugLog("[WebRTC] Failed to load device capabilities: \(error)")
+            }
+            guard generation == configurationGeneration else { return }
+            device = loaded ? loadingDevice : nil
+            deviceLoadTask = nil
         }
+    }
+
+    private func loadedDevice() async throws -> Device {
+        let generation = configurationGeneration
+        await deviceLoadTask?.value
+        guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+        guard let device else { throw WebRTCError.notConfigured }
+        return device
     }
 
     func createTransports() async throws {
@@ -2221,10 +2249,8 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func createSendTransportIfNeeded() async throws {
-        guard let socket = socketManager,
-              let device = device else {
-            throw WebRTCError.notConfigured
-        }
+        let device = try await loadedDevice()
+        guard let socket = socketManager else { throw WebRTCError.notConfigured }
         if let sendTransport,
            sendTransport.closed == false,
            sendTransportId != nil {
@@ -2260,10 +2286,8 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func createReceiveTransportIfNeeded() async throws {
-        guard let socket = socketManager,
-              let device = device else {
-            throw WebRTCError.notConfigured
-        }
+        let device = try await loadedDevice()
+        guard let socket = socketManager else { throw WebRTCError.notConfigured }
         if let receiveTransport,
            receiveTransport.closed == false,
            receiveTransportId != nil {
@@ -2302,25 +2326,54 @@ final class WebRTCClient: NSObject, ObservableObject {
         _ request: ConsumerCreationRequest,
         transportId: String
     ) async throws -> ConsumerCreationResult {
-        let result: Result<ConsumerCreationResult, Error> = await withCheckedContinuation { continuation in
-            request.queue.async {
-                continuation.resume(returning: Result { try request.consume() })
-            }
+        let result: Result<ConsumerCreationResult, Error>
+        do {
+            result = .success(try await performTransportOperation(on: request.queue) { try request.consume() })
+        } catch {
+            result = .failure(error)
         }
         let outcome = transportConnectOutcomes.take(transportId: transportId)
         let created = try result.get()
         let connectFailed = outcome == .rejected || outcome == .timedOut
-        let isCurrent = receiveTransport === request.transport && !request.transport.closed
+        let isCurrent = isCurrentReceiveTransport(request.transport)
         guard isCurrent, !connectFailed else {
-            let handle = ReceiveTransportOperationHandle(consumer: created.consumer)
-            request.queue.async {
-                handle.consumer?.close()
-            }
+            closeReceiveConsumer(created.consumer, on: request.queue)
             guard isCurrent else { throw WebRTCError.staleConfiguration }
             abandonReceiveTransport(request.transport)
             throw WebRTCError.connectionFailed("SFU did not accept the receive transport connection")
         }
         return created
+    }
+
+    private func consumeOnConnectedReceiveTransport(
+        _ request: ConsumerCreationRequest
+    ) async throws -> ConsumerCreationResult {
+        guard isCurrentReceiveTransport(request.transport) else { throw WebRTCError.staleConfiguration }
+        let created = try await performTransportOperation(on: request.queue) { try request.consume() }
+        guard isCurrentReceiveTransport(request.transport) else {
+            closeReceiveConsumer(created.consumer, on: request.queue)
+            throw WebRTCError.staleConfiguration
+        }
+        return created
+    }
+
+    private func isCurrentReceiveTransport(_ transport: ReceiveTransport) -> Bool {
+        receiveTransport === transport && !transport.closed
+    }
+
+    private func resumeReceiveConsumer(_ consumer: Consumer, on queue: DispatchQueue) {
+        let handle = ReceiveTransportOperationHandle(consumer: consumer)
+        queue.async {
+            guard let consumer = handle.consumer, !consumer.closed else { return }
+            consumer.resume()
+        }
+    }
+
+    private func closeReceiveConsumer(_ consumer: Consumer, on queue: DispatchQueue) {
+        let handle = ReceiveTransportOperationHandle(consumer: consumer)
+        queue.async {
+            handle.consumer?.close()
+        }
     }
 
     private func closeReceiveTransport(_ transport: ReceiveTransport?, on queue: DispatchQueue?, device: Device?) {
@@ -2397,17 +2450,23 @@ final class WebRTCClient: NSObject, ObservableObject {
                 guard generation == configurationGeneration, self.sendTransport === transport else { return false }
                 let iceParameters = try encodeJSONString(response.iceParameters)
                 let handle = SendTransportOperationHandle(transport: transport)
-                try await performSendTransportOperation(on: queue) {
+                try await performTransportOperation(on: queue) {
                     try handle.transport?.restartICE(with: iceParameters)
                 }
                 guard generation == configurationGeneration, self.sendTransport === transport else { return false }
             case "consumer":
-                guard let transport = receiveTransport, let transportId = receiveTransportId else { return false }
+                guard let transport = receiveTransport,
+                      let transportId = receiveTransportId,
+                      let queue = receiveTransportOperationQueue else { return false }
                 let response = try await socket.restartIce(transport: transportKind, transportId: transportId)
                 let iceParameters = try encodeJSONString(response.iceParameters)
                 await receiveTransportConnectGate.waitUntilIdle(transportId: transportId)
-                guard self.receiveTransport === transport, !transport.closed else { return false }
-                try transport.restartICE(with: iceParameters)
+                guard isCurrentReceiveTransport(transport) else { return false }
+                let handle = ReceiveTransportOperationHandle(transport: transport)
+                try await performTransportOperation(on: queue) {
+                    try handle.transport?.restartICE(with: iceParameters)
+                }
+                guard isCurrentReceiveTransport(transport) else { return false }
             default:
                 return false
             }
@@ -3182,7 +3241,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
         let result: ScreenProducerCreationResult
         do {
-            result = try await performSendTransportOperation(on: queue) {
+            result = try await performTransportOperation(on: queue) {
                 let producer = try request.transport.createProducer(
                     for: request.track,
                     encodings: request.encodings,
@@ -3229,7 +3288,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
         let result: MediaProducerCreationResult
         do {
-            result = try await performSendTransportOperation(on: queue) {
+            result = try await performTransportOperation(on: queue) {
                 let producer = try request.transport.createProducer(
                     for: request.track,
                     encodings: request.encodings,
@@ -3266,7 +3325,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     @discardableResult
-    private func performSendTransportOperation<T: Sendable>(
+    private func performTransportOperation<T: Sendable>(
         on queue: DispatchQueue,
         _ operation: @escaping @Sendable () throws -> T
     ) async throws -> T {
@@ -3510,13 +3569,15 @@ final class WebRTCClient: NSObject, ObservableObject {
                     try await self.consumeOnUnconnectedReceiveTransport(request, transportId: receiveTransportId)
                 },
                 connectedOperation: {
-                    guard self.receiveTransport === request.transport, !request.transport.closed else {
-                        throw WebRTCError.staleConfiguration
-                    }
-                    return try request.consume()
+                    try await self.consumeOnConnectedReceiveTransport(request)
                 }
             )
             consumer = created.consumer
+            guard configurationGeneration == consumeConfigurationGeneration,
+                  remoteProducerClosureGenerations[producerId, default: 0] == producerClosureGeneration else {
+                closeReceiveConsumer(consumer, on: receiveQueue)
+                throw WebRTCError.staleConfiguration
+            }
         } catch {
             let rollbackAcknowledged = await rollbackServerConsumerGenerationAndConfirm(
                 consumerId: response.id,
@@ -3575,6 +3636,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
         consumers[response.id] = ConsumerInfo(
             consumer: consumer,
+            operationQueue: receiveQueue,
             producerId: response.producerId,
             userId: producerUserId,
             kind: response.kind,
@@ -3617,7 +3679,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                   remoteProducerClosureGenerations[producerId, default: 0] == producerClosureGeneration else {
                 throw WebRTCError.staleConfiguration
             }
-            consumer.resume()
+            resumeReceiveConsumer(consumer, on: receiveQueue)
             try await socket.resumeConsumer(
                 consumerId: response.id,
                 requestKeyFrame: response.kind == "video",
@@ -5231,7 +5293,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var videoFreezeStats: [String: RemoteVideoHealthTracker] = [:]
     private var videoFreezeKeyFrameTasks: [ConsumerGenerationIdentity: Task<Void, Never>] = [:]
 
-    private static func statsNumber(_ obj: [String: Any], _ key: String) -> Double? {
+    nonisolated private static func statsNumber(_ obj: [String: Any], _ key: String) -> Double? {
         if let d = obj[key] as? Double { return d }
         if let i = obj[key] as? Int { return Double(i) }
         if let n = obj[key] as? NSNumber { return n.doubleValue }
@@ -5306,14 +5368,52 @@ final class WebRTCClient: NSObject, ObservableObject {
     private var previousReceiveConnectionLossSample: (packetsLost: Double, packetsReceived: Double)?
     private var previousReceiveMediaCounterSample: MediaCounterSample?
 
+    private struct TransportStatsReading: Sendable {
+        var send: String?
+        var receive: String?
+    }
+
+    private func readTransportStats() async -> TransportStatsReading {
+        let generation = configurationGeneration
+        var reading = TransportStatsReading()
+        if let sendTransport, !sendTransport.closed {
+            let handle = SendTransportOperationHandle(transport: sendTransport)
+            reading.send = try? await performTransportOperation(on: transportStatsQueue) {
+                handle.transport.flatMap { $0.closed ? nil : $0.stats }
+            }
+        }
+        if generation == configurationGeneration,
+           let receiveTransport, !receiveTransport.closed, !receiveTransportConnectGate.isBusy,
+           let queue = receiveTransportOperationQueue {
+            let handle = ReceiveTransportOperationHandle(transport: receiveTransport)
+            reading.receive = try? await performTransportOperation(on: queue) {
+                handle.transport.flatMap { $0.closed ? nil : $0.stats }
+            }
+        }
+        return generation == configurationGeneration ? reading : TransportStatsReading()
+    }
+
     func sampleConnectionQualitySample() async -> ConnectionQualitySample {
+        let generation = configurationGeneration
+        let reading = await readTransportStats()
+        let parsed = try? await performTransportOperation(on: transportStatsQueue) {
+            (send: reading.send.flatMap { Self.parseConnectionStats($0) },
+             receive: reading.receive.flatMap { Self.parseConnectionStats($0) })
+        }
+        guard generation == configurationGeneration else {
+            return ConnectionQualitySample(
+                publishQuality: .unknown,
+                receiveQuality: .unknown,
+                overallQuality: .unknown,
+                screenSharePublishQuality: .unknown
+            )
+        }
         var publish = DirectionConnectionStats()
         var receive = DirectionConnectionStats()
         var hasPublishStats = false
         var hasReceiveStats = false
 
-        if let sendTransport, !sendTransport.closed,
-           let sample = Self.parseConnectionStats(sendTransport.stats) {
+        if let sample = parsed?.send {
             hasPublishStats = true
             publish.mergeRtt(sample.rttMs)
             publish.mergeJitter(
@@ -5333,8 +5433,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             previousPublishConnectionLossSample = nil
         }
 
-        if let receiveTransport, !receiveTransport.closed, !receiveTransportConnectGate.isBusy,
-           let sample = Self.parseConnectionStats(receiveTransport.stats) {
+        if let sample = parsed?.receive {
             hasReceiveStats = true
             receive.mergeRtt(sample.rttMs)
             receive.mergeJitter(
@@ -5441,7 +5540,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
     }
 
-    private static func parseConnectionStats(_ statsJson: String) -> ConnectionStatsSample? {
+    nonisolated private static func parseConnectionStats(_ statsJson: String) -> ConnectionStatsSample? {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
@@ -5565,7 +5664,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         )
     }
 
-    private static func normalizeFractionLost(_ value: Double?) -> Double? {
+    nonisolated private static func normalizeFractionLost(_ value: Double?) -> Double? {
         guard let value, value >= 0 else {
             return nil
         }
@@ -5602,16 +5701,16 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
     }
 
-    private static func statsMediaKind(_ obj: [String: Any]) -> String? {
+    nonisolated private static func statsMediaKind(_ obj: [String: Any]) -> String? {
         ((obj["kind"] as? String) ?? (obj["mediaType"] as? String))?.lowercased()
     }
 
-    private static func isMediaRtpStats(_ obj: [String: Any]) -> Bool {
+    nonisolated private static func isMediaRtpStats(_ obj: [String: Any]) -> Bool {
         let kind = statsMediaKind(obj)
         return kind == "audio" || kind == "video"
     }
 
-    private static func addNullable(_ current: Double?, _ next: Double?) -> Double? {
+    nonisolated private static func addNullable(_ current: Double?, _ next: Double?) -> Double? {
         guard let next else {
             return current
         }
@@ -5621,7 +5720,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         return current + next
     }
 
-    private static func minPositiveNullable(_ current: Double?, _ next: Double?) -> Double? {
+    nonisolated private static func minPositiveNullable(_ current: Double?, _ next: Double?) -> Double? {
         guard let next, next > 0 else {
             return current
         }
@@ -5648,7 +5747,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         return (deltaBytes * 8_000) / elapsedMs
     }
 
-    private static func parseInboundVideoDecode(_ statsJson: String) -> (frames: Double, bytes: Double?)? {
+    nonisolated private static func parseInboundVideoDecode(_ statsJson: String) -> (frames: Double, bytes: Double?)? {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return nil
@@ -5668,11 +5767,16 @@ final class WebRTCClient: NSObject, ObservableObject {
     func checkVideoFreezes() async {
         var active = Set<String>()
         var keyFrameRequests: [ConsumerGenerationIdentity] = []
-        let nowMs = Double(Self.monotonicMilliseconds())
-        for (consumerId, info) in consumers {
-            if info.kind != "video" || !info.lifecycleRole.acceptsPeriodicControls { continue }
-            active.insert(consumerId)
-            let sample = Self.parseInboundVideoDecode(info.consumer.stats)
+        let watched = consumers.filter { $0.value.kind == "video" && $0.value.lifecycleRole.acceptsPeriodicControls }
+        active.formUnion(watched.keys)
+        for (consumerId, watchedInfo) in watched where !receiveTransportConnectGate.isBusy {
+            let handle = ReceiveTransportOperationHandle(consumer: watchedInfo.consumer)
+            let sample: (frames: Double, bytes: Double?)? = try? await performTransportOperation(on: watchedInfo.operationQueue) {
+                handle.consumer.flatMap { $0.closed ? nil : Self.parseInboundVideoDecode($0.stats) }
+            }
+            guard let info = consumers[consumerId], info.generation == watchedInfo.generation,
+                  info.lifecycleRole.acceptsPeriodicControls else { continue }
+            let nowMs = Double(Self.monotonicMilliseconds())
             var tracker = videoFreezeStats[consumerId] ?? RemoteVideoHealthTracker()
             let decision = tracker.sample(
                 framesDecoded: sample?.frames,
@@ -5761,8 +5865,8 @@ final class WebRTCClient: NSObject, ObservableObject {
         lastAppliedLocalBandwidthSignature = nil
         resetScreenFrameLimiter()
 
-        for (_, info) in consumers {
-            info.consumer.close()
+        for info in consumers.values {
+            closeReceiveConsumer(info.consumer, on: info.operationQueue)
         }
         for identity in Array(firstDecodedVideoFrameSignals.keys) {
             cancelFirstDecodedVideoFrameObservation(identity: identity)
@@ -5809,6 +5913,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         receiveTransportOperationQueue = nil
         transportConnectionStates.removeAll()
         device = nil
+        deviceLoadTask = nil
         runtimeIceServersJSON = nil
 
         if !preserveCallAudioRouting {
@@ -6619,14 +6724,21 @@ extension WebRTCClient {
     }
 
     func sampleConnectionStatsCounters() async -> ConnectionStatsCounters? {
-        var send: [[String: Any]] = []
-        var receive: [[String: Any]] = []
-        if let sendTransport, !sendTransport.closed {
-            send = Self.statsObjects(sendTransport.stats)
+        let generation = configurationGeneration
+        let reading = await readTransportStats()
+        let counters = try? await performTransportOperation(on: transportStatsQueue) {
+            Self.connectionStatsCounters(
+                send: reading.send.map { Self.statsObjects($0) } ?? [],
+                receive: reading.receive.map { Self.statsObjects($0) } ?? []
+            )
         }
-        if let receiveTransport, !receiveTransport.closed, !receiveTransportConnectGate.isBusy {
-            receive = Self.statsObjects(receiveTransport.stats)
-        }
+        return generation == configurationGeneration ? counters : nil
+    }
+
+    nonisolated private static func connectionStatsCounters(
+        send: [[String: Any]],
+        receive: [[String: Any]]
+    ) -> ConnectionStatsCounters? {
         if send.isEmpty && receive.isEmpty { return nil }
 
         var pairRtt: Double?
@@ -6692,7 +6804,7 @@ extension WebRTCClient {
         )
     }
 
-    private static func statsObjects(_ statsJson: String) -> [[String: Any]] {
+    nonisolated private static func statsObjects(_ statsJson: String) -> [[String: Any]] {
         guard let data = statsJson.data(using: .utf8),
               let array = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             return []
@@ -6700,7 +6812,7 @@ extension WebRTCClient {
         return array
     }
 
-    private static func isNominatedPair(_ obj: [String: Any]) -> Bool {
+    nonisolated private static func isNominatedPair(_ obj: [String: Any]) -> Bool {
         (obj["nominated"] as? Bool) == true || (obj["state"] as? String) == "succeeded"
     }
 
@@ -6713,7 +6825,7 @@ extension WebRTCClient {
         let microphone = createMicrophoneAudioTrack(noiseSuppression: enabled)
         let handle = AudioTrackReplacementHandle(producer: producer, track: microphone.track)
         do {
-            try await performSendTransportOperation(on: queue) {
+            try await performTransportOperation(on: queue) {
                 try handle.producer.replaceTrack(handle.track)
             }
         } catch {
