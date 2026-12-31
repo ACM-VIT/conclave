@@ -3164,6 +3164,7 @@ export default function MeetsMainContent({
                 onEffectsChange: onVideoEffectsChange,
                 onRecenterFraming: onVideoEffectsRecenter,
                 localStream: panelPreviewStream,
+                mirrorLocalPreview,
                 isCameraOff: effectiveIsCameraOff && !panelPreviewIsLocalOnly,
                 status: videoEffectsStatus,
                 error: videoEffectsError,
