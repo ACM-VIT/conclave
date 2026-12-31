@@ -57,7 +57,9 @@ have to allow the issuer.
 
 ## 3. nginx
 
-Save this as `/etc/nginx/conf.d/conclave-direct.conf`. It is read inside `http`.
+Save this as `/etc/nginx/sites-enabled/zy-conclave-direct.conf`. It is read
+inside `http`. The name matters: nginx uses the first site it reads for visitors
+who name no known site, and `conf.d` is read before `sites-enabled`.
 
 ```nginx
 limit_conn_zone $binary_remote_addr zone=conclave_direct_visitor:10m;
@@ -136,7 +138,8 @@ What each part is for:
 
 Each open call holds two nginx connections, one on either side. Check that
 `worker_connections` times the number of workers, and the file limit, leave room
-for the other sites. Then:
+for the other sites. The production host has two workers and uses
+`worker_connections 8192` and `worker_rlimit_nofile 20000`. Then:
 
 ```bash
 nginx -t && systemctl reload nginx
