@@ -26,11 +26,16 @@ export const writeMirrorMyVideo = (isOn: boolean) => {
 };
 
 export const subscribeMirrorMyVideo = (listener: () => void) => {
+  const takeChoiceFromAnotherTab = (event: StorageEvent) => {
+    if (event.key !== null && event.key !== MIRROR_MY_VIDEO_STORAGE_KEY) return;
+    choiceThatCouldNotBeStored = null;
+    listener();
+  };
   listeners.add(listener);
-  window.addEventListener("storage", listener);
+  window.addEventListener("storage", takeChoiceFromAnotherTab);
   return () => {
     listeners.delete(listener);
-    window.removeEventListener("storage", listener);
+    window.removeEventListener("storage", takeChoiceFromAnotherTab);
   };
 };
 

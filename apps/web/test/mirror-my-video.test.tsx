@@ -38,6 +38,15 @@ function Choice() {
 
 const choices = () => [...container.querySelectorAll("output")].map((node) => node.textContent);
 
+const refuseToStore = () => {
+  const storage = localStorage;
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => storage.getItem(key),
+    setItem: () => { throw new Error("QuotaExceededError"); },
+  });
+  return () => vi.stubGlobal("localStorage", storage);
+};
+
 it("gives every view the same choice, starting mirrored", async () => {
   await act(async () => root.render(<><Choice /><Choice /></>));
   expect(choices()).toEqual(["mirrored", "mirrored"]);
@@ -59,19 +68,31 @@ it("keeps the choice for the next visit", async () => {
 it("follows a choice made in another tab", async () => {
   await act(async () => root.render(<Choice />));
   localStorage.setItem(KEY, "off");
-  await act(async () => window.dispatchEvent(new Event("storage")));
+  await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: KEY })));
   expect(choices()).toEqual(["as sent"]);
 });
 
 it("still flips when the browser refuses to store the choice", async () => {
   await act(async () => root.render(<Choice />));
-  const refusal = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("QuotaExceededError");
-  });
+  const storeAgain = refuseToStore();
   await act(async () => writeMirrorMyVideo(false));
+  expect(localStorage.getItem(KEY)).toBeNull();
   expect(choices()).toEqual(["as sent"]);
-  refusal.mockRestore();
+  storeAgain();
   await act(async () => writeMirrorMyVideo(true));
+  expect(choices()).toEqual(["mirrored"]);
+});
+
+it("takes a later choice from another tab over one it could not store", async () => {
+  await act(async () => root.render(<Choice />));
+  const storeAgain = refuseToStore();
+  await act(async () => writeMirrorMyVideo(false));
+  expect(localStorage.getItem(KEY)).toBeNull();
+  storeAgain();
+  await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: "something-else" })));
+  expect(choices()).toEqual(["as sent"]);
+  localStorage.setItem(KEY, "on");
+  await act(async () => window.dispatchEvent(new StorageEvent("storage", { key: KEY })));
   expect(choices()).toEqual(["mirrored"]);
 });
 
