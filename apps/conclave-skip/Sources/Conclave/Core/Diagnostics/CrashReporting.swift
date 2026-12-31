@@ -71,7 +71,7 @@ enum CrashReportPrivacy {
     /// Binaries a frame may name: Conclave's own on both platforms, then the system ones crashes pass through.
     static let knownModules: Set<String> = [
         "Conclave", "Conclave.debug.dylib", "Mediasoup", "WebRTC",
-        "libmediasoupclient_so.so", "libjingle_peerconnection_so.so", "libdotlottie_player.so", "libdlplayer.so",
+        "libmediasoupclient_so.so", "libjingle_peerconnection_so.so",
         "libandroidx.graphics.path.so", "libimage_processing_util_jni.so", "libsurface_util_jni.so",
         "base.apk", "base.odex", "base.vdex", "base.art",
         "libc.so", "libm.so", "libdl.so", "liblog.so", "libc++.so", "libz.so", "libart.so", "libartbase.so", "libbase.so",
