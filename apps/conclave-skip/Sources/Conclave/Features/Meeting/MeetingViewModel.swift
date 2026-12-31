@@ -406,6 +406,7 @@ final class MeetingViewModel {
 
     private(set) var isPipStashed = false
     private var isPipStarting = false
+    private var isPipReturning = false
     private var pipStartTask: Task<Void, Never>?
 
     private(set) var callSessionSerial = 0 {
@@ -9899,7 +9900,7 @@ final class MeetingViewModel {
             stage.post(StageEvent.make(kind: "resumedMuted"))
             requestShellRefresh()
         case .returnToCall:
-            break
+            beginPipReturn()
         }
     }
 
@@ -10364,6 +10365,7 @@ final class MeetingViewModel {
         ScreenCaptureManager.shared.reconcileBroadcastLifecycle()
         #endif
         let wasForeground = appForegroundAllowsRemoteVideoReceive
+        isPipReturning = false
         webcamReceiverCapacityAuthorityGeneration += 1
         appForegroundAllowsRemoteVideoReceive = false
         webRTCClient.invalidateWebcamReceiverCapacityAuthority()
@@ -10447,7 +10449,14 @@ final class MeetingViewModel {
         persistMeetingResumeSnapshot()
     }
 
+    private func beginPipReturn() {
+        guard stage.pip.isShowing, !isPipReturning else { return }
+        isPipReturning = true
+        scheduleRemoteConsumerBandwidthPolicyUpdate()
+    }
+
     private func pictureInPictureChanged(isShowing: Bool) {
+        isPipReturning = false
         if isShowing {
             rememberWhatTheCallReceives()
             endPipStart()
@@ -10489,7 +10498,7 @@ final class MeetingViewModel {
     }
 
     private var receivesForPictureInPicture: Bool {
-        stage.pip.isShowing || isPipStarting
+        (stage.pip.isShowing && !isPipReturning) || isPipStarting
     }
 
     func cleanup(
@@ -11693,7 +11702,7 @@ final class MeetingViewModel {
             return shown
         }
 
-        if stage.hasVisibilityReport {
+        if stage.hasVisibilityReport && !stage.visibility.isInPip {
             var visible = Set<String>()
             for userId in StageConsumerVisibilityPolicy.visibleVideoUserIds(stage.visibility) {
                 insertPresentRemoteConsumerUserId(userId, into: &visible)
@@ -11734,6 +11743,7 @@ final class MeetingViewModel {
     private func applyRemoteConsumerBandwidthPolicy() async {
         guard state.connectionState == .joined else { return }
         let stashed = isPipStashed
+        let isReturning = isPipReturning
         await webRTCClient.applyRemoteConsumerBandwidthPolicy(
             focusedUserIds: stashed ? Set<String>() : remoteFocusedConsumerUserIds(),
             visibleUserIds: stashed ? Set<String>() : remoteVisibleConsumerUserIds(),
@@ -11743,6 +11753,7 @@ final class MeetingViewModel {
             pausesUnseen: receivesForPictureInPicture && stage.pip.arrival == nil,
             dataSaver: DataSaverPolicy.isOn(preference: NativeVideoPreferences.dataSaver(defaults: defaults), systemDataSaver: systemDataSaverOn)
         )
+        if isReturning { await webRTCClient.checkVideoFreezes() }
     }
 
     private var shouldReceiveRemoteVideoConsumers: Bool {

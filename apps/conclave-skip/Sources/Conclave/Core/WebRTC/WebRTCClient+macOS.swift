@@ -148,7 +148,7 @@ final class WebRTCClient {
         testLocalAudioLive = false
         try? await testCallGate?("cleanup(notifyLocalState: \(notifyLocalState))")
     }
-    func checkVideoFreezes() async { }
+    func checkVideoFreezes() async { testPictureChecks += 1 }
     func sampleConnectionQuality() -> ConnectionQuality { .unknown }
     func sampleConnectionQualitySample() -> ConnectionQualitySample {
         ConnectionQualitySample(
@@ -337,6 +337,7 @@ final class WebRTCClient {
     private(set) var testLastPausesUnseen = false
     private(set) var testLastReceiveVideo = true
     private(set) var testBandwidthPolicyCalls = 0
+    private(set) var testPictureChecks = 0
     private(set) var testLastFocusedUserIds: Set<String> = []
     private(set) var testLastVisibleUserIds: Set<String> = []
 
