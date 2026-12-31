@@ -410,7 +410,6 @@ final class MeetingViewModel {
     #if os(iOS) && !SKIP
     private var localCameraPause = LocalCameraPause()
     private var localCameraPauseTask: Task<Void, Never>?
-    private var localCameraPauseAnnouncement: Task<Void, Never>?
     #endif
     private var pipStartTask: Task<Void, Never>?
 
@@ -7124,7 +7123,7 @@ final class MeetingViewModel {
                 if syncTick >= syncInterval {
                     syncTick = 0
                     await self.reassertLocalAudioPublishingIfNeeded(context: pollContext)
-                    if !self.isVideoHeldByCameraPause { await self.reassertLocalVideoPublishingIfNeeded(context: pollContext) }
+                    await self.reassertLocalVideoPublishingIfNeeded(context: pollContext)
                     await self.syncProducers(context: pollContext)
                 }
             }
@@ -7260,7 +7259,7 @@ final class MeetingViewModel {
     }
 
     private var isVideoHeldByCameraPause: Bool {
-        #if os(iOS) && !SKIP
+        #if !SKIP
         return state.isLocalCameraPaused
         #else
         return false
@@ -7271,6 +7270,7 @@ final class MeetingViewModel {
         guard state.connectionState == ConnectionState.joined,
               !state.mediaPublishingDisabled,
               !isCameraHoldBlockingVideo,
+              !isVideoHeldByCameraPause,
               !state.isCameraOff,
               !isCameraToggleInFlight else { return }
         if let context {
@@ -7756,6 +7756,7 @@ final class MeetingViewModel {
                     }
                     guard isCurrentJoinAttempt(joinAttemptId) else { return false }
                 }
+                if isVideoHeldByCameraPause { announceLocalCameraPause() }
             } catch {
                 guard isCurrentJoinAttempt(joinAttemptId) else { return false }
                 guard !isCameraHoldBlockingVideo else { return true }
@@ -11116,7 +11117,7 @@ final class MeetingViewModel {
         CallDiagnostics.shared.record(code: "capture.resumed." + LocalCameraPause.lengthLabel(ended.lastedMillis))
         if ended.wasShown {
             state.isLocalCameraPaused = false
-            announceLocalCameraPause(false)
+            takeBackLocalCameraPause()
         }
         webRTCClient.restartCameraCaptureIfStopped()
     }
@@ -11125,19 +11126,31 @@ final class MeetingViewModel {
         guard localCameraPause.shown(nowMillis: DiagnosticsClock.monotonicMillis()) else { return }
         CallDiagnostics.shared.record(code: "capture.pauseShown")
         state.isLocalCameraPaused = true
-        announceLocalCameraPause(true)
+        announceLocalCameraPause()
     }
 
-    private func announceLocalCameraPause(_ paused: Bool) {
-        let previous = localCameraPauseAnnouncement
-        localCameraPauseAnnouncement = Task { @MainActor [weak self] in
-            await previous?.value
-            guard let self, self.state.isLocalCameraPaused == paused, !self.state.isCameraOff,
+    private func takeBackLocalCameraPause() {
+        Task { @MainActor [weak self] in
+            guard let self, !self.state.isLocalCameraPaused, !self.state.isCameraOff,
                   !self.isCameraHoldBlockingVideo else { return }
-            await self.webRTCClient.setLocalVideoHeldByInterruption(paused)
+            if self.webRTCClient.hasLocalVideoProducer {
+                await self.webRTCClient.setLocalVideoHeldByInterruption(false)
+            } else {
+                await self.reassertLocalVideoPublishingIfNeeded(context: self.currentSocketEventContext())
+            }
         }
     }
     #endif
+
+    private func announceLocalCameraPause() {
+        #if os(iOS) && !SKIP
+        Task { @MainActor [weak self] in
+            guard let self, self.state.isLocalCameraPaused, !self.state.isCameraOff,
+                  !self.isCameraHoldBlockingVideo else { return }
+            await self.webRTCClient.setLocalVideoHeldByInterruption(true)
+        }
+        #endif
+    }
 
     func canSwitchLocalCamera() -> Bool {
         state.connectionState == .joined
