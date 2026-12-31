@@ -97,6 +97,10 @@ final class SfuOpening {
         fail(SfuConnectionError.closed)
     }
 
+    func giveUp(afterMilliseconds milliseconds: Int) {
+        after(milliseconds) { self.fail(SfuConnectionError.timedOut) }
+    }
+
     private func startNextRoute() {
         guard finish != nil, !routes.isEmpty else { return }
         let route = routes.removeFirst()
