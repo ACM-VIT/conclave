@@ -342,6 +342,34 @@ test("lost connections do not keep a page open that nobody uses", async (t) => {
     assert.equal(seen.idle, 1);
 });
 
+test("trying again counts as somebody using the page", async (t) => {
+    const kitesurf = await startFakeKitesurf(t);
+    const { session, seen } = share(t, kitesurf, { idleTimeoutMs: 1_500, retryDelaysMs: [0] });
+    await session.start();
+    kitesurf.refuse(true);
+    kitesurf.drop();
+    await until(() => seen.statuses.at(-1) === "failed", "the failure");
+    session.touch();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    assert.equal(seen.idle, 0);
+    kitesurf.refuse(false);
+    const triedAgainAt = Date.now();
+    session.reload();
+    await until(() => seen.idle === 1, "the idle page");
+    assert.ok(Date.now() - triedAgainAt >= 1_490);
+});
+
+test("closing stops a browser that is still opening", async (t) => {
+    const kitesurf = await startFakeKitesurf(t, { timeoutMs: 60_000 });
+    kitesurf.ignore("Target.attachToTarget");
+    const { session } = share(t, kitesurf);
+    const started = assert.rejects(session.start(), /The shared browser was closed/);
+    await until(() => kitesurf.sent("Target.attachToTarget").length === 1, "the opening page");
+    session.close();
+    await until(() => kitesurf.openBrowsers() === 0, "the browser to end");
+    await started;
+});
+
 test("starts the stream again after stopping the old one", async (t) => {
     const kitesurf = await startFakeKitesurf(t);
     const { session, seen } = share(t, kitesurf);

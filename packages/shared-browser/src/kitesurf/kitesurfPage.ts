@@ -34,6 +34,7 @@ export type KitesurfPageOptions = {
     headers: Record<string, string>;
     timeoutMs: number;
     size: PageSize;
+    signal?: AbortSignal;
     events: KitesurfPageEvents;
 };
 
@@ -130,6 +131,7 @@ export class KitesurfPage {
             url: options.socketUrl,
             headers: options.headers,
             openTimeoutMs: options.timeoutMs,
+            signal: options.signal,
             onEvent: (event) => page.receive(event),
             onClose: (reason) => page.lose(reason),
         });

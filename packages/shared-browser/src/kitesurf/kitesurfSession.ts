@@ -36,6 +36,7 @@ export class KitesurfSession {
     private page: KitesurfPage | null = null;
     private address: string;
     private size: PageSize;
+    private opening?: AbortController;
     private isClosed = false;
     private isConnecting = false;
     private idleTimer?: NodeJS.Timeout;
@@ -53,6 +54,7 @@ export class KitesurfSession {
         try {
             await this.connect();
         } catch (error) {
+            if (this.isClosed) throw new Error("The shared browser was closed");
             this.close();
             throw error;
         } finally {
@@ -81,8 +83,9 @@ export class KitesurfSession {
     }
 
     reload(): void {
+        this.touch();
         if (!this.page) void this.recover();
-        else this.act((page) => page.reload());
+        else this.run((page) => page.reload());
     }
 
     resize(size: PageSize): void {
@@ -119,7 +122,8 @@ export class KitesurfSession {
         this.isClosed = true;
         clearTimeout(this.idleTimer);
         this.wake?.();
-        this.page?.close();
+        if (this.page) this.page.close();
+        else this.opening?.abort();
         this.page = null;
     }
 
@@ -144,11 +148,13 @@ export class KitesurfSession {
     private async connect(): Promise<void> {
         const { api, events } = this.options;
         const { size } = this;
+        this.opening = new AbortController();
         const page = await KitesurfPage.open({
             socketUrl: api.kitesurfUrl,
             headers: api.headers,
             timeoutMs: api.timeoutMs,
             size,
+            signal: this.opening.signal,
             events: {
                 onReset: events.onReset,
                 onResources: events.onResources,
