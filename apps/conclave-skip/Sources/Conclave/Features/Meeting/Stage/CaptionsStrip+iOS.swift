@@ -182,9 +182,9 @@ struct CaptionAppearance: Equatable {
         let size = MACaptionAppearanceGetRelativeCharacterSize(.user, &sizeBehavior)
         let foreground: Color? = foregroundBehavior == .useValue ? Color(cgColor: foregroundColor) : nil
         var background: Color? = nil
-        if backgroundBehavior == .useValue {
-            let alpha = opacityBehavior == .useValue ? Double(opacity) : 1.0
-            background = Color(cgColor: backgroundColor).opacity(alpha)
+        let hidesBackground = opacityBehavior == .useValue && opacity <= 0
+        if backgroundBehavior == .useValue && !hidesBackground {
+            background = Color(cgColor: backgroundColor.copy(alpha: 1) ?? backgroundColor)
         }
         let relative: CGFloat = sizeBehavior == .useValue && size > 0 ? size : 1
         return CaptionAppearance(foreground: foreground, background: background, relativeSize: relative)
