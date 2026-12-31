@@ -121,6 +121,7 @@ private fun LivePreviewLocalSurface() {
             view
         },
         modifier = Modifier.fillMaxSize().clearAndSetSemantics { }.testTag("settings.preview.surface"),
+        update = { view -> LocalPreviewController.shared.applyMirrorChoice(view) },
         onRelease = { view ->
             LocalPreviewController.shared.detach(view)
             (view.parent as? ViewGroup)?.removeView(view)

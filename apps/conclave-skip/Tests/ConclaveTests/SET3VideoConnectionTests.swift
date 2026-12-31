@@ -152,6 +152,16 @@ struct SET3VideoConnectionTests {
         #expect(!LocalVideoMirrorPolicy.mirrorsSentStream)
     }
 
+    @Test func aCameraPreviewAndASentTrackShowTheSamePicture() {
+        for isFront in [true, false] {
+            for preference in [true, false] {
+                let systemShowsMirrored = isFront
+                let flips = LocalVideoMirrorPolicy.flipsSystemPreview(isFront: isFront, preference: preference)
+                #expect((systemShowsMirrored != flips) == LocalVideoMirrorPolicy.mirrors(isFront: isFront, preference: preference))
+            }
+        }
+    }
+
     @Test func theMirrorSwitchReachesTheStoreAndThePreviewHooks() {
         let defaults = Self.freshDefaults()
         let (presenter, core) = Self.make(.video, defaults: defaults)

@@ -8,6 +8,7 @@ import { captureGeneration, captureHeldCanvas } from "../lib/media-captures";
 interface UseMeetPictureInPictureOptions {
     isJoined: boolean;
     localStream: MediaStream | null;
+    mirrorLocalPreview: boolean;
     participants: Map<string, Participant>;
     activeSpeakerId: string | null;
     presentationStream: MediaStream | null;
@@ -29,6 +30,7 @@ interface PictureInPictureState {
 export function useMeetPictureInPicture({
     isJoined,
     localStream,
+    mirrorLocalPreview,
     participants,
     activeSpeakerId,
     presentationStream,
@@ -52,6 +54,11 @@ export function useMeetPictureInPicture({
     const avatarImagesRef = useRef<Map<string, HTMLImageElement>>(new Map());
     const manualExitRef = useRef(false);
     const lastRemoteSpeakerRef = useRef<string | null>(null);
+    const mirrorLocalPreviewRef = useRef(mirrorLocalPreview);
+
+    useEffect(() => {
+        mirrorLocalPreviewRef.current = mirrorLocalPreview;
+    }, [mirrorLocalPreview]);
 
     useEffect(() => {
         if (activeSpeakerId && activeSpeakerId !== currentUserId) {
@@ -232,7 +239,13 @@ export function useMeetPictureInPicture({
 
             ctx.fillStyle = "#131316";
             ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            if (stream === localStream && mirrorLocalPreviewRef.current) {
+                ctx.translate(canvas.width, 0);
+                ctx.scale(-1, 1);
+            }
             ctx.drawImage(video, offsetX, offsetY, drawWidth, drawHeight);
+            ctx.restore();
 
             if (name) {
                 const padding = 8;
@@ -299,7 +312,7 @@ export function useMeetPictureInPicture({
         }
 
         animationFrameRef.current = requestAnimationFrame(renderFrame);
-    }, [getAvatarImage, getVideoSource, userEmail]);
+    }, [getAvatarImage, getVideoSource, localStream, userEmail]);
 
     const enterPiP = useCallback(async () => {
         const generation = captureGeneration();
