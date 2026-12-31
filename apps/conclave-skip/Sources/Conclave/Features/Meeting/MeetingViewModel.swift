@@ -654,6 +654,7 @@ final class MeetingViewModel {
     private var pendingGameVote: GameVoteState?
     private var pendingGameVoteClear = false
     private var webRTCJoinAttemptId: UUID?
+    private var refusedTransportJoinAttemptId: UUID?
     private var pendingProducerRetryTask: Task<Void, Never>?
 
     private var muteToggleToken: UUID? = nil {
@@ -677,6 +678,7 @@ final class MeetingViewModel {
         didSet { requestShellRefresh(); requestStageRefresh() }
     }
     private var isCameraToggleInFlight: Bool { cameraToggleToken != nil }
+    private var cameraToggleJoinAttemptId: UUID?
     private var joinMediaSetupAttemptId: UUID? = nil {
         didSet { requestShellRefresh(); requestStageRefresh() }
     }
@@ -3103,8 +3105,11 @@ final class MeetingViewModel {
             await reassertLocalAudioPublishingIfNeeded(context: eventContext)
             await reassertLocalVideoPublishingIfNeeded(context: eventContext)
         case "refused":
-            guard state.connectionState == .joined, !isSettingUpJoinMedia,
-                  socketManager.isConnected else { return }
+            guard state.connectionState == .joined, !isSettingUpJoinMedia else {
+                refusedTransportJoinAttemptId = webRTCJoinAttemptId
+                return
+            }
+            guard socketManager.isConnected else { return }
             await forceRejoinWithFreshToken()
         case "closed":
             pendingIceRestartTasks[transportKind]?.cancel()
@@ -3427,6 +3432,9 @@ final class MeetingViewModel {
         guard isCurrentJoinAttempt(joinAttemptId) else {
             await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
             return false
+        }
+        guard refusedTransportJoinAttemptId != joinAttemptId else {
+            throw MeetingActionResponseError(message: "SFU did not accept a transport connection")
         }
         return true
     }
@@ -6971,9 +6979,9 @@ final class MeetingViewModel {
                         state.connectionState = .joining
                         socketJoinStartedAt = Date()
                         answer = try await askToEnter(join, socketDisplayName: effectiveSocketDisplayName,
-                                                      isRecoveryJoin: isRecoveryJoin)
+                                                      isRecoveryJoin: isRecoveryJoin, isEarly: early != nil)
                     } catch {
-                        earlyJoinAttemptId = nil
+                        endEarlyJoin(joinAttemptId)
                         guard early != nil, self.activeJoinAttemptId == joinAttemptId,
                               !Self.asksForInviteCode(error) else { throw error }
                         PerformanceDiagnostics.event("join_early_failed", details: error.localizedDescription)
@@ -6981,7 +6989,7 @@ final class MeetingViewModel {
                         socketManager.disconnect()
                     }
                 }
-                earlyJoinAttemptId = nil
+                endEarlyJoin(joinAttemptId)
                 guard let response = answer else { return }
                 PerformanceDiagnostics.timing("join_socket_join_room", startedAt: socketJoinStartedAt, details: "status=\(response.status ?? "nil")")
                 guard self.activeJoinAttemptId == joinAttemptId else {
@@ -7072,12 +7080,13 @@ final class MeetingViewModel {
         }
 
         let connectStartedAt = Date()
+        earlyJoinAttemptId = early == nil ? nil : attempt
         if let link = early?.link {
-            earlyJoinAttemptId = attempt
             try socketManager.adopt(link)
         } else {
-            earlyJoinAttemptId = nil
-            try await socketManager.connect(makeOpening(joinInfo))
+            let opening = makeOpening(joinInfo)
+            if early != nil { opening.giveUp(afterMilliseconds: EarlyConnections.answerSeconds * 1_000) }
+            try await socketManager.connect(opening)
         }
         PerformanceDiagnostics.timing("join_socket_connect", startedAt: connectStartedAt, details: "early=\(early?.link != nil)")
         guard activeJoinAttemptId == attempt else {
@@ -7107,7 +7116,8 @@ final class MeetingViewModel {
     private func askToEnter(
         _ join: IntendedJoin,
         socketDisplayName: String?,
-        isRecoveryJoin: Bool
+        isRecoveryJoin: Bool,
+        isEarly: Bool
     ) async throws -> JoinRoomResponse {
         let pass = roomRecoveryPass.beginJoin(scope: recoveryScope(for: join), isRecovery: isRecoveryJoin)
         return try await socketManager.joinRoom(
@@ -7118,8 +7128,12 @@ final class MeetingViewModel {
             webinarInviteCode: join.webinarInviteCode,
             roomRecoveryPass: pass,
             transports: JoinTransportsRequest(producer: join.joinMode != .webinarAttendee, consumer: true),
-            answerWithinSeconds: earlyJoinAttemptId == nil ? 30 : EarlyConnections.answerSeconds
+            answerWithinSeconds: isEarly ? EarlyConnections.answerSeconds : 30
         )
+    }
+
+    private func endEarlyJoin(_ attempt: UUID) {
+        if earlyJoinAttemptId == attempt { earlyJoinAttemptId = nil }
     }
 
     private func recoveryScope(for join: IntendedJoin) -> NativeRoomRecoveryPass.Scope? {
@@ -7964,6 +7978,9 @@ final class MeetingViewModel {
     }
 
     private func startJoinCamera(joinAttemptId: UUID?) async -> Bool {
+        if isCameraToggleInFlight, let joinAttemptId, cameraToggleJoinAttemptId == joinAttemptId {
+            return isCurrentJoinAttempt(joinAttemptId)
+        }
         if !state.isCameraOff && !isCameraHoldBlockingVideo {
             var cameraIntentRevision = localCameraIntentRevision
             do {
@@ -11208,6 +11225,7 @@ final class MeetingViewModel {
         let actionVideoPolicyRevision = videoPublishingPolicyRevision
         let toggleToken = UUID()
         cameraToggleToken = toggleToken
+        cameraToggleJoinAttemptId = actionJoinAttemptId
         let newState = !state.isCameraOff
         localCameraIntentRevision += 1
         let actionCameraIntentRevision = localCameraIntentRevision
@@ -12435,6 +12453,7 @@ final class MeetingViewModel {
         let previousCameraOff = state.isCameraOff
         let toggleToken = UUID()
         cameraToggleToken = toggleToken
+        cameraToggleJoinAttemptId = actionJoinAttemptId
         localCameraIntentRevision += 1
         let actionCameraIntentRevision = localCameraIntentRevision
         setLocalCameraOffState(cameraOff, syncCallPresence: cameraOff)

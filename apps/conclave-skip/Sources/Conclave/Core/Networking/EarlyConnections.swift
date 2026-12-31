@@ -146,7 +146,7 @@ final class EarlyConnections {
     private let makeOpening: @MainActor (SfuJoinInfo) -> SfuOpening
     private let lifetimeMillis: Double
     private let nowMillis: () -> Double
-    private var held: EarlyOpening? = nil
+    private(set) var held: EarlyOpening? = nil
     private var expiry: Task<Void, Never>? = nil
     private var openings = EarlyConnections.openingsAtOnce
     private var refilledAtMillis: Double
@@ -197,6 +197,7 @@ final class EarlyConnections {
     }
 
     private func release() {
+        held?.onEnded = nil
         held = nil
         expiry?.cancel()
         expiry = nil

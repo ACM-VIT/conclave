@@ -58,6 +58,7 @@ final class WebRTCClient {
     private(set) var testLocalMediaReportCount = 0
     private var testLocalAudioMuteIntent = 0
     private var testLocalAudioLive = false
+    private var testLocalVideoOffIntent = 0
 
     private(set) var localAudioEnabled: Bool = false
     var hasLocalAudioProducer = false
@@ -137,8 +138,9 @@ final class WebRTCClient {
     }
     func startProducingVideo() async throws {
         let generation = configurationGeneration
+        let offIntent = testLocalVideoOffIntent
         try await testCallGate?("startProducingVideo")
-        guard generation == configurationGeneration else { return }
+        guard generation == configurationGeneration, offIntent == testLocalVideoOffIntent else { return }
         hasLocalVideoProducer = true
         testReportLocalVideo(true)
     }
@@ -199,8 +201,12 @@ final class WebRTCClient {
         testReportLocalAudio(false)
     }
     func reassertLocalAudioProducerUnmuted() async throws { try await testCallGate?("reassertLocalAudioProducerUnmuted") }
-    func setVideoEnabled(_ enabled: Bool) async throws { try await testCallGate?("setVideoEnabled(\(enabled))") }
+    func setVideoEnabled(_ enabled: Bool) async throws {
+        if !enabled { testLocalVideoOffIntent += 1 }
+        try await testCallGate?("setVideoEnabled(\(enabled))")
+    }
     func suspendLocalVideoForRecovery() async {
+        testLocalVideoOffIntent += 1
         testReportLocalVideo(false)
         try? await testCallGate?("suspendLocalVideoForRecovery")
     }
@@ -213,6 +219,7 @@ final class WebRTCClient {
         try? await testCallGate?("closeLocalAudioProducer")
     }
     func closeLocalVideoProducer() async {
+        testLocalVideoOffIntent += 1
         hasLocalVideoProducer = false
         testReportLocalVideo(false)
         try? await testCallGate?("closeLocalVideoProducer")
@@ -256,6 +263,7 @@ final class WebRTCClient {
 
         let isScreen = type == ProducerType.screen.rawValue
         let name = isScreen ? "screen" : kind
+        if name == "video", producerId == nil { testLocalVideoOffIntent += 1 }
         guard testClosesLocalMedia?(name) == true else {
             testCallLog?("closeLocalMedia(\(name))")
             return false

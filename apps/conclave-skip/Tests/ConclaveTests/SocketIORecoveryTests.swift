@@ -12,11 +12,9 @@ struct SocketIORecoveryTests {
         adapter.onConnected = { events.append("connected") }
         adapter.onDisconnected = { _ in events.append("disconnected") }
 
-        let connecting = Task { try await adapter.connect(sfuURL: "http://127.0.0.1:9", token: "local-test") }
-        defer { connecting.cancel() }
-        let socket = try await waitForSocket(adapter)
-        socket.didConnect(toNamespace: "/", payload: nil)
-        try await connecting.value
+        let socket = try await connect(adapter)
+        #expect(adapter.isConnected)
+        #expect(events == ["connected"])
 
         socket.setReconnecting(reason: "transport close")
         #expect(!adapter.isConnected)
@@ -33,21 +31,18 @@ struct SocketIORecoveryTests {
         var disconnectReason: String?
         adapter.onDisconnected = { disconnectReason = $0 }
 
-        let connecting = Task { try await adapter.connect(sfuURL: "http://127.0.0.1:9", token: "local-test") }
-        defer { connecting.cancel() }
-        let socket = try await waitForSocket(adapter)
-        socket.didConnect(toNamespace: "/", payload: nil)
-        try await connecting.value
-
+        let socket = try await connect(adapter)
         socket.didDisconnect(reason: "Got Disconnect")
         #expect(disconnectReason == "io server disconnect")
     }
 
-    private func waitForSocket(_ adapter: SocketIOManager) async throws -> SocketIOClient {
-        let deadline = ContinuousClock.now + .seconds(1)
-        while adapter.socket == nil, ContinuousClock.now < deadline {
-            await Task.yield()
-        }
+    private func connect(_ adapter: SocketIOManager) async throws -> SocketIOClient {
+        let opening = SfuOpening(url: "http://127.0.0.1:9", directURL: nil, memory: SfuRouteMemory(), makeLink: { route in
+            let link = try SfuLink(route: route, token: "local-test", isEarly: false)
+            Task { @MainActor in link.socket.didConnect(toNamespace: "/", payload: nil) }
+            return link
+        })
+        try await adapter.connect(opening)
         return try #require(adapter.socket)
     }
 }

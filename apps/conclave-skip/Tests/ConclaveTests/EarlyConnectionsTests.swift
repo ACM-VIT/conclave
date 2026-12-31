@@ -130,11 +130,44 @@ struct SfuOpeningTests {
         await #expect(throws: SfuConnectionError.self) { try await result.value }
         #expect(rig.link("usual")?.isClosed == true)
     }
+
+    @Test func anOpeningCancelledBeforeItsFirstRouteBeginsStartsNoSocket() async {
+        let rig = LinkRig()
+        let opening = rig.opening()
+        let result = Task { try await opening.open() }
+        let cancelled = Task { opening.cancel() }
+        await #expect(throws: SfuConnectionError.self) { try await result.value }
+        await cancelled.value
+        for _ in 0..<50 { await Task.yield() }
+        #expect(rig.started.isEmpty)
+    }
 }
 
 @MainActor
 @Suite(.serialized)
 struct EarlyConnectionsTests {
+    enum Ending: CaseIterable {
+        case used, droppedByTheJoin, droppedByTheStore, serverGone, lifetime
+    }
+
+    @Test(arguments: Ending.allCases)
+    func whatHasEndedIsLetGo(_ ending: Ending) async {
+        let rig = EarlyRig()
+        if ending == .lifetime { rig.lifetimeMillis = 200 }
+        #expect(await rig.ready())
+        weak var opening = rig.store.held
+        #expect(opening != nil)
+        switch ending {
+        case .used: #expect(await rig.store.claim(EarlyRig.join())?.take(withinMillis: 4_000) != nil)
+        case .droppedByTheJoin: rig.store.claim(EarlyRig.join())?.drop()
+        case .droppedByTheStore: rig.store.drop()
+        case .serverGone: rig.links.links.first?.close()
+        case .lifetime: break
+        }
+        #expect(await settle { opening == nil })
+        #expect(rig.store.held == nil)
+    }
+
     @Test func aPressUsesTheTokenAndTheSocketThatAreReady() async {
         let rig = EarlyRig()
         #expect(await rig.ready())
@@ -353,6 +386,13 @@ struct EarlyJoinTests {
             return await settle { self.early.isReady }
         }
 
+        @MainActor func getReadyWithoutASocket() async -> Bool {
+            early.links.answers["usual"] = .failure(SfuConnectionError(message: EarlyConnections.refusal, isRefusal: true))
+            viewModel.getReadyToJoin(roomId: "room-a", user: nil, isHost: false, joinMode: .meeting,
+                                     clientId: "test-client", allowRoomCreation: false)
+            return await settle { self.early.links.links.first?.isClosed == true }
+        }
+
         @MainActor func press() {
             viewModel.joinRoom(roomId: "room-a", displayName: "Ana", clientId: "test-client")
         }
@@ -402,6 +442,37 @@ struct EarlyJoinTests {
         #expect(await settle { twice.viewModel.state.connectionState == .error })
         #expect(twice.joins.count == 2)
         await twice.call.finish()
+    }
+
+    @Test func anEarlyAnswerWithoutItsSocketGetsTheSameShortWait() async {
+        let rig = Rig()
+        #expect(await rig.getReadyWithoutASocket())
+        rig.early.links.answers["usual"] = .success(())
+        rig.refusals = ["Timed out waiting for the SFU"]
+        rig.press()
+        #expect(await rig.joined())
+        #expect(rig.normalAsks == 1)
+        #expect(rig.joins.map(\.seconds) == [EarlyConnections.answerSeconds, 30])
+        await rig.call.finish()
+    }
+
+    @Test func anEarlyAnswerThatNamesASilentServerIsGivenUpInFourSeconds() async {
+        let rig = Rig()
+        #expect(await rig.getReadyWithoutASocket())
+        let links = rig.early.links
+        links.answers["usual"] = nil
+        let ask = rig.viewModel.askToJoin
+        rig.viewModel.askToJoin = { join in
+            links.answers["usual"] = .success(())
+            return try await ask(join)
+        }
+        let pressedAt = ContinuousClock.now
+        rig.press()
+        #expect(await settle(floor: .seconds(12)) { rig.viewModel.state.connectionState == .joined })
+        #expect(pressedAt.duration(to: ContinuousClock.now) >= .seconds(EarlyConnections.answerSeconds))
+        #expect(rig.normalAsks == 1)
+        #expect(rig.joins.map(\.seconds) == [30])
+        await rig.call.finish()
     }
 
     @Test func aRequestForACodeIsNotRepeated() async {
