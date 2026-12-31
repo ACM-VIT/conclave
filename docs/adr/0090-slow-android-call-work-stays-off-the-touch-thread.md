@@ -12,7 +12,7 @@ The audio work also repeated itself. The app sets the sound route, Android repor
 ## Decision
 
 - `CallAudioRouter` is the only code that sets the call's audio mode and route. It runs on one thread, `CallAudioLane`. It reads what the system has now and sends only what differs.
-- A route the system refuses is asked for at most three times. A new choice, a changed set of devices, or ten seconds of the route holding starts the count again.
+- A route the system refuses is asked for at most three times. A new choice, a changed set of devices, or ten seconds of the route holding starts the count again. Android listing the same devices again does not. A request that still waits for its answer is kept when the devices change, so it is not sent twice.
 - Restarting a failed microphone recording follows `CallAudioRepairPacer`, which spaces the attempts out. Before, the app's own route notice cancelled every restart. Now that a restart really runs, a microphone that never starts would restart without end.
 - mediasoup calls run on lanes. The send transport and the receive transport each have their own, and `Device.load` and transport creation share a third. The work of one transport stays in the order it was asked for.
 - A result that comes back from a lane counts only if the call, the transport and the producer are still the ones it was asked for. Otherwise it is closed on the same lane.

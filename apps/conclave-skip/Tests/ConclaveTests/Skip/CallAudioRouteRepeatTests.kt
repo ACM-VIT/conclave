@@ -1,6 +1,7 @@
 package conclave.module
 
 import android.content.Context
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Handler
@@ -27,16 +28,29 @@ class CountingAudioManager : ShadowAudioManager() {
     val requested = mutableListOf<Int>()
     var refused: AudioDeviceInfo? = null
     var refusalMillis = 0L
-    private var now: AudioDeviceInfo? = null
+    var saysNoAtOnce = false
+    var now: AudioDeviceInfo? = null
+        private set
+
+    private val watching = mutableListOf<AudioDeviceCallback>()
 
     fun startOn(device: AudioDeviceInfo) {
         now = device
+    }
+
+    fun listAgain(vararg devices: AudioDeviceInfo) = watching.forEach { it.onAudioDevicesAdded(devices) }
+
+    @Implementation
+    override fun registerAudioDeviceCallback(callback: AudioDeviceCallback, handler: Handler?) {
+        watching += callback
+        super.registerAudioDeviceCallback(callback, handler)
     }
 
     @Implementation
     override fun setCommunicationDevice(device: AudioDeviceInfo): Boolean {
         requested.add(device.id)
         if (device === refused) {
+            if (saysNoAtOnce) return false
             val before = now
             Handler(Looper.getMainLooper()).postDelayed({ callOnCommunicationDeviceChangedListeners(before) }, refusalMillis)
         } else if (now !== device) {
@@ -59,6 +73,7 @@ class CallAudioRouteRepeatTests {
     private val speaker = device(2, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
     private val phone = device(1, AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
     private val headset = device(12, AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+    private val watch = device(13, AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
     private lateinit var media: WebRTCClient
 
     private fun device(id: Int, type: Int): AudioDeviceInfo {
@@ -127,6 +142,66 @@ class CallAudioRouteRepeatTests {
 
         assertEquals(minute, audio.requested.size)
         assertTrue(minute <= 4)
+    }
+
+    @Test
+    fun aHeadsetThatRefusesIsNotAskedAgainWhenTheSameDevicesAreListedAgain() {
+        audio.startOn(speaker)
+        audio.refused = headset
+        audio.refusalMillis = 2_000
+        join(headset, speaker, phone)
+        repeat(30) {
+            audio.listAgain(headset, speaker, phone)
+            pass(seconds = 2)
+        }
+
+        assertEquals(3, audio.requested.count { it == headset.id })
+    }
+
+    @Test
+    fun aHeadsetThatStoppedAnsweringIsAskedAgainOnceTheDevicesChange() {
+        audio.refusalMillis = 2_000
+        assertTheHeadsetIsUsedOnceTheOtherDeviceIsGone()
+    }
+
+    @Test
+    fun aHeadsetThatWasTurnedDownIsAskedAgainOnceTheDevicesChange() {
+        audio.saysNoAtOnce = true
+        assertTheHeadsetIsUsedOnceTheOtherDeviceIsGone()
+    }
+
+    private fun assertTheHeadsetIsUsedOnceTheOtherDeviceIsGone() {
+        audio.startOn(speaker)
+        audio.refused = headset
+        join(headset, watch, speaker, phone)
+        pass(seconds = 60)
+        assertTrue(audio.now !== headset)
+
+        audio.refused = null
+        audio.setAvailableCommunicationDevices(listOf(headset, speaker, phone))
+        audio.removeOutputDevice(watch, true)
+        pass(seconds = 10)
+
+        assertTrue(audio.now === headset)
+    }
+
+    @Test
+    fun aHeadsetThatIsStillAnsweringIsNotAskedTwiceWhenAnotherDeviceArrives() {
+        audio.startOn(speaker)
+        join(speaker, phone)
+        audio.refused = headset
+        audio.refusalMillis = 60_000
+        audio.setAvailableCommunicationDevices(listOf(headset, speaker, phone))
+        audio.addOutputDevice(headset, true)
+        fun asks() = audio.requested.count { it == headset.id }
+        var waited = 0
+        while (asks() == 0 && waited++ < 100) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        assertEquals(1, asks())
+
+        audio.addOutputDevice(watch, true)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(1_200))
+
+        assertEquals(1, asks())
     }
 
     private companion object {

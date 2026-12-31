@@ -295,14 +295,23 @@ internal class CallAudioRouter(
         if (devices == before) return
         announcedDevices = devices
         val present = reading.routeDevices.map { CallRouteDevices.key(it) }
-        asks.keys.removeAll { it !in present }
         if (CallRouteDevices.key(waitingFor) !in present) stopWaiting()
+        startCountingAgain()
         listener.devicesChanged(
             session,
             reading,
             added = (devices - before).isNotEmpty(),
             removed = (before - devices).isNotEmpty(),
         )
+    }
+
+    private fun startCountingAgain() {
+        val awaitedKey = CallRouteDevices.key(waitingFor)
+        val awaited = asks[awaitedKey].takeIf { waitingFor != null }
+        asks.clear()
+        if (awaited == null) return
+        awaited.count = 0
+        asks[awaitedKey] = awaited
     }
 
     private fun deviceIds(reading: CallAudioRouteReading): Set<String> =
