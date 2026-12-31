@@ -10324,6 +10324,9 @@ final class MeetingViewModel {
         activateCallPresence()
         normalizeSelectedAudioDeviceState()
         webRTCClient.activateCallAudioSession()
+        #if SKIP
+        webRTCClient.retryPausedCamera()
+        #endif
 
         let keyframeProducerIds = state.connectionState == .joined ? visibleRemoteVideoKeyframeProducerIds() : []
         lifecycleRefreshCounters.recordKeyframeRequests(keyframeProducerIds.count)

@@ -128,6 +128,11 @@ class LocalVideoTeardownTests {
             holders.remove(id, who)
         }
         fun isAvailable(id: String): Boolean = !holders.containsKey(id)
+        fun isIdle(): Boolean = holders.isEmpty()
+        fun takenFrom(holder: String, id: String, by: String) {
+            holders.remove(id, holder)
+            holders[id] = by
+        }
     }
 
     @Implements(Camera2Enumerator::class, isInAndroidSdk = false)
@@ -358,6 +363,7 @@ class LocalVideoTeardownTests {
         field("remoteVideoTracks").set(media, skip.lib.dictionaryOf<String, VideoTrackWrapper>())
         field("retiredTransports").set(media, RetiredTransportReaper<Any>(idleDelayMs = 45_000L, isIdle = { false }, dispose = {}))
         field("mainHandler").set(media, android.os.Handler(Looper.getMainLooper()))
+        field("cameraReturnScope").set(media, CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()))
         field("intentionalLocalVideoProducerCloseIds").set(media, mutableSetOf<String>())
         field("intentionalLocalScreenProducerCloseIds").set(media, mutableSetOf<String>())
         field("intentionalLocalAudioProducerCloseIds").set(media, mutableSetOf<String>())
@@ -442,6 +448,10 @@ class LocalVideoTeardownTests {
             FakeCapturer(null, nextName, events, hardware = hardware, cameraId = name).also { devices.cameras.add(it) }
         }
         media.awaitCameraAvailable = { name, timeoutMillis -> awaitFakeCamera(name, timeoutMillis) }
+        media.awaitCamerasFree = {
+            while (!hardware.isIdle()) delay(20)
+            true
+        }
         media.openScreenCapturer = { _, _ -> FakeCapturer(null, "next share", events) }
         return devices
     }
@@ -1569,6 +1579,192 @@ class LocalVideoTeardownTests {
                     .also { it.reportsTarget = true }
                     .also { devices.cameras.add(it) }
             }
+        }
+
+        fun showPicture() {
+            handlers.last().onFirstFrameAvailable()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        fun evict(by: String? = null, id: String = opened.last()) {
+            if (by == null) hardware.close(id, "camera ${handlers.size}") else hardware.takenFrom("camera ${handlers.size}", id, by)
+            handlers.last().onCameraDisconnected()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+    }
+
+    private val callCameraInterruption get() = LocalPreviewController.shared.callCameraInterruption
+
+    @Test
+    fun aCameraAnotherAppTookReturnsToTheSameProducerOnceThatAppLetsGo() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        val producer = field("videoProducer").get(call.media)
+        val reports = CopyOnWriteArrayList<Boolean>()
+        call.media.onLocalVideoEnabledChanged = { reports.add(it) }
+
+        call.evict(by = "camera app")
+        advanceMain(60_000)
+        assertEquals("the call opened a camera another app was using", 1, call.opened.size)
+        assertEquals(PreviewInterruption.inUseByAnotherClient, callCameraInterruption)
+
+        hardware.close("1", "camera app")
+        advanceMainUntil { call.opened.size == 2 }
+        settle()
+        assertEquals(listOf("1", "1"), call.opened)
+        call.showPicture()
+        assertEquals(PreviewInterruption.none, callCameraInterruption)
+        call.devices.cameras[1].observer!!.onFrameCaptured(frame())
+        assertEquals("the returned picture did not reach the source others receive", 1, call.devices.sources.single().observer!!.frames)
+        assertEquals(0, call.devices.sources.single().disposals)
+        assertSame(producer, field("videoProducer").get(call.media))
+        assertEquals("the camera button changed while the camera was away", emptyList<Boolean>(), reports.toList())
+    }
+
+    @Test
+    fun aCameraThatKeepsBeingTakenIsTriedFiveTimesAndAgainWhenThePersonReturns() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        fun loseEveryReturn() {
+            for (attempt in 1..20) {
+                call.evict()
+                val before = call.opened.size
+                advanceMainAtMost(12_000) { call.opened.size > before }
+                if (call.opened.size == before) return
+                call.showPicture()
+            }
+        }
+        loseEveryReturn()
+        assertEquals(1 + CameraReturnBudget.PAUSES_MILLIS.size, call.opened.size)
+        assertEquals(PreviewInterruption.inUseByAnotherClient, callCameraInterruption)
+
+        call.media.retryPausedCamera()
+        advanceMainUntil { call.opened.size == 2 + CameraReturnBudget.PAUSES_MILLIS.size }
+        assertEquals(2 + CameraReturnBudget.PAUSES_MILLIS.size, call.opened.size)
+    }
+
+    @Test
+    fun aCameraThatStayedSteadyBetweenLossesAlwaysReturns() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        for (loss in 1..8) {
+            call.showPicture()
+            advanceMain(CameraReturnBudget.STEADY_PICTURE_MILLIS)
+            call.evict()
+            advanceMainUntil { call.opened.size == 1 + loss }
+            settle()
+        }
+        assertEquals(9, call.opened.size)
+    }
+
+    @Test
+    fun aCameraErrorIsRecoveredLikeADisconnect() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        hardware.close("1", "camera 1")
+        call.handlers[0].onCameraError("Camera device has encountered a fatal error.")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(PreviewInterruption.cameraError, callCameraInterruption)
+        advanceMainUntil { call.opened.size == 2 }
+        settle()
+        assertEquals(listOf("1", "1"), call.opened)
+        call.showPicture()
+        assertEquals(PreviewInterruption.none, callCameraInterruption)
+    }
+
+    @Test
+    fun aPausedCameraNeverReturnsAfterCameraOffHoldOrLeaving() {
+        val reopened = mutableListOf<String>()
+        val ends = mapOf<String, suspend (WebRTCClient) -> Unit>(
+            "camera off" to { it.closeLocalMedia(kind = "video", type = ProducerType.webcam.rawValue, producerId = null) },
+            "hold" to { it.fenceLocalVideoForHold() },
+            "leaving" to { it.cleanup(notifyLocalState = false, preserveCallAudioRouting = true) },
+        )
+        for ((name, end) in ends) {
+            for (duringHelper in listOf(false, true)) {
+                val call = CallCameras(joinedCall().first)
+                runBlocking { call.media.startProducingVideo() }
+                call.showPicture()
+                val gate = CountDownLatch(1)
+                val entered = java.util.concurrent.atomic.AtomicBoolean(false)
+                call.media.createTextureHelper = { _ ->
+                    entered.set(true)
+                    gate.await(10, TimeUnit.SECONDS)
+                    unsafe.allocateInstance(SurfaceTextureHelper::class.java) as SurfaceTextureHelper
+                }
+                call.evict(by = if (duringHelper) null else "camera app")
+                if (duringHelper) advanceMainUntil { entered.get() } else advanceMain(3_000)
+                runBlocking { end(call.media) }
+                hardware.close("1", "camera app")
+                gate.countDown()
+                repeat(5) { advanceMain(4_000); settle() }
+                if (call.opened.size != 1) reopened.add("$name, duringHelper=$duringHelper")
+                runBlocking { call.media.cleanup(notifyLocalState = false, preserveCallAudioRouting = true) }
+                settle()
+            }
+        }
+        assertEquals("a paused camera opened after it was no longer wanted", emptyList<String>(), reopened)
+    }
+
+    @Test
+    fun aFlipWhileTheCameraIsPausedReturnsWithTheOtherCamera() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        call.evict(by = "camera app")
+        runBlocking { call.media.switchCamera() }
+        advanceMain(5_000)
+        assertEquals("a flip took the camera from the other app", listOf("1"), call.opened)
+        hardware.close("1", "camera app")
+        advanceMainUntil { call.opened.size == 2 }
+        settle()
+        assertEquals(listOf("1", "0"), call.opened)
+        assertEquals(LocalCameraFacing.back, call.media.currentCameraFacing)
+    }
+
+    @Test
+    fun aFlipThatLosesTheCameraReturnsToTheCameraThatWasLive() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        call.devices.cameras[0].holdSwitches = true
+        val flip = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { call.media.switchCamera() } }
+        advanceMainUntil { call.devices.cameras[0].heldSwitch != null }
+        call.evict()
+        advanceMain(3_000)
+        assertEquals("the return raced the flip", 1, call.opened.size)
+        call.devices.cameras[0].heldSwitch!!.onCameraSwitchError("Camera disconnected / evicted.")
+        advanceMainUntil { flip.isCompleted && call.opened.size == 2 }
+        settle()
+        assertTrue(runBlocking { flip.await() }.isFailure)
+        assertEquals(listOf("1", "1"), call.opened)
+        assertEquals(LocalCameraFacing.front, call.media.currentCameraFacing)
+    }
+
+    @Test
+    fun aCameraTakenBeforeTheServerAcceptsItReturnsAfterItIsPublished() {
+        val call = CallCameras(joinedCall().first)
+        val ack = CountDownLatch(1)
+        val held = unsafe.allocateInstance(HeldSendTransport::class.java) as HeldSendTransport
+        held.release = ack
+        field("sendTransport").set(call.media, held)
+        try {
+            val start = scope.async(start = CoroutineStart.UNDISPATCHED) { runCatching { call.media.startProducingVideo() } }
+            advanceMainUntil { held.waiting }
+            call.showPicture()
+            call.evict()
+            advanceMain(3_000)
+            assertEquals("the camera was replaced under a pending publish", 1, call.opened.size)
+            ack.countDown()
+            advanceMainUntil { start.isCompleted && call.opened.size == 2 }
+            settle()
+            assertTrue(runBlocking { start.await() }.isSuccess)
+            assertEquals(listOf("1", "1"), call.opened)
+        } finally {
+            ack.countDown()
         }
     }
 

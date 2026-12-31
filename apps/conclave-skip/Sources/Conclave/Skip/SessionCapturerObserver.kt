@@ -5,10 +5,14 @@ import org.webrtc.CapturerObserver
 import org.webrtc.VideoCapturer
 import org.webrtc.VideoFrame
 
-internal class CaptureSession(val screenGrant: ScreenShareGrant? = null) {
+internal class CaptureSession(
+    val screenGrant: ScreenShareGrant? = null,
+    val returnBudget: CameraReturnBudget = CameraReturnBudget(),
+) {
     val ended = CompletableDeferred<Unit>()
     var switchInFlight = false
     var published = false
+    var interrupted = false
     var cameraName: String? = null
     @Volatile var capturer: VideoCapturer? = null
 }
