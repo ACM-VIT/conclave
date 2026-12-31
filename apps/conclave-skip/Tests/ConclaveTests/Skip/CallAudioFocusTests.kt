@@ -4,6 +4,7 @@ import android.app.AppOpsManager
 import android.content.Context
 import android.media.AudioManager
 import android.media.MediaRecorder
+import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import java.time.Duration
@@ -32,7 +33,9 @@ class CallAudioFocusTests {
 
     @Before
     fun joinTheCall() {
+        useThisTestsContext()
         media = WebRTCClient()
+        media.callAudioLane = CallAudioLane(Handler(Looper.getMainLooper()))
         presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.entering, isMuted = true))
         presence.apply(CallPresenceInputs.make(callSession = 1, sessionPhase = MeetingPhaseKind.inCall, isMuted = true))
         media.routeOwnerOverride = AudioRouteOwner().also { it.presence = presence }
@@ -146,6 +149,7 @@ class CallAudioFocusTests {
 
         leaveTheCall()
         media.activateCallAudioSession()
+        pass(seconds = 0)
 
         assertNotSame(claimed, shadowOf(audio).lastAudioFocusRequest)
         focusChanges(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)

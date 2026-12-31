@@ -120,16 +120,16 @@ enum NativeRuntimeConfig {
 
     static func bundledString(forKey key: String) -> String? {
         #if SKIP
-        if let value = AndroidRuntimeConfig.metadataValue(forKey: key),
-           let normalized = normalizedString(value) {
-            return normalized
+        guard let value = AndroidRuntimeConfig.metadataValue(forKey: key) else {
+            return nil
         }
-        #endif
-
+        return normalizedString(value)
+        #else
         guard let value = Bundle.main.object(forInfoDictionaryKey: key) as? String else {
             return nil
         }
         return normalizedString(value)
+        #endif
     }
 
     private static func normalizedString(_ value: String) -> String? {

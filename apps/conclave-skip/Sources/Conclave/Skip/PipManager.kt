@@ -39,6 +39,7 @@ object PipManager {
     private const val PENDING_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    internal var windowParams = PipWindowParams()
     private var pendingEnterRunnable: Runnable? = null
     private var suppressionResetRunnable: Runnable? = null
     private var enterAttemptGeneration = 0
@@ -196,7 +197,7 @@ object PipManager {
         val model = currentModel(activity)
         if (model == lastAppliedModel && originAddedBySystem(activity) == lastAppliedOrigin) return
         try {
-            activity.setPictureInPictureParams(buildParams(activity))
+            windowParams.sendLater(activity, buildParams(activity))
         } catch (t: Throwable) {
             debugLog("[PiP] Failed to update picture-in-picture params: ${t}")
         }
@@ -217,7 +218,20 @@ object PipManager {
         PipActionKind.leave -> android.R.drawable.ic_menu_close_clear_cancel
     }
 
+    private class ActionIntents(val context: Context, val presenceSession: Int) {
+        val made = mutableMapOf<PipActionKind, PendingIntent>()
+    }
+
+    private var actionIntents: ActionIntents? = null
+
     internal fun actionIntent(context: Context, kind: PipActionKind, presenceSession: Int): PendingIntent {
+        val app = context.applicationContext
+        val intents = actionIntents?.takeIf { it.context === app && it.presenceSession == presenceSession }
+            ?: ActionIntents(app, presenceSession).also { actionIntents = it }
+        return intents.made.getOrPut(kind) { makeActionIntent(app, kind, presenceSession) }
+    }
+
+    private fun makeActionIntent(context: Context, kind: PipActionKind, presenceSession: Int): PendingIntent {
         val action = when (kind) {
             PipActionKind.mute -> ACTION_PIP_MUTE
             PipActionKind.unmute -> ACTION_PIP_UNMUTE
@@ -345,7 +359,8 @@ object PipManager {
         val activity = UIApplication.shared.androidActivity ?: return
         if (activity.isFinishing || activity.isDestroyed) return
         try {
-            activity.setPictureInPictureParams(buildParams(activity, autoEnterOverride = if (active) null else false))
+            val params = buildParams(activity, autoEnterOverride = if (active) null else false)
+            windowParams.now { activity.setPictureInPictureParams(params) }
         } catch (t: Throwable) {
             debugLog("[PiP] Failed to configure auto-enter: ${t}")
         }
@@ -366,7 +381,8 @@ object PipManager {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         if (activity.isFinishing || activity.isDestroyed) return false
         return try {
-            activity.enterPictureInPictureMode(buildParams(activity))
+            val params = buildParams(activity)
+            windowParams.now { activity.enterPictureInPictureMode(params) }
         } catch (t: Throwable) {
             debugLog("[PiP] Failed to enter picture-in-picture from Back: ${t}")
             false
@@ -429,7 +445,8 @@ object PipManager {
         }
 
         try {
-            val requested = activity.enterPictureInPictureMode(buildParams(activity))
+            val params = buildParams(activity)
+            val requested = windowParams.now { activity.enterPictureInPictureMode(params) }
             if (!requested) {
                 PipController.inPipMode = activity.isInPictureInPictureMode
                 return
