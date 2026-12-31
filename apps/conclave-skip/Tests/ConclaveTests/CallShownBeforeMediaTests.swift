@@ -136,6 +136,26 @@ struct CallShownBeforeMediaTests {
         await call.finish()
     }
 
+    @Test func aCameraTurnedOnWhileTheTransportsAreMadeStartsOnce() async {
+        let call = RejoinHarness()
+        call.answerJoins()
+        call.calls.hold("createTransports")
+        call.calls.hold("startProducingVideo")
+        #expect(await call.joinAnswered(muted: false, cameraOff: true))
+        #expect(await settle { call.calls.isHolding("createTransports") })
+
+        call.viewModel.shell.toggleCamera()
+        #expect(await settle { call.calls.isHolding("startProducingVideo") })
+        call.calls.release("createTransports")
+        #expect(await settle { call.media.hasLocalAudioProducer && !call.viewModel.isSettingUpJoinMedia })
+        #expect(call.calls.count("startProducingVideo") == 1)
+        call.calls.release("startProducingVideo")
+        #expect(await settle { call.media.hasLocalVideoProducer })
+        #expect(!call.viewModel.state.isCameraOff)
+        #expect(call.calls.count("startProducingVideo") == 1)
+        await call.finish()
+    }
+
     @Test func repairsWaitUntilTheJoinHasPublished() async {
         let call = RejoinHarness()
         call.answerJoins()

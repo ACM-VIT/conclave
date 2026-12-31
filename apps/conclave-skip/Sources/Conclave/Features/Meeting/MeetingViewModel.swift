@@ -678,6 +678,7 @@ final class MeetingViewModel {
         didSet { requestShellRefresh(); requestStageRefresh() }
     }
     private var isCameraToggleInFlight: Bool { cameraToggleToken != nil }
+    private var cameraToggleJoinAttemptId: UUID?
     private var joinMediaSetupAttemptId: UUID? = nil {
         didSet { requestShellRefresh(); requestStageRefresh() }
     }
@@ -7977,6 +7978,9 @@ final class MeetingViewModel {
     }
 
     private func startJoinCamera(joinAttemptId: UUID?) async -> Bool {
+        if isCameraToggleInFlight, let joinAttemptId, cameraToggleJoinAttemptId == joinAttemptId {
+            return isCurrentJoinAttempt(joinAttemptId)
+        }
         if !state.isCameraOff && !isCameraHoldBlockingVideo {
             var cameraIntentRevision = localCameraIntentRevision
             do {
@@ -11221,6 +11225,7 @@ final class MeetingViewModel {
         let actionVideoPolicyRevision = videoPublishingPolicyRevision
         let toggleToken = UUID()
         cameraToggleToken = toggleToken
+        cameraToggleJoinAttemptId = actionJoinAttemptId
         let newState = !state.isCameraOff
         localCameraIntentRevision += 1
         let actionCameraIntentRevision = localCameraIntentRevision
@@ -12448,6 +12453,7 @@ final class MeetingViewModel {
         let previousCameraOff = state.isCameraOff
         let toggleToken = UUID()
         cameraToggleToken = toggleToken
+        cameraToggleJoinAttemptId = actionJoinAttemptId
         localCameraIntentRevision += 1
         let actionCameraIntentRevision = localCameraIntentRevision
         setLocalCameraOffState(cameraOff, syncCallPresence: cameraOff)
