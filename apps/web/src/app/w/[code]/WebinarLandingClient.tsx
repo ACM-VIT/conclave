@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { cutName } from "@conclave/meeting-core/public-name";
 import { useSession } from "@/lib/auth-client";
 import { buildWebinarPath } from "@/lib/meeting-links";
@@ -99,6 +99,8 @@ const buildGoogleCalendarUrl = (webinar: PublicScheduledWebinar, shareUrl: strin
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 };
 
+const neverChanges = () => () => {};
+
 export default function WebinarLandingClient({
   webinarLinkCode,
   clientId,
@@ -108,6 +110,7 @@ export default function WebinarLandingClient({
     initialWebinar,
   );
   const [now, setNow] = useState(() => Date.now());
+  const knowsLocalTime = useSyncExternalStore(neverChanges, () => true, () => false);
   const { data: authSession, isPending: isAuthSessionPending } = useSession();
   const [storedGuestName, setStoredGuestName] = useState<string | null>(null);
   const [isGuestNameReady, setIsGuestNameReady] = useState(false);
@@ -196,7 +199,7 @@ export default function WebinarLandingClient({
       },
     [webinar],
   );
-  const byline = details ? webinarByline(details) : "";
+  const byline = details && knowsLocalTime ? webinarByline(details) : "";
 
   if (isOpen) {
     if (!isAttendeeReady && (!isGuestNameReady || isAuthSessionPending)) {
@@ -286,7 +289,7 @@ export default function WebinarLandingClient({
       <WebinarCard
         title={webinar.title}
         byline={byline}
-        headline={webinarCountdown(webinar.scheduledStartAt - now)}
+        headline={knowsLocalTime ? webinarCountdown(webinar.scheduledStartAt - now) : ""}
         isCountdown
         note="until it starts"
       >
