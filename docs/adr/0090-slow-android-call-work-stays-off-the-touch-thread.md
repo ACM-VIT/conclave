@@ -25,6 +25,7 @@ The audio work also repeated itself. The app sets the sound route, Android repor
 - `configure` returns before the `Device` has loaded. Whoever needs the `Device` waits for `deviceLoadJob`.
 - A route change shows in the UI after the system has taken it, not as soon as it was asked for.
 - Audio code that reads `AudioManager` on the main thread would bring the problem back. New route code belongs in `CallAudioRouter`.
+- Switching a microphone or camera track on or off still happens on the main thread, and WebRTC makes that wait for its own thread. The longest wait measured was 69 ms, while the send transport was being created. Moving it would let a late "on" arrive after the person has muted.
 - The receive lane uses `SendTransportLane`. The class was written for sending and kept its name.
 
 ## Alternatives considered
