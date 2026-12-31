@@ -182,6 +182,12 @@ enum CaptionLinePolicy {
 
     static let silenceMillis = 6_000.0
 
+    static func usesChosenColor(_ argb: Int64, isChosen: Bool, hasBackground: Bool) -> Bool {
+        guard isChosen else { return false }
+        if hasBackground { return true }
+        return ContrastRatio.meets(ContrastRatio.wcag(foreground: argb, background: DesignTokens.iosInCallSurface), .text)
+    }
+
     static let minimumIntervalMillis = 100.0
 
     static func trimmedTail(_ raw: String, limit: Int = CaptionLinePolicy.maxCharacters) -> String {
