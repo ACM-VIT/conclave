@@ -17,7 +17,15 @@
       "layers": [
         {
           "fill": {
-            "solid": "srgb:0.03922,0.03922,0.04314,1.00000"
+            "solid": "srgb:0.99608,0.98824,0.85098,1.00000"
+          },
+          "glass": false,
+          "image-name": "conclave-mark.svg",
+          "name": "Mark"
+        },
+        {
+          "fill": {
+            "solid": "srgb:0.97647,0.37255,0.29020,1.00000"
           },
           "glass": false,
           "hidden-specializations": [
@@ -26,16 +34,8 @@
               "value": true
             }
           ],
-          "image-name": "acm-letters.svg",
-          "name": "Letters"
-        },
-        {
-          "fill": {
-            "solid": "srgb:0.97647,0.37255,0.29020,1.00000"
-          },
-          "glass": false,
-          "image-name": "conclave-mark.svg",
-          "name": "Mark"
+          "image-name": "conclave-mark-edge.svg",
+          "name": "Edge"
         }
       ],
       "shadow": {
