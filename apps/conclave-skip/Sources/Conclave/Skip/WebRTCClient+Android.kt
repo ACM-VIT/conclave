@@ -209,6 +209,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         { context, name, events -> CameraFacingCatalog.enumerator(context).createCapturer(name, events) }
     internal var awaitCameraAvailable: suspend (String, Long) -> Boolean =
         { name, timeoutMillis -> CameraAvailability.await(ProcessInfo.processInfo.androidContext, name, timeoutMillis) }
+    internal var awaitCamerasFree: suspend () -> Boolean =
+        { CameraAvailability.awaitAllFree(ProcessInfo.processInfo.androidContext) }
     internal var openScreenCapturer: (Intent, MediaProjection.Callback) -> VideoCapturer =
         { data, callback -> ScreenCapturerAndroid(data, callback) }
     internal var createTextureHelper: (String) -> SurfaceTextureHelper? =
@@ -1784,6 +1786,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private var localVideoOffIntentGeneration = 0
     private var cameraWaitsEnded: CompletableDeferred<Unit>? = null
+    private val cameraReturnScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private var cameraReturnJob: Job? = null
+    private var personCameBack = CompletableDeferred<Unit>()
     private var bluetoothConnectPermissionRequestToken: PermissionHelper.PermissionRequestToken? = null
 
     internal var routeOwnerOverride: AudioRouteOwner? = null
@@ -2536,6 +2541,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             pendingHelper?.let { CaptureTeardown.camera.release(null, it) {} }
         }
         if (holdsCapture(claim)) applyCameraFacingChosenDuringStart()
+        bringCameraBack()
     }
 
     internal suspend fun startScreenSharing(consentGrant: Int) {
@@ -3357,7 +3363,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 ) {
                     throw ErrorException("Video track unavailable")
                 }
-                if (!localVideoEnabled) {
+                if (!localVideoEnabled && cameraCapture?.interrupted != true) {
                     startWebcamCapture(videoCapturer, "restart")
                 }
                 resumeSendProducer(producer)
@@ -3408,6 +3414,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             throw error
         }
         if (enabled) applyCameraFacingChosenDuringStart()
+        if (enabled && !previous) retryPausedCamera()
     }
 
     internal fun fenceLocalVideoForHold() {
@@ -3636,6 +3643,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private fun recordCameraOffIntent() {
         localVideoOffIntentGeneration += 1
+        cancelCameraReturn()
         endCameraWaits()
     }
 
@@ -3762,6 +3770,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun releaseLocalCameraCapture() {
+        cancelCameraReturn()
         val capture = cameraCapture
         cameraCapture = null
         localVideoTrackWrapper?.setTrack(null)
@@ -5235,6 +5244,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         preserveCallAudioRouting: Boolean = false,
     ) {
         configurationGeneration += 1
+        cameraCapture?.isEnding = true
+        cancelCameraReturn()
         endCameraWaits()
         deviceLoadJob?.cancel()
         deviceLoadJob = null
@@ -8081,6 +8092,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             videoProducerBandwidthQuality = ConnectionQuality.unknown
             videoProducerBandwidthSignature = null
             localVideoEnabled = false
+            cancelCameraReturn()
             onLocalVideoProducerLost?.invoke()
         } else if (producer.id == screenProducer?.id) {
             screenProducer = null
@@ -8201,11 +8213,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             throw ErrorException("No ${cameraFacingLabel(target).lowercase()} available")
         }
         preferredCameraFacing = target
-        applyRequestedCameraFacing()
+        if (cameraCapture?.interrupted == true) renewCameraReturn() else applyRequestedCameraFacing()
     }
 
     private suspend fun applyRequestedCameraFacing() {
-        if (!localVideoEnabled || requestedCameraFacing == activeCameraFacing) return
+        if (!localVideoEnabled) return
+        if (requestedCameraFacing == activeCameraFacing || cameraCapture?.interrupted == true) return
         val capture = cameraCapture ?: throw ErrorException("Camera switch unavailable")
         val capturer = capture.capturer as? CameraVideoCapturer ?: throw ErrorException("Camera switch unavailable")
         if (capture.switchInFlight) return
@@ -8214,7 +8227,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         var target = requestedCameraFacing
         try {
             onCameraFacingsChanged?.invoke()
-            while (localVideoEnabled && holdsCapture(claim)) {
+            while (localVideoEnabled && holdsCapture(claim) && !capture.interrupted) {
                 target = requestedCameraFacing
                 if (target == activeCameraFacing) break
                 val name = cameraFacings.snapshotOrProbe().name(target)
@@ -8262,6 +8275,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         } finally {
             capture.switchInFlight = false
             if (isCurrentCapture(capture)) onCameraFacingsChanged?.invoke()
+            bringCameraBack()
         }
     }
 
@@ -8292,19 +8306,135 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private fun cameraEvents(capture: CaptureSession) = object : org.webrtc.CameraVideoCapturer.CameraEventsHandler {
         override fun onCameraError(errorDescription: String?) = applyCaptureCallback(capture, effect = {
-            activeWebcamCaptureProfile = null
-            LocalPreviewController.shared.noteCallCameraInterruption(PreviewInterruption.cameraError)
+            pauseInterruptedCamera(capture, PreviewInterruption.cameraError)
         })
         override fun onCameraDisconnected() = applyCaptureCallback(capture, effect = {
-            activeWebcamCaptureProfile = null
-            LocalPreviewController.shared.noteCallCameraInterruption(PreviewInterruption.inUseByAnotherClient)
+            pauseInterruptedCamera(capture, PreviewInterruption.inUseByAnotherClient)
         })
         override fun onCameraFreezed(errorDescription: String?) {}
         override fun onCameraOpening(cameraName: String?) {}
         override fun onFirstFrameAvailable() = applyCaptureCallback(capture, effect = {
+            capture.returnBudget.pictureArrived(SystemClock.elapsedRealtime())
             LocalPreviewController.shared.noteCallCameraResumed()
         })
         override fun onCameraClosed() {}
+    }
+
+    private fun pauseInterruptedCamera(capture: CaptureSession, reason: PreviewInterruption) {
+        capture.interrupted = true
+        capture.returnBudget.cameraLost(SystemClock.elapsedRealtime())
+        isWebcamCaptureActive = false
+        activeWebcamCaptureProfile = null
+        LocalPreviewController.shared.noteCallCameraInterruption(reason)
+        bringCameraBack()
+    }
+
+    private fun pausedCamera(): CaptureSession? = cameraCapture?.takeIf {
+        it.interrupted && it.published && !it.isEnding && !it.switchInFlight && localVideoEnabled
+    }
+
+    internal fun retryPausedCamera() {
+        if (pausedCamera() == null) return
+        personCameBack.complete(Unit)
+        renewCameraReturn()
+    }
+
+    private fun renewCameraReturn() {
+        pausedCamera()?.returnBudget?.renew()
+        bringCameraBack()
+    }
+
+    private suspend fun awaitCamerasFreeOrPerson(): Boolean {
+        while (true) {
+            val allFree = coroutineScope {
+                val free = async { awaitCamerasFree() }
+                try {
+                    select<Boolean?> {
+                        personCameBack.onAwait { null }
+                        free.onAwait { it }
+                    }
+                } finally {
+                    free.cancel()
+                }
+            }
+            if (allFree != null) return allFree
+            personCameBack = CompletableDeferred()
+            val wanted = selectCamera()?.first ?: return false
+            if (awaitCameraAvailable(wanted, CaptureTeardown.DEVICE_WAIT_MILLIS)) return true
+        }
+    }
+
+    private fun bringCameraBack() {
+        if (pausedCamera() == null || cameraReturnJob?.isActive == true) return
+        cameraReturnJob = cameraReturnScope.launch {
+            while (true) {
+                val waiting = pausedCamera() ?: return@launch
+                val pause = waiting.returnBudget.nextPauseMillis()
+                if (pause == null) {
+                    debugLog("[WebRTC] The camera stays paused: no tries left")
+                    NativePerformanceDiagnostics.event("camera_return", "result=paused")
+                    return@launch
+                }
+                delay(pause)
+                if (!awaitCamerasFreeOrPerson()) return@launch
+                val paused = pausedCamera() ?: return@launch
+                if (reopenCamera(paused)) return@launch
+            }
+        }
+    }
+
+    private fun cancelCameraReturn() {
+        cameraReturnJob?.cancel()
+        cameraReturnJob = null
+        personCameBack = CompletableDeferred()
+    }
+
+    private suspend fun reopenCamera(paused: CaptureSession): Boolean {
+        val claim = cameraClaim(configurationGeneration, localVideoOffIntentGeneration, paused)
+        val source = videoSource ?: return false
+        val spentHelper = surfaceTextureHelper
+        surfaceTextureHelper = null
+        CaptureTeardown.camera.release(paused.capturer, spentHelper) {}
+        var helper: SurfaceTextureHelper? = null
+        try {
+            val wait = awaitCaptureDeviceFree(claim, CaptureTeardown.camera, "camera", selectCamera()?.first)
+            if (wait != CaptureDeviceWait.free || !holdsCapture(claim)) return false
+            helper = createCaptureHelper(CaptureTeardown.camera, "CaptureThread")
+            if (!holdsCapture(claim)) return false
+            val camera = selectCamera() ?: return false
+            val context = ProcessInfo.processInfo.androidContext
+            val opening = CaptureSession(returnBudget = paused.returnBudget)
+            val capturer = openCameraCapturer(context, camera.first, cameraEvents(opening)) ?: return false
+            opening.capturer = capturer
+            opening.cameraName = camera.first
+            opening.published = true
+            cameraCapture = opening
+            videoCapturer = capturer
+            surfaceTextureHelper = helper
+            helper = null
+            paused.ended.complete(Unit)
+            activeCameraFacing = camera.second
+            preferredCameraFacing = null
+            opening.interrupted = true
+            capturer.initialize(
+                surfaceTextureHelper,
+                context,
+                SessionCapturerObserver(source.capturerObserver) { cameraCapture === opening },
+            )
+            startWebcamCapture(capturer, "return")
+            opening.interrupted = false
+            debugLog("[WebRTC] Reopened the paused camera ${camera.first}")
+            NativePerformanceDiagnostics.event("camera_return", "result=reopened")
+            onCameraFacingsChanged?.invoke()
+            return true
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            debugLog("[WebRTC] Reopening the paused camera failed: ${error}")
+            return false
+        } finally {
+            helper?.let { CaptureTeardown.camera.release(null, it) {} }
+        }
     }
 
     private fun startWebcamCapture(capturer: VideoCapturer?, action: String) {
@@ -8360,6 +8490,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private suspend fun releasePreJoinCameraPreview() {
         withContext(Dispatchers.Main.immediate) {
             CameraPreviewController.releasePreview()
+        }
+        if (!PreviewCameraOpens.shared.awaitPendingOpen()) {
+            debugLog("[WebRTC] The lobby camera never finished opening; opening the call camera")
         }
         delay(PRE_JOIN_CAMERA_RELEASE_SETTLE_MS)
     }

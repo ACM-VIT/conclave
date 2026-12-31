@@ -115,6 +115,7 @@ final class WebRTCClient {
     func suspendLocalAudioForRecovery() { fatalError() }
     func reassertLocalAudioProducerUnmuted() async throws { fatalError() }
     func setVideoEnabled(_ enabled: Bool) async throws { fatalError() }
+    func retryPausedCamera() { fatalError() }
     func suspendLocalVideoForRecovery() async { fatalError() }
     var isCameraSwitchInFlight: Bool { fatalError() }
     func canSwitchCamera() -> Bool { fatalError() }
