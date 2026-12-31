@@ -124,9 +124,9 @@ extension CallKitManager: CXProviderDelegate {
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXStartCallAction) {
-
-        Self.configureAudioSession()
-        action.fulfill()
+        Task { @MainActor in
+            CallAudioSession.shared.prepareForSystemCall { action.fulfill() }
+        }
     }
 
     nonisolated func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
@@ -183,16 +183,6 @@ extension CallKitManager: CXProviderDelegate {
         Task { @MainActor in
 
             CallAudioSession.shared.handleCallKitDeactivation()
-        }
-    }
-
-    nonisolated static func configureAudioSession() {
-        let session = AVAudioSession.sharedInstance()
-        do {
-
-            try CallAudioSession.configureCallCategory(on: session, options: CallAudioSession.voiceCallCategoryOptions(for: session))
-        } catch {
-            debugLog("[CallKit] configureAudioSession failed: \(error.localizedDescription)")
         }
     }
 }

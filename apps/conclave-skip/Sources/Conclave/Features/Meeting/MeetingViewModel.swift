@@ -10209,21 +10209,8 @@ final class MeetingViewModel {
         guard CallSessionCoordinator.shared.isInCall else { return }
         CallScreenAwake.setActive(true)
         #if os(iOS) && !SKIP
-        CallAudioSession.shared.setCategoryOptionsProvider { [weak self] in
-            self?.webRTCClient.currentCallAudioSessionOptions()
-                ?? CallAudioSession.voiceCallCategoryOptions()
-        }
         CallAudioSession.shared.setRouteReassertionHandler { [weak self] in
-            guard let self else { return }
-            self.normalizeSelectedAudioDeviceState()
-            self.webRTCClient.recoverCallAudioSessionAfterRouteChange()
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.reassertLocalAudioPublishingIfNeeded(
-                    context: self.currentSocketEventContext(),
-                    confirmServerUnmuted: true
-                )
-            }
+            self?.webRTCClient.recoverCallAudioSessionAfterRouteChange()
         }
         CallAudioSession.shared.begin()
         #endif
@@ -10426,8 +10413,6 @@ final class MeetingViewModel {
         cameraHoldTransitionTask?.cancel()
         cameraHoldTransitionTask = nil
         #if os(iOS) && !SKIP
-        CallAudioSession.shared.setCategoryOptionsProvider(nil)
-        CallAudioSession.shared.setRouteReassertionHandler(nil)
         CallAudioSession.shared.end()
         #endif
         #if SKIP

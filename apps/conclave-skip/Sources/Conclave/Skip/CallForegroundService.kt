@@ -66,8 +66,16 @@ class CallForegroundService : Service() {
         @Volatile
         internal var lastModel: CallNotificationModel? = null
 
+        @Volatile
+        private var stopping: CallForegroundService? = null
+
+        internal fun stopIsOnItsWay() {
+            stopping = running
+        }
+
         internal fun updateRunning(model: CallNotificationModel, fixtureOnly: Boolean): Boolean {
             val service = running ?: return false
+            if (service === stopping) return false
             service.mainHandler.post { if (running === service) service.show(model, fixtureOnly, forced = false) }
             return true
         }
@@ -174,6 +182,7 @@ class CallForegroundService : Service() {
         releaseCallWakeLock()
         ongoing.end { it.service === this }
         if (running === this) running = null
+        if (stopping === this) stopping = null
         super.onDestroy()
     }
 
@@ -183,6 +192,7 @@ class CallForegroundService : Service() {
         ongoing.end { it.service === this }
         stopForegroundCompat()
         running = null
+        stopping = null
         heldTypeMask = 0
         isForegroundHeld = false
         isFixtureOnly = false
