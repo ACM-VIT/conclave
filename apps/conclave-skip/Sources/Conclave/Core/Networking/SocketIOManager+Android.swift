@@ -95,7 +95,8 @@ final class SocketIOManager {
     var onAdminMediaEnforced: ((AdminMediaEnforcedNotification) -> Void)?
     var onAdminBulkMediaEnforced: ((AdminBulkMediaEnforcedNotification) -> Void)?
 
-    func connect(sfuURL: String, token: String) async throws { fatalError() }
+    func connect(_ opening: SfuOpening) async throws { fatalError() }
+    func adopt(_ link: SfuLink) throws { fatalError() }
     func disconnect() { fatalError() }
 
     func joinRoom(
@@ -105,7 +106,8 @@ final class SocketIOManager {
         meetingInviteCode: String? = nil,
         webinarInviteCode: String? = nil,
         roomRecoveryPass: String? = nil,
-        transports: JoinTransportsRequest? = nil
+        transports: JoinTransportsRequest? = nil,
+        answerWithinSeconds: Int = 30
     ) async throws -> JoinRoomResponse {
         fatalError()
     }

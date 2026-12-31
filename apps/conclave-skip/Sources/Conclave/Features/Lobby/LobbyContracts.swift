@@ -223,6 +223,8 @@ final class LobbyCoreHooks {
 
     var join: ((LobbyJoinRequest) -> Void)? = nil
 
+    var getReady: ((LobbyJoinRequest?) -> Void)? = nil
+
     var setEntryMediaIntent: ((Bool, Bool) -> Void)? = nil
 
     var setEntryAudioOnly: ((Bool) -> Void)? = nil

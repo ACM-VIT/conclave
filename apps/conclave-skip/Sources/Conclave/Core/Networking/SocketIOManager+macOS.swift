@@ -3,7 +3,7 @@ import Foundation
 
 @MainActor
 final class SocketIOManager {
-    private(set) var isConnected = false
+    var isConnected = false
     private(set) var connectionError: Error?
 
     var onConnected: (() -> Void)?
@@ -119,10 +119,24 @@ final class SocketIOManager {
     var testAnswerIsPosted: @MainActor () async throws -> Bool = { true }
     var testRelayTokens: [String] = []
 
-    func connect(sfuURL: String, token: String) async throws {
-        throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
+    private(set) var testLink: SfuLink?
+    var testJoinRoom: (@MainActor (SfuLink?, Int) async throws -> JoinRoomResponse)?
+
+    func connect(_ opening: SfuOpening) async throws {
+        disconnect()
+        try adopt(try await opening.open())
     }
-    func disconnect() { }
+    func adopt(_ link: SfuLink) throws {
+        guard link.isOpen else { throw SfuConnectionError.closed }
+        testLink = link
+        isConnected = true
+        onConnected?()
+    }
+    func disconnect() {
+        guard testLink != nil else { return }
+        testLink = nil
+        isConnected = false
+    }
 
     func joinRoom(
         roomId: String,
@@ -131,8 +145,10 @@ final class SocketIOManager {
         meetingInviteCode: String? = nil,
         webinarInviteCode: String? = nil,
         roomRecoveryPass: String? = nil,
-        transports: JoinTransportsRequest? = nil
+        transports: JoinTransportsRequest? = nil,
+        answerWithinSeconds: Int = 30
     ) async throws -> JoinRoomResponse {
+        if let testJoinRoom { return try await testJoinRoom(testLink, answerWithinSeconds) }
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }
 

@@ -54,6 +54,15 @@ struct SfuJoinInfo: Decodable {
         return String(data: data, encoding: .utf8)
     }
 
+    @MainActor
+    func opening(isEarly: Bool = false) -> SfuOpening {
+        SfuOpening(
+            url: SfuJoinService.platformReachableURLString(sfuUrl),
+            token: token,
+            isEarly: isEarly
+        )
+    }
+
     func localIdentity(sessionId fallbackSessionId: String) -> SfuJoinIdentity? {
         guard let claims = decodedTokenClaims() else { return nil }
         let sessionId = Self.normalizedSessionId(claims.sessionId)
@@ -181,6 +190,7 @@ struct SfuJoinRequest: Encodable {
     let joinMode: JoinMode
     let meetingInviteCode: String?
     let webinarInviteCode: String?
+    let prepare: Bool
 }
 
 struct SfuJoinError: Decodable {
@@ -215,7 +225,8 @@ enum SfuJoinService {
         allowRoomCreation: Bool = false,
         joinMode: JoinMode = .meeting,
         meetingInviteCode: String? = nil,
-        webinarInviteCode: String? = nil
+        webinarInviteCode: String? = nil,
+        prepare: Bool = false
     ) async throws -> SfuJoinInfo {
         var request = URLRequest(url: resolveJoinURL())
         request.httpMethod = "POST"
@@ -238,7 +249,8 @@ enum SfuJoinService {
             allowRoomCreation: allowRoomCreation,
             joinMode: joinMode,
             meetingInviteCode: meetingInviteCode,
-            webinarInviteCode: webinarInviteCode
+            webinarInviteCode: webinarInviteCode,
+            prepare: prepare
         )
 
         let requestBody = try JSONEncoder().encode(payload)

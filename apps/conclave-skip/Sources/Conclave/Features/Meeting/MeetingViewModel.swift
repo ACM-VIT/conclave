@@ -574,6 +574,10 @@ final class MeetingViewModel {
     private var currentJoinInfo: SfuJoinInfo?
     private var roomRecoveryPass = NativeRoomRecoveryPass()
     private var currentRoomAliases: Set<String> = []
+    private var earlyJoinAttemptId: UUID? = nil
+    @ObservationIgnored var earlyConnections = EarlyConnections()
+    @ObservationIgnored var askToJoin: (IntendedJoin) async throws -> SfuJoinInfo = { try await $0.fetchInfo() }
+    @ObservationIgnored var makeOpening: @MainActor (SfuJoinInfo) -> SfuOpening = { $0.opening() }
     private var activeJoinAttemptId: UUID? = nil {
         didSet { requestShellRefresh() }
     }
@@ -1586,6 +1590,7 @@ final class MeetingViewModel {
 
     private func setupNetworkBindings() {
         networkMonitor.onUsablePathChanged = { [weak self] in
+            self?.premeeting.networkPathChanged()
             self?.scheduleNetworkPathRecovery()
         }
         networkMonitor.onStatusChanged = { [weak self] isOffline in
@@ -1704,6 +1709,10 @@ final class MeetingViewModel {
     }
     #endif
 
+    private var isJoiningThroughEarlySocket: Bool {
+        earlyJoinAttemptId != nil && earlyJoinAttemptId == activeJoinAttemptId
+    }
+
     func setupSocketBindings() {
         socketManager.onConnected = { [weak self] in
             guard let self = self else { return }
@@ -1729,7 +1738,7 @@ final class MeetingViewModel {
             guard let self = self else { return }
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext) else { return }
+                guard self.isCurrentSocketEvent(eventContext), !self.isJoiningThroughEarlySocket else { return }
                 if !self.isIntentionalLeave {
                     self.webcamReceiverCapacityAuthorityGeneration += 1
                     self.webRTCClient.invalidateWebcamReceiverCapacityAuthority()
@@ -1789,7 +1798,7 @@ final class MeetingViewModel {
             guard let self = self else { return }
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext) else { return }
+                guard self.isCurrentSocketEvent(eventContext), !self.isJoiningThroughEarlySocket else { return }
                 await self.forceRejoinWithFreshToken()
             }
         }
@@ -6815,6 +6824,47 @@ final class MeetingViewModel {
         state.activeReactions.removeAll()
     }
 
+    private func intendedJoin(
+        roomId: String,
+        user: SfuJoinUser?,
+        isHost: Bool,
+        joinMode: JoinMode,
+        clientId: String?,
+        allowRoomCreation: Bool,
+        meetingInviteCode: String? = nil,
+        webinarInviteCode: String? = nil
+    ) -> IntendedJoin {
+        IntendedJoin(
+            roomId: roomId,
+            sessionId: state.sessionId,
+            user: user,
+            isHost: isHost,
+            joinMode: joinMode,
+            clientId: clientId ?? SfuJoinService.resolveClientId(),
+            allowRoomCreation: isHost || allowRoomCreation,
+            meetingInviteCode: meetingInviteCode,
+            webinarInviteCode: webinarInviteCode
+        )
+    }
+
+    func getReadyToJoin(
+        roomId: String,
+        user: SfuJoinUser?,
+        isHost: Bool,
+        joinMode: JoinMode,
+        clientId: String?,
+        allowRoomCreation: Bool
+    ) {
+        earlyConnections.getReady(intendedJoin(
+            roomId: roomId,
+            user: user,
+            isHost: isHost,
+            joinMode: joinMode,
+            clientId: clientId,
+            allowRoomCreation: allowRoomCreation
+        ))
+    }
+
     func joinRoom(
         roomId: String,
         displayName: String,
@@ -6835,6 +6885,18 @@ final class MeetingViewModel {
             finishUpdateRequiredJoin()
             return
         }
+        let join = intendedJoin(
+            roomId: roomId,
+            user: user,
+            isHost: isHost,
+            joinMode: joinMode,
+            clientId: clientId,
+            allowRoomCreation: allowRoomCreation,
+            meetingInviteCode: meetingInviteCode,
+            webinarInviteCode: webinarInviteCode
+        )
+        let joinClientId = join.clientId
+        let earlyOpening = isRejoinInFlight || reuseExistingSocket ? nil : earlyConnections.claim(join)
         cancelMicReplay(restore: false)
         cancelAppStageDiscardPrompt()
         let joinStartedAt = Date()
@@ -6884,7 +6946,6 @@ final class MeetingViewModel {
             resetReconnectRetryState()
             clearRoomConversationStateForFreshJoin()
         }
-        let joinClientId = clientId ?? SfuJoinService.resolveClientId()
         self.state.roomId = roomId
         self.state.meetingClientId = joinClientId
         self.currentRoomAliases = roomAliasSet(requestedRoomId: roomId, resolvedRoomId: nil)
@@ -6945,7 +7006,10 @@ final class MeetingViewModel {
                         preserveCallAudioRouting: isRecoveryJoin
                     )
                     webRTCJoinAttemptId = nil
-                    guard self.activeJoinAttemptId == joinAttemptId else { return }
+                    guard self.activeJoinAttemptId == joinAttemptId else {
+                        earlyOpening?.drop()
+                        return
+                    }
                 }
 
                 #if os(macOS) && !SKIP
@@ -6964,82 +7028,41 @@ final class MeetingViewModel {
                     && socketManager.isConnected
                     && self.currentJoinInfo != nil
 
-                if !canReuseConnectedSocket {
-                    let fetchStartedAt = Date()
-
-                    let fetchedJoinInfo = try await EntryJoinRetry.fetchJoinInfo(
-                        allowsRetry: !isRecoveryJoin,
-                        isNetworkOffline: { self.state.isNetworkOffline },
-                        isCurrent: { self.activeJoinAttemptId == joinAttemptId },
-                        wait: { seconds in
-                            let nanoseconds = EntryJoinRetry.nanoseconds(forSeconds: seconds)
-                            try? await Task.sleep(nanoseconds: nanoseconds)
-                        },
-                        onRetryScheduled: { seconds in
-                            self.joinAutomaticRetryCount += 1
-                            PerformanceDiagnostics.event("join_retry_after", details: "seconds=\(seconds)")
-                        },
-                        fetch: {
-                            try await SfuJoinService.fetchJoinInfo(
-                                roomId: roomId,
-                                sessionId: self.state.sessionId,
-                                user: userPayload,
-                                isHost: isHost,
-                                clientId: joinClientId,
-                                allowRoomCreation: isHost || allowRoomCreation,
-                                joinMode: joinMode,
-                                meetingInviteCode: meetingInviteCode,
-                                webinarInviteCode: webinarInviteCode
-                            )
+                var early = await earlyOpening?.take(withinMillis: Double(EarlyConnections.answerSeconds) * 1000.0)
+                guard self.activeJoinAttemptId == joinAttemptId else {
+                    early?.link?.close()
+                    return
+                }
+                var answer: JoinRoomResponse? = nil
+                var socketJoinStartedAt = Date()
+                while answer == nil {
+                    do {
+                        if !canReuseConnectedSocket {
+                            guard try await connectSocket(join, attempt: joinAttemptId, early: early,
+                                                          isRecoveryJoin: isRecoveryJoin) else { return }
                         }
-                    )
-                    PerformanceDiagnostics.timing("join_fetch_info", startedAt: fetchStartedAt, details: "room=\(roomId)")
-                    guard let joinInfo = fetchedJoinInfo, self.activeJoinAttemptId == joinAttemptId else {
-                        await self.cleanupAbandonedJoinAttempt()
-                        return
-                    }
-                    if self.joinResponseBlocksForUpdate(joinInfo, isRecoveryJoin: isRecoveryJoin) {
-                        self.finishUpdateRequiredJoin()
-                        return
-                    }
-                    let sfuUrl = SfuJoinService.platformReachableURLString(joinInfo.sfuUrl)
-                    let token = joinInfo.token
-                    self.currentJoinInfo = joinInfo
-                    if let identity = joinInfo.localIdentity(sessionId: state.sessionId) {
-                        self.applyLocalJoinIdentity(identity, isHostHint: isHost)
-                    }
-
-                    let connectStartedAt = Date()
-                    try await socketManager.connect(sfuURL: sfuUrl, token: token)
-                    PerformanceDiagnostics.timing("join_socket_connect", startedAt: connectStartedAt)
-                    guard self.activeJoinAttemptId == joinAttemptId else {
-                        await self.cleanupAbandonedJoinAttempt()
-                        return
+                        state.connectionState = .joining
+                        socketJoinStartedAt = Date()
+                        answer = try await askToEnter(join, socketDisplayName: effectiveSocketDisplayName,
+                                                      isRecoveryJoin: isRecoveryJoin)
+                    } catch {
+                        earlyJoinAttemptId = nil
+                        guard early != nil, self.activeJoinAttemptId == joinAttemptId,
+                              !Self.asksForInviteCode(error) else { throw error }
+                        PerformanceDiagnostics.event("join_early_failed", details: error.localizedDescription)
+                        early = nil
+                        socketManager.disconnect()
                     }
                 }
-
-                state.connectionState = .joining
-                let socketJoinStartedAt = Date()
-                let recoveryScope = joinMode == .meeting
-                    ? currentJoinInfo?.roomRecoveryScope(roomId: roomId, clientId: joinClientId, sessionId: state.sessionId)
-                    : nil
-                let pass = roomRecoveryPass.beginJoin(scope: recoveryScope, isRecovery: isRecoveryJoin)
-                let response = try await socketManager.joinRoom(
-                    roomId: roomId,
-                    sessionId: state.sessionId,
-                    displayName: effectiveSocketDisplayName,
-                    meetingInviteCode: meetingInviteCode,
-                    webinarInviteCode: webinarInviteCode,
-                    roomRecoveryPass: pass,
-                    transports: JoinTransportsRequest(producer: joinMode != .webinarAttendee, consumer: true)
-                )
+                earlyJoinAttemptId = nil
+                guard let response = answer else { return }
                 PerformanceDiagnostics.timing("join_socket_join_room", startedAt: socketJoinStartedAt, details: "status=\(response.status ?? "nil")")
                 guard self.activeJoinAttemptId == joinAttemptId else {
                     await self.cleanupAbandonedJoinAttempt()
                     return
                 }
 
-                roomRecoveryPass.accept(response, scope: recoveryScope, attempt: joinAttemptId)
+                roomRecoveryPass.accept(response, scope: recoveryScope(for: join), attempt: joinAttemptId)
                 if response.status == "waiting" {
                     resetLiveRoomSnapshotStateForJoin()
                     applyJoinSnapshot(response)
@@ -7091,6 +7114,97 @@ final class MeetingViewModel {
                 }
             }
         }
+    }
+
+    private func connectSocket(
+        _ join: IntendedJoin,
+        attempt: UUID,
+        early: EarlyConnection?,
+        isRecoveryJoin: Bool
+    ) async throws -> Bool {
+        let fetchStartedAt = Date()
+        var fetched = early?.joinInfo
+        if fetched == nil {
+            fetched = try await fetchJoinInfo(join, attempt: attempt, isRecoveryJoin: isRecoveryJoin)
+        }
+        guard let joinInfo = fetched, activeJoinAttemptId == attempt else {
+            early?.link?.close()
+            await cleanupAbandonedJoinAttempt()
+            return false
+        }
+        PerformanceDiagnostics.timing("join_fetch_info", startedAt: fetchStartedAt,
+                                      details: "room=\(join.roomId) early=\(early != nil)")
+        if joinResponseBlocksForUpdate(joinInfo, isRecoveryJoin: isRecoveryJoin) {
+            early?.link?.close()
+            finishUpdateRequiredJoin()
+            return false
+        }
+        currentJoinInfo = joinInfo
+        if let identity = joinInfo.localIdentity(sessionId: join.sessionId) {
+            applyLocalJoinIdentity(identity, isHostHint: join.isHost)
+        }
+
+        let connectStartedAt = Date()
+        if let link = early?.link {
+            earlyJoinAttemptId = attempt
+            try socketManager.adopt(link)
+        } else {
+            earlyJoinAttemptId = nil
+            try await socketManager.connect(makeOpening(joinInfo))
+        }
+        PerformanceDiagnostics.timing("join_socket_connect", startedAt: connectStartedAt, details: "early=\(early?.link != nil)")
+        guard activeJoinAttemptId == attempt else {
+            await cleanupAbandonedJoinAttempt()
+            return false
+        }
+        return true
+    }
+
+    private func fetchJoinInfo(_ join: IntendedJoin, attempt: UUID, isRecoveryJoin: Bool) async throws -> SfuJoinInfo? {
+        try await EntryJoinRetry.fetchJoinInfo(
+            allowsRetry: !isRecoveryJoin,
+            isNetworkOffline: { self.state.isNetworkOffline },
+            isCurrent: { self.activeJoinAttemptId == attempt },
+            wait: { seconds in
+                let nanoseconds = EntryJoinRetry.nanoseconds(forSeconds: seconds)
+                try? await Task.sleep(nanoseconds: nanoseconds)
+            },
+            onRetryScheduled: { seconds in
+                self.joinAutomaticRetryCount += 1
+                PerformanceDiagnostics.event("join_retry_after", details: "seconds=\(seconds)")
+            },
+            fetch: { try await self.askToJoin(join) }
+        )
+    }
+
+    private func askToEnter(
+        _ join: IntendedJoin,
+        socketDisplayName: String?,
+        isRecoveryJoin: Bool
+    ) async throws -> JoinRoomResponse {
+        let pass = roomRecoveryPass.beginJoin(scope: recoveryScope(for: join), isRecovery: isRecoveryJoin)
+        return try await socketManager.joinRoom(
+            roomId: join.roomId,
+            sessionId: join.sessionId,
+            displayName: socketDisplayName,
+            meetingInviteCode: join.meetingInviteCode,
+            webinarInviteCode: join.webinarInviteCode,
+            roomRecoveryPass: pass,
+            transports: JoinTransportsRequest(producer: join.joinMode != .webinarAttendee, consumer: true),
+            answerWithinSeconds: earlyJoinAttemptId == nil ? 30 : EarlyConnections.answerSeconds
+        )
+    }
+
+    private func recoveryScope(for join: IntendedJoin) -> NativeRoomRecoveryPass.Scope? {
+        guard join.joinMode == .meeting else { return nil }
+        return currentJoinInfo?.roomRecoveryScope(roomId: join.roomId, clientId: join.clientId, sessionId: join.sessionId)
+    }
+
+    private static func asksForInviteCode(_ error: Error) -> Bool {
+        let message = error.localizedDescription.lowercased()
+        return message.contains("invite code required")
+            || message.contains("invalid meeting invite code")
+            || message.contains("invalid webinar invite code")
     }
 
     func rejoinIfPossible() async {
