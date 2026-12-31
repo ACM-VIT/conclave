@@ -138,7 +138,7 @@ final class ConnectionStatsModel {
 
     private(set) var isFrozen = false
 
-    @ObservationIgnored var source: (() -> ConnectionStatsCounters?)? = nil
+    @ObservationIgnored var source: (() async -> ConnectionStatsCounters?)? = nil
 
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
         try? await Task.sleep(nanoseconds: UInt64(millis * 1_000_000.0))
@@ -171,7 +171,7 @@ final class ConnectionStatsModel {
         Task { @MainActor [weak self] in
             while true {
                 guard let strong = self, strong.subscriberCount > 0, strong.runToken == token else { return }
-                strong.poll()
+                await strong.poll(token: token)
                 await pause(ConnectionStatsPolicy.intervalMillis)
             }
         }
@@ -196,10 +196,12 @@ final class ConnectionStatsModel {
         if values != ConnectionStatsValues.empty { values = ConnectionStatsValues.empty }
     }
 
-    private func poll() {
-        if isFrozen { return }
+    private func poll(token: Int) async {
+        guard !isFrozen, let source else { return }
         pollCount += 1
-        guard let reading = source?() else {
+        let sample = await source()
+        guard runToken == token, !isFrozen else { return }
+        guard let reading = sample else {
             previous = nil
             return
         }
