@@ -2122,9 +2122,9 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     private let receiveTransportConnectGate = ReceiveTransportConnectGate()
 
-    nonisolated let transportConnectOutcomes = TransportConnectOutcomes()
+    nonisolated let transportSignals = TransportSignals()
 
-    private var outstandingTransportConnects: [ObjectIdentifier: TransportConnectAcknowledgement] = [:]
+    private var joinTransports: JoinTransports?
 
     private var sendProducerOperationQueues: [ObjectIdentifier: DispatchQueue] = [:]
     private var lastWebcamProducerSignalingError: Error?
@@ -2187,7 +2187,12 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     weak var socketManager: SocketIOManager?
 
-    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) {
+    func configure(
+        socketManager: SocketIOManager,
+        rtpCapabilities: RtpCapabilities,
+        iceServersJSON: String?,
+        joinTransports: JoinTransports? = nil
+    ) {
 
         CallAudioSession.shared.prepareWebRTCManualAudio()
         ensureRouteOwnerAttached()
@@ -2200,6 +2205,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         intentionalLocalAudioProducerCloseIds.removeAll()
         intentionalLocalScreenProducerCloseIds.removeAll()
         self.socketManager = socketManager
+        self.joinTransports = joinTransports
         self.serverRtpCapabilities = rtpCapabilities
         let trimmedIceServers = iceServersJSON?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.runtimeIceServersJSON = (trimmedIceServers?.isEmpty == false) ? trimmedIceServers : nil
@@ -2216,13 +2222,24 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     func createTransports() async throws {
-        try await createSendTransportIfNeeded()
-        try await createReceiveTransportIfNeeded()
+        async let send: Void = createSendTransportIfNeeded()
+        async let receive: Void = createReceiveTransportIfNeeded()
+        try await send
+        try await receive
         debugLog("[WebRTC] Transports ready: send=\(sendTransportId ?? "nil"), recv=\(receiveTransportId ?? "nil")")
     }
 
     func createReceiveTransport() async throws {
         try await createReceiveTransportIfNeeded()
+    }
+
+    func confirmTransports() async throws {
+        let generation = configurationGeneration
+        for transportId in [sendTransportId, receiveTransportId] {
+            guard let transportId, await transportSignals.isConnectRefused(transportId: transportId) else { continue }
+            guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+            throw WebRTCError.connectionFailed("SFU did not accept a transport connection")
+        }
     }
 
     private func createSendTransportIfNeeded() async throws {
@@ -2240,7 +2257,14 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
 
         let generation = configurationGeneration
-        let producerTransportParams = try await socket.createProducerTransport()
+        let offeredTransport = joinTransports?.producer
+        joinTransports?.producer = nil
+        let producerTransportParams: TransportResponse
+        if let offeredTransport {
+            producerTransportParams = offeredTransport
+        } else {
+            producerTransportParams = try await socket.createProducerTransport()
+        }
         guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
         let nextSendTransport = try device.createSendTransport(
             id: producerTransportParams.id,
@@ -2260,6 +2284,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
 
         closeSendTransport(sendTransport, on: sendTransportOperationQueue, device: device)
+        transportSignals.reserve(producerTransportParams.producerIds, transportId: producerTransportParams.id)
         sendTransportId = producerTransportParams.id
         sendTransport = nextSendTransport
         sendTransportOperationQueue = nextSendTransportOperationQueue
@@ -2282,7 +2307,14 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
 
         let generation = configurationGeneration
-        let consumerTransportParams = try await socket.createConsumerTransport()
+        let offeredTransport = joinTransports?.consumer
+        joinTransports?.consumer = nil
+        let consumerTransportParams: TransportResponse
+        if let offeredTransport {
+            consumerTransportParams = offeredTransport
+        } else {
+            consumerTransportParams = try await socket.createConsumerTransport()
+        }
         guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
 
         let nextReceiveTransport = try device.createReceiveTransport(
@@ -2310,26 +2342,20 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func consumeOnUnconnectedReceiveTransport(
-        _ request: ConsumerCreationRequest,
-        transportId: String
+        _ request: ConsumerCreationRequest
     ) async throws -> ConsumerCreationResult {
         let result: Result<ConsumerCreationResult, Error> = await withCheckedContinuation { continuation in
             request.queue.async {
                 continuation.resume(returning: Result { try request.consume() })
             }
         }
-        let outcome = transportConnectOutcomes.take(transportId: transportId)
         let created = try result.get()
-        let connectFailed = outcome == .rejected || outcome == .timedOut
-        let isCurrent = receiveTransport === request.transport && !request.transport.closed
-        guard isCurrent, !connectFailed else {
+        guard receiveTransport === request.transport, !request.transport.closed else {
             let handle = ReceiveTransportOperationHandle(consumer: created.consumer)
             request.queue.async {
                 handle.consumer?.close()
             }
-            guard isCurrent else { throw WebRTCError.staleConfiguration }
-            abandonReceiveTransport(request.transport)
-            throw WebRTCError.connectionFailed("SFU did not accept the receive transport connection")
+            throw WebRTCError.staleConfiguration
         }
         return created
     }
@@ -2348,40 +2374,59 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
     }
 
-    private func abandonReceiveTransport(_ transport: ReceiveTransport) {
-        guard receiveTransport === transport else { return }
-        closeReceiveTransport(transport, on: receiveTransportOperationQueue, device: device)
-        receiveTransport = nil
-        receiveTransportId = nil
-        receiveTransportOperationQueue = nil
-    }
-
-    private func abandonSendTransport(_ transport: SendTransport) {
-        guard sendTransport === transport else { return }
-        closeSendTransport(transport, on: sendTransportOperationQueue, device: device)
-        sendTransport = nil
-        sendTransportId = nil
-        sendTransportOperationQueue = nil
-    }
-
-    private func settleSendTransportConnect(_ transport: SendTransport, producer: Producer, queue: DispatchQueue) throws {
-        guard let outcome = transportConnectOutcomes.take(transportId: transport.id), outcome != .accepted else {
-            return
+    private func reportRefusedConnect(transportId: String) {
+        if transportId == sendTransportId {
+            onTransportConnectionStateChanged?("producer", "refused")
+        } else if transportId == receiveTransportId {
+            onTransportConnectionStateChanged?("consumer", "refused")
         }
-        closeSendProducer(producer, on: queue)
-        guard sendTransport === transport else { throw WebRTCError.staleConfiguration }
-        let producerId = producer.id
-        let socket = socketManager
-        Task { try? await socket?.closeProducer(producerId: producerId) }
-        abandonSendTransport(transport)
-        throw WebRTCError.connectionFailed("SFU did not accept the send transport connection")
     }
 
-    private func releaseOutstandingTransportConnects() {
-        for acknowledgement in outstandingTransportConnects.values {
-            acknowledgement.resolve(accepted: false)
+    private func sendProduce(
+        transport: any Transport,
+        kind: String,
+        rtpParameters: String,
+        type: ProducerType,
+        details: ProducerAppData?,
+        reservedId: String?
+    ) async throws -> String {
+        guard transport === sendTransport, let socket = socketManager else { throw WebRTCError.staleConfiguration }
+        let generation = configurationGeneration
+        do {
+            let producerId = try await socket.produce(
+                transportId: transport.id,
+                kind: kind,
+                rtpParameters: try decodeJSONString(rtpParameters, as: RtpParameters.self),
+                type: type,
+                paused: details?.paused ?? false,
+                webcamReceiverCapacityTransition: details?.webcamReceiverCapacityTransition,
+                reservedProducerId: reservedId
+            )
+            guard generation == configurationGeneration, transport === sendTransport else {
+                throw WebRTCError.staleConfiguration
+            }
+            return producerId
+        } catch {
+            if generation == configurationGeneration, transport === sendTransport, kind == "video" {
+                if type == .webcam {
+                    lastWebcamProducerSignalingError = error
+                } else if type == .screen {
+                    lastScreenProducerSignalingError = error
+                }
+            }
+            debugLog("[WebRTC] Produce failed: \(error)")
+            throw error
         }
-        outstandingTransportConnects.removeAll()
+    }
+
+    private func confirmProducer(_ producer: Producer, label: String, queue: DispatchQueue) async throws -> Producer {
+        do {
+            try await transportSignals.confirmProduce(producerId: producer.id)
+        } catch {
+            closeSendProducer(producer, on: queue)
+            throw error
+        }
+        return try requireRegisteredProducer(producer, label: label, queue: queue)
     }
 
     func restartIce() async -> Bool {
@@ -2532,8 +2577,6 @@ final class WebRTCClient: NSObject, ObservableObject {
         localAudioIntentEnabled = true
         localAudioEnabled = true
         scheduleLocalAudioCaptureReassertion()
-        await markMicrophoneProducerUnmuted(producer.id, reason: "audio start")
-
         debugLog("[WebRTC] Audio producer created: \(producer.id)")
     }
 
@@ -3192,8 +3235,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             setting: configuredScreenDegradationPreference
         )
         let result: ScreenProducerCreationResult
-        do {
-            result = try await performSendTransportOperation(on: queue) {
+            = try await performSendTransportOperation(on: queue) {
                 let producer = try request.transport.createProducer(
                     for: request.track,
                     encodings: request.encodings,
@@ -3208,12 +3250,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 }
                 return ScreenProducerCreationResult(producer: producer)
             }
-        } catch {
-            _ = transportConnectOutcomes.take(transportId: transport.id)
-            throw error
-        }
-        try settleSendTransportConnect(transport, producer: result.producer, queue: queue)
-        return try requireRegisteredProducer(result.producer, label: "screen", queue: queue)
+        return try await confirmProducer(result.producer, label: "screen", queue: queue)
     }
 
     private func createProducerOffMain(
@@ -3239,8 +3276,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             setting: configuredCameraDegradationPreference
         )
         let result: MediaProducerCreationResult
-        do {
-            result = try await performSendTransportOperation(on: queue) {
+            = try await performSendTransportOperation(on: queue) {
                 let producer = try request.transport.createProducer(
                     for: request.track,
                     encodings: request.encodings,
@@ -3257,12 +3293,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 }
                 return MediaProducerCreationResult(producer: producer)
             }
-        } catch {
-            _ = transportConnectOutcomes.take(transportId: transport.id)
-            throw error
-        }
-        try settleSendTransportConnect(transport, producer: result.producer, queue: queue)
-        return try requireRegisteredProducer(result.producer, label: label, queue: queue)
+        return try await confirmProducer(result.producer, label: label, queue: queue)
     }
 
     private static func makeSendTransportOperationQueue() -> DispatchQueue {
@@ -3518,7 +3549,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             let created = try await receiveTransportConnectGate.perform(
                 transportId: receiveTransportId,
                 firstOperation: {
-                    try await self.consumeOnUnconnectedReceiveTransport(request, transportId: receiveTransportId)
+                    try await self.consumeOnUnconnectedReceiveTransport(request)
                 },
                 connectedOperation: {
                     guard self.receiveTransport === request.transport, !request.transport.closed else {
@@ -3610,19 +3641,6 @@ final class WebRTCClient: NSObject, ObservableObject {
             firstDecodedVideoFrameRenderers[consumerIdentity] = firstFrameRenderer
         }
 
-        if visibility == .currentVisible,
-           response.kind == "video",
-           producerType == ProducerType.webcam.rawValue {
-            let initialPreference = initialWebcamConsumerPreference(
-                preferHighWebcamLayer: preferHighWebcamLayer
-            )
-            try? await socket.setConsumerPreferences(
-                consumerId: response.id,
-                spatialLayer: initialPreference.spatialLayer,
-                temporalLayer: initialPreference.temporalLayer,
-                requestKeyFrame: false
-            )
-        }
         do {
             guard configurationGeneration == consumeConfigurationGeneration,
                   remoteProducerClosureGenerations[producerId, default: 0] == producerClosureGeneration else {
@@ -5813,7 +5831,8 @@ final class WebRTCClient: NSObject, ObservableObject {
         localVideoTrack = nil
         remoteVideoTracks.removeAll()
 
-        releaseOutstandingTransportConnects()
+        transportSignals.forget()
+        joinTransports = nil
         closeSendTransport(sendTransport, on: sendTransportOperationQueue, device: device)
         closeReceiveTransport(receiveTransport, on: receiveTransportOperationQueue, device: device)
         sendTransport = nil
@@ -5881,16 +5900,8 @@ final class WebRTCClient: NSObject, ObservableObject {
 extension WebRTCClient: SendTransportDelegate, ReceiveTransportDelegate, ProducerDelegate, ConsumerDelegate {
     nonisolated func onConnect(transport: any Transport, dtlsParameters: String) {
         let transportId = transport.id
-        let acknowledgement = TransportConnectAcknowledgement()
-        Task { @MainActor in
-            let key = ObjectIdentifier(acknowledgement)
-            self.outstandingTransportConnects[key] = acknowledgement
-            var accepted = false
-            defer {
-                self.outstandingTransportConnects.removeValue(forKey: key)
-                acknowledgement.resolve(accepted: accepted)
-            }
-            guard let socket = self.socketManager else { return }
+        let answer = Task { @MainActor in
+            guard let socket = self.socketManager else { return false }
             do {
                 let params = try self.decodeJSONString(dtlsParameters, as: DtlsParameters.self)
                 if transportId == self.sendTransportId {
@@ -5898,20 +5909,14 @@ extension WebRTCClient: SendTransportDelegate, ReceiveTransportDelegate, Produce
                 } else {
                     try await socket.connectConsumerTransport(transportId: transportId, dtlsParameters: params)
                 }
-                accepted = true
+                return true
             } catch {
                 debugLog("[WebRTC] Transport connect failed: \(error)")
+                self.reportRefusedConnect(transportId: transportId)
+                return false
             }
         }
-        guard !Thread.isMainThread else {
-            debugLog("[WebRTC] Transport connect requested on the main thread; media may start before the SFU connects")
-            return
-        }
-        let outcome = acknowledgement.wait(timeout: TransportConnectAcknowledgement.timeoutSeconds)
-        transportConnectOutcomes.record(outcome, transportId: transportId)
-        if outcome != .accepted {
-            debugLog("[WebRTC] Transport connect \(outcome) for \(transportId)")
-        }
+        transportSignals.connecting(answer, transportId: transportId)
     }
 
     nonisolated func onConnectionStateChange(transport: any Transport, connectionState: TransportConnectionState) {
@@ -5959,39 +5964,27 @@ extension WebRTCClient: SendTransportDelegate, ReceiveTransportDelegate, Produce
         appData: String,
         callback: @escaping (String?) -> Void
     ) {
-        Task { @MainActor in
-            guard transport === self.sendTransport, let socket = self.socketManager else {
-                callback(nil)
-                return
-            }
-            let generation = self.configurationGeneration
-            do {
-                let params = try self.decodeJSONString(rtpParameters, as: RtpParameters.self)
-                let appDataPayload = try? self.decodeJSONString(appData, as: ProducerAppData.self)
-                let type = ProducerType(rawValue: appDataPayload?.type ?? "webcam") ?? .webcam
-                let producerId = try await socket.produce(
-                    transportId: transport.id,
-                    kind: kind == .audio ? "audio" : "video",
-                    rtpParameters: params,
-                    type: type,
-                    paused: appDataPayload?.paused ?? false,
-                    webcamReceiverCapacityTransition: appDataPayload?.webcamReceiverCapacityTransition
-                )
-                callback(generation == self.configurationGeneration && transport === self.sendTransport ? producerId : nil)
-            } catch {
-                if generation == self.configurationGeneration,
-                   transport === self.sendTransport,
-                   kind == .video {
-                    let failedType = (try? self.decodeJSONString(appData, as: ProducerAppData.self))?.type
-                    if failedType == ProducerType.webcam.rawValue {
-                        self.lastWebcamProducerSignalingError = error
-                    } else if failedType == ProducerType.screen.rawValue {
-                        self.lastScreenProducerSignalingError = error
-                    }
-                }
-                debugLog("[WebRTC] Produce failed: \(error)")
-                callback(nil)
-            }
+        let details = try? JSONDecoder().decode(ProducerAppData.self, from: Data(appData.utf8))
+        let kindName = kind == .audio ? "audio" : "video"
+        let type = ProducerType(rawValue: details?.type ?? "webcam") ?? .webcam
+        let reservedId = type == .webcam
+            ? transportSignals.takeReservedId(transportId: transport.id, kind: kindName)
+            : nil
+        let answer = Task { @MainActor in
+            try await self.sendProduce(
+                transport: transport,
+                kind: kindName,
+                rtpParameters: rtpParameters,
+                type: type,
+                details: details,
+                reservedId: reservedId
+            )
+        }
+        if let reservedId {
+            transportSignals.producing(answer, producerId: reservedId)
+            callback(reservedId)
+        } else {
+            Task { callback(try? await answer.value) }
         }
     }
 

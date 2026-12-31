@@ -72,9 +72,10 @@ final class WebRTCClient {
     var isSendRouteOpening = false
     func hasBrokenTransport() -> Bool { false }
 
-    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) {
+    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?, joinTransports: JoinTransports? = nil) {
         configurationGeneration += 1
     }
+    func confirmTransports() async throws { try await testCallGate?("confirmTransports") }
     func createTransports() async throws { try await testCallGate?("createTransports") }
     func createReceiveTransport() async throws { try await testCallGate?("createReceiveTransport") }
     func restartIce() async -> Bool { false }

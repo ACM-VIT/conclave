@@ -623,7 +623,8 @@ final class SocketIOManager {
         displayName: String?,
         meetingInviteCode: String? = nil,
         webinarInviteCode: String? = nil,
-        roomRecoveryPass: String? = nil
+        roomRecoveryPass: String? = nil,
+        transports: JoinTransportsRequest? = nil
     ) async throws -> JoinRoomResponse {
         let request = JoinRoomRequest(
             roomId: roomId,
@@ -631,7 +632,8 @@ final class SocketIOManager {
             displayName: displayName,
             webinarInviteCode: webinarInviteCode,
             meetingInviteCode: meetingInviteCode,
-            roomRecoveryPass: roomRecoveryPass
+            roomRecoveryPass: roomRecoveryPass,
+            transports: transports
         )
 
         var followedRedirects = 0
@@ -724,7 +726,8 @@ final class SocketIOManager {
         rtpParameters: RtpParameters,
         type: ProducerType,
         paused: Bool,
-        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil
+        webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = nil,
+        reservedProducerId: String? = nil
     ) async throws -> String {
         let request = ProduceRequest(
             transportId: transportId,
@@ -734,7 +737,8 @@ final class SocketIOManager {
                 type: type.rawValue,
                 paused: paused,
                 webcamReceiverCapacityTransition: webcamReceiverCapacityTransition
-            )
+            ),
+            producerId: reservedProducerId
         )
         let data = try await emit(event: SocketEvent.produce, payload: request)
         let response = try JSONDecoder().decode(ProduceResponse.self, from: data)

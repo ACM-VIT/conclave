@@ -56,7 +56,8 @@ final class WebRTCClient {
     func hasBrokenTransport() -> Bool { fatalError() }
 
     func prewarmMediaStack() { fatalError() }
-    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) { fatalError() }
+    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?, joinTransports: JoinTransports? = nil) { fatalError() }
+    func confirmTransports() async throws { fatalError() }
     func createTransports() async throws { fatalError() }
     func createReceiveTransport() async throws { fatalError() }
     func restartIce() async -> Bool { fatalError() }

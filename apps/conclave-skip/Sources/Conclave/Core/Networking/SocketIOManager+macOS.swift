@@ -130,7 +130,8 @@ final class SocketIOManager {
         displayName: String?,
         meetingInviteCode: String? = nil,
         webinarInviteCode: String? = nil,
-        roomRecoveryPass: String? = nil
+        roomRecoveryPass: String? = nil,
+        transports: JoinTransportsRequest? = nil
     ) async throws -> JoinRoomResponse {
         throw NSError(domain: "Conclave", code: -1, userInfo: [NSLocalizedDescriptionKey: "SocketIO not available on macOS"])
     }

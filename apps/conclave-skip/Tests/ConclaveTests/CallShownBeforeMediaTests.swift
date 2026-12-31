@@ -127,6 +127,51 @@ struct CallShownBeforeMediaTests {
         await call.finish()
     }
 
+    @Test func theMicrophoneTheCameraAndTheOthersStartTogether() async {
+        let call = RejoinHarness()
+        call.answerJoins(existingProducers: [
+            ProducerInfo(producerId: "ana-mic", producerUserId: "ana", kind: "audio", type: "webcam", paused: false, roomId: "room-a"),
+            ProducerInfo(producerId: "ana-cam", producerUserId: "ana", kind: "video", type: "webcam", paused: false, roomId: "room-a")
+        ])
+        let work = ["startProducingAudio", "startProducingVideo", "consume:ana-mic", "consume:ana-cam"]
+        work.forEach { call.calls.hold($0) }
+        #expect(await call.joinAnswered(muted: false, cameraOff: false))
+        #expect(await settle { work.allSatisfy { call.calls.isHolding($0) } })
+        work.forEach { call.calls.release($0) }
+        #expect(await settle { !call.viewModel.isSettingUpJoinMedia })
+        await call.finish()
+    }
+
+    @Test func aTransportTheServerRefusesWhileJoiningGoesToAReconnect() async {
+        let call = RejoinHarness()
+        call.answerJoins()
+        call.calls.hold("confirmTransports")
+        #expect(await call.joinAnswered(muted: false))
+        #expect(await settle { call.calls.isHolding("confirmTransports") })
+        let first = call.generation
+
+        call.media.onTransportConnectionStateChanged?("producer", "refused")
+        call.calls.fail("confirmTransports", with: URLError(.badServerResponse))
+        #expect(await settle { call.generation == first + 1 && call.viewModel.state.connectionState == .joined })
+        #expect(await settle { !call.viewModel.isSettingUpJoinMedia })
+        #expect(call.generation == first + 1)
+        #expect(call.viewModel.state.terminalOutcome == nil)
+        await call.finish()
+    }
+
+    @Test func aTransportTheServerRefusesLaterGoesToAReconnect() async {
+        let call = RejoinHarness()
+        call.answerJoins()
+        #expect(await call.joinAnswered())
+        #expect(await settle { !call.viewModel.isSettingUpJoinMedia })
+        let first = call.generation
+        call.viewModel.socketManager.isConnected = true
+
+        call.media.onTransportConnectionStateChanged?("consumer", "refused")
+        #expect(await settle { call.generation == first + 1 && call.viewModel.state.connectionState == .joined })
+        await call.finish()
+    }
+
     @Test func mediaThatCannotBeSetUpGoesToAReconnect() async {
         let call = RejoinHarness()
         call.answerJoins()

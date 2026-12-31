@@ -562,7 +562,8 @@ internal class SocketIOManager {
         displayName: String?,
         meetingInviteCode: String? = null,
         webinarInviteCode: String? = null,
-        roomRecoveryPass: String? = null
+        roomRecoveryPass: String? = null,
+        transports: JoinTransportsRequest? = null
     ): JoinRoomResponse {
         val request = JoinRoomRequest(
             roomId = roomId,
@@ -570,7 +571,8 @@ internal class SocketIOManager {
             displayName = displayName,
             webinarInviteCode = webinarInviteCode,
             meetingInviteCode = meetingInviteCode,
-            roomRecoveryPass = roomRecoveryPass
+            roomRecoveryPass = roomRecoveryPass,
+            transports = transports
         )
 
         var followedRedirects = 0
@@ -613,7 +615,7 @@ internal class SocketIOManager {
             }
 
             extractRawObjectField(data, "rtpCapabilities")?.let { routerRtpCapabilitiesJson = it }
-            val response = decodeJoinRoomResponse(data)
+            val response = decodeJoinRoomResponse(data, transports = extractRawObjectField(data, "transports"))
             val resolvedRoomId = response.roomId ?: requestedRoomId
             if (response.status == "waiting") {
                 activeRoomId = null
@@ -669,9 +671,11 @@ internal class SocketIOManager {
         type: ProducerType,
         paused: Boolean,
         webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = null,
+        reservedProducerId: String? = null,
     ): String {
         val request = JSONObject()
         request.put("transportId", transportId)
+        reservedProducerId?.let { request.put("producerId", it) }
         request.put("kind", kind)
         request.put("rtpParameters", JSONObject(rtpParametersJson))
         val appData = JSONObject()
@@ -2663,7 +2667,16 @@ internal class SocketIOManager {
         )
     }
 
-    private fun decodeJoinRoomResponse(data: Data): JoinRoomResponse {
+    private fun decodeJoinTransports(json: String?): JoinTransports? {
+        if (json == null) return null
+        return try {
+            JSONDecoder().decode(JoinTransports::class, from = Data(json.toByteArray()))
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeJoinRoomResponse(data: Data, transports: String?): JoinRoomResponse {
         val obj = dataObject(data) ?: throw ErrorException("Invalid joinRoom acknowledgement.")
         val producers = mutableListOf<ProducerInfo>()
         val rawProducers = jsonArrayField(obj, "existingProducers") ?: JSONArray()
@@ -2709,7 +2722,8 @@ internal class SocketIOManager {
 
             webinarQaEnabled = boolField(obj, "webinarQaEnabled"),
             displayNameSnapshot = displayNameSnapshot,
-            roomRecoveryPass = obj.opt("roomRecoveryPass") as? String
+            roomRecoveryPass = obj.opt("roomRecoveryPass") as? String,
+            transports = decodeJoinTransports(transports)
         )
     }
 

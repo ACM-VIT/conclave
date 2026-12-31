@@ -3134,6 +3134,10 @@ final class MeetingViewModel {
             }
             await reassertLocalAudioPublishingIfNeeded(context: eventContext)
             await reassertLocalVideoPublishingIfNeeded(context: eventContext)
+        case "refused":
+            guard state.connectionState == .joined, !isSettingUpJoinMedia,
+                  socketManager.isConnected else { return }
+            await forceRejoinWithFreshToken()
         case "closed":
             pendingIceRestartTasks[transportKind]?.cancel()
             pendingIceRestartTasks[transportKind] = nil
@@ -3321,7 +3325,8 @@ final class MeetingViewModel {
         webRTCClient.configure(
             socketManager: socketManager,
             rtpCapabilities: response.rtpCapabilities,
-            iceServersJSON: currentJoinInfo?.iceServersJSONString()
+            iceServersJSON: currentJoinInfo?.iceServersJSONString(),
+            joinTransports: response.transports
         )
         PerformanceDiagnostics.timing("join_webrtc_configure", startedAt: configureStartedAt)
 
@@ -3343,14 +3348,14 @@ final class MeetingViewModel {
             await enterJoinedCall(response, isRecoveryJoin: true)
         } else {
             joinMediaSetupAttemptId = joinAttemptId
-            defer {
-                if joinMediaSetupAttemptId == joinAttemptId { joinMediaSetupAttemptId = nil }
-            }
             await enterJoinedCall(response, isRecoveryJoin: false)
             PerformanceDiagnostics.timing("join_call_entered", startedAt: startedAt)
             do {
-                guard try await setUpJoinMedia(response, joinAttemptId: joinAttemptId) else { return }
+                let isSetUp = try await setUpJoinMedia(response, joinAttemptId: joinAttemptId)
+                endJoinMediaSetup(joinAttemptId: joinAttemptId)
+                guard isSetUp else { return }
             } catch {
+                endJoinMediaSetup(joinAttemptId: joinAttemptId)
                 await recoverFailedJoinMedia(error, joinAttemptId: joinAttemptId)
                 return
             }
@@ -3429,27 +3434,26 @@ final class MeetingViewModel {
         }
         applyStartupBandwidthProfile()
 
+        var publishing: Task<Bool, Never>? = nil
         if state.mediaPublishingDisabled {
             disableLocalMediaPublishingState()
         } else if shouldPublishLocalMediaOnJoin {
-            let producingStartedAt = Date()
-            let didStayCurrent = await startProducing(joinAttemptId: joinAttemptId)
-            PerformanceDiagnostics.timing("join_start_producing", startedAt: producingStartedAt, details: "muted=\(state.isMuted) cameraOff=\(state.isCameraOff)")
-            guard didStayCurrent else {
+            publishing = Task { @MainActor in
+                await self.publishJoinMedia(joinAttemptId: joinAttemptId)
+            }
+        }
+        await consumeRemoteProducers(response.existingProducers, context: currentSocketEventContext())
+        if let publishing {
+            guard await publishing.value else {
                 await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
                 return false
             }
-            CallEntryTiming.shared.ownMediaPublished(microphone: !state.isMuted, camera: !state.isCameraOff)
         }
-
-        let mediaContext = currentSocketEventContext()
-        for producer in response.existingProducers {
-            guard isCurrentSocketEvent(mediaContext, roomId: producer.roomId) else {
-                await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
-                return false
-            }
-            await consumeRemoteProducer(producer, context: mediaContext)
+        guard isCurrentJoinAttempt(joinAttemptId) else {
+            await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
+            return false
         }
+        try await webRTCClient.confirmTransports()
         await replayPendingPreAckRoomEvents(includeDeferredRoomState: false)
 
         guard isCurrentJoinAttempt(joinAttemptId) else {
@@ -3457,6 +3461,20 @@ final class MeetingViewModel {
             return false
         }
         return true
+    }
+
+    private func endJoinMediaSetup(joinAttemptId: UUID) {
+        if joinMediaSetupAttemptId == joinAttemptId { joinMediaSetupAttemptId = nil }
+    }
+
+    private func publishJoinMedia(joinAttemptId: UUID) async -> Bool {
+        let producingStartedAt = Date()
+        let didStayCurrent = await startProducing(joinAttemptId: joinAttemptId)
+        PerformanceDiagnostics.timing("join_start_producing", startedAt: producingStartedAt, details: "muted=\(state.isMuted) cameraOff=\(state.isCameraOff)")
+        if didStayCurrent {
+            CallEntryTiming.shared.ownMediaPublished(microphone: !state.isMuted, camera: !state.isCameraOff)
+        }
+        return didStayCurrent
     }
 
     private func finishJoinMedia(joinAttemptId: UUID) async {
@@ -7012,7 +7030,8 @@ final class MeetingViewModel {
                     displayName: effectiveSocketDisplayName,
                     meetingInviteCode: meetingInviteCode,
                     webinarInviteCode: webinarInviteCode,
-                    roomRecoveryPass: pass
+                    roomRecoveryPass: pass,
+                    transports: JoinTransportsRequest(producer: joinMode != .webinarAttendee, consumer: true)
                 )
                 PerformanceDiagnostics.timing("join_socket_join_room", startedAt: socketJoinStartedAt, details: "status=\(response.status ?? "nil")")
                 guard self.activeJoinAttemptId == joinAttemptId else {
@@ -7513,6 +7532,7 @@ final class MeetingViewModel {
             ))
         }
 
+        var missingProducers: [ProducerInfo] = []
         for producer in response.producers {
             if let context {
                 guard isCurrentSocketEvent(context, roomId: producer.roomId) else { continue }
@@ -7532,14 +7552,27 @@ final class MeetingViewModel {
             }
             guard permitsRemoteMedia(kind: producer.kind) else { continue }
             if let consumerId = webRTCClient.consumerId(forProducer: producer.producerId) {
-                try? await socketManager.resumeConsumer(consumerId: consumerId, requestKeyFrame: false)
+                Task { @MainActor in
+                    try? await self.socketManager.resumeConsumer(consumerId: consumerId, requestKeyFrame: false)
+                }
             } else if webRTCClient.hasConsumerGeneration(forProducer: producer.producerId) {
 
                 continue
             } else {
-                await consumeRemoteProducer(producer, context: context)
+                missingProducers.append(producer)
             }
         }
+        await consumeRemoteProducers(missingProducers, context: context)
+    }
+
+    private func consumeRemoteProducers(_ producers: [ProducerInfo], context: SocketEventContext?) async {
+        var consuming: [Task<Void, Never>] = []
+        for producer in producers {
+            consuming.append(Task { @MainActor in
+                await self.consumeRemoteProducer(producer, context: context)
+            })
+        }
+        for task in consuming { await task.value }
     }
 
     private func consumeRemoteProducer(
@@ -7887,22 +7920,30 @@ final class MeetingViewModel {
             return isCurrentJoinAttempt(joinAttemptId)
         }
 
-        if !state.isMuted && !micReplay.isActive {
-            do {
-                try await webRTCClient.startProducingAudio()
-                guard isCurrentJoinAttempt(joinAttemptId) else { return false }
-            } catch {
-                guard isCurrentJoinAttempt(joinAttemptId) else { return false }
-                debugLog("[Meeting] Failed to start audio: \(error)")
-                if !state.isMuted {
-                    state.isMuted = true
-                    syncCallPresenceState()
-                    reportMediaFailure(error, kind: .microphone)
-                }
+        let microphone = Task { @MainActor in
+            await self.startJoinMicrophone(joinAttemptId: joinAttemptId)
+        }
+        let didCameraStayCurrent = await startJoinCamera(joinAttemptId: joinAttemptId)
+        await microphone.value
+        return didCameraStayCurrent && isCurrentJoinAttempt(joinAttemptId)
+    }
+
+    private func startJoinMicrophone(joinAttemptId: UUID?) async {
+        guard !state.isMuted && !micReplay.isActive else { return }
+        do {
+            try await webRTCClient.startProducingAudio()
+        } catch {
+            guard isCurrentJoinAttempt(joinAttemptId) else { return }
+            debugLog("[Meeting] Failed to start audio: \(error)")
+            if !state.isMuted {
+                state.isMuted = true
+                syncCallPresenceState()
+                reportMediaFailure(error, kind: .microphone)
             }
         }
+    }
 
-        guard isCurrentJoinAttempt(joinAttemptId) else { return false }
+    private func startJoinCamera(joinAttemptId: UUID?) async -> Bool {
         if !state.isCameraOff && !isCameraHoldBlockingVideo {
             var cameraIntentRevision = localCameraIntentRevision
             do {

@@ -104,7 +104,8 @@ final class SocketIOManager {
         displayName: String?,
         meetingInviteCode: String? = nil,
         webinarInviteCode: String? = nil,
-        roomRecoveryPass: String? = nil
+        roomRecoveryPass: String? = nil,
+        transports: JoinTransportsRequest? = nil
     ) async throws -> JoinRoomResponse {
         fatalError()
     }
