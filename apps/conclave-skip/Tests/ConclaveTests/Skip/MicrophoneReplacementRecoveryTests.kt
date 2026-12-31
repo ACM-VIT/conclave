@@ -4,7 +4,6 @@ import android.os.Looper
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -130,6 +129,7 @@ class MicrophoneReplacementRecoveryTests {
     private fun liveCall(): Call {
         val media = unsafe.allocateInstance(WebRTCClient::class.java) as WebRTCClient
         useQuietCallAudio(media)
+        useUnansweredTransports(media)
         val old = unsafe.allocateInstance(FakeProducer::class.java) as FakeProducer
         old.fakeId = "mic-1"
         val track = unsafe.allocateInstance(FakeTrack::class.java) as FakeTrack
@@ -370,20 +370,9 @@ class MicrophoneReplacementRecoveryTests {
         return Pair(socket, emitted)
     }
 
-    /**
-     * Starts a send session on [socket] and returns the callbacks its transport would call: the session's own listener,
-     * or, where a client has none (an older build under test), the client itself with a fresh abort signal.
-     */
     private fun startSendSession(media: WebRTCClient, socket: SocketIOManager): SendTransport.Listener {
         field("socketManager").set(media, socket)
-        val sessionClass = WebRTCClient::class.java.declaredClasses.firstOrNull { it.simpleName == "SendSessionListener" }
-        if (sessionClass == null) {
-            runCatching { field("sendSignalingAbort").set(media, CompletableDeferred<Unit>()) }
-            return (media as Any) as SendTransport.Listener
-        }
-        val session = sessionClass.getDeclaredConstructor(WebRTCClient::class.java, SocketIOManager::class.java)
-            .apply { isAccessible = true }
-            .newInstance(media, socket) as SendTransport.Listener
+        val session = media.SendSessionListener(socket)
         field("sendSession").set(media, session)
         return session
     }
