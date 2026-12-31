@@ -35,6 +35,7 @@ final class PipWindowPresenter {
 
     static let handoverLimitMillis = 1_500.0
     static let arrivalMillis = 10_000.0
+    static let openingMillis = 2_500.0
     static let mediumPictureShortSide = 480.0
 
     var receivedUserIds: [String] {

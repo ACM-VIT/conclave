@@ -554,10 +554,14 @@ struct PipReceiveTests {
         viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .entering, roomLabel: "room"))
         viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .inCall, roomLabel: "room"))
         let clock = HandoverClock()
-        viewModel.stage.pip.sleep = { millis in await clock.sleep(millis) }
+        viewModel.stage.pip.sleep = { millis in
+            if millis != PipWindowPresenter.arrivalMillis { await clock.sleep(millis) }
+        }
         viewModel.callPresence.reportPictureInPicture(active: false, availability: .eligible)
         viewModel.handleAppEnteredBackground()
-        await clock.ring()
+        #expect(await settle { clock.asked == [PipWindowPresenter.openingMillis] && viewModel.stage.pip.arrival == nil })
+        viewModel.setPipStashed(true)
+        viewModel.setPipStashed(false)
         #expect(await settle { client.testLastPausesUnseen })
 
         let calls = client.testBandwidthPolicyCalls

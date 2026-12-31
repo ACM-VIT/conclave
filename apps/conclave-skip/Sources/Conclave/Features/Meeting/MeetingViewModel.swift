@@ -10493,8 +10493,9 @@ final class MeetingViewModel {
         rememberWhatTheCallReceives()
         endPipStart()
         isPipStarting = true
+        let wait = stage.pip.sleep
         pipStartTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            await wait(PipWindowPresenter.openingMillis)
             guard !Task.isCancelled, let self else { return }
             self.isPipStarting = false
             self.scheduleRemoteConsumerBandwidthPolicyUpdate()
