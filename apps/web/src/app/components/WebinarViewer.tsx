@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 import { color, font } from "@conclave/ui-tokens";
 import { ControlButton } from "@conclave/ui-tokens/web";
+import { gettingReady, webinarByline, type WebinarDetails } from "../lib/webinar-words";
 import HotkeyTooltip from "./HotkeyTooltip";
+import WebinarCard from "./WebinarCard";
 
 const ICON_STROKE = 1.75;
 const FULLSCREEN_BAR_HIDE_MS = 3_500;
@@ -260,27 +262,19 @@ export function WebinarStageInviteDialog({
 }
 
 export function WebinarWaitingCard({
+  webinar,
   attendeeCount,
 }: {
+  webinar: WebinarDetails | null;
   attendeeCount: number;
 }) {
   return (
-    <div
-      className="flex flex-col items-center justify-center gap-3 text-center"
-      style={{ fontFamily: font.sans }}
-    >
-      <h2
-        className="text-[20px] leading-tight text-[#fafafa]"
-        style={{ fontFamily: "'PolySans Bulky Wide', sans-serif" }}
-      >
-        The webinar will begin soon
-      </h2>
-      {attendeeCount > 1 ? (
-        <p className="text-[13px] text-[#fafafa]/55">
-          {attendeeCount} people are waiting with you
-        </p>
-      ) : null}
-    </div>
+    <WebinarCard
+      title={webinar?.title ?? ""}
+      byline={webinar ? webinarByline(webinar) : ""}
+      headline="Starting soon"
+      note={gettingReady(webinar?.hostName, attendeeCount)}
+    />
   );
 }
 

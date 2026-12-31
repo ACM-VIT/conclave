@@ -4,29 +4,47 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import MeetingOutcomeScreen from "../src/app/components/MeetingOutcomeScreen";
 import {
+  callLength,
+  listCallPeople,
+  nameOfEndingHost,
   reconnectEndedCall,
   type CallOutcome,
   type CallOutcomeKind,
 } from "../src/app/lib/call-outcome";
 
+const NAMES: Record<string, string> = {
+  "mira#1": "Mira Sen",
+  "tom#1": "Tom Reyes",
+  "ana#1": "Ana Duarte",
+  "you#1": "Bo Lind",
+};
+const nameOf = (userId: string) => NAMES[userId] ?? userId;
+
+const peopleIn = (...userIds: string[]) =>
+  listCallPeople({
+    userIds,
+    myUserId: "you#1",
+    hostUserIds: new Set(["mira#1"]),
+    nameOf,
+  });
+
+const outcome = (kind: CallOutcomeKind, changes: Partial<CallOutcome> = {}): CallOutcome => ({
+  kind,
+  roomId: "abc-defg-hij",
+  detail: null,
+  hostName: null,
+  people: peopleIn("tom#1", "mira#1"),
+  rejoinMedia: { isMicOn: true, isCameraOn: true, isAudioOnly: false },
+  durationMs: 61_000,
+  ...changes,
+});
+
 let container: HTMLDivElement;
 let root: Root;
 
-const outcome = (
-  kind: CallOutcomeKind,
-  detail: string | null = null,
-): CallOutcome => ({
-  kind,
-  roomId: "abc-defg-hij",
-  detail,
-  rejoinMedia: { isMicOn: true, isCameraOn: true, isAudioOnly: false },
-  durationMs: 61_000,
-});
-
-const buttons = () =>
-  Array.from(container.querySelectorAll("button")).map(
-    (button) => button.getAttribute("aria-label") ?? button.textContent,
-  );
+const title = () => container.querySelector("h1")?.textContent;
+const labelOf = (button: Element) => button.getAttribute("aria-label") ?? button.textContent;
+const buttons = () => Array.from(container.querySelectorAll("button")).map(labelOf);
 
 async function render(value: CallOutcome) {
   const onRejoin = vi.fn();
@@ -47,8 +65,7 @@ async function render(value: CallOutcome) {
 
 const click = async (label: string) => {
   const button = Array.from(container.querySelectorAll("button")).find(
-    (candidate) =>
-      (candidate.getAttribute("aria-label") ?? candidate.textContent) === label,
+    (candidate) => labelOf(candidate) === label,
   );
   if (!button) throw new Error(`No button labelled ${label}`);
   await act(async () => button.click());
@@ -59,7 +76,6 @@ beforeEach(() => {
   container = document.createElement("div");
   document.body.appendChild(container);
   root = createRoot(container);
-  window.sessionStorage.clear();
 });
 
 afterEach(async () => {
@@ -68,89 +84,150 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-describe("MeetingOutcomeScreen", () => {
-  it("offers Rejoin, home and a rating after you leave", async () => {
+describe("the card after a call", () => {
+  it("offers Rejoin, Home and a rating after you leave, and moves focus to its heading", async () => {
     const { onRejoin, onReturnHome } = await render(outcome("left"));
 
-    expect(container.querySelector("h1")?.textContent).toBe(
-      "You left the meeting",
-    );
+    expect(title()).toBe("You left the meeting");
     expect(document.activeElement).toBe(container.querySelector("h1"));
-    expect(container.textContent).toContain("How was the audio and video?");
+    expect(container.textContent).toContain("1 minute");
+    expect(container.textContent).toContain("How was the call?");
     await click("Rejoin");
-    await click("Return to home screen");
+    await click("Home");
     expect(onRejoin).toHaveBeenCalledTimes(1);
     expect(onReturnHome).toHaveBeenCalledTimes(1);
   });
 
-  it("asks you to rejoin first after a lost connection", async () => {
+  it("asks someone who lost their connection to rejoin and does not ask for a rating", async () => {
     await render(outcome("connectionLost"));
 
+    expect(title()).toBe("You lost your connection");
     expect(container.textContent).toContain("Check your connection, then rejoin.");
-    expect(buttons().slice(0, 2)).toEqual(["Rejoin", "Return to home screen"]);
+    expect(buttons()).toEqual(["Rejoin", "Home"]);
   });
 
-  it.each<[CallOutcomeKind, string]>([
-    ["endedByHost", "The host ended the meeting"],
-    ["endedByYou", "You ended the meeting"],
-    ["removed", "You were removed from the meeting"],
-  ])("does not offer Rejoin when %s", async (kind, title) => {
-    await render(outcome(kind));
+  it("gives the server's own reason when it refused to take the person back", async () => {
+    await render(outcome("connectionLost", { detail: "Guests are not allowed in this meeting." }));
 
-    expect(container.querySelector("h1")?.textContent).toBe(title);
+    expect(container.textContent).toContain("Guests are not allowed in this meeting.");
+    expect(container.textContent).not.toContain("Check your connection");
+  });
+
+  it.each<[CallOutcomeKind, string | null, string]>([
+    ["endedByHost", "Mira Sen", "Mira Sen ended the meeting"],
+    ["endedByHost", null, "The host ended the meeting"],
+    ["endedByYou", null, "You ended the meeting"],
+    ["removed", null, "You were removed"],
+  ])("offers only the way home when %s (host: %s)", async (kind, hostName, expected) => {
+    await render(outcome(kind, { hostName }));
+
+    expect(title()).toBe(expected);
     expect(buttons()).not.toContain("Rejoin");
-    expect(buttons()).toContain("Return to home screen");
+    expect(buttons()).toContain("Home");
   });
 
-  it("shows the host's own message and skips the rating when removed", async () => {
-    await render(outcome("removed", "Please rejoin from the lobby link"));
+  it("does not list the people or ask for a rating when you were removed", async () => {
+    await render(outcome("removed", { detail: "Please rejoin from the lobby link" }));
 
     expect(container.textContent).toContain("Please rejoin from the lobby link");
-    expect(container.textContent).not.toContain("How was the audio and video?");
+    expect(container.textContent).not.toContain("Mira Sen");
+    expect(buttons()).toEqual(["Home"]);
   });
 
-  it("shows the goodbye without a media rating if the guest never got in", async () => {
-    await render({ ...outcome("endedByHost", "Thanks, everyone"), durationMs: null });
+  it("shows the goodbye and nothing about the call if the guest never got in", async () => {
+    await render(outcome("endedByHost", { detail: "Thanks, everyone", durationMs: null }));
 
-    expect(container.querySelector("h1")?.textContent).toBe("The host ended the meeting");
+    expect(title()).toBe("The host ended the meeting");
     expect(container.textContent).toContain("Thanks, everyone");
-    expect(buttons()).toEqual(["Return to home screen"]);
+    expect(container.textContent).not.toContain("Mira Sen");
+    expect(buttons()).toEqual(["Home"]);
   });
 
-  it("records one rating and thanks you", async () => {
+  it("records one rating and says thanks", async () => {
     const { onRate } = await render(outcome("left"));
 
     await click("4 of 5, Good");
     await click("1 of 5, Very bad");
 
-    expect(onRate).toHaveBeenCalledTimes(1);
-    expect(onRate).toHaveBeenCalledWith(4);
-    expect(container.querySelector('[role="status"]')?.textContent).toBe(
-      "Thanks for the feedback.",
-    );
+    expect(onRate).toHaveBeenCalledExactlyOnceWith(4);
+    expect(container.querySelector('[role="status"]')?.textContent).toBe("Thanks for the feedback.");
+  });
+
+  it("never asks anyone to agree to the terms again", async () => {
+    await render(outcome("left"));
+    expect(container.textContent).not.toContain("you agree");
   });
 });
 
-describe("a lost connection", () => {
+describe("the people who were in the call", () => {
+  const listed = () =>
+    Array.from(container.querySelectorAll("ul[aria-labelledby] > li")).map((row) => row.textContent);
+
+  it("puts the host first and you last", async () => {
+    await render(outcome("left"));
+    expect(listed()).toEqual([
+      expect.stringMatching(/Mira SenHost$/),
+      expect.stringMatching(/Tom Reyes$/),
+      expect.stringMatching(/Bo LindYou$/),
+    ]);
+  });
+
+  it("counts the rest once there are more than five people", async () => {
+    const crowd = Array.from({ length: 9 }, (_, index) => `Guest ${index + 1}`);
+    await render(outcome("left", { people: peopleIn("mira#1", ...crowd) }));
+
+    expect(listed()).toEqual([
+      expect.stringContaining("Mira Sen"),
+      expect.stringContaining("Guest 1"),
+      expect.stringContaining("Guest 2"),
+      expect.stringContaining("Bo Lind"),
+      "and 7 more",
+    ]);
+  });
+
+  it("lists you once even when the server also counts you", () => {
+    expect(peopleIn("you#1", "mira#1").map(({ id }) => id)).toEqual(["mira#1", "you#1"]);
+  });
+});
+
+describe("who ended the call", () => {
+  it("is the person the server names, else the host you can see, never you", () => {
+    const people = peopleIn("mira#1", "tom#1");
+    expect(nameOfEndingHost(people, "tom#1")).toBe("Tom Reyes");
+    expect(nameOfEndingHost(people, "gone#1")).toBe("Mira Sen");
+    expect(nameOfEndingHost(people, "you#1")).toBe("Mira Sen");
+    expect(nameOfEndingHost(peopleIn("tom#1"), null)).toBeNull();
+  });
+});
+
+it.each([
+  [0, "Less than a minute"],
+  [59_999, "Less than a minute"],
+  [60_000, "1 minute"],
+  [42 * 60_000, "42 minutes"],
+  [60 * 60_000, "1 hour"],
+  [125 * 60_000, "2 hours 5 minutes"],
+])("says how long a call of %i ms was", (durationMs, words) => {
+  expect(callLength(durationMs)).toBe(words);
+});
+
+describe("a reconnect that gave up", () => {
   const lost = {
     phase: "failed",
     connectionState: "error",
     wasInCall: true,
     showsOutcome: true,
-    recoverable: true,
   } as const;
 
-  it("ends the call only once reconnecting has given up on a lost connection, for someone who was in it", () => {
+  it("ends the call only once it has given up, for someone who was in it", () => {
     expect(reconnectEndedCall(lost)).toBe(true);
     expect(reconnectEndedCall({ ...lost, phase: "waiting", connectionState: "reconnecting" })).toBe(false);
     expect(reconnectEndedCall({ ...lost, connectionState: "reconnecting" })).toBe(false);
     expect(reconnectEndedCall({ ...lost, wasInCall: false })).toBe(false);
-    expect(reconnectEndedCall({ ...lost, phase: undefined })).toBe(false);
+    expect(reconnectEndedCall({ ...lost, phase: null })).toBe(false);
   });
 
-  it("leaves a webinar viewer's page and a permanent refusal showing their own message", () => {
+  it("leaves a webinar viewer on their page", () => {
     expect(reconnectEndedCall({ ...lost, showsOutcome: false })).toBe(false);
-    expect(reconnectEndedCall({ ...lost, recoverable: false })).toBe(false);
-    expect(reconnectEndedCall({ ...lost, recoverable: undefined })).toBe(false);
   });
 });

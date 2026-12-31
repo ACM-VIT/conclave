@@ -134,6 +134,7 @@ interface UseMeetMediaOptions {
   isObserverMode?: boolean;
   deviceIntents: DeviceIntentStore;
   connectionState: string;
+  isEnteringMeeting?: boolean;
   isMuted: boolean;
   setIsMuted: (value: boolean) => void;
   isCameraOff: boolean;
@@ -518,6 +519,7 @@ export function useMeetMedia({
   isObserverMode = false,
   deviceIntents,
   connectionState,
+  isEnteringMeeting = false,
   isMuted,
   setIsMuted,
   isCameraOff,
@@ -2406,12 +2408,13 @@ export function useMeetMedia({
     stopLocalTrack,
   ]);
 
+  const ownsInputDevices = connectionState === "joined" || isEnteringMeeting;
   const handleAudioInputDeviceChange = useCallback(
     async (deviceId: string) => {
       const pick = (inputPicksRef.current.audio += 1);
       setSelectedAudioInputDeviceId(deviceId);
 
-      if (connectionState !== "joined") return;
+      if (!ownsInputDevices) return;
       const liveMicrophone = () => getFirstLiveTrack(localStreamRef.current?.getAudioTracks() ?? []);
       const microphoneInUse = () => {
         const producer = audioProducerRef.current;
@@ -2485,7 +2488,7 @@ export function useMeetMedia({
       });
     },
     [
-      connectionState,
+      ownsInputDevices,
       runMicTrackOperation,
       microphoneChosen,
       prepareAudioPublishTrack,
@@ -2504,7 +2507,7 @@ export function useMeetMedia({
   const handleVideoInputDeviceChange = useCallback(
     async (deviceId: string) => {
       const pick = (inputPicksRef.current.video += 1);
-      if (connectionState !== "joined") return;
+      if (!ownsInputDevices) return;
       if (!deviceIntents.get().video.chosen) return;
 
       const claim = claimDevice("video", true);
@@ -2607,7 +2610,7 @@ export function useMeetMedia({
     },
     [
       runCameraTrackOperation,
-      connectionState,
+      ownsInputDevices,
       deviceIntents,
       claimDevice,
       claimHolds,

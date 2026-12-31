@@ -33,10 +33,10 @@ describe("a connection that dropped as the host ended the meeting", () => {
     ["Thanks, everyone", "Thanks, everyone"],
   ])("shows the ended screen on the first answer and stops rejoining: %s", async (message, detail) => {
     const call = await dropAsItEnds(ended(message));
-    expect(call.endings).toEqual([{ kind: "endedByHost", detail }]);
+    expect(call.endings).toEqual([{ kind: "endedByHost", detail, endedBy: "person_host#s" }]);
     expect(call.joinPayloads).toHaveLength(2);
     expect(call.meetErrors.at(-1)).toBeNull();
-    expect(call.api.reconnectRecoveryStatus).toBeNull();
+    expect(call.api.reconnectPhase).toBeNull();
     expect(getJoinedRoom(ROOM)).toBeNull();
   });
 
@@ -55,7 +55,9 @@ describe("a connection that dropped as the host ended the meeting", () => {
     await call.advance(1_000);
 
     expect(call.joinPayloads).toHaveLength(2);
-    expect(call.endings).toEqual([{ kind: "endedByHost", detail: "Thanks, everyone" }]);
+    expect(call.endings).toEqual([
+      { kind: "endedByHost", detail: "Thanks, everyone", endedBy: "person_host#s" },
+    ]);
     expect(call.meetErrors.at(-1)).toBeNull();
     expect(socket.connected).toBe(false);
   });

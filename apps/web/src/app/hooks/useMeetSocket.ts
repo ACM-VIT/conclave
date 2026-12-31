@@ -49,6 +49,11 @@ import {
 import type { JoinTransports } from "@conclave/meeting-core/join-transports";
 import { joinAnswerReportsSenderPacketCounts } from "@conclave/meeting-core/sender-packet-counts";
 import {
+  joinRejectedSchema,
+  waitingRoomStatusSchema,
+  type WaitingRoomStatus,
+} from "@conclave/meeting-core/waiting-room";
+import {
   USER_RETRY_REQUEST,
   canReuseSocketAfterFailure,
   classifyReconnectFailure,
@@ -89,7 +94,7 @@ import type {
   ParticipantConnectionStatus,
   ProducerInfo,
   ProducerType,
-  ReconnectRecoveryStatus,
+  ReconnectRecoveryPhase,
   RoomEndedNotification,
   ReactionNotification,
   ReactionPayload,
@@ -250,11 +255,6 @@ import {
 } from "../lib/media-path-recovery";
 import { readProducerScore } from "../lib/adaptive-consumer-score";
 import {
-  buildReconnectRecoveryStatus,
-  buildStoppedRecoveryStatus,
-  describeReconnectGiveUp,
-} from "../lib/reconnect-recovery-status";
-import {
   NO_RUNTIME_ICE_SERVERS,
   applyJoinAnswerToIceServers,
   getUsableTurnIceServers,
@@ -320,7 +320,13 @@ import type {
   RequestMediaPermissionsOptions,
   ScreenShareRepublishOptions,
 } from "./useMeetMedia";
-import { captureGeneration, releaseAllCaptures } from "../lib/media-captures";
+import {
+  captureGeneration,
+  isCardWaitingForCaptures,
+  releaseAllCaptures,
+  returnCaptures,
+} from "../lib/media-captures";
+import { getNoiseCancellationSourceTrack } from "../lib/noise-cancellation";
 import { installProducer } from "../lib/producer-slot";
 import { publishIntent } from "../lib/device-intent";
 import { deviceClaims } from "../lib/device-claim";
@@ -333,8 +339,8 @@ import {
   type WebcamResetFailure,
 } from "../lib/telemetry-schema";
 import {
+  declinedNotice,
   endedNotice,
-  joinRejectedUpdate,
   removedNotice,
   type SetupNotice,
 } from "../lib/setup-notice";
@@ -999,13 +1005,10 @@ const customServerText = (
   return trimmed && trimmed !== fallback ? trimmed : null;
 };
 
-const resolveRoomEndedNoticeMessage = (message?: string): string =>
-  customServerText(message, DEFAULT_ROOM_ENDED_MESSAGE) ??
-  "The host ended this meeting. You are no longer connected.";
-
 export interface RemoteCallEnding {
   kind: "endedByHost" | "removed";
   detail: string | null;
+  endedBy?: string;
 }
 
 interface UseMeetSocketOptions {
@@ -1026,8 +1029,7 @@ interface UseMeetSocketOptions {
   adoptJoinIdentity?: (token: string, roomId: string) => boolean;
   getJoinInfo: AskForJoinInfo;
   joinMode?: JoinMode;
-  requestWebinarInviteCode?: () => Promise<string | null>;
-  requestMeetingInviteCode?: () => Promise<string | null>;
+  requestInviteCode?: (asked: { wasWrong: boolean }) => Promise<string | null>;
   displayNameInput: string;
   localStream: MediaStream | null;
   setLocalStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
@@ -1043,7 +1045,7 @@ interface UseMeetSocketOptions {
   setConnectionState: (state: ConnectionState) => void;
   setMeetError: (error: MeetError | null) => void;
   setSetupNotice?: (notice: SetupNotice | null) => void;
-  setWaitingMessage: (message: string | null) => void;
+  setWaitingRoom: (status: WaitingRoomStatus | null) => void;
   setIsPublishingJoinMedia: (isPublishing: boolean) => void;
   setHostUserId: (userId: string | null) => void;
   setHostUserIds: React.Dispatch<React.SetStateAction<string[]>>;
@@ -1158,8 +1160,7 @@ export function useMeetSocket({
   adoptJoinIdentity,
   getJoinInfo,
   joinMode = "meeting",
-  requestWebinarInviteCode,
-  requestMeetingInviteCode,
+  requestInviteCode,
   displayNameInput,
   localStream,
   setLocalStream,
@@ -1172,7 +1173,7 @@ export function useMeetSocket({
   setConnectionState,
   setMeetError,
   setSetupNotice,
-  setWaitingMessage,
+  setWaitingRoom,
   setIsPublishingJoinMedia,
   setHostUserId,
   setHostUserIds,
@@ -1306,8 +1307,7 @@ export function useMeetSocket({
   const reconnectBackoffCancelRef = useRef<(() => void) | null>(null);
   const manualReconnectRetryRequestedRef = useRef(false);
   const retryReconnectRef = useRef<() => Promise<void>>(async () => {});
-  const reconnectPhaseRef =
-    useRef<ReconnectRecoveryStatus["phase"] | "idle">("idle");
+  const reconnectPhaseRef = useRef<ReconnectRecoveryPhase | null>(null);
   const serverRestartNoticeRef = useRef<string | null>(null);
   const newestJoinRequestRef = useRef(0);
   const adminNoticeTimeoutRef = useRef<number | null>(null);
@@ -1514,8 +1514,7 @@ export function useMeetSocket({
     [writeWebcamStartupLatencyResetDebug],
   );
 
-  const [reconnectRecoveryStatus, setReconnectRecoveryStatus] =
-    useState<ReconnectRecoveryStatus | null>(null);
+  const [reconnectPhase, setReconnectPhase] = useState<ReconnectRecoveryPhase | null>(null);
   // performance.now() when the server let this user in: joinApproved, or a
   // joinRoom reply that did not say waiting. Call metrics end the wait at the
   // first of these, before media is set up.
@@ -1524,23 +1523,10 @@ export function useMeetSocket({
   // transport rebuild or room rejoin actually begins.
   const [reconnectInFlight, setReconnectInFlight] = useState(false);
   const [isSendPathOpen, setIsSendPathOpen] = useState(false);
-  const updateReconnectRecoveryStatus = useCallback(
-    (
-      next:
-        | ReconnectRecoveryStatus
-        | null
-        | ((
-            current: ReconnectRecoveryStatus | null,
-          ) => ReconnectRecoveryStatus | null),
-    ) => {
-      setReconnectRecoveryStatus((current) => {
-        const resolved = typeof next === "function" ? next(current) : next;
-        reconnectPhaseRef.current = resolved?.phase ?? "idle";
-        return resolved;
-      });
-    },
-    [],
-  );
+  const updateReconnectPhase = useCallback((phase: ReconnectRecoveryPhase | null) => {
+    reconnectPhaseRef.current = phase;
+    setReconnectPhase(phase);
+  }, []);
   const waitForReconnectBackoff = useCallback((delay: number) => {
     if (delay <= 0) return Promise.resolve();
 
@@ -2522,7 +2508,29 @@ export function useMeetSocket({
     ],
   );
 
-  const closeConnection = useCallback(() => {
+  const capturesInUse = useCallback((): MediaStreamTrack[] => {
+    const { isMicOn, isCameraOn } = publishIntent(deviceIntents.get());
+    return (localStreamRef.current?.getTracks() ?? [])
+      .filter((track) => (track.kind === "audio" ? isMicOn : isCameraOn))
+      .map((track) => getNoiseCancellationSourceTrack(track) ?? track)
+      .filter((track) => track.readyState === "live");
+  }, [deviceIntents, localStreamRef]);
+
+  const stopLocalStream = useCallback(
+    (kept: readonly MediaStreamTrack[]) => {
+      const localTracks = new Set([
+        ...(localStreamRef.current?.getTracks() ?? []),
+        ...(localStream?.getTracks() ?? []),
+      ]);
+      localStreamRef.current = null;
+      localTracks.forEach((track) => {
+        if (!kept.includes(getNoiseCancellationSourceTrack(track) ?? track)) stopLocalTrack(track);
+      });
+    },
+    [localStream, localStreamRef, stopLocalTrack],
+  );
+
+  const disconnectKeeping = useCallback((kept: readonly MediaStreamTrack[]) => {
     console.info("[Meets] Running full cleanup...");
 
     intentionalDisconnectRef.current = true;
@@ -2535,12 +2543,7 @@ export function useMeetSocket({
       producerSyncIntervalRef.current = null;
     }
 
-    const localTracks = new Set([
-      ...(localStreamRef.current?.getTracks() ?? []),
-      ...(localStream?.getTracks() ?? []),
-    ]);
-    localStreamRef.current = null;
-    localTracks.forEach((track) => stopLocalTrack(track));
+    stopLocalStream(kept);
 
     retireSocket(socketRef, onSocketReady);
     connectionRequestRef.current?.abort();
@@ -2553,13 +2556,13 @@ export function useMeetSocket({
     setConnectionState("disconnected");
     setLocalStream(null);
     deviceIntents.dispatch({ type: "release" });
-    setWaitingMessage(null);
+    setWaitingRoom(null);
     serverRestartNoticeRef.current = null;
     setServerRestartNotice(null);
     reconnectBackoffCancelRef.current?.();
     reconnectBackoffCancelRef.current = null;
     manualReconnectRetryRequestedRef.current = false;
-    updateReconnectRecoveryStatus(null);
+    updateReconnectPhase(null);
     if (adminNoticeTimeoutRef.current) {
       window.clearTimeout(adminNoticeTimeoutRef.current);
       adminNoticeTimeoutRef.current = null;
@@ -2571,57 +2574,70 @@ export function useMeetSocket({
     deviceIntents,
     intentionalDisconnectRef,
     reconnectInFlightRef,
-    localStream,
-    localStreamRef,
     reconnectAttemptsRef,
     setConnectionState,
     setLocalStream,
     setAdminNotice,
     setServerRestartNotice,
-    setWaitingMessage,
+    setWaitingRoom,
     socketRef,
     deviceRef,
     webcamCodecPolicyRef,
-    stopLocalTrack,
+    stopLocalStream,
     producerSyncIntervalRef,
-    updateReconnectRecoveryStatus,
+    updateReconnectPhase,
     onSocketReady,
     earlyConnections,
   ]);
+
+  const closeConnection = useCallback(() => disconnectKeeping([]), [disconnectKeeping]);
 
   const cleanup = useCallback(() => {
     closeConnection();
     releaseAllCaptures();
   }, [closeConnection]);
 
-  const releaseLocalMedia = useCallback(() => {
-    const localTracks = new Set([
-      ...(localStreamRef.current?.getTracks() ?? []),
-      ...(localStream?.getTracks() ?? []),
-    ]);
-    localStreamRef.current = null;
-    localTracks.forEach((track) => stopLocalTrack(track));
+  const abandonEntry = useCallback(() => {
+    const kept = capturesInUse();
+    disconnectKeeping(kept);
+    returnCaptures(kept);
+  }, [capturesInUse, disconnectKeeping]);
+
+  const returnLocalMedia = useCallback(() => {
+    const kept = capturesInUse();
+    stopLocalStream(kept);
     setLocalStream(null);
     deviceIntents.dispatch({ type: "release" });
     stopScreenShareCapture();
-    releaseAllCaptures();
+    returnCaptures(kept);
   }, [
+    capturesInUse,
     deviceIntents,
-    localStream,
-    localStreamRef,
     setLocalStream,
-    stopLocalTrack,
+    stopLocalStream,
     stopScreenShareCapture,
   ]);
 
   const refuseEntry = useCallback(
-    (error: MeetError | null, status?: ReconnectRecoveryStatus) => {
-      releaseLocalMedia();
-      if (status) updateReconnectRecoveryStatus(status);
+    (error: MeetError | null) => {
+      returnLocalMedia();
       if (error) setMeetError(error);
       setConnectionState("error");
     },
-    [releaseLocalMedia, setConnectionState, setMeetError, updateReconnectRecoveryStatus],
+    [returnLocalMedia, setConnectionState, setMeetError],
+  );
+
+  const stopReconnecting = useCallback(
+    (error: MeetError) => {
+      updateReconnectPhase("failed");
+      if (isCardWaitingForCaptures() || !error.recoverable) {
+        refuseEntry(error);
+        return;
+      }
+      setMeetError(error);
+      setConnectionState("error");
+    },
+    [refuseEntry, setConnectionState, setMeetError, updateReconnectPhase],
   );
 
   const finishLocalRoomEnded = useCallback(() => {
@@ -2630,7 +2646,7 @@ export function useMeetSocket({
     forgetJoinedRoom();
     setMeetError(null);
     setSetupNotice?.(null);
-    setWaitingMessage(null);
+    setWaitingRoom(null);
     cleanup();
     onLocalRoomEnded?.();
   }, [
@@ -2638,7 +2654,7 @@ export function useMeetSocket({
     onLocalRoomEnded,
     setMeetError,
     setSetupNotice,
-    setWaitingMessage,
+    setWaitingRoom,
   ]);
 
   const finishRoomEnded = useCallback(
@@ -2651,15 +2667,11 @@ export function useMeetSocket({
 
       forgetJoinedRoom();
       setMeetError(null);
-      setWaitingMessage(null);
+      setWaitingRoom(null);
       cleanup();
-      const shownAsEndScreen = onCallEnded?.({
-        kind: "endedByHost",
-        detail: customServerText(message, DEFAULT_ROOM_ENDED_MESSAGE),
-      });
-      if (!shownAsEndScreen) {
-        setSetupNotice?.(endedNotice(resolveRoomEndedNoticeMessage(message)));
-      }
+      const detail = customServerText(message, DEFAULT_ROOM_ENDED_MESSAGE);
+      const shownAsEndScreen = onCallEnded?.({ kind: "endedByHost", detail, endedBy });
+      if (!shownAsEndScreen) setSetupNotice?.(endedNotice(detail));
     },
     [
       cleanup,
@@ -2667,7 +2679,7 @@ export function useMeetSocket({
       onCallEnded,
       setMeetError,
       setSetupNotice,
-      setWaitingMessage,
+      setWaitingRoom,
       userId,
     ],
   );
@@ -7936,7 +7948,6 @@ export function useMeetSocket({
 
       if (!request.isNewest()) return "overtaken";
       assertJoinCurrent();
-      setWaitingMessage(null);
       setConnectionState("joining");
 
       const joinRequestedAt = producerSlotOrder.markListRequested();
@@ -8274,7 +8285,6 @@ export function useMeetSocket({
       sessionIdRef,
       skipMutedMicWarmupRef,
       refineMediaCapabilities,
-      setWaitingMessage,
       setConnectionState,
       setHostUserId,
       setHostUserIds,
@@ -8596,7 +8606,7 @@ export function useMeetSocket({
                 message: `Room closed: ${reason}`,
                 recoverable: false,
               });
-              setWaitingMessage(null);
+              setWaitingRoom(null);
               cleanup();
             });
 
@@ -8619,7 +8629,7 @@ export function useMeetSocket({
                   next.add(userId);
                   return Array.from(next);
                 });
-                setWaitingMessage(null);
+                setWaitingRoom(null);
               },
             );
 
@@ -9639,7 +9649,7 @@ export function useMeetSocket({
             onLive("kicked", (payload?: { reason?: string }) => {
               forgetJoinedRoom();
               setMeetError(null);
-              setWaitingMessage(null);
+              setWaitingRoom(null);
               cleanup();
               const shownAsEndScreen = onCallEnded?.({
                 kind: "removed",
@@ -9860,29 +9870,19 @@ export function useMeetSocket({
               }
             };
 
-            onLive("joinRejected", () => {
+            onLive("joinRejected", (payload: unknown) => {
               console.info("[Meets] Join rejected.");
-              const rejected = joinRejectedUpdate();
-              setMeetError(rejected.meetError);
-              setSetupNotice?.(rejected.setupNotice);
-              setConnectionState(rejected.connectionState);
-              setWaitingMessage(rejected.waitingMessage);
-              cleanup();
+              const rejected = joinRejectedSchema.safeParse(payload);
+              setMeetError(null);
+              setSetupNotice?.(declinedNotice(rejected.success ? rejected.data.hostName : null));
+              abandonEntry();
             });
 
-            onLive(
-              "waitingRoomStatus",
-              ({
-                message,
-                roomId: eventRoomId,
-              }: {
-                message: string;
-                roomId?: string;
-              }) => {
-                if (!isRoomEvent(eventRoomId)) return;
-                setWaitingMessage(message);
-              },
-            );
+            onLive("waitingRoomStatus", (payload: unknown) => {
+              const status = waitingRoomStatusSchema.safeParse(payload);
+              if (!status.success || !isRoomEvent(status.data.roomId)) return;
+              setWaitingRoom(status.data);
+            });
 
             onLive(
               "roomLockChanged",
@@ -10215,6 +10215,7 @@ export function useMeetSocket({
       addReaction,
       audioProducerRef,
       cleanup,
+      abandonEntry,
       refuseEntry,
       consumeProducer,
       currentRoomIdRef,
@@ -10290,7 +10291,7 @@ export function useMeetSocket({
       setMeetError,
       setSetupNotice,
       setPendingUsers,
-      setWaitingMessage,
+      setWaitingRoom,
       setNetworkManagedVideoQuality,
       socketRef,
       stopScreenShareCapture,
@@ -10403,13 +10404,7 @@ export function useMeetSocket({
       relayOnlyIceRef.current = next.relayOnly;
       commitMediaPathRecovery(next.mediaPaths);
       setMeetError(null);
-      updateReconnectRecoveryStatus(
-        buildReconnectRecoveryStatus(
-          "connecting",
-          1,
-          "Retrying reconnect now.",
-        ),
-      );
+      updateReconnectPhase("connecting");
       setConnectionState("reconnecting");
       return next.attempt;
     },
@@ -10418,7 +10413,7 @@ export function useMeetSocket({
       reconnectAttemptsRef,
       setConnectionState,
       setMeetError,
-      updateReconnectRecoveryStatus,
+      updateReconnectPhase,
     ],
   );
 
@@ -10448,33 +10443,13 @@ export function useMeetSocket({
         manualReconnectRetryRequestedRef.current = true;
       }
       if (decision.cancelBackoff && cancelBackoff) {
-        updateReconnectRecoveryStatus((current) =>
-          buildReconnectRecoveryStatus(
-            "connecting",
-            1,
-            "Retrying reconnect now.",
-            current?.lastError ?? null,
-          ),
-        );
+        updateReconnectPhase("connecting");
         cancelBackoff();
         return;
       }
-      if (!decision.announceQueuedRetry) return;
-
-      updateReconnectRecoveryStatus((current) =>
-        current
-          ? {
-              ...current,
-              message: "Finishing the current reconnect step before retrying.",
-              retryAt: null,
-              updatedAt: Date.now(),
-            }
-          : buildReconnectRecoveryStatus(
-              "connecting",
-              Math.max(1, reconnectAttemptsRef.current),
-              "Reconnect is already in progress.",
-            ),
-      );
+      if (decision.announceQueuedRetry && !reconnectPhaseRef.current) {
+        updateReconnectPhase("connecting");
+      }
       return;
     }
     const reconnectGeneration = reconnectGenerationRef.current;
@@ -10607,7 +10582,6 @@ export function useMeetSocket({
           );
         }
         const attempt = reconnectAttemptsRef.current + 1;
-        const countedAttempt = attemptState.retryingForRoom ? null : attempt;
         const delay = attemptState.skipNextDelay
           ? 0
           : (attemptState.nextDelayOverrideMs ??
@@ -10617,20 +10591,7 @@ export function useMeetSocket({
         reconnectAttemptsRef.current = attempt;
 
         if (shouldSurfaceReconnectState) {
-          const retryAt = delay > 0 ? Date.now() + delay : null;
-          updateReconnectRecoveryStatus(
-            buildReconnectRecoveryStatus(
-              delay > 0 ? "waiting" : "connecting",
-              countedAttempt,
-              delay > 0
-                ? "Retrying automatically."
-                : "Retrying reconnect now.",
-              attemptState.lastError
-                ? describeReconnectFailure(attemptState.lastError)
-                : null,
-              retryAt,
-            ),
-          );
+          updateReconnectPhase(delay > 0 ? "waiting" : "connecting");
         }
 
         console.info(
@@ -10657,16 +10618,7 @@ export function useMeetSocket({
             throw new Error("Missing room ID for reconnect");
           }
           if (shouldSurfaceReconnectState) {
-            updateReconnectRecoveryStatus(
-              buildReconnectRecoveryStatus(
-                "connecting",
-                countedAttempt,
-                "Connecting to the meeting server.",
-                attemptState.lastError
-                  ? describeReconnectFailure(attemptState.lastError)
-                  : null,
-              ),
-            );
+            updateReconnectPhase("connecting");
           }
           // Fetch current credentials before closing anything, so media that
           // still flows keeps flowing while the join route answers.
@@ -10722,18 +10674,7 @@ export function useMeetSocket({
             joinOptions.joinMode !== "webinar_attendee" &&
             (mediaNeeds.needsAudio || mediaNeeds.needsVideo);
           if (shouldSurfaceReconnectState) {
-            updateReconnectRecoveryStatus(
-              buildReconnectRecoveryStatus(
-                "joining",
-                countedAttempt,
-                shouldRetryLocalMediaAfterJoin
-                  ? "Rejoining the room first. Your devices will be retried after the meeting is back."
-                  : "Restoring media, participants, and room state.",
-                attemptState.lastError
-                  ? describeReconnectFailure(attemptState.lastError)
-                  : null,
-              ),
-            );
+            updateReconnectPhase("joining");
           }
           let joinResult: Awaited<ReturnType<typeof joinRoomInternal>>;
           try {
@@ -10759,7 +10700,7 @@ export function useMeetSocket({
           if (joinResult === "overtaken") {
             reconnectAttemptsRef.current = 0;
             manualReconnectRetryRequestedRef.current = false;
-            updateReconnectRecoveryStatus(null);
+            updateReconnectPhase(null);
             return;
           }
           if (shouldRetryLocalMediaAfterJoin) {
@@ -10776,7 +10717,7 @@ export function useMeetSocket({
             usingTurnFallback: relayOnlyIceRef.current,
           });
           reconnectAttemptsRef.current = 0;
-          updateReconnectRecoveryStatus(null);
+          updateReconnectPhase(null);
           setMeetError(null);
           rejoined = true;
           return;
@@ -10791,7 +10732,7 @@ export function useMeetSocket({
               resetRoomId: false,
               preserveMeetingState: true,
             });
-            updateReconnectRecoveryStatus(null);
+            updateReconnectPhase(null);
             return;
           }
           attemptState.lastError = err;
@@ -10844,33 +10785,21 @@ export function useMeetSocket({
             usingTurnFallback: relayOnlyIceRef.current,
           });
           if (failureKind === "invite-code-required") {
-            // The user has to supply the code, so stop here and let the
-            // recovery card ask for it; Try again rejoins with it.
             manualReconnectRetryRequestedRef.current = false;
-            updateReconnectRecoveryStatus(
-              buildStoppedRecoveryStatus(
-                "This meeting now needs an invite code. Enter it to rejoin.",
-                reconnectFailure,
-                { needsInviteCode: true },
-              ),
-            );
-            setMeetError({
+            stopReconnecting({
               code: "CONNECTION_FAILED",
               message: reconnectFailure,
               recoverable: true,
             });
-            setConnectionState("error");
             return;
           }
           if (!isRecoverable) {
             manualReconnectRetryRequestedRef.current = false;
-            refuseEntry(
-              { code: "CONNECTION_FAILED", message: reconnectFailure, recoverable: false },
-              buildStoppedRecoveryStatus(
-                "Could not reconnect to the meeting.",
-                reconnectFailure,
-              ),
-            );
+            stopReconnecting({
+              code: "CONNECTION_FAILED",
+              message: reconnectFailure,
+              recoverable: false,
+            });
             return;
           }
           if (manualReconnectRetryRequestedRef.current) {
@@ -10879,22 +10808,7 @@ export function useMeetSocket({
           }
           if (attemptState.roomWait.expired) break;
           if (shouldSurfaceReconnectState) {
-            updateReconnectRecoveryStatus(
-              attempt >= MAX_RECONNECT_ATTEMPTS
-                ? buildStoppedRecoveryStatus(
-                    describeReconnectGiveUp({
-                      attempts: attempt,
-                      roomWaitExpired: false,
-                    }),
-                    reconnectFailure,
-                  )
-                : buildReconnectRecoveryStatus(
-                    "waiting",
-                    attemptState.retryingForRoom ? null : attempt,
-                    "Reconnect attempt failed. Retrying automatically.",
-                    reconnectFailure,
-                  ),
-            );
+            updateReconnectPhase(attempt >= MAX_RECONNECT_ATTEMPTS ? "failed" : "waiting");
           }
         }
       }
@@ -10909,21 +10823,11 @@ export function useMeetSocket({
         failure_reason: reconnectFailureKind(attemptState.lastError),
         usingTurnFallback: relayOnlyIceRef.current,
       });
-      updateReconnectRecoveryStatus(
-        buildStoppedRecoveryStatus(
-          describeReconnectGiveUp({
-            attempts: reconnectAttemptsRef.current,
-            roomWaitExpired: attemptState.roomWait.expired,
-          }),
-          reconnectFailure,
-        ),
-      );
-      setMeetError({
+      stopReconnecting({
         code: "CONNECTION_FAILED",
         message: reconnectFailure,
         recoverable: true,
       });
-      setConnectionState("error");
     } finally {
       noteEscalation("escalation-settled");
       if (reconnectGeneration === reconnectGenerationRef.current) {
@@ -10959,7 +10863,7 @@ export function useMeetSocket({
   }, [
     applyUserRetry,
     cleanupRoomResources,
-    refuseEntry,
+    stopReconnecting,
     connectSocket,
     finishRoomEnded,
     currentRoomIdRef,
@@ -10984,7 +10888,7 @@ export function useMeetSocket({
     setMeetError,
     socketRef,
     updateMediaPathRecovery,
-    updateReconnectRecoveryStatus,
+    updateReconnectPhase,
     waitForReconnectBackoff,
     onSocketReady,
     bypassMediaPermissions,
@@ -11114,7 +11018,8 @@ export function useMeetSocket({
       localRoomEndedHandledRef.current = false;
       setMeetError(null);
       setSetupNotice?.(null);
-      updateReconnectRecoveryStatus(null);
+      setWaitingRoom(null);
+      updateReconnectPhase(null);
       setConnectionState("connecting");
       if (!bypassMediaPermissions) {
         primeAudioOutput();
@@ -11250,23 +11155,12 @@ export function useMeetSocket({
               joinError instanceof Error
                 ? joinError.message
                 : String(joinError ?? "");
-            const isMeetingInviteCodeValidationError =
-              /meeting invite code required/i.test(joinMessage) ||
-              /invalid meeting invite code/i.test(joinMessage);
-            const shouldPromptMeetingInviteCode =
-              nextJoinOptions.joinMode !== "webinar_attendee" &&
-              isMeetingInviteCodeValidationError &&
-              typeof requestMeetingInviteCode === "function";
+            const isAttendee = nextJoinOptions.joinMode === "webinar_attendee";
+            const asksForInviteCode = isAttendee
+              ? /webinar invite code required|invalid webinar invite code/i.test(joinMessage)
+              : /meeting invite code required|invalid meeting invite code/i.test(joinMessage);
 
-            const isWebinarInviteCodeValidationError =
-              /webinar invite code required/i.test(joinMessage) ||
-              /invalid webinar invite code/i.test(joinMessage);
-            const shouldPromptWebinarInviteCode =
-              nextJoinOptions.joinMode === "webinar_attendee" &&
-              isWebinarInviteCodeValidationError &&
-              typeof requestWebinarInviteCode === "function";
-
-            if (!shouldPromptMeetingInviteCode && !shouldPromptWebinarInviteCode) {
+            if (!asksForInviteCode || !requestInviteCode) {
               if (
                 !earlyUseRef.current ||
                 joinGeneration !== reconnectGenerationRef.current ||
@@ -11281,22 +11175,15 @@ export function useMeetSocket({
               continue;
             }
 
-            const inviteCode = shouldPromptMeetingInviteCode
-              ? await requestMeetingInviteCode()
-              : await requestWebinarInviteCode!();
-            if (!inviteCode || !inviteCode.trim()) {
-              throw joinError;
-            }
+            const inviteCode = (
+              await requestInviteCode({ wasWrong: /invalid/i.test(joinMessage) })
+            )?.trim();
+            if (!inviteCode) throw joinError;
 
-            nextJoinOptions = shouldPromptMeetingInviteCode
-              ? {
-                  ...nextJoinOptions,
-                  meetingInviteCode: inviteCode.trim(),
-                }
-              : {
-                  ...nextJoinOptions,
-                  webinarInviteCode: inviteCode.trim(),
-                };
+            nextJoinOptions = {
+              ...nextJoinOptions,
+              [isAttendee ? "webinarInviteCode" : "meetingInviteCode"]: inviteCode,
+            };
             joinOptionsRef.current = nextJoinOptions;
           }
         }
@@ -11344,8 +11231,7 @@ export function useMeetSocket({
       localStream,
       localStreamRef,
       primeAudioOutput,
-      requestMeetingInviteCode,
-      requestWebinarInviteCode,
+      requestInviteCode,
       resolveMediaPublishIntent,
       bypassMediaPermissions,
       refs.abortControllerRef,
@@ -11355,10 +11241,11 @@ export function useMeetSocket({
       setLocalStream,
       setMeetError,
       setSetupNotice,
+      setWaitingRoom,
       setRoomId,
       socketRef,
       stopLocalTrack,
-      updateReconnectRecoveryStatus,
+      updateReconnectPhase,
       onSocketReady,
     ],
   );
@@ -11374,21 +11261,11 @@ export function useMeetSocket({
     [startJoin],
   );
 
-  const retryReconnect = useCallback(async (options?: { inviteCode?: string }) => {
-    const inviteCode = options?.inviteCode?.trim();
-    if (inviteCode) {
-      const current = joinOptionsRef.current;
-      joinOptionsRef.current =
-        current.joinMode === "webinar_attendee"
-          ? { ...current, webinarInviteCode: inviteCode }
-          : { ...current, meetingInviteCode: inviteCode };
-    }
+  const retryReconnect = useCallback(async () => {
     const targetRoomId = currentRoomIdRef.current || roomId;
     if (!targetRoomId) {
       const reconnectFailure = "No meeting room is available to reconnect.";
-      updateReconnectRecoveryStatus(
-        buildStoppedRecoveryStatus("Could not start reconnect.", reconnectFailure),
-      );
+      updateReconnectPhase("failed");
       setMeetError({
         code: "CONNECTION_FAILED",
         message: reconnectFailure,
@@ -11417,14 +11294,13 @@ export function useMeetSocket({
     applyUserRetry,
     currentRoomIdRef,
     handleReconnect,
-    joinOptionsRef,
     reconnectAttemptsRef,
     reconnectInFlightRef,
     roomId,
     setConnectionState,
     setMeetError,
     startJoin,
-    updateReconnectRecoveryStatus,
+    updateReconnectPhase,
   ]);
 
   useEffect(() => {
@@ -12078,6 +11954,7 @@ export function useMeetSocket({
 
   return {
     cleanup,
+    abandonEntry,
     closeConnection,
     cleanupRoomResources,
     connectSocket,
@@ -12088,7 +11965,7 @@ export function useMeetSocket({
     retryReconnect,
     forgetCameraDelivery,
     mediaPathHealth,
-    reconnectRecoveryStatus,
+    reconnectPhase,
     admittedAt,
     reconnectInFlight,
     isSendPathOpen,

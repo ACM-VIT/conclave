@@ -1,9 +1,6 @@
-import RouteLoadingState from "../components/RouteLoadingState";
+import { hasSessionCookie } from "@/lib/session-cookie";
+import JoinCardLoading from "../components/JoinCardLoading";
 
-export default function Loading() {
-  return (
-    <RouteLoadingState
-      title="Joining room"
-    />
-  );
+export default async function Loading() {
+  return <JoinCardLoading isSignedIn={await hasSessionCookie()} />;
 }
