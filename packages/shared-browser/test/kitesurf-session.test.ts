@@ -329,6 +329,19 @@ test("reports a page nobody touched for a while", async (t) => {
     assert.equal(seen.idle, 1);
 });
 
+test("lost connections do not keep a page open that nobody uses", async (t) => {
+    const kitesurf = await startFakeKitesurf(t);
+    const { session, seen } = share(t, kitesurf, { idleTimeoutMs: 300 });
+    await session.start();
+    const giveUpAt = Date.now() + 2_000;
+    while (seen.idle === 0 && Date.now() < giveUpAt) {
+        if (seen.statuses.at(-1) === "live") kitesurf.drop();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.ok(kitesurf.sent("Page.navigate").length > 1);
+    assert.equal(seen.idle, 1);
+});
+
 test("starts the stream again after stopping the old one", async (t) => {
     const kitesurf = await startFakeKitesurf(t);
     const { session, seen } = share(t, kitesurf);

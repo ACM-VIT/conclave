@@ -125,6 +125,10 @@ export class KitesurfSession {
 
     private act(action: (page: KitesurfPage) => Promise<void>): void {
         this.touch();
+        this.run(action);
+    }
+
+    private run(action: (page: KitesurfPage) => Promise<void>): void {
         if (this.page) void action(this.page).catch((error: unknown) => this.report(error));
     }
 
@@ -163,8 +167,8 @@ export class KitesurfSession {
             throw new Error("The shared browser was closed");
         }
         this.page = page;
-        if (this.size !== size) this.act(() => page.resize(this.size));
-        this.navigate(this.address);
+        if (this.size !== size) this.run(() => page.resize(this.size));
+        this.run(() => page.navigate(this.address));
         try {
             const manifest = await page.rendererManifest();
             await events.onRenderer(manifest.sha256, () => page.readRenderer(manifest));
