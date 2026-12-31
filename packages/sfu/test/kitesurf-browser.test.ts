@@ -186,7 +186,7 @@ describe("sharing a page", () => {
     const { room, announced } = await launch();
     await cleanupRoomBrowser(room.channelId);
     expect(announced.at(-1)?.event).toBe("browser:closed");
-    expect(kitesurf.requests.at(-1)).toMatchObject({ method: "DELETE", path: "/browser-run/devtools/browser/browser-1" });
+    await vi.waitFor(() => expect(kitesurf.openBrowsers()).toBe(0));
   });
 
   it("answers a launch that was closed before the page opened", async () => {
@@ -195,7 +195,7 @@ describe("sharing a page", () => {
     const launching = host.ask("browser:launch", { url: "https://example.com" });
     await host.ask("browser:close");
     expect(await launching).toEqual({ error: "The shared browser did not start. Try again." });
-    await vi.waitFor(() => expect(kitesurf.requests.at(-1)?.method).toBe("DELETE"));
+    await vi.waitFor(() => expect(kitesurf.openBrowsers()).toBe(0));
     expect(await host.ask("browser:getState")).toMatchObject({ active: false });
   });
 

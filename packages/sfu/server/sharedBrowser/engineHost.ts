@@ -145,7 +145,7 @@ export class EngineHost {
     if (!page) return;
     this.pages.delete(room);
     page.relay.close();
-    await page.session.close();
+    page.session.close();
   }
 
   private gapMs(): number {

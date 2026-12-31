@@ -45,13 +45,10 @@ test("opens the address in one page and passes its scenes on once", async (t) =>
     const { session, seen } = share(t, kitesurf);
     await session.start();
 
-    assert.deepEqual(kitesurf.requests, [
-        {
-            method: "POST",
-            path: "/browser-run/devtools/browser?browser=kitesurf",
-            authorization: "Bearer secret-token",
-        },
+    assert.deepEqual(kitesurf.connections, [
+        { path: "/browser-run/devtools/browser?browser=kitesurf", authorization: "Bearer secret-token" },
     ]);
+    assert.deepEqual(kitesurf.requests, []);
     await until(() => kitesurf.sent("Page.navigate").length === 1, "the navigation");
     assert.deepEqual(kitesurf.sent("Page.navigate"), [{ url: "https://example.com/" }]);
 
@@ -191,22 +188,23 @@ test("survives events that arrive without details", async (t) => {
     await until(() => seen.scenes.length === 1, "a scene after the empty events");
 });
 
-test("returns to the same browser after a lost connection, then to a new one", async (t) => {
+test("opens a new browser at the last address after a lost connection", async (t) => {
     const kitesurf = await startFakeKitesurf(t);
     const { session, seen } = share(t, kitesurf);
     await session.start();
     kitesurf.drop();
     await until(() => seen.statuses.at(-1) === "live" && seen.statuses.length === 4, "the first recovery");
     assert.deepEqual(seen.statuses, ["starting", "live", "reconnecting", "live"]);
-    assert.equal(kitesurf.requests.filter(({ method }) => method === "POST").length, 1);
+    assert.equal(kitesurf.connections.length, 2);
+    await until(() => kitesurf.sent("Page.navigate").length === 2, "the same page");
+    assert.deepEqual(kitesurf.sent("Page.navigate").at(-1), { url: "https://example.com/" });
 
     session.navigate("https://last.example/");
     kitesurf.refuse(true);
     kitesurf.drop();
-    await until(() => kitesurf.requests.some(({ method }) => method === "DELETE"), "giving up on the browser");
+    await until(() => kitesurf.connections.length === 4, "two refused tries");
     kitesurf.refuse(false);
     await until(() => seen.statuses.at(-1) === "live", "the second recovery");
-    assert.equal(kitesurf.requests.filter(({ method }) => method === "POST").length, 2);
     await until(() => kitesurf.sent("Page.navigate").at(-1)?.url === "https://last.example/", "the last address");
 });
 
@@ -258,7 +256,7 @@ test("does not start without a renderer", async (t) => {
     const { session, seen } = share(t, kitesurf);
     await assert.rejects(session.start(), /no renderer/);
     assert.deepEqual(seen.statuses, ["starting"]);
-    assert.equal(kitesurf.requests.at(-1)?.method, "DELETE");
+    await until(() => kitesurf.openBrowsers() === 0, "the browser to close");
 });
 
 test("opens a new address after it gave up on the last one", async (t) => {
@@ -280,23 +278,29 @@ test("opens one browser when someone reloads while it is starting", async (t) =>
     session.reload();
     await starting;
     await until(() => kitesurf.sent("Page.navigate").length === 1, "the page");
-    assert.equal(kitesurf.requests.filter(({ method }) => method === "POST").length, 1);
+    assert.equal(kitesurf.connections.length, 1);
     assert.deepEqual(seen.statuses, ["starting", "live"]);
 });
 
-test("closes the remote browser and stops recovering", async (t) => {
+test("stops recovering once it is closed", async (t) => {
     const kitesurf = await startFakeKitesurf(t);
     const { session, seen } = share(t, kitesurf, { retryDelaysMs: [20, 20, 20] });
     await session.start();
     kitesurf.drop();
     await until(() => seen.statuses.at(-1) === "reconnecting", "the lost connection");
-    await session.close();
+    session.close();
     await new Promise((resolve) => setTimeout(resolve, 60));
     assert.equal(seen.statuses.at(-1), "reconnecting");
-    assert.deepEqual(
-        kitesurf.requests.filter(({ method }) => method === "DELETE").map(({ path }) => path),
-        ["/browser-run/devtools/browser/browser-1"],
-    );
+    assert.equal(kitesurf.connections.length, 1);
+});
+
+test("closes the browser with the session", async (t) => {
+    const kitesurf = await startFakeKitesurf(t);
+    const { session } = share(t, kitesurf);
+    await session.start();
+    assert.equal(kitesurf.openBrowsers(), 1);
+    session.close();
+    await until(() => kitesurf.openBrowsers() === 0, "the browser to close");
 });
 
 test("does not leave a browser behind when the page cannot be opened", async (t) => {
@@ -309,7 +313,7 @@ test("does not leave a browser behind when the page cannot be opened", async (t)
     });
     const { session } = share(t, kitesurf);
     await assert.rejects(session.start(), /invalid scene stream parameters/);
-    assert.equal(kitesurf.requests.at(-1)?.method, "DELETE");
+    await until(() => kitesurf.openBrowsers() === 0, "the browser to close");
 });
 
 test("reports a page nobody touched for a while", async (t) => {
@@ -322,6 +326,19 @@ test("reports a page nobody touched for a while", async (t) => {
     t.mock.timers.tick(59_999);
     assert.equal(seen.idle, 0);
     t.mock.timers.tick(1);
+    assert.equal(seen.idle, 1);
+});
+
+test("lost connections do not keep a page open that nobody uses", async (t) => {
+    const kitesurf = await startFakeKitesurf(t);
+    const { session, seen } = share(t, kitesurf, { idleTimeoutMs: 300 });
+    await session.start();
+    const giveUpAt = Date.now() + 2_000;
+    while (seen.idle === 0 && Date.now() < giveUpAt) {
+        if (seen.statuses.at(-1) === "live") kitesurf.drop();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    assert.ok(kitesurf.sent("Page.navigate").length > 1);
     assert.equal(seen.idle, 1);
 });
 
