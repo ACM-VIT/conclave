@@ -6287,7 +6287,7 @@ final class MeetingViewModel {
                         }
                         return true
                     }
-                    setLocalCameraOffState(false)
+                    showLocalCameraStarted()
                     return true
                 } catch {
                     applyActionError(error, context: actionContext)
@@ -7507,7 +7507,7 @@ final class MeetingViewModel {
                 }
                 return
             }
-            setLocalCameraOffState(false)
+            showLocalCameraStarted()
         } catch {
             guard isCurrentJoinedCall(actionContext) else { return }
             guard isLocalCameraOnStillWanted(
@@ -11257,8 +11257,7 @@ final class MeetingViewModel {
                         setLocalCameraOffState(true)
                         return
                     }
-                    setLocalCameraOffState(false)
-                    announceLocalCameraPause()
+                    showLocalCameraStarted()
                 }
             } catch {
                 guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
@@ -11390,6 +11389,11 @@ final class MeetingViewModel {
         }
     }
     #endif
+
+    private func showLocalCameraStarted() {
+        setLocalCameraOffState(false)
+        if isVideoHeldByCameraPause { announceLocalCameraPause() }
+    }
 
     private func announceLocalCameraPause() {
         #if os(iOS) && !SKIP
@@ -12485,8 +12489,7 @@ final class MeetingViewModel {
                     setLocalCameraOffState(true)
                     return
                 }
-                setLocalCameraOffState(false)
-                announceLocalCameraPause()
+                showLocalCameraStarted()
             }
         } catch {
             guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
