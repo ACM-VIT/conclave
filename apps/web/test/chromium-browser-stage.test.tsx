@@ -57,7 +57,8 @@ it("says who is sharing the browser", () => {
   expect(text()).toContain("Alice is sharing a browser");
 
   render({ isLocalController: true });
-  expect(text()).toContain("You’re sharing a browser");
+  expect(text()).toContain("Shared browser");
+  expect(text()).not.toContain("sharing");
 
   render({ controllerName: "  " });
   expect(text()).toContain("Shared browser");

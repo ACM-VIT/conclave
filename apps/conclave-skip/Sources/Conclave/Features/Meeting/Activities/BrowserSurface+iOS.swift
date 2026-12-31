@@ -301,8 +301,8 @@ struct BrowserFooterRow: View {
                     .foregroundStyle(HostingTheme.inCallTextSecondary)
                     .lineLimit(2)
                     .accessibilityIdentifier("browser.sharer")
+                Spacer(minLength: 8)
             }
-            Spacer(minLength: 8)
             if model.showsAudioControl {
                 Toggle(isOn: Binding(get: { !browser.model.isAudioMuted }, set: { _ in _ = browser.toggleAudio() })) {
                     Text(ConclaveStrings.text("Play Browser Audio"))
