@@ -220,6 +220,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var sendTransportLaneSequence = 0
     private val sendProducerLanes = java.util.IdentityHashMap<Producer, SendTransportLane>()
     private var receiveTransport: RecvTransport? = null
+    private var receiveTransportLane: SendTransportLane? = null
+    private var receiveTransportLaneSequence = 0
+    private val telemetryDuringConsumerCreation: MutableMap<String, ConsumerTelemetryNotification?> = mutableMapOf()
     private var sendTransportId: String? = null
     private var receiveTransportId: String? = null
     private var runtimeIceServersJSON: String? = null
@@ -315,6 +318,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var serverRtpCapabilities: RtpCapabilities? = null
 
     companion object {
+        private val mediaSetupLane = SendTransportLane("ConclaveMediaSetup")
         private const val MAX_REMOTE_CONSUMER_PREFERENCE_UPDATES_PER_CYCLE = 8
         private const val REMOTE_CONSUMER_PREFERENCE_EMIT_SPACING_MS = 75L
         private const val REMOTE_CONSUMER_PREFERENCE_RETRY_DELAY_MS = 1_000L
@@ -671,7 +675,13 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             mainHandler.post { applyConsumerTelemetry(notification) }
             return
         }
-        val info = consumers[notification.consumerId] ?: return
+        val info = consumers[notification.consumerId]
+        if (info == null) {
+            if (telemetryDuringConsumerCreation.containsKey(notification.consumerId)) {
+                telemetryDuringConsumerCreation[notification.consumerId] = notification
+            }
+            return
+        }
         if (info.producerId != notification.producerId) return
         if (
             info.roomId.isNotEmpty() &&
@@ -1360,7 +1370,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
         VideoTrackLedger.recordClosed(info.consumer)
         if (closeConsumer) {
-            info.consumer.close()
+            closeReceiveConsumer(info.consumer)
             if (notifyServer) {
                 socketManager?.closeConsumer(consumerId)
             }
@@ -1929,28 +1939,40 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
 
         val preferred = RouterCodecSendOrder.preferringVp8(capabilities)
-        if (!retiredTransports.isWaitingOnLanes) {
-            loadDevice(preferred)
-            return
-        }
         val generation = configurationGeneration
         deviceLoadJob = transportConnectScope.launch {
-            if (!retiredTransports.awaitLanes()) reportTeardownStuck("transport")
-            if (generation != configurationGeneration) return@launch
-            disposeRetiredTransportsIfIdle()
-            loadDevice(preferred)
+            if (retiredTransports.isWaitingOnLanes) {
+                if (!retiredTransports.awaitLanes()) reportTeardownStuck("transport")
+                if (generation != configurationGeneration) return@launch
+                disposeRetiredTransportsIfIdle()
+            }
+            loadDevice(preferred, generation)
         }
     }
 
-    private fun loadDevice(capabilities: String) {
-        try {
-            val loadStartedAt = System.nanoTime()
-            device = deviceLoader(capabilities)
-            NativePerformanceDiagnostics.timingAlways("webrtc_device_load", loadStartedAt)
+    private suspend fun loadDevice(capabilities: String, generation: Long) {
+        val loadStartedAt = System.nanoTime()
+        val load = deviceLoader
+        val loaded = try {
+            withContext(NonCancellable) { mediaSetupLane.run { load(capabilities) } }
         } catch (error: Throwable) {
             debugLog("[WebRTC] Failed to load device capabilities: ${error}")
-            device = null
+            null
         }
+        if (generation != configurationGeneration) {
+            if (loaded != null) retiredTransports.retire(RetiredMediasoup(null, loaded))
+            return
+        }
+        device = loaded
+        NativePerformanceDiagnostics.timingAlways("webrtc_device_load", loadStartedAt)
+    }
+
+    private suspend fun <T : Transport> createTransport(generation: Long, create: () -> T): T {
+        val transport = withContext(NonCancellable) { mediaSetupLane.run(create) }
+        if (generation == configurationGeneration) return transport
+        mediaSetupLane.post { transport.close() }
+        retiredTransports.retire(RetiredMediasoup(transport, null))
+        throw ErrorException("WebRTC session was replaced")
     }
 
     private suspend fun awaitDeviceLoad() {
@@ -1997,31 +2019,32 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val producerDtlsParameters = encodeJSONString(producerTransportParams.dtlsParameters)
 
         val session = SendSessionListener(socket)
-        val nextSendTransport = if (peerConnectionOptions != null) {
-            device.createSendTransport(
-                session,
-                producerTransportParams.id,
-                producerIceParameters,
-                producerIceCandidates,
-                producerDtlsParameters,
-                null,
-                peerConnectionOptions,
-                null
-            )
-        } else {
-            device.createSendTransport(
-                session,
-                producerTransportParams.id,
-                producerIceParameters,
-                producerIceCandidates,
-                producerDtlsParameters
-            )
-        }
-
-        if (generation != configurationGeneration) {
+        val nextSendTransport = try {
+            createTransport(generation) {
+                if (peerConnectionOptions != null) {
+                    device.createSendTransport(
+                        session,
+                        producerTransportParams.id,
+                        producerIceParameters,
+                        producerIceCandidates,
+                        producerDtlsParameters,
+                        null,
+                        peerConnectionOptions,
+                        null
+                    )
+                } else {
+                    device.createSendTransport(
+                        session,
+                        producerTransportParams.id,
+                        producerIceParameters,
+                        producerIceCandidates,
+                        producerDtlsParameters
+                    )
+                }
+            }
+        } catch (error: Throwable) {
             session.ended.complete(Unit)
-            retireTransport(nextSendTransport)
-            throw ErrorException("WebRTC session was replaced")
+            throw error
         }
 
         retireSendTransport()
@@ -2059,33 +2082,32 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val consumerIceCandidates = encodeJSONString(consumerTransportParams.iceCandidates)
         val consumerDtlsParameters = encodeJSONString(consumerTransportParams.dtlsParameters)
 
-        val nextReceiveTransport = if (peerConnectionOptions != null) {
-            device.createRecvTransport(
-                this,
-                consumerTransportParams.id,
-                consumerIceParameters,
-                consumerIceCandidates,
-                consumerDtlsParameters,
-                null,
-                peerConnectionOptions,
-                null
-            )
-        } else {
-            device.createRecvTransport(
-                this,
-                consumerTransportParams.id,
-                consumerIceParameters,
-                consumerIceCandidates,
-                consumerDtlsParameters
-            )
+        val nextReceiveTransport = createTransport(generation) {
+            if (peerConnectionOptions != null) {
+                device.createRecvTransport(
+                    this,
+                    consumerTransportParams.id,
+                    consumerIceParameters,
+                    consumerIceCandidates,
+                    consumerDtlsParameters,
+                    null,
+                    peerConnectionOptions,
+                    null
+                )
+            } else {
+                device.createRecvTransport(
+                    this,
+                    consumerTransportParams.id,
+                    consumerIceParameters,
+                    consumerIceCandidates,
+                    consumerDtlsParameters
+                )
+            }
         }
 
-        if (generation != configurationGeneration) {
-            retireTransport(nextReceiveTransport)
-            throw ErrorException("WebRTC session was replaced")
-        }
-
-        retireTransport(receiveTransport)
+        retireReceiveTransport()
+        receiveTransportLaneSequence += 1
+        receiveTransportLane = SendTransportLane("ConclaveReceiveTransport-$receiveTransportLaneSequence")
         receiveTransportId = consumerTransportParams.id
         receiveTransport = nextReceiveTransport
         NativePerformanceDiagnostics.timingAlways("webrtc_create_receive_transport_local", localCreateStartedAt)
@@ -2195,29 +2217,38 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private val retiredTransports = RetiredTransportReaper<RetiredMediasoup>(
         idleDelayMs = RETIRED_TRANSPORT_DISPOSE_DELAY_MS,
-        isIdle = { device == null && sendTransport == null && receiveTransport == null && sendTransportLane == null },
-        dispose = { retired ->
-            try {
-                when (val transport = retired.transport) {
-                    is SendTransport -> transport.dispose()
-                    is RecvTransport -> transport.dispose()
-                    else -> {}
-                }
-                retired.device?.dispose()
-            } catch (error: Throwable) {
-                debugLog("[WebRTC] Failed to dispose retired transport: ${error}")
-            }
+        isIdle = {
+            device == null && sendTransport == null && receiveTransport == null &&
+                sendTransportLane == null && receiveTransportLane == null && mediaSetupLane.isIdle
         },
+        dispose = { retired -> mediaSetupLane.post { disposeRetired(retired) } },
         handler = mainHandler,
     )
 
-    private fun retireTransport(transport: Transport?) {
-        if (transport == null) return
+    private fun disposeRetired(retired: RetiredMediasoup) {
         try {
-            transport.close()
-        } catch (_: Throwable) {
+            when (val transport = retired.transport) {
+                is SendTransport -> transport.dispose()
+                is RecvTransport -> transport.dispose()
+                else -> {}
+            }
+            retired.device?.dispose()
+        } catch (error: Throwable) {
+            debugLog("[WebRTC] Failed to dispose retired transport: ${error}")
         }
-        retiredTransports.retire(RetiredMediasoup(transport, null))
+    }
+
+    private fun retireReceiveTransport() {
+        val transport = receiveTransport ?: return
+        val lane = receiveTransportLane
+        receiveTransport = null
+        receiveTransportLane = null
+        retiredTransports.retireAfter(lane, RetiredMediasoup(transport, null)) { transport.close() }
+    }
+
+    private fun closeReceiveConsumer(consumer: Consumer) {
+        val lane = receiveTransportLane
+        if (lane == null) consumer.close() else lane.post { consumer.close() }
     }
 
     private fun disposeRetiredTransportsIfIdle() {
@@ -2239,8 +2270,11 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                     val transport = receiveTransport ?: return false
                     val transportId = receiveTransportId ?: return false
                     val response = socket.restartIce(transport = transportKind, transportId = transportId)
+                    val lane = receiveTransportLane
+                    if (lane == null || transport !== receiveTransport) return false
+                    val iceParameters = encodeJSONString(response.iceParameters)
+                    lane.run { transport.restartIce(iceParameters) }
                     if (transport !== receiveTransport) return false
-                    transport.restartIce(encodeJSONString(response.iceParameters))
                 }
                 else -> return false
             }
@@ -2768,6 +2802,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val rtpCapsJson = loadedDevice.getRtpCapabilities().takeIf { it.isNotBlank() }
             ?: throw ErrorException("Receive RTP caps missing")
         val receiveTransport = receiveTransport ?: throw ErrorException("Receive transport missing")
+        val receiveLane = receiveTransportLane ?: throw ErrorException("Receive transport missing")
         val receiveTransportId = receiveTransportId ?: throw ErrorException("Receive transport ID missing")
 
         val initialPreference = initialConsumerPreference(
@@ -2826,14 +2861,29 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             ) {
                 throw ErrorException("WebRTC session or remote producer changed before creating the consumer")
             }
-            receiveTransport.consume(
-                this,
-                response.id,
-                response.producerId,
-                response.kind,
-                response.rtpParametersJson
-            )
+            telemetryDuringConsumerCreation[response.id] = null
+            val created = withContext(NonCancellable) {
+                receiveLane.run {
+                    receiveTransport.consume(
+                        this@WebRTCClient,
+                        response.id,
+                        response.producerId,
+                        response.kind,
+                        response.rtpParametersJson
+                    ).also { it.resume() }
+                }
+            }
+            if (
+                configurationGeneration != consumeConfigurationGeneration ||
+                receiveLane !== receiveTransportLane ||
+                (remoteProducerClosureGenerations[producerId] ?: 0) != producerClosureGeneration
+            ) {
+                receiveLane.post { created.close() }
+                throw ErrorException("WebRTC session or remote producer changed while creating the consumer")
+            }
+            created
         } catch (error: Throwable) {
+            telemetryDuringConsumerCreation.remove(response.id)
             val rollbackAcknowledged = rollbackServerConsumerGenerationAndConfirm(
                 consumerId = response.id,
                 producerId = producerId,
@@ -2900,6 +2950,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             firstDecodedVideoFrameSignals[consumerIdentity] = firstFrameSignal
             firstDecodedVideoFrameObservers[consumerIdentity] = firstFrameObserver
         }
+        telemetryDuringConsumerCreation.remove(response.id)?.let(::applyConsumerTelemetry)
 
         if (
             visibility == ConsumerRegistrationVisibility.CURRENT_VISIBLE &&
@@ -2926,7 +2977,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             ) {
                 throw ErrorException("WebRTC session or remote producer changed before resuming the consumer")
             }
-            consumer.resume()
             socket.resumeConsumer(
                 response.id,
                 response.kind == "video",
@@ -5287,10 +5337,11 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         videoSettingsRefreshPending = false
         lastAppliedLocalBandwidthSignature = null
 
-        consumers.values.forEach {
-            VideoTrackLedger.recordClosed(it.consumer)
-            it.consumer.close()
-        }
+        consumers.values.forEach { VideoTrackLedger.recordClosed(it.consumer) }
+        retireReceiveTransport()
+        telemetryDuringConsumerCreation.clear()
+        microphoneLevel.clear()
+        audioLevels.clear()
         firstDecodedVideoFrameSignals.keys.toList().forEach {
             cancelFirstDecodedVideoFrameObservation(it)
         }
@@ -5330,8 +5381,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         localVideoTrackWrapper = null
         remoteVideoTracks.removeAll()
 
-        retireTransport(receiveTransport)
-        receiveTransport = null
         sendTransportId = null
         receiveTransportId = null
         transportConnectionStates.clear()
@@ -6198,15 +6247,32 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         return capability
     }
 
-    internal fun sampleConnectionStatsCounters(): ConnectionStatsCounters? {
-        val sendJson = sendTransport?.takeIf { !it.isClosed && isSendTransportQuiet }?.let { transport ->
-            try { transport.getStats() } catch (_: Throwable) { null }
+    private class TransportStats<T>(val send: T?, val receive: T?)
+
+    private fun <T> parsedStats(read: () -> String, parse: (String) -> T?): T? =
+        try { parse(read()) } catch (_: Throwable) { null }
+
+    private suspend fun <T> readTransportStats(parse: (String) -> T?): TransportStats<T>? {
+        val generation = configurationGeneration
+        val sending = sendTransport?.takeIf { !it.isClosed && isSendTransportQuiet }
+        val send = sending?.let { sendTransportLane?.sample { parsedStats(it::getStats, parse) } }
+        if (generation != configurationGeneration) return null
+        val receiving = receiveTransport?.takeIf { !it.isClosed }
+        val receive = receiving?.let { receiveTransportLane?.sample { parsedStats(it::getStats, parse) } }
+        if (generation != configurationGeneration) return null
+        return TransportStats(send, receive)
+    }
+
+    internal suspend fun sampleConnectionStatsCounters(): ConnectionStatsCounters? {
+        val generation = configurationGeneration
+        val stats = readTransportStats(::statsObjects) ?: return null
+        val counters = withContext(Dispatchers.Default) {
+            connectionStatsCounters(stats.send ?: emptyList(), stats.receive ?: emptyList())
         }
-        val receiveJson = receiveTransport?.takeIf { !it.isClosed }?.let { transport ->
-            try { transport.getStats() } catch (_: Throwable) { null }
-        }
-        val send = statsObjects(sendJson)
-        val receive = statsObjects(receiveJson)
+        return counters.takeIf { generation == configurationGeneration }
+    }
+
+    private fun connectionStatsCounters(send: List<JSONObject>, receive: List<JSONObject>): ConnectionStatsCounters? {
         if (send.isEmpty() && receive.isEmpty()) return null
 
         var pairRtt: Double? = null
@@ -6353,10 +6419,16 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     internal fun sampleLocalMicrophoneLevel(): Double {
-        val producer = audioProducer ?: return 0.0
-        if (!localAudioEnabled || localAudioTrack?.enabled() != true || !isSendTransportQuiet) return 0.0
-        val statsJson = try { producer.getStats() } catch (_: Throwable) { return 0.0 }
-        return parseAudioLevel(statsJson) ?: 0.0
+        val producer = audioProducer
+        val lane = sendTransportLane
+        if (producer == null || lane == null || !localAudioEnabled) {
+            microphoneLevel.clear()
+            return 0.0
+        }
+        if (isSendTransportQuiet) {
+            microphoneLevel.refresh { lane.sample { parsedStats(producer::getStats, ::parseAudioLevel) } }
+        }
+        return microphoneLevel.value ?: 0.0
     }
 
     private val screenShareOutgoingFairBps = 1_500_000.0
@@ -6433,63 +6505,50 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var previousReceiveConnectionLossSample: ConnectionLossSample? = null
     private var previousReceiveMediaCounterSample: MediaCounterSample? = null
 
-    internal fun sampleConnectionQuality(): ConnectionQuality {
-        return sampleConnectionQualitySample().overallQuality
-    }
-
-    internal fun sampleConnectionQualitySample(): ConnectionQualitySample {
+    internal suspend fun sampleConnectionQualitySample(): ConnectionQualitySample {
+        val stats = readTransportStats(::parseConnectionStats)
+            ?: return ConnectionQualitySample(
+                publishQuality = ConnectionQuality.unknown,
+                receiveQuality = ConnectionQuality.unknown,
+                overallQuality = ConnectionQuality.unknown,
+                screenSharePublishQuality = ConnectionQuality.unknown,
+            )
         val publish = DirectionConnectionStats()
         val receive = DirectionConnectionStats()
         var hasPublishStats = false
         var hasReceiveStats = false
 
-        val send = sendTransport
-        if (send != null && !send.isClosed && isSendTransportQuiet) {
-            val sample = try {
-                parseConnectionStats(send.getStats())
-            } catch (_: Throwable) {
-                null
-            }
-            if (sample != null) {
-                hasPublishStats = true
-                publish.mergeRtt(sample.rttMs)
-                publish.mergeJitter(sample.remoteInboundJitterMs, sample.remoteInboundJitterWeight)
-                publish.mergePacketCounters(
-                    sample.remoteInboundPacketsLost,
-                    sample.remoteInboundPacketsReceived,
-                )
-                publish.mergeLossFraction(sample.remoteInboundLossFraction)
-                publish.availableBitrate = minPositiveNullable(
-                    publish.availableBitrate,
-                    sample.availableOutgoingBitrate,
-                )
-            }
+        stats.send?.let { sample ->
+            hasPublishStats = true
+            publish.mergeRtt(sample.rttMs)
+            publish.mergeJitter(sample.remoteInboundJitterMs, sample.remoteInboundJitterWeight)
+            publish.mergePacketCounters(
+                sample.remoteInboundPacketsLost,
+                sample.remoteInboundPacketsReceived,
+            )
+            publish.mergeLossFraction(sample.remoteInboundLossFraction)
+            publish.availableBitrate = minPositiveNullable(
+                publish.availableBitrate,
+                sample.availableOutgoingBitrate,
+            )
         }
         if (!hasPublishStats) {
             previousPublishConnectionLossSample = null
         }
 
-        val receiveTransportValue = receiveTransport
-        if (receiveTransportValue != null && !receiveTransportValue.isClosed) {
-            val sample = try {
-                parseConnectionStats(receiveTransportValue.getStats())
-            } catch (_: Throwable) {
-                null
-            }
-            if (sample != null) {
-                hasReceiveStats = true
-                receive.mergeRtt(sample.rttMs)
-                receive.mergeJitter(sample.inboundJitterMs, sample.inboundJitterWeight)
-                receive.mergePacketCounters(
-                    sample.inboundPacketsLost,
-                    sample.inboundPacketsReceived,
-                )
-                receive.availableBitrate = minPositiveNullable(
-                    receive.availableBitrate,
-                    sample.availableIncomingBitrate,
-                )
-                receive.mediaBytes = addNullable(receive.mediaBytes, sample.inboundMediaBytes)
-            }
+        stats.receive?.let { sample ->
+            hasReceiveStats = true
+            receive.mergeRtt(sample.rttMs)
+            receive.mergeJitter(sample.inboundJitterMs, sample.inboundJitterWeight)
+            receive.mergePacketCounters(
+                sample.inboundPacketsLost,
+                sample.inboundPacketsReceived,
+            )
+            receive.availableBitrate = minPositiveNullable(
+                receive.availableBitrate,
+                sample.availableIncomingBitrate,
+            )
+            receive.mediaBytes = addNullable(receive.mediaBytes, sample.inboundMediaBytes)
         }
         if (!hasReceiveStats) {
             previousReceiveConnectionLossSample = null
@@ -6831,50 +6890,40 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
     }
 
+    private val readingScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private val microphoneLevel = LatestReading<Double>(readingScope)
+    private val audioLevels = LatestReading<Dictionary<String, Double>>(readingScope)
+
     internal fun sampleAudioLevels(localUserId: String? = null): Dictionary<String, Double> {
-        var levels: Dictionary<String, Double> = dictionaryOf()
-        for ((_, info) in consumers) {
-            if (info.kind != "audio") {
-                continue
-            }
-            val statsJson = try {
-                info.consumer.getStats()
-            } catch (_: Throwable) {
-                continue
-            }
-            val level = parseInboundAudioLevel(statsJson) ?: continue
-            val existing = levels[info.userId] ?: 0.0
-            levels[info.userId] = maxOf(existing, level)
-        }
-        val normalizedLocalUserId = localUserId?.trim()?.takeIf { it.isNotEmpty() }
-        val localTrack = localAudioTrack
+        val receiveLane = receiveTransportLane
+        val receiving = consumers.values.filter { it.kind == "audio" }.map { it.userId to it.consumer }
+        val sendLane = sendTransportLane
         val localProducer = audioProducer
-        if (
-            normalizedLocalUserId != null &&
-            localAudioEnabled &&
-            localTrack?.enabled() == true &&
-            localProducer != null &&
-            isSendTransportQuiet
-        ) {
-            val statsJson = try {
-                localProducer.getStats()
-            } catch (_: Throwable) {
-                null
-            }
-            val level = statsJson?.let { parseAudioLevel(it) }
-            if (level != null) {
-                val existing = levels[normalizedLocalUserId] ?: 0.0
-                levels[normalizedLocalUserId] = maxOf(existing, level)
-            }
+        val sending = localUserId?.trim()?.takeIf {
+            it.isNotEmpty() && localAudioEnabled && localProducer != null && isSendTransportQuiet
         }
-        return levels.sref()
+        audioLevels.refresh {
+            val read = mutableListOf<Pair<String, Double>>()
+            receiveLane?.sample {
+                receiving.mapNotNull { (userId, consumer) ->
+                    parsedStats(consumer::getStats, ::parseInboundAudioLevel)?.let { userId to it }
+                }
+            }?.let(read::addAll)
+            if (sending != null && localProducer != null) {
+                sendLane?.sample { parsedStats(localProducer::getStats, ::parseAudioLevel) }?.let { read.add(sending to it) }
+            }
+            val levels: Dictionary<String, Double> = dictionaryOf()
+            for ((userId, level) in read) levels[userId] = maxOf(levels[userId] ?: 0.0, level)
+            levels
+        }
+        return (audioLevels.value ?: dictionaryOf()).sref()
     }
 
-    private fun parseInboundAudioLevel(statsJson: String): Double? {
-        return parseAudioLevel(statsJson, requiredType = "inbound-rtp")
-    }
+    private fun parseInboundAudioLevel(statsJson: String): Double? = loudestAudioLevel(statsJson, requiredType = "inbound-rtp")
 
-    private fun parseAudioLevel(statsJson: String, requiredType: String? = null): Double? {
+    private fun parseAudioLevel(statsJson: String): Double? = loudestAudioLevel(statsJson, requiredType = null)
+
+    private fun loudestAudioLevel(statsJson: String, requiredType: String?): Double? {
         return try {
             val array = org.json.JSONArray(statsJson)
             var best: Double? = null
@@ -6905,15 +6954,22 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     internal suspend fun checkVideoFreezes() {
         val active = mutableSetOf<String>()
         val keyFrameRequests = mutableListOf<ConsumerGenerationIdentity>()
+        val watched = consumers.values
+            .filter { it.kind == "video" && it.lifecycleRole.acceptsPeriodicControls }
+            .map { it.consumer }
+        val samples = if (watched.isEmpty()) {
+            emptyMap()
+        } else {
+            receiveTransportLane?.sample {
+                watched.associateWith { parsedStats(it::getStats, ::parseInboundVideoDecode) }
+            } ?: return
+        }
         val nowMs = SystemClock.elapsedRealtime().toDouble()
         for ((consumerId, info) in consumers) {
             if (info.kind != "video" || !info.lifecycleRole.acceptsPeriodicControls) continue
             active.add(consumerId)
-            val sample = try {
-                parseInboundVideoDecode(info.consumer.getStats())
-            } catch (_: Throwable) {
-                null
-            }
+            if (!samples.containsKey(info.consumer)) continue
+            val sample = samples[info.consumer]
             val tracker = videoFreezeStats[consumerId] ?: RemoteVideoHealthTracker()
             val decision = tracker.sample(
                 framesDecoded = sample?.first,
@@ -7026,28 +7082,30 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     override fun onConnect(transport: Transport, dtlsParameters: String) {
-        val socket = socketManager ?: return
-        connectTransport(transport, dtlsParameters, socket, ended = null)
+        val transportId = transport.id
+        val params = decodeJSONString<DtlsParameters>(dtlsParameters, allowFailure = true) ?: return
+        transportConnectScope.launch {
+            if (transportId != receiveTransportId) return@launch
+            val socket = socketManager ?: return@launch
+            try {
+                socket.connectConsumerTransport(transportId, params)
+            } catch (error: Throwable) {
+                debugLog("[WebRTC] Transport connect failed for ${transportId}: ${error}")
+            }
+        }
     }
 
-    private fun connectTransport(
+    private fun connectSendTransport(
         transport: Transport,
         dtlsParameters: String,
         socket: SocketIOManager,
-        ended: CompletableDeferred<Unit>?,
+        ended: CompletableDeferred<Unit>,
     ) {
         val params = decodeJSONString<DtlsParameters>(dtlsParameters, allowFailure = true) ?: return
         val transportId = transport.id
-        val isSendTransport = transport is SendTransport
         val connect: suspend () -> Unit = {
             try {
-                unlessSessionEnds(ended) {
-                    if (isSendTransport) {
-                        socket.connectProducerTransport(transportId, params)
-                    } else {
-                        socket.connectConsumerTransport(transportId, params)
-                    }
-                }
+                unlessSessionEnds(ended) { socket.connectProducerTransport(transportId, params) }
             } catch (error: Throwable) {
                 debugLog("[WebRTC] Transport connect failed for ${transportId}: ${error}")
             }
@@ -7132,7 +7190,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 heldDtlsParameters = dtlsParameters
                 return
             }
-            connectTransport(transport, dtlsParameters, socket, ended)
+            connectSendTransport(transport, dtlsParameters, socket, ended)
         }
 
         override fun onConnectionStateChange(transport: Transport, connectionState: String) {
@@ -7161,8 +7219,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         sendSession?.ended?.complete(Unit)
     }
 
-    private suspend fun <T> unlessSessionEnds(ended: CompletableDeferred<Unit>?, operation: suspend () -> T): T {
-        if (ended == null) return operation()
+    private suspend fun <T> unlessSessionEnds(ended: CompletableDeferred<Unit>, operation: suspend () -> T): T {
         if (ended.isCompleted) throw CancellationException("Session ended before signaling")
         return coroutineScope {
             val work = async(start = CoroutineStart.UNDISPATCHED) { operation() }

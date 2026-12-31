@@ -2,6 +2,9 @@ package conclave.module
 
 import android.os.Handler
 import android.os.Looper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import org.robolectric.RuntimeEnvironment
 
 private object NobodyListening : CallAudioRouterListener {
@@ -17,9 +20,12 @@ internal fun useQuietCallAudio(media: WebRTCClient) {
 
     val mainHandler = Handler(Looper.getMainLooper())
     val lane = CallAudioLane(mainHandler)
+    val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     set("mainHandler", mainHandler)
     set("callAudioLane", lane)
     set("callAudioRouter\$delegate", lazyOf(CallAudioRouter(RuntimeEnvironment.getApplication(), lane, NobodyListening)))
     set("callAudioRepair", CallAudioRepairPacer(now = { 0L }, schedule = { _, _ -> }, cancel = {}))
     set("lastAppliedAudioRouteSignature", "settled")
+    set("microphoneLevel", LatestReading<Double>(scope))
+    set("audioLevels", LatestReading<skip.lib.Dictionary<String, Double>>(scope))
 }
