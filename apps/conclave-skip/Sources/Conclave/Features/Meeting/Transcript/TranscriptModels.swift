@@ -231,6 +231,20 @@ enum CaptionLinePolicy {
         return talking
     }
 
+    static func refreshed(_ lines: [CaptionLine], from latest: [CaptionLine], atMillis: Double) -> [CaptionLine] {
+        var kept: [CaptionLine] = []
+        for line in lines {
+            if line.isPlaceholder {
+                kept.append(line)
+                continue
+            }
+            for next in latest where next.speakerId == line.speakerId && !next.isPlaceholder {
+                kept.append(next.heard(atMillis: next.text == line.text ? line.updatedAtMillis : atMillis))
+            }
+        }
+        return kept
+    }
+
     static func stillHeard(_ lines: [CaptionLine], atMillis: Double) -> [CaptionLine] {
         var kept: [CaptionLine] = []
         for line in lines {
@@ -291,6 +305,16 @@ final class CaptionLineFeed {
         let at = now()
         heard = CaptionLinePolicy.placing(next.heard(atMillis: at), in: heard)
         armSilence()
+        publishSoon(atMillis: at)
+    }
+
+    func refresh(_ latest: [CaptionLine]) {
+        let at = now()
+        heard = CaptionLinePolicy.refreshed(heard, from: latest, atMillis: at)
+        publishSoon(atMillis: at)
+    }
+
+    private func publishSoon(atMillis at: Double) {
         if flushTask != nil || !hasPending { return }
         let wait = CaptionLinePolicy.minimumIntervalMillis - (at - lastPublishMillis)
         if wait <= 0.0 {

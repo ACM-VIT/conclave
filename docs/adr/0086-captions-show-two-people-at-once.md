@@ -12,6 +12,7 @@ The caption strip on the phones showed the newest words of the whole call. When 
 - Everybody who is talking has a line of their own, two at most. A line keeps its place until its person has been silent for six seconds.
 - A finished line gives its place to the next person who starts to talk. People who take turns therefore share one line, as before, and two lines mean that two people talked at once.
 - A third person waits until one of the two finishes. Finished words from somebody without a line do not push in while others talk.
+- When the phone gets the whole transcript again, after a short break in the connection, every line takes the newest words of its person from it. Somebody who finished during the break then counts as finished and gives the place away. A person whose words are gone loses the line, and nobody gets a new one, because old words are not captions.
 - Older speech that is finished late never replaces newer words of the same person.
 - With two people the name stands above the words and each line has a fixed height. Beside the words, a long sentence would push the name out of view, and a line that grows would move the other one.
 - In a short window, such as a phone on its side, each person has a single row with the name beside the newest words. Two stacked captions would cover the room name and the buttons at the top.
@@ -29,8 +30,9 @@ The caption strip on the phones showed the newest words of the whole call. When 
 
 ## Code
 
-- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Transcript/TranscriptModels.swift`: `CaptionLinePolicy.placing`, `CaptionLineFeed`
-- `apps/conclave-skip/Sources/Conclave/Core/State/TranscriptState.swift`: `publishCaption`
+- `apps/conclave-skip/Sources/Conclave/Features/Meeting/Transcript/TranscriptModels.swift`: `CaptionLinePolicy.placing`, `CaptionLinePolicy.refreshed`, `CaptionLineFeed`
+- `apps/conclave-skip/Sources/Conclave/Core/State/TranscriptState.swift`: `publishCaption`, `replaceCaptions`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/Stage/CaptionsStrip+iOS.swift`: `CaptionsStripSpeaker`
 - `apps/conclave-skip/Sources/Conclave/Skip/ui/call/stage/CaptionsStrip.kt`: `CaptionSpeaker`, `CaptionSpeakerRow`
 - `apps/conclave-skip/Tests/ConclaveTests/TRN1CaptionsTests.swift`
+- `apps/conclave-skip/Tests/ConclaveTests/CaptionOrderTests.swift`

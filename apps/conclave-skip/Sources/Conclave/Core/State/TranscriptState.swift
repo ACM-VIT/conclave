@@ -422,6 +422,7 @@ final class TranscriptState {
     @ObservationIgnored var onStageInputChanged: (() -> Void)? = nil
 
     @ObservationIgnored var onCaptionChanged: ((CaptionLine) -> Void)? = nil
+    @ObservationIgnored var onCaptionsReplaced: (([CaptionLine]) -> Void)? = nil
     @ObservationIgnored private var captionSequences: [String: Int] = [:]
 
     var phase: LiveNotesPhase {
@@ -667,10 +668,8 @@ final class TranscriptState {
 
     func resetPartials() {
         guard !partials.isEmpty else { return }
-        for segment in partials.values {
-            captionSequences.removeValue(forKey: CaptionLinePolicy.speakerId(segment))
-        }
         partials = [:]
+        replaceCaptions(with: finals)
         feedEngine.removePartials()
         rebuildPresentation()
         onPanelChanged?(TranscriptPanelChange.rows)
@@ -688,11 +687,7 @@ final class TranscriptState {
         for segment in finals {
             all.append(segment)
         }
-        captionSequences = [:]
-        for segment in all {
-            let speaker = CaptionLinePolicy.speakerId(segment)
-            captionSequences[speaker] = max(segment.sequence, captionSequences[speaker] ?? segment.sequence)
-        }
+        replaceCaptions(with: all)
         feedEngine.replaceAll(all)
         rebuildPresentation()
         updateHasContent()
@@ -700,7 +695,7 @@ final class TranscriptState {
     }
 
     func clearSegments() {
-        captionSequences = [:]
+        replaceCaptions(with: [])
         guard !finals.isEmpty || !partials.isEmpty || !feedEngine.isEmpty || !groupedSegments.isEmpty else { return }
         finals = []
         partials = [:]
@@ -744,6 +739,23 @@ final class TranscriptState {
         if let shown = captionSequences[speaker], segment.sequence < shown { return }
         captionSequences[speaker] = segment.sequence
         onCaptionChanged?(CaptionLinePolicy.line(from: segment))
+    }
+
+    private func replaceCaptions(with segments: [TranscriptSegmentModel]) {
+        var newest: [String: TranscriptSegmentModel] = [:]
+        for segment in segments {
+            let speaker = CaptionLinePolicy.speakerId(segment)
+            if let known = newest[speaker], known.sequence > segment.sequence { continue }
+            newest[speaker] = segment
+        }
+        let heard = captionSequences
+        captionSequences = [:]
+        var lines: [CaptionLine] = []
+        for (speaker, segment) in newest {
+            captionSequences[speaker] = segment.sequence
+            if segment.sequence >= heard[speaker] ?? segment.sequence { lines.append(CaptionLinePolicy.line(from: segment)) }
+        }
+        onCaptionsReplaced?(lines)
     }
 
     private func rebuildPresentation() {
