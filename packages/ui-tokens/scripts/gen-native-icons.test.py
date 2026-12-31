@@ -745,6 +745,11 @@ class AppModuleDrawables(unittest.TestCase):
         for name in ['favicon.svg', 'apple-touch-icon.svg']:
             with self.subTest(name=name):
                 svg = (g.ROOT / 'apps/web/public' / name).read_text()
+                self.assertIn('viewBox="0 0 1024 1024"', svg)
+                offset_x, offset_y, scale = (F(n) for n in re.search(
+                    r'<g transform="translate\(([\d.]+) ([\d.]+)\) scale\(([\d.]+)\)">', svg).groups())
+                self.assertEqual((offset_x * 2 + scale * 400, offset_y * 2 + scale * 400), (1024, 1024))
+                self.assertEqual(scale * 400, 730)
                 self.assertEqual(re.findall(r' d="([^"]+)"', svg), [mark['edge'], mark['face']])
                 self.assertEqual(re.findall(r' fill="([^"]+)"', svg), [token_tile(), mark['edge_fill'], mark['face_fill']])
 
