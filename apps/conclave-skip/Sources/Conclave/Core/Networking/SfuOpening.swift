@@ -11,39 +11,74 @@ struct SfuConnectionError: LocalizedError {
 }
 
 struct SfuRoute: Equatable {
-    static let webSocketHeadStartMilliseconds = 4_000
-
     let url: String
+    let isDirect: Bool
     let isWebSocketOnly: Bool
     let headStartMilliseconds: Int
+}
 
-    static func routes(url: String) -> [SfuRoute] {
-        [
-            SfuRoute(url: url, isWebSocketOnly: true, headStartMilliseconds: webSocketHeadStartMilliseconds),
-            SfuRoute(url: url, isWebSocketOnly: false, headStartMilliseconds: 0)
+@MainActor
+final class SfuRouteMemory {
+    static let shared = SfuRouteMemory()
+    static let webSocketHeadStartMilliseconds = 4_000
+
+    private let directHeadStartMilliseconds: Int
+    private var skipsDirect = false
+
+    init(directHeadStartMilliseconds: Int = 250) {
+        self.directHeadStartMilliseconds = directHeadStartMilliseconds
+    }
+
+    func routes(url: String, directURL: String?) -> [SfuRoute] {
+        let usual = [
+            SfuRoute(url: url, isDirect: false, isWebSocketOnly: true,
+                     headStartMilliseconds: Self.webSocketHeadStartMilliseconds),
+            SfuRoute(url: url, isDirect: false, isWebSocketOnly: false, headStartMilliseconds: 0)
         ]
+        guard let directURL, !directURL.isEmpty, directURL != url, !skipsDirect else { return usual }
+        return [SfuRoute(url: directURL, isDirect: true, isWebSocketOnly: true,
+                         headStartMilliseconds: directHeadStartMilliseconds)] + usual
+    }
+
+    func won(_ route: SfuRoute) {
+        skipsDirect = !route.isDirect
+    }
+
+    func networkChanged() {
+        skipsDirect = false
     }
 }
 
 @MainActor
 final class SfuOpening {
+    static let directLastChanceMilliseconds = 2_000
+
+    private let memory: SfuRouteMemory
     private let makeLink: (SfuRoute) throws -> SfuLink
+    private let hasDirectRoute: Bool
+    private var isDirectOpen: Bool
     private var routes: [SfuRoute]
     private var links: [SfuLink] = []
     private var startedCount = 0
-    private var openCount = 0
+    private var openUsualCount = 0
+    private var usualError: Error? = nil
     private var isCancelled = false
     private var finish: CheckedContinuation<SfuLink, Error>? = nil
 
-    convenience init(url: String, token: String, isEarly: Bool = false) {
-        self.init(url: url, makeLink: { route in
+    convenience init(url: String, directURL: String? = nil, token: String, isEarly: Bool = false) {
+        self.init(url: url, directURL: directURL, memory: SfuRouteMemory.shared, makeLink: { route in
             try SfuLink(route: route, token: token, isEarly: isEarly)
         })
     }
 
-    init(url: String, makeLink: @escaping (SfuRoute) throws -> SfuLink) {
+    init(url: String, directURL: String?, memory: SfuRouteMemory, makeLink: @escaping (SfuRoute) throws -> SfuLink) {
+        self.memory = memory
         self.makeLink = makeLink
-        self.routes = SfuRoute.routes(url: url)
+        let routes = memory.routes(url: url, directURL: directURL)
+        self.routes = routes
+        let hasDirectRoute = routes.contains(where: { $0.isDirect })
+        self.hasDirectRoute = hasDirectRoute
+        self.isDirectOpen = hasDirectRoute
     }
 
     func open() async throws -> SfuLink {
@@ -66,7 +101,7 @@ final class SfuOpening {
         guard finish != nil, !routes.isEmpty else { return }
         let route = routes.removeFirst()
         startedCount += 1
-        openCount += 1
+        if !route.isDirect { openUsualCount += 1 }
         let position = startedCount
         Task { @MainActor in
             await self.follow(route)
@@ -84,7 +119,7 @@ final class SfuOpening {
             try await link.opened()
             succeed(link)
         } catch {
-            routeFailed(error)
+            routeFailed(route, error)
         }
     }
 
@@ -94,6 +129,7 @@ final class SfuOpening {
             return
         }
         self.finish = nil
+        if hasDirectRoute { memory.won(link.route) }
         closeLinks(keeping: link)
         finish.resume(returning: link)
     }
@@ -105,18 +141,28 @@ final class SfuOpening {
         finish.resume(throwing: error)
     }
 
-    private func routeFailed(_ error: Error) {
+    private func routeFailed(_ route: SfuRoute, _ error: Error) {
         guard finish != nil else { return }
-        openCount -= 1
-        if (error as? SfuConnectionError)?.isRefusal == true {
-            fail(error)
-            return
+        if route.isDirect {
+            isDirectOpen = false
+        } else {
+            openUsualCount -= 1
+            usualError = error
+            if (error as? SfuConnectionError)?.isRefusal == true {
+                fail(error)
+                return
+            }
         }
         if !routes.isEmpty {
             startNextRoute()
             return
         }
-        if openCount == 0 { fail(error) }
+        guard openUsualCount == 0, let usualError else { return }
+        guard isDirectOpen else {
+            fail(usualError)
+            return
+        }
+        after(Self.directLastChanceMilliseconds) { self.fail(usualError) }
     }
 
     private func closeLinks(keeping kept: SfuLink?) {

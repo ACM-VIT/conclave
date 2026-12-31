@@ -1590,6 +1590,7 @@ final class MeetingViewModel {
 
     private func setupNetworkBindings() {
         networkMonitor.onUsablePathChanged = { [weak self] in
+            SfuRouteMemory.shared.networkChanged()
             self?.premeeting.networkPathChanged()
             self?.scheduleNetworkPathRecovery()
         }

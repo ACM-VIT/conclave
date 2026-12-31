@@ -36,7 +36,7 @@ class SocketRefusalTests {
                 askedAfterRefusal.complete(sfu.refused.count == 0L)
             }
             try {
-                onMain { manager.connect(SfuOpening(url = sfu.url, token = "token-from-before")) }
+                onMain { manager.connect(SfuOpening(url = sfu.url, directURL = null, token = "token-from-before")) }
                 sfu.restart.countDown()
                 assertTrue(askedAfterRefusal.get(12, TimeUnit.SECONDS))
                 assertEquals(1, sfu.unavailableAnswers.get())
@@ -53,7 +53,7 @@ class SocketRefusalTests {
             val refused = CompletableFuture<Boolean>()
             manager.onReconnectFailed = { refused.complete(true) }
             try {
-                val route = SfuRoute(url = sfu.url, isWebSocketOnly = false, headStartMilliseconds = 0)
+                val route = SfuRoute(url = sfu.url, isDirect = false, isWebSocketOnly = false, headStartMilliseconds = 0)
                 val link = SfuLink(route = route, token = "token-from-before", isEarly = true)
                 onMain { link.opened() }
                 assertTrue(sfu.greetings.single().contains(EARLY))

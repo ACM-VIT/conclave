@@ -7,9 +7,14 @@ import Testing
 final class LinkRig {
     private(set) var links: [SfuLink] = []
     var answers: [String: Result<Void, SfuConnectionError>] = [:]
+    let memory: SfuRouteMemory
+
+    init(directHeadStartMilliseconds: Int = 250) {
+        memory = SfuRouteMemory(directHeadStartMilliseconds: directHeadStartMilliseconds)
+    }
 
     static func name(_ route: SfuRoute) -> String {
-        route.isWebSocketOnly ? "usual" : "polling"
+        route.isDirect ? "direct" : (route.isWebSocketOnly ? "usual" : "polling")
     }
 
     var started: [String] { links.map { Self.name($0.route) } }
@@ -18,8 +23,8 @@ final class LinkRig {
         links.first { Self.name($0.route) == name }
     }
 
-    func opening(isEarly: Bool = false) -> SfuOpening {
-        SfuOpening(url: "https://usual.test", makeLink: { route in
+    func opening(directURL: String? = nil, isEarly: Bool = false) -> SfuOpening {
+        SfuOpening(url: "https://usual.test", directURL: directURL, memory: memory, makeLink: { route in
             let link = try SfuLink(route: route, token: "token", isEarly: isEarly)
             link.testOpen = { [weak self] in
                 while !link.isClosed {
@@ -70,6 +75,36 @@ final class EarlyRig {
 @MainActor
 @Suite(.serialized)
 struct SfuOpeningTests {
+    @Test func theDirectAddressWinsAndTheUsualOneIsNeverOpened() async throws {
+        let rig = LinkRig()
+        rig.answers["direct"] = .success(())
+        let link = try await rig.opening(directURL: "https://direct.test").open()
+        #expect(link.route.isDirect)
+        #expect(rig.started == ["direct"])
+    }
+
+    @Test func theUsualAddressStartsAtOnceWhenTheDirectOneFails() async throws {
+        let rig = LinkRig(directHeadStartMilliseconds: 600_000)
+        rig.answers["direct"] = .failure(SfuConnectionError(message: "blocked", isRefusal: false))
+        rig.answers["usual"] = .success(())
+        let link = try await rig.opening(directURL: "https://direct.test").open()
+        #expect(!link.route.isDirect)
+        #expect(rig.started == ["direct", "usual"])
+    }
+
+    @Test func aSilentDirectAddressLosesToTheUsualOneAndIsNotTriedAgainUntilTheNetworkChanges() async throws {
+        let rig = LinkRig()
+        rig.answers["usual"] = .success(())
+        let link = try await rig.opening(directURL: "https://direct.test").open()
+        #expect(!link.route.isDirect)
+        #expect(link.isOpen)
+        #expect(rig.link("direct")?.isClosed == true)
+
+        #expect(rig.memory.routes(url: "https://usual.test", directURL: "https://direct.test").allSatisfy { !$0.isDirect })
+        rig.memory.networkChanged()
+        #expect(rig.memory.routes(url: "https://usual.test", directURL: "https://direct.test").first?.isDirect == true)
+    }
+
     @Test func aNetworkWithoutWebSocketsFallsBackToPolling() async throws {
         let rig = LinkRig()
         rig.answers["usual"] = .failure(SfuConnectionError(message: "blocked", isRefusal: false))
