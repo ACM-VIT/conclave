@@ -147,6 +147,7 @@ struct StageVideoSurface: UIViewRepresentable {
         private let firstPicture = FirstPictureWatch()
         private weak var picture: TilePicture?
         private var turn = 0
+        private var attachment = 0
 
         func attach(track: RTCVideoTrack?, to view: RTCMTLVideoView, picture: TilePicture?, turn: Int) {
             if attachedTrack === track && self.picture === picture && self.turn == turn { return }
@@ -154,11 +155,16 @@ struct StageVideoSurface: UIViewRepresentable {
             attachedTrack = track
             self.picture = picture
             self.turn = turn
+            attachment += 1
+            let current = attachment
             firstPicture.stop()
             sizes.onPictureSize = nil
             if track != nil, let picture, picture.isWaiting {
-                firstPicture.start { [weak picture] in picture?.drawn(inTurn: turn) }
-                sizes.onPictureSize = { [firstPicture] in firstPicture.pictureArrived() }
+                DispatchQueue.main.async { [weak self, weak picture] in
+                    guard let self, self.attachment == current else { return }
+                    self.firstPicture.start { picture?.drawn(inTurn: turn) }
+                    self.sizes.onPictureSize = { [firstPicture = self.firstPicture] in firstPicture.pictureArrived() }
+                }
             }
             track?.add(view)
         }
