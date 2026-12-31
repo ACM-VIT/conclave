@@ -1758,6 +1758,34 @@ class LocalVideoTeardownTests {
         }
     }
 
+    private class AnsweringSocket : io.socket.client.Socket(null, "/", null) {
+        override fun emit(event: String?, vararg args: Any?): io.socket.emitter.Emitter {
+            (args.last() as io.socket.client.Ack).call(org.json.JSONObject().put("success", true))
+            return this
+        }
+    }
+
+    @Test
+    fun askingAgainForACameraThatIsOnGivesNoNewTries() {
+        val call = CallCameras(joinedCall().first)
+        val server = unsafe.allocateInstance(SocketIOManager::class.java)
+        SocketIOManager::class.java.getDeclaredField("socket").apply { isAccessible = true }
+            .set(server, unsafe.allocateInstance(AnsweringSocket::class.java))
+        field("socketManager").set(call.media, server)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        val tries = java.util.concurrent.atomic.AtomicInteger(0)
+        call.media.openCameraCapturer = { _, _, _ -> tries.incrementAndGet(); null }
+        call.evict()
+        advanceMainAtMost(40_000) { tries.get() == CameraReturnBudget.PAUSES_MILLIS.size }
+        repeat(3) {
+            runBlocking { call.media.setVideoEnabled(true) }
+            advanceMain(12_000)
+            settle()
+        }
+        assertEquals(CameraReturnBudget.PAUSES_MILLIS.size, tries.get())
+    }
+
     @Test
     fun aPausedCameraStaysClosedWhileLeavingWaitsForOtherWork() {
         val call = CallCameras(joinedCall().first)

@@ -8213,16 +8213,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             throw ErrorException("No ${cameraFacingLabel(target).lowercase()} available")
         }
         preferredCameraFacing = target
-        applyRequestedCameraFacing()
+        if (cameraCapture?.interrupted == true) renewCameraReturn() else applyRequestedCameraFacing()
     }
 
     private suspend fun applyRequestedCameraFacing() {
         if (!localVideoEnabled) return
-        if (cameraCapture?.interrupted == true) {
-            renewCameraReturn()
-            return
-        }
-        if (requestedCameraFacing == activeCameraFacing) return
+        if (requestedCameraFacing == activeCameraFacing || cameraCapture?.interrupted == true) return
         val capture = cameraCapture ?: throw ErrorException("Camera switch unavailable")
         val capturer = capture.capturer as? CameraVideoCapturer ?: throw ErrorException("Camera switch unavailable")
         if (capture.switchInFlight) return
