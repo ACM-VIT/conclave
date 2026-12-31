@@ -3819,9 +3819,6 @@
     "New Page" : {
       "extractionState" : "manual"
     },
-    "New activity" : {
-      "extractionState" : "manual"
-    },
     "New link copied." : {
       "extractionState" : "manual"
     },
@@ -6970,9 +6967,6 @@
       "extractionState" : "manual"
     },
     "You’re sending questions too quickly." : {
-      "extractionState" : "manual"
-    },
-    "You’re sharing" : {
       "extractionState" : "manual"
     },
     "You’re sharing your screen" : {

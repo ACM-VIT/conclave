@@ -95,7 +95,7 @@ internal object TranscriptCopy {
         "trn_post_recap", "trn_stop_menu",
         "trn_about_transcript", "trn_about_ask", "trn_about_minutes", "trn_waiting_for_host", "trn_start", "trn_resume_notes", "trn_starting",
         "trn_status_live", "trn_status_paused", "trn_status_stopping", "trn_status_reconnecting", "trn_status_ended",
-        "trn_pause", "trn_resume", "trn_stop", "trn_stop_title",
+        "trn_stop_title",
         "trn_stop_message", "trn_stop_confirm", "trn_no_words_title", "trn_listening_title", "trn_listening_body", "trn_resumed_at", "trn_speaker",
         "trn_you", "trn_still_speaking", "trn_ask_empty_title", "trn_ask_empty_body", "trn_ask_suggest_decisions",
         "trn_ask_suggest_summary", "trn_ask_suggest_actions", "trn_ask_placeholder", "trn_ask_send",

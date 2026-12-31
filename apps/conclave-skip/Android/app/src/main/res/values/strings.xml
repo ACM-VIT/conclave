@@ -306,11 +306,10 @@
         <item quantity="one">%1$d waiting to join</item>
         <item quantity="other">%1$d waiting to join</item>
     </plurals>
-    <plurals name="ctl_qa_new">
+    <plurals name="ctl_new_count">
         <item quantity="one">%1$d new</item>
         <item quantity="other">%1$d new</item>
     </plurals>
-    <string name="ctl_new_activity">New activity</string>
     <string name="ctl_applies_after_reconnect">Applies when reconnected</string>
     <string name="ctl_mic_paused">Paused</string>
     <string name="ctl_reason_on_hold">On hold</string>
@@ -1337,7 +1336,6 @@
     <string name="br_session_info">Session info</string>
     <string name="br_region">Shared browser, %1$s</string>
     <string name="br_shared_by">Shared by %1$s</string>
-    <string name="br_you_sharing">You’re sharing</string>
     <string name="br_starting">Starting browser</string>
     <string name="br_load_failed">The shared browser couldn’t load.</string>
     <string name="br_live">Live</string>
@@ -2207,11 +2205,8 @@
     <string name="trn_status_stopping">Stopping</string>
     <string name="trn_status_reconnecting">Reconnecting</string>
     <string name="trn_status_ended">Ended</string>
-    <string name="trn_pause">Pause</string>
-    <string name="trn_resume">Resume</string>
     <string name="trn_pause_live_notes">Pause live notes</string>
     <string name="trn_resume_live_notes">Resume live notes</string>
-    <string name="trn_stop">Stop</string>
     <string name="trn_stop_title">Stop live notes for everyone?</string>
     <string name="trn_stop_message">The transcript and minutes so far stay available to export.</string>
     <string name="trn_stop_confirm">Stop live notes</string>

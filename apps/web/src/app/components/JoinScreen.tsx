@@ -889,7 +889,8 @@ function JoinScreen({
     joinMode,
     joiningAs,
     joinCode: codeField.lookup,
-    opensLinkSignedIn: isRoutedRoom && hasIdentity && isSignedInUser,
+    isCodeSettled: codeField.settled,
+    isKnown: hasIdentity && (isSignedInUser || !isRoutedRoom),
     isBusy: Boolean(pending) || isLoading,
   });
 

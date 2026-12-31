@@ -7,7 +7,7 @@
 
 For each listener, mediasoup estimates how much the download link can carry and forwards only the camera layers that fit. After a link was starved for half a minute and opened again, the picture often never came back.
 
-The cause is in mediasoup's estimator, rewritten in 3.32.0 and unchanged in 3.34.1. We saw it with a worker that logged its state:
+The cause is in mediasoup's estimator, rewritten in 3.32.0 and unchanged in 3.40.0. We saw it with a worker that logged its state:
 
 1. While packets are lost, `LossBasedController` limits the estimate to 1.5 times what the listener receives.
 2. It leaves that state only when this limit reaches the delay-based estimate or the configured maximum.

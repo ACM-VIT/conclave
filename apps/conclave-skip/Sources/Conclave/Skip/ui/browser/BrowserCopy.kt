@@ -3,7 +3,7 @@ package conclave.module
 import androidx.compose.runtime.Composable
 
 internal val browserStringResources: List<String> = listOf(
-    "br_title", "br_shared_by", "br_you_sharing", "br_live", "br_website", "br_go", "br_navigating", "br_keyboard",
+    "br_title", "br_shared_by", "br_live", "br_website", "br_go", "br_navigating", "br_keyboard",
     "br_mute_audio", "br_unmute_audio", "br_session_info", "br_more_actions", "br_starting", "br_load_failed",
     "br_reconnecting", "br_region", "br_viewer_hint", "br_play_audio", "br_err_empty", "br_err_spaces", "br_err_scheme",
     "br_err_invalid", "br_fail_page", "br_provider_chromium", "br_provider_cloud", "act_close_browser",
@@ -24,9 +24,7 @@ internal fun browserStateResource(model: BrowserStageModel): String? {
 }
 
 internal fun browserSharerResource(model: BrowserStageModel): String? {
-    if (!model.isActive) return null
-    if (model.isYouSharing) return "br_you_sharing"
-    if (model.sharedByName.isEmpty()) return null
+    if (!model.isActive || model.isYouSharing || model.sharedByName.isEmpty()) return null
     return "br_shared_by"
 }
 
@@ -43,7 +41,7 @@ internal fun browserHeaderStatus(model: BrowserStageModel): String {
 @Composable
 internal fun browserSharer(model: BrowserStageModel): String? {
     val name = browserSharerResource(model) ?: return null
-    return if (name == "br_shared_by") conclaveString(name, model.sharedByName) else conclaveString(name)
+    return conclaveString(name, model.sharedByName)
 }
 
 @Composable
@@ -65,8 +63,8 @@ internal fun browserSessionInfo(model: BrowserStageModel): String = activitiesPr
 
 @Composable
 internal fun browserPageSharer(model: BrowserPageModel): String {
-    if (model.isYouSharing) return conclaveString("br_you_sharing")
-    return if (model.sharerName.isEmpty()) "" else conclaveString("br_shared_by", model.sharerName)
+    if (model.isYouSharing || model.sharerName.isEmpty()) return ""
+    return conclaveString("br_shared_by", model.sharerName)
 }
 
 @Composable

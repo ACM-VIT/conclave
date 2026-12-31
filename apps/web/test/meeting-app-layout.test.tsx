@@ -84,7 +84,7 @@ it("puts the shared browser on the stage with everyone in the rail", () => {
   });
 
   const stage = container.querySelector('[data-meet-stage-main="shared-browser"]');
-  expect(stage?.textContent).toContain("You’re sharing a browser");
+  expect(stage?.textContent).toContain("Shared browser");
   expect(stage?.querySelector('[aria-label="Shared browser"]')).not.toBeNull();
 
   const rail = container.querySelector("[data-meet-stage-rail]");

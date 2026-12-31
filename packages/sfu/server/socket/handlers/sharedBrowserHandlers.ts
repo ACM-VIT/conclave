@@ -104,7 +104,7 @@ const createBrowserAudioProducer = async (
             ip:
                 config.plainTransport.announcedIp ||
                 config.webRtcTransport.listenIps[0]?.announcedIp ||
-                existing.transport.tuple.localIp,
+                existing.transport.tuple.localAddress,
             port: existing.transport.tuple.localPort,
             rtcpPort: existing.transport.rtcpTuple?.localPort ?? existing.transport.tuple.localPort + 1,
             payloadType: existing.payloadType,
@@ -158,7 +158,7 @@ const createBrowserAudioProducer = async (
     const targetIp =
         config.plainTransport.announcedIp ||
         config.webRtcTransport.listenIps[0]?.announcedIp ||
-        transport.tuple.localIp;
+        transport.tuple.localAddress;
 
     return {
         ip: targetIp,
@@ -219,7 +219,7 @@ const createBrowserVideoProducer = async (
             ip:
                 config.plainTransport.announcedIp ||
                 config.webRtcTransport.listenIps[0]?.announcedIp ||
-                existing.transport.tuple.localIp,
+                existing.transport.tuple.localAddress,
             port: existing.transport.tuple.localPort,
             rtcpPort: existing.transport.rtcpTuple?.localPort ?? existing.transport.tuple.localPort + 1,
             payloadType: existing.payloadType,
@@ -272,7 +272,7 @@ const createBrowserVideoProducer = async (
     const targetIp =
         config.plainTransport.announcedIp ||
         config.webRtcTransport.listenIps[0]?.announcedIp ||
-        transport.tuple.localIp;
+        transport.tuple.localAddress;
 
     return {
         ip: targetIp,

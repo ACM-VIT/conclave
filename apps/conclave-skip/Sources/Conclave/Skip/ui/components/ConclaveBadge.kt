@@ -27,20 +27,12 @@ internal fun ConclaveCountBadge(count: Int, identifier: String, modifier: Modifi
 }
 
 @Composable
-internal fun ConclaveDotBadge(modifier: Modifier = Modifier) {
-    Badge(modifier = modifier.clearAndSetSemantics { }, containerColor = MaterialTheme.colorScheme.primaryContainer)
-}
-
-@Composable
 internal fun ConclaveBadgedAnchor(
-    count: Int, identifier: String, modifier: Modifier = Modifier, showsDot: Boolean = false, anchor: @Composable () -> Unit,
+    count: Int, identifier: String, modifier: Modifier = Modifier, anchor: @Composable () -> Unit,
 ) {
     BadgedBox(
         modifier = modifier,
-        badge = {
-            if (ConclaveBadgeCount.isVisible(count)) ConclaveCountBadge(count, identifier)
-            else if (showsDot) ConclaveDotBadge()
-        },
+        badge = { ConclaveCountBadge(count, identifier) },
     ) { anchor() }
 }
 

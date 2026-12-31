@@ -22,7 +22,7 @@ export function formatSharedBrowserLabel(
   controllerName: string,
   isLocalController: boolean,
 ): string {
-  if (isLocalController) return "You’re sharing a browser";
+  if (isLocalController) return "Shared browser";
   const name = controllerName.trim();
   return name ? `${name} is sharing a browser` : "Shared browser";
 }

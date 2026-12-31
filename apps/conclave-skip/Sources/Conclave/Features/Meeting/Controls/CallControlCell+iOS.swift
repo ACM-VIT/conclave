@@ -108,14 +108,8 @@ struct CallControlInvokerCell: View {
         .buttonStyle(CallControlSurfaceStyle(visual: model.visual, isBlocked: model.isBlocked, diameter: diameter))
         .disabled(model.reason == ControlBlockedReason.leaving)
         .overlay(alignment: .topTrailing) {
-            Group {
-                if model.badgeCount > 0 {
-                    ConclaveCountBadge(count: model.badgeCount)
-                } else if model.showsDot {
-                    ConclaveDotBadge()
-                }
-            }
-            .offset(x: layoutDirection == .rightToLeft ? -4 : 4, y: -4)
+            ConclaveCountBadge(count: model.badgeCount)
+                .offset(x: layoutDirection == .rightToLeft ? -4 : 4, y: -4)
         }
         .accessibilityLabel(CallControlsCopy.title(model.kind))
         .modifier(CallControlValue(text: CallControlsCopy.invokerValue(model)))
@@ -301,16 +295,12 @@ enum CallControlsCopy {
     }
 
     static func invokerValue(_ model: CallControlModel) -> String? {
-        if model.badgeCount > 0 {
-            switch model.kind {
-            case .chat: return ConclaveStrings.format("%lld unread", model.badgeCount)
-            case .participants, .more: return ConclaveStrings.format("%lld waiting to join", model.badgeCount)
-            case .qa: return ConclaveStrings.format("%lld new", model.badgeCount)
-            default: return nil
-            }
+        switch model.badgeMeaning {
+        case .none: return nil
+        case .waiting: return ConclaveStrings.format("%lld waiting to join", model.badgeCount)
+        case .unread: return ConclaveStrings.format("%lld unread", model.badgeCount)
+        case .new: return ConclaveStrings.format("%lld new", model.badgeCount)
         }
-        if model.showsDot { return ConclaveStrings.text("New activity") }
-        return nil
     }
 
     static func reasonText(_ reason: ControlBlockedReason, name: String) -> String? {

@@ -31,7 +31,7 @@ const openShared = async (t: TestContext, body: string) => {
     const chrome = await launchChrome(t);
     const kitesurf = await startFakeKitesurf(t, { chromeEndpoint: chrome.wsEndpoint() });
     const shared = await KitesurfPage.open({
-        socketUrl: kitesurf.socketUrl,
+        socketUrl: kitesurf.api.kitesurfUrl,
         headers: {},
         timeoutMs: 5_000,
         size: { width: 1280, height: 720 },

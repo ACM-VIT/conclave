@@ -130,10 +130,12 @@ struct BrowserPageBar: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(HostingTheme.token(DesignTokens.iosInCallText))
                 .truncationMode(.head)
-            Text(sharer)
-                .font(.caption)
-                .foregroundStyle(HostingTheme.inCallTextSecondary)
-                .truncationMode(.middle)
+            if !sharer.isEmpty {
+                Text(sharer)
+                    .font(.caption)
+                    .foregroundStyle(HostingTheme.inCallTextSecondary)
+                    .truncationMode(.middle)
+            }
         }
         .lineLimit(1)
         .padding(.horizontal, 12)
@@ -308,8 +310,8 @@ enum BrowserPageMetrics {
 
 enum BrowserPageCopy {
     static func sharer(_ model: BrowserPageModel) -> String {
-        if model.isYouSharing { return ConclaveStrings.text("You’re sharing") }
-        return model.sharerName.isEmpty ? "" : ConclaveStrings.format("Shared by %@", model.sharerName)
+        if model.isYouSharing || model.sharerName.isEmpty { return "" }
+        return ConclaveStrings.format("Shared by %@", model.sharerName)
     }
 
     static func onlySharer(_ model: BrowserPageModel) -> String {

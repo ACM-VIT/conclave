@@ -220,7 +220,7 @@ private fun CallInvokerCell(
     val value = callControlInvokerValue(control)
     val colors = conclaveCallToggleColors(callControlVisual(if (engaged) CallControlVisual.engaged else control.visual))
     CallControlTooltip(label) {
-        ConclaveBadgedAnchor(count = control.badgeCount, identifier = "control.${control.id}", showsDot = control.showsDot) {
+        ConclaveBadgedAnchor(count = control.badgeCount, identifier = "control.${control.id}") {
             Box(
                 Modifier.testTag("control.${control.id}").size(width, 48.dp)
                     .alpha(if (control.isBlocked) CONCLAVE_CALL_DISABLED_ALPHA else 1f)
@@ -361,16 +361,11 @@ internal fun callControlReasonText(kind: CallControlKind, reason: ControlBlocked
 }
 
 @Composable
-internal fun callControlInvokerValue(control: CallControlUi): String? {
-    if (control.badgeCount > 0) {
-        return when (control.kind) {
-            CallControlKind.chat -> conclaveString("ds_unread_count", control.badgeCount)
-            CallControlKind.participants, CallControlKind.more -> conclavePlural("ctl_waiting_count", control.badgeCount, control.badgeCount)
-            CallControlKind.qa -> conclavePlural("ctl_qa_new", control.badgeCount, control.badgeCount)
-            else -> null
-        }
-    }
-    return if (control.showsDot) conclaveString("ctl_new_activity") else null
+internal fun callControlInvokerValue(control: CallControlUi): String? = when (control.badgeMeaning) {
+    CallControlBadgeMeaning.none -> null
+    CallControlBadgeMeaning.waiting -> conclavePlural("ctl_waiting_count", control.badgeCount, control.badgeCount)
+    CallControlBadgeMeaning.unread -> conclaveString("ds_unread_count", control.badgeCount)
+    CallControlBadgeMeaning.new -> conclavePlural("ctl_new_count", control.badgeCount, control.badgeCount)
 }
 
 @Composable
