@@ -22,6 +22,21 @@ enum ControlBlockedReason: String, CaseIterable, Equatable {
     case audioInterrupted, onHold
 }
 
+enum CallControlBadgeMeaning: String, CaseIterable, Equatable {
+    case none, waiting, unread, new
+}
+
+struct CallControlBadge: Equatable {
+    let count: Int
+    let meaning: CallControlBadgeMeaning
+
+    static let none = CallControlBadge(count: 0, meaning: CallControlBadgeMeaning.none)
+
+    static func make(_ count: Int, meaning: CallControlBadgeMeaning) -> CallControlBadge {
+        count > 0 ? CallControlBadge(count: count, meaning: meaning) : CallControlBadge.none
+    }
+}
+
 struct CallControlModel: Equatable, Identifiable {
 
     let id: String
@@ -43,7 +58,7 @@ struct CallControlModel: Equatable, Identifiable {
 
     let badgeCount: Int
 
-    let showsDot: Bool
+    let badgeMeaning: CallControlBadgeMeaning
 
     let hasShortcut: Bool
 }
@@ -185,8 +200,6 @@ struct CallControlsInputs: Equatable {
 
     let attendeeCanRaiseHand: Bool
 
-    let moreAttention: Bool
-
     let isRoomLocked: Bool
     let isWebinarEnabled: Bool
     let isBrowserActive: Bool
@@ -230,7 +243,6 @@ struct CallControlsInputs: Equatable {
         isWebinarQaEnabled: Bool = false,
         webinarQaUnseen: Int = 0,
         attendeeCanRaiseHand: Bool = false,
-        moreAttention: Bool = false,
         isRoomLocked: Bool = false,
         isWebinarEnabled: Bool = false,
         isBrowserActive: Bool = false,
@@ -255,7 +267,7 @@ struct CallControlsInputs: Equatable {
                            roomId: roomId, currentPanel: currentPanel, presenterName: presenterName,
                            isMicDisabledByHost: isMicDisabledByHost, isCameraDisabledByHost: isCameraDisabledByHost,
                            isWebinarQaEnabled: isWebinarQaEnabled, webinarQaUnseen: webinarQaUnseen,
-                           attendeeCanRaiseHand: attendeeCanRaiseHand, moreAttention: moreAttention,
+                           attendeeCanRaiseHand: attendeeCanRaiseHand,
                            isRoomLocked: isRoomLocked, isWebinarEnabled: isWebinarEnabled, isBrowserActive: isBrowserActive,
                            activeAppId: activeAppId, hasOpenVote: hasOpenVote, layoutMode: layoutMode,
                            meetingLink: meetingLink, captionsOn: captionsOn, liveNotes: liveNotes, isGameActive: isGameActive,
@@ -273,7 +285,6 @@ struct CallControlsInputs: Equatable {
         isWebinarQaEnabled: Bool = false,
         webinarQaUnseen: Int = 0,
         attendeeCanRaiseHand: Bool = false,
-        moreAttention: Bool = false,
         isRoomLocked: Bool = false,
         isWebinarEnabled: Bool = false,
         isBrowserActive: Bool = false,
@@ -301,7 +312,7 @@ struct CallControlsInputs: Equatable {
                     roomId: shell.entry.roomId, currentPanel: shell.panels.currentPanelName, presenterName: presenterName,
                     isMicDisabledByHost: isMicDisabledByHost, isCameraDisabledByHost: isCameraDisabledByHost,
                     isWebinarQaEnabled: isWebinarQaEnabled, webinarQaUnseen: webinarQaUnseen,
-                    attendeeCanRaiseHand: attendeeCanRaiseHand, moreAttention: moreAttention, isRoomLocked: isRoomLocked,
+                    attendeeCanRaiseHand: attendeeCanRaiseHand, isRoomLocked: isRoomLocked,
                     isWebinarEnabled: isWebinarEnabled, isBrowserActive: isBrowserActive, activeAppId: activeAppId,
                     hasOpenVote: hasOpenVote, layoutMode: layoutMode, meetingLink: meetingLink, captionsOn: captionsOn,
                     liveNotes: liveNotes, isGameActive: isGameActive, gameName: gameName, canFlipCamera: canFlipCamera,
@@ -315,7 +326,7 @@ struct CallControlsInputs: Equatable {
         CallControlsInputs.fromShell(shell, presenterName: presenterName, isMicDisabledByHost: isMicDisabledByHost,
                                      isCameraDisabledByHost: isCameraDisabledByHost, isWebinarQaEnabled: isWebinarQaEnabled,
                                      webinarQaUnseen: webinarQaUnseen, attendeeCanRaiseHand: attendeeCanRaiseHand,
-                                     moreAttention: moreAttention, isRoomLocked: isRoomLocked, isWebinarEnabled: isWebinarEnabled,
+                                     isRoomLocked: isRoomLocked, isWebinarEnabled: isWebinarEnabled,
                                      isBrowserActive: isBrowserActive, activeAppId: activeAppId, hasOpenVote: hasOpenVote,
                                      layoutMode: layoutMode, meetingLink: meetingLink, captionsOn: captionsOn, liveNotes: liveNotes,
                                      isGameActive: isGameActive, gameName: gameName, canFlipCamera: canFlipCamera,

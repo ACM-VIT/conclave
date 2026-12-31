@@ -342,11 +342,28 @@ enum MoreMenuPolicy {
         }
     }
 
-    static func hasAttention(_ inputs: CallControlsInputs) -> Bool {
-        if inputs.isWebinarAttendee { return false }
-        if inputs.hasOpenVote { return true }
-        if inputs.liveNotes == LiveNotesState.needsAttention && isLanded(MeetingPanel.transcript) { return true }
-        return inputs.isLocalHost && inputs.isWebinarEnabled && inputs.webinarQaUnseen > 0 && isLanded(MeetingPanel.webinarQA)
+    static func badge(_ more: MoreSnapshot) -> CallControlBadge {
+        var total = 0
+        var meaning = CallControlBadgeMeaning.none
+        for section in more.sections {
+            for item in section.items {
+                let next = badge(item)
+                if next.count == 0 { continue }
+                meaning = total == 0 ? next.meaning : CallControlBadgeMeaning.new
+                total += next.count
+            }
+        }
+        return CallControlBadge.make(total, meaning: meaning)
+    }
+
+    static func badge(_ item: MoreItem) -> CallControlBadge {
+        switch item.status {
+        case .waiting: return CallControlBadge.make(item.count, meaning: CallControlBadgeMeaning.waiting)
+        case .unread: return CallControlBadge.make(item.count, meaning: CallControlBadgeMeaning.unread)
+        case .unseen: return CallControlBadge.make(item.count, meaning: CallControlBadgeMeaning.new)
+        case .voteOpen, .attention: return CallControlBadge.make(1, meaning: CallControlBadgeMeaning.new)
+        default: return CallControlBadge.none
+        }
     }
 
     static func handState(_ item: MoreItem?) -> LocalHandState {

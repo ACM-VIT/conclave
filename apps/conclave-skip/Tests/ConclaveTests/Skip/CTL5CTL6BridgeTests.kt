@@ -42,7 +42,14 @@ class CTL5CTL6BridgeTests {
         assertFalse(noLink.contains("invite") || noLink.contains("copyLink"))
         val webinar = ControlsFixtureSession(state = ControlsFixtureState.webinarHost).controls
         assertEquals(2, webinar.more.item(MoreItemID.qa)?.count)
-        assertEquals(true, webinar.bar.control(CallControlKind.more)?.showsDot)
+        assertEquals(2, webinar.bar.control(CallControlKind.more)?.badgeCount)
+        assertEquals(CallControlBadgeMeaning.new, webinar.bar.control(CallControlKind.more)?.badgeMeaning)
+        val waiting = ControlsFixtureSession(state = ControlsFixtureState.hostWaiting3).controls
+        assertEquals(3, waiting.bar.control(CallControlKind.more)?.badgeCount)
+        assertEquals(CallControlBadgeMeaning.waiting, waiting.bar.control(CallControlKind.more)?.badgeMeaning)
+        waiting.setOverflow(ids = skip.lib.arrayOf("chat"))
+        assertEquals(123, waiting.bar.control(CallControlKind.more)?.badgeCount)
+        assertEquals(CallControlBadgeMeaning.new, waiting.bar.control(CallControlKind.more)?.badgeMeaning)
 
         assertTrue(ids(ControlsFixtureState.webinarHost).contains("transcript") && ids(ControlsFixtureState.webinarHost).contains("layout"))
         assertFalse(ids(ControlsFixtureState.webinarHost).any { it == "effects" })

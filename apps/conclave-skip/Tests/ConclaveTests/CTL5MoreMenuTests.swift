@@ -66,7 +66,7 @@ struct CTL5MoreMenuTests {
         #expect(!MoreItemID.allCases.map { $0.rawValue }.contains { $0.lowercased().contains("voice") })
     }
 
-    @Test func webinarHostsGetQuestionsWithTheUnseenCountAndTheMoreDot() {
+    @Test func webinarHostsGetQuestionsWithTheUnseenCountOnTheRowAndOnMore() {
         let session = ControlsFixtureSession(state: .webinarHost)
         let qa = session.controls.more.item(.qa)
         #expect(qa?.count == 2 && qa?.status == .unseen)
@@ -76,8 +76,8 @@ struct CTL5MoreMenuTests {
         let activities = session.controls.more.item(.activities)
         #expect(activities?.status == .running && activities?.statusName == "Trivia")
 
-        #expect(session.controls.bar.control(.more)?.showsDot == true)
-        #expect(ControlsFixtureSession(state: .guest).controls.bar.control(.more)?.showsDot == false)
+        #expect(session.controls.bar.control(.more)?.badgeCount == 2 && session.controls.bar.control(.more)?.badgeMeaning == .new)
+        #expect(ControlsFixtureSession(state: .guest).controls.bar.control(.more)?.badgeCount == 0)
 
         #expect(session.controls.select(.qa) == .dispatched)
         #expect(session.panelReadout() == "panel=webinarQA invoker=more")
@@ -108,19 +108,17 @@ struct CTL5MoreMenuTests {
         #expect(guest.controls.more.section(MoreSectionID.panels)?.items.first?.kind == .chat)
     }
 
-    @Test func aMovedChatWithUnreadMessagesPutsTheDotOnMore() {
+    @Test func aMovedChatTakesItsUnreadCountToMore() {
 
         let unread = CTL5Harness(Self.joined(unreadChatCount: 3))
-        #expect(unread.controls.bar.control(.more)?.showsDot == false)
+        #expect(unread.controls.bar.control(.more)?.badgeCount == 0)
         unread.controls.setOverflow(ids: ["chat"])
-        #expect(unread.controls.bar.control(.more)?.showsDot == true)
+        #expect(unread.controls.bar.control(.more)?.badgeCount == 3 && unread.controls.bar.control(.more)?.badgeMeaning == .unread)
         unread.controls.setOverflow(ids: [])
-        #expect(unread.controls.bar.control(.more)?.showsDot == false)
+        #expect(unread.controls.bar.control(.more)?.badgeCount == 0)
         let read = CTL5Harness(Self.joined())
         read.controls.setOverflow(ids: ["chat"])
-        #expect(read.controls.bar.control(.more)?.showsDot == false)
-        #expect(ControlBarPolicy.chatMovedWithUnread(inputs: unread.controls.inputs, overflowIds: ["chat"]))
-        #expect(!ControlBarPolicy.chatMovedWithUnread(inputs: read.controls.inputs, overflowIds: ["chat"]))
+        #expect(read.controls.bar.control(.more)?.badgeCount == 0)
     }
 
     @Test func recoveryAndOfflineKeepEveryRowWithItsReason() {
