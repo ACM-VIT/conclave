@@ -105,6 +105,7 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
     private var renderedCount = 0
     private var droppedCount = 0
     private var reportedSize = CGSize.zero
+    private var round = 0
 
     var onPicture: (@MainActor (CGSize) -> Void)? = nil
 
@@ -128,7 +129,16 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
     func startOver() {
         lock.lock()
         reportedSize = .zero
+        round += 1
         lock.unlock()
+    }
+
+    @MainActor
+    private func report(_ size: CGSize, drawnIn: Int) {
+        lock.lock()
+        let isCurrent = drawnIn == round
+        lock.unlock()
+        if isCurrent { onPicture?(size) }
     }
 
     func renderFrame(_ frame: RTCVideoFrame?) {
@@ -157,8 +167,9 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
         let size = CGSize(width: Int(quarterTurned ? frame.height : frame.width), height: Int(quarterTurned ? frame.width : frame.height))
         if size != reportedSize {
             reportedSize = size
+            let drawnIn = round
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.onPicture?(size) }
+                MainActor.assumeIsolated { self?.report(size, drawnIn: drawnIn) }
             }
         }
     }
