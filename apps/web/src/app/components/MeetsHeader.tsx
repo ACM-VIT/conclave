@@ -20,8 +20,8 @@ function MeetsHeader({ isJoined }: MeetsHeaderProps) {
           <Image
             src="/assets/acm_topleft.svg"
             alt="ACM-VIT"
-            width={128}
-            height={128}
+            width={140}
+            height={50}
             className="h-auto w-[104px]"
             priority
           />

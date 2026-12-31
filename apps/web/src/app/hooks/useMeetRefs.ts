@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
+import type { CameraSession } from "../lib/camera-session";
 import { createDeviceIntentStore } from "../lib/device-intent";
 import type { Socket } from "socket.io-client";
 import type { Device } from "mediasoup-client";
@@ -150,6 +151,7 @@ export function useMeetRefs() {
   const isChatOpenRef = useRef(false);
   const localStreamRef = useRef<MediaStream | null>(null);
   const [deviceIntents] = useState(createDeviceIntentStore);
+  const cameraSessionRef = useRef<CameraSession | null>(null);
   const skipMutedMicWarmupRef = useRef(false);
   const processedVideoTrackRef = useRef<MediaStreamTrack | null>(null);
   const sessionIdRef = useRef<string>(getOrCreateSessionId());
@@ -201,6 +203,7 @@ export function useMeetRefs() {
     isChatOpenRef,
     localStreamRef,
     deviceIntents,
+    cameraSessionRef,
     skipMutedMicWarmupRef,
     processedVideoTrackRef,
     sessionIdRef,

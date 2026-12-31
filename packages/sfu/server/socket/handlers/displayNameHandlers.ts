@@ -3,6 +3,7 @@ import { config } from "../../../config/config.js";
 import { canonicalizeClientId } from "../../clientIds.js";
 import { MAX_DISPLAY_NAME_LENGTH } from "../../constants.js";
 import { normalizeDisplayName } from "../../identity.js";
+import { tellWaitingWhoHosts } from "../../waitingRoom.js";
 import { getSocketAuthUser } from "../auth.js";
 import type { ConnectionContext } from "../context.js";
 import { RATE_LIMITS, takeToken } from "../rateLimit.js";
@@ -77,6 +78,7 @@ export const registerDisplayNameHandlers = (
           context.currentUserKey,
           displayName,
         );
+        tellWaitingWhoHosts(context.currentRoom);
 
         for (const userId of updatedUserIds) {
           const client = context.currentRoom.getClient(userId);

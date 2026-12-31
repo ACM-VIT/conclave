@@ -23,6 +23,7 @@ import type {
 } from "@/lib/scheduling";
 import { buildMeetingPath } from "@/lib/meeting-links";
 import SiteFooter from "../components/SiteFooter";
+import ScheduleLoading from "./schedule-loading";
 import { readResponseError } from "../lib/utils";
 
 type Props = {
@@ -399,13 +400,7 @@ export default function ScheduleClient({ user: _user }: Props) {
     [updateProfile],
   );
 
-  if (status === "loading" && !dashboard) {
-    return (
-      <main className="flex min-h-dvh items-center justify-center bg-[#0a0a0b] text-[#fafafa]">
-        <Loader2 className="h-5 w-5 animate-spin text-[#F95F4A]" />
-      </main>
-    );
-  }
+  if (status === "loading" && !dashboard) return <ScheduleLoading />;
 
   if (!dashboard) {
     return (

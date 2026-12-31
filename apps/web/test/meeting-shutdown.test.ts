@@ -3,7 +3,6 @@ import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
-import { JOIN_REJECTED_MESSAGE } from "../src/app/lib/setup-notice";
 
 const joinInfo = { token: "test-token", sfuUrl: "http://localhost:3031" };
 
@@ -76,10 +75,7 @@ describe("intentional meeting shutdown", () => {
     expect(h.refs.intentionalDisconnectRef.current).toBe(true);
     expect(h.setConnectionState).toHaveBeenLastCalledWith("disconnected");
     expect(h.setMeetError).toHaveBeenLastCalledWith(null);
-    expect(h.setSetupNotice).toHaveBeenLastCalledWith({
-      kind: "ended",
-      message: "The host ended this meeting. You are no longer connected.",
-    });
+    expect(h.setSetupNotice).toHaveBeenLastCalledWith({ kind: "ended", message: null });
     expect(h.refs.currentRoomIdRef.current).toBeNull();
   });
 
@@ -116,14 +112,17 @@ describe("a server that offers a direct address", () => {
 
 describe("a host rejecting a waiting guest", () => {
   it("shows the rejection on setup and leaves the meeting until the guest joins again", async () => {
-    const setWaitingMessage = vi.fn();
-    const h = createHarness(async () => joinInfo, { setWaitingMessage });
+    const setWaitingRoom = vi.fn();
+    const h = createHarness(async () => joinInfo, { setWaitingRoom });
     await h.connect();
-    h.dispatch("joinRejected");
-    expect(h.setSetupNotice).toHaveBeenLastCalledWith({ kind: "rejected", message: JOIN_REJECTED_MESSAGE });
-    expect(h.setMeetError).toHaveBeenLastCalledWith(expect.objectContaining({ code: "JOIN_REJECTED" }));
-    expect(h.setConnectionState).toHaveBeenCalledWith("error");
-    expect(setWaitingMessage).toHaveBeenLastCalledWith(null);
+    const waiting = { roomId: "test-room", message: "Asked", hostPresent: true, hostName: "Mira" };
+    h.dispatch("waitingRoomStatus", waiting);
+    expect(setWaitingRoom).toHaveBeenLastCalledWith(waiting);
+    h.dispatch("joinRejected", { roomId: "test-room", hostName: "Mira" });
+    expect(h.setSetupNotice).toHaveBeenLastCalledWith({ kind: "rejected", hostName: "Mira" });
+    expect(h.setMeetError).toHaveBeenLastCalledWith(null);
+    expect(h.setConnectionState).toHaveBeenLastCalledWith("disconnected");
+    expect(setWaitingRoom).toHaveBeenLastCalledWith(null);
     expect(h.socket.disconnect).toHaveBeenCalled();
     expect(h.refs.intentionalDisconnectRef.current).toBe(true);
 
@@ -132,16 +131,32 @@ describe("a host rejecting a waiting guest", () => {
     h.api.cleanup();
   });
 
+  it.each([
+    ["another room", { roomId: "other-room", message: "Asked", hostPresent: true, hostName: "Mira" }],
+    ["a status without its fields", { message: "Asked" }],
+    ["nothing at all", undefined],
+  ])("does not show who is waited for from %s", async (_what, payload) => {
+    const setWaitingRoom = vi.fn();
+    const h = createHarness(async () => joinInfo, { setWaitingRoom });
+    await h.connect();
+    h.dispatch("waitingRoomStatus", payload);
+    expect(setWaitingRoom).not.toHaveBeenCalled();
+  });
+
+  it("still says the person was not let in when the answer names nobody", async () => {
+    const h = createHarness();
+    await h.connect();
+    h.dispatch("joinRejected");
+    expect(h.setSetupNotice).toHaveBeenLastCalledWith({ kind: "rejected", hostName: null });
+  });
+
   it("keeps the ended notice when a rejection arrives in the same batch after the meeting ended", async () => {
     const h = createHarness();
     await h.connect();
     h.dispatch("roomEnded", { endedBy: "host#session" });
     h.dispatch("joinRejected");
-    expect(h.setSetupNotice).toHaveBeenLastCalledWith({
-      kind: "ended",
-      message: "The host ended this meeting. You are no longer connected.",
-    });
-    expect(h.setMeetError).not.toHaveBeenCalledWith(expect.objectContaining({ code: "JOIN_REJECTED" }));
+    expect(h.setSetupNotice).toHaveBeenLastCalledWith({ kind: "ended", message: null });
+    expect(h.setSetupNotice).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "rejected" }));
   });
 
   it("keeps a host ending in one place: the end screen when it takes it, else the setup notice", async () => {
@@ -154,7 +169,11 @@ describe("a host rejecting a waiting guest", () => {
     const notShown = createHarness(async () => joinInfo, { onCallEnded });
     await notShown.connect();
     notShown.dispatch("roomEnded", { endedBy: "host#session", message: "Thanks, everyone" });
-    expect(onCallEnded).toHaveBeenCalledWith({ kind: "endedByHost", detail: "Thanks, everyone" });
+    expect(onCallEnded).toHaveBeenCalledWith({
+      kind: "endedByHost",
+      detail: "Thanks, everyone",
+      endedBy: "host#session",
+    });
     expect(notShown.setSetupNotice).toHaveBeenLastCalledWith({ kind: "ended", message: "Thanks, everyone" });
   });
 });

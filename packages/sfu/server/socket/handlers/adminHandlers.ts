@@ -1164,7 +1164,7 @@ export const bindAdminListenersOncePerSocket = (
       respond(cb, { error: "Cannot turn yourself away" });
       return;
     }
-    const rejected = rejectWaitingGuest(guard.room, normalizedTargetId);
+    const rejected = rejectWaitingGuest(guard.room, normalizedTargetId, guard.adminId);
     if (rejected.length > 0) {
       Logger.info(
         `Admin rejected ${rejected.map(guard.room.publicUserKey).join(", ")} from room ${options.roomId}`,
@@ -1204,6 +1204,7 @@ export const bindAdminListenersOncePerSocket = (
     }
 
     const rejected = rejectAllPendingUsers(guard.room, {
+      decidedBy: guard.adminId,
       sparing: guard.room.userKeysById.get(guard.adminId),
     });
     emitPendingUsersSnapshot(guard.room);

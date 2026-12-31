@@ -1,7 +1,7 @@
 import { publicName } from "@conclave/meeting-core/public-name";
 import { Suspense } from "react";
 import { headers as nextHeaders } from "next/headers";
-import RouteLoadingState from "../../components/RouteLoadingState";
+import { WebinarCardLoading } from "../../components/WebinarCard";
 import { webinarSlugFromPath } from "@/lib/meeting-links";
 import { canonicalizeSfuClientId } from "@/lib/sfu-client-id";
 import {
@@ -71,13 +71,7 @@ const lookupScheduledWebinar = async (
 
 export default function WebinarRoomPage({ params, searchParams }: WebinarRoomPageProps) {
   return (
-    <Suspense
-      fallback={
-        <RouteLoadingState
-          title="Opening webinar"
-        />
-      }
-    >
+    <Suspense fallback={<WebinarCardLoading />}>
       <WebinarRoomContent params={params} searchParams={searchParams} />
     </Suspense>
   );

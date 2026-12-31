@@ -34,6 +34,7 @@ export class World {
   failCaptures: Kind[] = [];
   unpluggedDevices = new Set<string>();
   joinRefusal: string | null = null;
+  joinAnswer: { status: string } | null = null;
   produceRoundTripMs = Number(process.env.IN_CALL_PRODUCE_RTT_MS ?? 0);
   roundTripsInFlight = 0;
   sent: Array<{ producer: string; source: string | null }> = [];
@@ -574,6 +575,7 @@ const answerJoinTransports = (world: World, wanted: { producer?: boolean; consum
 
 const SFU_ACKS: Record<string, (payload: Record<string, unknown>, world: World) => unknown> = {
   joinRoom: (payload, world) => {
+    if (world.joinAnswer) return world.joinAnswer;
     world.sfuJoined = true;
     return {
       ...answerJoinTransports(world, payload.transports as { producer?: boolean; consumer?: boolean } | undefined),
@@ -801,14 +803,14 @@ const withDefaults = <T extends object>(supplied: T) =>
 export type InCallRigOptions = {
   noiseCancellation?: boolean;
   picks?: Partial<Record<Kind, string>>;
-  requestMeetingInviteCode?: () => Promise<string | null>;
+  requestInviteCode?: (asked: { wasWrong: boolean }) => Promise<string | null>;
   refusesEarlySockets?: boolean;
 };
 export const VIEWER = { id: "viewer", name: "Viewer" };
 
 export const createInCallRig = async (
   world: World,
-  { noiseCancellation = false, picks = {}, requestMeetingInviteCode, refusesEarlySockets = false }: InCallRigOptions = {},
+  { noiseCancellation = false, picks = {}, requestInviteCode, refusesEarlySockets = false }: InCallRigOptions = {},
 ) => {
   const askToJoin = async (prepare: boolean) => {
     world.joinRequests.push({ prepare });
@@ -901,6 +903,8 @@ export const createInCallRig = async (
         ...state,
         isObserverMode: false,
         deviceIntents: refs.deviceIntents,
+        cameraSessionRef: refs.cameraSessionRef,
+        isEnteringMeeting: state.connectionState === "waiting",
         cameraDisabled: false,
         microphoneUnmuteDisabled: false,
         cameraEnableDisabled: false,
@@ -949,7 +953,7 @@ export const createInCallRig = async (
         user: VIEWER,
         getJoinInfo: () => askToJoin(false),
         earlyConnections,
-        requestMeetingInviteCode,
+        requestInviteCode,
         joinMode: "meeting",
         displayNameInput: "Viewer",
         selectedVideoInputDeviceId,

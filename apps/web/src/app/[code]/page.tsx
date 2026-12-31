@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import { headers as nextHeaders } from "next/headers";
 import MeetsClientShell from "../meets-client-shell";
-import RouteLoadingState from "../components/RouteLoadingState";
+import JoinCardLoading from "../components/JoinCardLoading";
 import ScheduledMeetingLanding from "../components/ScheduledMeetingLanding";
 import {
   isMeetingJoinable,
@@ -9,6 +9,7 @@ import {
   lookupScheduledMeetingHostEmail,
 } from "@/lib/scheduled-meetings";
 import { auth } from "@/lib/auth";
+import { hasSessionCookie } from "@/lib/session-cookie";
 import { resolveMeetingClientId } from "@/lib/sfu-client-id";
 import { roomIdFromMeetingPath, webinarSlugFromPath, type RoomDestination } from "@/lib/meeting-links";
 
@@ -46,18 +47,13 @@ const resolveSessionEmail = async (): Promise<string | null> => {
   }
 };
 
-export default function MeetRoomPage({
+export default async function MeetRoomPage({
   params,
   searchParams,
 }: MeetRoomPageProps) {
+  const isSignedIn = await hasSessionCookie();
   return (
-    <Suspense
-      fallback={
-        <RouteLoadingState
-          title="Joining room"
-        />
-      }
-    >
+    <Suspense fallback={<JoinCardLoading isSignedIn={isSignedIn} />}>
       <MeetRoomContent params={params} searchParams={searchParams} />
     </Suspense>
   );

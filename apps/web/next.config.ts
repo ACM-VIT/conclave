@@ -176,14 +176,6 @@ const nextConfig: NextConfig = {
           "/:asset(apple-touch-icon|favicon|klipy|logo|og|pow-by-klipy|roblox-logo).:extension(svg|png)",
         headers: longLivedPublicCacheHeaders,
       },
-      {
-        source: "/conclave-animation.lottie",
-        headers: longLivedPublicCacheHeaders,
-      },
-      {
-        source: "/conclave-lock.mp3",
-        headers: longLivedPublicCacheHeaders,
-      },
     ];
   },
   async rewrites() {

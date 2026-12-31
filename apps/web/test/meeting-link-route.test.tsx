@@ -24,17 +24,19 @@ vi.mock("@/lib/site-url", () => import("../src/lib/site-url"));
 vi.mock("@/lib/meeting-links", () => import("../src/lib/meeting-links"));
 vi.mock("@/lib/meeting-origin", () => import("../src/lib/meeting-origin"));
 vi.mock("@/lib/sfu-client-id", () => import("../src/lib/sfu-client-id"));
+vi.mock("@/lib/session-cookie", () => import("../src/lib/session-cookie"));
 vi.mock("@/app/lib/utils", () => import("../src/app/lib/utils"));
 vi.mock("next/dynamic", () => ({ default: lazy }));
 vi.mock("../src/app/lib/video-effects-lazy", () => ({
   prewarmVideoEffectsAssetsDeferred: () => Promise.resolve(),
 }));
 vi.mock("../src/app/meets-client-shell", () => ({ default: () => null }));
-vi.mock("../src/app/components/RouteLoadingState", () => ({ default: () => null }));
+vi.mock("../src/app/components/JoinCardLoading", () => ({ default: () => null }));
 
 import MeetRoomPage from "../src/app/[code]/page";
 import JoinScreen from "../src/app/components/JoinScreen";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
+import { CARD_BEFORE_JOINING } from "./support/join-card";
 import ScheduledMeetingLanding from "../src/app/components/ScheduledMeetingLanding";
 import { ActivityDrawer } from "../src/app/sfu-admin/ActivityDrawer";
 import WebinarLandingClient, { type PublicScheduledWebinar } from "../src/app/w/[code]/WebinarLandingClient";
@@ -130,7 +132,7 @@ describe("webinar landing destinations", () => {
       if (typeof refresh !== "function") throw new Error("Webinar did not schedule a refresh");
       await act(async () => { refresh(); });
       expect(fetcher).toHaveBeenCalledWith("/api/webinars/by-slug/launch?clientId=acme", { cache: "no-store" });
-      expect(container.textContent).toContain("Webinar cancelled");
+      expect(container.textContent).toContain("Cancelled");
     } finally {
       timer.mockRestore();
     }
@@ -140,7 +142,7 @@ describe("webinar landing destinations", () => {
     await act(async () => root.render(
       <WebinarLandingClient webinarLinkCode="launch" clientId={TENANT} initialWebinar={webinarFixture()} />,
     ));
-    const copy = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("Copy the link"));
+    const copy = Array.from(container.querySelectorAll("button")).find(button => button.textContent?.includes("Copy link"));
     const calendar = Array.from(container.querySelectorAll("a")).find(link => link.textContent?.includes("Add to calendar"));
     if (!copy || !calendar) throw new Error("Webinar sharing controls are missing");
     await act(async () => copy.click());
@@ -181,10 +183,10 @@ async function openLink(link: string): Promise<Landing> {
     const values = url.searchParams.getAll(key);
     searchParams[key] = values.length === 1 ? values[0] : values;
   }
-  const page = MeetRoomPage({
+  const page = (await MeetRoomPage({
     params: Promise.resolve({ code: segments[0] }),
     searchParams: Promise.resolve(searchParams),
-  }) as ReactElement<{ children: ReactElement }>;
+  })) as ReactElement<{ children: ReactElement }>;
   const content = page.props.children;
   const render = content.type as (props: unknown) => Promise<ReactElement<ShellProps>>;
   const shell = await render(content.props);
@@ -324,10 +326,9 @@ function IntegrationPage({ suppliedRoomId, onJoin }: { suppliedRoomId: string; o
           onJoin(id);
           setJoined(true);
         }}
-        isLoading={false}
+        {...CARD_BEFORE_JOINING}
         user={{ id: "member", name: "Guest" }}
         userEmail=""
-        connectionState="idle"
         isAdmin={isAdmin}
         enableRoomRouting={false}
         forceJoinOnly={false}

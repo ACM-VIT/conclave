@@ -7,6 +7,7 @@ import {
   guestPassRequestFor,
 } from "./lib/guest-pass-session";
 import type { JoinMode } from "./lib/types";
+import type { WebinarDetails } from "./lib/webinar-words";
 import type { RoomInfo } from "@/lib/sfu-types";
 import { resolveMeetingClientId } from "@/lib/sfu-client-id";
 import { requestJoinInfo } from "./lib/join-info";
@@ -33,7 +34,7 @@ type MeetsClientPageProps = {
   joinMode?: JoinMode;
   autoJoinOnMount?: boolean;
   hideJoinUI?: boolean;
-  webinarTitle?: string;
+  webinar?: WebinarDetails | null;
   user?: {
     id?: string;
     email?: string | null;
@@ -51,7 +52,7 @@ export default function MeetsClientPage({
   joinMode = "meeting",
   autoJoinOnMount = false,
   hideJoinUI = false,
-  webinarTitle,
+  webinar,
   user,
   isAdmin = false,
 }: MeetsClientPageProps) {
@@ -140,7 +141,7 @@ export default function MeetsClientPage({
         joinMode={joinMode}
         autoJoinOnMount={autoJoinOnMount}
         hideJoinUI={hideJoinUI}
-        webinarTitle={webinarTitle}
+        webinar={webinar}
         getJoinInfo={getJoinInfo}
         getRooms={getRooms}
         getRoom={getRoom}

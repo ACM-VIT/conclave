@@ -55,8 +55,10 @@
       "description": "Single-component files default-export their component; multi-component kits are negated exceptions",
       "paths": [
         "apps/web/src/app/components/{componentName}.tsx",
+        "!apps/web/src/app/components/CardFrame.tsx",
         "!apps/web/src/app/components/DeviceCaretMenu.tsx",
-        "!apps/web/src/app/components/GhostParticipantChrome.tsx"
+        "!apps/web/src/app/components/GhostParticipantChrome.tsx",
+        "!apps/web/src/app/components/JoinCardWho.tsx"
       ],
       "must": {
         "exportValues": ["default"]

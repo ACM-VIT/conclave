@@ -5,6 +5,7 @@ import type { Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import JoinScreen from "../src/app/components/JoinScreen";
 import { NO_EARLY_CONNECTIONS } from "./support/early-connections";
+import { CARD_BEFORE_JOINING } from "./support/join-card";
 import { clearRejoinIntent, readRejoinIntent, saveRejoinIntent } from "../src/app/lib/rejoin-intent";
 import { writeMirrorMyVideo } from "../src/app/lib/mirror-my-video";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
@@ -153,10 +154,9 @@ function Meeting() {
         roomId={ROOM.roomId}
         onRoomIdChange={noop}
         onJoinRoom={() => setInCall(true)}
-        isLoading={false}
+        {...CARD_BEFORE_JOINING}
         user={{ id: "member", name: "Sam" }}
         userEmail=""
-        connectionState="disconnected"
         isAdmin={false}
         enableRoomRouting
         forceJoinOnly={false}

@@ -24,9 +24,8 @@ vi.mock("posthog-js", () => ({
   },
 }));
 vi.mock("posthog-js/dist/exception-autocapture", () => ({}));
-vi.mock("../src/app/components/ErrorStateView", () => ({ default: () => null }));
 
-type BoundaryProps = { error: Error & { digest?: string }; reset: () => void };
+type BoundaryProps = { error: Error & { digest?: string } };
 type SentEvent = { event: string; properties: Record<string, unknown> };
 
 let built = 0;
@@ -78,7 +77,7 @@ const renderOnFirstLoad = async (boundary: ComponentType<BoundaryProps>) => {
   root = createRoot(document.createElement("div"));
   await act(async () => {
     const Boundary = boundary;
-    root?.render(<Boundary error={error} reset={() => {}} />);
+    root?.render(<Boundary error={error} />);
   });
   return error;
 };

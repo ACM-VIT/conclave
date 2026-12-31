@@ -86,7 +86,6 @@ describe("in-call notices", () => {
   it("announces the offline warning right away and clears it once back online", async () => {
     await render(<ConnectionBanner state="joined" isOffline />);
     expect(alertRegion()?.textContent).toContain("You’re offline");
-    expect(alertRegion()?.textContent).toContain("Check your internet connection.");
     const card = slot()?.querySelector("[data-in-call-notice]");
     expect(card?.getAttribute("data-tone")).toBe("warning");
     expect(card?.textContent).toContain("You’re offline");
@@ -94,6 +93,27 @@ describe("in-call notices", () => {
     await render(<ConnectionBanner state="joined" />);
     await waitOutExit();
     expect(slot()?.textContent).toBe("");
+  });
+
+  it("offers only a refresh once the connection is lost for good", async () => {
+    const reload = vi.spyOn(window.location, "reload").mockImplementation(() => {});
+    await render(<ConnectionBanner state="error" />);
+    expect(alertRegion()?.textContent).toContain("Lost connection to the call");
+    const actions = [...(errorCard()?.querySelectorAll("button") ?? [])];
+    expect(actions.map((button) => button.textContent)).toEqual(["Refresh"]);
+    await act(async () => actions[0].click());
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the same notice through every step of a reconnect", async () => {
+    await render(<ConnectionBanner state="reconnecting" />);
+    const notice = slot()?.querySelector("[data-in-call-notice]");
+    expect(notice?.textContent).toBe("Reconnecting…");
+    for (const state of ["connecting", "connected", "joining"] as const) {
+      await render(<ConnectionBanner state={state} />);
+      expect(slot()?.querySelector("[data-in-call-notice]")).toBe(notice);
+      expect(notice?.textContent).toBe("Reconnecting…");
+    }
   });
 
   it("stacks several notices in the order they are given", async () => {
@@ -109,7 +129,7 @@ describe("in-call notices", () => {
       (node) => node.textContent,
     );
     expect(messages).toEqual([
-      "Trying to reconnect",
+      "Reconnecting…",
       "Audio-only mode is on",
     ]);
   });
