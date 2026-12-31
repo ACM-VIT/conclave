@@ -119,7 +119,6 @@ private struct EntryExpansion: ViewModifier {
             expanded = true
         }
         let reveal = Animation.easeOut(duration: Double(EntryTransitionPolicy.revealDurationMillis) / 1000.0)
-            .delay(EntryTransitionPolicy.iosRevealDelaySeconds)
         withAnimation(reveal, completionCriteria: .removed) {
             revealed = true
         } completion: {

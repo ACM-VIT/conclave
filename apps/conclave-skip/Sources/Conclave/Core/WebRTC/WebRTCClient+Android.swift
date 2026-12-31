@@ -52,10 +52,12 @@ final class WebRTCClient {
     var currentCameraFacing: LocalCameraFacing { fatalError() }
     var remoteVideoTracks: [String: VideoTrackWrapper] = [:]
     var isConfigured: Bool { fatalError() }
+    var isSendRouteOpening: Bool { fatalError() }
     func hasBrokenTransport() -> Bool { fatalError() }
 
     func prewarmMediaStack() { fatalError() }
-    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) { fatalError() }
+    func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?, joinTransports: JoinTransports? = nil) { fatalError() }
+    func confirmTransports() async throws { fatalError() }
     func createTransports() async throws { fatalError() }
     func createReceiveTransport() async throws { fatalError() }
     func restartIce() async -> Bool { fatalError() }

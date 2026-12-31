@@ -351,6 +351,7 @@ class LocalVideoTeardownTests {
         skip.foundation.ProcessInfo.launch(org.robolectric.RuntimeEnvironment.getApplication())
         val media = unsafe.allocateInstance(WebRTCClient::class.java) as WebRTCClient
         useQuietCallAudio(media)
+        useUnansweredTransports(media)
         for (f in WebRTCClient::class.java.declaredFields) {
             if (java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
             f.isAccessible = true
@@ -1380,6 +1381,23 @@ class LocalVideoTeardownTests {
         val socket = unsafe.allocateInstance(SocketIOManager::class.java) as SocketIOManager
         SocketIOManager::class.java.getDeclaredField("routerRtpCapabilitiesJson").apply { isAccessible = true }.set(socket, capabilities)
         media.configure(socket, unsafe.allocateInstance(RtpCapabilities::class.java) as RtpCapabilities, null)
+    }
+
+    @Test
+    fun anEndedCallForgetsWhatTheServerAnsweredAboutItsTransports() {
+        val (media, _) = joinedCall()
+        reconfigurable(media)
+        @Suppress("UNCHECKED_CAST")
+        val answers = listOf("transportConnects", "produceAnswers").map { field(it).get(media) as MutableMap<String, Any> }
+        val endings = listOf<Pair<String, () -> Unit>>(
+            "leaving" to { runBlocking { media.cleanup(notifyLocalState = false, preserveCallAudioRouting = true) } },
+            "a new session" to { configure(media) },
+        )
+        for ((name, end) in endings) {
+            answers.forEach { it["from-this-call"] = CompletableDeferred(true) }
+            end()
+            answers.forEach { assertTrue("$name kept an answer", it.isEmpty()) }
+        }
     }
 
     private fun joinWhileThePreviousCallsLaneIsBusy(media: WebRTCClient): CountDownLatch {

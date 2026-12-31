@@ -23,6 +23,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalView
@@ -84,7 +87,9 @@ internal fun PremeetingHost(
                     }
                 } else {
                     CompositionLocalProvider(LocalEntryTransitionAnchors provides anchors) {
-                        PremeetingStack(premeeting)
+                        Box(Modifier.fillMaxSize().onTouchDown { premeeting.screenTouched() }) {
+                            PremeetingStack(premeeting)
+                        }
                     }
                 }
             }
@@ -118,6 +123,14 @@ internal fun PremeetingHost(
         }
         if (premeeting.isUpdatePromptPresented && !PipController.chromeHiddenForPip) {
             PremeetingUpdateDialog(premeeting)
+        }
+    }
+}
+
+private fun Modifier.onTouchDown(action: () -> Unit): Modifier = pointerInput(Unit) {
+    awaitPointerEventScope {
+        while (true) {
+            if (awaitPointerEvent(PointerEventPass.Initial).type == PointerEventType.Press) action()
         }
     }
 }

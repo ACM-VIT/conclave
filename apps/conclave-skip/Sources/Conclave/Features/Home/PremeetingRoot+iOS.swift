@@ -70,6 +70,7 @@ struct NativeAppRoot<InterimCall: View>: View {
             if showsPremeeting {
                 PremeetingRoot(shell: shell, premeeting: premeeting)
                     .environment(\.entryTransitionAnchors, anchors)
+                    .background { TouchDownObserver(onTouch: { premeeting.screenTouched() }) }
             }
             NativeCallBranch(shell: shell, premeeting: premeeting, usesNativeCallRoot: usesNativeCallRoot,
                              stage: stage, people: people, activitySession: activitySession, anchors: anchors,
@@ -88,6 +89,7 @@ struct NativeAppRoot<InterimCall: View>: View {
         anchors.clear()
         guard premeeting.root.root == .call, !callCoversPremeeting else { return }
         callCoversPremeeting = true
+        CallEntryTiming.shared.callShown()
 
         AccessibilityNotification.ScreenChanged().post()
     }

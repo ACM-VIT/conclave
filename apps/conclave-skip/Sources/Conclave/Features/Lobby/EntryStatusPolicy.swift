@@ -83,10 +83,6 @@ enum EntryTransitionStyle: String, CaseIterable, Equatable {
 
 enum EntryTransitionPolicy {
 
-    static let iosRevealStartFraction = 0.7
-
-    static let androidRevealDelayMillis = 220
-
     static let androidPremeetingFadeMillis = 120
 
     static let revealDurationMillis = 160
@@ -94,10 +90,6 @@ enum EntryTransitionPolicy {
     static func style(entersCall: Bool, expandsIntoCall: Bool, hasCardFrame: Bool, prefersCrossFade: Bool) -> EntryTransitionStyle {
         guard entersCall, expandsIntoCall, hasCardFrame, !prefersCrossFade else { return .crossFade }
         return .expand
-    }
-
-    static var iosRevealDelaySeconds: Double {
-        ConclaveMotionDurations.entryExpandResponseSeconds * iosRevealStartFraction
     }
 
     static func isUsableCardFrame(recordedRouteId: Int, lobbyRouteId: Int, width: Double, height: Double) -> Bool {

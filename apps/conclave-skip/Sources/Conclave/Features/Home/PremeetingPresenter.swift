@@ -114,7 +114,12 @@ final class PremeetingPresenter {
     @ObservationIgnored private var presenceRoomId = ""
     @ObservationIgnored private var presenceTask: Task<Void, Never>? = nil
     @ObservationIgnored private var collisionTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var checkedRoomId = ""
     @ObservationIgnored private var isStarting = false
+    @ObservationIgnored private var nextMeetingCode = ""
+    @ObservationIgnored private var readyRequest: LobbyJoinRequest? = nil
+    @ObservationIgnored private var nameSettleTask: Task<Void, Never>? = nil
+    @ObservationIgnored var nameSettleMillis = 600.0
     @ObservationIgnored private var previewRequested = false
     @ObservationIgnored private var previewHandedOff = false
     @ObservationIgnored private var presenceFetches = 0
@@ -189,7 +194,7 @@ final class PremeetingPresenter {
 
     var presenceFetchCount: Int { presenceFetches }
     var joinRequestCount: Int { joinRequests }
-    var isStartInFlight: Bool { collisionTask != nil }
+    var isStartInFlight: Bool { isStarting }
     var currentDeviceInputs: LobbyDeviceInputs { device }
 
     var rejoinCommandCount: Int { rejoinCommands }
@@ -366,10 +371,15 @@ final class PremeetingPresenter {
 
     func newMeeting() {
         guard !blockedByUpdate() else { return }
-        let code = generateRoomCode()
-        openOrQueue(PremeetingRouteTarget(routeId: allocateRouteId(), kind: .lobby, intent: .newMeeting, roomId: code,
-                                           title: code, joinMode: .meeting, meetingInviteCode: nil,
-                                           webinarInviteCode: nil, clientId: nil, allowRoomCreation: true))
+        let code = nextMeetingCode.isEmpty ? generateRoomCode() : nextMeetingCode
+        nextMeetingCode = ""
+        openOrQueue(newMeetingTarget(routeId: allocateRouteId(), code: code))
+    }
+
+    private func newMeetingTarget(routeId: Int, code: String) -> PremeetingRouteTarget {
+        PremeetingRouteTarget(routeId: routeId, kind: .lobby, intent: .newMeeting, roomId: code,
+                              title: code, joinMode: .meeting, meetingInviteCode: nil,
+                              webinarInviteCode: nil, clientId: nil, allowRoomCreation: true)
     }
 
     func openJoinSheet() {
@@ -636,6 +646,7 @@ final class PremeetingPresenter {
         let capped = DisplayNamePolicy.capped(name)
         guard capped != guestNameDraft else { return }
         guestNameDraft = capped
+        waitForNameToSettle()
         refreshLobby()
     }
 
@@ -673,16 +684,22 @@ final class PremeetingPresenter {
             return
         }
         guard primaryReason(for: target) == .none else { return }
-        if target.intent == .newMeeting && lobbyHooks?.fetchPresence != nil {
+        CallEntryTiming.shared.tapped()
+        if target.intent == .newMeeting && lobbyHooks?.fetchPresence != nil && checkedRoomId != target.roomId {
             isStarting = true
-            let routeId = target.routeId
-            collisionTask = Task { @MainActor [weak self] in
-                await self?.runCollisionCheck(routeId: routeId)
-            }
+            checkNewCode(target)
             refreshLobby()
             return
         }
         submitJoin(target)
+    }
+
+    private func checkNewCode(_ target: PremeetingRouteTarget) {
+        guard target.intent == .newMeeting, collisionTask == nil, lobbyHooks?.fetchPresence != nil else { return }
+        let routeId = target.routeId
+        collisionTask = Task { @MainActor [weak self] in
+            await self?.runCollisionCheck(routeId: routeId)
+        }
     }
 
     func retryJoin() {
@@ -1280,6 +1297,7 @@ final class PremeetingPresenter {
         refreshWebinar()
         guard let target = topLobbyTarget() else {
             clearLobby()
+            refreshReadiness()
             return
         }
         if target.routeId != lobbyRouteId {
@@ -1356,6 +1374,72 @@ final class PremeetingPresenter {
         refreshAudioSnapshot()
         updatePresencePolling()
         updatePreviewDemand()
+        refreshReadiness()
+    }
+
+    func screenTouched() {
+        nameSettleTask?.cancel()
+        nameSettleTask = nil
+        readyRequest = requestAPressWouldSend()
+        guard let readyRequest else { return }
+        lobbyHooks?.getReady?(readyRequest)
+    }
+
+    func networkPathChanged() {
+        guard readyRequest != nil else { return }
+        readyRequest = nil
+        lobbyHooks?.getReady?(nil)
+        refreshReadiness()
+    }
+
+    func refreshReadiness() {
+        guard let getReady = lobbyHooks?.getReady, !isStarting else { return }
+        let next = nameSettleTask == nil ? requestAPressWouldSend() : nil
+        guard next != readyRequest else { return }
+        readyRequest = next
+        getReady(next)
+    }
+
+    private func waitForNameToSettle() {
+        nameSettleTask?.cancel()
+        let delay = UInt64(nameSettleMillis * 1_000_000.0)
+        nameSettleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled, let self else { return }
+            self.nameSettleTask = nil
+            self.refreshReadiness()
+        }
+    }
+
+    private func requestAPressWouldSend() -> LobbyJoinRequest? {
+        guard lobbyHooks?.getReady != nil, inputs.isAppActive, !inputs.isNetworkOffline, !inputs.updateRequired,
+              !inputs.isSigningIn, root.root == .premeeting, !root.showsOutcome else { return nil }
+        if path.isEmpty {
+            guard inputs.phase == .home else { return nil }
+            if nextMeetingCode.isEmpty { nextMeetingCode = generateRoomCode() }
+            return joinRequest(for: newMeetingTarget(routeId: 0, code: nextMeetingCode),
+                               guestName: DisplayNamePolicy.capped(inputs.accountName))
+        }
+        guard let target = topLobbyTarget() else { return nil }
+        let mode = root.lobbyMode ?? LobbyMode.editing
+        let usesLastCall = target.intent == .rejoin && canRejoin(roomId: target.roomId)
+        guard mode == .editing || mode == .failed, target.intent != .promotion, target.intent != .resume, !usesLastCall,
+              target.joinMode == .meeting else { return nil }
+        return joinRequest(for: target, guestName: guestNameDraft)
+    }
+
+    private func joinRequest(for target: PremeetingRouteTarget, guestName: String) -> LobbyJoinRequest? {
+        LobbyJoinCoordinator.makeRequest(
+            target: target,
+            isSignedIn: inputs.isSignedIn,
+            accountName: inputs.accountName,
+            guestName: guestName,
+            enteredInviteCode: inviteCodeDraft,
+            needsInviteCode: formIssue.needsInviteCode,
+            resolvedClientId: lobbyHooks?.resolvedClientId?() ?? MeetingLinkBuilder.defaultClientId,
+            facing: device.isFrontCamera ? LocalCameraFacing.front : LocalCameraFacing.back,
+            audioOnly: videoIntent == .audioOnly
+        )
     }
 
     private func primaryReason(for target: PremeetingRouteTarget) -> LobbyPrimaryReason {
@@ -1388,6 +1472,7 @@ final class PremeetingPresenter {
         presenceCount = nil
         presenceRoomId = ""
         isStarting = false
+        checkNewCode(target)
     }
 
     private func clearLobby() {
@@ -1411,6 +1496,8 @@ final class PremeetingPresenter {
         stopPresencePolling()
         collisionTask?.cancel()
         collisionTask = nil
+        nameSettleTask?.cancel()
+        nameSettleTask = nil
         cancelSlowNotice()
         slowNoticeShown = false
     }
@@ -1593,6 +1680,7 @@ final class PremeetingPresenter {
             if Task.isCancelled { return }
             if count == nil || count == 0 {
                 available = true
+                checkedRoomId = target.roomId
                 break
             }
             guard LobbyCollisionPolicy.shouldRegenerate(count: count, attempt: attempt) else { break }
@@ -1601,6 +1689,7 @@ final class PremeetingPresenter {
         }
         if Task.isCancelled { return }
         collisionTask = nil
+        guard isStarting else { return }
         isStarting = false
         guard let target = self.target(forRoute: routeId), topLobbyTarget()?.routeId == routeId else {
             refreshLobby()
@@ -1634,18 +1723,7 @@ final class PremeetingPresenter {
     }
 
     private func submitJoin(_ target: PremeetingRouteTarget) {
-        let request = LobbyJoinCoordinator.makeRequest(
-            target: target,
-            isSignedIn: inputs.isSignedIn,
-            accountName: inputs.accountName,
-            guestName: guestNameDraft,
-            enteredInviteCode: inviteCodeDraft,
-            needsInviteCode: formIssue.needsInviteCode,
-            resolvedClientId: lobbyHooks?.resolvedClientId?() ?? MeetingLinkBuilder.defaultClientId,
-            facing: device.isFrontCamera ? LocalCameraFacing.front : LocalCameraFacing.back,
-            audioOnly: videoIntent == .audioOnly
-        )
-        guard let request else {
+        guard let request = joinRequest(for: target, guestName: guestNameDraft) else {
             refreshLobby()
             return
         }

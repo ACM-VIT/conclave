@@ -65,6 +65,24 @@ final class RejoinHarness {
         return true
     }
 
+    func answerJoins(existingProducers: [ProducerInfo] = []) {
+        media.isConfigured = false
+        viewModel.socketManager.testProducers = existingProducers
+        viewModel.testJoinResponse = JoinRoomResponse(
+            rtpCapabilities: RtpCapabilities(codecs: nil, headerExtensions: nil),
+            existingProducers: existingProducers,
+            status: "joined",
+            roomId: "room-a"
+        )
+    }
+
+    func joinAnswered(muted: Bool = true, cameraOff: Bool = true) async -> Bool {
+        viewModel.state.isMuted = muted
+        viewModel.state.isCameraOff = cameraOff
+        viewModel.joinRoom(roomId: "room-a", displayName: "Local User", clientId: "test-client")
+        return await settle { self.viewModel.state.connectionState == .joined }
+    }
+
     func joinWithPausedCameraProducer() async -> Bool {
         guard await join(cameraOff: false), media.hasLocalVideoProducer else { return false }
         viewModel.state.connectionState = .reconnecting

@@ -254,9 +254,8 @@ struct ENT5EntryTransitionTests {
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 3, lobbyRouteId: 4, width: 320, height: 400))
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 0, lobbyRouteId: 0, width: 320, height: 400))
         #expect(!EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: 3, lobbyRouteId: 3, width: 0, height: 400))
-        #expect(abs(EntryTransitionPolicy.iosRevealDelaySeconds - 0.266) < 0.001)
         #expect(EntryTransitionPolicy.revealDurationMillis == 160)
-        #expect(EntryTransitionPolicy.androidRevealDelayMillis == 220 && EntryTransitionPolicy.androidPremeetingFadeMillis == 120)
+        #expect(EntryTransitionPolicy.androidPremeetingFadeMillis == 120)
         #expect(EntryPresentation.legacyOverlay.armsLegacyOverlay && !EntryPresentation.native.armsLegacyOverlay)
     }
 

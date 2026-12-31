@@ -12,6 +12,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mediasoup.droid.Producer
@@ -167,6 +168,7 @@ class VideoProducerRefreshTests {
         skip.foundation.ProcessInfo.launch(app)
         val media = unsafe.allocateInstance(WebRTCClient::class.java) as WebRTCClient
         useQuietCallAudio(media)
+        useUnansweredTransports(media)
         val lane = SendTransportLane("TestVideoLane")
         val old = (unsafe.allocateInstance(FakeProducer::class.java) as FakeProducer).also { it.fakeId = "$kind-1" }
         val transport = unsafe.allocateInstance(RecordingSendTransport::class.java) as RecordingSendTransport
@@ -292,19 +294,21 @@ class VideoProducerRefreshTests {
         pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-2" }
         changeSettings(call.media, cameraMaxBitrateBps = 1_200_000, screenMaxBitrateBps = 2_500_000)
         pumpMainLooperUntil { (field("videoProducer").get(call.media) as? Producer)?.id == "camera-3" }
+        pumpMainLooperUntil { "signal connect" in events }
 
+        assertEquals(1, events.count { it == "signal connect" })
+        assertTrue(events.indexOf("signal connect") > events.indexOf("silent track disposed"))
         assertEquals(
             listOf(
                 "negotiate audio active=[false]",
                 "silent producer closed",
                 "silent track disposed",
-                "signal connect",
                 "negotiate video active=[true, true, true]",
                 "signal video",
                 "negotiate video active=[true, true, true]",
                 "signal video",
             ),
-            events.toList(),
+            events.filter { it != "signal connect" },
         )
     }
 

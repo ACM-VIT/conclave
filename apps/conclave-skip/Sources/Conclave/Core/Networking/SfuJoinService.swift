@@ -18,18 +18,22 @@ enum AndroidPhysicalDebugURLPolicy {
 struct SfuJoinInfo: Decodable {
     let token: String
     let sfuUrl: String
+    let directSfuUrl: String?
     let iceServers: [SfuIceServer]?
     let minNativeVersion: MinNativeVersionPayload?
 
     enum CodingKeys: String, CodingKey {
         case token
         case sfuUrl
+        case directSfuUrl
         case iceServers
     }
 
-    init(token: String, sfuUrl: String, iceServers: [SfuIceServer]?, minNativeVersion: MinNativeVersionPayload? = nil) {
+    init(token: String, sfuUrl: String, directSfuUrl: String? = nil, iceServers: [SfuIceServer]?,
+         minNativeVersion: MinNativeVersionPayload? = nil) {
         self.token = token
         self.sfuUrl = sfuUrl
+        self.directSfuUrl = directSfuUrl
         self.iceServers = iceServers
         self.minNativeVersion = minNativeVersion
     }
@@ -38,20 +42,31 @@ struct SfuJoinInfo: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.token = try container.decode(String.self, forKey: .token)
         self.sfuUrl = try container.decode(String.self, forKey: .sfuUrl)
+        self.directSfuUrl = try container.decodeIfPresent(String.self, forKey: .directSfuUrl)
         self.iceServers = try container.decodeIfPresent([SfuIceServer].self, forKey: .iceServers)
         self.minNativeVersion = nil
     }
 
     static func decode(_ data: Data) throws -> SfuJoinInfo {
         let decoded = try JSONDecoder().decode(SfuJoinInfo.self, from: data)
-        return SfuJoinInfo(token: decoded.token, sfuUrl: decoded.sfuUrl, iceServers: decoded.iceServers,
-                           minNativeVersion: MinNativeVersionPayload.from(json: data))
+        return SfuJoinInfo(token: decoded.token, sfuUrl: decoded.sfuUrl, directSfuUrl: decoded.directSfuUrl,
+                           iceServers: decoded.iceServers, minNativeVersion: MinNativeVersionPayload.from(json: data))
     }
 
     func iceServersJSONString() -> String? {
         guard let iceServers, !iceServers.isEmpty else { return nil }
         guard let data = try? JSONEncoder().encode(iceServers) else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    @MainActor
+    func opening(isEarly: Bool = false) -> SfuOpening {
+        SfuOpening(
+            url: SfuJoinService.platformReachableURLString(sfuUrl),
+            directURL: directSfuUrl.map { SfuJoinService.platformReachableURLString($0) },
+            token: token,
+            isEarly: isEarly
+        )
     }
 
     func localIdentity(sessionId fallbackSessionId: String) -> SfuJoinIdentity? {
@@ -181,6 +196,7 @@ struct SfuJoinRequest: Encodable {
     let joinMode: JoinMode
     let meetingInviteCode: String?
     let webinarInviteCode: String?
+    let prepare: Bool
 }
 
 struct SfuJoinError: Decodable {
@@ -215,7 +231,8 @@ enum SfuJoinService {
         allowRoomCreation: Bool = false,
         joinMode: JoinMode = .meeting,
         meetingInviteCode: String? = nil,
-        webinarInviteCode: String? = nil
+        webinarInviteCode: String? = nil,
+        prepare: Bool = false
     ) async throws -> SfuJoinInfo {
         var request = URLRequest(url: resolveJoinURL())
         request.httpMethod = "POST"
@@ -238,7 +255,8 @@ enum SfuJoinService {
             allowRoomCreation: allowRoomCreation,
             joinMode: joinMode,
             meetingInviteCode: meetingInviteCode,
-            webinarInviteCode: webinarInviteCode
+            webinarInviteCode: webinarInviteCode,
+            prepare: prepare
         )
 
         let requestBody = try JSONEncoder().encode(payload)

@@ -2,7 +2,6 @@ package conclave.module
 
 import android.os.Handler
 import android.os.Looper
-import io.socket.client.IO
 import io.socket.client.Manager
 import io.socket.client.Socket
 import io.socket.emitter.Emitter
@@ -16,13 +15,14 @@ import skip.lib.ErrorException
 import java.util.Base64
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
 private const val ACK_TIMEOUT_MS = 30_000L
 private const val START_GAME_ACK_TIMEOUT_MS = 45_000L
-private const val CONNECT_TIMEOUT_MS = 15_000L
 private const val MAX_JOIN_ROOM_REDIRECTS = 1
 private const val CLOSE_CONSUMER_MAX_ATTEMPTS = 4
 private const val CLOSE_CONSUMER_RETRY_DELAY_MS = 500L
@@ -354,191 +354,100 @@ internal class SocketIOManager {
     private var pendingResolvedRoomAlias: String? = null
     private var activeAuthToken: String? = null
     private var activeSfuURL: String? = null
-    private var pendingConnectFailure: ((ErrorException) -> Unit)? = null
-    private var connectAttemptSequence = 0L
-    private var pendingConnectAttemptId: Long? = null
+    private var opening: SfuOpening? = null
     private val closeConsumerHandler = Handler(Looper.getMainLooper())
 
-    internal suspend fun connect(sfuURL: String, token: String) {
-        val normalizedToken = token.trim()
-        val normalizedSfuURL = sfuURL.trim()
-
-        if (normalizedToken.isBlank()) {
-            val error = ErrorException("Missing token for SFU connection")
-            connectionError = error
-            onError?.invoke(error)
-            throw error
-        }
-        if (normalizedSfuURL.isBlank()) {
-            val error = ErrorException("Missing SFU URL")
-            connectionError = error
-            onError?.invoke(error)
-            throw error
-        }
-        if (isConnected) {
-            if (activeAuthToken == normalizedToken && activeSfuURL == normalizedSfuURL) {
-                return
-            }
-            disconnect()
-        }
-        if (socket != null || manager != null) {
-            disconnect()
-        }
-
-        activeAuthToken = normalizedToken
-        activeSfuURL = normalizedSfuURL
-        isIntentionalDisconnect = false
-
-        val opts = IO.Options().apply {
-            forceNew = true
-            reconnection = true
-            reconnectionAttempts = 8
-            reconnectionDelay = 1000
-            reconnectionDelayMax = 5000
-            webSocketFactory = SfuWebSocketFactory
-            query = "token=${java.net.URLEncoder.encode(normalizedToken, "UTF-8")}"
-            auth = mapOf("token" to normalizedToken)
-        }
-
-        val socketManager = this
-        val currentSocket = IO.socket(normalizedSfuURL, opts)
-        val currentManager = currentSocket.io()
-        socket = currentSocket
-        manager = currentManager
-        connectAttemptSequence += 1
-        val connectAttemptId = connectAttemptSequence
-        pendingConnectAttemptId = connectAttemptId
-        registerEventHandlers(currentSocket)
-
-        var timedOutCurrentConnect = false
+    internal suspend fun connect(opening: SfuOpening) {
+        disconnect()
+        this.opening = opening
         try {
-            withTimeout(CONNECT_TIMEOUT_MS) {
-                suspendCancellableCoroutine<Unit> { cont ->
-                    var didResume = false
-
-                    fun isCurrentConnectAttempt(): Boolean {
-                        return socketManager.socket === currentSocket &&
-                            socketManager.manager === currentManager &&
-                            pendingConnectAttemptId == connectAttemptId
-                    }
-
-                    fun cleanupFailedConnect() {
-                        val ownsActiveAttempt = isCurrentConnectAttempt()
-                        if (ownsActiveAttempt) {
-                            pendingConnectFailure = null
-                        }
-                        currentSocket.off()
-                        currentManager.off()
-                        currentSocket.disconnect()
-                        if (ownsActiveAttempt) {
-                            socket = null
-                            manager = null
-                            isConnected = false
-                            activeRoomId = null
-                            activeRoomAliases = emptySet()
-                            pendingRoomAliases = emptySet()
-                            pendingResolvedRoomAlias = null
-                            activeAuthToken = null
-                            activeSfuURL = null
-                            pendingConnectAttemptId = null
-                            routerRtpCapabilitiesJson = null
-                        }
-                    }
-
-                    fun fail(error: ErrorException) {
-                        if (didResume) return
-                        didResume = true
-                        cleanupFailedConnect()
-                        cont.resumeWithException(error)
-                    }
-
-                    pendingConnectFailure = { error ->
-                        fail(error)
-                    }
-
-                    cont.invokeOnCancellation {
-                        if (!didResume) {
-                            didResume = true
-                            timedOutCurrentConnect = isCurrentConnectAttempt()
-                            cleanupFailedConnect()
-                        }
-                    }
-
-                    currentSocket.on(Socket.EVENT_CONNECT, Emitter.Listener {
-                        if (socketManager.socket !== currentSocket) return@Listener
-                        isConnected = true
-                        connectionError = null
-                        onConnected?.invoke()
-                        if (!didResume) {
-                            didResume = true
-                            if (pendingConnectAttemptId == connectAttemptId) {
-                                pendingConnectFailure = null
-                                pendingConnectAttemptId = null
-                            }
-                            cont.resume(Unit)
-                        }
-                    })
-
-                    currentSocket.on(Socket.EVENT_DISCONNECT, Emitter.Listener { args ->
-                        if (socketManager.socket !== currentSocket) return@Listener
-                        isConnected = false
-                        val reason = args.firstOrNull()?.toString()
-                        if (!isIntentionalDisconnect) {
-                            onDisconnected?.invoke(reason)
-                        }
-                        if (!didResume) {
-                            val suffix = reason?.let { ": $it" } ?: ""
-                            fail(ErrorException("Socket disconnected before connection completed$suffix"))
-                        }
-                    })
-
-                    currentManager.on(Manager.EVENT_ERROR, Emitter.Listener { args ->
-                        if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Socket error"))
-                        connectionError = error
-                        onError?.invoke(error)
-                        fail(error)
-                    })
-
-                    currentSocket.on(Socket.EVENT_CONNECT_ERROR, Emitter.Listener { args ->
-                        if (socketManager.socket !== currentSocket) return@Listener
-                        val refusedByServer = args.firstOrNull() !is Throwable
-                        val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Connection error"))
-                        connectionError = error
-                        onError?.invoke(error)
-                        if (didResume && refusedByServer && !isIntentionalDisconnect) {
-                            onReconnectFailed?.invoke()
-                        }
-                        fail(error)
-                    })
-
-                    currentManager.on(Manager.EVENT_RECONNECT_FAILED, Emitter.Listener {
-                        if (socketManager.socket !== currentSocket || socketManager.manager !== currentManager) return@Listener
-                        if (didResume && !isIntentionalDisconnect) {
-                            onReconnectFailed?.invoke()
-                        }
-                    })
-
-                    currentSocket.connect()
-                }
+            val link = opening.open()
+            if (this.opening !== opening) {
+                link.close()
+                throw SfuConnectionError.closed
             }
-        } catch (_: TimeoutCancellationException) {
-            val error = ErrorException("Timed out waiting for SFU connection")
-            if (timedOutCurrentConnect ||
-                (socket === currentSocket && manager === currentManager && pendingConnectAttemptId == connectAttemptId)
-            ) {
-                connectionError = error
-                onError?.invoke(error)
+            adopt(link)
+        } catch (error: Throwable) {
+            if (this.opening === opening) {
+                this.opening = null
+                val failure = error.aserror()
+                connectionError = failure
+                onError?.invoke(failure)
             }
             throw error
         }
     }
 
+    internal fun adopt(link: SfuLink) {
+        opening = null
+        disconnect()
+        if (!link.isOpen) throw SfuConnectionError.closed
+        link.handOver()
+        val currentSocket = link.socket
+        val currentManager = link.manager
+        activeAuthToken = link.token
+        activeSfuURL = link.route.url
+        isIntentionalDisconnect = false
+        socket = currentSocket
+        manager = currentManager
+        registerEventHandlers(currentSocket)
+        watchConnection(currentSocket, currentManager)
+        if (!currentSocket.connected()) {
+            disconnect()
+            throw SfuConnectionError.closed
+        }
+        isConnected = true
+        connectionError = null
+        onConnected?.invoke()
+    }
+
+    private fun watchConnection(currentSocket: Socket, currentManager: Manager) {
+        currentSocket.on(Socket.EVENT_CONNECT, Emitter.Listener {
+            if (socket !== currentSocket) return@Listener
+            isConnected = true
+            connectionError = null
+            onConnected?.invoke()
+        })
+
+        currentSocket.on(Socket.EVENT_DISCONNECT, Emitter.Listener { args ->
+            if (socket !== currentSocket) return@Listener
+            isConnected = false
+            if (!isIntentionalDisconnect) {
+                onDisconnected?.invoke(args.firstOrNull()?.toString())
+            }
+        })
+
+        currentManager.on(Manager.EVENT_ERROR, Emitter.Listener { args ->
+            if (socket !== currentSocket || manager !== currentManager) return@Listener
+            val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Socket error"))
+            connectionError = error
+            onError?.invoke(error)
+        })
+
+        currentSocket.on(Socket.EVENT_CONNECT_ERROR, Emitter.Listener { args ->
+            if (socket !== currentSocket) return@Listener
+            val refusedByServer = args.firstOrNull() !is Throwable
+            val error = ErrorException(socketClientErrorMessage(args.firstOrNull(), "Connection error"))
+            connectionError = error
+            onError?.invoke(error)
+            if (refusedByServer && !isIntentionalDisconnect) {
+                onReconnectFailed?.invoke()
+            }
+        })
+
+        currentManager.on(Manager.EVENT_RECONNECT_FAILED, Emitter.Listener {
+            if (socket !== currentSocket || manager !== currentManager) return@Listener
+            if (!isIntentionalDisconnect) {
+                onReconnectFailed?.invoke()
+            }
+        })
+    }
+
     internal fun disconnect() {
         isIntentionalDisconnect = true
-        pendingConnectFailure?.invoke(ErrorException("Socket disconnected before connection completed"))
-        pendingConnectFailure = null
-        pendingConnectAttemptId = null
+        val abandoned = opening
+        opening = null
+        abandoned?.cancel()
         val socketToDisconnect = socket
         socketToDisconnect?.disconnect()
         socketToDisconnect?.off()
@@ -562,7 +471,9 @@ internal class SocketIOManager {
         displayName: String?,
         meetingInviteCode: String? = null,
         webinarInviteCode: String? = null,
-        roomRecoveryPass: String? = null
+        roomRecoveryPass: String? = null,
+        transports: JoinTransportsRequest? = null,
+        answerWithinSeconds: Int = 30
     ): JoinRoomResponse {
         val request = JoinRoomRequest(
             roomId = roomId,
@@ -570,13 +481,14 @@ internal class SocketIOManager {
             displayName = displayName,
             webinarInviteCode = webinarInviteCode,
             meetingInviteCode = meetingInviteCode,
-            roomRecoveryPass = roomRecoveryPass
+            roomRecoveryPass = roomRecoveryPass,
+            transports = transports
         )
 
         var followedRedirects = 0
         while (true) {
             try {
-                return joinRoomOnce(request, roomId)
+                return joinRoomOnce(request, roomId, if (followedRedirects == 0) answerWithinSeconds * 1000L else ACK_TIMEOUT_MS)
             } catch (redirect: JoinRoomRedirectException) {
                 if (followedRedirects >= MAX_JOIN_ROOM_REDIRECTS) {
                     throw ErrorException(redirect.message ?: "Room is hosted by another SFU instance.")
@@ -586,12 +498,12 @@ internal class SocketIOManager {
                 followedRedirects += 1
                 val redirectedURL = SfuJoinService.platformReachableURLString(redirect.redirectUrl)
                 disconnect()
-                connect(redirectedURL, token)
+                connect(SfuOpening(url = redirectedURL, token = token))
             }
         }
     }
 
-    private suspend fun joinRoomOnce(request: JoinRoomRequest, requestedRoomId: String): JoinRoomResponse {
+    private suspend fun joinRoomOnce(request: JoinRoomRequest, requestedRoomId: String, timeoutMs: Long): JoinRoomResponse {
         activeRoomId = null
         activeRoomAliases = emptySet()
         pendingRoomAliases = roomAliasSet(requestedRoomId = requestedRoomId, resolvedRoomId = null)
@@ -599,8 +511,8 @@ internal class SocketIOManager {
         routerRtpCapabilitiesJson = null
 
         try {
-            val data = emitAllowingServerError(SocketEvent.joinRoom, request)
-            val errorObject = jsonObject(dataToString(data))
+            val data = emitAllowingServerError(SocketEvent.joinRoom, request, timeoutMs)
+            val errorObject = withContext(Dispatchers.Default) { jsonObject(dataToString(data)) }
             val errorMessage = errorObject?.let { stringField(it, "error") }
             if (errorMessage != null) {
                 pendingRoomAliases = emptySet()
@@ -612,8 +524,11 @@ internal class SocketIOManager {
                 throw ErrorException(errorMessage)
             }
 
-            extractRawObjectField(data, "rtpCapabilities")?.let { routerRtpCapabilitiesJson = it }
-            val response = decodeJoinRoomResponse(data)
+            val (rtpCapabilitiesJson, response) = withContext(Dispatchers.Default) {
+                extractRawObjectField(data, "rtpCapabilities") to
+                    decodeJoinRoomResponse(data, transports = extractRawObjectField(data, "transports"))
+            }
+            rtpCapabilitiesJson?.let { routerRtpCapabilitiesJson = it }
             val resolvedRoomId = response.roomId ?: requestedRoomId
             if (response.status == "waiting") {
                 activeRoomId = null
@@ -669,9 +584,11 @@ internal class SocketIOManager {
         type: ProducerType,
         paused: Boolean,
         webcamReceiverCapacityTransition: WebcamReceiverCapacityTransition? = null,
+        reservedProducerId: String? = null,
     ): String {
         val request = JSONObject()
         request.put("transportId", transportId)
+        reservedProducerId?.let { request.put("producerId", it) }
         request.put("kind", kind)
         request.put("rtpParameters", JSONObject(rtpParametersJson))
         val appData = JSONObject()
@@ -1771,11 +1688,11 @@ internal class SocketIOManager {
         }
     }
 
-    private suspend fun emitAllowingServerError(event: String, payload: Any): Data {
+    private suspend fun emitAllowingServerError(event: String, payload: Any, timeoutMs: Long = ACK_TIMEOUT_MS): Data {
         val socket = socket ?: throw ErrorException("Socket not connected")
         val socketPayload = toSocketPayload(payload)
 
-        return withAckTimeout(event) {
+        return withAckTimeout(event, timeoutMs) {
             suspendCancellableCoroutine { cont ->
                 socket.emit(event, socketPayload, object : io.socket.client.Ack {
                     override fun call(vararg args: Any?) {
@@ -2663,7 +2580,16 @@ internal class SocketIOManager {
         )
     }
 
-    private fun decodeJoinRoomResponse(data: Data): JoinRoomResponse {
+    private fun decodeJoinTransports(json: String?): JoinTransports? {
+        if (json == null) return null
+        return try {
+            JSONDecoder().decode(JoinTransports::class, from = Data(json.toByteArray()))
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun decodeJoinRoomResponse(data: Data, transports: String?): JoinRoomResponse {
         val obj = dataObject(data) ?: throw ErrorException("Invalid joinRoom acknowledgement.")
         val producers = mutableListOf<ProducerInfo>()
         val rawProducers = jsonArrayField(obj, "existingProducers") ?: JSONArray()
@@ -2709,7 +2635,8 @@ internal class SocketIOManager {
 
             webinarQaEnabled = boolField(obj, "webinarQaEnabled"),
             displayNameSnapshot = displayNameSnapshot,
-            roomRecoveryPass = obj.opt("roomRecoveryPass") as? String
+            roomRecoveryPass = obj.opt("roomRecoveryPass") as? String,
+            transports = decodeJoinTransports(transports)
         )
     }
 

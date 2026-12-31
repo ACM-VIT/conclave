@@ -2048,7 +2048,8 @@ final class ConclaveTests: XCTestCase {
             allowRoomCreation: false,
             joinMode: JoinMode.meeting,
             meetingInviteCode: nil,
-            webinarInviteCode: nil
+            webinarInviteCode: nil,
+            prepare: false
         )
 
         let body = try XCTUnwrap(

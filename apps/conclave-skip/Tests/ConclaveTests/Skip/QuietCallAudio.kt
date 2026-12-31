@@ -2,9 +2,11 @@ package conclave.module
 
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Mutex
 import org.robolectric.RuntimeEnvironment
 
 private object NobodyListening : CallAudioRouterListener {
@@ -33,4 +35,15 @@ internal fun useQuietCallAudio(media: WebRTCClient) {
     set("lastAppliedAudioRouteSignature", "settled")
     set("microphoneLevel", LatestReading<Double>(scope))
     set("audioLevels", LatestReading<skip.lib.Dictionary<String, Double>>(scope))
+}
+
+internal fun useUnansweredTransports(media: WebRTCClient) {
+    fun set(name: String, value: Any) =
+        WebRTCClient::class.java.getDeclaredField(name).apply { isAccessible = true }.set(media, value)
+
+    set("transportConnectScope", CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()))
+    set("sendTransportCreation", Mutex())
+    set("receiveTransportCreation", Mutex())
+    set("transportConnects", ConcurrentHashMap<String, Any>())
+    set("produceAnswers", ConcurrentHashMap<String, Any>())
 }

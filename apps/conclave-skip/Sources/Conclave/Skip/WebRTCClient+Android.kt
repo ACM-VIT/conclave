@@ -67,9 +67,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -569,6 +572,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             )
         }
     }
+
+    private var openedSendTransportId: String? = null
+
+    internal val isSendRouteOpening: Boolean
+        get() = sendTransportId != null && (audioProducer != null || videoProducer != null) &&
+            openedSendTransportId != sendTransportId
 
     internal fun hasBrokenTransport(): Boolean {
         return transportConnectionStates.values.any { state ->
@@ -1908,7 +1917,21 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var screenSurfaceTextureHelper: SurfaceTextureHelper? = null
     private var screenVideoTrack: VideoTrack? = null
 
-    internal fun configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) {
+    private var joinTransports: JoinTransports? = null
+    private val transportConnects = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
+    private val produceAnswers = ConcurrentHashMap<String, CompletableDeferred<Throwable?>>()
+
+    private fun forgetTransportSignals() {
+        transportConnects.clear()
+        produceAnswers.clear()
+    }
+
+    internal fun configure(
+        socketManager: SocketIOManager,
+        rtpCapabilities: RtpCapabilities,
+        iceServersJSON: String?,
+        joinTransports: JoinTransports? = null,
+    ) {
         val startedAt = System.nanoTime()
         configurationGeneration += 1
         endCameraWaits()
@@ -1918,7 +1941,11 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         activeConsumerResetRoomId = null
         activeConsumerResetLifecycleGeneration = null
         resetWebcamTopologyControl()
+        sendTransportCreation = Mutex()
+        receiveTransportCreation = Mutex()
         this.socketManager = socketManager
+        this.joinTransports = joinTransports
+        forgetTransportSignals()
         this.serverRtpCapabilities = rtpCapabilities
         this.runtimeIceServersJSON = iceServersJSON?.trim()?.takeIf { it.isNotEmpty() }
         disposeRetiredTransportsIfIdle()
@@ -1989,8 +2016,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     internal suspend fun createTransports() {
         val startedAt = System.nanoTime()
-        createSendTransportIfNeeded()
-        createReceiveTransport()
+        coroutineScope {
+            launch { createSendTransportIfNeeded() }
+            launch { createReceiveTransport() }
+        }
         NativePerformanceDiagnostics.timingAlways("webrtc_create_transports_total", startedAt)
     }
 
@@ -1998,7 +2027,24 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         createReceiveTransportIfNeeded()
     }
 
-    private suspend fun createSendTransportIfNeeded() {
+    internal suspend fun confirmTransports() {
+        val generation = configurationGeneration
+        for (transportId in listOfNotNull(sendTransportId, receiveTransportId)) {
+            if (transportConnects[transportId]?.await() != false) continue
+            ensureCurrentConfiguration(generation)
+            throw ErrorException("SFU did not accept a transport connection")
+        }
+    }
+
+    private var sendTransportCreation = Mutex()
+    private var receiveTransportCreation = Mutex()
+
+    private suspend fun createSendTransportIfNeeded() = sendTransportCreation.withLock { openSendTransportIfNeeded() }
+
+    private suspend fun createReceiveTransportIfNeeded() =
+        receiveTransportCreation.withLock { openReceiveTransportIfNeeded() }
+
+    private suspend fun openSendTransportIfNeeded() {
         val existing = sendTransport
         if (existing != null && !existing.isClosed && sendTransportId != null) {
             return
@@ -2011,7 +2057,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val generation = configurationGeneration
 
         val producerRequestStartedAt = System.nanoTime()
-        val producerTransportParams = socket.createProducerTransport()
+        val offered = joinTransports
+        joinTransports = offered?.let { JoinTransports(producer = null, consumer = it.consumer) }
+        val producerTransportParams = offered?.producer ?: socket.createProducerTransport()
         NativePerformanceDiagnostics.timingAlways("webrtc_create_producer_transport_ack", producerRequestStartedAt)
         if (generation != configurationGeneration) {
             throw ErrorException("WebRTC session was replaced")
@@ -2023,7 +2071,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val producerIceCandidates = encodeJSONString(producerTransportParams.iceCandidates)
         val producerDtlsParameters = encodeJSONString(producerTransportParams.dtlsParameters)
 
-        val session = SendSessionListener(socket)
+        val session = SendSessionListener(socket, producerTransportParams.producerIds)
         val nextSendTransport = try {
             createTransport(generation) {
                 if (peerConnectionOptions != null) {
@@ -2062,7 +2110,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         NativePerformanceDiagnostics.timingAlways("webrtc_create_send_transport_total", startedAt)
     }
 
-    private suspend fun createReceiveTransportIfNeeded() {
+    private suspend fun openReceiveTransportIfNeeded() {
         val existing = receiveTransport
         if (existing != null && !existing.isClosed && receiveTransportId != null) {
             return
@@ -2075,7 +2123,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val generation = configurationGeneration
 
         val consumerRequestStartedAt = System.nanoTime()
-        val consumerTransportParams = socket.createConsumerTransport()
+        val offered = joinTransports
+        joinTransports = offered?.let { JoinTransports(producer = it.producer, consumer = null) }
+        val consumerTransportParams = offered?.consumer ?: socket.createConsumerTransport()
         NativePerformanceDiagnostics.timingAlways("webrtc_create_consumer_transport_ack", consumerRequestStartedAt)
         if (generation != configurationGeneration) {
             throw ErrorException("WebRTC session was replaced")
@@ -2142,6 +2192,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 }.also { producer ->
                     if (lane != null) sendProducerLanes[producer] = lane
                     created = producer
+                    confirmProduce(producer)
                 }
             }
             currentCoroutineContext().ensureActive()
@@ -2388,7 +2439,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             forceUnmuteMicrophoneCapture()
             applyLocalAudioCaptureState(true)
             scheduleLocalAudioCaptureReassertion(true)
-            markMicrophoneProducerUnmuted(producer.id, "audio start")
 
             if (localAudioMuteIntentGeneration == muteIntentGeneration && audioProducer === producer) {
                 notifyLocalAudioEnabled(true)
@@ -2958,24 +3008,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
         telemetryDuringConsumerCreation.remove(response.id)?.let(::applyConsumerTelemetry)
 
-        if (
-            visibility == ConsumerRegistrationVisibility.CURRENT_VISIBLE &&
-            response.kind == "video" &&
-            producerType == ProducerType.webcam.rawValue
-        ) {
-            val initialPreference = initialWebcamConsumerPreference(
-                preferHighWebcamLayer = preferHighWebcamLayer,
-            )
-            try {
-                socket.setConsumerPreferences(
-                    consumerId = response.id,
-                    spatialLayer = initialPreference.spatialLayer,
-                    temporalLayer = initialPreference.temporalLayer,
-                    requestKeyFrame = false
-                )
-            } catch (_: Throwable) {
-            }
-        }
         try {
             if (
                 configurationGeneration != consumeConfigurationGeneration ||
@@ -4089,6 +4121,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         } catch (error: Throwable) {
             debugLog("[WebRTC] Failed to confirm microphone producer unmuted after ${reason}: ${error}")
         }
+    }
+
+    private suspend fun confirmProduce(producer: Producer) {
+        val refusal = produceAnswers.remove(producer.id)?.await() ?: return
+        closeSendProducer(producer)
+        throw ErrorException("SFU did not acknowledge the producer: ${refusal.message}")
     }
 
     private fun requireRegisteredProducer(producer: Producer, label: String): Producer {
@@ -5307,6 +5345,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         deviceLoadJob?.cancel()
         deviceLoadJob = null
         endSendSession()
+        forgetTransportSignals()
         plannedConsumerResetCandidates.clear()
         val consumerResetJob = plannedConsumerResetCoordinatorJob
         consumerResetJob?.cancel()
@@ -7115,15 +7154,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     override fun onConnect(transport: Transport, dtlsParameters: String) {
         val transportId = transport.id
-        val params = decodeJSONString<DtlsParameters>(dtlsParameters, allowFailure = true) ?: return
-        transportConnectScope.launch {
-            if (transportId != receiveTransportId) return@launch
-            val socket = socketManager ?: return@launch
-            try {
-                socket.connectConsumerTransport(transportId, params)
-            } catch (error: Throwable) {
-                debugLog("[WebRTC] Transport connect failed for ${transportId}: ${error}")
-            }
+        signalConnect(transportId, dtlsParameters, ended = null) { params ->
+            if (transportId == receiveTransportId) socketManager?.connectConsumerTransport(transportId, params)
         }
     }
 
@@ -7133,20 +7165,38 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         socket: SocketIOManager,
         ended: CompletableDeferred<Unit>,
     ) {
-        val params = decodeJSONString<DtlsParameters>(dtlsParameters, allowFailure = true) ?: return
         val transportId = transport.id
-        val connect: suspend () -> Unit = {
+        signalConnect(transportId, dtlsParameters, ended) { params ->
+            unlessSessionEnds(ended) { socket.connectProducerTransport(transportId, params) }
+        }
+    }
+
+    private fun signalConnect(
+        transportId: String,
+        dtlsParameters: String,
+        ended: CompletableDeferred<Unit>?,
+        connect: suspend (DtlsParameters) -> Unit,
+    ) {
+        val params = decodeJSONString<DtlsParameters>(dtlsParameters, allowFailure = true) ?: return
+        val accepted = CompletableDeferred<Boolean>()
+        transportConnects[transportId] = accepted
+        transportConnectScope.launch {
             try {
-                unlessSessionEnds(ended) { socket.connectProducerTransport(transportId, params) }
+                connect(params)
+                accepted.complete(true)
             } catch (error: Throwable) {
                 debugLog("[WebRTC] Transport connect failed for ${transportId}: ${error}")
+                accepted.complete(false)
+                if (ended?.isCompleted != true) reportRefusedConnect(transportId)
             }
         }
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            transportConnectScope.launch(start = CoroutineStart.UNDISPATCHED) { connect() }
-            return
+    }
+
+    private fun reportRefusedConnect(transportId: String) {
+        when (transportId) {
+            sendTransportId -> onTransportConnectionStateChanged?.invoke("producer", "refused")
+            receiveTransportId -> onTransportConnectionStateChanged?.invoke("consumer", "refused")
         }
-        runBlocking { connect() }
     }
 
     override fun onConnectionStateChange(transport: Transport, connectionState: String) {
@@ -7159,6 +7209,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 else -> return@post
             }
             transportConnectionStates[transportId] = stateName
+            if (transportKind == "producer" && (stateName == "connected" || stateName == "completed")) {
+                openedSendTransportId = transportId
+            }
             onTransportConnectionStateChanged?.invoke(transportKind, stateName)
         }
     }
@@ -7171,7 +7224,13 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
      * and one waiting on an ack stops waiting, so the closes run and the recorder stops without any ack. A callback
      * never reaches a later session's socket.
      */
-    internal inner class SendSessionListener(private val socket: SocketIOManager) : SendTransport.Listener {
+    internal inner class SendSessionListener(
+        private val socket: SocketIOManager,
+        reserved: ReservedProducerIds? = null,
+    ) : SendTransport.Listener {
+        private val reservedIds = ConcurrentHashMap(
+            if (reserved == null) emptyMap() else mapOf("audio" to reserved.audio, "video" to reserved.video)
+        )
         val ended = CompletableDeferred<Unit>()
         @Volatile private var firstNegotiatedKind: String? = null
         private var isNegotiatingSilentAudio = false
@@ -7233,7 +7292,24 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             if (ended.isCompleted) return ""
             if (firstNegotiatedKind == null) firstNegotiatedKind = kind
             if (isNegotiatingSilentAudio) return SILENT_AUDIO_ID
-            return produceSignal(transport, kind, rtpParameters, appData, socket, ended)
+            val details = decodeJSONString<ProducerAppData>(appData, allowFailure = true)
+            val type = ProducerType(rawValue = details?.type ?: "webcam") ?: ProducerType.webcam
+            val signal = ProduceSignal(transport.id, kind, rtpParameters, type, details)
+            val reservedId = if (type == ProducerType.webcam) reservedIds.remove(kind) else null
+            if (reservedId == null) return awaitProduceSignal(signal, socket, ended)
+            val answer = CompletableDeferred<Throwable?>()
+            produceAnswers[reservedId] = answer
+            transportConnectScope.launch {
+                answer.complete(
+                    try {
+                        sendProduceSignal(signal, socket, ended, reservedId)
+                        null
+                    } catch (error: Throwable) {
+                        error
+                    }
+                )
+            }
+            return reservedId
         }
 
         override fun onProduceData(
@@ -7267,39 +7343,51 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
     }
 
-    private fun produceSignal(
-        transport: Transport,
-        kind: String,
-        rtpParameters: String,
-        appData: String,
+    private class ProduceSignal(
+        val transportId: String,
+        val kind: String,
+        val rtpParameters: String,
+        val type: ProducerType,
+        val details: ProducerAppData?,
+    )
+
+    private suspend fun sendProduceSignal(
+        signal: ProduceSignal,
+        socket: SocketIOManager,
+        ended: CompletableDeferred<Unit>,
+        reservedId: String?,
+    ): String = try {
+        unlessSessionEnds(ended) {
+            socket.produceRaw(
+                transportId = signal.transportId,
+                kind = signal.kind,
+                rtpParametersJson = signal.rtpParameters,
+                type = signal.type,
+                paused = signal.details?.paused ?: false,
+                webcamReceiverCapacityTransition = signal.details?.webcamReceiverCapacityTransition,
+                reservedProducerId = reservedId,
+            )
+        }
+    } catch (error: Throwable) {
+        if (signal.kind == "video" && signal.type == ProducerType.webcam) {
+            lastWebcamProducerSignalingError = error
+        } else if (signal.kind == "video" && signal.type == ProducerType.screen) {
+            lastScreenProducerSignalingError = error
+        }
+        debugLog("[WebRTC] Produce failed: ${error}")
+        throw error
+    }
+
+    private fun awaitProduceSignal(
+        signal: ProduceSignal,
         socket: SocketIOManager,
         ended: CompletableDeferred<Unit>,
     ): String {
+        if (signal.kind == "video" && signal.type == ProducerType.screen) screenProduceSignalCount += 1
         return runBlocking {
             try {
-                val appDataPayload = decodeJSONString<ProducerAppData>(appData, allowFailure = true)
-                val type = ProducerType(rawValue = appDataPayload?.type ?: "webcam") ?: ProducerType.webcam
-                if (kind == "video" && type == ProducerType.screen) {
-                    screenProduceSignalCount += 1
-                }
-                unlessSessionEnds(ended) {
-                    socket.produceRaw(
-                        transportId = transport.id,
-                        kind = kind,
-                        rtpParametersJson = rtpParameters,
-                        type = type,
-                        paused = appDataPayload?.paused ?: false,
-                        webcamReceiverCapacityTransition = appDataPayload?.webcamReceiverCapacityTransition,
-                    )
-                }
-            } catch (t: Throwable) {
-                val appDataPayload = decodeJSONString<ProducerAppData>(appData, allowFailure = true)
-                if (kind == "video" && appDataPayload?.type == ProducerType.webcam.rawValue) {
-                    lastWebcamProducerSignalingError = t
-                } else if (kind == "video" && appDataPayload?.type == ProducerType.screen.rawValue) {
-                    lastScreenProducerSignalingError = t
-                }
-                debugLog("[WebRTC] Produce failed: ${t}")
+                sendProduceSignal(signal, socket, ended, reservedId = null)
+            } catch (_: Throwable) {
                 ""
             }
         }
