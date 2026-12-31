@@ -45,7 +45,11 @@ const answers: Record<string, Answer> = {
 
 export const startFakeKitesurf = async (
     t: { after: (cleanUp: () => void) => void },
-    { chromeEndpoint, overrides = {} }: { chromeEndpoint?: string; overrides?: Record<string, Answer> } = {},
+    {
+        chromeEndpoint,
+        overrides = {},
+        timeoutMs = 1_000,
+    }: { chromeEndpoint?: string; overrides?: Record<string, Answer>; timeoutMs?: number } = {},
 ) => {
     const http = createServer((req, res) => {
         requests.push({
@@ -64,6 +68,7 @@ export const startFakeKitesurf = async (
     const connections: { path: string; authorization: string | null }[] = [];
     const requests: { method: string; path: string; authorization: string | null }[] = [];
     let sequence = 0;
+    const unanswered = new Set<string>();
     let isRefusing = false;
 
     const answer = (command: Command, socket: WebSocket, isKitesurf: boolean): void => {
@@ -98,6 +103,7 @@ export const startFakeKitesurf = async (
             const text = data.toString();
             const command = JSON.parse(text) as Command;
             commands.push(command);
+            if (unanswered.has(command.method)) return;
             if (!chrome || command.method.startsWith("Kitesurf.") || overrides[command.method]) answer(command, socket, isKitesurf);
             else if (chrome.readyState === WebSocket.OPEN) chrome.send(text);
             else waiting.push(text);
@@ -129,10 +135,13 @@ export const startFakeKitesurf = async (
         drop: () => {
             for (const client of server.clients) client.terminate();
         },
+        ignore: (method: string) => {
+            unanswered.add(method);
+        },
         refuse: (refusing: boolean) => {
             isRefusing = refusing;
         },
-        api: new BrowserRunApi({ accountId: "account-1", apiToken: "secret-token", baseUrl, timeoutMs: 1_000 }),
+        api: new BrowserRunApi({ accountId: "account-1", apiToken: "secret-token", baseUrl, timeoutMs }),
     };
 };
 
