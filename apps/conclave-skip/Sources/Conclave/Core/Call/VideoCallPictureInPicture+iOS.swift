@@ -206,6 +206,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
             _ = stage?.pip.shownVideoKey
             _ = stage?.pip.nextVideoKey
             _ = stage?.pip.isGroup
+            _ = stage?.pip.followsPage
             _ = stage?.frameSizes.revision
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -221,7 +222,8 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         pictures.isGroup = pip.isGroup
         pictures.show(pip.shown, videoKey: pip.shownVideoKey)
         pictures.prepare(pip.next, videoKey: pip.nextVideoKey)
-        pictures.show(page: isWindowUp && pip.shown.isPage ? MeetingViewModel.shared.activitySession.browserPage.surface as? BrowserPageHost : nil)
+        pictures.hold(page: isWindowUp && pip.followsPage ? MeetingViewModel.shared.activitySession.browserPage.surface as? BrowserPageHost : nil,
+                      isShown: pip.shown.isPage)
         overlayState.update(hasPicture: pip.shown.isPage || pictures.shown.hasPicture)
     }
 

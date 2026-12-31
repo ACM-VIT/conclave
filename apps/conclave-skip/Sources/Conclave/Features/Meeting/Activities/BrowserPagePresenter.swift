@@ -461,7 +461,7 @@ final class BrowserPagePresenter {
     }
 
     private func settlePictureTimer() {
-        let waits = isWatching && !hasPicture && inputs.page.status == SharedBrowserStatus.live
+        let waits = isWatching && isOnScreen && !hasPicture && inputs.page.status == SharedBrowserStatus.live
         if !waits {
             pictureTask?.cancel()
             pictureTask = nil

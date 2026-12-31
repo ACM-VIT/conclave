@@ -51,10 +51,11 @@ final class PipPictureStack: UIView {
         setNeedsLayout()
     }
 
-    func show(page next: BrowserPageHost?) {
+    func hold(page next: BrowserPageHost?, isShown: Bool) {
         if page !== next { page?.returnHome() }
         page = next
         pageArea.isHidden = next == nil
+        pageArea.alpha = isShown ? 1 : 0
         next?.float(in: pageArea)
     }
 
@@ -66,13 +67,13 @@ final class PipPictureStack: UIView {
     func clear() {
         shown.clear()
         upcoming.clear()
-        show(page: nil)
+        hold(page: nil, isShown: false)
     }
 
     func stop() {
         shown.stop()
         upcoming.stop()
-        show(page: nil)
+        hold(page: nil, isShown: false)
     }
 
     override func layoutSubviews() {

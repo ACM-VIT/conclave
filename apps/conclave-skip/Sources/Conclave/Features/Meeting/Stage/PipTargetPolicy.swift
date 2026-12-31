@@ -42,7 +42,7 @@ enum PipTargetPolicy {
 
     static func choose(inputs: StageInputs, layout: StageLayoutSnapshot, speakerUserId: String = "",
                        page: PipPage = PipPage.none) -> PipTargetChoice {
-        if page.isDrawn && layout.kind.isActivity && layout.activityKind == ActivityKind.browser.rawValue {
+        if page.isDrawn && hasPage(layout) {
             return PipTargetChoice(slotId: StageSlot.activityId, userId: "", isShare: false)
         }
         let local = inputs.localUserId
@@ -82,6 +82,10 @@ enum PipTargetPolicy {
         }
         if local.isEmpty || inputs.isWebinarAttendee || inputs.participant(local) == nil { return PipTargetChoice.none }
         return PipTargetChoice(slotId: StageSlot.participantId(local), userId: local, isShare: false, isLocal: true)
+    }
+
+    static func hasPage(_ layout: StageLayoutSnapshot) -> Bool {
+        layout.kind.isActivity && layout.activityKind == ActivityKind.browser.rawValue
     }
 
     static func hasPicture(_ choice: PipTargetChoice, inputs: StageInputs) -> Bool {

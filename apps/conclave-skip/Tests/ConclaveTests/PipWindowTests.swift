@@ -267,6 +267,23 @@ struct PipWindowTests {
         #expect(later.pip.shown == mayasShare)
     }
 
+    @Test func theWindowFollowsThePageWhileItReloads() {
+        let rig = Rig(inputs([you, maya, leo], browser: true))
+        let page = PipPage(isDrawn: true, isYours: false, sharerName: "Maya")
+        rig.stage.pageChanged(page, size: RendererFrameSize(width: 1_280, height: 800))
+        #expect(rig.pip.shown.isPage && rig.pip.followsPage)
+        rig.stage.pageChanged(PipPage(isDrawn: false, isYours: false, sharerName: "Maya"), size: RendererFrameSize.zero)
+        #expect(rig.pip.shown == choice("maya") && rig.pip.followsPage)
+
+        rig.pip.setShowing(false)
+        #expect(!rig.pip.followsPage)
+        rig.pip.setShowing(true)
+        var told = 0
+        rig.pip.onTargetsChanged = { told += 1 }
+        rig.stage.apply(inputs([you, maya, leo]))
+        #expect(!rig.pip.followsPage && told == 1, "a page that is closed is no longer received")
+    }
+
     @Test func outsideTheWindowTheTargetFollowsAtOnce() {
         let rig = Rig(isShowing: false)
         rig.talk("leo", from: 1_000, for: 1_000)
@@ -470,6 +487,39 @@ struct PipReceiveTests {
 
         viewModel.callPresence.reportPictureInPicture(active: false, availability: .eligible)
         #expect(await settle { !client.testLastPausesUnseen })
+        clock.finish()
+    }
+
+    @Test func aSharedPageThatDiesInTheWindowIsReceivedUntilItIsBack() async {
+        let viewModel = call()
+        viewModel.state.isBrowserActive = true
+        viewModel.state.browserPage = SharedBrowserPageState(status: .live, title: "Docs", loading: false, canGoBack: false,
+                                                             canGoForward: false, access: .everyone,
+                                                             renderer: String(repeating: "a", count: 64))
+        let page = viewModel.activitySession.browserPage
+        let pip = viewModel.stage.pip
+        #expect(await settle { page.model.isActive })
+        let clock = HandoverClock()
+        page.sleep = { millis in await clock.sleep(Double(millis)) }
+        var watched: [BrowserPageCommand] = []
+        page.onCommand = { watched.append($0) }
+        page.setOnScreen(true)
+        page.heard(#"{"type":"shown","width":1280,"height":800}"#, key: page.model.pageKey)
+        viewModel.callPresence.adapters = CallPresenceAdapters([viewModel.makePictureInPictureStageAdapter()])
+        viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .inCall, roomLabel: "room"))
+        viewModel.callPresence.reportPictureInPicture(active: true, availability: .active)
+        #expect(await settle { pip.isShowing && pip.shown.isPage })
+        page.setOnScreen(false)
+        await clock.ring()
+        #expect(watched == [.watch(1)])
+
+        page.pageEnded(key: page.model.pageKey)
+        #expect(!pip.shown.isPage && watched == [.watch(1), .unwatch, .watch(2)])
+        page.heard(#"{"type":"shown","width":1280,"height":800}"#, key: page.model.pageKey)
+        #expect(pip.shown.isPage && watched.last == .watch(2))
+
+        viewModel.setPipStashed(true)
+        #expect(watched.last == .unwatch)
         clock.finish()
     }
 }

@@ -10457,7 +10457,7 @@ final class MeetingViewModel {
 
     private func keepPageForPictureInPicture() {
         #if !SKIP
-        activitySession.browserPage.setFloating(stage.pip.isShowing && stage.pip.shown.isPage && !isPipStashed)
+        activitySession.browserPage.setFloating(stage.pip.followsPage && !isPipStashed)
         #endif
     }
 

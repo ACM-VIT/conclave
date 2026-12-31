@@ -17,6 +17,7 @@ final class PipWindowPresenter {
     private(set) var isYouMuted = false
     private(set) var asking = PipAsking.none
     private(set) var page = PipPage.none
+    private(set) var followsPage = false
     private(set) var isShowing = false
     private(set) var wantsSharpPicture = false
 
@@ -63,6 +64,7 @@ final class PipWindowPresenter {
         if isYouMuted != nextIsYouMuted { isYouMuted = nextIsYouMuted }
         settle()
         refreshVideoKeys()
+        followPage()
     }
 
     func apply(asking nextAsking: PipAsking) {
@@ -87,6 +89,7 @@ final class PipWindowPresenter {
         if isShowing == showing { return }
         isShowing = showing
         settle()
+        followPage()
     }
 
     func arrive(receiving received: PipArrival) {
@@ -129,6 +132,14 @@ final class PipWindowPresenter {
         if isYouMuted { isYouMuted = false }
         if asking != PipAsking.none { asking = PipAsking.none }
         if page != PipPage.none { page = PipPage.none }
+        if followsPage { followsPage = false }
+    }
+
+    private func followPage() {
+        let follows = isShowing && PipTargetPolicy.hasPage(layout)
+        if followsPage == follows { return }
+        followsPage = follows
+        onTargetsChanged?()
     }
 
     private func settle() {
