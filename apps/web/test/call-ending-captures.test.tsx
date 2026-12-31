@@ -10,6 +10,7 @@ import { useMeetMedia } from "../src/app/hooks/useMeetMedia";
 import { useMeetRefs } from "../src/app/hooks/useMeetRefs";
 import { useMeetSocket } from "../src/app/hooks/useMeetSocket";
 import { useMicTest } from "../src/app/hooks/useMicTest";
+import { onCapturesReturned } from "../src/app/lib/media-captures";
 import { publishIntent, setDeviceOff } from "../src/app/lib/device-intent";
 import { createNoiseCancellationPipeline } from "../src/app/lib/noise-cancellation";
 import { getUserMediaWithTimeout } from "../src/app/lib/media-capture-timeout";
@@ -280,7 +281,7 @@ const createRig = async ({ connect = true, noiseCancellation = false } = {}) => 
     handlers.get("disconnect")?.(...(["transport close"] as never[]));
     await vi.waitFor(() => expect(states).toContain("error"), { timeout: 15_000 });
   };
-  return { rig: () => rig, micTest: () => micTest, dispatch, drop, showEndScreen, unmount };
+  return { rig: () => rig, micTest: () => micTest, dispatch, drop, showEndScreen, states, unmount };
 };
 
 type Ending = [
@@ -503,4 +504,34 @@ it("a reconnect waiting for microphone processing cannot turn a replacement came
   expect(publishIntent(mediaRefs.deviceIntents.get()).isCameraOn).toBe(true);
   expect(mediaRefs.localStreamRef.current?.getVideoTracks()).toEqual([newerCamera]);
   expect(newerCamera.readyState).toBe("live");
+});
+
+it("an entry that gave its camera back to the join card is not picked up again when the network returns", async () => {
+  const returned: MediaStreamTrack[] = [];
+  const stopOwning = onCapturesReturned((tracks) => returned.push(...tracks));
+  try {
+    current = await createRig();
+    const { refs } = current.rig();
+    refs.localStreamRef.current = await getUserMediaWithTimeout(
+      { audio: true, video: true },
+      { label: "Meeting media", timeoutMs: 60000 },
+    );
+    await act(async () => {
+      refs.deviceIntents.dispatch({ type: "set", audio: true, video: true });
+    });
+    joinRefusal = "Guests are not allowed in this meeting.";
+    await act(async () => current!.drop());
+    expect(returned.map((track) => track.kind).sort()).toEqual(["audio", "video"]);
+
+    holdJoins = true;
+    const statesBefore = current.states.length;
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(current.states.slice(statesBefore)).toEqual([]);
+  } finally {
+    stopOwning();
+  }
 });

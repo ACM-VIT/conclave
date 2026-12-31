@@ -13,7 +13,7 @@ import type {
   ConnectionState,
   MeetError,
   Producer,
-  ReconnectRecoveryStatus,
+  ReconnectRecoveryPhase,
   Transport,
   VideoQuality,
 } from "../lib/types";
@@ -45,7 +45,7 @@ const readReport = async (
 export function useCallQualityMetrics({
   connectionState,
   meetError,
-  reconnectRecoveryStatus,
+  reconnectPhase,
   reconnectInFlight,
   admittedAt,
   participantCount,
@@ -56,7 +56,7 @@ export function useCallQualityMetrics({
 }: {
   connectionState: ConnectionState;
   meetError: MeetError | null;
-  reconnectRecoveryStatus: ReconnectRecoveryStatus | null;
+  reconnectPhase: ReconnectRecoveryPhase | null;
   /** The reconnect loop is running (not a redirect between SFUs). */
   reconnectInFlight: boolean;
   /** performance.now() when the server let the user in: joinApproved or an accepted join. */
@@ -75,7 +75,7 @@ export function useCallQualityMetrics({
     }),
   );
 
-  const reconnectGaveUp = reconnectRecoveryStatus?.phase === "failed";
+  const reconnectGaveUp = reconnectPhase === "failed";
   useEffect(() => {
     tracker.onConnectionState(
       {

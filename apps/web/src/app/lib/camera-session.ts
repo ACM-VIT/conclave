@@ -6,6 +6,7 @@ export type CameraSession = {
   own: (track: MediaStreamTrack, origin: MediaStreamTrack) => void;
   originOf: (track: MediaStreamTrack) => MediaStreamTrack | null;
   release: () => void;
+  handOver: (tracks: readonly MediaStreamTrack[]) => void;
   drain: () => void;
 };
 
@@ -80,6 +81,9 @@ export const createCameraSession = ({
     },
     originOf: (track) => owned.get(track)?.origin ?? null,
     release,
+    handOver: (tracks) => {
+      for (const track of tracks) owned.delete(track);
+    },
     drain: () => {
       for (const track of [...owned.keys()]) {
         owned.delete(track);

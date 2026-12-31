@@ -1,6 +1,6 @@
 import { Suspense } from "react";
-import RouteLoadingState from "../../../components/RouteLoadingState";
 import BookingClient from "./booking-client";
+import BookingLoading from "./booking-loading";
 
 type BookingPageProps = {
   params: Promise<{ username: string; eventSlug: string }>;
@@ -8,13 +8,7 @@ type BookingPageProps = {
 
 export default function BookingPage({ params }: BookingPageProps) {
   return (
-    <Suspense
-      fallback={
-        <RouteLoadingState
-          title="Loading scheduler"
-        />
-      }
-    >
+    <Suspense fallback={<BookingLoading />}>
       <BookingContent params={params} />
     </Suspense>
   );

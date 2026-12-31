@@ -92,6 +92,17 @@ describe("the camera session stops a capture only when nothing holds it", () => 
     expect(world.stopped).toEqual(["open"]);
   });
 
+  it.each(HOLDERS)("leaves a %s capture alone once it was handed over", (holder) => {
+    const { world, session } = createWorld();
+    const kept = camera("kept");
+    const other = camera("other");
+    session.admit([kept, other], holder);
+    session.handOver([kept]);
+    session.drain();
+
+    expect(world.stopped).toEqual(["other"]);
+  });
+
   it.each(HOLDERS)("stops a %s capture that lands after the camera was turned off", (holder) => {
     const { world, session } = createWorld();
     world.chosen = false;

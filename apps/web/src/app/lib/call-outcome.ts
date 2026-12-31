@@ -1,5 +1,6 @@
 import type { RejoinMedia } from "./rejoin-intent";
-import type { ReconnectRecoveryStatus } from "./types";
+import { REMOVED_MESSAGE } from "./setup-notice";
+import type { ReconnectRecoveryPhase } from "./types";
 
 export type CallOutcomeKind =
   | "left"
@@ -9,64 +10,110 @@ export type CallOutcomeKind =
   | "removed";
 
 export const reconnectEndedCall = (reconnect: {
-  phase: ReconnectRecoveryStatus["phase"] | undefined;
+  phase: ReconnectRecoveryPhase | null;
   connectionState: string;
   wasInCall: boolean;
   showsOutcome: boolean;
-  recoverable: boolean | undefined;
 }): boolean =>
   reconnect.showsOutcome &&
   reconnect.wasInCall &&
   reconnect.connectionState === "error" &&
-  reconnect.phase === "failed" &&
-  reconnect.recoverable === true;
+  reconnect.phase === "failed";
+
+export interface CallPerson {
+  id: string;
+  name: string;
+  isHost: boolean;
+  isYou: boolean;
+}
 
 export interface CallOutcome {
   kind: CallOutcomeKind;
   roomId: string;
   detail: string | null;
+  hostName: string | null;
+  people: readonly CallPerson[];
   rejoinMedia: RejoinMedia | null;
   durationMs: number | null;
 }
 
-interface CallOutcomePolicy {
+const placeInList = ({ isHost, isYou }: CallPerson): number => (isYou ? 2 : isHost ? 0 : 1);
+
+export const listCallPeople = ({
+  userIds,
+  myUserId,
+  hostUserIds,
+  nameOf,
+}: {
+  userIds: Iterable<string>;
+  myUserId: string;
+  hostUserIds: ReadonlySet<string>;
+  nameOf: (userId: string) => string;
+}): CallPerson[] =>
+  [...new Set([...userIds, myUserId])]
+    .map((id) => ({
+      id,
+      name: nameOf(id),
+      isHost: hostUserIds.has(id),
+      isYou: id === myUserId,
+    }))
+    .sort((left, right) => placeInList(left) - placeInList(right));
+
+export const nameOfEndingHost = (
+  people: readonly CallPerson[],
+  endedBy: string | null,
+): string | null =>
+  (
+    people.find(({ id, isYou }) => id === endedBy && !isYou) ??
+    people.find(({ isHost, isYou }) => isHost && !isYou)
+  )?.name ?? null;
+
+const counted = (count: number, unit: string): string => `${count} ${unit}${count === 1 ? "" : "s"}`;
+
+export const callLength = (durationMs: number): string => {
+  const minutes = Math.floor(durationMs / 60_000);
+  if (minutes < 1) return "Less than a minute";
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return [hours ? counted(hours, "hour") : null, rest ? counted(rest, "minute") : null]
+    .filter(Boolean)
+    .join(" ");
+};
+
+const TITLES: Record<Exclude<CallOutcomeKind, "endedByHost">, string> = {
+  left: "You left the meeting",
+  connectionLost: "You lost your connection",
+  endedByYou: "You ended the meeting",
+  removed: "You were removed",
+};
+
+const DETAILS: Partial<Record<CallOutcomeKind, string>> = {
+  connectionLost: "Check your connection, then rejoin.",
+  removed: REMOVED_MESSAGE,
+};
+
+export interface CallOutcomeView {
   title: string;
-  body: string | null;
-  actions: readonly ("rejoin" | "home")[];
+  detail: string | null;
+  showsPeople: boolean;
+  canRejoin: boolean;
   asksForRating: boolean;
 }
 
-export const CALL_OUTCOME_POLICY: Record<CallOutcomeKind, CallOutcomePolicy> = {
-  left: {
-    title: "You left the meeting",
-    body: null,
-    actions: ["home", "rejoin"],
-    asksForRating: true,
-  },
-  connectionLost: {
-    title: "You lost your connection",
-    body: "Check your connection, then rejoin.",
-    actions: ["rejoin", "home"],
-    asksForRating: true,
-  },
-  endedByYou: {
-    title: "You ended the meeting",
-    body: "The meeting has ended for everyone.",
-    actions: ["home"],
-    asksForRating: true,
-  },
-  endedByHost: {
-    title: "The host ended the meeting",
-    body: null,
-    actions: ["home"],
-    asksForRating: true,
-  },
-  removed: {
-    title: "You were removed from the meeting",
-    body: null,
-    actions: ["home"],
-    asksForRating: false,
-  },
+export const describeCallOutcome = ({
+  kind,
+  detail,
+  hostName,
+  durationMs,
+}: CallOutcome): CallOutcomeView => {
+  const wasInCall = durationMs !== null;
+  return {
+    title: kind === "endedByHost" ? `${hostName ?? "The host"} ended the meeting` : TITLES[kind],
+    detail: detail ?? DETAILS[kind] ?? (wasInCall ? callLength(durationMs) : null),
+    showsPeople: wasInCall && kind !== "removed",
+    canRejoin: kind === "left" || kind === "connectionLost",
+    asksForRating: wasInCall && kind !== "removed" && kind !== "connectionLost",
+  };
 };
 
 export const CALL_RATING_LABELS = [

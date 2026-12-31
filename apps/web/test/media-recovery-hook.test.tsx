@@ -606,7 +606,7 @@ describe("the guest identity across recovery", () => {
     expect(rig.sockets).toHaveLength(1);
     expect(rig.joinRequests.length).toBe(asked);
     expect(rig.meetErrors.filter((error) => error?.code === "CONNECTION_FAILED")).toEqual([]);
-    expect(rig.api.reconnectRecoveryStatus).toBeNull();
+    expect(rig.api.reconnectPhase).toBeNull();
   });
 });
 

@@ -9,7 +9,9 @@ import {
   type EarlyConnections,
   type IntendedJoin,
 } from "../src/app/lib/early-connection";
+import { READY_TO_JOIN } from "../src/app/lib/join-card";
 import { DEFAULT_VIDEO_EFFECTS } from "../src/app/lib/video-effects";
+import { CARD_BEFORE_JOINING } from "./support/join-card";
 
 vi.mock("@/lib/auth-client", () => ({ signOut: vi.fn(), useSession: () => ({ data: null }) }));
 vi.mock("@/lib/site-url", () => import("../src/lib/site-url"));
@@ -36,7 +38,7 @@ let asked: IntendedJoin[];
 let closed: number;
 let early: EarlyConnections;
 let changeAccount: (user: User) => void;
-let finishLoading: () => void;
+let endAttempt: () => void;
 const onJoinRoom = vi.fn<(roomId: string) => void>();
 const getUserMedia = vi.fn();
 
@@ -80,22 +82,22 @@ function JoinPage({ user: openedBy, link = "" }: Page) {
   const [name, setName] = useState("");
   const [roomId, setRoomId] = useState(link);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isEntering, setIsEntering] = useState(false);
   changeAccount = setUser;
-  finishLoading = () => setIsLoading(false);
+  endAttempt = () => setIsEntering(false);
   return (
     <Suspense fallback={null}>
       <JoinScreen
         roomId={roomId}
         onRoomIdChange={setRoomId}
         onJoinRoom={(joining) => {
-          setIsLoading(true);
+          setIsEntering(true);
           onJoinRoom(joining);
         }}
-        isLoading={isLoading}
+        {...CARD_BEFORE_JOINING}
+        phase={isEntering ? { kind: "joining", action: "new" } : READY_TO_JOIN}
         user={user}
         userEmail=""
-        connectionState="disconnected"
         isAdmin={isAdmin}
         enableRoomRouting
         forceJoinOnly={Boolean(link)}
@@ -319,10 +321,10 @@ describe("getting ready on the join card", () => {
   it("starts nothing while a join is running, and a new code for the next new meeting", async () => {
     await open({ user: ADA });
     await click("New meeting");
-    await pointAt("New meeting");
+    await pointAt("Starting…");
     await moveMouse();
     expect(asked).toHaveLength(1);
-    await act(async () => finishLoading());
+    await act(async () => endAttempt());
     await pointAt("New meeting");
     expect(asked).toHaveLength(2);
     expect(asked[1].roomId).not.toBe(onJoinRoom.mock.calls[0][0]);
