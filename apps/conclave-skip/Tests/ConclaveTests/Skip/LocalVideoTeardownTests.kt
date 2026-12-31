@@ -1383,6 +1383,23 @@ class LocalVideoTeardownTests {
         media.configure(socket, unsafe.allocateInstance(RtpCapabilities::class.java) as RtpCapabilities, null)
     }
 
+    @Test
+    fun anEndedCallForgetsWhatTheServerAnsweredAboutItsTransports() {
+        val (media, _) = joinedCall()
+        reconfigurable(media)
+        @Suppress("UNCHECKED_CAST")
+        val answers = listOf("transportConnects", "produceAnswers").map { field(it).get(media) as MutableMap<String, Any> }
+        val endings = listOf<Pair<String, () -> Unit>>(
+            "leaving" to { runBlocking { media.cleanup(notifyLocalState = false, preserveCallAudioRouting = true) } },
+            "a new session" to { configure(media) },
+        )
+        for ((name, end) in endings) {
+            answers.forEach { it["from-this-call"] = CompletableDeferred(true) }
+            end()
+            answers.forEach { assertTrue("$name kept an answer", it.isEmpty()) }
+        }
+    }
+
     private fun joinWhileThePreviousCallsLaneIsBusy(media: WebRTCClient): CountDownLatch {
         val busy = CountDownLatch(1)
         val previous = SendTransportLane("PreviousCallLane")

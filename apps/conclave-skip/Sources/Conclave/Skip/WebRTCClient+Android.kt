@@ -1921,6 +1921,11 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private val transportConnects = ConcurrentHashMap<String, CompletableDeferred<Boolean>>()
     private val produceAnswers = ConcurrentHashMap<String, CompletableDeferred<Throwable?>>()
 
+    private fun forgetTransportSignals() {
+        transportConnects.clear()
+        produceAnswers.clear()
+    }
+
     internal fun configure(
         socketManager: SocketIOManager,
         rtpCapabilities: RtpCapabilities,
@@ -1940,7 +1945,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         receiveTransportCreation = Mutex()
         this.socketManager = socketManager
         this.joinTransports = joinTransports
-        transportConnects.clear()
+        forgetTransportSignals()
         this.serverRtpCapabilities = rtpCapabilities
         this.runtimeIceServersJSON = iceServersJSON?.trim()?.takeIf { it.isNotEmpty() }
         disposeRetiredTransportsIfIdle()
@@ -5340,6 +5345,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         deviceLoadJob?.cancel()
         deviceLoadJob = null
         endSendSession()
+        forgetTransportSignals()
         plannedConsumerResetCandidates.clear()
         val consumerResetJob = plannedConsumerResetCoordinatorJob
         consumerResetJob?.cancel()
