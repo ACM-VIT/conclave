@@ -47,6 +47,9 @@ final class VirtualPhoneAudio: CallAudioSystem, @unchecked Sendable {
     var inputChangeReason = 8
     var takesSpeakerBackAtOnce = false
     var ignoresTheOverride = false
+    var listsInputs = true
+    var listsHeadset = true
+    var activationListsInputs = true
     var overrideError: (any Error)?
     var onNotice: ((Int) -> Void)?
 
@@ -118,14 +121,15 @@ final class VirtualPhoneAudio: CallAudioSystem, @unchecked Sendable {
         isOverriddenToSpeaker = false
         systemPick = nil
         isWebRTCAudioEnabled = false
+        listsInputs = false
     }
 
     func read() -> CallAudioReading {
         if Thread.isMainThread { callsOnMain += 1 }
         var inputs = [Self.microphone]
-        if device == .airPods, category.isForCalls { inputs.append(Self.airPodsCall) }
+        if device == .airPods, category.isForCalls, listsHeadset { inputs.append(Self.airPodsCall) }
         if device == .wiredHeadset { inputs.append(Self.headsetMicrophone) }
-        return CallAudioReading(category: category, route: route, availableInputs: inputs, preferredInputId: preferredInputId)
+        return CallAudioReading(category: category, route: route, availableInputs: listsInputs ? inputs : [], preferredInputId: preferredInputId)
     }
 
     func setCategory(_ next: CallAudioCategory) {
@@ -160,7 +164,11 @@ final class VirtualPhoneAudio: CallAudioSystem, @unchecked Sendable {
         setCategory(webRTCCategory)
     }
 
-    func activate() { calls.append("activate") }
+    func activate() {
+        calls.append("activate")
+        if activationListsInputs { listsInputs = true }
+        listsHeadset = true
+    }
     func deactivate() { calls.append("deactivate") }
     func matchWebRTC(to category: CallAudioCategory) { webRTCCategory = category }
     func setWebRTCAudioEnabled(_ enabled: Bool) { isWebRTCAudioEnabled = enabled }

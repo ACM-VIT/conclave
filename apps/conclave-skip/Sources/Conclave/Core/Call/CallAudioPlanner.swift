@@ -57,6 +57,8 @@ struct CallAudioReading: Equatable, Sendable {
     var route = CallAudioRoute()
     var availableInputs: [CallAudioPort] = []
     var preferredInputId: String?
+
+    var listsDevices: Bool { category.isForCalls && !availableInputs.isEmpty }
 }
 
 struct CallAudioChoices: Equatable, Sendable {
@@ -79,6 +81,7 @@ enum CallAudioPlanner {
     static let externalCallInputs: [CallAudioPortKind] = [.bluetoothHFP, .headsetMic, .usb, .car]
 
     static func present(_ choices: CallAudioChoices, in reading: CallAudioReading) -> CallAudioChoices {
+        guard reading.listsDevices else { return choices }
         var next = choices
         if let inputId = choices.inputId, !reading.availableInputs.contains(where: { $0.id == inputId }) {
             next.inputId = nil

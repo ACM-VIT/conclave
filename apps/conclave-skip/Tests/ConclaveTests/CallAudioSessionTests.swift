@@ -379,6 +379,70 @@ struct CallAudioSessionTests {
         #expect(rig.captureRestarts == 1)
     }
 
+    @Test(arguments: [true, false], [VirtualPhoneAudio.airPodsCall.id, VirtualPhoneAudio.airPodsMusic.id])
+    func theiPhoneMicrophoneWithAirPodsOutlivesAMediaServicesReset(inputsReturnWithActivation: Bool, airPods: String) {
+        let rig = CallRig(device: .airPods)
+        rig.start()
+        rig.choose(input: microphoneId)
+        rig.settle()
+        rig.choose(output: airPods)
+        rig.settle()
+        #expect(rig.session.choices == CallAudioChoices(outputId: airPods, inputId: microphoneId))
+        rig.phone.activationListsInputs = inputsReturnWithActivation
+        rig.phone.restartMediaServices()
+        rig.session.mediaServicesWereReset()
+        rig.settle()
+        #expect(rig.session.choices.inputId == microphoneId)
+        if !inputsReturnWithActivation {
+            rig.phone.listsInputs = true
+            rig.session.refresh()
+            rig.settle()
+        }
+        #expect(rig.session.choices.inputId == microphoneId)
+        #expect(rig.inputId == microphoneId)
+        #expect(rig.outputId == VirtualPhoneAudio.airPodsMusic.id)
+    }
+
+    @Test func choicesOutliveACategorySomeoneElseSet() {
+        let rig = CallRig(device: .airPods)
+        rig.start()
+        rig.choose(output: airPodsId, input: airPodsId)
+        rig.settle()
+        rig.forget()
+        rig.phone.category = CallAudioCategory()
+        rig.session.refresh()
+        rig.settle()
+        #expect(rig.session.choices == CallAudioChoices(outputId: airPodsId, inputId: airPodsId))
+        #expect(rig.inputId == airPodsId)
+        #expect(rig.phone.settingCalls == ["setCategory"])
+    }
+
+    @Test func choicesOutliveAListWithoutTheHeadsetBeforeActivation() {
+        let rig = CallRig(device: .airPods)
+        rig.start()
+        rig.choose(output: airPodsId, input: airPodsId)
+        rig.settle()
+        rig.phone.listsHeadset = false
+        rig.session.interruptionEnded()
+        rig.settle()
+        #expect(rig.session.choices == CallAudioChoices(outputId: airPodsId, inputId: airPodsId))
+        #expect(rig.inputId == airPodsId)
+    }
+
+    @Test func aDeviceThatLeftDuringAMediaServicesResetIsForgotten() {
+        let rig = CallRig(device: .airPods)
+        rig.start()
+        rig.choose(output: airPodsId, input: airPodsId)
+        rig.settle()
+        rig.phone.device = nil
+        rig.phone.restartMediaServices()
+        rig.session.mediaServicesWereReset()
+        rig.settle()
+        #expect(rig.session.choices == CallAudioChoices())
+        #expect(rig.outputId == "speaker")
+        #expect(rig.inputId == microphoneId)
+    }
+
     @Test func workOfAnEndedCallDoesNotRestartTheNextOne() {
         let rig = CallRig()
         rig.start()

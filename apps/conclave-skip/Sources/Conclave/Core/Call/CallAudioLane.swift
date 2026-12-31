@@ -46,12 +46,12 @@ final class CallAudioWorker: @unchecked Sendable {
 
     func run(_ steps: [AudioSessionStep], choices: CallAudioChoices, cause: CallAudioCause) -> CallAudioOutcome {
         let before = system.read()
-        var outcome = CallAudioOutcome(reading: before, choices: CallAudioPlanner.present(choices, in: before))
+        var outcome = CallAudioOutcome(reading: before, choices: choices)
         if cause == .outside {
             settled = nil
             if outputOverride == .cleared { outputOverride = nil }
         }
-        let isSettled = settled?.choices == outcome.choices && settled?.category == before.category
+        let isSettled = settled?.choices == CallAudioPlanner.present(choices, in: before) && settled?.category == before.category
         let configures = !isSettled && (steps.contains(.setCategory) || steps.contains(.applyRoute))
         do {
             for step in steps {
@@ -63,6 +63,7 @@ final class CallAudioWorker: @unchecked Sendable {
                 case .setActive:
                     try system.activate()
                     outcome.activations += 1
+                    if configures { outcome.reading = system.read() }
                 case .setInactive:
                     system.deactivate()
                 case .enableWebRTCAudio:
@@ -81,7 +82,7 @@ final class CallAudioWorker: @unchecked Sendable {
         if configures {
             outcome.reading = system.read()
             outcome.enforcedChoices = true
-            if outcome.error == nil, steps.contains(.applyRoute) {
+            if outcome.error == nil, steps.contains(.applyRoute), outcome.reading.listsDevices {
                 settled = Settled(choices: outcome.choices, category: outcome.reading.category)
             }
         }
@@ -90,7 +91,8 @@ final class CallAudioWorker: @unchecked Sendable {
 
     private func applyCategory(_ outcome: inout CallAudioOutcome) throws {
         for _ in 0..<2 {
-            let wanted = CallAudioPlanner.category(for: outcome.choices, in: outcome.reading)
+            let present = CallAudioPlanner.present(outcome.choices, in: outcome.reading)
+            let wanted = CallAudioPlanner.category(for: present, in: outcome.reading)
             if webRTCCategory != wanted {
                 system.matchWebRTC(to: wanted)
                 webRTCCategory = wanted
@@ -103,6 +105,8 @@ final class CallAudioWorker: @unchecked Sendable {
     }
 
     private func applyRoute(_ outcome: inout CallAudioOutcome) throws {
+        outcome.choices = CallAudioPlanner.present(outcome.choices, in: outcome.reading)
+        try applyCategory(&outcome)
         if let input = CallAudioPlanner.inputToPrefer(for: outcome.choices, in: outcome.reading) {
             try system.setPreferredInput(id: input.id)
             outcome.settingsSent += 1
