@@ -150,6 +150,7 @@ public final class ConclaveAppDelegate: Sendable {
         #if os(iOS) && !SKIP
 
         LocalNotificationDelegate.install()
+        CameraDeviceLookup.prepare()
 
         #if DEBUG
         if ProcessInfo.processInfo.environment["CONCLAVE_RESET_TIPS"] == "1" {

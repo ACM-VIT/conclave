@@ -2838,7 +2838,7 @@ final class WebRTCClient: NSObject, ObservableObject {
     private func ensureCameraPermission() async throws {
         let status = cameraAuthorizationStatus
         if status == .notDetermined {
-            let granted = await AVCaptureDevice.requestAccess(for: .video)
+            let granted = await CameraDeviceLookup.requestAccess()
             if !granted {
                 throw WebRTCError.permissionDenied
             }
@@ -2867,7 +2867,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         #if DEBUG && targetEnvironment(simulator)
         if NativeRuntimeConfig.usesFakeCamera { return .authorized }
         #endif
-        return AVCaptureDevice.authorizationStatus(for: .video)
+        return CameraDeviceLookup.authorizationStatus
     }
 
     func startCameraCapture() throws {

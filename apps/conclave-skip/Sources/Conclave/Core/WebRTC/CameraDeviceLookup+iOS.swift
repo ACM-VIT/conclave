@@ -1,14 +1,50 @@
 #if os(iOS) && !SKIP
 import AVFoundation
+import UIKit
+
+struct CameraInventory: @unchecked Sendable {
+    let devices: [AVCaptureDevice]
+    let systemPreferredId: String
+
+    static func read() -> CameraInventory {
+        CameraInventory(
+            devices: AVCaptureDevice.DiscoverySession(
+                deviceTypes: [.builtInWideAngleCamera, .builtInDualCamera, .builtInTrueDepthCamera, .external, .continuityCamera],
+                mediaType: .video,
+                position: .unspecified
+            ).devices,
+            systemPreferredId: AVCaptureDevice.systemPreferredCamera?.uniqueID ?? ""
+        )
+    }
+}
 
 enum CameraDeviceLookup {
+    private static let inventory: SystemReading<CameraInventory> = {
+        let reading = SystemReading(label: "com.acmvit.conclave.camera-inventory") { CameraInventory.read() }
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification,
+                     UIApplication.didBecomeActiveNotification] {
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in reading.reload() }
+        }
+        return reading
+    }()
+    private static let authorization = SystemReading(label: "com.acmvit.conclave.camera-authorization") {
+        AVCaptureDevice.authorizationStatus(for: .video)
+    }
 
-    static func discoveryDevices() -> [AVCaptureDevice] {
-        AVCaptureDevice.DiscoverySession(
-            deviceTypes: [.builtInWideAngleCamera, .builtInDualCamera, .builtInTrueDepthCamera, .external, .continuityCamera],
-            mediaType: .video,
-            position: .unspecified
-        ).devices
+    static var authorizationStatus: AVAuthorizationStatus { authorization.value }
+    static var hasCamera: Bool { !inventory.value.devices.isEmpty }
+
+    static func prepare() {
+        inventory.reload()
+        authorization.reload()
+    }
+
+    static func requestAccess() async -> Bool {
+        let granted = await AVCaptureDevice.requestAccess(for: .video)
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            authorization.reload { continuation.resume() }
+        }
+        return granted
     }
 
     static func candidate(_ device: AVCaptureDevice) -> CameraCandidate {
@@ -33,20 +69,17 @@ enum CameraDeviceLookup {
         }
     }
 
-    static var systemPreferredId: String {
-        AVCaptureDevice.systemPreferredCamera?.uniqueID ?? ""
-    }
-
     static func device(position: AVCaptureDevice.Position) -> AVCaptureDevice? {
-        let devices = discoveryDevices()
-        let chosen = CameraDeviceSelectionPolicy.select(devices.map { candidate($0) }, wanted: candidatePosition(position),
-                                                        systemPreferredId: systemPreferredId)
+        let current = inventory.value
+        let chosen = CameraDeviceSelectionPolicy.select(current.devices.map { candidate($0) }, wanted: candidatePosition(position),
+                                                        systemPreferredId: current.systemPreferredId)
         guard let chosen else { return nil }
-        return devices.first { $0.uniqueID == chosen.id }
+        return current.devices.first { $0.uniqueID == chosen.id }
     }
 
     static func canSwitch() -> Bool {
-        CameraDeviceSelectionPolicy.canSwitch(discoveryDevices().map { candidate($0) }, systemPreferredId: systemPreferredId)
+        let current = inventory.value
+        return CameraDeviceSelectionPolicy.canSwitch(current.devices.map { candidate($0) }, systemPreferredId: current.systemPreferredId)
     }
 }
 #endif

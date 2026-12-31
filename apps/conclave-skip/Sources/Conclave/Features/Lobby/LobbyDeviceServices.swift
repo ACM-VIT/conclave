@@ -15,7 +15,7 @@ enum MediaPermissionStatusProvider {
             if NativeRuntimeConfig.usesFakeCamera { return .granted }
             #endif
             return EntryPolicies.mediaPermissionState(authorization: cameraAuthorization(),
-                                                      hasDevice: AVCaptureDevice.default(for: .video) != nil)
+                                                      hasDevice: CameraDeviceLookup.hasCamera)
         case .microphone:
             return EntryPolicies.mediaPermissionState(authorization: microphoneAuthorization(), hasDevice: true)
         }
@@ -38,7 +38,7 @@ enum MediaPermissionStatusProvider {
 
     #if os(iOS) && !SKIP
     private static func cameraAuthorization() -> PlatformCaptureAuthorization {
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        switch CameraDeviceLookup.authorizationStatus {
         case .authorized:
             return .authorized
         case .notDetermined:
@@ -76,9 +76,7 @@ enum MediaPermissionStatusProvider {
                 return
             }
             #endif
-            AVCaptureDevice.requestAccess(for: .video) { granted in
-                DispatchQueue.main.async { completion(granted) }
-            }
+            Task { @MainActor in completion(await CameraDeviceLookup.requestAccess()) }
         case .microphone:
             AVAudioApplication.requestRecordPermission { granted in
                 DispatchQueue.main.async { completion(granted) }
