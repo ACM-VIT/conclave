@@ -58,6 +58,11 @@ final class PipPictureStack: UIView {
         next?.float(in: pageArea)
     }
 
+    func layOutInPresentShape() {
+        UIView.performWithoutAnimation { layoutIfNeeded() }
+        CATransaction.flush()
+    }
+
     func clear() {
         shown.clear()
         upcoming.clear()

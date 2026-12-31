@@ -262,6 +262,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
                                         pictureWidth: width, pictureHeight: height, current: shape)
         if next == shape { return }
         shape = next
+        if isWindowUp { pictures.layOutInPresentShape() }
         let shortSide = 720.0
         callViewController?.preferredContentSize = next.ratio >= 1.0 ? CGSize(width: shortSide * next.ratio, height: shortSide)
                                                                    : CGSize(width: shortSide, height: shortSide / next.ratio)
