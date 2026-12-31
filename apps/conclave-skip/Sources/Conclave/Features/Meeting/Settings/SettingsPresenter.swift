@@ -803,7 +803,6 @@ final class SettingsPreviewHooks {
             LocalPreviewController.shared.onScopedPreviewChange = callback
         }
         hooks.setMirror = { on in
-            LocalPreviewController.shared.setMirrorPreference(on)
             LocalVideoMirrorPreference.shared.update(on)
         }
         hooks.cameraPermission = {

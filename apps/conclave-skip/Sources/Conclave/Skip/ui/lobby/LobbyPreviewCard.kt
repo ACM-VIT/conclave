@@ -266,6 +266,7 @@ internal fun LocalPreviewSurface(sessionId: Int, modifier: Modifier = Modifier) 
         AndroidView(
             factory = { context -> controller.makePreviewView(context).also { controller.attach(it) } },
             modifier = modifier.fillMaxSize().testTag("lobby.preview.surface"),
+            update = { view -> controller.applyMirrorChoice(view) },
             onRelease = { view -> controller.detach(view) },
         )
     }
