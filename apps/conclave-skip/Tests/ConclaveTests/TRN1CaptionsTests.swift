@@ -235,6 +235,15 @@ struct TRN1CaptionsTests {
         #expect(texts.count == 3)
     }
 
+    @Test func aChosenCaptionColorIsUsedOnlyWhereItCanBeRead() {
+        let black: Int64 = 0xFF00_0000
+        let yellow: Int64 = 0xFFFF_FF00
+        #expect(!CaptionLinePolicy.usesChosenColor(black, isChosen: true, hasBackground: false))
+        #expect(CaptionLinePolicy.usesChosenColor(yellow, isChosen: true, hasBackground: false))
+        #expect(CaptionLinePolicy.usesChosenColor(black, isChosen: true, hasBackground: true))
+        #expect(!CaptionLinePolicy.usesChosenColor(yellow, isChosen: false, hasBackground: true))
+    }
+
     @Test func transcriptStateSendsCaptionsForLiveDeltasOnly() {
         let state = TranscriptState()
         var lines: [CaptionLine] = []
