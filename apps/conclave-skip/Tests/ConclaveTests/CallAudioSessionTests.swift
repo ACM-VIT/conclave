@@ -454,6 +454,81 @@ struct CallAudioSessionTests {
         #expect(rig.outputId == "speaker")
     }
 
+    @Test func recoveryOfAnEndedCallIsNotReportedToTheNextOne() {
+        for recover in [CallAudioSession.interruptionEnded, CallAudioSession.mediaServicesWereReset] {
+            let rig = CallRig()
+            rig.start()
+            var reports: [AudioInterruptionKind] = []
+            rig.owner.onInterruption = { reports.append($0) }
+            recover(rig.session)()
+            rig.session.end()
+            rig.enterCall()
+            rig.settle()
+            #expect(reports.isEmpty)
+            recover(rig.session)()
+            rig.settle()
+            #expect(reports == [.none])
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aFailedRebuildIsTriedAgainInItsOwnCall() async {
+        struct Refused: Error {}
+        let rig = CallRig()
+        rig.start()
+        rig.phone.activationError = Refused()
+        var reports: [AudioInterruptionKind] = []
+        await withCheckedContinuation { retried in
+            rig.owner.onInterruption = {
+                reports.append($0)
+                if $0 == .servicesReset { retried.resume() }
+            }
+            rig.phone.restartMediaServices()
+            rig.session.mediaServicesWereReset()
+            rig.settle()
+        }
+        rig.phone.activationError = nil
+        rig.settle()
+        #expect(reports == [.servicesReset, .none])
+        #expect(rig.phone.isWebRTCAudioEnabled)
+        #expect(rig.outputId == "speaker")
+    }
+
+    @Test func aSystemCallStartIsAnsweredThoughTheCallBeganMeanwhile() {
+        let rig = CallRig()
+        var answers = 0
+        rig.session.prepareForSystemCall { answers += 1 }
+        rig.session.begin()
+        rig.settle()
+        #expect(answers == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func configureReturnsThoughItsCallHasEnded() async throws {
+        var endsCall: (() -> Void)?
+        let session = CallAudioSession(
+            system: VirtualPhoneAudio(),
+            owner: AudioRouteOwner(),
+            lane: CallAudioLane(
+                submit: { $0() },
+                deliver: { work in
+                    Task { @MainActor in
+                        endsCall?()
+                        work()
+                    }
+                }
+            ),
+            names: CallAudioBuiltInNames(speaker: "Speaker", receiver: "iPhone")
+        )
+        session.begin()
+        endsCall = {
+            endsCall = nil
+            session.end()
+        }
+        try await session.configure()
+        #expect(endsCall == nil)
+    }
+
     @Test func workFinishedAfterTheCallEndedChangesNothing() {
         let rig = CallRig()
         rig.start()

@@ -51,6 +51,7 @@ final class VirtualPhoneAudio: CallAudioSystem, @unchecked Sendable {
     var listsHeadset = true
     var activationListsInputs = true
     var overrideError: (any Error)?
+    var activationError: (any Error)?
     var onNotice: ((Int) -> Void)?
 
     private(set) var calls: [String] = []
@@ -164,8 +165,9 @@ final class VirtualPhoneAudio: CallAudioSystem, @unchecked Sendable {
         setCategory(webRTCCategory)
     }
 
-    func activate() {
+    func activate() throws {
         calls.append("activate")
+        if let activationError { throw activationError }
         if activationListsInputs { listsInputs = true }
         listsHeadset = true
     }

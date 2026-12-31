@@ -67,11 +67,9 @@ final class CallAudioSession {
             callGeneration += 1
             captureRoute = nil
         }
-        let generation = callGeneration
-        perform(steps(.callBegin), .outside, label: "begin") { [weak self] _ in
-            guard let self, self.callGeneration == generation else { return }
-            self.owner.callAudioDidStart()
-        }
+        perform(steps(.callBegin), .outside, label: "begin", inSameCall: { [weak self] _ in
+            self?.owner.callAudioDidStart()
+        })
     }
 
     func end() {
@@ -99,7 +97,7 @@ final class CallAudioSession {
 
     func configure() async throws {
         let outcome = await withCheckedContinuation { continuation in
-            perform(configureSteps(), .routine, label: "configure") { continuation.resume(returning: $0) }
+            perform(configureSteps(), .routine, label: "configure", always: { continuation.resume(returning: $0) })
         }
         if let error = outcome.error { throw error }
     }
@@ -109,7 +107,7 @@ final class CallAudioSession {
     }
 
     func prepareForSystemCall(_ completion: @escaping @MainActor @Sendable () -> Void) {
-        perform([.setCategory], .outside, label: "systemCallStart") { _ in completion() }
+        perform([.setCategory], .outside, label: "systemCallStart", always: { _ in completion() })
     }
 
     func handleCallKitActivation() {
@@ -169,11 +167,11 @@ final class CallAudioSession {
         guard isCallActive else { return }
         activationRetryTask?.cancel()
         activationRetryTask = nil
-        perform(steps(.interruptionEnded), .outside, label: "interruptionEnded", restartsCapture: true) { [weak self] outcome in
-            guard let self, self.isCallActive else { return }
+        perform(steps(.interruptionEnded), .outside, label: "interruptionEnded", restartsCapture: true, inSameCall: { [weak self] outcome in
+            guard let self else { return }
             self.owner.reportInterruptionEvent(.ended)
             if outcome.error != nil { self.retryActivationAfterInterruption() }
-        }
+        })
     }
 
     func mediaServicesWereReset() {
@@ -186,9 +184,10 @@ final class CallAudioSession {
                 self.owner.reportInterruptionEvent(.servicesRecovered)
                 return
             }
-            self.servicesResetTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard let self, !Task.isCancelled, self.isCallActive else { return }
+            let generation = self.callGeneration
+            self.servicesResetTask = Task { @MainActor [weak self, wait = self.wait] in
+                await wait(2_000_000_000)
+                guard let self, !Task.isCancelled, self.callGeneration == generation else { return }
                 self.owner.reportInterruptionEvent(.servicesReset)
                 self.rebuildAfterMediaServicesReset { [weak self] recovered in
                     if recovered { self?.owner.reportInterruptionEvent(.servicesRecovered) }
@@ -205,10 +204,10 @@ final class CallAudioSession {
         }
         next.outputId = outputId
         let revision = setOutputChoice(next)
-        perform(configureSteps(), .outside, label: "output") { [weak self] outcome in
+        perform(configureSteps(), .outside, label: "output", always: { [weak self] outcome in
             guard outcome.error != nil else { return }
             self?.outputRequestFailed(outputId, revision: revision)
-        }
+        })
         Task { @MainActor [weak self, wait] in
             await wait(3_100_000_000)
             self?.checkOutputRequest(revision: revision)
@@ -279,7 +278,8 @@ final class CallAudioSession {
         _ cause: CallAudioCause,
         label: String,
         restartsCapture: Bool = false,
-        then completion: (@MainActor @Sendable (CallAudioOutcome) -> Void)? = nil
+        always: (@MainActor @Sendable (CallAudioOutcome) -> Void)? = nil,
+        inSameCall: (@MainActor @Sendable (CallAudioOutcome) -> Void)? = nil
     ) {
         let generation = callGeneration
         let revision = choicesRevision
@@ -287,7 +287,8 @@ final class CallAudioSession {
             let outcome = worker.run(steps, choices: latestChoices.withLock { $0 }, cause: cause)
             lane.deliver { [weak self] in
                 self?.accept(outcome, generation: generation, revision: revision, restartsCapture: restartsCapture, label: label)
-                completion?(outcome)
+                always?(outcome)
+                if self?.callGeneration == generation { inSameCall?(outcome) }
             }
         }
     }
@@ -351,14 +352,15 @@ final class CallAudioSession {
     }
 
     private func retryActivationAfterInterruption() {
-        activationRetryTask = Task { @MainActor [weak self] in
+        let generation = callGeneration
+        activationRetryTask = Task { @MainActor [weak self, wait] in
             for delay in [250_000_000, 1_000_000_000] as [UInt64] {
-                try? await Task.sleep(nanoseconds: delay)
-                guard let self, self.isCallActive, !Task.isCancelled else { return }
+                await wait(delay)
+                guard let self, self.callGeneration == generation, !Task.isCancelled else { return }
                 let outcome = await withCheckedContinuation { continuation in
-                    self.perform(self.steps(.interruptionEnded), .outside, label: "interruptionEnded retry") {
+                    self.perform(self.steps(.interruptionEnded), .outside, label: "interruptionEnded retry", always: {
                         continuation.resume(returning: $0)
-                    }
+                    })
                 }
                 if outcome.error == nil { return }
             }
@@ -366,9 +368,9 @@ final class CallAudioSession {
     }
 
     private func rebuildAfterMediaServicesReset(_ completion: @escaping @MainActor @Sendable (Bool) -> Void) {
-        perform(steps(.mediaServicesReset), .outside, label: "mediaServicesReset", restartsCapture: true) { outcome in
+        perform(steps(.mediaServicesReset), .outside, label: "mediaServicesReset", restartsCapture: true, inSameCall: { outcome in
             completion(outcome.error == nil)
-        }
+        })
     }
 }
 #endif
