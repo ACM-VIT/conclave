@@ -1788,6 +1788,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var cameraWaitsEnded: CompletableDeferred<Unit>? = null
     private val cameraReturnScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private var cameraReturnJob: Job? = null
+    private var personCameBack = CompletableDeferred<Unit>()
     private var bluetoothConnectPermissionRequestToken: PermissionHelper.PermissionRequestToken? = null
 
     internal var routeOwnerOverride: AudioRouteOwner? = null
@@ -5243,6 +5244,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         preserveCallAudioRouting: Boolean = false,
     ) {
         configurationGeneration += 1
+        cameraCapture?.isEnding = true
         cancelCameraReturn()
         endCameraWaits()
         deviceLoadJob?.cancel()
@@ -8090,6 +8092,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             videoProducerBandwidthQuality = ConnectionQuality.unknown
             videoProducerBandwidthSignature = null
             localVideoEnabled = false
+            cancelCameraReturn()
             onLocalVideoProducerLost?.invoke()
         } else if (producer.id == screenProducer?.id) {
             screenProducer = null
@@ -8214,12 +8217,13 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private suspend fun applyRequestedCameraFacing() {
-        if (!localVideoEnabled || requestedCameraFacing == activeCameraFacing) return
-        val capture = cameraCapture ?: throw ErrorException("Camera switch unavailable")
-        if (capture.interrupted) {
-            retryPausedCamera()
+        if (!localVideoEnabled) return
+        if (cameraCapture?.interrupted == true) {
+            renewCameraReturn()
             return
         }
+        if (requestedCameraFacing == activeCameraFacing) return
+        val capture = cameraCapture ?: throw ErrorException("Camera switch unavailable")
         val capturer = capture.capturer as? CameraVideoCapturer ?: throw ErrorException("Camera switch unavailable")
         if (capture.switchInFlight) return
         val claim = cameraClaim(configurationGeneration, localVideoOffIntentGeneration, capture)
@@ -8330,12 +8334,38 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun pausedCamera(): CaptureSession? = cameraCapture?.takeIf {
-        it.interrupted && it.published && !it.switchInFlight && localVideoEnabled
+        it.interrupted && it.published && !it.isEnding && !it.switchInFlight && localVideoEnabled
     }
 
     internal fun retryPausedCamera() {
+        if (pausedCamera() == null) return
+        personCameBack.complete(Unit)
+        renewCameraReturn()
+    }
+
+    private fun renewCameraReturn() {
         pausedCamera()?.returnBudget?.renew()
         bringCameraBack()
+    }
+
+    private suspend fun awaitCamerasFreeOrPerson(): Boolean {
+        while (true) {
+            val allFree = coroutineScope {
+                val free = async { awaitCamerasFree() }
+                try {
+                    select<Boolean?> {
+                        personCameBack.onAwait { null }
+                        free.onAwait { it }
+                    }
+                } finally {
+                    free.cancel()
+                }
+            }
+            if (allFree != null) return allFree
+            personCameBack = CompletableDeferred()
+            val wanted = selectCamera()?.first ?: return false
+            if (awaitCameraAvailable(wanted, CaptureTeardown.DEVICE_WAIT_MILLIS)) return true
+        }
     }
 
     private fun bringCameraBack() {
@@ -8350,7 +8380,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                     return@launch
                 }
                 delay(pause)
-                if (!awaitCamerasFree()) return@launch
+                if (!awaitCamerasFreeOrPerson()) return@launch
                 val paused = pausedCamera() ?: return@launch
                 if (reopenCamera(paused)) return@launch
             }
@@ -8360,6 +8390,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private fun cancelCameraReturn() {
         cameraReturnJob?.cancel()
         cameraReturnJob = null
+        personCameBack = CompletableDeferred()
     }
 
     private suspend fun reopenCamera(paused: CaptureSession): Boolean {

@@ -24,13 +24,15 @@ The system's availability signal has two traps. A camera can be reported as free
 
 **The count starts again** when a picture lasted ten seconds, when the person comes back to the app, turns the camera on, or flips it. A flip while the camera is paused decides which camera returns.
 
-**Off means off.** Camera off, hold, leaving and a new capture cancel the return. It uses the same capture claim as every other camera start, so an old attempt cannot open a camera for a newer state.
+**A person who comes back does not wait for the other cameras.** Some phones list a camera that is never free, such as the covered one of a folding phone. Coming back to the app, or turning the camera on, ends the wait for every camera: the call opens the wanted camera when that one is free within five seconds, and otherwise waits for all of them again. A flip does not, because the other app may still be in use.
+
+**Off means off.** Camera off, hold, leaving, a closed send transport and a new capture cancel the return. It uses the same capture claim as every other camera start, so an old attempt cannot open a camera for a newer state.
 
 ## Consequences
 
 - The other side needs nothing new: the producer never closes.
 - A person whose lobby camera never opens waits five seconds longer for the call camera, once.
-- On a phone that lets two apps use two cameras at once, the call waits although it could open. The tile is right about it, and coming back to the app does not shorten it.
+- On a phone that lets two apps use two cameras at once, the call waits although it could open, until the person comes back to the app.
 - When the lobby camera is in use by another app, CameraX keeps retrying for up to ten seconds after the unbind. If it wins the camera after our five seconds, the call loses it for about a second and then takes it back through the same return.
 - Android does not let an app open the camera in the background without its foreground service. The call has one, so the return also works in the small call window.
 

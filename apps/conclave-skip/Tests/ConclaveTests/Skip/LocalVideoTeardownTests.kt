@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -368,6 +369,7 @@ class LocalVideoTeardownTests {
         field("retiredTransports").set(media, RetiredTransportReaper<Any>(idleDelayMs = 45_000L, isIdle = { false }, dispose = {}))
         field("mainHandler").set(media, android.os.Handler(Looper.getMainLooper()))
         field("cameraReturnScope").set(media, CoroutineScope(Dispatchers.Main.immediate + SupervisorJob()))
+        field("personCameBack").set(media, CompletableDeferred<Unit>())
         field("intentionalLocalVideoProducerCloseIds").set(media, mutableSetOf<String>())
         field("intentionalLocalScreenProducerCloseIds").set(media, mutableSetOf<String>())
         field("intentionalLocalAudioProducerCloseIds").set(media, mutableSetOf<String>())
@@ -1686,6 +1688,10 @@ class LocalVideoTeardownTests {
             "camera off" to { it.closeLocalMedia(kind = "video", type = ProducerType.webcam.rawValue, producerId = null) },
             "hold" to { it.fenceLocalVideoForHold() },
             "leaving" to { it.cleanup(notifyLocalState = false, preserveCallAudioRouting = true) },
+            "send transport closed" to {
+                WebRTCClient::class.java.getDeclaredMethod("handleLocalProducerTransportClose", Producer::class.java)
+                    .apply { isAccessible = true }.invoke(it, field("videoProducer").get(it))
+            },
         )
         for ((name, end) in ends) {
             for (duringHelper in listOf(false, true)) {
@@ -1704,6 +1710,7 @@ class LocalVideoTeardownTests {
                 runBlocking { end(call.media) }
                 hardware.close("1", "camera app")
                 gate.countDown()
+                settle()
                 repeat(5) { advanceMain(4_000); settle() }
                 if (call.opened.size != 1) reopened.add("$name, duringHelper=$duringHelper")
                 runBlocking { call.media.cleanup(notifyLocalState = false, preserveCallAudioRouting = true) }
@@ -1711,6 +1718,44 @@ class LocalVideoTeardownTests {
             }
         }
         assertEquals("a paused camera opened after it was no longer wanted", emptyList<String>(), reopened)
+    }
+
+    @Test
+    fun aPersonWhoComesBackGetsTheirCameraWhileAnotherCameraIsNeverFree() {
+        val call = CallCameras(joinedCall().first)
+        call.media.awaitCamerasFree = { awaitCancellation() }
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        call.evict(by = "camera app")
+        advanceMain(5_000)
+        call.media.retryPausedCamera()
+        advanceMain(20_000)
+        assertEquals("coming back took the camera from the other app", listOf("1"), call.opened)
+        hardware.close("1", "camera app")
+        advanceMain(20_000)
+        assertEquals("the call did not wait for the other cameras", listOf("1"), call.opened)
+
+        call.media.retryPausedCamera()
+        advanceMainUntil { call.opened.size == 2 }
+        settle()
+        assertEquals(listOf("1", "1"), call.opened)
+        call.showPicture()
+        assertEquals(PreviewInterruption.none, callCameraInterruption)
+    }
+
+    @Test
+    fun everyFlipOfAPausedCameraGivesItNewTries() {
+        val call = CallCameras(joinedCall().first)
+        runBlocking { call.media.startProducingVideo() }
+        call.showPicture()
+        val tries = java.util.concurrent.atomic.AtomicInteger(0)
+        call.media.openCameraCapturer = { _, _, _ -> tries.incrementAndGet(); null }
+        call.evict()
+        for (round in 1..3) {
+            if (round > 1) runBlocking { call.media.switchCamera() }
+            advanceMainAtMost(40_000) { tries.get() == round * CameraReturnBudget.PAUSES_MILLIS.size }
+            assertEquals(round * CameraReturnBudget.PAUSES_MILLIS.size, tries.get())
+        }
     }
 
     @Test
@@ -1729,6 +1774,7 @@ class LocalVideoTeardownTests {
             call.media.cleanup(notifyLocalState = false, preserveCallAudioRouting = true)
         }
         hardware.close("1", "camera app")
+        call.media.retryPausedCamera()
         repeat(5) { advanceMain(4_000); settle() }
         assertFalse("leaving did not wait", leaving.isCompleted)
         assertEquals("the camera opened while the person was leaving", listOf("1"), call.opened)

@@ -13,6 +13,7 @@ internal class CaptureSession(
     var switchInFlight = false
     var published = false
     var interrupted = false
+    var isEnding = false
     var cameraName: String? = null
     @Volatile var capturer: VideoCapturer? = null
 }
