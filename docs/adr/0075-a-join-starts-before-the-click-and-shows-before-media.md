@@ -17,7 +17,7 @@ At a trip time of 45 ms the calls add up to more than the work. Fewer trips, doi
 
 **The call shows when the server lets the person in.** Media is set up behind it. Until the page can send, the microphone button says it is starting and shows a spinner. Whether the microphone starts muted is read right before it is published, so a press on mute in between wins. Recovery is blocked while the join itself publishes, or both would publish the same microphone. If setup fails, the usual reconnect runs. A reconnect still sets up media first, because the call is already on screen.
 
-**The page gets ready before the click.** Pointing at, touching or focusing New meeting or Join, a settled name, or a signed-in person opening a meeting link asks for the token and opens the socket. The click uses both. The rules:
+**The page gets ready before the click.** Pointing at, touching or focusing New meeting or Join, or a settled name, asks for the token and opens the socket. The click uses both. When the page already knows who the person is, it does this as soon as it opens: for a new meeting on the home page, for the meeting of a link (signed-in people only), and for a typed code once typing stops. An early connection that ran out is replaced when the person next moves the pointer, types or comes back to the tab, so an idle tab holds none. The rules:
 
 - The request says it only prepares, and holds no place. The socket joins nothing until the click, so nobody sees it, and lock, knock, limits and codes are checked when `joinRoom` arrives, as always.
 - It belongs to one name, account, room and role, lasts 60 s, and is dropped when any of them changes. No camera or microphone is opened for it.
@@ -32,7 +32,7 @@ At a trip time of 45 ms the calls add up to more than the work. Fewer trips, doi
 - Another request between the click and `joinRoom` costs every join a trip. Add to an answer that is already on its way.
 - The person can be in the call for a moment without sending. Anything that assumes "joined" means "sending" has to check the send path.
 - An early token names what was true up to 60 s before the click. The room is still checked on `joinRoom`.
-- A page that gets ready costs a join request, TURN credentials and a socket that may never be used.
+- A page that gets ready costs a join request, TURN credentials and a socket that may never be used. Every visit to the home page by a known person now costs this. Waiting for the pointer did not work: a press follows it by about 0.3 s, and getting ready through Cloudflare takes 1.5 to 2.5 s.
 - After a redirect to another SFU the page uses the usual route, because the redirect names only that address.
 - A tab that moved from a network that blocks the direct address to one that does not stays on the usual route until it closes.
 

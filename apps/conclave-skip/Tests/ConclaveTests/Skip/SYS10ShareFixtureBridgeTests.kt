@@ -93,7 +93,7 @@ class SYS10ShareFixtureBridgeTests {
         }
         val idle = CallControlModel(id = "screenShare", kind = CallControlKind.screenShare, isOn = false,
             visual = CallControlVisual.on, isBlocked = false, isPending = false, reason = ControlBlockedReason.none,
-            reasonName = "", appliesAfterReconnect = false, badgeCount = 0, showsDot = false, hasShortcut = false)
+            reasonName = "", appliesAfterReconnect = false, badgeCount = 0, badgeMeaning = CallControlBadgeMeaning.none, hasShortcut = false)
         assertEquals(ScreenSharePickerMode.none, ScreenSharePickerPolicy.mode(model = idle,
             composition = ControlBarComposition.wide, windowWidth = ControlsWindowClass.regular, isPhone = false,
             isAttendee = false, isPickerAvailable = false))

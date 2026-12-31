@@ -154,7 +154,7 @@ private fun moreTileLine(item: MoreItem): String? {
     if (item.kind == MoreItemID.captions) return conclaveString(if (item.isOn) "ds_state_on" else "ds_state_off")
     return when (item.status) {
         MoreItemStatus.waiting -> conclavePlural("ctl_waiting_short", item.count, item.count)
-        MoreItemStatus.unseen -> conclavePlural("ctl_qa_new", item.count, item.count)
+        MoreItemStatus.unseen -> conclavePlural("ctl_new_count", item.count, item.count)
         MoreItemStatus.unread -> conclaveString("ds_unread_count", item.count)
         MoreItemStatus.running -> conclaveString("ctl_activity_running", item.statusName)
         MoreItemStatus.voteOpen -> conclaveString("ctl_vote_open")

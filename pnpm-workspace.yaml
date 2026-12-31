@@ -6,8 +6,10 @@ nodeLinker: hoisted
 # mediasoup-client and yjs must resolve to one version across the workspace.
 overrides:
   "@node-minify/terser@10>terser": "5.51.4"
+  "@opennextjs/cloudflare@1>glob": "15.0.20"
   "htmlparser2@10>domutils": "4.1.2"
   mediasoup-client: "3.29.0"
+  "miniflare@5>ws": "8.23.4"
   yjs: "13.6.33"
 allowBuilds:
   core-js: true

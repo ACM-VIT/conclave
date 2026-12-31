@@ -171,14 +171,8 @@ private struct MoreBadge: View {
     @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        Group {
-            if model.badgeCount > 0 {
-                ConclaveCountBadge(count: model.badgeCount)
-            } else if model.showsDot {
-                ConclaveDotBadge()
-            }
-        }
-        .offset(x: layoutDirection == .rightToLeft ? -4 : 4, y: -4)
+        ConclaveCountBadge(count: model.badgeCount)
+            .offset(x: layoutDirection == .rightToLeft ? -4 : 4, y: -4)
     }
 }
 

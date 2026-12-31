@@ -100,7 +100,8 @@ enum ControlBarPolicy {
         return ControlExplanation(id: 0, kind: kind, reason: reason, reasonName: notice.name, actionId: actionId)
     }
 
-    static func control(_ kind: CallControlKind, inputs: CallControlsInputs, composition: ControlBarComposition) -> CallControlModel? {
+    static func control(_ kind: CallControlKind, inputs: CallControlsInputs, composition: ControlBarComposition,
+                        moreBadge: CallControlBadge = CallControlBadge.none) -> CallControlModel? {
         let leaving = inputs.phase == MeetingPhaseKind.leaving
         switch kind {
         case .microphone, .camera:
@@ -117,14 +118,14 @@ enum ControlBarPolicy {
             let shortcut = kind == CallControlKind.microphone ? MediaShortcutPolicy.microphoneHasShortcut(inputs: inputs)
                                                               : MediaShortcutPolicy.cameraHasShortcut(inputs: inputs)
             return model(kind, isOn: row.isOn, blocked: blocked, pending: row.isPending, reason: reason, name: "",
-                         appliesAfterReconnect: row.hint == MeetingControlHint.appliesAfterReconnect, badge: 0, dot: false,
+                         appliesAfterReconnect: row.hint == MeetingControlHint.appliesAfterReconnect, badge: CallControlBadge.none,
                          shortcut: shortcut)
         case .screenShare:
             guard let row = inputs.row(MeetingControlID.screenShare), row.isVisible else { return nil }
             let reason = ControlBarPolicy.controlReason(row.blockedReason)
             let name = reason == ControlBlockedReason.remoteShareActive ? inputs.presenterName : ""
             return model(kind, isOn: row.isOn, blocked: !row.isEnabled, pending: row.isPending, reason: reason, name: name,
-                         appliesAfterReconnect: false, badge: 0, dot: false)
+                         appliesAfterReconnect: false, badge: CallControlBadge.none)
         case .hand:
             guard let row = inputs.row(MeetingControlID.hand) else { return nil }
             if composition == ControlBarComposition.attendee {
@@ -132,73 +133,50 @@ enum ControlBarPolicy {
                 guard inputs.attendeeCanRaiseHand else { return nil }
                 return model(kind, isOn: row.isOn, blocked: leaving, pending: row.isPending,
                              reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none, name: "",
-                             appliesAfterReconnect: false, badge: 0, dot: false)
+                             appliesAfterReconnect: false, badge: CallControlBadge.none)
             }
             guard row.isVisible else { return nil }
             return model(kind, isOn: row.isOn, blocked: !row.isEnabled, pending: row.isPending,
-                         reason: ControlBarPolicy.controlReason(row.blockedReason), name: "", appliesAfterReconnect: false, badge: 0, dot: false)
+                         reason: ControlBarPolicy.controlReason(row.blockedReason), name: "", appliesAfterReconnect: false,
+                         badge: CallControlBadge.none)
         case .chat, .participants:
             guard let id = meetingControlID(kind), let row = inputs.row(id), row.isVisible else { return nil }
             let engaged = isCurrent(kind, inputs: inputs)
 
             var count = kind == CallControlKind.participants && !inputs.isLocalHost ? 0 : max(0, row.badgeCount)
             if engaged { count = 0 }
+            let meaning = kind == CallControlKind.chat ? CallControlBadgeMeaning.unread : CallControlBadgeMeaning.waiting
             return model(kind, isOn: engaged, blocked: !row.isEnabled, pending: false,
                          reason: ControlBarPolicy.controlReason(row.blockedReason), name: "", appliesAfterReconnect: false,
-                         badge: count, dot: false)
+                         badge: CallControlBadge.make(count, meaning: meaning))
         case .qa:
             guard inputs.isWebinarAttendee, inputs.isWebinarQaEnabled else { return nil }
             let engaged = isCurrent(kind, inputs: inputs)
             return model(kind, isOn: engaged, blocked: leaving, pending: false,
                          reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none, name: "",
-                         appliesAfterReconnect: false, badge: engaged ? 0 : max(0, inputs.webinarQaUnseen), dot: false)
+                         appliesAfterReconnect: false,
+                         badge: CallControlBadge.make(engaged ? 0 : inputs.webinarQaUnseen, meaning: CallControlBadgeMeaning.new))
         case .more:
             if inputs.isWebinarAttendee { return nil }
-
-            var count = 0
-            if composition != ControlBarComposition.wide && inputs.isLocalHost {
-                count = max(0, inputs.row(MeetingControlID.participants)?.badgeCount ?? 0)
-            }
             return model(kind, isOn: false, blocked: leaving, pending: false,
                          reason: leaving ? ControlBlockedReason.leaving : ControlBlockedReason.none, name: "",
-                         appliesAfterReconnect: false, badge: count,
-                         dot: count == 0 && (inputs.moreAttention || MoreMenuPolicy.hasAttention(inputs)))
+                         appliesAfterReconnect: false, badge: moreBadge)
         case .leave:
             guard let row = inputs.row(MeetingControlID.leave) else { return nil }
 
             let hostMenu = inputs.row(MeetingControlID.endForEveryone)?.isVisible ?? false
             return CallControlModel(id: kind.rawValue, kind: kind, isOn: false, visual: CallControlVisual.on, isBlocked: !row.isEnabled,
                                     isPending: row.isPending, reason: ControlBarPolicy.controlReason(row.blockedReason), reasonName: "",
-                                    appliesAfterReconnect: false, badgeCount: 0, showsDot: false,
+                                    appliesAfterReconnect: false, badgeCount: 0, badgeMeaning: CallControlBadgeMeaning.none,
                                     hasShortcut: hostMenu)
         }
     }
 
-    static func chatMovedWithUnread(inputs: CallControlsInputs, overflowIds: [String]) -> Bool {
-        overflowIds.contains(CallControlKind.chat.rawValue) && (inputs.row(MeetingControlID.chat)?.badgeCount ?? 0) > 0
-    }
-
-    static func withMoreDot(_ snapshot: ControlBarSnapshot) -> ControlBarSnapshot {
-        var controls: [CallControlModel] = []
-        for model in snapshot.controls {
-            if model.kind == CallControlKind.more && model.badgeCount == 0 && !model.showsDot {
-                controls.append(CallControlModel(id: model.id, kind: model.kind, isOn: model.isOn, visual: model.visual,
-                                                 isBlocked: model.isBlocked, isPending: model.isPending, reason: model.reason,
-                                                 reasonName: model.reasonName,
-                                                 appliesAfterReconnect: model.appliesAfterReconnect,
-                                                 badgeCount: model.badgeCount, showsDot: true, hasShortcut: model.hasShortcut))
-            } else {
-                controls.append(model)
-            }
-        }
-        return ControlBarSnapshot(revision: snapshot.revision, composition: snapshot.composition, axis: snapshot.axis,
-                                  controls: controls)
-    }
-
-    static func bar(inputs: CallControlsInputs, layout: ControlBarLayout, revision: Int) -> ControlBarSnapshot {
+    static func bar(inputs: CallControlsInputs, layout: ControlBarLayout, revision: Int,
+                    moreBadge: CallControlBadge) -> ControlBarSnapshot {
         var controls: [CallControlModel] = []
         for kind in order(layout.composition) {
-            if let model = control(kind, inputs: inputs, composition: layout.composition) {
+            if let model = control(kind, inputs: inputs, composition: layout.composition, moreBadge: moreBadge) {
                 controls.append(model)
             }
         }
@@ -235,11 +213,11 @@ enum ControlBarPolicy {
     }
 
     private static func model(_ kind: CallControlKind, isOn: Bool, blocked: Bool, pending: Bool, reason: ControlBlockedReason,
-                              name: String, appliesAfterReconnect: Bool, badge: Int, dot: Bool,
+                              name: String, appliesAfterReconnect: Bool, badge: CallControlBadge,
                               shortcut: Bool = false) -> CallControlModel {
         CallControlModel(id: kind.rawValue, kind: kind, isOn: isOn, visual: visual(kind: kind, isOn: isOn), isBlocked: blocked,
                          isPending: pending, reason: reason, reasonName: name, appliesAfterReconnect: appliesAfterReconnect,
-                         badgeCount: badge, showsDot: dot, hasShortcut: shortcut)
+                         badgeCount: badge.count, badgeMeaning: badge.meaning, hasShortcut: shortcut)
     }
 
     static let iosRouteSlot = 56.0
