@@ -11810,7 +11810,7 @@ final class MeetingViewModel {
     private func applyRemoteConsumerBandwidthPolicy() async {
         guard state.connectionState == .joined else { return }
         let isReturning = isPipReturning
-        let stashed = isPipStashed && !isReturning
+        let stashed = isVideoStashed
         await webRTCClient.applyRemoteConsumerBandwidthPolicy(
             focusedUserIds: stashed ? Set<String>() : remoteFocusedConsumerUserIds(),
             visibleUserIds: stashed ? Set<String>() : remoteVisibleConsumerUserIds(),
@@ -11823,8 +11823,10 @@ final class MeetingViewModel {
         if isReturning { await webRTCClient.checkVideoFreezes() }
     }
 
+    private var isVideoStashed: Bool { isPipStashed && !isPipReturning }
+
     private var shouldReceiveRemoteVideoConsumers: Bool {
-        guard !state.isAudioOnlyMode, !isPipStashed else { return false }
+        guard !state.isAudioOnlyMode, !isVideoStashed else { return false }
         return appForegroundAllowsRemoteVideoReceive || receivesForPictureInPicture
     }
 

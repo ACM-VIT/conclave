@@ -519,9 +519,14 @@ struct PipReceiveTests {
         viewModel.handleAppEnteredBackground()
         #expect(await settle { client.testLastPausesUnseen && client.testLastVisibleUserIds == [pip.shown.userId] })
 
+        viewModel.setPipStashed(true)
+        #expect(await settle { !client.testLastReceiveVideo && client.testLastVisibleUserIds.isEmpty })
+
         viewModel.handleAppBecameActive()
         #expect(viewModel.callPresence.handle(.returnToCall, source: .pictureInPicture, presenceSession: session) == .dispatched)
-        #expect(await settle { !client.testLastPausesUnseen && client.testLastVisibleUserIds == ["maya", "leo"] })
+        #expect(await settle { client.testLastReceiveVideo && client.testLastVisibleUserIds == ["maya", "leo"] })
+        #expect(viewModel.isPipStashed && !client.testLastPausesUnseen)
+        viewModel.setPipStashed(false)
         let calls = client.testBandwidthPolicyCalls
         viewModel.callPresence.reportPictureInPicture(active: false, availability: .eligible)
         #expect(await settle { !pip.isShowing && client.testBandwidthPolicyCalls > calls })
