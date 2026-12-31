@@ -20,7 +20,8 @@ private final class CallRig {
             system: phone,
             owner: owner,
             lane: .manual(mailbox),
-            names: CallAudioBuiltInNames(speaker: "Speaker", receiver: "iPhone")
+            names: CallAudioBuiltInNames(speaker: "Speaker", receiver: "iPhone"),
+            wait: { _ in }
         )
         owner.nowMillis = { [weak self] in self?.now ?? 0 }
         phone.onNotice = { [weak self] reason in
@@ -303,6 +304,43 @@ struct CallAudioSessionTests {
         rig.settle()
         #expect(rig.outputId == airPodsId)
         #expect(!rig.phone.calls.contains("override"))
+    }
+
+    @Test func aRefusedSpeakerIsGivenUpThoughAMicrophoneWasChosenMeanwhile() {
+        struct Refused: Error {}
+        let rig = CallRig(device: .airPods)
+        rig.start()
+        rig.phone.overrideError = Refused()
+        var failures: [String] = []
+        rig.owner.onRouteFailed = { failures.append($0) }
+        rig.choose(output: "speaker", input: microphoneId)
+        rig.settle()
+        #expect(failures == ["speaker"])
+        #expect(rig.session.choices == CallAudioChoices(inputId: microphoneId))
+        rig.forget()
+        rig.session.refresh()
+        rig.settle()
+        #expect(!rig.phone.calls.contains("override"))
+        #expect(rig.inputId == microphoneId)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aSpeakerThatNeverComesIsGivenUpThoughAMicrophoneWasChosenMeanwhile() async {
+        let rig = CallRig(device: .airPods)
+        rig.start()
+        rig.phone.ignoresTheOverride = true
+        await withCheckedContinuation { failed in
+            rig.owner.onRouteFailed = { _ in failed.resume() }
+            rig.choose(output: "speaker", input: microphoneId)
+            rig.settle()
+            rig.now += 4_000
+        }
+        #expect(rig.session.choices == CallAudioChoices(inputId: microphoneId))
+        rig.phone.ignoresTheOverride = false
+        rig.session.refresh()
+        rig.settle()
+        #expect(rig.outputId == VirtualPhoneAudio.airPodsMusic.id)
+        #expect(rig.inputId == microphoneId)
     }
 
     @Test func interruptionsAndCallKitActivationAnswerOnce() {

@@ -46,6 +46,7 @@ final class VirtualPhoneAudio: CallAudioSystem, @unchecked Sendable {
     var settingTheCategoryClearsTheOverride = true
     var inputChangeReason = 8
     var takesSpeakerBackAtOnce = false
+    var ignoresTheOverride = false
     var overrideError: (any Error)?
     var onNotice: ((Int) -> Void)?
 
@@ -146,6 +147,7 @@ final class VirtualPhoneAudio: CallAudioSystem, @unchecked Sendable {
     func setOutputOverride(_ value: CallAudioOverride) throws {
         calls.append("override")
         if let overrideError { throw overrideError }
+        if ignoresTheOverride { return }
         change(reason: 4) {
             isOverriddenToSpeaker = value == .speaker
             systemPick = nil

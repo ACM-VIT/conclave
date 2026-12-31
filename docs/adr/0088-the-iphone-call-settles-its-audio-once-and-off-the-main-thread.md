@@ -22,6 +22,7 @@ Outside facts that shape the answer:
 - **Only differences are sent.** A pass reads the session and sends the category, the preferred input or the override only when it is not in place. There is one preferred input for each pass. We remember the last override we sent, because it cannot be read.
 - **One ordered lane.** Every audio session call runs on one serial queue. A result carries the call and the choice it was made for, and is dropped when the call has ended or a newer choice was made. The mic test, the speaker test and the start of a CallKit call use the same lane.
 - **WebRTC gets our configuration.** We register our options as its configuration, so it finds nothing to change.
+- **An output request has its own revision.** A microphone chosen while the request is pending does not change it. If the request fails, the earlier output comes back and the new microphone stays.
 - **A refused route stays refused.** When iOS takes a route back within 3 seconds after we asked for it again, we accept the route iOS chose.
 - **The preview layer belongs to the capture queue.** The settings page keeps one preview layer. The queue that starts and stops the camera also connects and disconnects it. Capture notices are observed without a queue and hop to the main actor.
 

@@ -8,8 +8,10 @@ final class CallAudioSession {
     let lane: CallAudioLane
     private let owner: AudioRouteOwner
     private let names: CallAudioBuiltInNames
+    private let wait: @Sendable (UInt64) async -> Void
     private let latestChoices = OSAllocatedUnfairLock(initialState: CallAudioChoices())
     private var choicesRevision = 0
+    private var outputRevision = 0
     private var callGeneration = 0
     private var captureRoute: CallAudioRoute?
     private var lastReapply: (routeId: String, atMillis: Double)?
@@ -29,11 +31,18 @@ final class CallAudioSession {
 
     static let refusedReapplyWindowMillis: Double = 3_000
 
-    init(system: any CallAudioSystem, owner: AudioRouteOwner, lane: CallAudioLane, names: CallAudioBuiltInNames) {
+    init(
+        system: any CallAudioSystem,
+        owner: AudioRouteOwner,
+        lane: CallAudioLane,
+        names: CallAudioBuiltInNames,
+        wait: @escaping @Sendable (UInt64) async -> Void = { try? await Task.sleep(nanoseconds: $0) }
+    ) {
         self.worker = CallAudioWorker(system: system)
         self.owner = owner
         self.lane = lane
         self.names = names
+        self.wait = wait
     }
 
     var choices: CallAudioChoices { latestChoices.withLock { $0 } }
@@ -41,7 +50,7 @@ final class CallAudioSession {
     var platformState: AudioRoutePlatformState { CallAudioPlanner.platformState(of: reading, names: names) }
 
     func attachRouteChoices() {
-        setChoices(CallAudioChoices())
+        setOutputChoice(CallAudioChoices())
         owner.backend = AudioRouteBackend(
             applyOutput: { [weak self] id in self?.applyOutput(id) ?? false },
             adoptOutput: { [weak self] id in self?.adoptOutput(id) },
@@ -195,13 +204,13 @@ final class CallAudioSession {
             next.inputId = nil
         }
         next.outputId = outputId
-        let revision = setChoices(next)
+        let revision = setOutputChoice(next)
         perform(configureSteps(), .outside, label: "output") { [weak self] outcome in
             guard outcome.error != nil else { return }
             self?.outputRequestFailed(outputId, revision: revision)
         }
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_100_000_000)
+        Task { @MainActor [weak self, wait] in
+            await wait(3_100_000_000)
             self?.checkOutputRequest(revision: revision)
         }
         return true
@@ -220,7 +229,7 @@ final class CallAudioSession {
     private func adoptOutput(_ id: String) {
         var next = choices
         next.outputId = Self.selection(id)
-        setChoices(next)
+        setOutputChoice(next)
     }
 
     private static func selection(_ id: String) -> String? {
@@ -228,15 +237,20 @@ final class CallAudioSession {
         return trimmed.isEmpty ? nil : trimmed
     }
 
-    @discardableResult
-    private func setChoices(_ next: CallAudioChoices) -> Int {
+    private func setChoices(_ next: CallAudioChoices) {
         latestChoices.withLock { $0 = next }
         choicesRevision += 1
-        return choicesRevision
+    }
+
+    @discardableResult
+    private func setOutputChoice(_ next: CallAudioChoices) -> Int {
+        setChoices(next)
+        outputRevision += 1
+        return outputRevision
     }
 
     private func outputRequestFailed(_ outputId: String?, revision: Int) {
-        guard revision == choicesRevision else { return }
+        guard revision == outputRevision else { return }
         owner.requestDidFail(id: outputId ?? "")
         adoptOutput(owner.preferredRouteIntent)
     }
@@ -244,7 +258,7 @@ final class CallAudioSession {
     private func checkOutputRequest(revision: Int) {
         guard isCallActive else { return }
         owner.checkPendingTimeout()
-        guard revision == choicesRevision, owner.route.phase == .failed else { return }
+        guard revision == outputRevision, owner.route.phase == .failed else { return }
         adoptOutput(owner.preferredRouteIntent)
     }
 
