@@ -146,6 +146,28 @@ struct SfuOpeningTests {
 @MainActor
 @Suite(.serialized)
 struct EarlyConnectionsTests {
+    enum Ending: CaseIterable {
+        case used, droppedByTheJoin, droppedByTheStore, serverGone, lifetime
+    }
+
+    @Test(arguments: Ending.allCases)
+    func whatHasEndedIsLetGo(_ ending: Ending) async {
+        let rig = EarlyRig()
+        if ending == .lifetime { rig.lifetimeMillis = 200 }
+        #expect(await rig.ready())
+        weak var opening = rig.store.held
+        #expect(opening != nil)
+        switch ending {
+        case .used: #expect(await rig.store.claim(EarlyRig.join())?.take(withinMillis: 4_000) != nil)
+        case .droppedByTheJoin: rig.store.claim(EarlyRig.join())?.drop()
+        case .droppedByTheStore: rig.store.drop()
+        case .serverGone: rig.links.links.first?.close()
+        case .lifetime: break
+        }
+        #expect(await settle { opening == nil })
+        #expect(rig.store.held == nil)
+    }
+
     @Test func aPressUsesTheTokenAndTheSocketThatAreReady() async {
         let rig = EarlyRig()
         #expect(await rig.ready())
