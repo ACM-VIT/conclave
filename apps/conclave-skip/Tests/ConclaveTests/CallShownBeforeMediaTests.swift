@@ -28,6 +28,18 @@ struct CallShownBeforeMediaTests {
         await call.finish()
     }
 
+    @Test func aConnectedEventThatComesLateLeavesTheCallShown() async {
+        let call = RejoinHarness()
+        call.answerJoins()
+        #expect(await call.joinAnswered())
+        #expect(await settle { call.viewModel.state.connectionState == .joined && !call.viewModel.isSettingUpJoinMedia })
+        call.viewModel.state.isNetworkOffline = true
+        call.viewModel.socketManager.onConnected?()
+        #expect(await settle { !call.viewModel.state.isNetworkOffline })
+        #expect(call.viewModel.state.connectionState == .joined)
+        await call.finish()
+    }
+
     @Test func aMicrophoneIsStillStartingUntilTheSendRouteOpens() async {
         let call = RejoinHarness()
         call.answerJoins()

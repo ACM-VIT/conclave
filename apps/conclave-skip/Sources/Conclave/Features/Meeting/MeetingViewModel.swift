@@ -1695,7 +1695,9 @@ final class MeetingViewModel {
                     return
                 }
                 if self.activeJoinAttemptId != nil && !self.isIntentionalLeave {
-                    self.state.connectionState = ConnectionState.joining
+                    if self.state.connectionState != .joined && self.state.connectionState != .waiting {
+                        self.state.connectionState = ConnectionState.joining
+                    }
                     return
                 }
                 self.state.connectionState = ConnectionState.connected
