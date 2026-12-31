@@ -10,7 +10,7 @@ the usual address.
 | Where | Setting | Value |
 | --- | --- | --- |
 | SFU, one per instance | `SFU_DIRECT_URL`, from `SFU_A_DIRECT_URL`, `SFU_B_DIRECT_URL` or `SFU_STAGING_DIRECT_URL` in the host's `.env` | `https://sfu-a-direct.acmvit.in` |
-| Web app, at build and at run time | `SFU_DIRECT_URLS` | every direct address, separated by commas |
+| Web app, in `apps/web/wrangler.jsonc` | `SFU_DIRECT_URLS` | every direct address, separated by commas |
 
 The SFU does not start with an address that is not an `https` origin. The web
 app offers a direct address only when `SFU_DIRECT_URLS` lists it, and adds the
@@ -41,21 +41,19 @@ dig +short sfu-a-direct.acmvit.in   # the host's own address, not a Cloudflare o
 ## 2. Certificates
 
 Cloudflare's origin certificates are only trusted by Cloudflare, so these names
-need a public one. With certbot and a DNS challenge nothing has to be opened on
-port 80:
+need a public one. Port 80 on the host is open, so certbot can answer the
+challenge there through nginx:
 
 ```bash
-certbot certonly --dns-cloudflare \
-  --dns-cloudflare-credentials /root/.secrets/cloudflare-dns.ini \
+certbot certonly --nginx \
   --cert-name conclave-direct \
   -d sfu-a-direct.acmvit.in -d sfu-b-direct.acmvit.in \
   --deploy-hook 'nginx -t && systemctl reload nginx'
 certbot renew --cert-name conclave-direct --dry-run
 ```
 
-The token in `cloudflare-dns.ini` needs `Zone / DNS / Edit` on this zone only.
-The file must be readable by root alone. If the zone has CAA records, they have
-to allow the issuer.
+`certonly` leaves the site files as they are. If the zone has CAA records, they
+have to allow the issuer.
 
 ## 3. nginx
 
@@ -162,14 +160,13 @@ curl -sS --http1.1 -m 3 -i -N \
 
 1. Set `SFU_A_DIRECT_URL` and `SFU_B_DIRECT_URL` in the SFU host's `.env` and
    deploy the SFUs as usual ([`sfu-deploys.md`](./sfu-deploys.md)).
-2. Set `SFU_DIRECT_URLS` to both addresses in the web app's environment and
-   deploy it.
+2. Deploy the web app. `SFU_DIRECT_URLS` is in `apps/web/wrangler.jsonc`.
 
 The SFUs go first. Until the web app lists the addresses, no page is told about
 them.
 
 ## Turn it off
 
-Remove `SFU_DIRECT_URLS` from the web app and deploy it. New joins use only the
-usual route from then on. If the direct names break while they are on, a page
+Remove `SFU_DIRECT_URLS` from `apps/web/wrangler.jsonc` and deploy the web app.
+New joins use only the usual route from then on. If the direct names break while they are on, a page
 loses 250 ms once and stays on the usual route until its tab closes.

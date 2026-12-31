@@ -21,6 +21,7 @@
     "NEXT_PUBLIC_APP_URL": "https://conclave.acmvit.in",
     "NEXT_PUBLIC_SITE_URL": "https://conclave.acmvit.in",
     "SFU_URLS": "https://sfu-a.acmvit.in,https://sfu-b.acmvit.in",
+    "SFU_DIRECT_URLS": "https://sfu-a-direct.acmvit.in,https://sfu-b-direct.acmvit.in",
     "POSTHOG_INGEST_HOST": "https://eu.i.posthog.com"
   },
   "services": [
