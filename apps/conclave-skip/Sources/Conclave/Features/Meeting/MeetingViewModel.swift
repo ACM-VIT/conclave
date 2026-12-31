@@ -562,7 +562,10 @@ final class MeetingViewModel {
     }
     private var pendingProducerContexts: [String: SocketEventContext] = [:]
     private var producerInfosById: [String: ProducerInfo] = [:] {
-        didSet { requestStageRefresh(); requestPeopleRefresh() }
+        didSet {
+            if oldValue == producerInfosById { return }
+            requestStageRefresh(); requestPeopleRefresh()
+        }
     }
     private var consumingProducerIds: Set<String> = []
     private var deferredProducerConsumes: [String: PendingProducerRetryItem] = [:]

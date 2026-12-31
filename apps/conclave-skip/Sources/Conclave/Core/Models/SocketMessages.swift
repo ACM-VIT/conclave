@@ -953,7 +953,7 @@ struct SendChatResponse: Codable {
     let message: ChatMessageNotification?
 }
 
-struct ProducerInfo: Codable {
+struct ProducerInfo: Codable, Equatable {
     let producerId: String
     let producerUserId: String
     let kind: String
