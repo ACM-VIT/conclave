@@ -148,6 +148,7 @@ final class ConnectionStatsModel {
     @ObservationIgnored private(set) var subscriberCount = 0
     @ObservationIgnored private var previous: ConnectionStatsCounters? = nil
     @ObservationIgnored private var runToken = 0
+    @ObservationIgnored private var resetCount = 0
 
     init() {}
 
@@ -192,6 +193,7 @@ final class ConnectionStatsModel {
     }
 
     func reset() {
+        resetCount += 1
         previous = nil
         if values != ConnectionStatsValues.empty { values = ConnectionStatsValues.empty }
     }
@@ -199,8 +201,9 @@ final class ConnectionStatsModel {
     private func poll(token: Int) async {
         guard !isFrozen, let source else { return }
         pollCount += 1
+        let resetsBefore = resetCount
         let sample = await source()
-        guard runToken == token, !isFrozen else { return }
+        guard runToken == token, resetCount == resetsBefore, !isFrozen else { return }
         guard let reading = sample else {
             previous = nil
             return

@@ -131,8 +131,9 @@ enum EntryPolicies {
         value.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    static func mediaPermissionState(authorization: PlatformCaptureAuthorization, hasDevice: Bool) -> MediaPermissionState {
-        guard hasDevice else { return .unavailable }
+    static func mediaPermissionState(authorization: PlatformCaptureAuthorization?, hasDevice: Bool?) -> MediaPermissionState {
+        if hasDevice == false { return .unavailable }
+        guard let authorization else { return .notDetermined }
         switch authorization {
         case .authorized:
             return .granted
