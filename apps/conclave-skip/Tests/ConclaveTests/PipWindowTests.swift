@@ -490,6 +490,50 @@ struct PipReceiveTests {
         clock.finish()
     }
 
+    @Test func comingBackReceivesEveryoneBeforeTheWindowHasClosed() async {
+        let viewModel = call()
+        let client = viewModel.webRTCClient
+        viewModel.callPresence.adapters = CallPresenceAdapters([viewModel.makePictureInPictureStageAdapter()])
+        viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .entering, roomLabel: "room"))
+        viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .inCall, roomLabel: "room"))
+        let clock = HandoverClock()
+        let pip = viewModel.stage.pip
+        pip.sleep = { millis in await clock.sleep(millis) }
+        viewModel.setPipStashed(true)
+        viewModel.setPipStashed(false)
+        #expect(await settle { !pip.shown.isEmpty && client.testLastVisibleUserIds == ["maya", "leo"] })
+        viewModel.callPresence.reportPictureInPicture(active: true, availability: .active)
+        viewModel.stage.reportVisibility(StageVisibilityReport(visibleUserIds: [pip.shown.userId], visibleShareUserId: "",
+                                                               coverage: StageVisibilityPolicy.coverageNone, isInPip: true,
+                                                               pipTarget: nil))
+        await clock.ring()
+        #expect(await settle { client.testLastPausesUnseen && client.testLastVisibleUserIds == [pip.shown.userId] })
+
+        let session = viewModel.callPresence.snapshot.presenceSession
+        let pictureChecks = client.testPictureChecks
+        #expect(viewModel.callPresence.handle(.returnToCall, source: .pictureInPicture, presenceSession: session) == .dispatched)
+        #expect(await settle { !client.testLastPausesUnseen && client.testLastVisibleUserIds == ["maya", "leo"] })
+        #expect(await settle { client.testPictureChecks > pictureChecks })
+        #expect(pip.isShowing)
+
+        viewModel.handleAppEnteredBackground()
+        #expect(await settle { client.testLastPausesUnseen && client.testLastVisibleUserIds == [pip.shown.userId] })
+
+        viewModel.setPipStashed(true)
+        #expect(await settle { !client.testLastReceiveVideo && client.testLastVisibleUserIds.isEmpty })
+
+        viewModel.handleAppBecameActive()
+        #expect(viewModel.callPresence.handle(.returnToCall, source: .pictureInPicture, presenceSession: session) == .dispatched)
+        #expect(await settle { client.testLastReceiveVideo && client.testLastVisibleUserIds == ["maya", "leo"] })
+        #expect(viewModel.isPipStashed && !client.testLastPausesUnseen)
+        viewModel.setPipStashed(false)
+        let calls = client.testBandwidthPolicyCalls
+        viewModel.callPresence.reportPictureInPicture(active: false, availability: .eligible)
+        #expect(await settle { !pip.isShowing && client.testBandwidthPolicyCalls > calls })
+        #expect(viewModel.stage.visibility.isInPip && client.testLastVisibleUserIds == ["maya", "leo"])
+        clock.finish()
+    }
+
     @Test func aSharedPageThatDiesInTheWindowIsReceivedUntilItIsBack() async {
         let viewModel = call()
         viewModel.state.isBrowserActive = true

@@ -2896,9 +2896,13 @@ final class WebRTCClient: NSObject, ObservableObject {
 
         let session = capturer.captureSession
         if !session.isRunning && session.isMultitaskingCameraAccessSupported && !session.isMultitaskingCameraAccessEnabled {
+            session.beginConfiguration()
             session.isMultitaskingCameraAccessEnabled = true
+            session.commitConfiguration()
         }
         isMultitaskingCameraAccessEnabled = session.isMultitaskingCameraAccessEnabled
+        CallDiagnostics.shared.record(code: CameraBackgroundAccess.code(isSupported: session.isMultitaskingCameraAccessSupported,
+                                                                        isEnabled: isMultitaskingCameraAccessEnabled))
         capturer.startCapture(with: camera, format: format, fps: captureFps)
         activeCameraCaptureProfile = profile
         let dimensions = CMVideoFormatDescriptionGetDimensions(format.formatDescription)
@@ -2907,6 +2911,27 @@ final class WebRTCClient: NSObject, ObservableObject {
             requestedWidth: Int(profile.width), requestedHeight: Int(profile.height)
         ))
         adaptCameraOutput()
+    }
+
+    func setLocalVideoHeldByInterruption(_ held: Bool) async {
+        guard let producer = videoProducer, !producer.closed, localVideoEnabled else { return }
+        if held {
+            pauseSendProducer(producer)
+        } else {
+            resumeSendProducer(producer)
+        }
+        try? await socketManager?.toggleCamera(producerId: producer.id, paused: held)
+    }
+
+    func restartCameraCaptureIfStopped() {
+        guard localVideoEnabled, videoCapturer != nil else { return }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            guard let self, self.localVideoEnabled, !self.isCameraCaptureRunning,
+                  !LocalPreviewController.shared.isCallCameraPaused else { return }
+            CallDiagnostics.shared.record(code: "capture.restart.forced")
+            try? self.startCameraCapture()
+        }
     }
 
     private var isCameraCaptureRunning: Bool {

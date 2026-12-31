@@ -40,6 +40,10 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
     private var reportedActive = false
     private var reportedAvailability = PipAvailability.unsupported
     private var sceneObservers: [NSObjectProtocol] = []
+    private var ownStop: Task<Void, Never>? = nil
+    private var missedStart: Task<Void, Never>? = nil
+    private var possibility: NSKeyValueObservation? = nil
+    private var stopBeganAtMillis = -1.0
 
     private override init() {
         super.init()
@@ -127,6 +131,44 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         refreshAnchor()
         apply(machine.sceneChanged(phase))
         reportAvailability()
+        if phase == .background { watchForMissedStart() }
+        if phase == .active { missedStart?.cancel() }
+    }
+
+    private func stopBegan() {
+        if stopBeganAtMillis < 0.0 { stopBeganAtMillis = DiagnosticsClock.monotonicMillis() }
+    }
+
+    private func note(_ code: String) {
+        CallDiagnostics.shared.record(code: "pip." + code)
+    }
+
+    private func watchForMissedStart() {
+        missedStart?.cancel()
+        guard controller != nil, PipParamsPolicy.isEligiblePhase(snapshot.phase), !machine.isPictureInPictureActive else { return }
+        missedStart = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(PipLifetimePolicy.missedStartCheckMillis * 1_000_000.0))
+            guard !Task.isCancelled, let self, self.machine.scene == .background, !self.machine.isPictureInPictureActive,
+                  let controller = self.controller else { return }
+            let source = self.anchor?.bounds.size ?? .zero
+            let content = self.callViewController?.preferredContentSize ?? .zero
+            let codes = PipMissedStartPolicy.codes(
+                isPossible: controller.isPictureInPicturePossible,
+                startsAutomatically: controller.canStartPictureInPictureAutomaticallyFromInline,
+                hasSourceWindow: self.anchor?.window != nil, sourceWidth: Double(source.width), sourceHeight: Double(source.height),
+                contentWidth: Double(content.width), contentHeight: Double(content.height),
+                systemSaysUp: controller.isPictureInPictureActive)
+            for code in codes { self.note(code) }
+        }
+    }
+
+    private func awaitSystemRestore() {
+        ownStop?.cancel()
+        ownStop = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(PipLifetimePolicy.ownStopGraceMillis * 1_000_000.0))
+            guard !Task.isCancelled, let self else { return }
+            self.apply(self.machine.ownStopDue())
+        }
     }
 
     private func apply(_ actions: [PipLifetimeAction]) {
@@ -145,7 +187,18 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
             case .disableAutomaticStart:
                 controller?.canStartPictureInPictureAutomaticallyFromInline = false
             case .stopPictureInPicture:
-                if controller?.isPictureInPictureActive == true { controller?.stopPictureInPicture() }
+                if controller?.isPictureInPictureActive == true {
+                    note("stop.own")
+                    stopBegan()
+                    controller?.stopPictureInPicture()
+                }
+            case .renewController:
+                note("stop.slow")
+                releaseController()
+                createController()
+                refreshShape()
+            case .awaitSystemRestore:
+                awaitSystemRestore()
             case .releaseController:
                 releaseController()
             case .restoreCall:
@@ -169,17 +222,24 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
             let isStashed = change.newValue ?? false
             Task { @MainActor in self?.stashChanged(isStashed) }
         }
+        possibility = created.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, change in
+            let isPossible = change.newValue ?? false
+            Task { @MainActor in self?.note(isPossible ? "possible" : "notPossible") }
+        }
+        note("controller.created")
         callViewController = content
         controller = created
     }
 
     private func stashChanged(_ isStashed: Bool) {
         guard controller != nil else { return }
+        note(isStashed ? "stashed" : "unstashed")
         MeetingViewModel.shared.setPipStashed(isStashed)
     }
 
     private func updateSource() {
         guard let controller, let anchor, let callViewController else { return }
+        note("source.updated")
         controller.contentSource = AVPictureInPictureController.ContentSource(activeVideoCallSourceView: anchor,
                                                                               contentViewController: callViewController)
     }
@@ -189,6 +249,12 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         controller?.contentSource = nil
         controller?.delegate = nil
         suspension = nil
+        possibility = nil
+        ownStop?.cancel()
+        ownStop = nil
+        missedStart?.cancel()
+        missedStart = nil
+        stopBeganAtMillis = -1.0
         controller = nil
         callViewController = nil
         shape = nil
@@ -318,6 +384,9 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
+            missedStart?.cancel()
+            stopBeganAtMillis = -1.0
+            note("started")
             apply(machine.pictureInPictureStarted())
             reportAvailability()
         }
@@ -325,7 +394,9 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                                 failedToStartPictureInPictureWithError error: Error) {
+        let failure = error as NSError
         MainActor.assumeIsolated {
+            note("start.failed." + PipFailurePolicy.label(domain: failure.domain, code: failure.code))
             windowChanged(isUp: false)
             apply(machine.pictureInPictureFailedToStart())
             reportAvailability()
@@ -334,23 +405,40 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     nonisolated func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
+            ownStop?.cancel()
+            stopBegan()
+            note("stopping")
             machine.pictureInPictureWillStop()
+            #if DEBUG && targetEnvironment(simulator)
+            if NativeRuntimeConfig.fakeSlowWindowStop { Thread.sleep(forTimeInterval: 5.5) }
+            #endif
         }
     }
 
     nonisolated func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
+            ownStop?.cancel()
+            let leavesDuringReturn = machine.leavesDuringReturn
+            let took = stopBeganAtMillis < 0.0 ? 0.0 : DiagnosticsClock.monotonicMillis() - stopBeganAtMillis
+            stopBeganAtMillis = -1.0
+            note(machine.scene == .active ? "stopped" : "stopped.away")
             windowChanged(isUp: false)
-            apply(machine.pictureInPictureStopped())
+            apply(machine.pictureInPictureStopped(tookMillis: took))
+            if machine.leavesDuringReturn != leavesDuringReturn { note("return.leftDuring") }
             MeetingViewModel.shared.setPipStashed(false)
             reportAvailability()
+            if machine.scene == .background { watchForMissedStart() }
         }
     }
 
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
         MainActor.assumeIsolated {
+            ownStop?.cancel()
+            stopBegan()
+            note("restore.asked")
             apply(machine.restoreRequested())
+            anchor?.window?.layoutIfNeeded()
         }
         completionHandler(true)
     }

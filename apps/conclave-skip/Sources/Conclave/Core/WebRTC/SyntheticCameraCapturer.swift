@@ -3,6 +3,7 @@ import AVFoundation
 import CoreGraphics
 import CoreVideo
 import Foundation
+import UIKit
 import WebRTC
 
 final class SyntheticCameraCapturer: RTCCameraVideoCapturer {
@@ -11,6 +12,8 @@ final class SyntheticCameraCapturer: RTCCameraVideoCapturer {
     private let clipURL = NativeRuntimeConfig.fakeCameraClipPath.map { URL(fileURLWithPath: $0) }
     private var clipReader: AVAssetReader?
     private var clipOutput: AVAssetReaderTrackOutput?
+    private var background: DispatchSourceTimer?
+    private var isInterrupted = false
 
     private static let iPhone11FrontFormats = [
         CameraFormatCandidate(width: 192, height: 144),
@@ -33,20 +36,52 @@ final class SyntheticCameraCapturer: RTCCameraVideoCapturer {
         let timer = DispatchSource.makeTimerSource(queue: .main)
         timer.schedule(deadline: .now(), repeating: .nanoseconds(Int(1_000_000_000 / fps)))
         timer.setEventHandler { [weak self] in
-            self?.sendFrame(width: width, height: height)
+            guard let self, !self.isInterrupted else { return }
+            self.sendFrame(width: width, height: height)
         }
         frames = timer
         timer.resume()
+        followBackground()
+    }
+
+    private func followBackground() {
+        background?.cancel()
+        background = nil
+        guard NativeRuntimeConfig.fakeCameraStopsInBackground else { return }
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(100))
+        timer.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { self?.followBackgroundTick() }
+        }
+        background = timer
+        timer.resume()
+    }
+
+    @MainActor
+    private func followBackgroundTick() {
+        let mayRun = UIApplication.shared.applicationState != .background || PipWindowState.shared.isShowing
+        if mayRun != isInterrupted { return }
+        isInterrupted = !mayRun
+        let reason = NSNumber(value: AVCaptureSession.InterruptionReason.videoDeviceNotAvailableInBackground.rawValue)
+        if isInterrupted {
+            NotificationCenter.default.post(name: AVCaptureSession.wasInterruptedNotification, object: captureSession,
+                                            userInfo: [AVCaptureSessionInterruptionReasonKey: reason])
+        } else {
+            NotificationCenter.default.post(name: AVCaptureSession.interruptionEndedNotification, object: captureSession)
+        }
     }
 
     override func stopCapture(completionHandler: (() -> Void)? = nil) {
         frames?.cancel()
         frames = nil
+        background?.cancel()
+        background = nil
         completionHandler?()
     }
 
     deinit {
         frames?.cancel()
+        background?.cancel()
     }
 
     private func nextClipPixelBuffer() -> CVPixelBuffer? {

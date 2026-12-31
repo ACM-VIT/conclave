@@ -163,15 +163,17 @@ struct SYS4PipPoliciesTests {
         #expect(machine.constructions == 2)
     }
 
-    @Test func reopeningConclaveDuringPipStopsOnceAndRestoresOnce() {
+    @Test func reopeningConclaveDuringPipWaitsForTheSystemThenStopsOnceAndRestoresOnce() {
         let machine = PipLifetimeMachine()
         _ = machine.presenceChanged(phase: .live, targetSlotId: "p:r1", videoWidth: 0, videoHeight: 0, anchorRevision: 1)
         #expect(machine.sceneChanged(.inactive) == [.attachSink])
         _ = machine.sceneChanged(.background)
         #expect(machine.pictureInPictureStarted() == [.suspendFeedback])
-        #expect(machine.sceneChanged(.active) == [.stopPictureInPicture, .restoreCall])
+        #expect(machine.sceneChanged(.active) == [.restoreCall, .awaitSystemRestore])
 
         #expect(machine.sceneChanged(.active).isEmpty)
+        #expect(machine.ownStopDue() == [.stopPictureInPicture])
+        #expect(machine.ownStopDue().isEmpty)
         #expect(machine.pictureInPictureStopped() == [.resumeFeedback, .detachSink])
         #expect(machine.stopRequests == 1 && machine.restores == 1)
 

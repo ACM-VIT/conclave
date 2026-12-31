@@ -406,6 +406,11 @@ final class MeetingViewModel {
 
     private(set) var isPipStashed = false
     private var isPipStarting = false
+    private var isPipReturning = false
+    #if os(iOS) && !SKIP
+    private var localCameraPause = LocalCameraPause()
+    private var localCameraPauseTask: Task<Void, Never>?
+    #endif
     private var pipStartTask: Task<Void, Never>?
 
     private(set) var callSessionSerial = 0 {
@@ -7253,10 +7258,19 @@ final class MeetingViewModel {
         reportMediaFailure(error, kind: .microphone)
     }
 
+    private var isVideoHeldByCameraPause: Bool {
+        #if !SKIP
+        return state.isLocalCameraPaused
+        #else
+        return false
+        #endif
+    }
+
     private func reassertLocalVideoPublishingIfNeeded(context: SocketEventContext? = nil) async {
         guard state.connectionState == ConnectionState.joined,
               !state.mediaPublishingDisabled,
               !isCameraHoldBlockingVideo,
+              !isVideoHeldByCameraPause,
               !state.isCameraOff,
               !isCameraToggleInFlight else { return }
         if let context {
@@ -7742,6 +7756,7 @@ final class MeetingViewModel {
                     }
                     guard isCurrentJoinAttempt(joinAttemptId) else { return false }
                 }
+                if isVideoHeldByCameraPause { announceLocalCameraPause() }
             } catch {
                 guard isCurrentJoinAttempt(joinAttemptId) else { return false }
                 guard !isCameraHoldBlockingVideo else { return true }
@@ -9905,7 +9920,7 @@ final class MeetingViewModel {
             stage.post(StageEvent.make(kind: "resumedMuted"))
             requestShellRefresh()
         case .returnToCall:
-            break
+            beginPipReturn()
         }
     }
 
@@ -10360,6 +10375,7 @@ final class MeetingViewModel {
         ScreenCaptureManager.shared.reconcileBroadcastLifecycle()
         #endif
         let wasForeground = appForegroundAllowsRemoteVideoReceive
+        isPipReturning = false
         webcamReceiverCapacityAuthorityGeneration += 1
         appForegroundAllowsRemoteVideoReceive = false
         webRTCClient.invalidateWebcamReceiverCapacityAuthority()
@@ -10441,7 +10457,14 @@ final class MeetingViewModel {
         persistMeetingResumeSnapshot()
     }
 
+    private func beginPipReturn() {
+        guard stage.pip.isShowing, !isPipReturning else { return }
+        isPipReturning = true
+        scheduleRemoteConsumerBandwidthPolicyUpdate()
+    }
+
     private func pictureInPictureChanged(isShowing: Bool) {
+        isPipReturning = false
         if isShowing {
             rememberWhatTheCallReceives()
             endPipStart()
@@ -10483,7 +10506,7 @@ final class MeetingViewModel {
     }
 
     private var receivesForPictureInPicture: Bool {
-        stage.pip.isShowing || isPipStarting
+        (stage.pip.isShowing && !isPipReturning) || isPipStarting
     }
 
     func cleanup(
@@ -11064,10 +11087,69 @@ final class MeetingViewModel {
         if state.localCameraFacing != camera.facing {
             state.localCameraFacing = camera.facing
         }
+        #if os(iOS) && !SKIP
+        followCallCameraInterruption(camera.callCameraInterruption)
+        #else
         let paused = LocalCameraPublication.isPaused(camera.callCameraInterruption)
         if state.isLocalCameraPaused != paused {
             state.isLocalCameraPaused = paused
         }
+        #endif
+    }
+
+    #if os(iOS) && !SKIP
+    private func followCallCameraInterruption(_ interruption: PreviewInterruption) {
+        let now = DiagnosticsClock.monotonicMillis()
+        if LocalCameraPublication.isPaused(interruption) {
+            guard localCameraPause.interrupted(nowMillis: now) else { return }
+            CallDiagnostics.shared.record(code: "capture.interrupted." + interruption.rawValue)
+            localCameraPauseTask?.cancel()
+            localCameraPauseTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64((LocalCameraPause.quietMillis + 20.0) * 1_000_000.0))
+                guard !Task.isCancelled, let self else { return }
+                self.showLocalCameraPause()
+            }
+            return
+        }
+        localCameraPauseTask?.cancel()
+        localCameraPauseTask = nil
+        guard let ended = localCameraPause.resumed(nowMillis: now) else { return }
+        CallDiagnostics.shared.record(code: "capture.resumed." + LocalCameraPause.lengthLabel(ended.lastedMillis))
+        if ended.wasShown {
+            state.isLocalCameraPaused = false
+            takeBackLocalCameraPause()
+        }
+        webRTCClient.restartCameraCaptureIfStopped()
+    }
+
+    private func showLocalCameraPause() {
+        guard localCameraPause.shown(nowMillis: DiagnosticsClock.monotonicMillis()) else { return }
+        CallDiagnostics.shared.record(code: "capture.pauseShown")
+        state.isLocalCameraPaused = true
+        announceLocalCameraPause()
+    }
+
+    private func takeBackLocalCameraPause() {
+        Task { @MainActor [weak self] in
+            guard let self, !self.state.isLocalCameraPaused, !self.state.isCameraOff,
+                  !self.isCameraHoldBlockingVideo else { return }
+            if self.webRTCClient.hasLocalVideoProducer {
+                await self.webRTCClient.setLocalVideoHeldByInterruption(false)
+            } else {
+                await self.reassertLocalVideoPublishingIfNeeded(context: self.currentSocketEventContext())
+            }
+        }
+    }
+    #endif
+
+    private func announceLocalCameraPause() {
+        #if os(iOS) && !SKIP
+        Task { @MainActor [weak self] in
+            guard let self, self.state.isLocalCameraPaused, !self.state.isCameraOff,
+                  !self.isCameraHoldBlockingVideo else { return }
+            await self.webRTCClient.setLocalVideoHeldByInterruption(true)
+        }
+        #endif
     }
 
     func canSwitchLocalCamera() -> Bool {
@@ -11687,7 +11769,7 @@ final class MeetingViewModel {
             return shown
         }
 
-        if stage.hasVisibilityReport {
+        if stage.hasVisibilityReport && !stage.visibility.isInPip {
             var visible = Set<String>()
             for userId in StageConsumerVisibilityPolicy.visibleVideoUserIds(stage.visibility) {
                 insertPresentRemoteConsumerUserId(userId, into: &visible)
@@ -11727,7 +11809,8 @@ final class MeetingViewModel {
 
     private func applyRemoteConsumerBandwidthPolicy() async {
         guard state.connectionState == .joined else { return }
-        let stashed = isPipStashed
+        let isReturning = isPipReturning
+        let stashed = isVideoStashed
         await webRTCClient.applyRemoteConsumerBandwidthPolicy(
             focusedUserIds: stashed ? Set<String>() : remoteFocusedConsumerUserIds(),
             visibleUserIds: stashed ? Set<String>() : remoteVisibleConsumerUserIds(),
@@ -11737,10 +11820,13 @@ final class MeetingViewModel {
             pausesUnseen: receivesForPictureInPicture && stage.pip.arrival == nil,
             dataSaver: DataSaverPolicy.isOn(preference: NativeVideoPreferences.dataSaver(defaults: defaults), systemDataSaver: systemDataSaverOn)
         )
+        if isReturning { await webRTCClient.checkVideoFreezes() }
     }
 
+    private var isVideoStashed: Bool { isPipStashed && !isPipReturning }
+
     private var shouldReceiveRemoteVideoConsumers: Bool {
-        guard !state.isAudioOnlyMode, !isPipStashed else { return false }
+        guard !state.isAudioOnlyMode, !isVideoStashed else { return false }
         return appForegroundAllowsRemoteVideoReceive || receivesForPictureInPicture
     }
 
