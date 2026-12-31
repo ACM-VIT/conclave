@@ -3,6 +3,6 @@
 
     <style name="Theme.Conclave" parent="Base.Theme.Conclave">
         <item name="android:windowSplashScreenBackground">@color/conclave_window_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/conclave_splash</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@android:color/transparent</item>
     </style>
 </resources>
