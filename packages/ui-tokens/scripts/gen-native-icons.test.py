@@ -591,7 +591,8 @@ class AppModuleDrawables(unittest.TestCase):
         names = sorted(p.name for p in self.outputs if p.parent == g.DRAWABLES)
         self.assertEqual(names, sorted(n + '.xml' for n in [
             'conclave_mic_fill1', 'conclave_mic_off_fill1', 'conclave_call_end_fill1',
-            'conclave_cancel_presentation_fill1', 'conclave_ic_stat',
+            'conclave_cancel_presentation_fill1', 'conclave_videocam_fill1',
+            'conclave_videocam_off_fill1', 'conclave_ic_stat',
             'conclave_wordmark', 'conclave_camera', 'conclave_splash',
             'ic_launcher_foreground', 'ic_launcher_monochrome']))
         self.assertEqual(sorted(p.name for p in self.outputs if p.parent == g.DRAWABLES_NIGHT),
@@ -605,7 +606,9 @@ class AppModuleDrawables(unittest.TestCase):
     def test_system_drawables_are_the_selected_material_artwork(self):
         for name, prop in [('conclave_mic_fill1', 'MicFill1'), ('conclave_mic_off_fill1', 'MicOffFill1'),
                            ('conclave_call_end_fill1', 'CallEndFill1'),
-                           ('conclave_cancel_presentation_fill1', 'CancelPresentationFill1')]:
+                           ('conclave_cancel_presentation_fill1', 'CancelPresentationFill1'),
+                           ('conclave_videocam_fill1', 'VideocamFill1'),
+                           ('conclave_videocam_off_fill1', 'VideocamOffFill1')]:
             with self.subTest(name=name):
                 xml = drawable(self.outputs, name)
                 self.assertEqual(xml.count('<path'), 1)
