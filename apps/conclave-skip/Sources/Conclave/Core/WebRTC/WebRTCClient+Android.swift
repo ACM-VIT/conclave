@@ -97,8 +97,7 @@ final class WebRTCClient {
     func cleanup(notifyLocalState: Bool = true, preserveCallAudioRouting: Bool = false) async { fatalError() }
     func checkVideoFreezes() async { fatalError() }
     func refreshVideoDecoders(userId: String? = nil) async { fatalError() }
-    func sampleConnectionQuality() -> ConnectionQuality { fatalError() }
-    func sampleConnectionQualitySample() -> ConnectionQualitySample { fatalError() }
+    func sampleConnectionQualitySample() async -> ConnectionQualitySample { fatalError() }
     func consumerId(forProducer producerId: String) -> String? { fatalError() }
     func hasConsumerGeneration(forProducer producerId: String) -> Bool { fatalError() }
     func waitForFirstDecodedVideoFrame(consumerId: String, timeoutMilliseconds: Int) async throws -> Bool { fatalError() }
@@ -151,6 +150,6 @@ final class WebRTCClient {
 
     var mirrorsLocalVideo: Bool { fatalError() }
     func cameraCaptureCapability() -> CameraCaptureCapability { fatalError() }
-    func sampleConnectionStatsCounters() -> ConnectionStatsCounters? { fatalError() }
+    func sampleConnectionStatsCounters() async -> ConnectionStatsCounters? { fatalError() }
 }
 #endif

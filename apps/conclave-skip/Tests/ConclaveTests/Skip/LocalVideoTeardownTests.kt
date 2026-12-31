@@ -350,6 +350,7 @@ class LocalVideoTeardownTests {
     private fun joinedCall(): Pair<WebRTCClient, SendTransportLane> {
         skip.foundation.ProcessInfo.launch(org.robolectric.RuntimeEnvironment.getApplication())
         val media = unsafe.allocateInstance(WebRTCClient::class.java) as WebRTCClient
+        useQuietCallAudio(media)
         for (f in WebRTCClient::class.java.declaredFields) {
             if (java.lang.reflect.Modifier.isStatic(f.modifiers)) continue
             f.isAccessible = true

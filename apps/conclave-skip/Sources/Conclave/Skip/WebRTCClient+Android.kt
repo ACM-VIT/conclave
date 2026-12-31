@@ -6,9 +6,7 @@ import androidx.compose.runtime.setValue
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
-import android.media.AudioManager
 import android.media.MediaRecorder
 import android.media.ToneGenerator
 import android.media.projection.MediaProjection
@@ -224,6 +222,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var sendTransportLaneSequence = 0
     private val sendProducerLanes = java.util.IdentityHashMap<Producer, SendTransportLane>()
     private var receiveTransport: RecvTransport? = null
+    private var receiveTransportLane: SendTransportLane? = null
+    private var receiveTransportLaneSequence = 0
+    private val telemetryDuringConsumerCreation: MutableMap<String, ConsumerTelemetryNotification?> = mutableMapOf()
     private var sendTransportId: String? = null
     private var receiveTransportId: String? = null
     private var runtimeIceServersJSON: String? = null
@@ -319,6 +320,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var serverRtpCapabilities: RtpCapabilities? = null
 
     companion object {
+        private val mediaSetupLane = SendTransportLane("ConclaveMediaSetup")
         private const val MAX_REMOTE_CONSUMER_PREFERENCE_UPDATES_PER_CYCLE = 8
         private const val REMOTE_CONSUMER_PREFERENCE_EMIT_SPACING_MS = 75L
         private const val REMOTE_CONSUMER_PREFERENCE_RETRY_DELAY_MS = 1_000L
@@ -330,6 +332,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         private const val CONSUMER_RESET_FIRST_FRAME_TIMEOUT_MS = 3_200
         private const val CONSUMER_RESET_CLOSE_ACK_TIMEOUT_MS = 1_000
         private const val CONSUMER_RESET_RETRY_DELAY_MS = 200L
+        private const val CALL_AUDIO_SETTLE_MILLIS = 3_500L
+        private val CAPTURE_REASSERTION_WAITS_MILLIS = listOf(250L, 750L, 1_500L, 2_500L)
         private const val CONSUMER_RESET_CANDIDATE_STAGGER_MS = 350L
         private const val CONSUMER_RESET_MAX_ATTEMPTS = 2
         private const val PRE_JOIN_CAMERA_RELEASE_SETTLE_MS = 350L
@@ -673,7 +677,13 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             mainHandler.post { applyConsumerTelemetry(notification) }
             return
         }
-        val info = consumers[notification.consumerId] ?: return
+        val info = consumers[notification.consumerId]
+        if (info == null) {
+            if (telemetryDuringConsumerCreation.containsKey(notification.consumerId)) {
+                telemetryDuringConsumerCreation[notification.consumerId] = notification
+            }
+            return
+        }
         if (info.producerId != notification.producerId) return
         if (
             info.roomId.isNotEmpty() &&
@@ -1362,7 +1372,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
         VideoTrackLedger.recordClosed(info.consumer)
         if (closeConsumer) {
-            info.consumer.close()
+            closeReceiveConsumer(info.consumer)
             if (notifyServer) {
                 socketManager?.closeConsumer(consumerId)
             }
@@ -1775,10 +1785,16 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var screenProducerBandwidthSignature: String? = null
     private var selectedAudioOutputDeviceId: String? = null
     private var selectedAudioInputDeviceId: String? = null
-    private var audioDeviceCallback: AudioDeviceCallback? = null
-    private var communicationDeviceChangedListener: AudioManager.OnCommunicationDeviceChangedListener? = null
     private var audioDeviceModule: JavaAudioDeviceModule? = null
-    private var callAudioFocus: CallAudioFocus? = null
+    internal var callAudioLane: CallAudioLane = CallAudioLane.shared
+    private val callAudioRouter: CallAudioRouter by lazy {
+        CallAudioRouter(ProcessInfo.processInfo.androidContext, callAudioLane, callAudioRouterListener)
+    }
+    private var callAudioReading: CallAudioRouteReading? = null
+    private var callAudioSession = 0L
+    private var callAudioMoves = 0
+    private var isCallAudioStartReported = false
+    private var isRouteAnnouncementPending = false
     private var isCallAudioModeActive = false
     private var localAudioTargetEnabled = false
 
@@ -1797,10 +1813,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var routeOwnerAttached = false
     private var lastPublishedRouteId: String = ""
     private var lastRouteOptionIds: List<String> = emptyList()
-    private var lastRouteDeviceIds: Set<String> = emptySet()
     private var pendingRouteChangeReason: AudioRouteChangeReason? = null
     private var pendingRouteChangePreviousId: String = ""
-    private var ownCommunicationDeviceRequestAtMs = -1L
     private var bluetoothAccessDeniedOnce = false
     private var inFlightTokenSequence = 0L
     private var audioStartOrEnableOwner = 0L
@@ -1811,9 +1825,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var audioRouteChangeNotificationOwner = 0L
     private var audioCaptureRestartOwner = 0L
     private var audioCaptureReassertionGeneration = 0
+    private var captureReassertion: Runnable? = null
     private var lastAppliedAudioRouteSignature: String? = null
-    private var audioRouteMismatchSignature: String? = null
-    private var audioRouteMismatchReapplyAttempts = 0
     private var audioBandwidthRefreshOwner = 0L
     private val audioBandwidthRefreshInFlight: Boolean get() = audioBandwidthRefreshOwner != 0L
     private var audioProducerRouteRecoveryOwner = 0L
@@ -1931,28 +1944,40 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
 
         val preferred = RouterCodecSendOrder.preferringVp8(capabilities)
-        if (!retiredTransports.isWaitingOnLanes) {
-            loadDevice(preferred)
-            return
-        }
         val generation = configurationGeneration
         deviceLoadJob = transportConnectScope.launch {
-            if (!retiredTransports.awaitLanes()) reportTeardownStuck("transport")
-            if (generation != configurationGeneration) return@launch
-            disposeRetiredTransportsIfIdle()
-            loadDevice(preferred)
+            if (retiredTransports.isWaitingOnLanes) {
+                if (!retiredTransports.awaitLanes()) reportTeardownStuck("transport")
+                if (generation != configurationGeneration) return@launch
+                disposeRetiredTransportsIfIdle()
+            }
+            loadDevice(preferred, generation)
         }
     }
 
-    private fun loadDevice(capabilities: String) {
-        try {
-            val loadStartedAt = System.nanoTime()
-            device = deviceLoader(capabilities)
-            NativePerformanceDiagnostics.timingAlways("webrtc_device_load", loadStartedAt)
+    private suspend fun loadDevice(capabilities: String, generation: Long) {
+        val loadStartedAt = System.nanoTime()
+        val load = deviceLoader
+        val loaded = try {
+            withContext(NonCancellable) { mediaSetupLane.run { load(capabilities) } }
         } catch (error: Throwable) {
             debugLog("[WebRTC] Failed to load device capabilities: ${error}")
-            device = null
+            null
         }
+        if (generation != configurationGeneration) {
+            if (loaded != null) retiredTransports.retire(RetiredMediasoup(null, loaded))
+            return
+        }
+        device = loaded
+        NativePerformanceDiagnostics.timingAlways("webrtc_device_load", loadStartedAt)
+    }
+
+    private suspend fun <T : Transport> createTransport(generation: Long, create: () -> T): T {
+        val transport = withContext(NonCancellable) { mediaSetupLane.run(create) }
+        if (generation == configurationGeneration) return transport
+        mediaSetupLane.post { transport.close() }
+        retiredTransports.retire(RetiredMediasoup(transport, null))
+        throw ErrorException("WebRTC session was replaced")
     }
 
     private suspend fun awaitDeviceLoad() {
@@ -1999,31 +2024,32 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val producerDtlsParameters = encodeJSONString(producerTransportParams.dtlsParameters)
 
         val session = SendSessionListener(socket)
-        val nextSendTransport = if (peerConnectionOptions != null) {
-            device.createSendTransport(
-                session,
-                producerTransportParams.id,
-                producerIceParameters,
-                producerIceCandidates,
-                producerDtlsParameters,
-                null,
-                peerConnectionOptions,
-                null
-            )
-        } else {
-            device.createSendTransport(
-                session,
-                producerTransportParams.id,
-                producerIceParameters,
-                producerIceCandidates,
-                producerDtlsParameters
-            )
-        }
-
-        if (generation != configurationGeneration) {
+        val nextSendTransport = try {
+            createTransport(generation) {
+                if (peerConnectionOptions != null) {
+                    device.createSendTransport(
+                        session,
+                        producerTransportParams.id,
+                        producerIceParameters,
+                        producerIceCandidates,
+                        producerDtlsParameters,
+                        null,
+                        peerConnectionOptions,
+                        null
+                    )
+                } else {
+                    device.createSendTransport(
+                        session,
+                        producerTransportParams.id,
+                        producerIceParameters,
+                        producerIceCandidates,
+                        producerDtlsParameters
+                    )
+                }
+            }
+        } catch (error: Throwable) {
             session.ended.complete(Unit)
-            retireTransport(nextSendTransport)
-            throw ErrorException("WebRTC session was replaced")
+            throw error
         }
 
         retireSendTransport()
@@ -2061,33 +2087,32 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val consumerIceCandidates = encodeJSONString(consumerTransportParams.iceCandidates)
         val consumerDtlsParameters = encodeJSONString(consumerTransportParams.dtlsParameters)
 
-        val nextReceiveTransport = if (peerConnectionOptions != null) {
-            device.createRecvTransport(
-                this,
-                consumerTransportParams.id,
-                consumerIceParameters,
-                consumerIceCandidates,
-                consumerDtlsParameters,
-                null,
-                peerConnectionOptions,
-                null
-            )
-        } else {
-            device.createRecvTransport(
-                this,
-                consumerTransportParams.id,
-                consumerIceParameters,
-                consumerIceCandidates,
-                consumerDtlsParameters
-            )
+        val nextReceiveTransport = createTransport(generation) {
+            if (peerConnectionOptions != null) {
+                device.createRecvTransport(
+                    this,
+                    consumerTransportParams.id,
+                    consumerIceParameters,
+                    consumerIceCandidates,
+                    consumerDtlsParameters,
+                    null,
+                    peerConnectionOptions,
+                    null
+                )
+            } else {
+                device.createRecvTransport(
+                    this,
+                    consumerTransportParams.id,
+                    consumerIceParameters,
+                    consumerIceCandidates,
+                    consumerDtlsParameters
+                )
+            }
         }
 
-        if (generation != configurationGeneration) {
-            retireTransport(nextReceiveTransport)
-            throw ErrorException("WebRTC session was replaced")
-        }
-
-        retireTransport(receiveTransport)
+        retireReceiveTransport()
+        receiveTransportLaneSequence += 1
+        receiveTransportLane = SendTransportLane("ConclaveReceiveTransport-$receiveTransportLaneSequence")
         receiveTransportId = consumerTransportParams.id
         receiveTransport = nextReceiveTransport
         NativePerformanceDiagnostics.timingAlways("webrtc_create_receive_transport_local", localCreateStartedAt)
@@ -2197,29 +2222,38 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private val retiredTransports = RetiredTransportReaper<RetiredMediasoup>(
         idleDelayMs = RETIRED_TRANSPORT_DISPOSE_DELAY_MS,
-        isIdle = { device == null && sendTransport == null && receiveTransport == null && sendTransportLane == null },
-        dispose = { retired ->
-            try {
-                when (val transport = retired.transport) {
-                    is SendTransport -> transport.dispose()
-                    is RecvTransport -> transport.dispose()
-                    else -> {}
-                }
-                retired.device?.dispose()
-            } catch (error: Throwable) {
-                debugLog("[WebRTC] Failed to dispose retired transport: ${error}")
-            }
+        isIdle = {
+            device == null && sendTransport == null && receiveTransport == null &&
+                sendTransportLane == null && receiveTransportLane == null && mediaSetupLane.isIdle
         },
+        dispose = { retired -> mediaSetupLane.post { disposeRetired(retired) } },
         handler = mainHandler,
     )
 
-    private fun retireTransport(transport: Transport?) {
-        if (transport == null) return
+    private fun disposeRetired(retired: RetiredMediasoup) {
         try {
-            transport.close()
-        } catch (_: Throwable) {
+            when (val transport = retired.transport) {
+                is SendTransport -> transport.dispose()
+                is RecvTransport -> transport.dispose()
+                else -> {}
+            }
+            retired.device?.dispose()
+        } catch (error: Throwable) {
+            debugLog("[WebRTC] Failed to dispose retired transport: ${error}")
         }
-        retiredTransports.retire(RetiredMediasoup(transport, null))
+    }
+
+    private fun retireReceiveTransport() {
+        val transport = receiveTransport ?: return
+        val lane = receiveTransportLane
+        receiveTransport = null
+        receiveTransportLane = null
+        retiredTransports.retireAfter(lane, RetiredMediasoup(transport, null)) { transport.close() }
+    }
+
+    private fun closeReceiveConsumer(consumer: Consumer) {
+        val lane = receiveTransportLane
+        if (lane == null) consumer.close() else lane.post { consumer.close() }
     }
 
     private fun disposeRetiredTransportsIfIdle() {
@@ -2241,8 +2275,11 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                     val transport = receiveTransport ?: return false
                     val transportId = receiveTransportId ?: return false
                     val response = socket.restartIce(transport = transportKind, transportId = transportId)
+                    val lane = receiveTransportLane
+                    if (lane == null || transport !== receiveTransport) return false
+                    val iceParameters = encodeJSONString(response.iceParameters)
+                    lane.run { transport.restartIce(iceParameters) }
                     if (transport !== receiveTransport) return false
-                    transport.restartIce(encodeJSONString(response.iceParameters))
                 }
                 else -> return false
             }
@@ -2303,7 +2340,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         var pendingProducer: Producer? = null
         try {
             configureCallAudioMode(unmuted = true)
+            settleFirstCallAudioRoute()
             ensureCurrentConfiguration(generation)
+            if (localAudioMuteIntentGeneration != muteIntentGeneration) {
+                debugLog("[WebRTC] Microphone start cancelled by a mute while call audio started")
+                return
+            }
 
             if (audioSource == null) {
                 audioSource = peerConnectionFactory?.createAudioSource(microphoneAudioConstraints())
@@ -2344,10 +2386,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             localAudioEnabled = true
             localAudioTargetEnabled = true
             forceUnmuteMicrophoneCapture()
-            audioManager()?.let { manager ->
-                applyLocalAudioCaptureState(manager, true)
-                scheduleLocalAudioCaptureReassertion(true)
-            }
+            applyLocalAudioCaptureState(true)
+            scheduleLocalAudioCaptureReassertion(true)
             markMicrophoneProducerUnmuted(producer.id, "audio start")
 
             if (localAudioMuteIntentGeneration == muteIntentGeneration && audioProducer === producer) {
@@ -2768,6 +2808,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val rtpCapsJson = loadedDevice.getRtpCapabilities().takeIf { it.isNotBlank() }
             ?: throw ErrorException("Receive RTP caps missing")
         val receiveTransport = receiveTransport ?: throw ErrorException("Receive transport missing")
+        val receiveLane = receiveTransportLane ?: throw ErrorException("Receive transport missing")
         val receiveTransportId = receiveTransportId ?: throw ErrorException("Receive transport ID missing")
 
         val initialPreference = initialConsumerPreference(
@@ -2826,14 +2867,29 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             ) {
                 throw ErrorException("WebRTC session or remote producer changed before creating the consumer")
             }
-            receiveTransport.consume(
-                this,
-                response.id,
-                response.producerId,
-                response.kind,
-                response.rtpParametersJson
-            )
+            telemetryDuringConsumerCreation[response.id] = null
+            val created = withContext(NonCancellable) {
+                receiveLane.run {
+                    receiveTransport.consume(
+                        this@WebRTCClient,
+                        response.id,
+                        response.producerId,
+                        response.kind,
+                        response.rtpParametersJson
+                    ).also { it.resume() }
+                }
+            }
+            if (
+                configurationGeneration != consumeConfigurationGeneration ||
+                receiveLane !== receiveTransportLane ||
+                (remoteProducerClosureGenerations[producerId] ?: 0) != producerClosureGeneration
+            ) {
+                receiveLane.post { created.close() }
+                throw ErrorException("WebRTC session or remote producer changed while creating the consumer")
+            }
+            created
         } catch (error: Throwable) {
+            telemetryDuringConsumerCreation.remove(response.id)
             val rollbackAcknowledged = rollbackServerConsumerGenerationAndConfirm(
                 consumerId = response.id,
                 producerId = producerId,
@@ -2900,6 +2956,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             firstDecodedVideoFrameSignals[consumerIdentity] = firstFrameSignal
             firstDecodedVideoFrameObservers[consumerIdentity] = firstFrameObserver
         }
+        telemetryDuringConsumerCreation.remove(response.id)?.let(::applyConsumerTelemetry)
 
         if (
             visibility == ConsumerRegistrationVisibility.CURRENT_VISIBLE &&
@@ -2926,7 +2983,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             ) {
                 throw ErrorException("WebRTC session or remote producer changed before resuming the consumer")
             }
-            consumer.resume()
             socket.resumeConsumer(
                 response.id,
                 response.kind == "video",
@@ -3213,6 +3269,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         if (!enabled) {
             localAudioMuteIntentGeneration += 1
             audioCaptureReassertionGeneration += 1
+            callAudioRepair.reset()
             audioStartOrEnableOwner = 0L
             pauseSendProducer(audioProducer)
             audioDeviceModule?.setMicrophoneMute(true)
@@ -3236,6 +3293,10 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 if (localAudioMuteIntentGeneration != muteIntentGeneration ||
                     audioProducer !== producer || !hasUsableProducer(producer)) return
                 configureCallAudioMode(unmuted = true)
+                settleFirstCallAudioRoute()
+                ensureCurrentConfiguration(generation)
+                if (localAudioMuteIntentGeneration != muteIntentGeneration ||
+                    audioProducer !== producer || !hasUsableProducer(producer)) return
                 forceUnmuteMicrophoneCapture()
                 resumeSendProducer(producer)
             } else {
@@ -3251,10 +3312,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             localAudioEnabled = enabled
             localAudioTargetEnabled = enabled
             if (enabled) {
-                audioManager()?.let { manager ->
-                    applyLocalAudioCaptureState(manager, true)
-                    scheduleLocalAudioCaptureReassertion(true)
-                }
+                applyLocalAudioCaptureState(true)
+                scheduleLocalAudioCaptureReassertion(true)
             }
             notifyLocalAudioEnabled(enabled)
         } catch (error: Throwable) {
@@ -3328,10 +3387,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         if (localAudioMuteIntentGeneration != muteIntentGeneration ||
             audioProducer !== producer || !hasUsableProducer(producer) ||
             !localAudioTargetEnabled) return
-        audioManager()?.let { manager ->
-            applyLocalAudioCaptureState(manager, true)
-            scheduleLocalAudioCaptureReassertion(true)
-        }
+        applyLocalAudioCaptureState(true)
+        scheduleLocalAudioCaptureReassertion(true)
     }
 
     internal suspend fun setVideoEnabled(enabled: Boolean) {
@@ -5291,10 +5348,11 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         videoSettingsRefreshPending = false
         lastAppliedLocalBandwidthSignature = null
 
-        consumers.values.forEach {
-            VideoTrackLedger.recordClosed(it.consumer)
-            it.consumer.close()
-        }
+        consumers.values.forEach { VideoTrackLedger.recordClosed(it.consumer) }
+        retireReceiveTransport()
+        telemetryDuringConsumerCreation.clear()
+        microphoneLevel.clear()
+        audioLevels.clear()
         firstDecodedVideoFrameSignals.keys.toList().forEach {
             cancelFirstDecodedVideoFrameObservation(it)
         }
@@ -5316,7 +5374,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         clearLocalAudioCapture()
         audioDeviceModule?.setMicrophoneMute(true)
         audioDeviceModule?.setSpeakerMute(false)
-        applyAudioModuleInputDevice(null)
+        callAudioRouter.clearInput(audioDeviceModule)
         audioStartOrEnableOwner = 0L
         localAudioTargetEnabled = false
         if (!preserveCallAudioRouting) {
@@ -5334,8 +5392,6 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         localVideoTrackWrapper = null
         remoteVideoTracks.removeAll()
 
-        retireTransport(receiveTransport)
-        receiveTransport = null
         sendTransportId = null
         receiveTransportId = null
         transportConnectionStates.clear()
@@ -5389,74 +5445,126 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         return remoteVideoTrack(forUserId = userId)?.rtcVideoTrack
     }
 
-    private fun audioManager(): AudioManager? {
-        val context = ProcessInfo.processInfo.androidContext
-        return context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private fun configureCallAudioMode(unmuted: Boolean = false) {
+        val wasActive = isCallAudioModeActive
+        val shouldRecord = unmuted || localAudioTargetEnabled || localAudioEnabled || audioStartOrEnableInFlight
+        if (wasActive && !shouldRecord && lastAppliedAudioRouteSignature != null) return
+        NativePerformanceDiagnostics.event("audio_mode_configure", "unmuted=$unmuted wasActive=$wasActive")
+        audioCaptureReassertionGeneration += 1
+        if (!wasActive) callAudioSession += 1
+        isCallAudioModeActive = true
+        ensureRouteOwnerAttached()
+        AudioRouteOwnerBridge.setCallAudioLive(true)
+        requestCallAudioRoute()
+        applyLocalAudioCaptureState(shouldLocalAudioCaptureStayActive(shouldRecord))
+        scheduleLocalAudioCaptureReassertion(shouldRecord)
     }
 
-    private fun configureCallAudioMode(unmuted: Boolean = false) {
-        val manager = audioManager() ?: return
-        try {
-            val startedAt = System.nanoTime()
-            val wasActive = isCallAudioModeActive
-            val shouldRecord = unmuted || localAudioTargetEnabled || localAudioEnabled || audioStartOrEnableInFlight
-            if (
-                wasActive &&
-                !shouldRecord &&
-                manager.mode == AudioManager.MODE_IN_COMMUNICATION &&
-                lastAppliedAudioRouteSignature != null
-            ) {
-                return
-            }
-            NativePerformanceDiagnostics.event(
-                "audio_mode_configure",
-                "unmuted=$unmuted wasActive=$wasActive focusHeld=${callAudioFocus?.isHeld == true}"
-            )
-            audioCaptureReassertionGeneration += 1
-            isCallAudioModeActive = true
-            ensureRouteOwnerAttached()
-            AudioRouteOwnerBridge.setCallAudioLive(true)
-            claimCallAudioFocus()
-            startAudioDeviceRouteMonitor(manager)
+    private suspend fun settleFirstCallAudioRoute() {
+        if (lastAppliedAudioRouteSignature != null) return
+        withTimeoutOrNull(CALL_AUDIO_SETTLE_MILLIS) { callAudioLane.settle() }
+    }
 
-            val preselectedRouteChanged = if (Build.VERSION.SDK_INT >= 31) {
-                val changed = applyPreferredCommunicationRoute(manager)
-                NativePerformanceDiagnostics.event("audio_route_preselect", "changed=$changed")
-                changed
-            } else {
-                false
-            }
-            ensureCommunicationMode(manager)
-            val routeChanged = if (Build.VERSION.SDK_INT >= 31) {
-                val postselectedRouteChanged = applyPreferredCommunicationRoute(manager)
-                preselectedRouteChanged || postselectedRouteChanged
-            } else {
-                applyPreferredCommunicationRoute(manager)
-            }
-            applyLocalAudioCaptureState(manager, shouldLocalAudioCaptureStayActive(shouldRecord))
-            restartLocalAudioTrackAfterRouteChange(routeChanged, "call audio mode configure")
-            scheduleLocalAudioCaptureReassertion(shouldRecord)
-            publishRouteState()
-            if (!wasActive) {
-                routeOwner.callAudioDidStart()
-            }
-            NativePerformanceDiagnostics.timingAlways("audio_mode_configure", startedAt, "record=$shouldRecord routeChanged=$routeChanged")
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to configure call audio mode: ${error}")
+    private fun requestCallAudioRoute() {
+        callAudioRouter.request(
+            CallAudioRouteRequest(
+                session = callAudioSession,
+                isInCall = isCallAudioModeActive,
+                outputId = selectedAudioOutputDeviceId,
+                inputId = selectedAudioInputDeviceId,
+                records = shouldLocalAudioCaptureStayActive(),
+                acknowledgedMoves = callAudioMoves,
+                audioModule = audioDeviceModule,
+            )
+        )
+    }
+
+    private val callAudioRouterListener = object : CallAudioRouterListener {
+        override fun routeApplied(session: Long, result: CallAudioRouteResult) =
+            onCallAudioSession(session) { callAudioRouteApplied(result) }
+
+        override fun devicesChanged(session: Long, reading: CallAudioRouteReading, added: Boolean, removed: Boolean) =
+            onCallAudioSession(session) { callAudioDevicesChanged(reading, added, removed) }
+
+        override fun routeMoved(session: Long, reading: CallAudioRouteReading, moves: Int) =
+            onCallAudioSession(session) { callAudioRouteMoved(reading, moves) }
+
+        override fun otherCallAudioChanged(session: Long, hasAudio: Boolean) =
+            onCallAudioSession(session) { otherCallAudioChanged(hasAudio) }
+    }
+
+    private fun onCallAudioSession(session: Long, handle: () -> Unit) {
+        mainHandler.post { if (session == callAudioSession) handle() }
+    }
+
+    private fun callAudioRouteApplied(result: CallAudioRouteResult) {
+        if (result.droppedOutputId != null && result.droppedOutputId == selectedAudioOutputDeviceId) {
+            selectedAudioOutputDeviceId = null
+        }
+        if (result.droppedInputId != null && result.droppedInputId == selectedAudioInputDeviceId) {
+            selectedAudioInputDeviceId = null
+        }
+        val isNewReading = result.reading.signature != callAudioReading?.signature
+        callAudioReading = result.reading
+        val isRouteChanged = result.signature != lastAppliedAudioRouteSignature
+        lastAppliedAudioRouteSignature = result.signature
+        val isStart = isCallAudioModeActive && !isCallAudioStartReported
+        if (isStart) isCallAudioStartReported = true
+        if (isNewReading || isRouteChanged || isRouteAnnouncementPending || isStart || pendingRouteChangeReason != null) {
+            reportPendingRouteChange()
+        }
+        if (isStart) routeOwner.callAudioDidStart()
+        if (isRouteChanged && !isStart) restartLocalAudioTrack("audio route change")
+        if (isRouteAnnouncementPending || (isRouteChanged && !isStart)) {
+            isRouteAnnouncementPending = false
+            notifyCallAudioRouteChanged()
         }
     }
 
+    private fun callAudioDevicesChanged(reading: CallAudioRouteReading, added: Boolean, removed: Boolean) {
+        callAudioReading = reading
+        if (added) noteRouteChange(AudioRouteChangeReason.newDeviceAvailable)
+        if (removed) noteRouteChange(AudioRouteChangeReason.oldDeviceUnavailable)
+        callAudioRepair.retryNow()
+        scheduleCallAudioRouteReapply(settles = true)
+    }
+
+    private fun callAudioRouteMoved(reading: CallAudioRouteReading, moves: Int) {
+        callAudioMoves = moves
+        callAudioReading = reading
+        val previousId = lastPublishedRouteId
+        val previousIds = lastRouteOptionIds
+        val state = buildRoutePlatformState() ?: return
+        val reason = AudioRouteChangePolicy.classifyCommunicationDeviceChange(
+            previousId = previousId,
+            newId = state.currentId,
+            previousAvailableIds = skip.lib.Array(previousIds),
+            currentAvailableIds = skip.lib.Array(routeOptionIds(state)),
+        )
+        if (reason == AudioRouteChangeReason.routeOverride) {
+            rememberRouteState(state)
+            routeOwner.handleRouteChange(reason, previousId = previousId, state = state)
+            requestCallAudioRoute()
+            return
+        }
+        if (reason == AudioRouteChangeReason.oldDeviceUnavailable || reason == AudioRouteChangeReason.newDeviceAvailable) {
+            noteRouteChange(reason)
+        }
+        scheduleCallAudioRouteReapply(settles = true)
+    }
+
     private fun releaseCallAudioMode() {
-        val wasActive = isCallAudioModeActive
+        callAudioSession += 1
         isCallAudioModeActive = false
         AudioRouteOwnerBridge.setCallAudioLive(false)
         pendingRouteChangeReason = null
         pendingRouteChangePreviousId = ""
         lastPublishedRouteId = ""
         lastRouteOptionIds = emptyList()
-        lastRouteDeviceIds = emptySet()
-        ownCommunicationDeviceRequestAtMs = -1L
-        if (wasActive) {
+        callAudioMoves = 0
+        isRouteAnnouncementPending = false
+        if (isCallAudioStartReported) {
+            isCallAudioStartReported = false
             routeOwner.callAudioDidEnd()
         }
         audioRouteReapplyOwner = 0L
@@ -5465,153 +5573,31 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         delayedAudioRouteReapplyRunnable = null
         audioCaptureRestartOwner = 0L
         lastAppliedAudioRouteSignature = null
-        audioRouteMismatchSignature = null
-        audioRouteMismatchReapplyAttempts = 0
         audioCaptureReassertionGeneration += 1
-        val manager = audioManager() ?: return
-        try {
-            stopAudioDeviceRouteMonitor(manager)
-            if (Build.VERSION.SDK_INT >= 31) {
-                manager.clearCommunicationDevice()
-            } else {
-                @Suppress("DEPRECATION")
-                manager.stopBluetoothSco()
-                @Suppress("DEPRECATION")
-                manager.isBluetoothScoOn = false
-                @Suppress("DEPRECATION")
-                manager.isSpeakerphoneOn = false
-            }
-            manager.isMicrophoneMute = false
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to release call audio mode: ${error}")
-        } finally {
-            releaseCallAudioFocus()
-            try {
-                manager.mode = AudioManager.MODE_NORMAL
-            } catch (error: Throwable) {
-                debugLog("[WebRTC] Failed to restore normal audio mode: ${error}")
-            }
-        }
-    }
-
-    private fun ensureCommunicationMode(manager: AudioManager) {
-        try {
-            if (manager.mode == AudioManager.MODE_IN_COMMUNICATION) return
-            manager.mode = AudioManager.MODE_IN_COMMUNICATION
-            NativePerformanceDiagnostics.event("audio_mode_set", "mode=in_communication")
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to set communication audio mode: ${error}")
-        }
-    }
-
-    private fun claimCallAudioFocus() {
-        try {
-            val focus = callAudioFocus ?: CallAudioFocus(
-                context = ProcessInfo.processInfo.androidContext,
-                handler = mainHandler,
-                onOtherCallChanged = { hasAudio -> otherCallAudioChanged(hasAudio) },
-            ).also { callAudioFocus = it }
-            focus.claim()
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to request call audio focus: ${error}")
-        }
-    }
-
-    private fun releaseCallAudioFocus() {
-        try {
-            callAudioFocus?.release()
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to release call audio focus: ${error}")
-        }
-        callAudioFocus = null
+        scheduleLocalAudioCaptureReassertion(shouldRecord = false)
+        callAudioRepair.reset()
+        callAudioRouter.stop()
     }
 
     private fun otherCallAudioChanged(hasAudio: Boolean) {
         if (!isCallAudioModeActive) return
-        if (!hasAudio) scheduleCallAudioRouteReapply()
+        if (!hasAudio) {
+            callAudioRouter.forgetRefusals()
+            callAudioRepair.retryNow()
+            scheduleCallAudioRouteReapply()
+        }
         routeOwner.reportInterruptionEvent(if (hasAudio) AudioInterruptionEvent.focusLost else AudioInterruptionEvent.focusGained)
     }
 
-    private fun startAudioDeviceRouteMonitor(manager: AudioManager) {
-        if (audioDeviceCallback == null) {
-            val callback = object : AudioDeviceCallback() {
-                override fun onAudioDevicesAdded(addedDevices: kotlin.Array<out AudioDeviceInfo>?) {
-
-                    if (addedDevices.orEmpty().any { !lastRouteDeviceIds.contains(it.id.toString()) }) {
-                        noteRouteChange(AudioRouteChangeReason.newDeviceAvailable)
-                    }
-                    scheduleCallAudioRouteReapply(forceCaptureRestart = shouldLocalAudioCaptureStayActive())
-                }
-
-                override fun onAudioDevicesRemoved(removedDevices: kotlin.Array<out AudioDeviceInfo>?) {
-                    if (removedDevices.orEmpty().any { lastRouteDeviceIds.contains(it.id.toString()) }) {
-                        noteRouteChange(AudioRouteChangeReason.oldDeviceUnavailable)
-                    }
-                    scheduleCallAudioRouteReapply(forceCaptureRestart = shouldLocalAudioCaptureStayActive())
-                }
-            }
-            audioDeviceCallback = callback
-            try {
-                manager.registerAudioDeviceCallback(callback, mainHandler)
-            } catch (error: Throwable) {
-                audioDeviceCallback = null
-                debugLog("[WebRTC] Failed to watch audio devices: ${error}")
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= 31 && communicationDeviceChangedListener == null) {
-            val listener = AudioManager.OnCommunicationDeviceChangedListener { device ->
-                handleCommunicationDeviceChanged(device)
-            }
-            communicationDeviceChangedListener = listener
-            try {
-                val mainExecutor = java.util.concurrent.Executor { command ->
-                    mainHandler.post(command)
-                }
-                manager.addOnCommunicationDeviceChangedListener(mainExecutor, listener)
-            } catch (error: Throwable) {
-                communicationDeviceChangedListener = null
-                debugLog("[WebRTC] Failed to watch communication device: ${error}")
-            }
-        }
-    }
-
-    private fun stopAudioDeviceRouteMonitor(manager: AudioManager) {
-        val callback = audioDeviceCallback
-        if (callback != null) {
-            audioDeviceCallback = null
-            try {
-                manager.unregisterAudioDeviceCallback(callback)
-            } catch (_: Throwable) {
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= 31) {
-            val listener = communicationDeviceChangedListener
-            communicationDeviceChangedListener = null
-            if (listener != null) {
-                try {
-                    manager.removeOnCommunicationDeviceChangedListener(listener)
-                } catch (_: Throwable) {
-                }
-            }
-        } else {
-            communicationDeviceChangedListener = null
-        }
-    }
-
-    private fun scheduleCallAudioRouteReapply(forceCaptureRestart: Boolean = false) {
+    private fun scheduleCallAudioRouteReapply(settles: Boolean = false) {
         if (!isCallAudioModeActive) return
         if (!shouldLocalAudioCaptureStayActive() && lastAppliedAudioRouteSignature != null) {
-            NativePerformanceDiagnostics.event(
-                "audio_route_reapply_skip",
-                "reason=muted forceCaptureRestart=$forceCaptureRestart"
-            )
+            NativePerformanceDiagnostics.event("audio_route_reapply_skip", "reason=muted")
             reportPendingRouteChange()
             notifyCallAudioRouteChanged()
             return
         }
-        if (forceCaptureRestart) {
+        if (settles) {
             scheduleDelayedCallAudioRouteReapply()
         }
         if (audioRouteReapplyOwner != 0L) return
@@ -5624,7 +5610,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 scheduleDelayedCallAudioRouteReapply()
                 return@post
             }
-            reapplyCallAudioRoute(forceCaptureRestart = false)
+            reapplyCallAudioRoute()
         }
     }
 
@@ -5634,45 +5620,27 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             override fun run() {
                 if (delayedAudioRouteReapplyRunnable !== this) return
                 delayedAudioRouteReapplyRunnable = null
-                reapplyCallAudioRoute(forceCaptureRestart = false)
+                reapplyCallAudioRoute()
             }
         }
         delayedAudioRouteReapplyRunnable = reapply
         mainHandler.postDelayed(reapply, 450L)
     }
 
-    private fun reapplyCallAudioRoute(forceCaptureRestart: Boolean = false) {
-        val manager = audioManager() ?: return
+    private fun reapplyCallAudioRoute() {
         if (!isCallAudioModeActive) return
-        try {
-            val startedAt = System.nanoTime()
-            val shouldRecord = shouldLocalAudioCaptureStayActive()
-            if (!shouldRecord && lastAppliedAudioRouteSignature != null) {
-                NativePerformanceDiagnostics.event(
-                    "audio_route_reapply_skip",
-                    "reason=muted_in_reapply forceCaptureRestart=$forceCaptureRestart"
-                )
-                reportPendingRouteChange()
-                notifyCallAudioRouteChanged()
-                return
-            }
-            lastAudioRouteReapplyAtMs = SystemClock.uptimeMillis()
-            NativePerformanceDiagnostics.event("audio_route_reapply", "forceCaptureRestart=$forceCaptureRestart")
-            claimCallAudioFocus()
-            ensureCommunicationMode(manager)
-            val routeChanged = applyPreferredCommunicationRoute(manager)
-            applyLocalAudioCaptureState(manager, shouldRecord)
-            restartLocalAudioTrackAfterRouteChange(
-                routeChanged && shouldRecord,
-                "audio route change"
-            )
-            scheduleLocalAudioCaptureReassertion(shouldRecord)
+        val shouldRecord = shouldLocalAudioCaptureStayActive()
+        if (!shouldRecord && lastAppliedAudioRouteSignature != null) {
+            NativePerformanceDiagnostics.event("audio_route_reapply_skip", "reason=muted_in_reapply")
             reportPendingRouteChange()
             notifyCallAudioRouteChanged()
-            NativePerformanceDiagnostics.timingAlways("audio_route_reapply", startedAt, "record=$shouldRecord routeChanged=$routeChanged")
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to re-apply communication route: ${error}")
+            return
         }
+        lastAudioRouteReapplyAtMs = SystemClock.uptimeMillis()
+        NativePerformanceDiagnostics.event("audio_route_reapply", "record=$shouldRecord")
+        requestCallAudioRoute()
+        applyLocalAudioCaptureState(shouldRecord)
+        scheduleLocalAudioCaptureReassertion(shouldRecord)
     }
 
     private fun notifyCallAudioRouteChanged() {
@@ -5688,10 +5656,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
     }
 
-    private fun applyLocalAudioCaptureState(manager: AudioManager, shouldRecord: Boolean) {
-        if (shouldRecord) {
-            manager.isMicrophoneMute = false
-        }
+    private fun applyLocalAudioCaptureState(shouldRecord: Boolean) {
+        if (shouldRecord) callAudioRouter.unmuteMicrophone()
         audioDeviceModule?.setMicrophoneMute(!shouldRecord)
         audioDeviceModule?.setSpeakerMute(false)
         localAudioTrack?.setEnabled(shouldRecord)
@@ -5711,17 +5677,13 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private fun forceUnmuteMicrophoneCapture() {
         audioDeviceModule?.setMicrophoneMute(false)
-        try {
-            audioManager()?.isMicrophoneMute = false
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to unmute system microphone: ${error}")
-        }
+        callAudioRouter.unmuteMicrophone()
     }
 
-    private fun reassertCallAudioCaptureIfActive(manager: AudioManager) {
+    private fun reassertCallAudioCaptureIfActive() {
         if (!isCallAudioModeActive) return
         val shouldRecord = shouldLocalAudioCaptureStayActive()
-        applyLocalAudioCaptureState(manager, shouldRecord)
+        applyLocalAudioCaptureState(shouldRecord)
         scheduleLocalAudioCaptureReassertion(shouldRecord)
     }
 
@@ -5734,35 +5696,22 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun scheduleLocalAudioCaptureReassertion(shouldRecord: Boolean) {
+        captureReassertion?.let { mainHandler.removeCallbacks(it) }
+        captureReassertion = null
         if (!shouldRecord) return
-        scheduleLocalAudioCaptureReassertion(250L)
-        scheduleLocalAudioCaptureReassertion(1_000L)
-        scheduleLocalAudioCaptureReassertion(2_500L)
-        scheduleLocalAudioCaptureReassertion(5_000L)
-    }
-
-    private fun scheduleLocalAudioCaptureReassertion(delayMs: Long) {
         val generation = audioCaptureReassertionGeneration
-        mainHandler.postDelayed({
-            val manager = audioManager() ?: return@postDelayed
-            if (generation != audioCaptureReassertionGeneration) return@postDelayed
-            if (!isCallAudioModeActive) return@postDelayed
-            val active = shouldLocalAudioCaptureStayActive()
-            var routeChanged = false
-            if (active) {
-                routeChanged = applyPreferredCommunicationRoute(manager)
+        val waits = ArrayDeque(CAPTURE_REASSERTION_WAITS_MILLIS)
+        val reassertion = object : Runnable {
+            override fun run() {
+                if (generation != audioCaptureReassertionGeneration || !isCallAudioModeActive) return
+                val isActive = shouldLocalAudioCaptureStayActive()
+                if (isActive) requestCallAudioRoute()
+                applyLocalAudioCaptureState(isActive)
+                if (captureReassertion === this) waits.removeFirstOrNull()?.let { mainHandler.postDelayed(this, it) }
             }
-            applyLocalAudioCaptureState(manager, active)
-            restartLocalAudioTrackAfterRouteChange(routeChanged && active, "audio route reassertion")
-            if (routeChanged && active) {
-                notifyCallAudioRouteChanged()
-            }
-        }, delayMs)
-    }
-
-    private fun restartLocalAudioTrackAfterRouteChange(routeChanged: Boolean, reason: String) {
-        if (!routeChanged) return
-        restartLocalAudioTrack(reason)
+        }
+        captureReassertion = reassertion
+        mainHandler.postDelayed(reassertion, waits.removeFirst())
     }
 
     private fun restartLocalAudioTrack(reason: String) {
@@ -5784,12 +5733,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             if (generation != audioCaptureReassertionGeneration) return@postDelayed
             if (!isCallAudioModeActive || !shouldLocalAudioCaptureStayActive()) return@postDelayed
             localAudioTrack?.setEnabled(true)
-            audioManager()?.let { manager ->
-                applyPreferredCommunicationRoute(manager)
-                applyLocalAudioCaptureState(manager, true)
-            }
+            requestCallAudioRoute()
+            applyLocalAudioCaptureState(true)
             recreateLocalAudioProducerAfterRouteRecovery(reason)
-            notifyCallAudioRouteChanged()
         }, 80L)
     }
 
@@ -5863,10 +5809,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 } else {
                     notifyLocalAudioEnabled(true)
                     forceUnmuteMicrophoneCapture()
-                    audioManager()?.let { manager ->
-                        applyPreferredCommunicationRoute(manager)
-                        applyLocalAudioCaptureState(manager, true)
-                    }
+                    requestCallAudioRoute()
+                    applyLocalAudioCaptureState(true)
                     markMicrophoneProducerUnmuted(replacement.id, "route recovery")
                 }
 
@@ -5927,723 +5871,90 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         closeSendProducer(producer)
     }
 
+    private val callAudioRepair = CallAudioRepairPacer(
+        now = { SystemClock.uptimeMillis() },
+        schedule = { delayMillis, repair -> mainHandler.postDelayed(repair, delayMillis) },
+        cancel = { repair -> mainHandler.removeCallbacks(repair) },
+    )
+
     private fun recoverCallAudioAfterAdmError(reason: String, recoverCapture: Boolean) {
         mainHandler.post {
-            if (!isCallAudioModeActive) return@post
-            debugLog("[WebRTC] Reasserting call audio after ${reason}")
-            val shouldRecoverCapture = recoverCapture && shouldLocalAudioCaptureStayActive()
-            configureCallAudioMode(unmuted = shouldRecoverCapture)
-            if (shouldRecoverCapture) {
-                if (localAudioTrack == null || !hasUsableProducer(audioProducer)) {
-                    onLocalAudioProducerLost?.invoke()
-                } else {
-                    restartLocalAudioTrack(reason)
-                }
-            }
-            notifyCallAudioRouteChanged()
+            if (isCallAudioModeActive) callAudioRepair.failed(recoverCapture) { repairCallAudio(reason, it) }
         }
     }
 
-    private fun deviceLabel(info: AudioDeviceInfo): String {
-        return when (info.type) {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"
-            AudioDeviceInfo.TYPE_BUILTIN_MIC -> "Phone microphone"
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_HEARING_AID -> {
-                val name = info.productName?.toString()
-                if (name.isNullOrBlank()) "Bluetooth" else name
-            }
-            AudioDeviceInfo.TYPE_WIRED_HEADSET, AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired headset"
-            AudioDeviceInfo.TYPE_USB_HEADSET, AudioDeviceInfo.TYPE_USB_DEVICE -> "USB audio"
-            else -> {
-                val name = info.productName?.toString()
-                if (name.isNullOrBlank()) "Audio device" else name
-            }
-        }
-    }
-
-    private fun isExternalCallRoute(info: AudioDeviceInfo): Boolean {
-        return when (info.type) {
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_HEARING_AID -> true
-            else -> false
-        }
-    }
-
-    private fun isBluetoothRoute(info: AudioDeviceInfo): Boolean {
-        return when (info.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_HEARING_AID -> true
-            else -> false
-        }
-    }
-
-    private fun isBluetoothOutputOnlyRoute(info: AudioDeviceInfo): Boolean {
-        return when (info.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_HEARING_AID -> true
-            else -> false
-        }
-    }
-
-    private fun canApplyCommunicationRoute(info: AudioDeviceInfo): Boolean {
-        return Build.VERSION.SDK_INT < 31 ||
-            !isBluetoothRoute(info) ||
-            PermissionHelper.hasBluetoothConnectPermission()
-    }
-
-    private fun communicationRouteCandidates(devices: List<AudioDeviceInfo>): List<AudioDeviceInfo> {
-        if (Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()) {
-            return devices
-        }
-        return devices.filter { canApplyCommunicationRoute(it) }
-    }
-
-    private fun isInputCapableCallRoute(info: AudioDeviceInfo): Boolean {
-        if (!isAudioInputSource(info)) return false
-        return when (info.type) {
-            AudioDeviceInfo.TYPE_BUILTIN_MIC,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLE_HEADSET -> true
-            else -> false
-        }
-    }
-
-    private fun isOutputCapableCallRoute(info: AudioDeviceInfo): Boolean {
-        if (!isAudioOutputSink(info)) return false
-        return when (info.type) {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER,
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE,
-            AudioDeviceInfo.TYPE_WIRED_HEADSET,
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-            AudioDeviceInfo.TYPE_USB_HEADSET,
-            AudioDeviceInfo.TYPE_USB_DEVICE,
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-            AudioDeviceInfo.TYPE_BLE_HEADSET,
-            AudioDeviceInfo.TYPE_BLE_SPEAKER,
-            AudioDeviceInfo.TYPE_HEARING_AID -> true
-            else -> false
-        }
-    }
-
-    private fun callRoutePriority(info: AudioDeviceInfo): Int {
-        return when (info.type) {
-            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> 0
-            AudioDeviceInfo.TYPE_BLE_HEADSET -> 1
-            AudioDeviceInfo.TYPE_WIRED_HEADSET -> 2
-            AudioDeviceInfo.TYPE_USB_HEADSET -> 3
-            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> 4
-            AudioDeviceInfo.TYPE_USB_DEVICE -> 5
-            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> 6
-            AudioDeviceInfo.TYPE_BLE_SPEAKER -> 7
-            AudioDeviceInfo.TYPE_HEARING_AID -> 8
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 9
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> 10
-            AudioDeviceInfo.TYPE_BUILTIN_MIC -> 11
-            else -> 20
-        }
-    }
-
-    private fun sortedCallRoutes(devices: List<AudioDeviceInfo>): List<AudioDeviceInfo> {
-        return devices.sortedWith(compareBy<AudioDeviceInfo> { callRoutePriority(it) }.thenBy { deviceLabel(it) })
-    }
-
-    private fun dedupeAudioDevices(devices: List<AudioDeviceInfo>): List<AudioDeviceInfo> {
-        val seen = mutableSetOf<String>()
-        return devices.filter {
-            seen.add("${it.type}:${it.id}:${audioDeviceDirectionKey(it)}")
-        }
-    }
-
-    private enum class AudioDeviceSelectionDirection(val prefix: String) {
-        input("in"),
-        output("out")
-    }
-
-    private fun audioDeviceSelectionId(
-        info: AudioDeviceInfo,
-        direction: AudioDeviceSelectionDirection
-    ): String {
-        return "${direction.prefix}:${info.id}"
-    }
-
-    private fun audioDeviceIdMatches(
-        selectionId: String?,
-        info: AudioDeviceInfo,
-        direction: AudioDeviceSelectionDirection? = null
-    ): Boolean {
-        val trimmed = selectionId?.trim().orEmpty()
-        if (trimmed.isEmpty()) return false
-
-        val separator = trimmed.indexOf(':')
-        if (separator > 0) {
-            val prefix = trimmed.substring(0, separator)
-            val rawId = trimmed.substring(separator + 1)
-            if (direction != null && prefix != direction.prefix) {
-                return false
-            }
-            if (prefix == AudioDeviceSelectionDirection.input.prefix ||
-                prefix == AudioDeviceSelectionDirection.output.prefix
-            ) {
-                return rawId == info.id.toString()
-            }
-        }
-
-        return trimmed == info.id.toString()
-    }
-
-    private fun audioDeviceDirectionKey(info: AudioDeviceInfo): String {
-        val source = try {
-            info.isSource
-        } catch (_: Throwable) {
-            false
-        }
-        val sink = try {
-            info.isSink
-        } catch (_: Throwable) {
-            false
-        }
-        return "${source}:${sink}"
-    }
-
-    private fun isAudioInputSource(info: AudioDeviceInfo): Boolean {
-        return try {
-            info.isSource
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun isAudioOutputSink(info: AudioDeviceInfo): Boolean {
-        return try {
-            info.isSink
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
-    private fun safeAudioDevices(manager: AudioManager, flags: Int): List<AudioDeviceInfo> {
-        return try {
-            manager.getDevices(flags).toList()
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to list audio devices: ${error}")
-            emptyList()
-        }
-    }
-
-    private fun communicationDevices(manager: AudioManager): List<AudioDeviceInfo> {
-        return if (Build.VERSION.SDK_INT >= 31) {
-            val hasBluetoothPermission = PermissionHelper.hasBluetoothConnectPermission()
-            try {
-                val devices = manager.availableCommunicationDevices
-                if (hasBluetoothPermission) {
-                    devices
-                } else {
-                    devices.filterNot { isBluetoothRoute(it) }
-                }
-            } catch (error: Throwable) {
-                debugLog("[WebRTC] Failed to list communication devices: ${error}")
-                val fallback = safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS) +
-                    safeAudioDevices(manager, AudioManager.GET_DEVICES_INPUTS)
-                fallback.filter { !isBluetoothRoute(it) || hasBluetoothPermission }
-            }
+    private fun repairCallAudio(reason: String, recoverCapture: Boolean) {
+        if (!isCallAudioModeActive) return
+        debugLog("[WebRTC] Reasserting call audio after ${reason}")
+        val shouldRecoverCapture = recoverCapture && shouldLocalAudioCaptureStayActive()
+        configureCallAudioMode(unmuted = shouldRecoverCapture)
+        if (!shouldRecoverCapture) return
+        if (localAudioTrack == null || !hasUsableProducer(audioProducer)) {
+            onLocalAudioProducerLost?.invoke()
         } else {
-            safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS)
-        }
-    }
-
-    private fun callRouteDevices(manager: AudioManager): List<AudioDeviceInfo> {
-        return if (Build.VERSION.SDK_INT >= 31) {
-            dedupeAudioDevices(
-                communicationDevices(manager) +
-                    safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS) +
-                    safeAudioDevices(manager, AudioManager.GET_DEVICES_INPUTS)
-            )
-        } else {
-            dedupeAudioDevices(
-                safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS) +
-                    safeAudioDevices(manager, AudioManager.GET_DEVICES_INPUTS)
-            )
-        }
-    }
-
-    private fun currentCommunicationDevice(manager: AudioManager): AudioDeviceInfo? {
-        if (Build.VERSION.SDK_INT < 31) {
-            return null
-        }
-        return try {
-            manager.communicationDevice
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to read communication device: ${error}")
-            null
-        }
-    }
-
-    private fun selectedRouteNeedsBluetoothConnectPermission(manager: AudioManager): Boolean {
-        if (Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()) {
-            return false
-        }
-        val selectedIds = listOfNotNull(selectedAudioInputDeviceId, selectedAudioOutputDeviceId)
-            .filter { it.isNotBlank() }
-        if (selectedIds.isEmpty()) return false
-
-        val devices = safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS) +
-            safeAudioDevices(manager, AudioManager.GET_DEVICES_INPUTS)
-        return devices.any { info ->
-            selectedIds.any { audioDeviceIdMatches(it, info) } && isBluetoothRoute(info)
-        }
-    }
-
-    private fun isPermissionHiddenBluetoothRoute(manager: AudioManager, selectedId: String): Boolean {
-        if (Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()) {
-            return false
-        }
-        val devices = safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS) +
-            safeAudioDevices(manager, AudioManager.GET_DEVICES_INPUTS)
-        return devices.any { info ->
-            audioDeviceIdMatches(selectedId, info) && isBluetoothRoute(info)
-        }
-    }
-
-    private fun hasVisibleBluetoothCallRoute(manager: AudioManager): Boolean {
-        if (Build.VERSION.SDK_INT < 31) {
-            return false
-        }
-        try {
-            if (manager.availableCommunicationDevices.any { isBluetoothRoute(it) }) {
-                return true
-            }
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to inspect Bluetooth communication routes: ${error}")
-        }
-        val devices = safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS) +
-            safeAudioDevices(manager, AudioManager.GET_DEVICES_INPUTS)
-        return devices.any { isBluetoothRoute(it) }
-    }
-
-    private fun inputDevices(manager: AudioManager): List<AudioDeviceInfo> {
-        return sortedCallRoutes(callRouteDevices(manager).filter { isInputCapableCallRoute(it) })
-    }
-
-    private fun outputDevices(manager: AudioManager): List<AudioDeviceInfo> {
-        val devices = if (Build.VERSION.SDK_INT >= 31) {
-            communicationDevices(manager)
-        } else {
-            callRouteDevices(manager)
-        }
-        return sortedCallRoutes(devices.filter { isOutputCapableCallRoute(it) })
-    }
-
-    private fun bestCaptureInput(
-        manager: AudioManager,
-        routeDevices: List<AudioDeviceInfo> = emptyList(),
-        selectedInputId: String?,
-        preferredOutput: AudioDeviceInfo?
-    ): AudioDeviceInfo? {
-        val sourceDevices = if (routeDevices.isEmpty()) {
-            inputDevices(manager)
-        } else {
-            sortedCallRoutes(
-                dedupeAudioDevices(routeDevices + inputDevices(manager))
-                    .filter { isInputCapableCallRoute(it) }
-            )
-        }
-        val inputCandidates = communicationRouteCandidates(
-            sourceDevices
-        )
-        if (!selectedInputId.isNullOrBlank()) {
-            inputCandidates.firstOrNull { audioDeviceIdMatches(selectedInputId, it, AudioDeviceSelectionDirection.input) }?.let { return it }
-            routeDevices.firstOrNull {
-                audioDeviceIdMatches(selectedInputId, it, AudioDeviceSelectionDirection.input) &&
-                    isInputCapableCallRoute(it) &&
-                    canApplyCommunicationRoute(it)
-            }?.let { return it }
-        }
-
-        preferredOutput
-            ?.takeIf { isInputCapableCallRoute(it) && canApplyCommunicationRoute(it) }
-            ?.let { return it }
-        inputCandidates.firstOrNull { isExternalCallRoute(it) }?.let { return it }
-        inputCandidates.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }?.let { return it }
-        return inputCandidates.firstOrNull()
-    }
-
-    private fun applyAudioModuleInputDevice(device: AudioDeviceInfo?) {
-        try {
-            audioDeviceModule?.setPreferredInputDevice(device)
-        } catch (error: Throwable) {
-            debugLog("[WebRTC] Failed to apply preferred input device: ${error}")
-        }
-    }
-
-    private fun audioRouteKey(device: AudioDeviceInfo?): String {
-        return if (device == null) "default" else "${device.type}:${device.id}"
-    }
-
-    private fun rememberAppliedAudioRoute(
-        output: AudioDeviceInfo?,
-        input: AudioDeviceInfo?
-    ): Boolean {
-        val signature = "${audioRouteKey(output)}|${audioRouteKey(input)}"
-        val changed = signature != lastAppliedAudioRouteSignature
-        lastAppliedAudioRouteSignature = signature
-        return changed
-    }
-
-    private fun isSameAudioDevice(lhs: AudioDeviceInfo?, rhs: AudioDeviceInfo?): Boolean {
-        return lhs != null && rhs != null && lhs.id == rhs.id && lhs.type == rhs.type
-    }
-
-    private fun isSameNullableAudioDevice(lhs: AudioDeviceInfo?, rhs: AudioDeviceInfo?): Boolean {
-        return (lhs == null && rhs == null) || isSameAudioDevice(lhs, rhs)
-    }
-
-    private fun defaultCommunicationTarget(
-        devices: List<AudioDeviceInfo>,
-        shouldRecord: Boolean,
-        excluding: AudioDeviceInfo? = null,
-        hasCaptureInput: Boolean = !shouldRecord || devices.any { isInputCapableCallRoute(it) }
-    ): AudioDeviceInfo? {
-        val candidates = devices.filterNot { isSameAudioDevice(it, excluding) }
-        val fullDuplexExternal = candidates.firstOrNull {
-            isExternalCallRoute(it) &&
-                isInputCapableCallRoute(it) &&
-                isOutputCapableCallRoute(it)
-        }
-        if (fullDuplexExternal != null) {
-            return fullDuplexExternal
-        }
-
-        val outputOnlyExternal = automaticExternalOutput(candidates, shouldRecord, hasCaptureInput)
-        if (outputOnlyExternal != null) {
-            return outputOnlyExternal
-        }
-
-        return candidates.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        } ?: candidates.firstOrNull {
-            it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-        } ?: candidates.firstOrNull {
-            isExternalCallRoute(it) &&
-                isOutputCapableCallRoute(it)
-        }
-    }
-
-    private fun automaticExternalOutput(
-        devices: List<AudioDeviceInfo>,
-        shouldRecord: Boolean,
-        hasCaptureInput: Boolean = !shouldRecord || devices.any { isInputCapableCallRoute(it) }
-    ): AudioDeviceInfo? {
-        return devices.firstOrNull {
-            isExternalCallRoute(it) &&
-                isOutputCapableCallRoute(it) &&
-                (!isBluetoothOutputOnlyRoute(it) || hasCaptureInput)
-        }
-    }
-
-    private fun applyCommunicationDevice(
-        manager: AudioManager,
-        target: AudioDeviceInfo?
-    ): Boolean {
-        if (Build.VERSION.SDK_INT < 31) {
-            return true
-        }
-
-        ownCommunicationDeviceRequestAtMs = SystemClock.uptimeMillis()
-        AudioRouteOwnerBridge.noteSetCommunicationDevice()
-        return if (target != null) {
-            manager.setCommunicationDevice(target)
-        } else {
-            manager.clearCommunicationDevice()
-            true
-        }
-    }
-
-    private fun reportedCommunicationRouteAfterApply(
-        manager: AudioManager,
-        requested: AudioDeviceInfo?
-    ): AudioDeviceInfo? {
-        if (Build.VERSION.SDK_INT < 31) return requested
-
-        val current = currentCommunicationDevice(manager)
-        if (requested != null && !isSameAudioDevice(current, requested)) {
-            val mismatchSignature = audioRouteKey(requested)
-            if (audioRouteMismatchSignature != mismatchSignature) {
-                audioRouteMismatchSignature = mismatchSignature
-                audioRouteMismatchReapplyAttempts = 0
-            }
-            if (audioRouteMismatchReapplyAttempts < 3) {
-                audioRouteMismatchReapplyAttempts += 1
-                scheduleDelayedCallAudioRouteReapply()
-            }
-        } else {
-            audioRouteMismatchSignature = null
-            audioRouteMismatchReapplyAttempts = 0
-        }
-        return current
-    }
-
-    private fun fallbackOutputDevice(devices: List<AudioDeviceInfo>): AudioDeviceInfo? {
-        return devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            ?: devices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
-            ?: devices.firstOrNull { isOutputCapableCallRoute(it) }
-    }
-
-    private fun applyPreferredCommunicationRoute(manager: AudioManager): Boolean {
-        normalizeSelectedAudioRouteIds(manager)
-
-        val selectedOutput = selectedAudioOutputDeviceId
-        val selectedInput = selectedAudioInputDeviceId
-        if (Build.VERSION.SDK_INT >= 31) {
-            val routeDevices = communicationRouteCandidates(sortedCallRoutes(callRouteDevices(manager)))
-            val outputCandidates = outputDevices(manager)
-            val shouldRecord = shouldLocalAudioCaptureStayActive()
-            val selectedOutputDevice =
-                selectedOutput?.let { id ->
-                    outputCandidates.firstOrNull {
-                        audioDeviceIdMatches(id, it, AudioDeviceSelectionDirection.output)
-                    }
-                }
-            val selectedInputDevice =
-                selectedInput?.let { id ->
-                    routeDevices.firstOrNull {
-                        audioDeviceIdMatches(id, it, AudioDeviceSelectionDirection.input) &&
-                            isInputCapableCallRoute(it)
-                    }
-                }
-            val selectedOutputForCommunication = selectedOutputDevice
-            val selectedInputForCommunication =
-                selectedInputDevice?.takeIf { isOutputCapableCallRoute(it) }
-            val hasCaptureInput = !shouldRecord || routeDevices.any { isInputCapableCallRoute(it) }
-            val target = selectedOutputForCommunication
-                ?: selectedInputForCommunication
-                ?: defaultCommunicationTarget(outputCandidates, shouldRecord, hasCaptureInput = hasCaptureInput)
-            try {
-                val currentTarget = currentCommunicationDevice(manager)
-                val appliedTarget = if (isSameNullableAudioDevice(currentTarget, target)) {
-                    target
-                } else if (applyCommunicationDevice(manager, target)) {
-                    target
-                } else {
-                    val fallbackTarget = defaultCommunicationTarget(
-                        devices = outputCandidates,
-                        shouldRecord = shouldRecord,
-                        excluding = target,
-                        hasCaptureInput = hasCaptureInput
-                    )
-                    if (applyCommunicationDevice(manager, fallbackTarget)) {
-                        fallbackTarget
-                    } else {
-                        manager.clearCommunicationDevice()
-                        null
-                    }
-                }
-                val preferredInput = selectedInputDevice ?: bestCaptureInput(
-                    manager = manager,
-                    routeDevices = routeDevices,
-                    selectedInputId = selectedInput,
-                    preferredOutput = appliedTarget
-                )
-                applyAudioModuleInputDevice(preferredInput)
-                val reportedTarget = if (isSameNullableAudioDevice(currentTarget, appliedTarget)) {
-                    currentTarget
-                } else {
-                    reportedCommunicationRouteAfterApply(manager, appliedTarget)
-                }
-                return rememberAppliedAudioRoute(reportedTarget, preferredInput)
-            } catch (error: Throwable) {
-                debugLog("[WebRTC] Failed to apply communication route: ${error}")
-                val fallbackInput = bestCaptureInput(
-                    manager = manager,
-                    routeDevices = routeDevices,
-                    selectedInputId = null,
-                    preferredOutput = null
-                )
-                applyAudioModuleInputDevice(fallbackInput)
-                return rememberAppliedAudioRoute(currentCommunicationDevice(manager), fallbackInput)
-            }
-        }
-
-        var preferredInput: AudioDeviceInfo? = null
-        val shouldRecord = shouldLocalAudioCaptureStayActive()
-        @Suppress("DEPRECATION")
-        if (!selectedOutput.isNullOrBlank()) {
-            val target = outputDevices(manager)
-                .firstOrNull { audioDeviceIdMatches(selectedOutput, it, AudioDeviceSelectionDirection.output) }
-            if (target != null) {
-                setSpeakerphoneEnabled(manager, target.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-                setBluetoothScoEnabled(manager, target.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-                if (isInputCapableCallRoute(target)) {
-                    preferredInput = target
-                }
-                if (!selectedInput.isNullOrBlank()) {
-                    preferredInput = inputDevices(manager).firstOrNull {
-                        audioDeviceIdMatches(selectedInput, it, AudioDeviceSelectionDirection.input)
-                    }
-                        ?: preferredInput
-                }
-                val appliedInput = preferredInput ?: bestCaptureInput(
-                    manager = manager,
-                    selectedInputId = selectedInput,
-                    preferredOutput = target
-                )
-                applyAudioModuleInputDevice(appliedInput)
-                return rememberAppliedAudioRoute(target, appliedInput)
-            }
-        }
-
-        if (!selectedInput.isNullOrBlank()) {
-            val target = inputDevices(manager).firstOrNull {
-                audioDeviceIdMatches(selectedInput, it, AudioDeviceSelectionDirection.input)
-            }
-            if (target != null) {
-                val routeOutputs = sortedCallRoutes(outputDevices(manager))
-                val externalOutput = automaticExternalOutput(
-                    devices = routeOutputs,
-                    shouldRecord = shouldRecord,
-                    hasCaptureInput = true
-                )
-                setSpeakerphoneEnabled(manager, externalOutput == null)
-                setBluetoothScoEnabled(manager, externalOutput?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-                val appliedInput = bestCaptureInput(
-                    manager = manager,
-                    routeDevices = routeOutputs,
-                    selectedInputId = selectedInput,
-                    preferredOutput = externalOutput
-                ) ?: target
-                applyAudioModuleInputDevice(appliedInput)
-                return rememberAppliedAudioRoute(
-                    externalOutput ?: fallbackOutputDevice(routeOutputs),
-                    appliedInput
-                )
-            }
-        }
-
-        val outputs = sortedCallRoutes(outputDevices(manager))
-        val external = automaticExternalOutput(
-            devices = outputs,
-            shouldRecord = shouldRecord,
-            hasCaptureInput = !shouldRecord || inputDevices(manager).isNotEmpty()
-        )
-        @Suppress("DEPRECATION")
-        setSpeakerphoneEnabled(manager, external == null)
-        setBluetoothScoEnabled(manager, external?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
-        val appliedInput = bestCaptureInput(
-            manager = manager,
-            routeDevices = outputs,
-            selectedInputId = selectedInput,
-            preferredOutput = external
-        )
-        applyAudioModuleInputDevice(appliedInput)
-        return rememberAppliedAudioRoute(external ?: fallbackOutputDevice(outputs), appliedInput)
-    }
-
-    private fun normalizeSelectedAudioRouteIds(manager: AudioManager) {
-        val selectedInput = selectedAudioInputDeviceId
-        if (!selectedInput.isNullOrBlank()) {
-            val inputs = inputDevices(manager)
-            if (inputs.none { audioDeviceIdMatches(selectedInput, it, AudioDeviceSelectionDirection.input) } &&
-                !isPermissionHiddenBluetoothRoute(manager, selectedInput)
-            ) {
-                selectedAudioInputDeviceId = null
-            }
-        }
-
-        val selectedOutput = selectedAudioOutputDeviceId
-        if (!selectedOutput.isNullOrBlank()) {
-            val outputs = outputDevices(manager)
-            if (outputs.none { audioDeviceIdMatches(selectedOutput, it, AudioDeviceSelectionDirection.output) } &&
-                !isPermissionHiddenBluetoothRoute(manager, selectedOutput)
-            ) {
-                selectedAudioOutputDeviceId = null
-            }
+            restartLocalAudioTrack(reason)
         }
     }
 
     internal fun activateCallAudioSession() {
-        configureCallAudioMode(unmuted = shouldLocalAudioCaptureStayActive())
-    }
-
-    @Suppress("DEPRECATION")
-    private fun setSpeakerphoneEnabled(manager: AudioManager, enabled: Boolean) {
-        try {
-            if (manager.isSpeakerphoneOn == enabled) return
-            manager.isSpeakerphoneOn = enabled
-        } catch (_: Throwable) {
+        if (!isCallAudioModeActive || lastAppliedAudioRouteSignature == null) {
+            configureCallAudioMode(unmuted = shouldLocalAudioCaptureStayActive())
+            return
         }
+        if (!shouldLocalAudioCaptureStayActive()) {
+            refreshCallAudioReading()
+            return
+        }
+        requestCallAudioRoute()
+        applyLocalAudioCaptureState(true)
     }
 
-    private fun setBluetoothScoEnabled(manager: AudioManager, enabled: Boolean) {
-        @Suppress("DEPRECATION")
-        try {
-            if (manager.isBluetoothScoOn == enabled) return
-            manager.isBluetoothScoOn = enabled
-            if (enabled) {
-                manager.startBluetoothSco()
-            } else {
-                manager.stopBluetoothSco()
+    private fun audioRouteReading(): CallAudioRouteReading {
+        val known = callAudioReading
+        if (isCallAudioModeActive && known != null) return known
+        if (known == null) return callAudioRouter.read().also { callAudioReading = it }
+        refreshCallAudioReading()
+        return known
+    }
+
+    private fun refreshCallAudioReading() {
+        val session = callAudioSession
+        callAudioRouter.refresh { reading ->
+            onCallAudioSession(session) {
+                val isNewReading = reading.signature != callAudioReading?.signature
+                callAudioReading = reading
+                if (isNewReading) publishRouteState()
             }
-        } catch (_: Throwable) {
         }
     }
 
-    internal fun availableAudioInputs(): skip.lib.Array<AudioDevice> {
-        val manager = audioManager() ?: return skip.lib.Array()
+    internal fun availableAudioInputs(): skip.lib.Array<AudioDevice> =
+        audioDeviceOptions(audioRouteReading().inputs, CallRouteDirection.input)
+
+    internal fun availableAudioOutputs(): skip.lib.Array<AudioDevice> = audioDeviceOptions(
+        audioRouteReading().outputs.filter { it.type != AudioDeviceInfo.TYPE_TELEPHONY },
+        CallRouteDirection.output,
+    )
+
+    private fun audioDeviceOptions(devices: List<AudioDeviceInfo>, direction: CallRouteDirection): skip.lib.Array<AudioDevice> {
         val out = mutableListOf<AudioDevice>()
         val seenIds = mutableSetOf<String>()
         val labelCounts = mutableMapOf<String, Int>()
-        for (info in inputDevices(manager)) {
-            appendAudioDeviceOption(info, AudioDeviceSelectionDirection.input, out, seenIds, labelCounts)
-        }
-        return skip.lib.Array(out)
-    }
-
-    internal fun availableAudioOutputs(): skip.lib.Array<AudioDevice> {
-        val manager = audioManager() ?: return skip.lib.Array()
-        val out = mutableListOf<AudioDevice>()
-        val seenIds = mutableSetOf<String>()
-        val labelCounts = mutableMapOf<String, Int>()
-        val routeDevices = outputDevices(manager)
-        for (info in sortedCallRoutes(routeDevices)) {
-
-            if (info.type == AudioDeviceInfo.TYPE_TELEPHONY) {
-                continue
-            }
-            appendAudioDeviceOption(info, AudioDeviceSelectionDirection.output, out, seenIds, labelCounts)
-        }
+        for (info in devices) appendAudioDeviceOption(info, direction, out, seenIds, labelCounts)
         return skip.lib.Array(out)
     }
 
     private fun appendAudioDeviceOption(
         info: AudioDeviceInfo,
-        direction: AudioDeviceSelectionDirection,
+        direction: CallRouteDirection,
         out: MutableList<AudioDevice>,
         seenIds: MutableSet<String>,
         labelCounts: MutableMap<String, Int>
     ) {
-        val id = audioDeviceSelectionId(info, direction)
+        val id = CallRouteDevices.selectionId(info, direction)
         if (!seenIds.add(id)) return
 
-        val baseLabel = deviceLabel(info)
+        val baseLabel = CallRouteDevices.label(info)
         val count = (labelCounts[baseLabel] ?: 0) + 1
         labelCounts[baseLabel] = count
         val label = if (count == 1) baseLabel else "$baseLabel $count"
@@ -6651,57 +5962,37 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     internal fun currentAudioInputId(): String? {
-        val manager = audioManager() ?: return null
+        val reading = audioRouteReading()
         val selected = selectedAudioInputDeviceId
-        val inputs = inputDevices(manager)
-        if (!selected.isNullOrBlank() && inputs.any { audioDeviceIdMatches(selected, it, AudioDeviceSelectionDirection.input) }) {
+        if (!selected.isNullOrBlank() && reading.inputs.any { CallRouteDevices.matches(selected, it, CallRouteDirection.input) }) {
             return selected
         }
-        val routeDevices = callRouteDevices(manager)
-        val activeOutput = currentCommunicationDevice(manager)
-        val inferredInput = bestCaptureInput(
-            manager = manager,
-            routeDevices = routeDevices,
+        return CallRouteDevices.captureInput(
+            inputs = reading.inputs,
+            routeDevices = reading.routeDevices,
             selectedInputId = null,
-            preferredOutput = activeOutput
+            preferredOutput = reading.current,
         )
-        return inferredInput
-            ?.takeIf { input -> inputs.any { it.id == input.id && it.type == input.type } }
-            ?.id
-            ?.toString()
-            ?.let { "in:$it" }
+            ?.takeIf { input -> reading.inputs.any { CallRouteDevices.isSame(it, input) } }
+            ?.let { CallRouteDevices.selectionId(it, CallRouteDirection.input) }
     }
 
     internal fun currentAudioOutputId(): String? {
-        val manager = audioManager() ?: return null
+        val reading = audioRouteReading()
+        val outputs = reading.outputs
         val selected = selectedAudioOutputDeviceId
-        if (Build.VERSION.SDK_INT >= 31) {
-            val outputs = outputDevices(manager)
-            if (!selected.isNullOrBlank() && outputs.any { audioDeviceIdMatches(selected, it, AudioDeviceSelectionDirection.output) }) {
-                return selected
-            }
-            currentCommunicationDevice(manager)
-                ?.takeIf { current -> outputs.any { it.id == current.id } }
-                ?.let { return audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) }
-            return sortedCallRoutes(outputs).firstOrNull { isExternalCallRoute(it) }
-                ?.let { audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) }
-                ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    ?.let { audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) }
-                ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE }
-                    ?.let { audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) }
+        if (!selected.isNullOrBlank() && outputs.any { CallRouteDevices.matches(selected, it, CallRouteDirection.output) }) {
+            return selected
         }
-
-        if (!selected.isNullOrBlank()) {
-            val outputs = outputDevices(manager)
-            if (outputs.any { audioDeviceIdMatches(selected, it, AudioDeviceSelectionDirection.output) }) {
-                return selected
-            }
+        val current = if (Build.VERSION.SDK_INT >= 31) {
+            reading.current?.takeIf { current -> outputs.any { it.id == current.id } }
+                ?: outputs.firstOrNull { CallRouteDevices.isExternal(it) }
+                ?: CallRouteDevices.fallbackOutput(outputs)
+        } else {
+            val wanted = if (reading.isSpeakerphoneOn) AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+            outputs.firstOrNull { it.type == wanted }
         }
-        val speakerOn = manager.isSpeakerphoneOn
-        val devices = outputDevices(manager)
-        val wanted = if (speakerOn) AudioDeviceInfo.TYPE_BUILTIN_SPEAKER else AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-        return devices.firstOrNull { it.type == wanted }
-            ?.let { audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) }
+        return current?.let { CallRouteDevices.selectionId(it, CallRouteDirection.output) }
     }
 
     internal fun selectAudioInput(deviceId: String) {
@@ -6715,76 +6006,42 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun applyOwnerInputTarget(deviceId: String): Boolean {
-        val manager = audioManager() ?: return false
         val trimmed = deviceId.trim()
-        selectedAudioInputDeviceId = if (trimmed.isEmpty()) {
-            null
-        } else {
-            val isSelectable = inputDevices(manager).any {
-                audioDeviceIdMatches(trimmed, it, AudioDeviceSelectionDirection.input)
-            }
-            if (!isSelectable && !isPermissionHiddenBluetoothRoute(manager, trimmed)) {
-                debugLog("[WebRTC] Ignoring unavailable audio input route: $trimmed")
-                return false
-            }
-            trimmed
+        if (trimmed.isNotEmpty() && !isSelectableRoute(trimmed, audioRouteReading().inputs, CallRouteDirection.input)) {
+            debugLog("[WebRTC] Ignoring unavailable audio input route: $trimmed")
+            return false
         }
-        ensureCommunicationMode(manager)
-        if (selectedRouteNeedsBluetoothConnectPermission(manager)) {
-            val routeChanged = applyPreferredCommunicationRoute(manager)
-            reassertCallAudioCaptureIfActive(manager)
-            restartLocalAudioTrackAfterRouteChange(routeChanged && shouldLocalAudioCaptureStayActive(), "audio input selection")
-            notifyCallAudioRouteChanged()
-
-            requestBluetoothConnectPermissionThenReapplyRoute()
-            publishRouteState()
-            return true
-        }
-        val routeChanged = applyPreferredCommunicationRoute(manager)
-        reassertCallAudioCaptureIfActive(manager)
-        restartLocalAudioTrackAfterRouteChange(routeChanged && shouldLocalAudioCaptureStayActive(), "audio input selection")
-        notifyCallAudioRouteChanged()
-        publishRouteState()
+        selectedAudioInputDeviceId = trimmed.ifEmpty { null }
+        applyChosenCallAudioRoute()
         return true
     }
 
     private fun applyOwnerOutputTarget(deviceId: String): Boolean {
 
         mainHandler.postDelayed({ routeOwner.checkPendingTimeout() }, 3_100L)
-        val manager = audioManager() ?: return false
         val trimmed = deviceId.trim()
-        selectedAudioOutputDeviceId = if (trimmed.isEmpty()) {
-            null
-        } else {
-            val isSelectable = outputDevices(manager).any {
-                audioDeviceIdMatches(trimmed, it, AudioDeviceSelectionDirection.output)
-            }
-            if (!isSelectable && !isPermissionHiddenBluetoothRoute(manager, trimmed)) {
-                debugLog("[WebRTC] Ignoring unavailable audio output route: $trimmed")
-                return false
-            }
-            trimmed
+        if (trimmed.isNotEmpty() && !isSelectableRoute(trimmed, audioRouteReading().outputs, CallRouteDirection.output)) {
+            debugLog("[WebRTC] Ignoring unavailable audio output route: $trimmed")
+            return false
         }
-
-        ensureCommunicationMode(manager)
-
-        if (selectedRouteNeedsBluetoothConnectPermission(manager)) {
-            val routeChanged = applyPreferredCommunicationRoute(manager)
-            reassertCallAudioCaptureIfActive(manager)
-            restartLocalAudioTrackAfterRouteChange(routeChanged && shouldLocalAudioCaptureStayActive(), "audio output selection")
-            notifyCallAudioRouteChanged()
-
-            requestBluetoothConnectPermissionThenReapplyRoute()
-            publishRouteState()
-            return true
-        }
-
-        val routeChanged = applyPreferredCommunicationRoute(manager)
-        reassertCallAudioCaptureIfActive(manager)
-        restartLocalAudioTrackAfterRouteChange(routeChanged && shouldLocalAudioCaptureStayActive(), "audio output selection")
-        notifyCallAudioRouteChanged()
-        publishRouteState()
+        selectedAudioOutputDeviceId = trimmed.ifEmpty { null }
+        if (trimmed.isEmpty() || routeOwner.route.phase == RouteSwitchPhase.switching) callAudioRouter.forgetRefusals()
+        applyChosenCallAudioRoute()
         return true
+    }
+
+    private fun isSelectableRoute(id: String, devices: List<AudioDeviceInfo>, direction: CallRouteDirection): Boolean =
+        devices.any { CallRouteDevices.matches(id, it, direction) } || audioRouteReading().hides(id)
+
+    private fun applyChosenCallAudioRoute() {
+        callAudioRepair.retryNow()
+        isRouteAnnouncementPending = true
+        requestCallAudioRoute()
+        reassertCallAudioCaptureIfActive()
+        val hidden = audioRouteReading()
+        if (listOfNotNull(selectedAudioInputDeviceId, selectedAudioOutputDeviceId).any { hidden.hides(it) }) {
+            requestBluetoothConnectPermissionThenReapplyRoute()
+        }
     }
 
     private fun adoptOwnerOutputTarget(deviceId: String) {
@@ -6825,55 +6082,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         routeOwner.handleRouteChange(reason, previousId = previousId, state = state)
     }
 
-    private fun handleCommunicationDeviceChanged(device: AudioDeviceInfo?) {
-        if (!isCallAudioModeActive) return
-        val nowMs = SystemClock.uptimeMillis()
-
-        val isOwn = ownCommunicationDeviceRequestAtMs >= 0L &&
-            nowMs - ownCommunicationDeviceRequestAtMs <= AudioRouteChangePolicy.ownRequestWindowMillis.toLong()
-        if (isOwn) {
-            publishRouteState()
-            return
-        }
-        val newId = device?.let { audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) } ?: ""
-        val previousId = lastPublishedRouteId
-        val previousIds = lastRouteOptionIds
-        val state = buildRoutePlatformState() ?: return
-        val currentIds = routeOptionIds(state)
-        val reason = AudioRouteChangePolicy.classifyCommunicationDeviceChange(
-            previousId = previousId,
-            newId = newId,
-            previousAvailableIds = skip.lib.Array(previousIds),
-            currentAvailableIds = skip.lib.Array(currentIds),
-        )
-        when (reason) {
-            AudioRouteChangeReason.routeOverride -> {
-                rememberRouteState(state)
-                routeOwner.handleRouteChange(reason, previousId = previousId, state = state)
-                restartLocalAudioTrackAfterRouteChange(shouldLocalAudioCaptureStayActive(), "communication device chosen in system UI")
-                notifyCallAudioRouteChanged()
-            }
-            AudioRouteChangeReason.oldDeviceUnavailable,
-            AudioRouteChangeReason.newDeviceAvailable -> {
-                noteRouteChange(reason)
-                scheduleCallAudioRouteReapply(forceCaptureRestart = shouldLocalAudioCaptureStayActive())
-            }
-            else -> {
-                scheduleCallAudioRouteReapply(forceCaptureRestart = shouldLocalAudioCaptureStayActive())
-            }
-        }
-    }
-
     private fun rememberRouteState(state: AudioRoutePlatformState) {
         lastPublishedRouteId = state.currentId
         lastRouteOptionIds = routeOptionIds(state)
-        val manager = audioManager()
-        lastRouteDeviceIds = if (manager == null) {
-            emptySet()
-        } else {
-            (safeAudioDevices(manager, AudioManager.GET_DEVICES_OUTPUTS) +
-                safeAudioDevices(manager, AudioManager.GET_DEVICES_INPUTS)).map { it.id.toString() }.toSet()
-        }
     }
 
     private fun routeOptionIds(state: AudioRoutePlatformState): List<String> {
@@ -6891,46 +6102,50 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     private fun buildRoutePlatformState(): AudioRoutePlatformState? {
-        val manager = audioManager() ?: return null
-        val context = ProcessInfo.processInfo.androidContext
-        val outputs = sortedCallRoutes(outputDevices(manager)).filter { it.type != AudioDeviceInfo.TYPE_TELEPHONY }
+        val reading = callAudioReading ?: return null
+        val outputs = reading.outputs.filter { it.type != AudioDeviceInfo.TYPE_TELEPHONY }
         val devices = outputs.map {
             AndroidRouteDevice(
-                id = audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output),
+                id = CallRouteDevices.selectionId(it, CallRouteDirection.output),
                 type = it.type,
                 productName = it.productName?.toString(),
             )
         }
         val currentId = if (Build.VERSION.SDK_INT >= 31) {
-            currentCommunicationDevice(manager)
-                ?.takeIf { current -> outputs.any { isSameAudioDevice(it, current) } }
-                ?.let { audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) }
+            reading.current
+                ?.takeIf { current -> outputs.any { CallRouteDevices.isSame(it, current) } }
+                ?.let { CallRouteDevices.selectionId(it, CallRouteDirection.output) }
                 ?: ""
         } else {
             currentAudioOutputId() ?: ""
         }
-        val defaultTarget = defaultCommunicationTarget(outputs, shouldLocalAudioCaptureStayActive())
-        val granted = Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()
+        val defaultTarget = CallRouteDevices.defaultTarget(outputs, shouldLocalAudioCaptureStayActive())
         val activity = UIApplication.shared.androidActivity
+        val asksForBluetooth = reading.hiddenBluetooth.isNotEmpty()
         val access = AudioRouteOwnerBridge.bluetoothAccess(
             sdk = Build.VERSION.SDK_INT,
-            granted = granted,
-            bluetoothPresent = !granted && hasVisibleBluetoothCallRoute(manager),
+            granted = !asksForBluetooth,
+            bluetoothPresent = asksForBluetooth,
             deniedOnce = bluetoothAccessDeniedOnce,
-            canAskAgain = activity == null || AudioRouteOwnerBridge.canAskBluetoothAgain(activity),
+            canAskAgain = !asksForBluetooth || !bluetoothAccessDeniedOnce ||
+                activity == null || AudioRouteOwnerBridge.canAskBluetoothAgain(activity),
         )
         return AudioRouteOwnerBridge.platformState(
             devices = devices,
             currentId = currentId,
-            defaultId = defaultTarget?.let { audioDeviceSelectionId(it, AudioDeviceSelectionDirection.output) } ?: "",
+            defaultId = defaultTarget?.let { CallRouteDevices.selectionId(it, CallRouteDirection.output) } ?: "",
             bluetoothAccess = access,
-            resolver = ContextResourceResolver(context),
+            resolver = ContextResourceResolver(ProcessInfo.processInfo.androidContext),
         )
     }
 
     private fun requestBluetoothAccessFromRouteSheet() {
-        if (Build.VERSION.SDK_INT < 31 || PermissionHelper.hasBluetoothConnectPermission()) {
+        if (Build.VERSION.SDK_INT < 31) {
             publishRouteState()
+            return
+        }
+        if (PermissionHelper.hasBluetoothConnectPermission()) {
+            takeGrantedBluetoothRoute()
             return
         }
         val activity = UIApplication.shared.androidActivity
@@ -6944,20 +6159,25 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             completedSynchronously = true
             bluetoothConnectPermissionRequestToken = null
             bluetoothAccessDeniedOnce = !granted
-            val manager = audioManager()
-            val bluetooth = if (granted && manager != null) {
-                sortedCallRoutes(outputDevices(manager)).firstOrNull { isBluetoothRoute(it) }
-            } else {
-                null
-            }
-            if (bluetooth != null) {
-                routeOwner.requestRoute(id = audioDeviceSelectionId(bluetooth, AudioDeviceSelectionDirection.output))
-            } else if (granted) {
-                reapplyCallAudioRoute(forceCaptureRestart = false)
-            }
-            publishRouteState()
+            if (granted) takeGrantedBluetoothRoute() else publishRouteState()
         }
         bluetoothConnectPermissionRequestToken = if (completedSynchronously) null else token
+    }
+
+    private fun takeGrantedBluetoothRoute() {
+        val session = callAudioSession
+        callAudioRouter.refresh { reading ->
+            onCallAudioSession(session) {
+                callAudioReading = reading
+                publishRouteState()
+                val bluetooth = reading.outputs.firstOrNull { CallRouteDevices.isBluetooth(it) }
+                if (bluetooth != null) {
+                    routeOwner.requestRoute(id = CallRouteDevices.selectionId(bluetooth, CallRouteDirection.output))
+                } else {
+                    reapplyCallAudioRoute()
+                }
+            }
+        }
     }
 
     private fun requestBluetoothConnectPermissionThenReapplyRoute() {
@@ -6968,7 +6188,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         val token = PermissionHelper.requestBluetoothConnectPermission { granted ->
             completedSynchronously = true
             bluetoothConnectPermissionRequestToken = null
-            reapplyCallAudioRoute(forceCaptureRestart = false)
+            reapplyCallAudioRoute()
         }
         bluetoothConnectPermissionRequestToken = if (completedSynchronously) null else token
     }
@@ -6979,7 +6199,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
 
     private var testToneTrack: android.media.AudioTrack? = null
 
-    internal fun playTestTone() {
+    internal fun playTestTone() = callAudioLane.post {
         releaseTestTone()
         try {
             val count = TestTonePolicy.sampleCount
@@ -7007,9 +6227,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             track.write(pcm, 0, pcm.size)
             track.play()
             testToneTrack = track
-            mainHandler.postDelayed({
+            callAudioLane.postDelayed(TestTonePolicy.playingMillis.toLong()) {
                 if (testToneTrack === track) releaseTestTone()
-            }, TestTonePolicy.playingMillis.toLong())
+            }
         } catch (error: Throwable) {
             debugLog("[WebRTC] Test tone failed: ${error}")
             releaseTestTone()
@@ -7057,15 +6277,32 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         return capability
     }
 
-    internal fun sampleConnectionStatsCounters(): ConnectionStatsCounters? {
-        val sendJson = sendTransport?.takeIf { !it.isClosed && isSendTransportQuiet }?.let { transport ->
-            try { transport.getStats() } catch (_: Throwable) { null }
+    private class TransportStats<T>(val send: T?, val receive: T?)
+
+    private fun <T> parsedStats(read: () -> String, parse: (String) -> T?): T? =
+        try { parse(read()) } catch (_: Throwable) { null }
+
+    private suspend fun <T> readTransportStats(parse: (String) -> T?): TransportStats<T>? {
+        val generation = configurationGeneration
+        val sending = sendTransport?.takeIf { !it.isClosed && isSendTransportQuiet }
+        val send = sending?.let { sendTransportLane?.sample { parsedStats(it::getStats, parse) } }
+        if (generation != configurationGeneration) return null
+        val receiving = receiveTransport?.takeIf { !it.isClosed }
+        val receive = receiving?.let { receiveTransportLane?.sample { parsedStats(it::getStats, parse) } }
+        if (generation != configurationGeneration) return null
+        return TransportStats(send, receive)
+    }
+
+    internal suspend fun sampleConnectionStatsCounters(): ConnectionStatsCounters? {
+        val generation = configurationGeneration
+        val stats = readTransportStats(::statsObjects) ?: return null
+        val counters = withContext(Dispatchers.Default) {
+            connectionStatsCounters(stats.send ?: emptyList(), stats.receive ?: emptyList())
         }
-        val receiveJson = receiveTransport?.takeIf { !it.isClosed }?.let { transport ->
-            try { transport.getStats() } catch (_: Throwable) { null }
-        }
-        val send = statsObjects(sendJson)
-        val receive = statsObjects(receiveJson)
+        return counters.takeIf { generation == configurationGeneration }
+    }
+
+    private fun connectionStatsCounters(send: List<JSONObject>, receive: List<JSONObject>): ConnectionStatsCounters? {
         if (send.isEmpty() && receive.isEmpty()) return null
 
         var pairRtt: Double? = null
@@ -7212,10 +6449,16 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     internal fun sampleLocalMicrophoneLevel(): Double {
-        val producer = audioProducer ?: return 0.0
-        if (!localAudioEnabled || localAudioTrack?.enabled() != true || !isSendTransportQuiet) return 0.0
-        val statsJson = try { producer.getStats() } catch (_: Throwable) { return 0.0 }
-        return parseAudioLevel(statsJson) ?: 0.0
+        val producer = audioProducer
+        val lane = sendTransportLane
+        if (producer == null || lane == null || !localAudioEnabled) {
+            microphoneLevel.clear()
+            return 0.0
+        }
+        if (isSendTransportQuiet) {
+            microphoneLevel.refresh { lane.sample { parsedStats(producer::getStats, ::parseAudioLevel) } }
+        }
+        return microphoneLevel.value ?: 0.0
     }
 
     private val screenShareOutgoingFairBps = 1_500_000.0
@@ -7292,63 +6535,50 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     private var previousReceiveConnectionLossSample: ConnectionLossSample? = null
     private var previousReceiveMediaCounterSample: MediaCounterSample? = null
 
-    internal fun sampleConnectionQuality(): ConnectionQuality {
-        return sampleConnectionQualitySample().overallQuality
-    }
-
-    internal fun sampleConnectionQualitySample(): ConnectionQualitySample {
+    internal suspend fun sampleConnectionQualitySample(): ConnectionQualitySample {
+        val stats = readTransportStats(::parseConnectionStats)
+            ?: return ConnectionQualitySample(
+                publishQuality = ConnectionQuality.unknown,
+                receiveQuality = ConnectionQuality.unknown,
+                overallQuality = ConnectionQuality.unknown,
+                screenSharePublishQuality = ConnectionQuality.unknown,
+            )
         val publish = DirectionConnectionStats()
         val receive = DirectionConnectionStats()
         var hasPublishStats = false
         var hasReceiveStats = false
 
-        val send = sendTransport
-        if (send != null && !send.isClosed && isSendTransportQuiet) {
-            val sample = try {
-                parseConnectionStats(send.getStats())
-            } catch (_: Throwable) {
-                null
-            }
-            if (sample != null) {
-                hasPublishStats = true
-                publish.mergeRtt(sample.rttMs)
-                publish.mergeJitter(sample.remoteInboundJitterMs, sample.remoteInboundJitterWeight)
-                publish.mergePacketCounters(
-                    sample.remoteInboundPacketsLost,
-                    sample.remoteInboundPacketsReceived,
-                )
-                publish.mergeLossFraction(sample.remoteInboundLossFraction)
-                publish.availableBitrate = minPositiveNullable(
-                    publish.availableBitrate,
-                    sample.availableOutgoingBitrate,
-                )
-            }
+        stats.send?.let { sample ->
+            hasPublishStats = true
+            publish.mergeRtt(sample.rttMs)
+            publish.mergeJitter(sample.remoteInboundJitterMs, sample.remoteInboundJitterWeight)
+            publish.mergePacketCounters(
+                sample.remoteInboundPacketsLost,
+                sample.remoteInboundPacketsReceived,
+            )
+            publish.mergeLossFraction(sample.remoteInboundLossFraction)
+            publish.availableBitrate = minPositiveNullable(
+                publish.availableBitrate,
+                sample.availableOutgoingBitrate,
+            )
         }
         if (!hasPublishStats) {
             previousPublishConnectionLossSample = null
         }
 
-        val receiveTransportValue = receiveTransport
-        if (receiveTransportValue != null && !receiveTransportValue.isClosed) {
-            val sample = try {
-                parseConnectionStats(receiveTransportValue.getStats())
-            } catch (_: Throwable) {
-                null
-            }
-            if (sample != null) {
-                hasReceiveStats = true
-                receive.mergeRtt(sample.rttMs)
-                receive.mergeJitter(sample.inboundJitterMs, sample.inboundJitterWeight)
-                receive.mergePacketCounters(
-                    sample.inboundPacketsLost,
-                    sample.inboundPacketsReceived,
-                )
-                receive.availableBitrate = minPositiveNullable(
-                    receive.availableBitrate,
-                    sample.availableIncomingBitrate,
-                )
-                receive.mediaBytes = addNullable(receive.mediaBytes, sample.inboundMediaBytes)
-            }
+        stats.receive?.let { sample ->
+            hasReceiveStats = true
+            receive.mergeRtt(sample.rttMs)
+            receive.mergeJitter(sample.inboundJitterMs, sample.inboundJitterWeight)
+            receive.mergePacketCounters(
+                sample.inboundPacketsLost,
+                sample.inboundPacketsReceived,
+            )
+            receive.availableBitrate = minPositiveNullable(
+                receive.availableBitrate,
+                sample.availableIncomingBitrate,
+            )
+            receive.mediaBytes = addNullable(receive.mediaBytes, sample.inboundMediaBytes)
         }
         if (!hasReceiveStats) {
             previousReceiveConnectionLossSample = null
@@ -7690,50 +6920,40 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         }
     }
 
+    private val readingScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+    private val microphoneLevel = LatestReading<Double>(readingScope)
+    private val audioLevels = LatestReading<Dictionary<String, Double>>(readingScope)
+
     internal fun sampleAudioLevels(localUserId: String? = null): Dictionary<String, Double> {
-        var levels: Dictionary<String, Double> = dictionaryOf()
-        for ((_, info) in consumers) {
-            if (info.kind != "audio") {
-                continue
-            }
-            val statsJson = try {
-                info.consumer.getStats()
-            } catch (_: Throwable) {
-                continue
-            }
-            val level = parseInboundAudioLevel(statsJson) ?: continue
-            val existing = levels[info.userId] ?: 0.0
-            levels[info.userId] = maxOf(existing, level)
-        }
-        val normalizedLocalUserId = localUserId?.trim()?.takeIf { it.isNotEmpty() }
-        val localTrack = localAudioTrack
+        val receiveLane = receiveTransportLane
+        val receiving = consumers.values.filter { it.kind == "audio" }.map { it.userId to it.consumer }
+        val sendLane = sendTransportLane
         val localProducer = audioProducer
-        if (
-            normalizedLocalUserId != null &&
-            localAudioEnabled &&
-            localTrack?.enabled() == true &&
-            localProducer != null &&
-            isSendTransportQuiet
-        ) {
-            val statsJson = try {
-                localProducer.getStats()
-            } catch (_: Throwable) {
-                null
-            }
-            val level = statsJson?.let { parseAudioLevel(it) }
-            if (level != null) {
-                val existing = levels[normalizedLocalUserId] ?: 0.0
-                levels[normalizedLocalUserId] = maxOf(existing, level)
-            }
+        val sending = localUserId?.trim()?.takeIf {
+            it.isNotEmpty() && localAudioEnabled && localProducer != null && isSendTransportQuiet
         }
-        return levels.sref()
+        audioLevels.refresh {
+            val read = mutableListOf<Pair<String, Double>>()
+            receiveLane?.sample {
+                receiving.mapNotNull { (userId, consumer) ->
+                    parsedStats(consumer::getStats, ::parseInboundAudioLevel)?.let { userId to it }
+                }
+            }?.let(read::addAll)
+            if (sending != null && localProducer != null) {
+                sendLane?.sample { parsedStats(localProducer::getStats, ::parseAudioLevel) }?.let { read.add(sending to it) }
+            }
+            val levels: Dictionary<String, Double> = dictionaryOf()
+            for ((userId, level) in read) levels[userId] = maxOf(levels[userId] ?: 0.0, level)
+            levels
+        }
+        return (audioLevels.value ?: dictionaryOf()).sref()
     }
 
-    private fun parseInboundAudioLevel(statsJson: String): Double? {
-        return parseAudioLevel(statsJson, requiredType = "inbound-rtp")
-    }
+    private fun parseInboundAudioLevel(statsJson: String): Double? = loudestAudioLevel(statsJson, requiredType = "inbound-rtp")
 
-    private fun parseAudioLevel(statsJson: String, requiredType: String? = null): Double? {
+    private fun parseAudioLevel(statsJson: String): Double? = loudestAudioLevel(statsJson, requiredType = null)
+
+    private fun loudestAudioLevel(statsJson: String, requiredType: String?): Double? {
         return try {
             val array = org.json.JSONArray(statsJson)
             var best: Double? = null
@@ -7764,15 +6984,22 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     internal suspend fun checkVideoFreezes() {
         val active = mutableSetOf<String>()
         val keyFrameRequests = mutableListOf<ConsumerGenerationIdentity>()
+        val watched = consumers.values
+            .filter { it.kind == "video" && it.lifecycleRole.acceptsPeriodicControls }
+            .map { it.consumer }
+        val samples = if (watched.isEmpty()) {
+            emptyMap()
+        } else {
+            receiveTransportLane?.sample {
+                watched.associateWith { parsedStats(it::getStats, ::parseInboundVideoDecode) }
+            } ?: return
+        }
         val nowMs = SystemClock.elapsedRealtime().toDouble()
         for ((consumerId, info) in consumers) {
             if (info.kind != "video" || !info.lifecycleRole.acceptsPeriodicControls) continue
             active.add(consumerId)
-            val sample = try {
-                parseInboundVideoDecode(info.consumer.getStats())
-            } catch (_: Throwable) {
-                null
-            }
+            if (!samples.containsKey(info.consumer)) continue
+            val sample = samples[info.consumer]
             val tracker = videoFreezeStats[consumerId] ?: RemoteVideoHealthTracker()
             val decision = tracker.sample(
                 framesDecoded = sample?.first,
@@ -7885,28 +7112,30 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
     }
 
     override fun onConnect(transport: Transport, dtlsParameters: String) {
-        val socket = socketManager ?: return
-        connectTransport(transport, dtlsParameters, socket, ended = null)
+        val transportId = transport.id
+        val params = decodeJSONString<DtlsParameters>(dtlsParameters, allowFailure = true) ?: return
+        transportConnectScope.launch {
+            if (transportId != receiveTransportId) return@launch
+            val socket = socketManager ?: return@launch
+            try {
+                socket.connectConsumerTransport(transportId, params)
+            } catch (error: Throwable) {
+                debugLog("[WebRTC] Transport connect failed for ${transportId}: ${error}")
+            }
+        }
     }
 
-    private fun connectTransport(
+    private fun connectSendTransport(
         transport: Transport,
         dtlsParameters: String,
         socket: SocketIOManager,
-        ended: CompletableDeferred<Unit>?,
+        ended: CompletableDeferred<Unit>,
     ) {
         val params = decodeJSONString<DtlsParameters>(dtlsParameters, allowFailure = true) ?: return
         val transportId = transport.id
-        val isSendTransport = transport is SendTransport
         val connect: suspend () -> Unit = {
             try {
-                unlessSessionEnds(ended) {
-                    if (isSendTransport) {
-                        socket.connectProducerTransport(transportId, params)
-                    } else {
-                        socket.connectConsumerTransport(transportId, params)
-                    }
-                }
+                unlessSessionEnds(ended) { socket.connectProducerTransport(transportId, params) }
             } catch (error: Throwable) {
                 debugLog("[WebRTC] Transport connect failed for ${transportId}: ${error}")
             }
@@ -7991,7 +7220,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 heldDtlsParameters = dtlsParameters
                 return
             }
-            connectTransport(transport, dtlsParameters, socket, ended)
+            connectSendTransport(transport, dtlsParameters, socket, ended)
         }
 
         override fun onConnectionStateChange(transport: Transport, connectionState: String) {
@@ -8020,8 +7249,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         sendSession?.ended?.complete(Unit)
     }
 
-    private suspend fun <T> unlessSessionEnds(ended: CompletableDeferred<Unit>?, operation: suspend () -> T): T {
-        if (ended == null) return operation()
+    private suspend fun <T> unlessSessionEnds(ended: CompletableDeferred<Unit>, operation: suspend () -> T): T {
         if (ended.isCompleted) throw CancellationException("Session ended before signaling")
         return coroutineScope {
             val work = async(start = CoroutineStart.UNDISPATCHED) { operation() }
