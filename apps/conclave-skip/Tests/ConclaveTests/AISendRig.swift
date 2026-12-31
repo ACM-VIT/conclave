@@ -103,8 +103,7 @@ final class AISendRig {
     var worker: WorkerSocket { sockets[sockets.count - 1] }
     var sentToWorker: [String] { sockets.flatMap(\.sent) }
 
-    init(notes: [String] = [], assistant: [String] = []) {
-        let defaults = IsolatedDefaults.make()
+    init(notes: [String] = [], assistant: [String] = [], defaults: UserDefaults = IsolatedDefaults.make()) {
         let store = AIConsentStore(defaults: defaults)
         store.accept(.liveNotes, providers: notes)
         store.accept(.assistant, providers: assistant)

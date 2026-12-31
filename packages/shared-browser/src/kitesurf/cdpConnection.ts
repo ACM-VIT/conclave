@@ -26,6 +26,7 @@ export type CdpConnectionOptions = {
     url: string;
     headers: Record<string, string>;
     openTimeoutMs: number;
+    signal?: AbortSignal;
     onEvent: (event: CdpEvent) => void;
     onClose: (reason: string) => void;
 };
@@ -53,6 +54,7 @@ export class CdpConnection {
                 perMessageDeflate: false,
             });
             socket.binaryType = "nodebuffer";
+            options.signal?.addEventListener("abort", () => socket.terminate(), { once: true });
             socket.on("error", reject);
             socket.once("open", () => resolve(new CdpConnection(socket, options)));
         });
