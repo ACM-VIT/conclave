@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -304,10 +303,9 @@ internal fun ConclaveOverflowTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
     ) {
-        Row {
-            val shown = identities.take(TileChromePolicy.overflowAvatarLimit)
-            for ((index, identity) in shown.withIndex()) {
-                ConclaveAvatar(identity, ConclaveAvatarSize.tileDense.diameter.dp, Modifier.offset(x = (-8 * index).dp))
+        Row(horizontalArrangement = Arrangement.spacedBy((-8).dp)) {
+            for (identity in identities.take(TileChromePolicy.overflowAvatarLimit)) {
+                ConclaveAvatar(identity, ConclaveAvatarSize.tileDense.diameter.dp)
             }
         }
         ConclaveText(conclaveString("ds_overflow_count", String.format(Locale.getDefault(), "%d", count)), line = "$identifier.count",
