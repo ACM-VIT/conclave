@@ -171,6 +171,45 @@ struct CallShownBeforeMediaTests {
         await call.finish()
     }
 
+    @Test func aRefusalThatComesAfterTheTransportCheckGoesToAReconnect() async {
+        let call = RejoinHarness()
+        call.answerJoins()
+        call.calls.hold("confirmTransports")
+        #expect(await call.joinAnswered(muted: false))
+        #expect(await settle { call.calls.isHolding("confirmTransports") })
+        let first = call.generation
+        call.viewModel.socketManager.isConnected = true
+
+        call.media.onTransportConnectionStateChanged?("consumer", "refused")
+        for _ in 0..<50 { await Task.yield() }
+        #expect(call.generation == first)
+        call.calls.release("confirmTransports")
+        #expect(await settle { call.generation == first + 1 && call.viewModel.state.connectionState == .joined })
+        #expect(await settle { !call.viewModel.isSettingUpJoinMedia })
+        #expect(call.generation == first + 1)
+        #expect(call.viewModel.state.terminalOutcome == nil)
+        await call.finish()
+    }
+
+    @Test func aRefusalThatComesAfterTheCheckOfAReconnectIsTriedAgain() async {
+        let call = RejoinHarness()
+        call.answerJoins()
+        #expect(await call.joinAnswered())
+        #expect(await settle { !call.viewModel.isSettingUpJoinMedia })
+        let first = call.generation
+        call.viewModel.socketManager.isConnected = true
+        call.calls.hold("confirmTransports")
+        call.media.onTransportConnectionStateChanged?("consumer", "refused")
+        #expect(await settle { call.generation == first + 1 && call.calls.isHolding("confirmTransports") })
+
+        call.media.onTransportConnectionStateChanged?("consumer", "refused")
+        for _ in 0..<50 { await Task.yield() }
+        call.calls.release("confirmTransports")
+        #expect(await settle { call.generation == first + 2 && call.viewModel.state.connectionState == .joined })
+        #expect(call.viewModel.state.terminalOutcome == nil)
+        await call.finish()
+    }
+
     @Test func aTransportTheServerRefusesLaterGoesToAReconnect() async {
         let call = RejoinHarness()
         call.answerJoins()

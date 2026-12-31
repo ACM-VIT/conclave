@@ -654,6 +654,7 @@ final class MeetingViewModel {
     private var pendingGameVote: GameVoteState?
     private var pendingGameVoteClear = false
     private var webRTCJoinAttemptId: UUID?
+    private var refusedTransportJoinAttemptId: UUID?
     private var pendingProducerRetryTask: Task<Void, Never>?
 
     private var muteToggleToken: UUID? = nil {
@@ -3103,8 +3104,11 @@ final class MeetingViewModel {
             await reassertLocalAudioPublishingIfNeeded(context: eventContext)
             await reassertLocalVideoPublishingIfNeeded(context: eventContext)
         case "refused":
-            guard state.connectionState == .joined, !isSettingUpJoinMedia,
-                  socketManager.isConnected else { return }
+            guard state.connectionState == .joined, !isSettingUpJoinMedia else {
+                refusedTransportJoinAttemptId = webRTCJoinAttemptId
+                return
+            }
+            guard socketManager.isConnected else { return }
             await forceRejoinWithFreshToken()
         case "closed":
             pendingIceRestartTasks[transportKind]?.cancel()
@@ -3427,6 +3431,9 @@ final class MeetingViewModel {
         guard isCurrentJoinAttempt(joinAttemptId) else {
             await cleanupAbandonedJoinAttempt(cleanupMedia: true, joinAttemptId: joinAttemptId)
             return false
+        }
+        guard refusedTransportJoinAttemptId != joinAttemptId else {
+            throw MeetingActionResponseError(message: "SFU did not accept a transport connection")
         }
         return true
     }
