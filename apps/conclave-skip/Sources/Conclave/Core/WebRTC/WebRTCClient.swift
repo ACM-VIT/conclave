@@ -2109,7 +2109,7 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     private var audioStartTask: Task<Void, Error>?
 
-    private var testTonePlayer: AVAudioPlayer?
+    private let speakerTestTone = SpeakerTestTone()
 
     private var sendTransportOperationQueue: DispatchQueue?
 
@@ -6419,16 +6419,12 @@ extension WebRTCClient {
     }
 
     func playTestTone() {
-        testTonePlayer?.stop()
-        guard let player = try? AVAudioPlayer(data: Self.testToneWAVData()) else { return }
-        player.volume = NativeRuntimeConfig.playbackVolume(1.0)
-        player.prepareToPlay()
-        if player.play() {
-            testTonePlayer = player
+        callAudio.lane.submit { [speakerTestTone] in
+            speakerTestTone.play(Self.testToneWAVData())
         }
     }
 
-    private static func testToneWAVData() -> Data {
+    nonisolated private static func testToneWAVData() -> Data {
         let count = TestTonePolicy.sampleCount
         let rate = UInt32(TestTonePolicy.sampleRate)
         var pcm = Data(capacity: count * 2)
