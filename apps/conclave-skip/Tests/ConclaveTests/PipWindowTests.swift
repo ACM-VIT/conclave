@@ -32,9 +32,10 @@ private func person(_ id: String, isLocal: Bool = false, isMuted: Bool = false, 
                                shareVideoKey: isSharing ? "track:share:" + id : "")
 }
 
-private func inputs(_ people: [StageParticipantInput], share: String = "", browser: Bool = false) -> StageInputs {
+private func inputs(_ people: [StageParticipantInput], share: String = "", browser: Bool = false,
+                    isCameraPaused: Bool = false) -> StageInputs {
     StageInputs.make(callSession: 1, isInCall: true, localUserId: "you", participants: people, isBrowserActive: browser,
-                     screenShareUserId: share)
+                     screenShareUserId: share, isCameraPaused: isCameraPaused)
 }
 
 private let you = person("you", isLocal: true, serial: 0)
@@ -43,6 +44,18 @@ private let leo = person("leo", serial: 2)
 
 private func choice(_ id: String) -> PipTargetChoice {
     PipTargetChoice(slotId: StageSlot.participantId(id), userId: id, isShare: false)
+}
+
+private final class ChangeCount: @unchecked Sendable {
+    var value = 0
+}
+
+@MainActor
+private func changes(of read: @escaping () -> Void, when change: () -> Void) -> Int {
+    let count = ChangeCount()
+    withObservationTracking(read) { count.value += 1 }
+    change()
+    return count.value
 }
 
 @MainActor
@@ -183,6 +196,22 @@ struct PipWindowTests {
 
         rig.stage.apply(inputs([you, maya, leo]))
         #expect(!rig.pip.shown.isShare)
+    }
+
+    @Test func aCameraThatComesBackReachesAWindowThatShowsTheAvatar() {
+        let rig = Rig(inputs([you, person("maya", hasCamera: false, serial: 1)]))
+        #expect(rig.pip.shown == choice("maya") && rig.pip.shownVideoKey.isEmpty)
+        let told = changes(of: { _ = rig.pip.shownVideoKey }) { rig.stage.apply(inputs([you, maya])) }
+        #expect(told == 1 && rig.pip.shown == choice("maya") && rig.pip.shownVideoKey == "track:maya")
+        rig.stage.apply(inputs([you, person("maya", hasCamera: false, serial: 1)]))
+        #expect(rig.pip.shownVideoKey.isEmpty)
+    }
+
+    @Test func myOwnCameraThatThePhonePausedComesBackToo() {
+        let rig = Rig(inputs([you], isCameraPaused: true))
+        #expect(rig.pip.shown.isLocal && rig.pip.shownVideoKey.isEmpty)
+        let told = changes(of: { _ = rig.pip.shownVideoKey }) { rig.stage.apply(inputs([you])) }
+        #expect(told == 1 && rig.pip.shownVideoKey == "track:you")
     }
 
     @Test func outsideTheWindowTheTargetFollowsAtOnce() {

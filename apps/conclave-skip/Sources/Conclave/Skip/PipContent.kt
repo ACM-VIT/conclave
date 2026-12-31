@@ -51,12 +51,12 @@ internal fun NativePipOverlay(stage: StagePresenter, status: PipStatus, modifier
     val pip = stage.pip
     val choice = pip.shown
     val person = if (choice.isEmpty || choice.isPage) null else stage.tileChrome.entry(choice.userId).model
-    val videoKey = if (choice.isEmpty || choice.isPage) "" else stage.bindings.binding(choice.slotId).videoKey
+    val videoKey = pip.shownVideoKey
     stage.frameSizes.revision
     val pictureRatio = stage.frameSizes.size(choice.slotId).ratio
     val isDrawn = choice.isPage || !choice.isShare || pictureRatio > 0.0
     val isReceiving = isReceivingStageVideo(choice.userId, isLocal = choice.isLocal, isShare = choice.isShare, videoKey = videoKey)
-    val hasPicture = rendersVideo && isDrawn && (choice.isPage || (isReceiving && videoKey.isNotEmpty() && pip.hasPicture(choice)))
+    val hasPicture = rendersVideo && isDrawn && (choice.isPage || (isReceiving && videoKey.isNotEmpty()))
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val width = maxWidth.value.toDouble()
@@ -179,7 +179,7 @@ private class FirstPictureSink(private val onPicture: () -> Unit) : VideoSink {
 internal fun PipNextPicture(stage: StagePresenter) {
     val next = stage.pip.next
     if (next.isEmpty || next.isPage) return
-    val videoKey = stage.bindings.binding(next.slotId).videoKey
+    val videoKey = stage.pip.nextVideoKey
     DisposableEffect(next, videoKey) {
         val sink = FirstPictureSink { stage.pip.pictureReady(slotId = next.slotId) }
         val attachment = VideoSinkAttachment.attach(stageLiveTrack(next.userId, next.isLocal, next.isShare, videoKey), sink)

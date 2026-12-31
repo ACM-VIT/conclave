@@ -201,9 +201,10 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
 
     private func followTargets() {
         withObservationTracking {
+            _ = stage?.pip.shown
             _ = stage?.pip.next
-            _ = shownVideoKey(stage?.pip.shown)
-            _ = shownVideoKey(stage?.pip.next)
+            _ = stage?.pip.shownVideoKey
+            _ = stage?.pip.nextVideoKey
             _ = stage?.pip.isGroup
             _ = stage?.frameSizes.revision
         } onChange: { [weak self] in
@@ -215,16 +216,11 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         }
     }
 
-    private func shownVideoKey(_ choice: PipTargetChoice?) -> String {
-        guard let stage, let choice, stage.pip.hasPicture(choice) else { return "" }
-        return stage.bindings.binding(for: choice.slotId).videoKey
-    }
-
     private func refreshLanes() {
         guard let pip = stage?.pip, machine.isSinkAttached else { return }
         pictures.isGroup = pip.isGroup
-        pictures.show(pip.shown, videoKey: shownVideoKey(pip.shown))
-        pictures.prepare(pip.next, videoKey: shownVideoKey(pip.next))
+        pictures.show(pip.shown, videoKey: pip.shownVideoKey)
+        pictures.prepare(pip.next, videoKey: pip.nextVideoKey)
         pictures.show(page: isWindowUp && pip.shown.isPage ? MeetingViewModel.shared.activitySession.browserPage.surface as? BrowserPageHost : nil)
         overlayState.update(hasPicture: pip.shown.isPage || pictures.shown.hasPicture)
     }

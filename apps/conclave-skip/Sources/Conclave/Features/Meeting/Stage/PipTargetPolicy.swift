@@ -78,11 +78,15 @@ enum PipTargetPolicy {
     }
 
     static func hasPicture(_ choice: PipTargetChoice, inputs: StageInputs) -> Bool {
-        if choice.isPage { return true }
-        guard let row = inputs.participant(choice.userId) else { return false }
-        if choice.isShare { return !row.shareVideoKey.isEmpty }
-        if choice.isLocal && inputs.isCameraPaused { return false }
-        return hasVideo(row)
+        choice.isPage || !videoKey(choice, inputs: inputs).isEmpty
+    }
+
+    static func videoKey(_ choice: PipTargetChoice, inputs: StageInputs) -> String {
+        if choice.isEmpty || choice.isPage { return "" }
+        guard let row = inputs.participant(choice.userId) else { return "" }
+        if choice.isShare { return row.shareVideoKey }
+        if row.isCameraOff || (choice.isLocal && inputs.isCameraPaused) { return "" }
+        return row.videoKey
     }
 
     static func isPresent(_ choice: PipTargetChoice, inputs: StageInputs, page: PipPage) -> Bool {

@@ -11,6 +11,8 @@ struct PipArrival: Equatable {
 final class PipWindowPresenter {
     private(set) var shown = PipTargetChoice.none
     private(set) var next = PipTargetChoice.none
+    private(set) var shownVideoKey = ""
+    private(set) var nextVideoKey = ""
     private(set) var isGroup = false
     private(set) var isYouMuted = false
     private(set) var asking = PipAsking.none
@@ -60,6 +62,7 @@ final class PipWindowPresenter {
         let nextIsYouMuted = isMuted && !nextInputs.isWebinarAttendee
         if isYouMuted != nextIsYouMuted { isYouMuted = nextIsYouMuted }
         settle()
+        refreshVideoKeys()
     }
 
     func apply(asking nextAsking: PipAsking) {
@@ -121,14 +124,11 @@ final class PipWindowPresenter {
         speaker = PipSpeakerHold.none
         if !shown.isEmpty { shown = PipTargetChoice.none }
         if !next.isEmpty { next = PipTargetChoice.none }
+        refreshVideoKeys()
         if isGroup { isGroup = false }
         if isYouMuted { isYouMuted = false }
         if asking != PipAsking.none { asking = PipAsking.none }
         if page != PipPage.none { page = PipPage.none }
-    }
-
-    func hasPicture(_ choice: PipTargetChoice) -> Bool {
-        PipTargetPolicy.hasPicture(choice, inputs: inputs)
     }
 
     private func settle() {
@@ -145,21 +145,37 @@ final class PipWindowPresenter {
         next = wanted
         cancelHandover()
         if !wanted.isShare { startHandoverLimit() }
-        onTargetsChanged?()
+        targetsChanged()
     }
 
     private func show(_ choice: PipTargetChoice) {
         cancelHandover()
         shown = choice
         if !next.isEmpty { next = PipTargetChoice.none }
-        onTargetsChanged?()
+        targetsChanged()
     }
 
     private func clearNext() {
         cancelHandover()
         if next.isEmpty { return }
         next = PipTargetChoice.none
+        targetsChanged()
+    }
+
+    private func targetsChanged() {
+        refreshVideoKeys()
         onTargetsChanged?()
+    }
+
+    private func refreshVideoKeys() {
+        let shownKey = PipTargetPolicy.videoKey(shown, inputs: inputs)
+        if shownVideoKey != shownKey { shownVideoKey = shownKey }
+        let nextKey = PipTargetPolicy.videoKey(next, inputs: inputs)
+        if nextVideoKey != nextKey { nextVideoKey = nextKey }
+    }
+
+    private func hasPicture(_ choice: PipTargetChoice) -> Bool {
+        PipTargetPolicy.hasPicture(choice, inputs: inputs)
     }
 
     private func startHandoverLimit() {
