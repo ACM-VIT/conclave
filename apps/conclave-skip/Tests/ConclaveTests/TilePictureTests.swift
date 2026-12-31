@@ -1,3 +1,4 @@
+#if !SKIP
 import Testing
 @testable import Conclave
 
@@ -67,3 +68,4 @@ struct TilePictureTests {
         #expect(!picture("maya").isWaiting)
     }
 }
+#endif
