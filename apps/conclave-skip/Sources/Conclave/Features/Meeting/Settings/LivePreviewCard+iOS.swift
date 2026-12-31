@@ -249,6 +249,7 @@ final class SettingsPreviewRendererCache {
 
 final class SettingsPreviewHostView: UIView {
     private let previewView = SettingsPreviewLayerView()
+    private var shownMirroring: Bool?
     #if canImport(WebRTC)
     private let trackView = RTCMTLVideoView()
     private weak var attachedTrack: RTCVideoTrack?
@@ -260,7 +261,6 @@ final class SettingsPreviewHostView: UIView {
         backgroundColor = UIColor(HostingTheme.token(DesignTokens.iosInCallTile))
         clipsToBounds = true
         isUserInteractionEnabled = false
-        previewView.previewLayer.videoGravity = .resizeAspectFill
         previewView.frame = bounds
         previewView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         addSubview(previewView)
@@ -283,17 +283,14 @@ final class SettingsPreviewHostView: UIView {
         switch next {
         case .local:
             detachTrack()
-            if previewView.previewLayer.session !== LocalPreviewController.shared.captureSession {
-                previewView.previewLayer.session = LocalPreviewController.shared.captureSession
-            }
             previewView.isHidden = false
-            if let connection = previewView.previewLayer.connection, connection.isVideoMirroringSupported {
-
-                if connection.automaticallyAdjustsVideoMirroring { connection.automaticallyAdjustsVideoMirroring = false }
-                if connection.isVideoMirrored != mirrored { connection.isVideoMirrored = mirrored }
+            previewView.hold(LocalPreviewController.shared.settingsLayer)
+            if shownMirroring != mirrored {
+                shownMirroring = mirrored
+                LocalPreviewController.shared.showInSettings(mirrored: mirrored)
             }
         case .published:
-            previewView.previewLayer.session = nil
+            hidePreview()
             previewView.isHidden = true
             attachSentTrack(mirrored: mirrored)
         case .none:
@@ -303,8 +300,15 @@ final class SettingsPreviewHostView: UIView {
 
     @MainActor
     func detach() {
-        previewView.previewLayer.session = nil
+        hidePreview()
         detachTrack()
+    }
+
+    @MainActor
+    private func hidePreview() {
+        shownMirroring = nil
+        guard previewView.release(LocalPreviewController.shared.settingsLayer) else { return }
+        LocalPreviewController.shared.hideFromSettings()
     }
 
     @MainActor
@@ -333,11 +337,29 @@ final class SettingsPreviewHostView: UIView {
 }
 
 final class SettingsPreviewLayerView: UIView {
-    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    private weak var held: CALayer?
 
-    var previewLayer: AVCaptureVideoPreviewLayer {
+    func hold(_ preview: AVCaptureVideoPreviewLayer) {
+        guard preview.superlayer !== layer else { return }
+        preview.videoGravity = .resizeAspectFill
+        layer.addSublayer(preview)
+        held = preview
+        setNeedsLayout()
+    }
 
-        layer as! AVCaptureVideoPreviewLayer
+    func release(_ preview: CALayer) -> Bool {
+        guard preview.superlayer === layer else { return false }
+        preview.removeFromSuperlayer()
+        held = nil
+        return true
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        held?.frame = bounds
+        CATransaction.commit()
     }
 }
 
