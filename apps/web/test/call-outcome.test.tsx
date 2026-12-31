@@ -172,17 +172,14 @@ describe("the people who were in the call", () => {
     ]);
   });
 
-  it("counts the rest once there are more than five people", async () => {
-    const crowd = Array.from({ length: 9 }, (_, index) => `Guest ${index + 1}`);
+  it("lists everyone, however many there were", async () => {
+    const crowd = Array.from({ length: 38 }, (_, index) => `Guest ${index + 1}`);
     await render(outcome("left", { people: peopleIn("mira#1", ...crowd) }));
 
-    expect(listed()).toEqual([
-      expect.stringContaining("Mira Sen"),
-      expect.stringContaining("Guest 1"),
-      expect.stringContaining("Guest 2"),
-      expect.stringContaining("Bo Lind"),
-      "and 7 more",
-    ]);
+    expect(listed()).toHaveLength(40);
+    expect(listed()[0]).toMatch(/Mira SenHost$/);
+    expect(listed()[38]).toContain("Guest 38");
+    expect(listed()[39]).toMatch(/Bo LindYou$/);
   });
 
   it("lists you once even when the server also counts you", () => {

@@ -69,6 +69,17 @@ export function WideCard({
   );
 }
 
+export function CentredCard({ children, className }: { children: ReactNode; className: string }) {
+  return (
+    <main className="flex min-h-dvh w-full flex-col items-center justify-center px-4 py-20">
+      <section className={`w-full rounded-2xl border border-white/10 bg-[#0e0e10] ${className}`}>
+        {children}
+      </section>
+      <SiteFooter className="mt-4" />
+    </main>
+  );
+}
+
 export function SmallCard({
   title,
   detail,
@@ -81,13 +92,10 @@ export function SmallCard({
   children?: ReactNode;
 }) {
   return (
-    <main className="flex min-h-dvh w-full flex-col items-center justify-center px-4 py-20">
-      <section className="w-full max-w-[420px] rounded-2xl border border-white/10 bg-[#0e0e10] p-6 sm:p-8">
-        <CardHeading id={headingId} title={title} detail={detail} />
-        {children ? <div className="mt-7 flex flex-col gap-2.5">{children}</div> : null}
-      </section>
-      <SiteFooter className="mt-4" />
-    </main>
+    <CentredCard className="max-w-[420px] p-6 sm:p-8">
+      <CardHeading id={headingId} title={title} detail={detail} />
+      {children ? <div className="mt-7 flex flex-col gap-2.5">{children}</div> : null}
+    </CentredCard>
   );
 }
 

@@ -6,7 +6,6 @@ import { Avatar } from "@conclave/ui-tokens/web";
 import {
   CALL_RATING_LABELS,
   describeCallOutcome,
-  peopleToShow,
   type CallOutcome,
   type CallPerson,
 } from "../lib/call-outcome";
@@ -16,8 +15,8 @@ import {
   CARD_PRIMARY,
   CardHeading,
   CardPage,
+  CentredCard,
   SmallCard,
-  WideCard,
 } from "./CardFrame";
 
 interface MeetingOutcomeScreenProps {
@@ -31,19 +30,20 @@ const personNote = ({ isHost, isYou, name }: CallPerson): string | null =>
   isYou ? (name === "You" ? null : "You") : isHost ? "Host" : null;
 
 function PeopleInCall({ people }: { people: readonly CallPerson[] }) {
-  const { shown, more } = peopleToShow(people);
   const labelId = useId();
-  const row = "flex h-14 items-center gap-3 border-b border-white/[0.07] text-[15px] last:border-0";
   return (
-    <div className="flex flex-1 flex-col bg-[#121214] p-5 sm:p-8 md:min-h-[551px] short-screen:min-h-0">
+    <div className="flex flex-col bg-[#121214] px-6 pt-6 sm:px-8 sm:pt-8 md:contain-size short-screen:px-5 short-screen:pt-5 short-screen:contain-size">
       <p id={labelId} className={CARD_LABEL}>
         In the call
       </p>
-      <ul aria-labelledby={labelId} className="mt-2">
-        {shown.map((person) => {
+      <ul aria-labelledby={labelId} className="mt-2 max-h-49 min-h-0 overflow-y-auto pb-2 md:max-h-none md:pb-0 short-screen:max-h-none short-screen:pb-0">
+        {people.map((person) => {
           const note = personNote(person);
           return (
-            <li key={person.id} className={row}>
+            <li
+              key={person.id}
+              className="flex h-14 items-center gap-3 border-b border-white/[0.07] text-[15px] last:border-0"
+            >
               <Avatar id={person.id} name={person.name} size={32} />
               <span className="min-w-0 truncate">{person.name}</span>
               {note ? (
@@ -52,11 +52,6 @@ function PeopleInCall({ people }: { people: readonly CallPerson[] }) {
             </li>
           );
         })}
-        {more > 0 ? (
-          <li className={`${row} text-[#fafafa]/55`}>
-            and {more} more
-          </li>
-        ) : null}
       </ul>
     </div>
   );
@@ -144,14 +139,14 @@ export default function MeetingOutcomeScreen({
   return (
     <CardPage>
       {view.showsPeople ? (
-        <WideCard left={<PeopleInCall people={outcome.people} />}>
-          <div className="flex flex-1 flex-col">
+        <CentredCard className="max-w-[420px] overflow-hidden md:grid md:max-w-5xl md:grid-cols-2 lg:grid-cols-[4fr_3fr] short-screen:grid short-screen:max-w-5xl short-screen:grid-cols-2">
+          <PeopleInCall people={outcome.people} />
+          <div className="p-6 sm:p-8 short-screen:p-5">
             <CardHeading id={headingId} title={view.title} detail={view.detail} />
             {view.asksForRating ? <CallRating onRate={onRate} /> : null}
-            <div className="min-h-6 flex-1" />
-            <div className="flex flex-col gap-2.5">{actions}</div>
+            <div className="mt-7 flex flex-col gap-2.5">{actions}</div>
           </div>
-        </WideCard>
+        </CentredCard>
       ) : (
         <SmallCard headingId={headingId} title={view.title} detail={view.detail}>
           {actions}

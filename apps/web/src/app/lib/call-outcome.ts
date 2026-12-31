@@ -68,18 +68,6 @@ export const nameOfEndingHost = (
     people.find(({ isHost, isYou }) => isHost && !isYou)
   )?.name ?? null;
 
-const PEOPLE_ROWS = 5;
-
-export const peopleToShow = (
-  people: readonly CallPerson[],
-): { shown: readonly CallPerson[]; more: number } => {
-  if (people.length <= PEOPLE_ROWS) return { shown: people, more: 0 };
-  const you = people.filter(({ isYou }) => isYou);
-  const others = people.filter(({ isYou }) => !isYou);
-  const shown = [...others.slice(0, PEOPLE_ROWS - 1 - you.length), ...you];
-  return { shown, more: people.length - shown.length };
-};
-
 const counted = (count: number, unit: string): string => `${count} ${unit}${count === 1 ? "" : "s"}`;
 
 export const callLength = (durationMs: number): string => {
