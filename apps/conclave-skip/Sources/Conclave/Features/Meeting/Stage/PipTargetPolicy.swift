@@ -52,6 +52,12 @@ enum PipTargetPolicy {
                 return PipTargetChoice(slotId: StageSlot.shareId(share), userId: share, isShare: true)
             }
         }
+        return choosePerson(inputs: inputs, layout: layout, speakerUserId: speakerUserId)
+    }
+
+    static func choosePerson(inputs: StageInputs, layout: StageLayoutSnapshot, speakerUserId: String,
+                             keeping shown: PipTargetChoice = PipTargetChoice.none) -> PipTargetChoice {
+        let local = inputs.localUserId
         if inputs.isWebinarAttendee && !inputs.webinarSpeakerUserId.isEmpty && inputs.webinarSpeakerUserId != local {
             return person(inputs.webinarSpeakerUserId)
         }
@@ -62,6 +68,7 @@ enum PipTargetPolicy {
         if !speakerUserId.isEmpty && speakerUserId != local, let row = inputs.participant(speakerUserId), !row.isLocal {
             return person(row.userId)
         }
+        if !shown.showsWholePicture && !shown.isLocal && hasPicture(shown, inputs: inputs) { return shown }
         let featured = layout.featuredUserId
         if !featured.isEmpty && featured != local, let row = inputs.participant(featured), !row.isLocal, hasVideo(row) {
             return person(featured)

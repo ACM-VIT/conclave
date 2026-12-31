@@ -26,10 +26,10 @@ private final class HandoverClock {
 }
 
 private func person(_ id: String, isLocal: Bool = false, isMuted: Bool = false, hasCamera: Bool = true, isSharing: Bool = false,
-                    serial: Int) -> StageParticipantInput {
+                    hasShareVideo: Bool = true, serial: Int) -> StageParticipantInput {
     StageParticipantInput.make(userId: id, displayName: id.capitalized, isLocal: isLocal, isMuted: isMuted, isCameraOff: !hasCamera,
                                isScreenSharing: isSharing, joinSerial: serial, videoKey: hasCamera ? "track:" + id : "",
-                               shareVideoKey: isSharing ? "track:share:" + id : "")
+                               shareVideoKey: isSharing && hasShareVideo ? "track:share:" + id : "")
 }
 
 private func inputs(_ people: [StageParticipantInput], share: String = "", browser: Bool = false,
@@ -41,6 +41,10 @@ private func inputs(_ people: [StageParticipantInput], share: String = "", brows
 private let you = person("you", isLocal: true, serial: 0)
 private let maya = person("maya", serial: 1)
 private let leo = person("leo", serial: 2)
+
+private let mayaStartsSharing = inputs([you, person("maya", isSharing: true, hasShareVideo: false, serial: 1), leo], share: "maya")
+private let mayaSharesVideo = inputs([you, person("maya", isSharing: true, serial: 1), leo], share: "maya")
+private let mayasShare = PipTargetChoice(slotId: "share:maya", userId: "maya", isShare: true)
 
 private func choice(_ id: String) -> PipTargetChoice {
     PipTargetChoice(slotId: StageSlot.participantId(id), userId: id, isShare: false)
@@ -212,6 +216,55 @@ struct PipWindowTests {
         #expect(rig.pip.shown.isLocal && rig.pip.shownVideoKey.isEmpty)
         let told = changes(of: { _ = rig.pip.shownVideoKey }) { rig.stage.apply(inputs([you])) }
         #expect(told == 1 && rig.pip.shownVideoKey == "track:you")
+    }
+
+    @Test func aShareWithoutVideoLeavesThePersonInTheWindowUntilItsFirstPicture() async {
+        let rig = Rig()
+        rig.stage.apply(mayaStartsSharing)
+        #expect(rig.pip.shown == choice("maya") && rig.pip.next == mayasShare && rig.pip.nextVideoKey.isEmpty)
+        let told = changes(of: { _ = rig.pip.nextVideoKey }) { rig.stage.apply(mayaSharesVideo) }
+        #expect(told == 1 && rig.pip.shown == choice("maya") && rig.pip.nextVideoKey == "track:share:maya")
+        for _ in 0..<50 { await Task.yield() }
+        #expect(rig.clock.asked.isEmpty)
+        rig.pip.pictureReady(slotId: mayasShare.slotId)
+        #expect(rig.pip.shown == mayasShare && rig.pip.next.isEmpty)
+    }
+
+    @Test func whileAShareHasNoPictureTheWindowKeepsFollowingThePeople() async {
+        let rig = Rig()
+        rig.stage.apply(mayaStartsSharing)
+        rig.talk("leo", from: 1_000, for: 1_000)
+        #expect(rig.pip.shown == choice("maya") && rig.pip.next == choice("leo"))
+        await rig.clock.ring()
+        #expect(rig.pip.shown == choice("leo") && rig.pip.next == mayasShare)
+
+        rig.stage.apply(inputs([you, person("maya", isSharing: true, hasShareVideo: false, serial: 1)], share: "maya"))
+        #expect(rig.pip.shown == choice("maya") && rig.pip.next == mayasShare, "nobody who left stays in the window")
+        rig.stage.apply(inputs([you, person("maya", isSharing: true, serial: 1)], share: "maya"))
+        rig.pip.pictureReady(slotId: mayasShare.slotId)
+        #expect(rig.pip.shown == mayasShare)
+        rig.clock.finish()
+    }
+
+    @Test func aShareThatEndsBeforeItsFirstPictureIsForgotten() {
+        let rig = Rig()
+        rig.stage.apply(mayaStartsSharing)
+        rig.stage.apply(inputs([you, maya, leo]))
+        #expect(rig.pip.shown == choice("maya") && rig.pip.next.isEmpty)
+        rig.pip.pictureReady(slotId: mayasShare.slotId)
+        #expect(rig.pip.shown == choice("maya"))
+    }
+
+    @Test func aWindowThatOpensBeforeTheShareHasVideoStartsWithThePerson() {
+        let rig = Rig(isShowing: false)
+        rig.stage.apply(mayaStartsSharing)
+        #expect(rig.pip.shown == choice("maya") && rig.pip.next.isEmpty)
+        rig.pip.setShowing(true)
+        #expect(rig.pip.shown == choice("maya") && rig.pip.next == mayasShare)
+
+        let later = Rig(isShowing: false)
+        later.stage.apply(mayaSharesVideo)
+        #expect(later.pip.shown == mayasShare)
     }
 
     @Test func outsideTheWindowTheTargetFollowsAtOnce() {

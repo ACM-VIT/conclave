@@ -133,25 +133,47 @@ final class PipWindowPresenter {
 
     private func settle() {
         let wanted = PipTargetPolicy.choose(inputs: inputs, layout: layout, speakerUserId: speaker.userId, page: page)
+        if !isAwaited(share: wanted) {
+            move(to: wanted)
+            return
+        }
+        let person = PipTargetPolicy.choosePerson(inputs: inputs, layout: layout, speakerUserId: speaker.userId, keeping: shown)
+        if person != shown {
+            move(to: person)
+        } else if isShowing {
+            prepare(wanted)
+        } else {
+            clearNext()
+        }
+    }
+
+    private func isAwaited(share choice: PipTargetChoice) -> Bool {
+        choice.isShare && (!hasPicture(choice) || (isShowing && choice != shown))
+    }
+
+    private func move(to wanted: PipTargetChoice) {
         if wanted == shown {
             clearNext()
-            return
-        }
-        if !isShowing || wanted.isPage || !hasPicture(wanted) || !PipTargetPolicy.isPresent(shown, inputs: inputs, page: page) {
+        } else if !isShowing || wanted.isPage || !hasPicture(wanted) || !PipTargetPolicy.isPresent(shown, inputs: inputs, page: page) {
             show(wanted)
-            return
+        } else {
+            prepare(wanted)
         }
-        if next == wanted { return }
-        next = wanted
-        cancelHandover()
-        if !wanted.isShare { startHandoverLimit() }
-        targetsChanged()
     }
 
     private func show(_ choice: PipTargetChoice) {
         cancelHandover()
         shown = choice
         if !next.isEmpty { next = PipTargetChoice.none }
+        targetsChanged()
+        if isShowing { settle() }
+    }
+
+    private func prepare(_ choice: PipTargetChoice) {
+        if next == choice { return }
+        next = choice
+        cancelHandover()
+        if !choice.isShare { startHandoverLimit() }
         targetsChanged()
     }
 
