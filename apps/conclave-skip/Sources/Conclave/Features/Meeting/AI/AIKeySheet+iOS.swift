@@ -205,6 +205,7 @@ private struct AIKeyField: View {
     var onLeave: () -> Void = {}
     var onSubmit: () -> Void = {}
     @FocusState private var isFocused: Bool
+    @State private var hasTextToPaste = false
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -261,14 +262,16 @@ private struct AIKeyField: View {
                 .padding(.trailing, 4)
                 .accessibilityLabel(ConclaveStrings.text("Clear"))
                 .accessibilityIdentifier(identifier + ".clear")
-            } else {
-                AIPasteButton(onPaste: onPaste)
+            } else if hasTextToPaste {
+                AIPasteControl(onPaste: onPaste)
+                    .fixedSize()
                     .padding(isStacked ? [.leading, .bottom] : .trailing, isStacked ? AIKeySheetMetrics.margin : 12)
                     .accessibilityIdentifier(pasteIdentifier)
             }
         }
         .disabled(!isEnabled)
         .modifier(AIKeyFieldFrame(hasProblem: problem != nil, isFocused: isFocused))
+        .modifier(ClipboardTextWatch(hasText: $hasTextToPaste))
         .onChange(of: isFocused) { _, focused in
             if !focused { onLeave() }
         }
@@ -290,24 +293,19 @@ private struct AIKeyField: View {
     }
 }
 
-private struct AIPasteButton: View {
-    let onPaste: (String) -> Void
-    @State private var hasText = false
+private struct ClipboardTextWatch: ViewModifier {
+    @Binding var hasText: Bool
     @State private var changes = 0
     @Environment(\.scenePhase) private var scenePhase
 
-    var body: some View {
-        Group {
-            if hasText {
-                AIPasteControl(onPaste: onPaste).fixedSize()
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in changes += 1 }
+            .onChange(of: scenePhase) { _, _ in changes += 1 }
+            .task(id: changes) {
+                let found = await ClipboardReader.hasText()
+                if !Task.isCancelled && hasText != found { hasText = found }
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in changes += 1 }
-        .onChange(of: scenePhase) { _, _ in changes += 1 }
-        .task(id: changes) {
-            let found = await ClipboardReader.hasText()
-            if !Task.isCancelled && hasText != found { hasText = found }
-        }
     }
 }
 
