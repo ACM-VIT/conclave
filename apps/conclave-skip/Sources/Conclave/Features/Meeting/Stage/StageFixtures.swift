@@ -62,6 +62,8 @@ enum StageFixtureState: String, CaseIterable, Equatable {
     case toastQualityLowered = "toast-quality-lowered"
     case captionsLive = "captions-live"
     case captionsPartial = "captions-partial"
+    case captionsTwo = "captions-two"
+    case captionsTwoLong = "captions-two-long"
     case captionsQuiet = "captions-quiet"
     case captionsAttendee = "captions-attendee"
 
@@ -324,7 +326,7 @@ enum StageFixtureScript {
             rows[3] = StageParticipantInput.make(userId: remoteId(2), displayName: remoteName(2), isMuted: false,
                                                  isCameraOff: true, joinSerial: 3)
             return copy(base(count: 6), participants: rows, hideTilesWithoutVideo: true)
-        case .captionsLive, .captionsPartial, .captionsQuiet:
+        case .captionsLive, .captionsPartial, .captionsTwo, .captionsTwoLong, .captionsQuiet:
             return copy(base(count: 4), captionsOn: true, liveNotes: LiveNotesState.live)
         case .captionsAttendee:
             return copy(base(count: 4), captionsOn: true, liveNotes: LiveNotesState.live, isWebinarAttendee: true)
@@ -560,7 +562,7 @@ enum StageFixtureScript {
         case .notificationsOff:
             return noticeBase(showsNotificationsPrime: true)
         case .hostNotice, .hostNoticeLong, .toastJoins, .toastHand, .toastFailure, .toastChat, .toastRoute, .toastQualityLowered,
-             .captionsLive, .captionsPartial, .captionsQuiet, .captionsAttendee:
+             .captionsLive, .captionsPartial, .captionsTwo, .captionsTwoLong, .captionsQuiet, .captionsAttendee:
             return noticeBase()
         case .presentationLocal:
 
@@ -706,22 +708,28 @@ enum StageFixtureScript {
          StageEvent.make(kind: StageEventKind.userJoined, userId: "j3", name: "Cai")]
     }
 
-    static func holdsCaption(_ state: StageFixtureState) -> Bool {
-        state == StageFixtureState.captionsLive || state == StageFixtureState.captionsPartial
-            || state == StageFixtureState.captionsAttendee
-    }
+    static let longCaption = "so before we send the deck to the design group I would like to go over the numbers in the appendix once more because two of them changed last night"
 
-    static func captionLine(_ state: StageFixtureState) -> CaptionLine? {
+    static func captionLines(_ state: StageFixtureState) -> [CaptionLine] {
         switch state {
         case .captionsLive, .captionsAttendee:
-            return CaptionLine(speakerName: remoteName(0), text: "so the deck is ready for review", isFinal: true,
-                               updatedAtMillis: 0, isVisible: true)
+            return [captionLine(remoteName(0), "so the deck is ready for review", isFinal: true)]
         case .captionsPartial:
-            return CaptionLine(speakerName: "Sam", text: "and then we probably need to dec", isFinal: false, updatedAtMillis: 0,
-                               isVisible: true)
+            return [captionLine("Sam", "and then we probably need to dec", isFinal: false)]
+        case .captionsTwo:
+            return [captionLine("Sam", "and then we probably need to dec", isFinal: false),
+                    captionLine(remoteName(0), "wait, the deck is", isFinal: false)]
+        case .captionsTwoLong:
+            return [captionLine("Alexandria Montgomery-Fitzgerald of the Design Group", longCaption, isFinal: false),
+                    captionLine(remoteName(0), "the ones on page four are the old ones, I will send the new ones after this call",
+                                isFinal: false)]
         default:
-            return nil
+            return []
         }
+    }
+
+    static func captionLine(_ speaker: String, _ text: String, isFinal: Bool) -> CaptionLine {
+        CaptionLine(speakerId: speaker, speakerName: speaker, text: text, isFinal: isFinal, updatedAtMillis: 0.0)
     }
 
     static let rolesSweepStepCount = 5
@@ -924,7 +932,7 @@ final class StageFixtureSession {
         }
         settingsCore.install(on: shell.settings)
         shell.settings.apply(SettingsFixtureState.host.inputs())
-        if StageFixtureScript.holdsCaption(state) {
+        if !StageFixtureScript.captionLines(state).isEmpty {
 
             stage.captions.sleep = { _ in try? await Task.sleep(nanoseconds: 3_600_000_000_000) }
         }
@@ -962,9 +970,10 @@ final class StageFixtureSession {
             stage.post(event)
         }
         countChatArrivals(chatMessages)
-        if let line = StageFixtureScript.captionLine(state) {
+        for line in StageFixtureScript.captionLines(state) {
             stage.captionChanged(line)
         }
+        stage.captions.flushPending()
 
         if let details = StageFixtureScript.detailsInputs(state) {
             self.details = details
@@ -1080,9 +1089,9 @@ final class StageFixtureSession {
     func nextCaption() {
         captionStep += 1
         let partial = captionStep % 2 == 1
-        stage.captionChanged(CaptionLine(speakerName: StageFixtureScript.remoteName(captionStep % 4),
-                                         text: partial ? "and then we probably need to" : "so the deck is ready for review",
-                                         isFinal: !partial, updatedAtMillis: 0, isVisible: true))
+        stage.captionChanged(StageFixtureScript.captionLine(StageFixtureScript.remoteName((captionStep - 1) / 2 % 4),
+                                                            partial ? "and then we probably need to" : "so the deck is ready for review",
+                                                            isFinal: !partial))
     }
 
     func noticesReadout() -> String { stage.noticesReadout() }
@@ -1152,9 +1161,13 @@ final class StageFixtureSession {
     }
 
     func captionsReadout() -> String {
-        let line = stage.captions.line
-        return "active=" + (stage.captionsActive ? "1" : "0") + " visible=" + (line.isVisible ? "1" : "0") + " final="
-            + (line.isFinal ? "1" : "0") + " updates=" + String(stage.captions.publishCount)
+        let lines = stage.captions.lines
+        var finals: [String] = []
+        for line in lines {
+            finals.append(line.isFinal ? "1" : "0")
+        }
+        return "active=" + (stage.captionsActive ? "1" : "0") + " lines=" + String(lines.count) + " final="
+            + finals.joined(separator: ",") + " updates=" + String(stage.captions.publishCount)
     }
 
     func magicTap() {

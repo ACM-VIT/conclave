@@ -18,12 +18,13 @@ struct CaptionsStrip: View {
     let onOpen: () -> Void
     @State private var appearance = CaptionAppearance.current()
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     var body: some View {
-        let line = feed.line
-        if line.isVisible {
+        let lines = feed.lines
+        if !lines.isEmpty {
             Button(action: onOpen) {
-                CaptionsStripText(line: line, appearance: appearance, lineLimit: typeSize.isAccessibilitySize ? 3 : 2)
+                rows(lines)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
@@ -36,10 +37,23 @@ struct CaptionsStrip: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(ConclaveStrings.text("Open Transcript"))
-            .accessibilityValue(CaptionsStripText.accessibilityValue(line))
+            .accessibilityValue(CaptionsStripText.accessibilityValue(lines))
             .accessibilityIdentifier("stage.captions")
             .onReceive(NotificationCenter.default.publisher(for: CaptionAppearance.changedNotification)) { _ in
                 appearance = CaptionAppearance.current()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ lines: [CaptionLine]) -> some View {
+        if lines.count == 1 {
+            CaptionsStripText(line: lines[0], appearance: appearance, lineLimit: typeSize.isAccessibilitySize ? 3 : 2)
+        } else {
+            VStack(alignment: .leading, spacing: CaptionsStripMetrics.speakerGap) {
+                ForEach(lines) { line in
+                    CaptionsStripSpeaker(line: line, appearance: appearance, isShort: verticalSizeClass == .compact)
+                }
             }
         }
     }
@@ -47,6 +61,63 @@ struct CaptionsStrip: View {
 
 enum CaptionsStripMetrics {
     static let radius = CGFloat(DesignTokens.radiusMedium)
+    static let speakerGap = CGFloat(DesignTokens.space8)
+}
+
+struct CaptionsStripSpeaker: View {
+    let line: CaptionLine
+    let appearance: CaptionAppearance
+    let isShort: Bool
+
+    var body: some View {
+        if isShort {
+            HStack(alignment: .firstTextBaseline, spacing: CaptionsStripMetrics.speakerGap) {
+                name
+                words
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                name
+                CaptionTailLayout(height: appearance.wordsHeight(lineLimit: 2)) {
+                    words.multilineTextAlignment(.leading)
+                }
+                .clipped()
+            }
+        }
+    }
+
+    private var name: some View {
+        Text(line.speakerName)
+            .font(appearance.scaledFont(.subheadline, weight: .semibold))
+            .foregroundStyle(appearance.ink)
+            .lineLimit(1)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+
+    private var words: some View {
+        Text(line.text)
+            .font(appearance.scaledFont(.body, weight: .regular))
+            .foregroundStyle(appearance.wordsColor(isFinal: line.isFinal))
+    }
+}
+
+private struct CaptionTailLayout: Layout {
+    let height: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.replacingUnspecifiedDimensions().width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let wide = ProposedViewSize(width: bounds.width, height: nil)
+        for words in subviews {
+            let overflow = max(0, words.sizeThatFits(wide).height - bounds.height)
+            words.place(at: CGPoint(x: bounds.minX, y: bounds.minY - overflow), proposal: wide)
+        }
+    }
 }
 
 struct CaptionsStripText: View {
@@ -65,29 +136,27 @@ struct CaptionsStripText: View {
             Text(attributed)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, maxHeight: maxHeight, alignment: .bottomLeading)
+                .frame(maxWidth: .infinity, maxHeight: appearance.wordsHeight(lineLimit: lineLimit), alignment: .bottomLeading)
                 .clipped()
         }
     }
 
-    private var maxHeight: CGFloat {
-        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight * appearance.relativeSize
-        return (lineHeight * CGFloat(lineLimit)).rounded(.up)
-    }
-
     private var attributed: AttributedString {
-        let ink = appearance.foreground ?? HostingTheme.token(DesignTokens.iosInCallText)
         var name = AttributedString(line.speakerName.isEmpty ? "" : line.speakerName + "  ")
         name.font = appearance.scaledFont(.subheadline, weight: .semibold)
-        name.foregroundColor = ink
+        name.foregroundColor = appearance.ink
         var text = AttributedString(line.text)
         text.font = appearance.scaledFont(.body, weight: .regular)
 
-        text.foregroundColor = line.isFinal ? ink : (appearance.foreground ?? HostingTheme.inCallTextSecondary)
+        text.foregroundColor = appearance.wordsColor(isFinal: line.isFinal)
         return name + text
     }
 
-    static func accessibilityValue(_ line: CaptionLine) -> String {
+    static func accessibilityValue(_ lines: [CaptionLine]) -> String {
+        lines.map { accessibilityValue($0) }.joined(separator: "\n")
+    }
+
+    private static func accessibilityValue(_ line: CaptionLine) -> String {
         if line.isPlaceholder { return ConclaveStrings.text("Captions will appear here.") }
         if line.speakerName.isEmpty { return line.text }
         return line.speakerName + ", " + line.text
@@ -119,6 +188,17 @@ struct CaptionAppearance: Equatable {
         }
         let relative: CGFloat = sizeBehavior == .useValue && size > 0 ? size : 1
         return CaptionAppearance(foreground: foreground, background: background, relativeSize: relative)
+    }
+
+    var ink: Color { foreground ?? HostingTheme.token(DesignTokens.iosInCallText) }
+
+    func wordsColor(isFinal: Bool) -> Color {
+        isFinal ? ink : (foreground ?? HostingTheme.inCallTextSecondary)
+    }
+
+    func wordsHeight(lineLimit: Int) -> CGFloat {
+        let lineHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight * relativeSize
+        return (lineHeight * CGFloat(lineLimit)).rounded(.up)
     }
 
     func scaledFont(_ style: Font.TextStyle, weight: Font.Weight) -> Font {

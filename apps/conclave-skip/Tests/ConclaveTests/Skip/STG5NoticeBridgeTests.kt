@@ -226,7 +226,9 @@ class STG5NoticeBridgeTests {
         assertTrue(tail.startsWith("…") && tail.endsWith("word399"))
         val quiet = StageFixtureSession(state = StageFixtureState.captionsQuiet)
         assertTrue(quiet.stage.captionsActive)
-        assertTrue(quiet.stage.captions.line.isPlaceholder)
+        assertTrue(quiet.stage.captions.lines[0].isPlaceholder)
+        val two = StageFixtureSession(state = StageFixtureState.captionsTwo).stage.captions
+        assertEquals(listOf("Sam", "Avery"), buildList { for (line in two.lines) add(line.speakerName) })
         assertFalse(StageFixtureSession(state = StageFixtureState.captionsAttendee).stage.captionsActive)
     }
 

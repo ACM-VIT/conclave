@@ -152,29 +152,31 @@ enum TranscriptStreamPolicy {
     }
 }
 
-struct CaptionLine: Equatable {
+struct CaptionLine: Equatable, Identifiable {
+    let speakerId: String
     let speakerName: String
     let text: String
     let isFinal: Bool
     let updatedAtMillis: Double
-    let isVisible: Bool
 
-    static let empty = CaptionLine(speakerName: "", text: "", isFinal: true, updatedAtMillis: 0.0, isVisible: false)
+    var id: String { speakerId }
 
     static func placeholder(atMillis: Double) -> CaptionLine {
-        CaptionLine(speakerName: "", text: "", isFinal: true, updatedAtMillis: atMillis, isVisible: true)
+        CaptionLine(speakerId: "", speakerName: "", text: "", isFinal: true, updatedAtMillis: atMillis)
     }
 
-    var isPlaceholder: Bool { isVisible && text.isEmpty }
+    var isPlaceholder: Bool { text.isEmpty }
 
-    func hidden() -> CaptionLine {
-        CaptionLine(speakerName: speakerName, text: text, isFinal: isFinal, updatedAtMillis: updatedAtMillis, isVisible: false)
+    func heard(atMillis: Double) -> CaptionLine {
+        CaptionLine(speakerId: speakerId, speakerName: speakerName, text: text, isFinal: isFinal, updatedAtMillis: atMillis)
     }
 }
 
 enum CaptionLinePolicy {
 
     static let maxCharacters = 160
+
+    static let maxLines = 2
 
     static let silenceMillis = 6_000.0
 
@@ -201,36 +203,62 @@ enum CaptionLinePolicy {
         return "…" + kept.joined(separator: " ")
     }
 
-    static func newest(partials: [TranscriptSegmentModel], lastFinal: TranscriptSegmentModel?) -> TranscriptSegmentModel? {
-        var best: TranscriptSegmentModel? = nil
-        for segment in partials {
-            if let current = best {
-                if segment.sequence > current.sequence
-                    || (segment.sequence == current.sequence && segment.startMs > current.startMs) {
-                    best = segment
-                }
+    static func speakerId(_ segment: TranscriptSegmentModel) -> String {
+        segment.speakerUserId.isEmpty ? segment.speakerDisplayName : segment.speakerUserId
+    }
+
+    static func line(from segment: TranscriptSegmentModel) -> CaptionLine {
+        CaptionLine(speakerId: speakerId(segment), speakerName: segment.speakerDisplayName, text: trimmedTail(segment.text),
+                    isFinal: segment.isFinal, updatedAtMillis: 0.0)
+    }
+
+    static func placing(_ next: CaptionLine, in lines: [CaptionLine]) -> [CaptionLine] {
+        var replaced: [CaptionLine] = []
+        var talking: [CaptionLine] = []
+        var hasPlace = false
+        for line in lines {
+            if line.speakerId == next.speakerId {
+                hasPlace = true
+                replaced.append(next)
             } else {
-                best = segment
+                replaced.append(line)
             }
+            if !line.isFinal { talking.append(line) }
         }
-        return best ?? lastFinal
+        if hasPlace { return replaced }
+        if talking.count >= maxLines || (next.isFinal && !talking.isEmpty) { return lines }
+        talking.append(next)
+        return talking
     }
 
-    static func line(from segment: TranscriptSegmentModel, atMillis: Double) -> CaptionLine {
-        CaptionLine(speakerName: segment.speakerDisplayName, text: trimmedTail(segment.text), isFinal: segment.isFinal,
-                    updatedAtMillis: atMillis, isVisible: true)
+    static func stillHeard(_ lines: [CaptionLine], atMillis: Double) -> [CaptionLine] {
+        var kept: [CaptionLine] = []
+        for line in lines {
+            if atMillis - line.updatedAtMillis < silenceMillis { kept.append(line) }
+        }
+        return kept
     }
 
-    static func changesVisibleText(_ current: CaptionLine, _ next: CaptionLine) -> Bool {
-        current.speakerName != next.speakerName || current.text != next.text || current.isFinal != next.isFinal
-            || current.isVisible != next.isVisible
+    static func changesVisibleText(_ current: [CaptionLine], _ next: [CaptionLine]) -> Bool {
+        if current.count != next.count { return true }
+        var index = 0
+        while index < current.count {
+            let old = current[index]
+            let new = next[index]
+            if old.speakerId != new.speakerId || old.speakerName != new.speakerName || old.text != new.text
+                || old.isFinal != new.isFinal {
+                return true
+            }
+            index += 1
+        }
+        return false
     }
 }
 
 @MainActor
 @Observable
 final class CaptionLineFeed {
-    private(set) var line: CaptionLine = CaptionLine.empty
+    private(set) var lines: [CaptionLine] = []
 
     @ObservationIgnored var now: () -> Double = { Date().timeIntervalSince1970 * 1000.0 }
     @ObservationIgnored var sleep: (Double) async -> Void = { millis in
@@ -238,9 +266,8 @@ final class CaptionLineFeed {
     }
 
     @ObservationIgnored private(set) var publishCount = 0
-    @ObservationIgnored private(set) var pending: CaptionLine? = nil
     @ObservationIgnored private(set) var lastPublishMillis = -1_000_000.0
-    @ObservationIgnored private var lastDeltaMillis = 0.0
+    @ObservationIgnored private var heard: [CaptionLine] = []
     @ObservationIgnored private var flushTask: Task<Void, Never>? = nil
     @ObservationIgnored private var silenceTask: Task<Void, Never>? = nil
 
@@ -248,31 +275,28 @@ final class CaptionLineFeed {
 
     var hasLiveTimers: Bool { flushTask != nil || silenceTask != nil }
 
+    var hasPending: Bool { CaptionLinePolicy.changesVisibleText(lines, heard) }
+
     func begin() {
         let at = now()
-        lastDeltaMillis = at
-        publish(CaptionLine.placeholder(atMillis: at), atMillis: at)
+        heard = [CaptionLine.placeholder(atMillis: at)]
+        publish(atMillis: at)
 
         lastPublishMillis = -1_000_000.0
         armSilence()
     }
 
     func update(_ next: CaptionLine) {
+        if next.isPlaceholder { return }
         let at = now()
-        lastDeltaMillis = at
-        let visible = CaptionLine(speakerName: next.speakerName, text: next.text, isFinal: next.isFinal, updatedAtMillis: at,
-                                  isVisible: true)
+        heard = CaptionLinePolicy.placing(next.heard(atMillis: at), in: heard)
         armSilence()
-        let base = pending ?? line
-        if !CaptionLinePolicy.changesVisibleText(base, visible) { return }
-        if at - lastPublishMillis >= CaptionLinePolicy.minimumIntervalMillis && flushTask == nil {
-            pending = nil
-            publish(visible, atMillis: at)
+        if flushTask != nil || !hasPending { return }
+        let wait = CaptionLinePolicy.minimumIntervalMillis - (at - lastPublishMillis)
+        if wait <= 0.0 {
+            publish(atMillis: at)
             return
         }
-        pending = visible
-        if flushTask != nil { return }
-        let wait = max(0.0, CaptionLinePolicy.minimumIntervalMillis - (at - lastPublishMillis))
         let delay = sleep
         flushTask = Task { @MainActor [weak self] in
             await delay(wait)
@@ -285,44 +309,47 @@ final class CaptionLineFeed {
 
     func flushPending() {
         cancelFlush()
-        guard let next = pending else { return }
-        pending = nil
-        publish(next, atMillis: now())
+        if hasPending { publish(atMillis: now()) }
     }
 
     func hideIfSilent() {
+        cancelSilence()
         let at = now()
-        if at - lastDeltaMillis < CaptionLinePolicy.silenceMillis {
-            armSilence()
-            return
+        let kept = CaptionLinePolicy.stillHeard(heard, atMillis: at)
+        if kept.count != heard.count {
+            heard = kept
+            flushPending()
         }
-        cancelFlush()
-        pending = nil
-        if line.isVisible { publish(line.hidden(), atMillis: at) }
+        armSilence()
     }
 
     func reset() {
         cancelFlush()
         cancelSilence()
-        pending = nil
-        if line != CaptionLine.empty {
-            line = CaptionLine.empty
+        heard = []
+        if !lines.isEmpty {
+            lines = []
             publishCount += 1
         }
     }
 
-    private func publish(_ next: CaptionLine, atMillis: Double) {
+    private func publish(atMillis: Double) {
         lastPublishMillis = atMillis
-        if next == line { return }
-        line = next
+        lines = heard
         publishCount += 1
     }
 
     private func armSilence() {
-        cancelSilence()
+        if silenceTask != nil { return }
+        guard let first = heard.first else { return }
+        var oldest = first.updatedAtMillis
+        for line in heard {
+            oldest = min(oldest, line.updatedAtMillis)
+        }
+        let wait = max(0.0, CaptionLinePolicy.silenceMillis - (now() - oldest))
         let delay = sleep
         silenceTask = Task { @MainActor [weak self] in
-            await delay(CaptionLinePolicy.silenceMillis)
+            await delay(wait)
             if Task.isCancelled { return }
             guard let self = self else { return }
             self.silenceTask = nil

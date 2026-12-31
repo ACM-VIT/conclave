@@ -121,14 +121,103 @@ struct TRN1CaptionsTests {
         #expect(CaptionLinePolicy.trimmedTail(longWord).count == CaptionLinePolicy.maxCharacters)
     }
 
-    @Test func theNewestPartialWinsOverTheLastFinal() {
-        let final = segment("f", 4, "Avery", "the deck is ready", final: true)
-        let older = segment("p1", 3, "Ben", "older partial", final: false)
-        let newer = segment("p2", 5, "Sam", "and then we probably need to dec", final: false)
-        #expect(CaptionLinePolicy.newest(partials: [older, newer], lastFinal: final)?.itemId == "p2")
-        #expect(CaptionLinePolicy.newest(partials: [], lastFinal: final)?.itemId == "f")
-        let line = CaptionLinePolicy.line(from: newer, atMillis: 10)
-        #expect(line.speakerName == "Sam" && !line.isFinal && line.isVisible)
+    private func line(_ speaker: String, _ text: String, final: Bool = false) -> CaptionLine {
+        CaptionLinePolicy.line(from: segment(speaker + text, 1, speaker, text, final: final))
+    }
+
+    private func liveFeed(_ clock: Clock) -> CaptionLineFeed {
+        let feed = CaptionLineFeed()
+        feed.now = { clock.millis }
+        feed.sleep = TRN1CaptionsTests.longSleep
+        feed.begin()
+        return feed
+    }
+
+    private func hear(_ feed: CaptionLineFeed, _ clock: Clock, _ line: CaptionLine) -> [String] {
+        clock.millis += 200
+        feed.update(line)
+        return feed.lines.map { $0.speakerName + ": " + $0.text }
+    }
+
+    @Test func twoPeopleTalkingKeepOneLineEachInTheOrderTheyStarted() {
+        let clock = Clock()
+        let feed = liveFeed(clock)
+        #expect(hear(feed, clock, line("Avery", "the deck")) == ["Avery: the deck"])
+        #expect(hear(feed, clock, line("Ben", "wait")) == ["Avery: the deck", "Ben: wait"])
+        #expect(hear(feed, clock, line("Avery", "the deck is")) == ["Avery: the deck is", "Ben: wait"])
+        #expect(hear(feed, clock, line("Ben", "wait a moment")) == ["Avery: the deck is", "Ben: wait a moment"])
+        #expect(hear(feed, clock, line("Avery", "the deck is ready", final: true)) == ["Avery: the deck is ready", "Ben: wait a moment"])
+        #expect(hear(feed, clock, line("Avery", "and now")) == ["Avery: and now", "Ben: wait a moment"])
+    }
+
+    @Test func aThirdPersonGetsAPlaceOnceSomebodyFinishes() {
+        let clock = Clock()
+        let feed = liveFeed(clock)
+        _ = hear(feed, clock, line("Avery", "one"))
+        _ = hear(feed, clock, line("Ben", "two"))
+        #expect(hear(feed, clock, line("Cai", "three")) == ["Avery: one", "Ben: two"])
+        #expect(hear(feed, clock, line("Avery", "one.", final: true)) == ["Avery: one.", "Ben: two"])
+        #expect(hear(feed, clock, line("Cai", "three four")) == ["Ben: two", "Cai: three four"])
+    }
+
+    @Test func peopleWhoTakeTurnsShareOneLine() {
+        let clock = Clock()
+        let feed = liveFeed(clock)
+        #expect(feed.lines.map(\.isPlaceholder) == [true])
+        #expect(hear(feed, clock, line("Avery", "ready?", final: true)) == ["Avery: ready?"])
+        #expect(hear(feed, clock, line("Ben", "yes")) == ["Ben: yes"])
+        #expect(hear(feed, clock, line("Cai", "a late correction", final: true)) == ["Ben: yes"])
+        #expect(hear(feed, clock, line("Ben", "")) == ["Ben: yes"])
+    }
+
+    @Test func eachLineHidesAfterItsOwnSilence() {
+        let clock = Clock()
+        let feed = liveFeed(clock)
+        _ = hear(feed, clock, line("Avery", "one"))
+        clock.millis += 3_000
+        _ = hear(feed, clock, line("Ben", "two"))
+        clock.millis += 2_799
+        feed.hideIfSilent()
+        #expect(feed.lines.map(\.speakerName) == ["Avery", "Ben"])
+        clock.millis += 1
+        feed.hideIfSilent()
+        #expect(feed.lines.map(\.speakerName) == ["Ben"] && feed.hasLiveTimers)
+        clock.millis += 3_200
+        feed.hideIfSilent()
+        #expect(feed.lines.isEmpty && !feed.hasLiveTimers)
+    }
+
+    @Test func twoPeopleTalkingRedrawTheStripNoMoreOftenThanOne() {
+        let clock = Clock()
+        let feed = liveFeed(clock)
+        let start = feed.publishCount
+        for index in 1...30 {
+            clock.millis += 1000.0 / 60.0
+            feed.update(line("Avery", "word " + String(index)))
+            clock.millis += 1000.0 / 60.0
+            feed.update(line("Ben", "other " + String(index)))
+            if feed.hasPending && clock.millis - feed.lastPublishMillis >= CaptionLinePolicy.minimumIntervalMillis {
+                feed.flushPending()
+            }
+        }
+        #expect(feed.publishCount - start <= 10 && feed.publishCount - start >= 5)
+        feed.flushPending()
+        #expect(feed.lines.map(\.text) == ["word 30", "other 30"])
+    }
+
+    @Test func anOlderPieceOfSpeechNeverReplacesThePersonsNewerWords() {
+        let state = TranscriptState()
+        var texts: [String] = []
+        state.onCaptionChanged = { line in texts.append(line.speakerId + ": " + line.text) }
+        state.applyPartial(segment("a1", 1, "Avery", "first", final: false))
+        state.applyPartial(segment("b1", 2, "Ben", "other", final: false))
+        state.applyPartial(segment("a2", 3, "Avery", "second", final: false))
+        state.applyFinal(segment("a1", 1, "Avery", "first.", final: true))
+        state.applyFinal(segment("b1", 2, "Ben", "other.", final: true))
+        #expect(texts == ["avery: first", "ben: other", "avery: second", "ben: other."])
+        state.resetPartials()
+        state.applyPartial(segment("a3", 2, "Avery", "again", final: false))
+        #expect(texts.last == "avery: again")
     }
 
     @Test func transcriptStateSendsCaptionsForLiveDeltasOnly() {
@@ -153,13 +242,13 @@ struct TRN1CaptionsTests {
         feed.now = { clock.millis }
         feed.sleep = TRN1CaptionsTests.longSleep
         feed.begin()
-        #expect(feed.line.isPlaceholder)
+        #expect(feed.lines.map(\.isPlaceholder) == [true])
         let start = feed.publishCount
         for index in 1...30 {
             clock.millis += 1000.0 / 30.0
-            feed.update(CaptionLine(speakerName: "Avery", text: "word " + String(index), isFinal: false, updatedAtMillis: 0, isVisible: true))
+            feed.update(line("Avery", "word " + String(index)))
 
-            if feed.pending != nil && clock.millis - feed.lastPublishMillis >= CaptionLinePolicy.minimumIntervalMillis {
+            if feed.hasPending && clock.millis - feed.lastPublishMillis >= CaptionLinePolicy.minimumIntervalMillis {
                 feed.flushPending()
             }
         }
@@ -168,7 +257,7 @@ struct TRN1CaptionsTests {
 
         clock.millis += 200
         feed.flushPending()
-        #expect(feed.line.text == "word 30")
+        #expect(feed.lines.map(\.text) == ["word 30"])
     }
 
     @Test func partialTextIsSecondaryAndTheLineHidesAfterSixSecondsOfSilence() throws {
@@ -178,35 +267,36 @@ struct TRN1CaptionsTests {
         feed.sleep = TRN1CaptionsTests.longSleep
         feed.begin()
         clock.millis += 500
-        feed.update(CaptionLine(speakerName: "Sam", text: "and then we probably need to dec", isFinal: false, updatedAtMillis: 0,
-                                isVisible: true))
-        #expect(feed.line.isVisible && !feed.line.isFinal)
+        feed.update(line("Sam", "and then we probably need to dec"))
+        #expect(feed.lines.map(\.isFinal) == [false])
         clock.millis += 5_999
         feed.hideIfSilent()
-        #expect(feed.line.isVisible)
+        #expect(feed.lines.count == 1)
         clock.millis += 1
         feed.hideIfSilent()
-        #expect(!feed.line.isVisible)
+        #expect(feed.lines.isEmpty)
         feed.reset()
-        #expect(feed.line == CaptionLine.empty && !feed.hasLiveTimers)
+        #expect(feed.lines.isEmpty && !feed.hasLiveTimers)
     }
 
     @Test func theStripMountsOnlyForLiveCaptionsOutsideTheAudience() {
         let live = StageFixtureSession(state: .captionsLive)
-        #expect(live.stage.captionsActive && live.stage.captions.line.text == "so the deck is ready for review")
+        #expect(live.stage.captionsActive && live.stage.captions.lines.map(\.text) == ["so the deck is ready for review"])
         let partial = StageFixtureSession(state: .captionsPartial)
-        #expect(partial.stage.captionsActive && !partial.stage.captions.line.isFinal)
+        #expect(partial.stage.captionsActive && partial.stage.captions.lines.map(\.isFinal) == [false])
         let quiet = StageFixtureSession(state: .captionsQuiet)
-        #expect(quiet.stage.captionsActive && quiet.stage.captions.line.isPlaceholder)
+        #expect(quiet.stage.captionsActive && quiet.stage.captions.lines.map(\.isPlaceholder) == [true])
+        let two = StageFixtureSession(state: .captionsTwo)
+        #expect(two.stage.captions.lines.map(\.speakerName) == ["Sam", "Avery"])
         let attendee = StageFixtureSession(state: .captionsAttendee)
-        #expect(!attendee.stage.captionsActive && !attendee.stage.captions.line.isVisible, "attendees get no strip")
+        #expect(!attendee.stage.captionsActive && attendee.stage.captions.lines.isEmpty, "attendees get no strip")
         let off = StageFixtureSession(state: .grid4)
         #expect(!off.stage.captionsActive)
 
         let stage = StagePresenter(shell: MeetingShellPresenter(defaults: IsolatedDefaults.make()))
         stage.captions.sleep = TRN1CaptionsTests.longSleep
         stage.apply(StageFixtureScript.copy(StageFixtureScript.base(count: 4), captionsOn: true, liveNotes: .paused))
-        stage.captionChanged(CaptionLine(speakerName: "A", text: "hello", isFinal: true, updatedAtMillis: 0, isVisible: true))
+        stage.captionChanged(line("A", "hello", final: true))
         #expect(!stage.captionsActive && stage.captions.publishCount == 0)
     }
 

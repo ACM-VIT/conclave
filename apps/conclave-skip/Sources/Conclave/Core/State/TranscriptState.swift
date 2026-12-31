@@ -422,8 +422,7 @@ final class TranscriptState {
     @ObservationIgnored var onStageInputChanged: (() -> Void)? = nil
 
     @ObservationIgnored var onCaptionChanged: ((CaptionLine) -> Void)? = nil
-    @ObservationIgnored private var lastCaption = CaptionLine.empty
-    @ObservationIgnored private var newestFinal: TranscriptSegmentModel? = nil
+    @ObservationIgnored private var captionSequences: [String: Int] = [:]
 
     var phase: LiveNotesPhase {
         TranscriptPhasePolicy.phase(sessionStatus: sessionStatus, hasSnapshot: hasSessionSnapshot, failedAttempts: failedAttempts,
@@ -638,7 +637,7 @@ final class TranscriptState {
         partials[segment.itemId] = segment
         feedEngine.upsert(segment)
         rebuildPresentation()
-        publishCaption()
+        publishCaption(segment)
         onPanelChanged?(TranscriptPanelChange.rows)
     }
 
@@ -659,20 +658,18 @@ final class TranscriptState {
             changedFinal = true
         }
         guard removedPartial || changedFinal else { return }
-        if let current = newestFinal {
-            if segment.sequence >= current.sequence { newestFinal = segment }
-        } else {
-            newestFinal = segment
-        }
         feedEngine.upsert(segment)
         rebuildPresentation()
-        publishCaption()
+        publishCaption(segment)
         updateHasContent()
         onPanelChanged?(TranscriptPanelChange.rows)
     }
 
     func resetPartials() {
         guard !partials.isEmpty else { return }
+        for segment in partials.values {
+            captionSequences.removeValue(forKey: CaptionLinePolicy.speakerId(segment))
+        }
         partials = [:]
         feedEngine.removePartials()
         rebuildPresentation()
@@ -687,19 +684,14 @@ final class TranscriptState {
         }
         self.partials = map
 
-        var newest: TranscriptSegmentModel? = nil
-        for segment in finals {
-            if let current = newest {
-                if segment.sequence >= current.sequence { newest = segment }
-            } else {
-                newest = segment
-            }
-        }
-        newestFinal = newest
-
         var all: [TranscriptSegmentModel] = partials
         for segment in finals {
             all.append(segment)
+        }
+        captionSequences = [:]
+        for segment in all {
+            let speaker = CaptionLinePolicy.speakerId(segment)
+            captionSequences[speaker] = max(segment.sequence, captionSequences[speaker] ?? segment.sequence)
         }
         feedEngine.replaceAll(all)
         rebuildPresentation()
@@ -708,8 +700,7 @@ final class TranscriptState {
     }
 
     func clearSegments() {
-        newestFinal = nil
-        lastCaption = CaptionLine.empty
+        captionSequences = [:]
         guard !finals.isEmpty || !partials.isEmpty || !feedEngine.isEmpty || !groupedSegments.isEmpty else { return }
         finals = []
         partials = [:]
@@ -748,17 +739,11 @@ final class TranscriptState {
         onPanelChanged?(TranscriptPanelChange.session)
     }
 
-    private func publishCaption() {
-        guard let listener = onCaptionChanged else { return }
-        var open: [TranscriptSegmentModel] = []
-        for segment in partials.values {
-            open.append(segment)
-        }
-        guard let newest = CaptionLinePolicy.newest(partials: open, lastFinal: newestFinal) else { return }
-        let line = CaptionLinePolicy.line(from: newest, atMillis: Date().timeIntervalSince1970 * 1000.0)
-        if !CaptionLinePolicy.changesVisibleText(lastCaption, line) { return }
-        lastCaption = line
-        listener(line)
+    private func publishCaption(_ segment: TranscriptSegmentModel) {
+        let speaker = CaptionLinePolicy.speakerId(segment)
+        if let shown = captionSequences[speaker], segment.sequence < shown { return }
+        captionSequences[speaker] = segment.sequence
+        onCaptionChanged?(CaptionLinePolicy.line(from: segment))
     }
 
     private func rebuildPresentation() {
