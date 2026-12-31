@@ -11258,6 +11258,7 @@ final class MeetingViewModel {
                         return
                     }
                     setLocalCameraOffState(false)
+                    announceLocalCameraPause()
                 }
             } catch {
                 guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
@@ -12485,6 +12486,7 @@ final class MeetingViewModel {
                     return
                 }
                 setLocalCameraOffState(false)
+                announceLocalCameraPause()
             }
         } catch {
             guard isCurrentJoinedCall(roomId: actionRoomId, joinAttemptId: actionJoinAttemptId) else { return }
