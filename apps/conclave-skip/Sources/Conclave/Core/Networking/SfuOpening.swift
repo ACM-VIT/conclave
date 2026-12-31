@@ -113,6 +113,7 @@ final class SfuOpening {
     }
 
     private func follow(_ route: SfuRoute) async {
+        guard finish != nil else { return }
         do {
             let link = try makeLink(route)
             links.append(link)

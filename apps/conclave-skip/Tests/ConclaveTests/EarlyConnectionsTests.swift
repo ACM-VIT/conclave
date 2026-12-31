@@ -130,6 +130,17 @@ struct SfuOpeningTests {
         await #expect(throws: SfuConnectionError.self) { try await result.value }
         #expect(rig.link("usual")?.isClosed == true)
     }
+
+    @Test func anOpeningCancelledBeforeItsFirstRouteBeginsStartsNoSocket() async {
+        let rig = LinkRig()
+        let opening = rig.opening()
+        let result = Task { try await opening.open() }
+        let cancelled = Task { opening.cancel() }
+        await #expect(throws: SfuConnectionError.self) { try await result.value }
+        await cancelled.value
+        for _ in 0..<50 { await Task.yield() }
+        #expect(rig.started.isEmpty)
+    }
 }
 
 @MainActor
