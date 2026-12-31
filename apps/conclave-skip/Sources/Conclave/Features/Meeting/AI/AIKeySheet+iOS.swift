@@ -292,7 +292,8 @@ private struct AIKeyField: View {
 
 private struct AIPasteButton: View {
     let onPaste: (String) -> Void
-    @State private var hasText = UIPasteboard.general.hasStrings
+    @State private var hasText = false
+    @State private var changes = 0
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -301,12 +302,12 @@ private struct AIPasteButton: View {
                 AIPasteControl(onPaste: onPaste).fixedSize()
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in refresh() }
-        .onChange(of: scenePhase) { _, _ in refresh() }
-    }
-
-    private func refresh() {
-        hasText = UIPasteboard.general.hasStrings
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in changes += 1 }
+        .onChange(of: scenePhase) { _, _ in changes += 1 }
+        .task(id: changes) {
+            let found = await ClipboardReader.hasText()
+            if !Task.isCancelled && hasText != found { hasText = found }
+        }
     }
 }
 
