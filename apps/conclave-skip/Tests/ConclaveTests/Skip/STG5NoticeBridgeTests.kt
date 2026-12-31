@@ -226,8 +226,39 @@ class STG5NoticeBridgeTests {
         assertTrue(tail.startsWith("…") && tail.endsWith("word399"))
         val quiet = StageFixtureSession(state = StageFixtureState.captionsQuiet)
         assertTrue(quiet.stage.captionsActive)
-        assertTrue(quiet.stage.captions.line.isPlaceholder)
+        assertTrue(quiet.stage.captions.lines[0].isPlaceholder)
+        val two = StageFixtureSession(state = StageFixtureState.captionsTwo).stage.captions
+        assertEquals(listOf("Sam", "Avery"), buildList { for (line in two.lines) add(line.speakerName) })
         assertFalse(StageFixtureSession(state = StageFixtureState.captionsAttendee).stage.captionsActive)
+    }
+
+    @Test fun aReconnectAndALateCorrectionKeepTheCaptionsInOrder() {
+        fun segment(sequence: Int, speaker: String, text: String, isFinal: Boolean) = TranscriptSegmentModel(
+            itemId = "line-$sequence", sequence = sequence, speakerUserId = speaker, speakerDisplayName = speaker, text = text,
+            startMs = 1_000.0, isFinal = isFinal)
+        var clock = 5_000_000.0
+        val feed = CaptionLineFeed()
+        feed.now = { clock }
+        feed.begin()
+        val state = TranscriptState()
+        state.onCaptionChanged = { line -> clock += 200.0; feed.update(line) }
+        state.onCaptionsReplaced = { lines -> clock += 200.0; feed.refresh(lines) }
+        fun strip() = buildList { for (line in feed.lines) add(line.speakerName + ": " + line.text) }
+
+        state.applyPartial(segment(1, "Avery", "the duck", false))
+        state.applyPartial(segment(2, "Ben", "wait", false))
+        assertEquals(listOf("Avery: the duck", "Ben: wait"), strip())
+        state.replaceSnapshot(finals = skip.lib.Array(listOf(segment(1, "Avery", "the duck is ready", true),
+            segment(2, "Ben", "wait a moment", true))), partials = skip.lib.Array(emptyList()))
+        assertEquals(listOf("Avery: the duck is ready", "Ben: wait a moment"), strip())
+        state.applyPartial(segment(3, "Cai", "one question", false))
+        assertEquals(listOf("Cai: one question"), strip())
+        state.applyFinal(segment(3, "Cai", "one question about the deck", true))
+        state.applyFinal(segment(1, "Avery", "the deck is ready", true))
+        assertEquals(listOf("Cai: one question about the deck"), strip())
+        state.clearSegments()
+        assertTrue(strip().isEmpty())
+        feed.reset()
     }
 
     @Test fun captionUserStyleFallsBackToTheTokensWhenCaptionsAreOff() {
