@@ -58,6 +58,7 @@ A cursor goes away after 4 seconds without movement, and at once when its owner 
 - Browsers move a cursor with a CSS transition from one update to the next. That puts it about a tenth of a second behind the hand. With reduced motion it jumps.
 - A cursor has the colour of its owner's avatar on the same screen. Two people can share one, as their avatars do, so the name is always shown.
 - The Chromium backend has no cursors.
+- Only the WebSocket address that opens and connects in one step (`/devtools/browser?browser=kitesurf`) gives a Kitesurf browser. `POST /devtools/browser` ignores that option and gives Chromium, which has no `Kitesurf.*` commands. So a browser lives as long as its connection: after a lost connection the SFU opens a new one at the last address, and what was typed or signed in is gone.
 - Cloudflare refuses `keep_alive` for Kitesurf. The SFU keeps the connection busy and ends the session itself after half an hour without use.
 - `Kitesurf.*` commands are not part of the documented Browser Run API, though Cloudflare's own command line client uses them through it by default. If they go away, the shared browser needs the Chromium backend.
 - Kitesurf still has no sound, video, WebGL, touch or input method composition. A double click does not select a word, and the pointer does not change over links.

@@ -119,7 +119,6 @@ export class KitesurfPage {
     private isReadingTitle = false;
     private isTitleStale = false;
     private documentWaiters: (() => void)[] = [];
-    hasDocument = false;
 
     private constructor(private readonly options: KitesurfPageOptions) {
         this.size = options.size;
@@ -274,10 +273,8 @@ export class KitesurfPage {
     private async attach(): Promise<void> {
         const { targetInfos } = await this.browserCall("Target.getTargets", {}, targetList);
         const pages = targetInfos.filter((target) => target.type === "page");
-        const current = pages.find((target) => isWebAddress(target.url));
-        this.hasDocument = Boolean(current);
         this.targetId =
-            (current ?? pages[0])?.targetId ??
+            pages[0]?.targetId ??
             (await this.browserCall("Target.createTarget", { url: "about:blank" }, createdTarget)).targetId;
         this.mainFrameId = this.targetId;
         const attached = await this.browserCall(
@@ -293,7 +290,6 @@ export class KitesurfPage {
             this.resize(this.size),
         ]);
         await this.startStream();
-        if (this.hasDocument) this.readFactsIn(0);
     }
 
     private async startStream(): Promise<void> {
