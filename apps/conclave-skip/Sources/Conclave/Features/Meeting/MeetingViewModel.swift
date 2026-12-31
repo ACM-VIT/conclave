@@ -10287,6 +10287,9 @@ final class MeetingViewModel {
             state.isResumingFromBackground = false
             return
         }
+        #if SKIP
+        webRTCClient.retryPausedCamera()
+        #endif
         guard refresh == .full else {
             if refresh == .light {
                 runLightForegroundRefresh()
@@ -10324,9 +10327,6 @@ final class MeetingViewModel {
         activateCallPresence()
         normalizeSelectedAudioDeviceState()
         webRTCClient.activateCallAudioSession()
-        #if SKIP
-        webRTCClient.retryPausedCamera()
-        #endif
 
         let keyframeProducerIds = state.connectionState == .joined ? visibleRemoteVideoKeyframeProducerIds() : []
         lifecycleRefreshCounters.recordKeyframeRequests(keyframeProducerIds.count)
