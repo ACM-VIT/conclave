@@ -1001,6 +1001,11 @@ final class StagePresenter {
         captions.update(line)
     }
 
+    func captionsReplaced(_ lines: [CaptionLine]) {
+        if !captionsActive { return }
+        captions.refresh(lines)
+    }
+
     func expireNoticeIfDue() {
         if notices.expireIfDue(nowMillis: now() + StagePresenter.noticeExpiryToleranceMillis) {
             publishNotices()

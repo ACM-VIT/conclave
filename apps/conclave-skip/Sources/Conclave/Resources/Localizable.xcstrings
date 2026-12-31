@@ -6963,9 +6963,6 @@
     "You’re sending questions too quickly." : {
       "extractionState" : "manual"
     },
-    "You’re sharing" : {
-      "extractionState" : "manual"
-    },
     "You’re sharing your screen" : {
       "extractionState" : "manual"
     },

@@ -18,7 +18,11 @@ export const readProducerPacketCount = (producer: Producer): Promise<number | nu
   if (cached && isFresh(cached, Date.now())) return cached.count;
   const read: PacketCountRead = { count: Promise.resolve(null), settledAt: null };
   read.count = producer.getStats().then(
-    (stats) => stats.reduce((total, entry) => total + entry.packetCount, 0),
+    (stats) =>
+      stats.reduce(
+        (total, entry) => (entry.type === "inbound-rtp" ? total + entry.packetsReceived : total),
+        0,
+      ),
     () => null,
   ).then((count) => {
     read.settledAt = Date.now();

@@ -14,7 +14,11 @@ type Counts = { counts: Record<string, number> } | { error: string };
 const sharer = (id: string, packetCounts: number[] = [70, 50]) => {
   const getStats = vi
     .fn()
-    .mockResolvedValue(packetCounts.map((packetCount) => ({ type: "inbound-rtp", packetCount })));
+    .mockResolvedValue([
+      { type: "codec" },
+      ...packetCounts.map((packetsReceived) => ({ type: "inbound-rtp", packetsReceived })),
+      { type: "remote-outbound-rtp", packetsSent: 9 },
+    ]);
   return { producer: { id, closed: false, getStats } as unknown as Producer, getStats };
 };
 
@@ -44,7 +48,7 @@ const register = ({
       id,
       producerId,
       closed,
-      getStats: vi.fn().mockResolvedValue([{ type: "outbound-rtp", packetCount: 3 }]),
+      getStats: vi.fn().mockResolvedValue([{ type: "outbound-rtp", packetsSent: 3 }]),
     }) as unknown as Consumer;
   const consumers = new Map([
     ...Object.entries(consumerProducers).map(

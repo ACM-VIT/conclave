@@ -1220,6 +1220,9 @@ final class MeetingViewModel {
         transcriptState.onCaptionChanged = { [weak self] line in
             self?.stage.captionChanged(line)
         }
+        transcriptState.onCaptionsReplaced = { [weak self] lines in
+            self?.stage.captionsReplaced(lines)
+        }
 
         shell.transcript.bind(state: transcriptState)
         shell.transcript.onCommand = { [weak self] command in

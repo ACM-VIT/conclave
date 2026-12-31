@@ -3,6 +3,7 @@ import { EventEmitter } from "node:events";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerLayers,
+  Producer,
   Router,
   WebRtcServer,
   WebRtcTransport,
@@ -28,14 +29,34 @@ type VideoConsumer = {
   score: { score: number; producerScore: number; producerScores: number[] };
   preferredLayers?: ConsumerLayers;
   currentLayers?: ConsumerLayers;
-  getStats: () => Promise<object[]>;
+  producerStats: () => Promise<object[]>;
   observer: EventEmitter;
 };
 
-const measuring = (bitrateByLayer: Record<string, number>) => async () => [
-  { type: "outbound-rtp" },
-  { type: "inbound-rtp", bitrateByLayer },
-];
+const RIDS = ["small", "medium", "large"];
+
+const measuring =
+  (large: Record<string, number>, smaller = large) =>
+  async () => [
+    { type: "codec" },
+    ...RIDS.map((rid, stream) => ({
+      type: "inbound-rtp",
+      ssrc: 1_000 + stream,
+      rid,
+      recvBitrateByLayer: rid === "large" ? large : smaller,
+    })),
+  ];
+
+const producerOf = (camera: VideoConsumer) =>
+  ({
+    id: camera.producerId,
+    rtpParameters: {
+      encodings: RIDS.slice(0, camera.score.producerScores.length).map(
+        (rid) => ({ rid }),
+      ),
+    },
+    getStats: camera.producerStats,
+  }) as unknown as Producer;
 
 const makeCamera = (overrides: Partial<VideoConsumer> = {}): VideoConsumer => ({
   producerId: randomUUID(),
@@ -46,7 +67,7 @@ const makeCamera = (overrides: Partial<VideoConsumer> = {}): VideoConsumer => ({
   type: "simulcast",
   score: { score: 10, producerScore: 10, producerScores: [10, 10, 10] },
   preferredLayers: { spatialLayer: 2, temporalLayer: 1 },
-  getStats: measuring({ "0.0": 600_000, "0.1": 900_000 }),
+  producerStats: measuring({ "0.0": 600_000, "0.1": 900_000 }, { "0.0": 90_000 }),
   observer: new EventEmitter(),
   ...overrides,
 });
@@ -88,7 +109,10 @@ const openReceiveTransport = async (options: {
     iceState: "completed",
     dtlsState: "connected",
     observer,
-    getStats: vi.fn(async () => [{ availableOutgoingBitrate: estimate }]),
+    getStats: vi.fn(async () => [
+      { type: "tuple" },
+      { type: "transport", availableOutgoingBitrate: estimate },
+    ]),
     setMaxOutgoingBitrate: vi.fn(async (cap: number) => {
       const raised = caps.length > 0 && (cap === 0 || cap > (caps.at(-1) ?? 0));
       caps.push(cap);
@@ -122,6 +146,10 @@ const openReceiveTransport = async (options: {
     webRtcServer: { id: "webrtc-server" } as WebRtcServer,
     clientId: "client",
     workerPid: null,
+  });
+  vi.spyOn(room, "getActiveProducerById").mockImplementation((producerId) => {
+    const camera = consumers.find((consumer) => consumer.producerId === producerId);
+    return camera ? producerOf(camera) : null;
   });
   await room.createWebRtcTransport("consumer");
 
@@ -199,7 +227,7 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
       type: "svc",
       score: { score: 10, producerScore: 10, producerScores: [10] },
       preferredLayers: { spatialLayer: 1, temporalLayer: 0 },
-      getStats: measuring({ "0.0": 90_000, "1.0": 250_000 }),
+      producerStats: measuring({ "0.0": 90_000, "1.0": 250_000 }),
     });
     receiver.receive(camera);
 
@@ -364,7 +392,10 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
       [
         makeCamera({
           preferredLayers: { spatialLayer: 2, temporalLayer: 2 },
-          getStats: measuring({ "0.0": 600_000, "0.1": 900_000, "0.2": 0 }),
+          producerStats: measuring(
+            { "0.0": 600_000, "0.1": 900_000, "0.2": 0 },
+            { "0.0": 90_000, "0.1": 120_000, "0.2": 150_000 },
+          ),
         }),
       ],
     ],
@@ -375,7 +406,7 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
         makeCamera({
           type: "svc",
           score: { score: 10, producerScore: 10, producerScores: [10] },
-          getStats: measuring({
+          producerStats: measuring({
             "0.0": 60_000,
             "0.1": 90_000,
             "1.0": 0,
@@ -391,7 +422,7 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
         makeCamera({
           type: "svc",
           score: { score: 10, producerScore: 10, producerScores: [10] },
-          getStats: measuring({ "2.0": 600_000, "2.1": 600_000 }),
+          producerStats: measuring({ "2.0": 600_000, "2.1": 600_000 }),
         }),
       ],
     ],
@@ -413,13 +444,13 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
   });
 
   it("measures a camera once a second however many people watch it", async () => {
-    const getStats = vi.fn(
+    const producerStats = vi.fn(
       measuring({ "0.0": 600_000, "0.1": 900_000, "0.2": 0 }),
     );
     const camera = {
       producerId: "one-camera",
       preferredLayers: { spatialLayer: 2, temporalLayer: 2 },
-      getStats,
+      producerStats,
     };
     for (let viewer = 0; viewer < 40; viewer += 1) {
       const receiver = await openReceiveTransport({
@@ -431,12 +462,12 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
 
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(getStats.mock.calls.length).toBeGreaterThan(0);
-    expect(getStats.mock.calls.length).toBeLessThanOrEqual(11);
+    expect(producerStats.mock.calls.length).toBeGreaterThan(0);
+    expect(producerStats.mock.calls.length).toBeLessThanOrEqual(11);
   });
 
   it("needs no measuring while a sender has its largest picture switched off", async () => {
-    const getStats = vi.fn(measuring({ "0.0": 250_000 }));
+    const producerStats = vi.fn(measuring({ "0.0": 250_000 }));
     const receiver = await openReceiveTransport({
       estimate: 400_000,
       link: 5_000_000,
@@ -445,13 +476,13 @@ describe("a receive transport whose bandwidth estimate is stuck", () => {
       makeCamera({
         score: { score: 10, producerScore: 10, producerScores: [10, 10, 0] },
         preferredLayers: { spatialLayer: 2, temporalLayer: 0 },
-        getStats,
+        producerStats,
       }),
     );
 
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(getStats).not.toHaveBeenCalled();
+    expect(producerStats).not.toHaveBeenCalled();
     expect(receiver.caps).toEqual([]);
   });
 
