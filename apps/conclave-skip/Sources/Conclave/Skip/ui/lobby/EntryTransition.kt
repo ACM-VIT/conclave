@@ -25,7 +25,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 internal class EntryTransitionAnchors {
@@ -66,8 +65,7 @@ internal fun Modifier.entryTransitionAnchor(anchors: EntryTransitionAnchors?, ro
 
 internal fun entryRootTransform(entersCall: Boolean, expands: Boolean, reduceMotion: Boolean): ContentTransform {
     if (entersCall && expands && !reduceMotion) {
-        return fadeIn(tween(durationMillis = EntryTransitionPolicy.revealDurationMillis,
-            delayMillis = EntryTransitionPolicy.androidRevealDelayMillis)) togetherWith
+        return fadeIn(tween(durationMillis = EntryTransitionPolicy.revealDurationMillis)) togetherWith
             fadeOut(tween(durationMillis = EntryTransitionPolicy.androidPremeetingFadeMillis))
     }
     return fadeIn(ConclaveMotion.crossFade()) togetherWith fadeOut(ConclaveMotion.crossFade())
@@ -81,12 +79,9 @@ internal fun EntryExpansionLayer(start: Rect, hostOrigin: Offset, onFinished: ()
     val radiusPx = with(LocalDensity.current) { DesignTokens.radiusPreview.dp.toPx() }
     val color = Color(DesignTokens.androidExtendedStage)
     LaunchedEffect(start) {
-        val dissolve = launch {
-            delay(EntryTransitionPolicy.androidRevealDelayMillis.toLong())
-            alpha.animateTo(0f, tween(durationMillis = EntryTransitionPolicy.revealDurationMillis))
-        }
-        progress.animateTo(1f, ConclaveMotion.spatialDefault())
-        dissolve.join()
+        val expand = launch { progress.animateTo(1f, ConclaveMotion.spatialDefault()) }
+        alpha.animateTo(0f, tween(durationMillis = EntryTransitionPolicy.revealDurationMillis))
+        expand.cancel()
         finish()
     }
     Spacer(
