@@ -89,7 +89,7 @@ private final class FakeCallWindowSystem {
         isSystemRestoring = false
         isWindowUp = false
         if afterMillis >= 5_000 { isRegistered = false }
-        apply(machine.pictureInPictureStopped())
+        apply(machine.pictureInPictureStopped(tookMillis: afterMillis - 1_200))
     }
 
     func closeWindowFromOutside() {
@@ -117,7 +117,7 @@ private final class FakeCallWindowSystem {
     private func apply(_ actions: [PipLifetimeAction]) {
         for action in actions {
             switch action {
-            case .createController:
+            case .createController, .renewController:
                 hasController = true
                 startsAutomatically = true
                 isRegistered = true
@@ -295,6 +295,36 @@ struct PipReturnTests {
             system.graceEnds()
             #expect(system.ownStops == 0 && system.returnsToldToTheCall == round)
         }
+    }
+
+    @Test func aStopThatTookTooLongGetsANewControllerSoTheNextLeaveHasAWindow() {
+        let system = FakeCallWindowSystem()
+        system.join()
+        for round in 1...5 {
+            system.leave()
+            #expect(system.isWindowUp && system.windowsOpened == round)
+            if round % 2 == 0 {
+                system.returnByIcon()
+                system.graceEnds()
+            } else {
+                system.returnByWindow()
+            }
+            system.windowLands(afterMillis: 5_600)
+            #expect(system.isRegistered && system.controllersBuilt == round + 1 && system.machine.renewals == round)
+        }
+        system.leave()
+        system.returnByWindow()
+        system.windowLands(afterMillis: 3_000)
+        #expect(system.controllersBuilt == 6 && system.machine.renewals == 5)
+        system.leave()
+        system.returnByWindow()
+        let opensWindow = system.beginLeave()
+        system.finishLeave(opensWindow: opensWindow)
+        system.windowLands(afterMillis: 5_600)
+        #expect(system.controllersBuilt == 6 && !system.isRegistered)
+        system.returnByIcon()
+        system.leave()
+        #expect(system.isWindowUp)
     }
 
     @Test func aCallLeftWithoutAWindowSaysWhatWasMissing() {

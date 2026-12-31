@@ -43,6 +43,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
     private var ownStop: Task<Void, Never>? = nil
     private var missedStart: Task<Void, Never>? = nil
     private var possibility: NSKeyValueObservation? = nil
+    private var stopBeganAtMillis = -1.0
 
     private override init() {
         super.init()
@@ -134,6 +135,10 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         if phase == .active { missedStart?.cancel() }
     }
 
+    private func stopBegan() {
+        if stopBeganAtMillis < 0.0 { stopBeganAtMillis = DiagnosticsClock.monotonicMillis() }
+    }
+
     private func note(_ code: String) {
         CallDiagnostics.shared.record(code: "pip." + code)
     }
@@ -184,8 +189,14 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
             case .stopPictureInPicture:
                 if controller?.isPictureInPictureActive == true {
                     note("stop.own")
+                    stopBegan()
                     controller?.stopPictureInPicture()
                 }
+            case .renewController:
+                note("stop.slow")
+                releaseController()
+                createController()
+                refreshShape()
             case .awaitSystemRestore:
                 awaitSystemRestore()
             case .releaseController:
@@ -243,6 +254,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         ownStop = nil
         missedStart?.cancel()
         missedStart = nil
+        stopBeganAtMillis = -1.0
         controller = nil
         callViewController = nil
         shape = nil
@@ -373,6 +385,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
     nonisolated func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
             missedStart?.cancel()
+            stopBeganAtMillis = -1.0
             note("started")
             apply(machine.pictureInPictureStarted())
             reportAvailability()
@@ -393,8 +406,12 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
     nonisolated func pictureInPictureControllerWillStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
         MainActor.assumeIsolated {
             ownStop?.cancel()
+            stopBegan()
             note("stopping")
             machine.pictureInPictureWillStop()
+            #if DEBUG && targetEnvironment(simulator)
+            if NativeRuntimeConfig.fakeSlowWindowStop { Thread.sleep(forTimeInterval: 5.5) }
+            #endif
         }
     }
 
@@ -402,9 +419,11 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         MainActor.assumeIsolated {
             ownStop?.cancel()
             let leavesDuringReturn = machine.leavesDuringReturn
+            let took = stopBeganAtMillis < 0.0 ? 0.0 : DiagnosticsClock.monotonicMillis() - stopBeganAtMillis
+            stopBeganAtMillis = -1.0
             note(machine.scene == .active ? "stopped" : "stopped.away")
             windowChanged(isUp: false)
-            apply(machine.pictureInPictureStopped())
+            apply(machine.pictureInPictureStopped(tookMillis: took))
             if machine.leavesDuringReturn != leavesDuringReturn { note("return.leftDuring") }
             MeetingViewModel.shared.setPipStashed(false)
             reportAvailability()
@@ -416,6 +435,7 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
         MainActor.assumeIsolated {
             ownStop?.cancel()
+            stopBegan()
             note("restore.asked")
             apply(machine.restoreRequested())
             anchor?.window?.layoutIfNeeded()

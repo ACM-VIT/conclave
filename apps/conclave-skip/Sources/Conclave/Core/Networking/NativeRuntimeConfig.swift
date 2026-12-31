@@ -36,6 +36,10 @@ enum NativeRuntimeConfig {
     )
     private static let fakeCameraClipKey = "CONCLAVE_FAKE_CAMERA_CLIP"
     static let fakeCameraClipPath = debugLaunchValue(forKey: fakeCameraClipKey)
+    private static let fakeSlowWindowStopKey = "CONCLAVE_FAKE_SLOW_WINDOW_STOP"
+    static let fakeSlowWindowStop = isDebugViewerProfileEnabled(
+        configuredValue: debugLaunchValue(forKey: fakeSlowWindowStopKey), debugEligible: true
+    )
     private static let ignoreSystemDataSaverKey = "CONCLAVE_IGNORE_SYSTEM_DATA_SAVER"
     static let ignoresSystemDataSaver = isDebugViewerProfileEnabled(
         configuredValue: debugLaunchValue(forKey: ignoreSystemDataSaverKey), debugEligible: true
@@ -72,7 +76,7 @@ enum NativeRuntimeConfig {
             CrashReportingPolicy.projectKeyKey, CrashReportingPolicy.hostKey, CrashReportingPolicy.debugOptInKey,
         ]
         #if DEBUG && os(iOS) && targetEnvironment(simulator) && !SKIP
-        return keys + [fakeCameraKey, fakeCameraClipKey, ignoreSystemDataSaverKey]
+        return keys + [fakeCameraKey, fakeCameraClipKey, fakeSlowWindowStopKey, ignoreSystemDataSaverKey]
         #else
         return keys
         #endif

@@ -23,6 +23,8 @@ enum PipLifetimeAction: String, CaseIterable, Equatable {
 
     case awaitSystemRestore
 
+    case renewController
+
     case releaseController
 
     case restoreCall
@@ -45,6 +47,8 @@ enum PipLifetimePolicy {
     static let ownStopGraceMillis = 200.0
 
     static let missedStartCheckMillis = 2_000.0
+
+    static let slowStopMillis = 2_500.0
 }
 
 enum PipFailurePolicy {
@@ -102,6 +106,7 @@ final class PipLifetimeMachine {
     private(set) var restores = 0
     private(set) var sinkSwaps = 0
     private(set) var leavesDuringReturn = 0
+    private(set) var renewals = 0
 
     func presenceChanged(phase: CallPresencePhase, targetSlotId: String, videoWidth: Int, videoHeight: Int,
                          anchorRevision: Int) -> [PipLifetimeAction] {
@@ -197,7 +202,7 @@ final class PipLifetimeMachine {
         if isPictureInPictureActive { isStopping = true }
     }
 
-    func pictureInPictureStopped() -> [PipLifetimeAction] {
+    func pictureInPictureStopped(tookMillis: Double = 0.0) -> [PipLifetimeAction] {
         var actions: [PipLifetimeAction] = []
         if isReturning && scene != .active { leavesDuringReturn += 1 }
         isStopping = false
@@ -210,6 +215,12 @@ final class PipLifetimeMachine {
         if isSinkAttached {
             isSinkAttached = false
             actions.append(PipLifetimeAction.detachSink)
+        }
+        if tookMillis >= PipLifetimePolicy.slowStopMillis && scene == .active && hasController
+            && PipParamsPolicy.isEligiblePhase(phase) {
+            constructions += 1
+            renewals += 1
+            actions.append(PipLifetimeAction.renewController)
         }
         return actions
     }
