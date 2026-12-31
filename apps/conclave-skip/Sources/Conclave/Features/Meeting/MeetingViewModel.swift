@@ -3396,6 +3396,7 @@ final class MeetingViewModel {
         resetReconnectRetryState()
         scheduleMeetingEntryReveal()
         let context = currentSocketEventContext()
+        if !isRecoveryJoin { await ScreenFrame.drawn() }
         await replayPendingPreAckRoomEvents(includeDeferredRoomState: true)
         guard isCurrentSocketEvent(context), state.connectionState == .joined else { return }
         activateCallPresence()
