@@ -161,6 +161,26 @@ describe("the camera and microphone the card opened", () => {
     expect(world.contexts.every(({ state }) => state === "closed")).toBe(true);
   });
 
+  it.each([
+    ["Cancel", () => rig.rig().socket.abandonEntry()],
+    ["a no from the host", () => rig.dispatch("joinRejected", { roomId: "test-room", hostName: null })],
+  ])("comes back live after a camera switch while waiting, then %s", async (_name, stop) => {
+    rig = await createInCallRig(world);
+    await openDevicesOnCard();
+    const [, firstCamera] = idsOnCard();
+    await waitToBeLetIn();
+    await act(async () => {
+      await rig.rig().switchDevice("video", "cam-2");
+    });
+    await rig.settle();
+    await act(async () => stop());
+    await rig.settle();
+
+    expect(card.map(({ kind }) => kind).sort()).toEqual(["audio", "video"]);
+    expect(idsOnCard()).not.toContain(firstCamera);
+    expect(liveDevices().sort()).toEqual(idsOnCard().sort());
+  });
+
   it("does not come back on when it was turned off while waiting", async () => {
     rig = await createInCallRig(world);
     await openDevicesOnCard();

@@ -1444,6 +1444,7 @@ export function useMeetSocket({
     joinOptionsRef,
     localStreamRef,
     deviceIntents,
+    cameraSessionRef,
     skipMutedMicWarmupRef,
     sessionIdRef,
     producerTransportDisconnectTimeoutRef,
@@ -2518,6 +2519,7 @@ export function useMeetSocket({
 
   const stopLocalStream = useCallback(
     (kept: readonly MediaStreamTrack[]) => {
+      cameraSessionRef.current?.handOver(kept);
       const localTracks = new Set([
         ...(localStreamRef.current?.getTracks() ?? []),
         ...(localStream?.getTracks() ?? []),
@@ -2527,7 +2529,7 @@ export function useMeetSocket({
         if (!kept.includes(getNoiseCancellationSourceTrack(track) ?? track)) stopLocalTrack(track);
       });
     },
-    [localStream, localStreamRef, stopLocalTrack],
+    [cameraSessionRef, localStream, localStreamRef, stopLocalTrack],
   );
 
   const disconnectKeeping = useCallback((kept: readonly MediaStreamTrack[]) => {

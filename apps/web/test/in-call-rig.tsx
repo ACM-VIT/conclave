@@ -903,6 +903,8 @@ export const createInCallRig = async (
         ...state,
         isObserverMode: false,
         deviceIntents: refs.deviceIntents,
+        cameraSessionRef: refs.cameraSessionRef,
+        isEnteringMeeting: state.connectionState === "waiting",
         cameraDisabled: false,
         microphoneUnmuteDisabled: false,
         cameraEnableDisabled: false,

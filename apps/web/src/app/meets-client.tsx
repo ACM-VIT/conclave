@@ -1324,6 +1324,7 @@ export default function MeetsClient({
   } = useMeetMedia({
     isObserverMode: isWebinarAttendee,
     deviceIntents: refs.deviceIntents,
+    cameraSessionRef: refs.cameraSessionRef,
     connectionState,
     isEnteringMeeting,
     isMuted,

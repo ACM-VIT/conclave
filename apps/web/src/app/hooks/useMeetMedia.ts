@@ -133,6 +133,7 @@ import { logCallError } from "../lib/call-error-capture";
 interface UseMeetMediaOptions {
   isObserverMode?: boolean;
   deviceIntents: DeviceIntentStore;
+  cameraSessionRef: React.MutableRefObject<CameraSession | null>;
   connectionState: string;
   isEnteringMeeting?: boolean;
   isMuted: boolean;
@@ -518,6 +519,7 @@ const shouldDisableMediaIntentAfterRecoveryFailure = (
 export function useMeetMedia({
   isObserverMode = false,
   deviceIntents,
+  cameraSessionRef,
   connectionState,
   isEnteringMeeting = false,
   isMuted,
@@ -880,7 +882,6 @@ export function useMeetMedia({
   }, []);
   const stopCameraTrackRef = useRef<(track: MediaStreamTrack) => void>(() => {});
   const reconcileCameraRef = useRef<() => Promise<void>>(async () => {});
-  const cameraSessionRef = useRef<CameraSession | null>(null);
   if (!cameraSessionRef.current) {
     cameraSessionRef.current = createCameraSession({
       isChosen: () => deviceIntents.get().video.chosen,
