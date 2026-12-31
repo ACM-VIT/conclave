@@ -1780,7 +1780,7 @@ final class MeetingViewModel {
             guard let self = self else { return }
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
+                guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId), !self.isIntentionalLeave else { return }
                 guard let context = self.lastJoinContext else { return }
 
                 self.notifications.admittedWhileBackgrounded(roomLabel: self.shell.session.roomLabel)
@@ -1805,7 +1805,7 @@ final class MeetingViewModel {
             guard let self = self else { return }
             let eventContext = self.currentSocketEventContext()
             Task { @MainActor in
-                guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId) else { return }
+                guard self.isCurrentSocketEvent(eventContext, roomId: notification.roomId), !self.isIntentionalLeave else { return }
                 await self.finishTerminalRoomError("The host has denied your request to join.", outcome: .denied,
                                                    decidedBy: notification.decidedBy)
             }

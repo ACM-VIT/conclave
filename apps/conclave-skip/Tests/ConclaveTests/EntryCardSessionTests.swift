@@ -55,6 +55,14 @@ struct EntryCardSessionTests {
             viewModel.setEntryMediaIntent(mic: mic, camera: camera)
         }
 
+        @MainActor func holdTheCleanup() {
+            call.calls.holdEvery("cleanup(notifyLocalState: false)")
+        }
+
+        @MainActor func isCleaningUp() async -> Bool {
+            await settle { self.call.calls.isHolding("cleanup(notifyLocalState: false)") }
+        }
+
         @MainActor var media: [Bool] { [!viewModel.state.isMuted, !viewModel.state.isCameraOff] }
     }
 
@@ -76,6 +84,43 @@ struct EntryCardSessionTests {
         #expect(cards.allSatisfy { $0 == asking }, "no other words on the way in")
         #expect(rig.viewModel.premeeting.root == PremeetingRootDecision.call)
         #expect(!page.isEmpty && rig.asks == 2)
+        await rig.call.finish()
+    }
+
+    @Test func lettingInAfterCancelDoesNothing() async {
+        let rig = Rig([.status("waiting"), .status("joined")])
+        rig.join()
+        #expect(await rig.reaches(.waiting))
+        rig.holdTheCleanup()
+        rig.viewModel.premeeting.cancelJoin()
+        #expect(await rig.isCleaningUp())
+        rig.viewModel.socketManager.onJoinApproved?(JoinDecisionNotification(roomId: "room-a"))
+        for _ in 0..<50 { await Task.yield() }
+        #expect(rig.asks == 1)
+        rig.call.calls.releaseAll()
+        #expect(await rig.reaches(.disconnected))
+        rig.viewModel.socketManager.onJoinApproved?(JoinDecisionNotification(roomId: "room-a"))
+        for _ in 0..<50 { await Task.yield() }
+        #expect(rig.asks == 1)
+        #expect(rig.viewModel.state.connectionState == .disconnected)
+        #expect(rig.viewModel.premeeting.root == PremeetingRootDecision.home)
+        #expect(rig.card?.title == .readyToJoin && rig.card?.button == .join)
+        await rig.call.finish()
+    }
+
+    @Test func aRefusalAfterCancelIsNotShown() async {
+        let rig = Rig([.status("waiting")])
+        rig.join()
+        #expect(await rig.reaches(.waiting))
+        rig.holdTheCleanup()
+        rig.viewModel.premeeting.cancelJoin()
+        #expect(await rig.isCleaningUp())
+        rig.viewModel.socketManager.onJoinRejected?(JoinDecisionNotification(roomId: "room-a", hostName: "Samuel"))
+        for _ in 0..<50 { await Task.yield() }
+        #expect(rig.viewModel.state.terminalOutcome?.kind == .left)
+        rig.call.calls.releaseAll()
+        #expect(await rig.reaches(.disconnected))
+        #expect(rig.card?.title == .readyToJoin)
         await rig.call.finish()
     }
 
