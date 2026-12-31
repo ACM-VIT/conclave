@@ -21,6 +21,7 @@ import type {
   Producer,
   Router,
   RtpCapabilities,
+  TransportListenInfo,
   WebRtcServer,
   WebRtcTransport,
 } from "mediasoup/types";
@@ -2373,7 +2374,9 @@ export class Room {
         config.webRtcTransport.producerMaxIncomingBitrate,
       );
     } else {
-      recoverStuckDownlinkEstimate(transport);
+      recoverStuckDownlinkEstimate(transport, (producerId) =>
+        this.getActiveProducerById(producerId),
+      );
     }
 
     return transport;
@@ -2630,12 +2633,14 @@ export class Room {
   }
 
   async createPlainTransport(): Promise<PlainTransport> {
+    const listenInfo: TransportListenInfo = {
+      protocol: "udp",
+      ip: config.plainTransport.listenIp,
+      announcedAddress: config.plainTransport.announcedIp || undefined,
+    };
     const transport = await this.router.createPlainTransport({
-      listenIp: {
-        ip: config.plainTransport.listenIp,
-        announcedIp: config.plainTransport.announcedIp || undefined,
-      },
-      rtcpMux: false,
+      listenInfo,
+      rtcpListenInfo: listenInfo,
       comedia: true,
     });
 

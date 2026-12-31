@@ -185,7 +185,7 @@ overrides:
   '@node-minify/terser@10>terser': 5.51.4
   '@opennextjs/cloudflare@1>glob': 15.0.20
   htmlparser2@10>domutils: 4.1.2
-  mediasoup-client: 3.29.0
+  mediasoup-client: 3.29.2
   miniflare@5>ws: 8.23.4
   yjs: 13.6.33
 
@@ -284,8 +284,8 @@ importers:
         specifier: ^1.94.0
         version: 1.94.0(@types/react@19.3.4)(react@19.3.1)
       mediasoup-client:
-        specifier: 3.29.0
-        version: 3.29.0
+        specifier: 3.29.2
+        version: 3.29.2
       motion:
         specifier: ^15.0.3
         version: 15.0.3(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -440,8 +440,8 @@ importers:
         specifier: workspace:*
         version: link:../ai
       mediasoup-client:
-        specifier: 3.29.0
-        version: 3.29.0
+        specifier: 3.29.2
+        version: 3.29.2
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -495,8 +495,8 @@ importers:
         specifier: ^0.2.121
         version: 0.2.121
       mediasoup:
-        specifier: ^3.34.1
-        version: 3.34.1
+        specifier: ^3.40.0
+        version: 3.40.0
       openai:
         specifier: ^7.80.0
         version: 7.80.0(@aws-sdk/credential-provider-node@3.972.86)(@smithy/hash-node@4.5.2)(@smithy/signature-v4@5.7.4)(undici@8.13.1)(ws@8.23.4)(zod@4.6.7)
@@ -562,8 +562,8 @@ importers:
         specifier: 0.28.2
         version: 0.28.2
       mediasoup-client:
-        specifier: 3.29.0
-        version: 3.29.0
+        specifier: 3.29.2
+        version: 3.29.2
       socket.io-client:
         specifier: ^4.8.4
         version: 4.8.4(supports-color@11.0.0)
@@ -3454,9 +3454,9 @@ packages:
   atomically@2.1.1:
     resolution: {integrity: sha512-P4w9o2dqARji6P7MHprklbfiArZAWvo07yW7qs3pdljb3BWr12FIB7W+p0zJiuiVsUpRO0iZn1kFFcpPegg0tQ==}
 
-  awaitqueue@3.3.1:
-    resolution: {integrity: sha512-kzMN6Bdfalok/JWZvwDfI704cIyCvHDi6Ez/bApGzNPjGHQhwJ07DzGd3DDzeXH2fjr9P5g8paESFUvYnbs7rA==}
-    engines: {node: '>=22'}
+  awaitqueue@3.4.0:
+    resolution: {integrity: sha512-abEuwAzHD7uMk7657w5cTNcf+Xe6sbwhvviLOSiqYpR1Evaj4/+ZiGVCl9y5T//ugX3SKYa7ASm7N1BMWEi6Qw==}
+    engines: {node: '>=22.12'}
 
   aws4fetch@1.0.20:
     resolution: {integrity: sha512-/djoAN709iY65ETD6LKCtyyEI04XIBP5xVvfmNxsEP0uJB5tyaGBztSryRr4HqMStr9R06PisQE7m9zDTXKu6g==}
@@ -4028,9 +4028,9 @@ packages:
       next:
         optional: true
 
-  fake-mediastreamtrack@2.2.1:
-    resolution: {integrity: sha512-SITLc7UTDirSdgLGORrlmqjWLJtbtfIz/xO7DwVbJH3f0ds+NQok4ccl/WEzz49NSgiUlXf2wDW0+y5C+TO6EA==}
-    engines: {node: '>=20'}
+  fake-mediastreamtrack@2.3.0:
+    resolution: {integrity: sha512-AM2bkLDuhkJjvHK5DAqeLnvmeutbcCOyWOftOu6313xVLYMO4F/DuPUscGSX95PoHrR6aaVi8bMQ3StXpcItBg==}
+    engines: {node: '>=22.12'}
 
   fast-deep-equal@3.1.3:
     resolution: {integrity: sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q==}
@@ -4168,6 +4168,10 @@ packages:
   h264-profile-level-id@2.3.3:
     resolution: {integrity: sha512-rPd5gpyWuIfEbBiHC/f9I4wdeCpAhg0aWdYgjMRdVTqhJT22C6VrWTi4hpAAgJad1Vv8BJDEvrzAQTW7CxzmJw==}
     engines: {node: '>=22'}
+
+  h264-profile-level-id@2.4.0:
+    resolution: {integrity: sha512-OhbEnrPIqjtuatTDOrSw8coxoRxxWqOPk0H5eEouwSwyyOQ5aTfyxaAoqVhJ8EfviJc5t36k5Z4aJ6sLabxENg==}
+    engines: {node: '>=22.12'}
 
   happy-dom@21.0.4:
     resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
@@ -4596,13 +4600,13 @@ packages:
   mediabunny@1.66.2:
     resolution: {integrity: sha512-NTzRrBhAyRVi8qpJ9AH6XPyxiDVkfugxYY+gu3Z5zi+Nw2R/7nTAnXJEt2Ucy8wTIve1/UYGnCFf50x2LpvMDQ==}
 
-  mediasoup-client@3.29.0:
-    resolution: {integrity: sha512-rpXqXZPNcysusbEMNt0PFK86liLOs4N1j6WbSLkd3sqv3Uss6o0KJSwN/Lk7v1/FsAfuFJ7+7nFgmJ7yqDMA+g==}
+  mediasoup-client@3.29.2:
+    resolution: {integrity: sha512-TtCtMXAZk7bd6AX9t2K5dK+/mj3pVXdr34Tc1RMB+GHdZWMNywixx9bZjAGJRm2mRBQ5DRJ+i6wau3oJe+A9tw==}
     engines: {node: '>=22.12'}
 
-  mediasoup@3.34.1:
-    resolution: {integrity: sha512-3BwEdLNcqIiOSFlsk/FBSnHZRScUAw1KR/sIEOtuvwsRuvLr1nmyM09XDNqXu2rf7CXYxzWRwHtf3IYH4A4hTQ==}
-    engines: {node: '>=22'}
+  mediasoup@3.40.0:
+    resolution: {integrity: sha512-jZpMM1dg3bn0D+igdyC6oALRvn3UvGiyiuXgQ0acoEzqMV7i7CwrooDTCJH2R2RwmQt4HYzpQhhMD02+Il+ZXw==}
+    engines: {node: '>=22.12'}
 
   merge-descriptors@2.0.0:
     resolution: {integrity: sha512-Snk314V5ayFLhp3fkUREub6WtjBfPdCPY1Ln8/8munuLuiYhsABgBVWsozAG+MWMbVEvcdcpbi9R7ww22l9Q3g==}
@@ -8382,7 +8386,7 @@ snapshots:
       stubborn-fs: 2.0.0
       when-exit: 2.1.5
 
-  awaitqueue@3.3.1(supports-color@11.0.0):
+  awaitqueue@3.4.0(supports-color@11.0.0):
     dependencies:
       debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
@@ -8992,7 +8996,7 @@ snapshots:
       '@types/react': 19.3.4
       next: 16.5.3(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(babel-plugin-react-compiler@1.0.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
 
-  fake-mediastreamtrack@2.2.1:
+  fake-mediastreamtrack@2.3.0:
     dependencies:
       '@lukeed/uuid': 2.0.1
 
@@ -9124,6 +9128,12 @@ snapshots:
       duplexer: 0.1.2
 
   h264-profile-level-id@2.3.3(supports-color@11.0.0):
+    dependencies:
+      debug: 4.4.3(supports-color@11.0.0)
+    transitivePeerDependencies:
+      - supports-color
+
+  h264-profile-level-id@2.4.0(supports-color@11.0.0):
     dependencies:
       debug: 4.4.3(supports-color@11.0.0)
     transitivePeerDependencies:
@@ -9678,19 +9688,19 @@ snapshots:
       '@types/dom-mediacapture-transform': 0.1.12
       '@types/dom-webcodecs': 0.1.13
 
-  mediasoup-client@3.29.0:
+  mediasoup-client@3.29.2:
     dependencies:
       '@types/debug': 4.1.13
       '@types/events-alias': '@types/events@3.0.3'
-      awaitqueue: 3.3.1(supports-color@11.0.0)
+      awaitqueue: 3.4.0(supports-color@11.0.0)
       debug: 4.4.3(supports-color@11.0.0)
       events: 3.3.0
-      fake-mediastreamtrack: 2.2.1
-      h264-profile-level-id: 2.3.3(supports-color@11.0.0)
+      fake-mediastreamtrack: 2.3.0
+      h264-profile-level-id: 2.4.0(supports-color@11.0.0)
       sdp-transform: 3.0.0
       supports-color: 11.0.0
 
-  mediasoup@3.34.1:
+  mediasoup@3.40.0:
     dependencies:
       debug: 4.4.3(supports-color@11.0.0)
       flatbuffers: 25.9.23

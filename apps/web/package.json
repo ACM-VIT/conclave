@@ -53,7 +53,7 @@
     "jsonwebtoken": "^9.0.3",
     "lottie-web": "^5.13.0",
     "lucide-react": "^1.94.0",
-    "mediasoup-client": "3.29.0",
+    "mediasoup-client": "3.29.2",
     "motion": "^15.0.3",
     "next": "16.5.3",
     "openai": "^7.80.0",
