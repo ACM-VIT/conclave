@@ -23,6 +23,7 @@ Outside facts that shape the answer:
 - **A choice is given up only when its device is gone.** We look for the device in the reading taken after the category and the activation. While the audio service restarts, or before our category is set, iOS lists no inputs or not all of them. Such a reading says nothing about a choice, and a pass that ends with one is not final.
 - **One ordered lane.** Every audio session call runs on one serial queue. A result carries the call and the choice it was made for, and is dropped when the call has ended or a newer choice was made. The mic test, the speaker test and the start of a CallKit call use the same lane.
 - **What follows a pass belongs to the call that asked for it.** A recovery report or a retry of an ended call never reaches the next one. Whoever waits for a pass always gets an answer: `configure()`, a retry, and the CallKit start, which the system waits for while the call begins.
+- **The route comes last.** A pass stops at the first setting the system refuses. WebRTC audio is on by then, so a refused route costs the route and not the sound.
 - **WebRTC gets our configuration.** We register our options as its configuration, so it finds nothing to change.
 - **An output request has its own revision.** A microphone chosen while the request is pending does not change it. If the request fails, the earlier output comes back and the new microphone stays.
 - **A refused route stays refused.** When iOS takes a route back within 3 seconds after we asked for it again, we accept the route iOS chose.

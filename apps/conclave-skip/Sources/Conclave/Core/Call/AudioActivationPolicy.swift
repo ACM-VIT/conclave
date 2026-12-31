@@ -71,7 +71,7 @@ enum AudioActivationPolicy {
     }
 
     static func callKitDidActivateSteps() -> [AudioSessionStep] {
-        [.setCategory, .applyRoute, .notifyWebRTCActivated, .enableWebRTCAudio]
+        [.setCategory, .notifyWebRTCActivated, .enableWebRTCAudio, .applyRoute]
     }
 
     static func callKitDidDeactivateSteps() -> [AudioSessionStep] {
