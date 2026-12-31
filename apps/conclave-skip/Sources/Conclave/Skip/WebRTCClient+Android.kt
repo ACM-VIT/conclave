@@ -69,6 +69,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
@@ -561,6 +563,12 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
             )
         }
     }
+
+    private var openedSendTransportId: String? = null
+
+    internal val isSendRouteOpening: Boolean
+        get() = sendTransportId != null && (audioProducer != null || videoProducer != null) &&
+            openedSendTransportId != sendTransportId
 
     internal fun hasBrokenTransport(): Boolean {
         return transportConnectionStates.values.any { state ->
@@ -1896,6 +1904,8 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         activeConsumerResetRoomId = null
         activeConsumerResetLifecycleGeneration = null
         resetWebcamTopologyControl()
+        sendTransportCreation = Mutex()
+        receiveTransportCreation = Mutex()
         this.socketManager = socketManager
         this.serverRtpCapabilities = rtpCapabilities
         this.runtimeIceServersJSON = iceServersJSON?.trim()?.takeIf { it.isNotEmpty() }
@@ -1964,7 +1974,15 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         createReceiveTransportIfNeeded()
     }
 
-    private suspend fun createSendTransportIfNeeded() {
+    private var sendTransportCreation = Mutex()
+    private var receiveTransportCreation = Mutex()
+
+    private suspend fun createSendTransportIfNeeded() = sendTransportCreation.withLock { openSendTransportIfNeeded() }
+
+    private suspend fun createReceiveTransportIfNeeded() =
+        receiveTransportCreation.withLock { openReceiveTransportIfNeeded() }
+
+    private suspend fun openSendTransportIfNeeded() {
         val existing = sendTransport
         if (existing != null && !existing.isClosed && sendTransportId != null) {
             return
@@ -2027,7 +2045,7 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
         NativePerformanceDiagnostics.timingAlways("webrtc_create_send_transport_total", startedAt)
     }
 
-    private suspend fun createReceiveTransportIfNeeded() {
+    private suspend fun openReceiveTransportIfNeeded() {
         val existing = receiveTransport
         if (existing != null && !existing.isClosed && receiveTransportId != null) {
             return
@@ -7913,6 +7931,9 @@ internal class WebRTCClient : RecvTransport.Listener, Producer.Listener, Consume
                 else -> return@post
             }
             transportConnectionStates[transportId] = stateName
+            if (transportKind == "producer" && (stateName == "connected" || stateName == "completed")) {
+                openedSendTransportId = transportId
+            }
             onTransportConnectionStateChanged?.invoke(transportKind, stateName)
         }
     }

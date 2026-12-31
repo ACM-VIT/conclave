@@ -150,7 +150,7 @@ struct PrejoinAudioOnlyLobbyTests {
         lobby.startOrJoin()
         #expect(viewModel.state.isAudioOnlyMode)
         #expect(await settle { viewModel.state.connectionState == .joined })
-        #expect(call.calls.count("consume:mic") > 0)
+        #expect(await settle { call.calls.count("consume:mic") > 0 && !viewModel.isSettingUpJoinMedia })
         #expect(call.calls.count("consume:camera") == 0)
         #expect(call.calls.count("consume:screen") == 0)
         #expect(viewModel.state.participant(for: cameraUser)?.isCameraOff == false)

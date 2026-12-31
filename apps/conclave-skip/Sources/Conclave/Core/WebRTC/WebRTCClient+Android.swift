@@ -52,6 +52,7 @@ final class WebRTCClient {
     var currentCameraFacing: LocalCameraFacing { fatalError() }
     var remoteVideoTracks: [String: VideoTrackWrapper] = [:]
     var isConfigured: Bool { fatalError() }
+    var isSendRouteOpening: Bool { fatalError() }
     func hasBrokenTransport() -> Bool { fatalError() }
 
     func prewarmMediaStack() { fatalError() }

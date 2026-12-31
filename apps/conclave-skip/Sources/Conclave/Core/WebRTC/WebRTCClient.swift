@@ -577,6 +577,15 @@ final class WebRTCClient: NSObject, ObservableObject {
     var sendTransportId: String?
     var receiveTransportId: String?
     private var transportConnectionStates: [String: String] = [:]
+    private var openedSendTransportId: String?
+
+    var isSendRouteOpening: Bool {
+        guard let sendTransportId, audioProducer != nil || videoProducer != nil else { return false }
+        return openedSendTransportId != sendTransportId
+    }
+
+    private let sendTransportCreation = SharedAttempt()
+    private let receiveTransportCreation = SharedAttempt()
 
     var audioProducer: Producer?
     var videoProducer: Producer?
@@ -2217,14 +2226,17 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func createSendTransportIfNeeded() async throws {
+        if let sendTransport, !sendTransport.closed, sendTransportId != nil { return }
+        try await sendTransportCreation.run(generation: configurationGeneration) { [weak self] in
+            guard let self else { throw WebRTCError.notConfigured }
+            try await self.openSendTransport()
+        }
+    }
+
+    private func openSendTransport() async throws {
         guard let socket = socketManager,
               let device = device else {
             throw WebRTCError.notConfigured
-        }
-        if let sendTransport,
-           sendTransport.closed == false,
-           sendTransportId != nil {
-            return
         }
 
         let generation = configurationGeneration
@@ -2256,14 +2268,17 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     private func createReceiveTransportIfNeeded() async throws {
+        if let receiveTransport, !receiveTransport.closed, receiveTransportId != nil { return }
+        try await receiveTransportCreation.run(generation: configurationGeneration) { [weak self] in
+            guard let self else { throw WebRTCError.notConfigured }
+            try await self.openReceiveTransport()
+        }
+    }
+
+    private func openReceiveTransport() async throws {
         guard let socket = socketManager,
               let device = device else {
             throw WebRTCError.notConfigured
-        }
-        if let receiveTransport,
-           receiveTransport.closed == false,
-           receiveTransportId != nil {
-            return
         }
 
         let generation = configurationGeneration
@@ -5932,6 +5947,7 @@ extension WebRTCClient: SendTransportDelegate, ReceiveTransportDelegate, Produce
             }
 
             self.transportConnectionStates[transport.id] = stateName
+            if transportKind == "producer", stateName == "connected" { self.openedSendTransportId = transport.id }
             self.onTransportConnectionStateChanged?(transportKind, stateName)
         }
     }

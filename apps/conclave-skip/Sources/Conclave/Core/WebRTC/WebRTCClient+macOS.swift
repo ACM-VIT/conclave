@@ -69,13 +69,14 @@ final class WebRTCClient {
     var currentCameraFacing: LocalCameraFacing { .front }
     var remoteVideoTracks: [String: VideoTrackWrapper] = [:]
     var isConfigured = false
+    var isSendRouteOpening = false
     func hasBrokenTransport() -> Bool { false }
 
     func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) {
         configurationGeneration += 1
     }
-    func createTransports() async throws { }
-    func createReceiveTransport() async throws { }
+    func createTransports() async throws { try await testCallGate?("createTransports") }
+    func createReceiveTransport() async throws { try await testCallGate?("createReceiveTransport") }
     func restartIce() async -> Bool { false }
     func restartIce(transportKind: String) async -> Bool { false }
     func consumeProducer(producerId: String, producerUserId: String, producerKind: String? = nil, producerType: String = "webcam", preferHighWebcamLayer: Bool = false, initialReceiveConnectionQuality: ConnectionQuality = .unknown, roomId: String? = nil, meetingLifecycleGeneration: Int = 0) async throws {

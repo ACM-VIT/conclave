@@ -27,7 +27,10 @@ struct LocalToggleGuardRecoveryTests {
             roomId: "room-a"
         )
         viewModel.joinRoom(roomId: "room-a", displayName: "Local User", clientId: "test-client")
-        #expect(await settle { viewModel.state.connectionState == .joined })
+        #expect(await settle {
+            viewModel.state.connectionState == .joined && !viewModel.isSettingUpJoinMedia &&
+                call.calls.count("consume:remote-audio", inGeneration: call.generation) == 2
+        })
         let initialGeneration = call.generation
 
         call.calls.hold("consume:remote-audio")
