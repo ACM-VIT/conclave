@@ -553,14 +553,20 @@ struct PipReceiveTests {
         let client = viewModel.webRTCClient
         viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .entering, roomLabel: "room"))
         viewModel.callPresence.apply(CallPresenceInputs.make(callSession: 1, sessionPhase: .inCall, roomLabel: "room"))
+        let clock = HandoverClock()
+        viewModel.stage.pip.sleep = { millis in await clock.sleep(millis) }
         viewModel.callPresence.reportPictureInPicture(active: false, availability: .eligible)
         viewModel.handleAppEnteredBackground()
+        await clock.ring()
         #expect(await settle { client.testLastPausesUnseen })
 
+        let calls = client.testBandwidthPolicyCalls
         viewModel.deactivateCallPresence()
         viewModel.setPipStashed(true)
         viewModel.setPipStashed(false)
-        #expect(await settle { !client.testLastPausesUnseen })
+        #expect(await settle { client.testBandwidthPolicyCalls > calls })
+        #expect(!client.testLastPausesUnseen)
+        clock.finish()
     }
 
     @Test func aSharedPageThatDiesInTheWindowIsReceivedUntilItIsBack() async {
