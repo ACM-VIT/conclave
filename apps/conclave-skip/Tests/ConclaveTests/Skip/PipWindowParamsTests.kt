@@ -36,11 +36,18 @@ class PipWindowParamsTests {
 
     private fun shape(width: Int) = PictureInPictureParams.Builder().setAspectRatio(Rational(width, 1)).build()
 
+    private fun forgetEarlierCalls() {
+        fun field(name: String) = PipManager::class.java.getDeclaredField(name).apply { isAccessible = true }
+        field("paramsUpdatePending").setBoolean(PipManager, false)
+        field("lastAppliedModel").set(PipManager, null)
+    }
+
     @Before
     fun openTheApp() {
         useThisTestsContext()
         shadowOf(RuntimeEnvironment.getApplication().packageManager)
             .setSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE, true)
+        forgetEarlierCalls()
         UIApplication.launch(activity)
         controller.create()
         activity.steps.clear()
