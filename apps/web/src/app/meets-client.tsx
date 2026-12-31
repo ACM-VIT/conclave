@@ -3221,6 +3221,7 @@ export default function MeetsClient({
       phase: entryPhase,
       media: {
         stream: localStream,
+        effects: shouldRunVideoEffects ? videoEffectsBridgeState : null,
         isMicOn: !isMuted,
         isCameraOn: !isCameraOff,
         toggleMic: () => void toggleMute(),
@@ -3244,8 +3245,10 @@ export default function MeetsClient({
       isMuted,
       localStream,
       setEntryAudioOnly,
+      shouldRunVideoEffects,
       toggleCamera,
       toggleMute,
+      videoEffectsBridgeState,
     ],
   );
 

@@ -15,13 +15,32 @@ vi.mock("@/lib/site-url", () => import("../src/lib/site-url"));
 vi.mock("@/lib/meeting-links", () => import("../src/lib/meeting-links"));
 vi.mock("@/lib/sfu-client-id", () => import("../src/lib/sfu-client-id"));
 vi.mock("@/app/lib/utils", () => import("../src/app/lib/utils"));
+const bridge = vi.hoisted(() => ({ running: 0, starts: 0, sources: [] as unknown[] }));
+vi.mock("../src/app/components/VideoEffectsBridge", async () => {
+  const { useEffect } = await import("react");
+  return {
+    default: ({ sourceStream }: { sourceStream: MediaStream | null }) => {
+      useEffect(() => {
+        bridge.running += 1;
+        bridge.starts += 1;
+        return () => {
+          bridge.running -= 1;
+        };
+      }, []);
+      useEffect(() => {
+        bridge.sources.push(sourceStream);
+      }, [sourceStream]);
+      return null;
+    },
+  };
+});
 vi.mock("next/dynamic", () => ({ default: lazy }));
 vi.mock("../src/app/lib/video-effects-lazy", () => ({
   prewarmVideoEffectsAssetsDeferred: () => Promise.resolve(),
 }));
 
 type Commit = NonNullable<ComponentProps<typeof JoinScreen>["onPrejoinMediaCommit"]>;
-type Setup = { isRoomLink?: boolean; isGuest?: boolean; notice?: SetupNotice };
+type Setup = { isRoomLink?: boolean; isGuest?: boolean; notice?: SetupNotice; isBlurred?: boolean };
 
 const ROOM = "kite-moss-pale";
 const JOINING: JoinCardPhase = { kind: "joining", action: "join" };
@@ -42,6 +61,7 @@ const EVERY_PHASE: JoinCardPhase[] = [
   { kind: "notFound" },
   FAILED,
 ];
+const BLURRED = { ...DEFAULT_VIDEO_EFFECTS, background: "blur" } as typeof DEFAULT_VIDEO_EFFECTS;
 const noop = () => {};
 
 let browser: Window;
@@ -104,10 +124,11 @@ afterEach(async () => {
   vi.clearAllMocks();
 });
 
-function Card({ isRoomLink = true, isGuest = false, notice }: Setup) {
+function Card({ isRoomLink = true, isGuest = false, notice, isBlurred = false }: Setup) {
   const [phase, changePhase] = useState<JoinCardPhase>(READY_TO_JOIN);
   const [media, changeMedia] = useState<MeetingMedia>({
     stream: null,
+    effects: null,
     isMicOn: false,
     isCameraOn: false,
     toggleMic,
@@ -158,7 +179,7 @@ function Card({ isRoomLink = true, isGuest = false, notice }: Setup) {
         onUserChange={noop}
         onIsAdminChange={setIsAdmin}
         setupNotice={notice}
-        videoEffects={DEFAULT_VIDEO_EFFECTS}
+        videoEffects={isBlurred ? BLURRED : DEFAULT_VIDEO_EFFECTS}
         onVideoEffectsChange={noop}
       />
     </Suspense>
@@ -355,8 +376,8 @@ describe("an invite code", () => {
 });
 
 describe("the camera and microphone on the card", () => {
-  const openBoth = async () => {
-    await open();
+  const openBoth = async (setup?: Setup) => {
+    await open(setup);
     await click("Turn on microphone");
     await click("Turn on camera");
     expect(getUserMedia).toHaveBeenCalledTimes(2);
@@ -396,6 +417,49 @@ describe("the camera and microphone on the card", () => {
     await setPhase(WAITING);
     expect(video.srcObject).toBe(before);
     expect(video.className).not.toContain("hidden");
+  });
+
+  it("run their effects once while waiting, and start them again when the camera comes back", async () => {
+    bridge.starts = 0;
+    await openBoth({ isBlurred: true });
+    await vi.waitFor(() => expect(bridge.running).toBe(1));
+    await click("Join");
+    await setPhase(WAITING);
+    const handed = committed();
+    const video = container.querySelector("video")!;
+    expect(bridge.running).toBe(1);
+
+    const effects = {
+      effectiveStream: new MediaStream(handed),
+      processedTrackVersion: 1,
+      processedTrackReady: false,
+      status: "running",
+      error: null,
+      debugStats: null,
+    } as NonNullable<MeetingMedia["effects"]>;
+    await setMeetingMedia({ effects });
+    expect(bridge.running).toBe(1);
+    expect(video.srcObject).not.toBe(effects.effectiveStream);
+
+    await setMeetingMedia({ effects: { ...effects, processedTrackReady: true } });
+    expect(bridge.running).toBe(0);
+    expect(video.srcObject).toBe(effects.effectiveStream);
+
+    await act(async () => returnCaptures(handed));
+    await setMeetingMedia({ stream: null, effects: null, isMicOn: false, isCameraOn: false });
+    await setPhase(DECLINED);
+    expect(bridge).toMatchObject({ running: 1, starts: 2 });
+  });
+
+  it("start their effects again when the entry stops before the meeting ran its own", async () => {
+    bridge.starts = 0;
+    await openBoth({ isBlurred: true });
+    await vi.waitFor(() => expect(bridge.running).toBe(1));
+    await click("Join");
+    const handed = committed();
+    await act(async () => returnCaptures(handed));
+    await setPhase(READY_TO_JOIN);
+    expect(bridge).toMatchObject({ running: 1, starts: 2 });
   });
 
   it("are switched by the meeting while it is being joined", async () => {

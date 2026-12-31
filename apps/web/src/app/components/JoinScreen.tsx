@@ -190,6 +190,7 @@ const PREJOIN_MEDIA_KINDS: readonly PrejoinMediaKind[] = ["audio", "video"];
 
 export type MeetingMedia = {
   stream: MediaStream | null;
+  effects: VideoEffectsBridgeState | null;
   isMicOn: boolean;
   isCameraOn: boolean;
   toggleMic: () => void;
@@ -441,8 +442,16 @@ function JoinScreen({
   const shouldDeferPreviewVideoEffectsPreload =
     useBandwidthHeavyPreloadDeferred();
   const shouldRunPreviewVideoEffects = activeVideoEffectsCount > 0;
-  const [videoEffectsBridgeState, setVideoEffectsBridgeState] =
+  const [ownEffects, setOwnEffects] =
     useState<VideoEffectsBridgeState>(VIDEO_EFFECTS_OFF_STATE);
+  const [handBacks, setHandBacks] = useState(0);
+  const [tookOverEffects, setTookOverEffects] = useState(false);
+  const meetingRunsEffects =
+    isEntering && (tookOverEffects || meetingMedia.effects?.processedTrackReady === true);
+  if (meetingRunsEffects !== tookOverEffects) setTookOverEffects(meetingRunsEffects);
+  const videoEffectsBridgeState = meetingRunsEffects
+    ? (meetingMedia.effects ?? VIDEO_EFFECTS_OFF_STATE)
+    : ownEffects;
   const processedPreviewStream = shouldRunPreviewVideoEffects
     ? videoEffectsBridgeState.effectiveStream
     : null;
@@ -608,9 +617,10 @@ function JoinScreen({
     replacePreviewTracks(PREJOIN_MEDIA_KINDS, []);
   });
   useEffect(() => onCapturesReleased(() => dropReleasedPreview()), []);
-  const takeBackPreview = useEffectEvent((tracks: MediaStreamTrack[]) =>
-    replacePreviewTracks(PREJOIN_MEDIA_KINDS, tracks),
-  );
+  const takeBackPreview = useEffectEvent((tracks: MediaStreamTrack[]) => {
+    setHandBacks((count) => count + 1);
+    replacePreviewTracks(PREJOIN_MEDIA_KINDS, tracks);
+  });
   useEffect(() => onCapturesReturned((tracks) => takeBackPreview(tracks)), []);
 
   const markUserMediaChoice = () => {
@@ -1700,12 +1710,13 @@ function JoinScreen({
         </div>
         {isRoutedRoom ? entryButton : null}
       </WideCard>
-      {shouldRunPreviewVideoEffects ? (
+      {shouldRunPreviewVideoEffects && !meetingRunsEffects ? (
         <VideoEffectsBridge
+          key={handBacks}
           sourceStream={localStream}
           effects={videoEffects}
           processedVideoTrackRef={processedPreviewTrackRef}
-          onStateChange={setVideoEffectsBridgeState}
+          onStateChange={setOwnEffects}
         />
       ) : null}
       {blockedDevices.length > 0 ? (
