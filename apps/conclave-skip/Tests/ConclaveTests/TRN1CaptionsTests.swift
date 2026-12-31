@@ -121,8 +121,8 @@ struct TRN1CaptionsTests {
         #expect(CaptionLinePolicy.trimmedTail(longWord).count == CaptionLinePolicy.maxCharacters)
     }
 
-    private func line(_ speaker: String, _ text: String, final: Bool = false) -> CaptionLine {
-        CaptionLinePolicy.line(from: segment(speaker + text, 1, speaker, text, final: final))
+    private func line(_ speaker: String, _ text: String, final: Bool = false, isNewest: Bool = true) -> CaptionLine {
+        CaptionLinePolicy.line(from: segment(speaker + text, 1, speaker, text, final: final), isNewest: isNewest)
     }
 
     private func liveFeed(_ clock: Clock) -> CaptionLineFeed {
@@ -166,7 +166,7 @@ struct TRN1CaptionsTests {
         #expect(feed.lines.map(\.isPlaceholder) == [true])
         #expect(hear(feed, clock, line("Avery", "ready?", final: true)) == ["Avery: ready?"])
         #expect(hear(feed, clock, line("Ben", "yes")) == ["Ben: yes"])
-        #expect(hear(feed, clock, line("Cai", "a late correction", final: true)) == ["Ben: yes"])
+        #expect(hear(feed, clock, line("Cai", "a late correction", final: true, isNewest: false)) == ["Ben: yes"])
         #expect(hear(feed, clock, line("Ben", "")) == ["Ben: yes"])
     }
 

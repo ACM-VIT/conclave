@@ -738,7 +738,11 @@ final class TranscriptState {
         let speaker = CaptionLinePolicy.speakerId(segment)
         if let shown = captionSequences[speaker], segment.sequence < shown { return }
         captionSequences[speaker] = segment.sequence
-        onCaptionChanged?(CaptionLinePolicy.line(from: segment))
+        var isNewest = true
+        for sequence in captionSequences.values {
+            if sequence > segment.sequence { isNewest = false }
+        }
+        onCaptionChanged?(CaptionLinePolicy.line(from: segment, isNewest: isNewest))
     }
 
     private func replaceCaptions(with segments: [TranscriptSegmentModel]) {

@@ -157,18 +157,20 @@ struct CaptionLine: Equatable, Identifiable {
     let speakerName: String
     let text: String
     let isFinal: Bool
+    let isNewest: Bool
     let updatedAtMillis: Double
 
     var id: String { speakerId }
 
     static func placeholder(atMillis: Double) -> CaptionLine {
-        CaptionLine(speakerId: "", speakerName: "", text: "", isFinal: true, updatedAtMillis: atMillis)
+        CaptionLine(speakerId: "", speakerName: "", text: "", isFinal: true, isNewest: true, updatedAtMillis: atMillis)
     }
 
     var isPlaceholder: Bool { text.isEmpty }
 
     func heard(atMillis: Double) -> CaptionLine {
-        CaptionLine(speakerId: speakerId, speakerName: speakerName, text: text, isFinal: isFinal, updatedAtMillis: atMillis)
+        CaptionLine(speakerId: speakerId, speakerName: speakerName, text: text, isFinal: isFinal, isNewest: isNewest,
+                    updatedAtMillis: atMillis)
     }
 }
 
@@ -207,9 +209,9 @@ enum CaptionLinePolicy {
         segment.speakerUserId.isEmpty ? segment.speakerDisplayName : segment.speakerUserId
     }
 
-    static func line(from segment: TranscriptSegmentModel) -> CaptionLine {
+    static func line(from segment: TranscriptSegmentModel, isNewest: Bool = true) -> CaptionLine {
         CaptionLine(speakerId: speakerId(segment), speakerName: segment.speakerDisplayName, text: trimmedTail(segment.text),
-                    isFinal: segment.isFinal, updatedAtMillis: 0.0)
+                    isFinal: segment.isFinal, isNewest: isNewest, updatedAtMillis: 0.0)
     }
 
     static func placing(_ next: CaptionLine, in lines: [CaptionLine]) -> [CaptionLine] {
@@ -226,7 +228,7 @@ enum CaptionLinePolicy {
             if !line.isFinal { talking.append(line) }
         }
         if hasPlace { return replaced }
-        if talking.count >= maxLines || (next.isFinal && !talking.isEmpty) { return lines }
+        if talking.count >= maxLines || (next.isFinal && !next.isNewest) { return lines }
         talking.append(next)
         return talking
     }

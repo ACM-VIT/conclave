@@ -109,5 +109,49 @@ struct CaptionOrderTests {
         finishes(1, "Cai", "a new topic")
         #expect(strip == ["Cai: a new topic."])
     }
+
+    @Test func aLateCorrectionNeverReplacesSomebodysNewerSentence() {
+        finishes(1, "Avery", "the duck is ready")
+        finishes(2, "Ben", "send it over")
+        finishes(1, "Avery", "the deck is ready")
+        #expect(strip == ["Ben: send it over."])
+        finishes(2, "Ben", "send it over today")
+        #expect(strip == ["Ben: send it over today."])
+        says(3, "Cai", "done")
+        finishes(2, "Ben", "send it over now")
+        #expect(strip == ["Cai: done"])
+        isSilent(forMillis: 6_000)
+        finishes(1, "Avery", "the decks are ready")
+        #expect(strip.isEmpty, "an older sentence does not come back to an empty strip")
+        finishes(3, "Cai", "done already")
+        #expect(strip == ["Cai: done already."])
+    }
+
+    @Test func aLateCorrectionAfterAReconnectStaysBehindNewerSentences() async throws {
+        finishes(1, "Avery", "the duck is ready")
+        try await reconnects(finished: [segment(1, "Avery", "the duck is ready", isFinal: true),
+                                        segment(2, "Ben", "send it over", isFinal: true)])
+        isSilent(forMillis: 6_000)
+        finishes(1, "Avery", "the deck is ready")
+        #expect(strip.isEmpty)
+    }
+
+    @Test func aCorrectionStillChangesTheLineThatIsShown() {
+        says(1, "Avery", "the duck")
+        says(2, "Ben", "wait")
+        finishes(1, "Avery", "the duck is ready")
+        finishes(1, "Avery", "the deck is ready")
+        #expect(strip == ["Avery: the deck is ready.", "Ben: wait"])
+    }
+
+    @Test func aShortSentenceOfAThirdPersonTakesThePlaceThatIsFree() {
+        says(1, "Avery", "the deck")
+        says(2, "Ben", "wait")
+        says(3, "Cai", "one")
+        #expect(strip == ["Avery: the deck", "Ben: wait"])
+        finishes(2, "Ben", "wait a moment")
+        finishes(3, "Cai", "one question")
+        #expect(strip == ["Avery: the deck", "Cai: one question."])
+    }
 }
 #endif

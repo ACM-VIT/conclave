@@ -729,7 +729,7 @@ enum StageFixtureScript {
     }
 
     static func captionLine(_ speaker: String, _ text: String, isFinal: Bool) -> CaptionLine {
-        CaptionLine(speakerId: speaker, speakerName: speaker, text: text, isFinal: isFinal, updatedAtMillis: 0.0)
+        CaptionLine(speakerId: speaker, speakerName: speaker, text: text, isFinal: isFinal, isNewest: true, updatedAtMillis: 0.0)
     }
 
     static let rolesSweepStepCount = 5
