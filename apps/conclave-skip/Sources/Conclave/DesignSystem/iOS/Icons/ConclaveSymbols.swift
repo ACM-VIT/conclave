@@ -1,4 +1,4 @@
-// Profile material-rounded-24-absolute-v1; manifest SHA256 6c20ec503a79f9d2a18871028721082e9f7fc975e97f56684a3078799118f967; generator SHA256 d8a41583ef87f0c4147f06eb01d14b2a8a0f4ad038421e6b098f39b241d25510.
+// Profile material-rounded-24-absolute-v1; manifest SHA256 6c20ec503a79f9d2a18871028721082e9f7fc975e97f56684a3078799118f967; generator SHA256 150679f86d787b7b10e8c0441e163a4bf85d4038408c1722dc1967cc2416c280.
 #if os(iOS) && !SKIP
 enum ConclaveSymbols {
     static let arrowTriangle2CirclepathCamera: String = "arrow.triangle.2.circlepath.camera"
