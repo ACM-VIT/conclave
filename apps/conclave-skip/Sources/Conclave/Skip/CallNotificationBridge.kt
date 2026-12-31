@@ -111,6 +111,7 @@ object CallNotificationBridge {
 
     private fun stop() {
         startGate.reset()
+        CallForegroundService.stopIsOnItsWay()
         val ctx = context()
         val intent = Intent(ctx, CallForegroundService::class.java).apply {
             action = CallForegroundService.ACTION_STOP

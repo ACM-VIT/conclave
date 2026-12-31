@@ -215,6 +215,33 @@ class CallNotificationLaneTests {
     }
 
     @Test
+    fun aNewCallQueuesBehindTheStopOfTheOldOne() {
+        useThisTestsContext()
+        val presence = CallPresence()
+        fun apply(callSession: Int, phase: MeetingPhaseKind, muted: Boolean = true) =
+            presence.apply(CallPresenceInputs.make(callSession = callSession, sessionPhase = phase, isMuted = muted))
+        apply(1, MeetingPhaseKind.entering)
+        apply(1, MeetingPhaseKind.inCall)
+        presence.adapters = CallNotificationBridge.presenceAdapters(presence)
+
+        apply(1, MeetingPhaseKind.home)
+        val stop = shadowOf(context).nextStartedService
+        assertEquals(CallForegroundService.ACTION_STOP, stop?.action)
+        apply(2, MeetingPhaseKind.entering)
+        apply(2, MeetingPhaseKind.inCall, muted = false)
+
+        val queued = generateSequence { shadowOf(context).nextStartedService }.toList()
+        assertTrue("the new call never reached the service queue", queued.isNotEmpty())
+        (listOf(stop) + queued).forEach { service.onStartCommand(it, 0, 1) }
+        shadowOf(Looper.getMainLooper()).idle()
+        lane.drain()
+
+        assertEquals(true, CallForegroundService.isRunning)
+        assertEquals(false, CallForegroundService.lastModel?.isMuted)
+        assertNotNull(posted())
+    }
+
+    @Test
     fun aMutePressThatArrivesAfterTheCallEndedDoesNotBringTheServiceBack() {
         assertTrue(CallForegroundService.updateRunning(model(muted = false), fixtureOnly = false))
         service.onStartCommand(Intent(CallForegroundService.ACTION_STOP), 0, 1)
