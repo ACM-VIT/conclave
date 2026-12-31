@@ -9,6 +9,7 @@ import {
   SANDBOXED_ROUTE_HEADERS,
   SANDBOXED_ROUTE_SOURCES,
 } from "./src/lib/security-headers";
+import { FAVICON_URL } from "./src/lib/site-icons";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const workspaceRoot = path.resolve(currentDir, "../..");
@@ -107,7 +108,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: "/favicon.ico",
-        destination: "/favicon.svg",
+        destination: FAVICON_URL,
         permanent: true,
       },
     ];
