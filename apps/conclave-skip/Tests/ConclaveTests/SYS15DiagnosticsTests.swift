@@ -51,7 +51,7 @@ struct SYS15DiagnosticsTests {
                          endReason: CallEndReason = .none, revision: Int = 1) -> CallPresenceSnapshot {
         CallPresenceSnapshot(
             revision: revision, presenceSession: callSession, callSession: callSession, phase: phase,
-            title: "lily-zoro-iris", roomId: "lily-zoro-iris", joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: false,
+            title: "lily-zoro-iris", roomId: "lily-zoro-iris", joinedAtMillis: 1_000, isMuted: isMuted, isCameraOn: false, isAudioOnly: false,
             isPresenting: false, isAttendee: false, surface: .none, surfaceStatus: surfaceStatus, interruption: interruption,
             pip: .eligible, isInPictureInPicture: isInPip, pipTarget: nil, keepsScreenAwake: true, proximityArmed: false,
             cameraContinuesInBackground: false, endReason: endReason

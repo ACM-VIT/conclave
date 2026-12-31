@@ -9761,6 +9761,7 @@ final class MeetingViewModel {
             isWebinarAttendee: session.isWebinarAttendee,
             isMuted: state.isMuted,
             isCameraOff: state.isCameraOff,
+            isAudioOnly: state.isAudioOnlyMode,
             isScreenSharing: state.isScreenSharing,
             joinedAtMillis: presenceJoinedAtMillis,
             isMicrophonePending: isMuteToggleInFlight,
@@ -10425,6 +10426,7 @@ final class MeetingViewModel {
         CallSessionCoordinator.shared.unregister(self)
         CallScreenAwake.setActive(false)
         isPipStashed = false
+        endPipStart()
         isCameraSuspendedForHold = false
         cameraHoldRevision += 1
         cameraHoldGeneration += 1

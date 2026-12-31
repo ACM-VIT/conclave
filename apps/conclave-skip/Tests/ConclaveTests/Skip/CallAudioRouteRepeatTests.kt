@@ -29,6 +29,7 @@ class CountingAudioManager : ShadowAudioManager() {
     var refused: AudioDeviceInfo? = null
     var refusalMillis = 0L
     var saysNoAtOnce = false
+    var landingMillis = 0L
     var now: AudioDeviceInfo? = null
         private set
 
@@ -53,11 +54,18 @@ class CountingAudioManager : ShadowAudioManager() {
             if (saysNoAtOnce) return false
             val before = now
             Handler(Looper.getMainLooper()).postDelayed({ callOnCommunicationDeviceChangedListeners(before) }, refusalMillis)
+        } else if (landingMillis > 0 && now !== device) {
+            val order = requested.size
+            Handler(Looper.getMainLooper()).postDelayed({ if (order == requested.size) land(device) }, landingMillis)
         } else if (now !== device) {
-            now = device
-            callOnCommunicationDeviceChangedListeners(device)
+            land(device)
         }
         return true
+    }
+
+    private fun land(device: AudioDeviceInfo) {
+        now = device
+        callOnCommunicationDeviceChangedListeners(device)
     }
 
     @Implementation
@@ -128,6 +136,25 @@ class CallAudioRouteRepeatTests {
 
         assertEquals(1, afterJoin)
         assertEquals(1, audio.requested.size - afterJoin)
+    }
+
+    @Test
+    fun theSpeakerPickedRightAfterAHeadsetStays() = assertTheSpeakerStays(waitMillis = 0)
+
+    @Test
+    fun theSpeakerPickedWhileTheHeadsetIsConnectingStays() = assertTheSpeakerStays(waitMillis = 100)
+
+    private fun assertTheSpeakerStays(waitMillis: Long) {
+        audio.startOn(speaker)
+        join(speaker, phone)
+        audio.landingMillis = 500
+        media.selectAudioOutput("out:1")
+        if (waitMillis > 0) shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(waitMillis))
+        media.selectAudioOutput("out:2")
+        pass(seconds = 60)
+
+        assertTrue(audio.now === speaker)
+        assertEquals("out:2", field("selectedAudioOutputDeviceId").get(media))
     }
 
     @Test

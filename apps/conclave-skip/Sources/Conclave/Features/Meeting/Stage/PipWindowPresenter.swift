@@ -112,8 +112,8 @@ final class PipWindowPresenter {
         onTargetsChanged?()
     }
 
-    func pictureReady(slotId: String) {
-        if next.isEmpty || next.slotId != slotId { return }
+    func pictureReady(slotId: String, videoKey: String) {
+        if next.isEmpty || next.slotId != slotId || nextVideoKey != videoKey { return }
         show(next)
     }
 

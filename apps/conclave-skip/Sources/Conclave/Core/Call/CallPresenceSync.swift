@@ -214,6 +214,7 @@ final class CallPresence {
             joinedAtMillis: joinedAtMillis,
             isMuted: inputs.isMuted,
             isCameraOn: isCameraOn,
+            isAudioOnly: inputs.isAudioOnly,
             isPresenting: inputs.isScreenSharing,
             isAttendee: inputs.isWebinarAttendee,
             surface: surface,
