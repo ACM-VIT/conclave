@@ -10,8 +10,8 @@ let package = Package(
         .library(name: "Conclave", type: .dynamic, targets: ["Conclave"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/skiptools/skip.git", from: "1.9.27"),
-        .package(url: "https://github.com/skiptools/skip-ui.git", from: "1.69.3"),
+        .package(url: "https://github.com/skiptools/skip.git", from: "1.9.29"),
+        .package(url: "https://github.com/skiptools/skip-ui.git", from: "1.69.9"),
         .package(url: "https://github.com/skiptools/skip-model.git", from: "1.9.1"),
         .package(url: "https://github.com/skiptools/skip-kit.git", from: "1.1.7"),
         .package(url: "https://github.com/google/GoogleSignIn-iOS", from: "10.1.0"),

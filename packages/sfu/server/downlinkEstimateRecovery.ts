@@ -1,6 +1,7 @@
 import type {
   Consumer,
   ConsumerLayers,
+  Producer,
   WebRtcTransport,
 } from "mediasoup/types";
 import { Logger } from "../utilities/loggers.js";
@@ -38,6 +39,8 @@ const pause = (ms: number): Promise<void> =>
     setTimeout(resolve, ms).unref();
   });
 
+type FindProducer = (producerId: string) => Producer | null;
+
 const highestSentStream = (camera: Consumer): number =>
   camera.score.producerScores.reduce(
     (highest, score, stream) => (score > 0 ? stream : highest),
@@ -48,19 +51,32 @@ type SentLayers = Readonly<Record<string, number>>;
 
 const sentLayersReadings = new Map<string, Promise<SentLayers>>();
 
-const readSentLayers = (
-  camera: Consumer,
+const measureSentLayers = async (
+  producer: Producer,
   measuredStream: number,
 ): Promise<SentLayers> => {
-  const key = `${camera.producerId} ${measuredStream}`;
+  const encodings = producer.rtpParameters.encodings ?? [];
+  const measured = encodings[measuredStream];
+  const stats = await producer.getStats();
+  const stream = stats
+    .filter((stat) => stat.type === "inbound-rtp")
+    .find(
+      ({ ssrc, rid }) =>
+        encodings.length === 1 ||
+        ssrc === measured?.ssrc ||
+        (rid !== undefined && rid === measured?.rid),
+    );
+  return stream?.recvBitrateByLayer ?? {};
+};
+
+const readSentLayers = (
+  producer: Producer,
+  measuredStream: number,
+): Promise<SentLayers> => {
+  const key = `${producer.id} ${measuredStream}`;
   const shared = sentLayersReadings.get(key);
   if (shared) return shared;
-  const reading = camera
-    .getStats()
-    .then(
-      (stats) =>
-        stats.find((stat) => "bitrateByLayer" in stat)?.bitrateByLayer ?? {},
-    );
+  const reading = measureSentLayers(producer, measuredStream);
   const forget = () => {
     if (sentLayersReadings.get(key) === reading) sentLayersReadings.delete(key);
   };
@@ -73,6 +89,7 @@ const readSentLayers = (
 const isMoreSentThanArrives = async (
   camera: Consumer,
   arriving: ConsumerLayers,
+  findProducer: FindProducer,
 ): Promise<boolean> => {
   const { spatialLayer, temporalLayer = 0 } = arriving;
   const preferredSpatial = camera.preferredLayers?.spatialLayer ?? Infinity;
@@ -86,8 +103,10 @@ const isMoreSentThanArrives = async (
     return false;
   }
   const arrivingSpatial = camera.type === "svc" ? spatialLayer : 0;
+  const producer = findProducer(camera.producerId);
+  if (!producer) return false;
   const sent = await readSentLayers(
-    camera,
+    producer,
     camera.type === "simulcast" ? spatialLayer : 0,
   );
   return Object.entries(sent).some(([layer, bitrate]) => {
@@ -103,6 +122,7 @@ const isMoreSentThanArrives = async (
 
 const readCameraDelivery = async (
   cameras: Iterable<Consumer>,
+  findProducer: FindProducer,
 ): Promise<CameraDelivery> => {
   let wantsAny = false;
   let anyArrives = false;
@@ -113,7 +133,10 @@ const readCameraDelivery = async (
     wantsAny = true;
     const arriving = camera.currentLayers;
     if (arriving) anyArrives = true;
-    if (!arriving || (await isMoreSentThanArrives(camera, arriving))) {
+    if (
+      !arriving ||
+      (await isMoreSentThanArrives(camera, arriving, findProducer))
+    ) {
       allComplete = false;
     }
   }
@@ -124,6 +147,7 @@ const readCameraDelivery = async (
 
 export const recoverStuckDownlinkEstimate = (
   transport: WebRtcTransport,
+  findProducer: FindProducer,
 ): void => {
   const cameras = new Set<Consumer>();
   let limit = 0;
@@ -136,11 +160,11 @@ export const recoverStuckDownlinkEstimate = (
     (transport.iceState === "connected" || transport.iceState === "completed");
 
   const readEstimate = async (): Promise<number> => {
-    const [stats] = await transport.getStats();
-    if (!stats?.availableOutgoingBitrate) {
-      throw new Error("no bandwidth estimate");
-    }
-    return stats.availableOutgoingBitrate;
+    const stats = await transport.getStats();
+    const estimate = stats.find((stat) => stat.type === "transport")
+      ?.availableOutgoingBitrate;
+    if (!estimate) throw new Error("no bandwidth estimate");
+    return estimate;
   };
 
   const setLimit = async (bitrate: number): Promise<void> => {
@@ -205,7 +229,7 @@ export const recoverStuckDownlinkEstimate = (
 
   const check = async (): Promise<void> => {
     if (!isConnected()) return;
-    const delivery = await readCameraDelivery(cameras);
+    const delivery = await readCameraDelivery(cameras, findProducer);
     if (delivery === "none-wanted" || delivery === "complete") {
       still = null;
       if (delivery === "complete" && limit > 0) await setLimit(0);

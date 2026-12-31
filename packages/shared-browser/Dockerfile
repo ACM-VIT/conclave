@@ -2,7 +2,7 @@ FROM node:22.24.0-trixie-slim
 
 WORKDIR /app
 ENV pnpm_config_node_linker=isolated
-RUN npm install --global pnpm@12.30.1
+RUN npm install --global pnpm@12.31.0
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches

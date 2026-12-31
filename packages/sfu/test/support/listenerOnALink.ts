@@ -275,12 +275,10 @@ const connectListener = async (closers: (() => void)[]) => {
   const listenInfo = { protocol: "udp", ip: LOOPBACK } as const;
   const upload = await router.createPlainTransport({
     listenInfo,
-    rtcpMux: true,
     comedia: true,
   });
   const download = await router.createPlainTransport({
     listenInfo,
-    rtcpMux: true,
     initialAvailableOutgoingBitrate: 4_000_000,
   });
   const speaker = createSocket("udp4");
@@ -368,6 +366,7 @@ const connectListener = async (closers: (() => void)[]) => {
     clientId: "client",
     workerPid: null,
   });
+  room.addSystemProducer(videoProducer, "speaker", "webcam");
   await room.createWebRtcTransport("consumer");
   const rtpCapabilities = receiveCapabilities(router);
   const audio = await download.consume({
