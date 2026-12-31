@@ -56,6 +56,11 @@ internal fun stageViewportFrom(
     )
 }
 
+private class FloatedSize {
+    var width = 0.0
+    var height = 0.0
+}
+
 @Composable
 internal fun StageCanvas(stage: StagePresenter, renderers: StageRenderers, chrome: StageChromeVisibilityState, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
@@ -77,17 +82,33 @@ internal fun StageCanvas(stage: StagePresenter, renderers: StageRenderers, chrom
         )
 
         val inPip = PipController.inPipMode
-        val pipSlotId = stage.pipTarget.slotId
+        val shown = stage.pip.shown
+        val next = stage.pip.next
+        val isGroup = stage.pip.isGroup
+        val shownRatio = if (inPip) { stage.frameSizes.revision; stage.frameSizes.size(shown.slotId).ratio } else 0.0
 
-        SideEffect { if (!inPip) stage.setViewport(viewport) }
-        val snapshot = stage.layout
-        val frames = remember(snapshot, viewport, inPip, pipSlotId) {
+        val floated = remember { FloatedSize() }
+        SideEffect {
             if (inPip) {
-                PipStageLayoutPolicy.frames(targetSlotId = pipSlotId, width = maxWidth.value.toDouble(), height = maxHeight.value.toDouble())
+                floated.width = viewport.width
+                floated.height = viewport.height
+            } else if (viewport.width != floated.width || viewport.height != floated.height) {
+                stage.setViewport(viewport)
+            }
+        }
+        val snapshot = stage.layout
+        val slots = remember(snapshot, inPip, shown, next) {
+            if (inPip) PipStageLayoutPolicy.slots(snapshot.slots, shown = shown, next = next) else snapshot.slots
+        }
+        val frames = remember(snapshot, viewport, inPip, shown, next, isGroup, shownRatio) {
+            if (inPip) {
+                PipStageLayoutPolicy.frames(shown = shown, next = next, isGroup = isGroup, shownRatio = shownRatio,
+                    width = maxWidth.value.toDouble(), height = maxHeight.value.toDouble())
             } else {
                 StageLayoutPolicy.frames(viewport = viewport, kind = snapshot.kind, slots = snapshot.slots, selfCorner = snapshot.selfCorner)
             }
         }
+        if (inPip) PipNextPicture(stage)
         val seeds = remember(snapshot) { snapshot.overflowSeeds.toList() }
         Layout(
             modifier = Modifier.fillMaxSize().pointerInput(Unit) {
@@ -100,7 +121,7 @@ internal fun StageCanvas(stage: StagePresenter, renderers: StageRenderers, chrom
             content = {
 
                 CompositionLocalProvider(LocalStageChromeVisibility provides chrome, LocalStageViewport provides viewport) {
-                    for (slot in snapshot.slots) {
+                    for (slot in slots) {
                         key(slot.id) {
                             StageCanvasSlot(slot, stage, renderers, snapshot.overflowCount, seeds, viewport, inPip, Modifier.layoutId(slot.id))
                         }

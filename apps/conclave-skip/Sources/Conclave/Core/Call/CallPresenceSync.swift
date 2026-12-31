@@ -102,7 +102,7 @@ final class CallPresence {
                 interruption = .none
                 recompute()
             }
-        case .mute, .unmute, .leave, .returnToCall:
+        case .mute, .unmute, .cameraOn, .cameraOff, .leave, .returnToCall:
             break
         }
         onCommand?(command)

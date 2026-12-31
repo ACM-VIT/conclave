@@ -1,4 +1,5 @@
 #if os(iOS) && !SKIP
+import Accelerate
 import AVFoundation
 import CoreMedia
 import CoreVideo
@@ -10,7 +11,12 @@ import WebRTC
 
 final class SampleBufferVideoCallView: UIView {
     let displayLayer = AVSampleBufferDisplayLayer()
+    private let canvas = UIView()
+    private let canvasWidth = 480.0
     private var rotationDegrees = 0
+    private var isMirrored = false
+    private var fitsWholeFrame = false
+    private var pictureRatio = 0.0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -19,36 +25,63 @@ final class SampleBufferVideoCallView: UIView {
         accessibilityIgnoresInvertColors = true
         clipsToBounds = true
         displayLayer.videoGravity = .resizeAspectFill
-        layer.addSublayer(displayLayer)
+        canvas.layer.addSublayer(displayLayer)
+        addSubview(canvas)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        isUserInteractionEnabled = false
-        clipsToBounds = true
-        displayLayer.videoGravity = .resizeAspectFill
-        layer.addSublayer(displayLayer)
+        fatalError()
     }
 
     func setFitsWholeFrame(_ fits: Bool) {
-        let gravity: AVLayerVideoGravity = fits ? .resizeAspect : .resizeAspectFill
-        if displayLayer.videoGravity != gravity { displayLayer.videoGravity = gravity }
+        if fits == fitsWholeFrame { return }
+        fitsWholeFrame = fits
+        displayLayer.videoGravity = fits ? .resizeAspect : .resizeAspectFill
+        setNeedsLayout()
+    }
+
+    func setPictureRatio(_ ratio: Double) {
+        if ratio == pictureRatio { return }
+        pictureRatio = ratio
+        setNeedsLayout()
     }
 
     func apply(rotationDegrees degrees: Int) {
         if degrees == rotationDegrees { return }
         rotationDegrees = degrees
-        setNeedsLayout()
+        placeDisplayLayer()
+    }
+
+    func setMirrored(_ mirrored: Bool) {
+        if mirrored == isMirrored { return }
+        isMirrored = mirrored
+        layer.setAffineTransform(mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity)
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let ratio = pictureRatio > 0 ? pictureRatio : bounds.width / bounds.height
+        let size = CGSize(width: canvasWidth, height: canvasWidth / ratio)
+        if canvas.bounds.size != size {
+            UIView.performWithoutAnimation { canvas.bounds = CGRect(origin: .zero, size: size) }
+            placeDisplayLayer()
+        }
+        let across = bounds.width / size.width
+        let down = bounds.height / size.height
+        let scale = fitsWholeFrame ? min(across, down) : max(across, down)
+        canvas.center = CGPoint(x: bounds.midX, y: bounds.midY)
+        canvas.transform = CGAffineTransform(scaleX: scale, y: scale)
+    }
+
+    private func placeDisplayLayer() {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         let quarterTurned = rotationDegrees == 90 || rotationDegrees == 270
-        let size = quarterTurned ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
-        displayLayer.bounds = CGRect(origin: .zero, size: size)
-        displayLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        let size = canvas.bounds.size
+        displayLayer.bounds = CGRect(origin: .zero, size: quarterTurned ? CGSize(width: size.height, height: size.width) : size)
+        displayLayer.position = CGPoint(x: canvas.bounds.midX, y: canvas.bounds.midY)
         displayLayer.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(rotationDegrees) * .pi / 180.0))
         CATransaction.commit()
     }
@@ -71,6 +104,10 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
     private var rotationDegrees = 0
     private var renderedCount = 0
     private var droppedCount = 0
+    private var reportedSize = CGSize.zero
+    private var round = 0
+
+    var onPicture: (@MainActor (CGSize) -> Void)? = nil
 
     @MainActor
     init(view: SampleBufferVideoCallView) {
@@ -87,6 +124,21 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
 
     func setSize(_ size: CGSize) {
 
+    }
+
+    func startOver() {
+        lock.lock()
+        reportedSize = .zero
+        round += 1
+        lock.unlock()
+    }
+
+    @MainActor
+    private func report(_ size: CGSize, drawnIn: Int) {
+        lock.lock()
+        let isCurrent = drawnIn == round
+        lock.unlock()
+        if isCurrent { onPicture?(size) }
     }
 
     func renderFrame(_ frame: RTCVideoFrame?) {
@@ -109,6 +161,15 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
             let target = view
             DispatchQueue.main.async { [weak target] in
                 MainActor.assumeIsolated { target?.apply(rotationDegrees: degrees) }
+            }
+        }
+        let quarterTurned = degrees == 90 || degrees == 270
+        let size = CGSize(width: Int(quarterTurned ? frame.height : frame.width), height: Int(quarterTurned ? frame.width : frame.height))
+        if size != reportedSize {
+            reportedSize = size
+            let drawnIn = round
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.report(size, drawnIn: drawnIn) }
             }
         }
     }
@@ -134,24 +195,21 @@ final class PipSampleBufferRenderer: NSObject, RTCVideoRenderer {
         let lumaStride = CVPixelBufferGetBytesPerRowOfPlane(target, 0)
         let chromaStride = CVPixelBufferGetBytesPerRowOfPlane(target, 1)
         let luma = lumaBase.assumingMemoryBound(to: UInt8.self)
-        let chroma = chromaBase.assumingMemoryBound(to: UInt8.self)
         let sourceLumaStride = Int(source.strideY)
         for row in 0..<height {
             memcpy(luma + row * lumaStride, source.dataY + row * sourceLumaStride, width)
         }
-        let chromaWidth = Int(source.chromaWidth)
-        let chromaHeight = Int(source.chromaHeight)
-        let strideU = Int(source.strideU)
-        let strideV = Int(source.strideV)
-        for row in 0..<chromaHeight {
-            let u = source.dataU + row * strideU
-            let v = source.dataV + row * strideV
-            let line = chroma + row * chromaStride
-            for column in 0..<chromaWidth {
-                line[2 * column] = u[column]
-                line[2 * column + 1] = v[column]
-            }
+        let chroma = [(source.dataU, source.strideU), (source.dataV, source.strideV)].map { data, stride in
+            vImage_Buffer(data: UnsafeMutableRawPointer(mutating: data), height: vImagePixelCount(source.chromaHeight),
+                          width: vImagePixelCount(source.chromaWidth), rowBytes: Int(stride))
         }
+        let status = chroma.withUnsafeBufferPointer { planes in
+            var from: [UnsafePointer<vImage_Buffer>?] = planes.indices.map { index in planes.baseAddress.map { $0 + index } }
+            var to: [UnsafeMutableRawPointer?] = [chromaBase, chromaBase + 1]
+            return vImageConvert_PlanarToChunky8(&from, &to, 2, 2, vImagePixelCount(source.chromaWidth), vImagePixelCount(source.chromaHeight),
+                                                 chromaStride, vImage_Flags(kvImageDoNotTile))
+        }
+        guard status == kvImageNoError else { return nil }
         return target
     }
 

@@ -10,6 +10,12 @@ import UIKit
 final class CallKitManager: NSObject, CallProviding {
     static let shared = CallKitManager()
 
+    #if targetEnvironment(simulator)
+    private static let hasSystemCallScreen = false
+    #else
+    private static let hasSystemCallScreen = true
+    #endif
+
     private let provider: CXProvider
     private let callController = CXCallController()
     private let muteActions = CallKitMuteActionRouter()
@@ -34,6 +40,10 @@ final class CallKitManager: NSObject, CallProviding {
     }
 
     func requestStart(uuid: UUID, handle: String, isVideo: Bool, completion: @escaping (Bool) -> Void) {
+        guard Self.hasSystemCallScreen else {
+            Task { @MainActor in completion(false) }
+            return
+        }
         let startCallAction = CXStartCallAction(call: uuid, handle: CXHandle(type: .generic, value: handle))
         startCallAction.isVideo = isVideo
         callController.request(CXTransaction(action: startCallAction)) { error in

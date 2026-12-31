@@ -8,6 +8,17 @@ internal enum class StageVideoBacking {
     Texture,
 }
 
+internal class KeptVideoBacking {
+    private var kept: StageVideoBacking? = null
+
+    fun backing(onStage: StageVideoBacking, isFloating: Boolean): StageVideoBacking {
+        val current = kept
+        if (isFloating && current != null) return current
+        kept = onStage
+        return onStage
+    }
+}
+
 internal object StageVideoBackingPolicy {
     fun backing(role: StageSlotRole, hasRail: Boolean, fadesWithChrome: Boolean): StageVideoBacking = when (role) {
         StageSlotRole.grid, StageSlotRole.gridWide, StageSlotRole.spotlightMain, StageSlotRole.programFeed ->

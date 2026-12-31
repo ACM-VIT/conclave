@@ -32,12 +32,15 @@ struct PipTargetFrame: Equatable {
     let bottom: Double
     let videoWidth: Int
     let videoHeight: Int
+    var isGroup: Bool = false
 
     var hasBounds: Bool { right > left && bottom > top }
 
     var hasVideoSize: Bool { videoWidth > 0 && videoHeight > 0 }
 
     var isShare: Bool { slotId.hasPrefix("share:") }
+
+    var showsWholePicture: Bool { isShare || slotId == StageSlot.activityId }
 }
 
 enum CameraContinuityPolicy {
@@ -125,7 +128,7 @@ struct CallPresenceSnapshot: Equatable {
 }
 
 enum SystemCallCommandKind: String, CaseIterable, Equatable {
-    case mute, unmute, leave, hold, resume, returnToCall
+    case mute, unmute, cameraOn, cameraOff, leave, hold, resume, returnToCall
 }
 
 enum SystemCallSource: String, CaseIterable, Equatable {
@@ -247,6 +250,13 @@ enum SystemCallCommandPolicy {
 
             if isMicrophonePending { return .duplicate }
             return .dispatched
+        case .cameraOn:
+            if snapshot.isCameraOn { return .alreadyInEffect }
+            if snapshot.isAttendee || (phase != .live && phase != .recovering) { return .unavailable }
+            return .dispatched
+        case .cameraOff:
+            if !snapshot.isCameraOn { return .alreadyInEffect }
+            return CallPresencePhasePolicy.isCallInProgress(phase) ? .dispatched : .unavailable
         case .leave:
             if phase == .idle || phase == .ending { return .alreadyInEffect }
             return .dispatched

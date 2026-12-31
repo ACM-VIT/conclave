@@ -88,8 +88,11 @@ final class WebRTCClient {
         connectionQuality: ConnectionQuality,
         videoQuality: VideoQuality,
         receiveVideo: Bool,
+        pausesUnseen: Bool = false,
         dataSaver: Bool = false
     ) async {
+        testLastPausesUnseen = pausesUnseen
+        testLastReceiveVideo = receiveVideo
         testLastReceiveDataSaver = dataSaver
         testBandwidthPolicyCalls += 1
         testLastFocusedUserIds = focusedUserIds
@@ -331,6 +334,8 @@ final class WebRTCClient {
     func playTestTone() { }
 
     private(set) var testLastReceiveDataSaver = false
+    private(set) var testLastPausesUnseen = false
+    private(set) var testLastReceiveVideo = true
     private(set) var testBandwidthPolicyCalls = 0
     private(set) var testLastFocusedUserIds: Set<String> = []
     private(set) var testLastVisibleUserIds: Set<String> = []

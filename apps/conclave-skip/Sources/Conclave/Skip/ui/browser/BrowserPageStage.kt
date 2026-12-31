@@ -75,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
@@ -92,7 +93,7 @@ internal fun BrowserPageStage(page: BrowserPagePresenter, onShowVideo: () -> Uni
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     SideEffect { page.onTapped = onTapped }
     val isInPip = PipController.inPipMode
-    val isSeen = !isInPip && !LocalIsStageCovered.current
+    val isSeen = if (isInPip) !PipController.isStashed else !LocalIsStageCovered.current
     DisposableEffect(page, lifecycle, isSeen) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_START) page.setOnScreen(isSeen)
@@ -111,13 +112,17 @@ internal fun BrowserPageStage(page: BrowserPagePresenter, onShowVideo: () -> Uni
         hadKeyboard = isKeyboardUp
     }
     var roomBelow by remember { mutableIntStateOf(0) }
+    var area by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(area, isInPip) {
+        if (!isInPip) page.setStage(width = area.width.toDouble() / density, height = area.height.toDouble() / density)
+    }
     Column(Modifier.fillMaxSize()) {
-        BrowserPageBar(page, model, onShowVideo)
-        HorizontalDivider(color = LocalConclaveExtendedColors.current.border)
+        if (!isInPip) {
+            BrowserPageBar(page, model, onShowVideo)
+            HorizontalDivider(color = LocalConclaveExtendedColors.current.border)
+        }
         Box(
-            Modifier.weight(1f).fillMaxWidth().onSizeChanged { size ->
-                page.setStage(width = size.width.toDouble() / density, height = size.height.toDouble() / density)
-            }.onGloballyPositioned { area ->
+            Modifier.weight(1f).fillMaxWidth().onSizeChanged { size -> area = size }.onGloballyPositioned { area ->
                 val bottom = area.positionInRoot().y.roundToInt() + area.size.height
                 roomBelow = (area.findRootCoordinates().size.height - bottom).coerceAtLeast(0)
             }.consumeWindowInsets(WindowInsets(bottom = roomBelow))
@@ -367,7 +372,7 @@ private fun BrowserPageArea(page: BrowserPagePresenter, model: BrowserPageModel,
         } else if (isCovered) {
             ActivityLoadingBlock(notice ?: "", "browser.loading")
         }
-        val chip = browserPageChip(page, model)
+        val chip = if (PipController.inPipMode) null else browserPageChip(page, model)
         if (chip != null) {
             Box(Modifier.align(Alignment.TopStart).padding(10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
                 ConclaveStageChip(title = chip, identifier = "browser.chip",

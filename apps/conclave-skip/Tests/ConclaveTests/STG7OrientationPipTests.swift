@@ -28,7 +28,7 @@ struct STG7OrientationPipTests {
     static let roster = [person("you", local: true, serial: 0), person("r1", cameraOn: false, serial: 1),
                          person("r2", serial: 2), person("r3", serial: 3)]
 
-    @Test func pipTargetFollowsTheContentOrderAndNeverPicksYou() {
+    @Test func pipTargetFollowsTheContentOrderAndPicksYouOnlyWhenYouAreAlone() {
 
         let sharing = [Self.person("you", local: true, serial: 0), Self.person("r1", serial: 1, sharing: true), Self.person("r2", serial: 2)]
         let share = PipTargetPolicy.choose(inputs: Self.inputs(sharing, share: "r1", pinned: "r2"), layout: Self.layout(pinned: "r2"))
@@ -50,7 +50,8 @@ struct STG7OrientationPipTests {
                                           layout: Self.layout(pinned: "you", featured: "you"))
         #expect(mine.userId == "r2" && !mine.isShare)
         let alone = PipTargetPolicy.choose(inputs: Self.inputs([Self.person("you", local: true, serial: 0)]), layout: Self.layout())
-        #expect(alone == PipTargetChoice.none && alone.isEmpty)
+        #expect(alone == PipTargetChoice(slotId: "p:you", userId: "you", isShare: false, isLocal: true))
+        #expect(PipTargetPolicy.choose(inputs: Self.inputs([]), layout: Self.layout()).isEmpty)
 
         let leaving = [Self.person("you", local: true, serial: 0),
                        StageParticipantInput.make(userId: "r1", isCameraOff: false, isLeaving: true, joinSerial: 1, videoKey: "probe:r1"),
@@ -61,27 +62,21 @@ struct STG7OrientationPipTests {
         #expect(attendee.userId == "r3")
     }
 
-    @Test func pipFollowsTheLastRemoteSpeakerEvenWithTheCameraOff() {
+    @Test func aPersonWhoKeepsTalkingFillsTheWindowEvenWithTheCameraOff() {
         let stage = StagePresenter(shell: MeetingShellPresenter(defaults: IsolatedDefaults.make()))
         stage.setViewport(StageViewport(width: 390, height: 844, insetTop: 103, insetBottom: 98, insetLeading: 0, insetTrailing: 0,
                                         widthClass: StageSizeClass.compact, heightClass: StageSizeClass.regular, placement: .bottomBar))
         stage.apply(Self.inputs(Self.roster))
         #expect(stage.pipTarget.userId == "r2")
 
-        stage.speakerChanged("r1", atMillis: 1_000)
+        for millis in stride(from: 1_000.0, through: 2_000.0, by: 250.0) { stage.pip.heard("r1", atMillis: millis) }
         #expect(stage.pipTarget == PipTargetChoice(slotId: "p:r1", userId: "r1", isShare: false))
 
-        stage.speakerChanged(nil, atMillis: 2_000)
+        for millis in stride(from: 5_000.0, through: 9_000.0, by: 250.0) { stage.pip.heard("you", atMillis: millis) }
         #expect(stage.pipTarget.userId == "r1")
 
-        stage.speakerChanged("you", atMillis: 3_000)
-        #expect(stage.pipTarget.userId == "r1")
-
-        stage.speakerChanged("r3", atMillis: 4_000)
+        stage.apply(Self.inputs(Self.roster, pinned: "r3"))
         #expect(stage.pipTarget.userId == "r3")
-
-        stage.apply(Self.inputs(Self.roster, pinned: "r2"))
-        #expect(stage.pipTarget.userId == "r2")
 
         let sharing = [Self.person("you", local: true, serial: 0), Self.person("r1", cameraOn: false, serial: 1),
                        Self.person("r2", serial: 2, sharing: true), Self.person("r3", serial: 3)]
@@ -147,6 +142,13 @@ struct STG7OrientationPipTests {
         #expect(store.revision == 5)
         store.removeAll()
         #expect(store.revision == 5)
+
+        _ = store.report(slotId: "share:r2", width: 1920, height: 1080)
+        _ = store.report(slotId: "p:r2", width: 1280, height: 720)
+        store.forgetShares(except: ["share:r2"])
+        #expect(store.size(slotId: "share:r2").width == 1920)
+        store.forgetShares(except: ["p:r2"])
+        #expect(store.size(slotId: "share:r2") == RendererFrameSize.zero && store.size(slotId: "p:r2").width == 1280)
 
         #expect(RendererFrameSizeStore.slotId(rendererKey: "stage:p:r1") == "p:r1")
         #expect(RendererFrameSizeStore.slotId(rendererKey: "stage:share:r2") == "share:r2")

@@ -7,101 +7,191 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import java.util.concurrent.atomic.AtomicBoolean
+import org.webrtc.VideoFrame
+import org.webrtc.VideoSink
+
+internal fun pipCallStatus(shell: MeetingShellPresenter): PipStatus {
+    val snapshot = CallActionDispatcher.attachedPresence()?.snapshot
+    return PipContentPolicy.status(
+        phase = snapshot?.phase ?: CallPresencePhasePolicy.phase(sessionPhase = shell.session.phase, interruption = AudioInterruptionKind.none),
+        interruption = snapshot?.interruption ?: AudioInterruptionKind.none,
+    )
+}
 
 @Composable
-internal fun NativePipOverlay(stage: StagePresenter, phase: CallPresencePhase, modifier: Modifier = Modifier, rendersVideo: Boolean = true) {
-    val choice = stage.pipTarget
-    val chrome = if (choice.isEmpty) null else stage.tileChrome.entry(choice.userId).model
-    val videoKey = if (choice.isEmpty || !rendersVideo) "" else stage.bindings.binding(choice.slotId).videoKey
-    val hasVideo = videoKey.isNotEmpty() && (choice.isShare || !(chrome?.isCameraOff ?: true))
+internal fun NativePipOverlay(stage: StagePresenter, status: PipStatus, modifier: Modifier = Modifier, rendersVideo: Boolean = true) {
+    val pip = stage.pip
+    val choice = pip.shown
+    val person = if (choice.isEmpty || choice.isPage) null else stage.tileChrome.entry(choice.userId).model
+    val videoKey = pip.shownVideoKey
+    stage.frameSizes.revision
+    val pictureRatio = stage.frameSizes.size(choice.slotId).ratio
+    val isDrawn = choice.isPage || !choice.isShare || pictureRatio > 0.0
+    val isReceiving = isReceivingStageVideo(choice.userId, isLocal = choice.isLocal, isShare = choice.isShare, videoKey = videoKey)
+    val hasPicture = rendersVideo && isDrawn && (choice.isPage || (isReceiving && videoKey.isNotEmpty()))
+    val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
+        val width = maxWidth.value.toDouble()
+        val height = maxHeight.value.toDouble()
+        val shortSidePixels = minOf(constraints.maxWidth, constraints.maxHeight).toDouble()
+        LaunchedEffect(shortSidePixels) {
+            pip.setWindow(shortSidePixels = shortSidePixels)
+            PipManager.windowSized()
+        }
         val content = PipContentPolicy.content(
             choice = choice,
-            name = chrome?.displayName ?: "",
-            isMuted = chrome?.isMuted ?: false,
-            hasVideo = hasVideo,
-            phase = phase,
-            windowWidth = maxWidth.value.toDouble(),
+            person = person?.displayName ?: "",
+            page = pip.page,
+            hasPicture = hasPicture,
+            isGroup = pip.isGroup,
+            isYouMuted = pip.isYouMuted,
+            asking = pip.asking,
+            status = status,
+            windowWidth = width,
         )
-        NativePipContentLayer(content, avatarDiameter = minOf(76f, maxOf(24f, maxWidth.value * 0.28f)))
+        val avatar = PipContentPolicy.avatarDiameter(windowWidth = width, windowHeight = height)
+        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1f)) {
+            val labelHeight = PipStageLayoutPolicy.labelHeight(choice, pictureRatio = pictureRatio, width = width, height = height)
+            NativePipContentLayer(content, person?.avatarSeed ?: content.name, avatarDiameter = avatar, windowWidth = width,
+                labelHeight = labelHeight)
+        }
     }
 }
 
 @Composable
-private fun NativePipContentLayer(content: PipContentModel, avatarDiameter: Float) {
+private fun NativePipContentLayer(
+    content: PipContentModel, avatarSeed: String, avatarDiameter: Double, windowWidth: Double, labelHeight: Double,
+) {
     val ext = LocalConclaveExtendedColors.current
-    val scheme = MaterialTheme.colorScheme
-    val solo = conclaveString("stg_solo_title")
-    val description = if (content.kind == PipContentKind.solo) solo else conclaveString("sys_pip_content", content.name)
-    val state = if (content.isMuted) conclaveString("stg_pip_muted") else ""
+    val label = content.label
+    val title = pipLabelTitle(label, label.title)
+    val description = if (title != null && label.title != PipTitleKind.person) title
+        else if (content.kind == PipContentKind.picture) conclaveString("sys_pip_content", content.name) else content.name
+    val muted = conclaveString("ds_you") + ", " + conclaveString("stg_pip_muted")
     Box(
         Modifier.fillMaxSize().testTag("pip.content").clearAndSetSemantics {
             contentDescription = description
-            if (state.isNotEmpty()) stateDescription = state
+            if (label.showsYouAreMuted) stateDescription = muted
         },
     ) {
-        when (content.kind) {
-            PipContentKind.solo -> Box(Modifier.fillMaxSize().background(ext.stage), contentAlignment = Alignment.Center) {
-                Text(solo, style = MaterialTheme.typography.labelMedium, color = scheme.onSurface, textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(12.dp))
-            }
-            PipContentKind.avatar -> Box(Modifier.fillMaxSize().background(ext.stage), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ConclaveAvatar(identity = ConclaveAvatarIdentity.make(name = content.name, id = content.userId),
-                        diameter = avatarDiameter.dp)
-                    if (content.showsNamePill) {
-                        Text(content.name, style = MaterialTheme.typography.labelSmall, color = scheme.onSurface, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-            PipContentKind.video -> Unit
-        }
-        if (content.kind == PipContentKind.video && content.showsNamePill) {
-            Surface(
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp),
-                shape = CircleShape,
-                color = ext.labelScrim,
-                contentColor = scheme.onSurface,
-            ) {
-                Row(Modifier.padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (content.isMuted) {
-                        Icon(ConclaveIcons.MicOffFill1, contentDescription = null, modifier = Modifier.size(14.dp), tint = scheme.onSurface)
-                    }
-                    Text(content.name, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+        if (content.kind != PipContentKind.picture) Box(Modifier.fillMaxSize().background(ext.stage))
+        if (content.kind == PipContentKind.avatar) {
+            Box(Modifier.fillMaxSize().padding(bottom = if (label.isEmpty) 0.dp else labelHeight.dp),
+                contentAlignment = Alignment.Center) {
+                ConclaveAvatar(ConclaveAvatarIdentity.fromSeed(avatarSeed), avatarDiameter.dp)
             }
         }
-        if (content.status != PipStatusPill.none) {
-            val label = if (content.status == PipStatusPill.onHold) conclaveString("sys_pip_on_hold") else conclaveString("sys_pip_reconnecting")
-            Surface(
-                modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
-                shape = CircleShape,
-                color = ext.labelScrim,
-                contentColor = scheme.onSurface,
-            ) {
-                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+        if (!label.isEmpty) PipLabel(label, title, pipLabelTitle(label, label.shortTitle), windowWidth, labelHeight,
+            Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun PipLabel(
+    label: PipLabelModel, title: String?, shortTitle: String?, windowWidth: Double, height: Double, modifier: Modifier,
+) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val style = LocalTextStyle.current.merge(TextStyle(color = ink, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.SemiBold))
+    val you = conclaveString("ds_you")
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val mark = if (label.showsYouAreMuted) labelGap + labelIcon else 0.dp
+    val room = with(density) { (windowWidth.dp - labelInset * 2 - mark).roundToPx() }
+    val titleWidth = measurer.measure(title ?: "", style).size.width
+    val youWidth = measurer.measure(you, style).size.width + with(density) { labelIconGap.roundToPx() }
+    val saysYou = label.saysYou && titleWidth + youWidth <= room
+    Row(
+        modifier.fillMaxWidth().height(height.dp).background(LocalConclaveExtendedColors.current.stage)
+            .padding(horizontal = labelInset),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(labelGap),
+    ) {
+        Text((if (titleWidth <= room) title else shortTitle) ?: "", Modifier.weight(1f), style = style, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (label.showsYouAreMuted) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(labelIconGap)) {
+                Icon(ConclaveIcons.MicOffFill1, contentDescription = null, modifier = Modifier.size(labelIcon), tint = ink)
+                if (saysYou) Text(you, style = style, maxLines = 1)
             }
+        }
+    }
+}
+
+private val labelInset = 10.dp
+private val labelGap = 6.dp
+private val labelIcon = 14.dp
+private val labelIconGap = 3.dp
+
+@Composable
+private fun pipLabelTitle(label: PipLabelModel, kind: PipTitleKind): String? = when (label.status) {
+    PipStatus.reconnecting -> conclaveString("sys_pip_reconnecting")
+    PipStatus.onHold -> conclaveString("sys_pip_on_hold")
+    PipStatus.audioPaused -> conclaveString("sys_pip_audio_paused")
+    PipStatus.none -> when (kind) {
+        PipTitleKind.none -> null
+        PipTitleKind.person -> label.name
+        PipTitleKind.presenter -> conclaveString("ds_is_presenting", label.name)
+        PipTitleKind.pageSharer -> conclaveString("br_shared_by", label.name)
+        PipTitleKind.yourPage -> conclaveString("br_you_sharing")
+        PipTitleKind.alone -> conclaveString("stg_just_you")
+        PipTitleKind.asking -> conclaveString("stg_banner_knock_one", label.name)
+        PipTitleKind.askingMany -> conclavePlural("ctl_waiting_count", label.count, label.count)
+        PipTitleKind.waiting -> conclaveString("stg_pip_waiting", label.count)
+    }
+}
+
+private class FirstPictureSink(private val onPicture: () -> Unit) : VideoSink {
+    private val isWaiting = AtomicBoolean(true)
+    private val report = Runnable { onPicture() }
+
+    override fun onFrame(frame: VideoFrame) {
+        if (isWaiting.compareAndSet(true, false)) videoHostMain.post(report)
+    }
+
+    fun cancel() {
+        isWaiting.set(false)
+        videoHostMain.removeCallbacks(report)
+    }
+}
+
+@Composable
+internal fun PipNextPicture(stage: StagePresenter) {
+    val next = stage.pip.next
+    if (next.isEmpty || next.isPage) return
+    val videoKey = stage.pip.nextVideoKey
+    DisposableEffect(next, videoKey) {
+        val sink = FirstPictureSink { stage.pip.pictureReady(slotId = next.slotId) }
+        val attachment = VideoSinkAttachment.attach(stageLiveTrack(next.userId, next.isLocal, next.isShare, videoKey), sink)
+        onDispose {
+            attachment.detach()
+            sink.cancel()
         }
     }
 }
