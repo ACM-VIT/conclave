@@ -102,9 +102,11 @@ export const createEarlyConnections = ({ askToJoin, openSocket }: EarlyConnectio
     };
   };
 
+  const isHeld = (): boolean => held !== null && Date.now() < held.expiresAt;
+
   const getReady = (join: IntendedJoin): void => {
     const key = keyOf(join);
-    if (held?.key === key) return;
+    if (held?.key === key && isHeld()) return;
     drop();
     if (!mayOpen()) return;
     const request = new AbortController();
@@ -139,7 +141,7 @@ export const createEarlyConnections = ({ askToJoin, openSocket }: EarlyConnectio
     return request.signal.aborted ? null : found;
   };
 
-  return { getReady, keepOnly, find, drop };
+  return { getReady, isHeld, keepOnly, find, drop };
 };
 
 export type EarlyConnections = ReturnType<typeof createEarlyConnections>;

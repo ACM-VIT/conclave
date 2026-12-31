@@ -132,6 +132,14 @@ const send = async (el: Element, event: InstanceType<Window["Event"]>) => {
 };
 const pointAt = (label: string) =>
   send(button(label), new browser.PointerEvent("pointerover", { bubbles: true }));
+const moveMouse = async () => {
+  await act(async () => browser.dispatchEvent(new browser.PointerEvent("pointermove")));
+  await pass(0);
+};
+const pressKey = async () => {
+  await act(async () => browser.dispatchEvent(new browser.KeyboardEvent("keydown", { key: "b" })));
+  await pass(0);
+};
 const press = (label: string) =>
   send(button(label), new browser.PointerEvent("pointerdown", { bubbles: true }));
 const focus = (label: string) => send(button(label), new browser.FocusEvent("focusin", { bubbles: true }));
@@ -154,11 +162,12 @@ describe("getting ready on the join card", () => {
     ["touched", press],
     ["focused", focus],
   ])("starts when New meeting is %s, for the meeting the click then starts", async (_how, intend) => {
-    await open({ user: ADA });
+    await open();
+    await typeName("Bo");
     expect(asked).toEqual([]);
     await intend("New meeting");
-    expect(asked).toEqual([
-      { roomId: expect.any(String), isHost: true, joinMode: "meeting", user: ADA, createsMeeting: true },
+    expect(asked).toMatchObject([
+      { roomId: expect.any(String), isHost: true, joinMode: "meeting", user: { name: "Bo" }, createsMeeting: true },
     ]);
     await click("New meeting");
     expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(asked[0].roomId);
@@ -182,6 +191,71 @@ describe("getting ready on the join card", () => {
   it("starts by itself for a signed-in person who opens a meeting link", async () => {
     await open({ user: ADA, link: LINK });
     expect(asked).toMatchObject([{ roomId: LINK, isHost: false, user: ADA }]);
+  });
+
+  it.each([
+    ["signed-in person", ADA],
+    ["returning guest", { id: "guest-1", email: "", name: "Bo" }],
+  ])("starts a new meeting by itself for a %s, before any click", async (_who, user) => {
+    await open({ user });
+    expect(asked).toEqual([
+      { roomId: expect.any(String), isHost: true, joinMode: "meeting", user, createsMeeting: true },
+    ]);
+    await click("New meeting");
+    expect(onJoinRoom).toHaveBeenCalledExactlyOnceWith(asked[0].roomId);
+    expect(await early.find(asked[0])).not.toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
+  it("gets ready again after a minute only when the person does something", async () => {
+    await open({ user: ADA });
+    await pass(180_000);
+    expect(asked).toHaveLength(1);
+    expect(closed).toBe(1);
+    await moveMouse();
+    await moveMouse();
+    expect(asked).toHaveLength(2);
+    expect(closed).toBe(1);
+  });
+
+  it("waits for a returning guest to finish a new name", async () => {
+    await open({ user: { id: "guest-1", email: "", name: "Bo" } });
+    for (const name of ["Bob", "Bobb", "Bobby", "Bobby L", "Bobby Le", "Bobby Lee", "Bobby Lee R"]) {
+      await pressKey();
+      await typeName(name);
+      await moveMouse();
+    }
+    expect(asked).toHaveLength(1);
+    await pass(600);
+    expect(asked).toMatchObject([{ user: { name: "Bo" } }, { user: { name: "Bobby Lee R" } }]);
+  });
+
+  it("gets ready again after the computer slept through the minute", async () => {
+    await open({ user: ADA });
+    vi.setSystemTime(Date.now() + 90_000);
+    await moveMouse();
+    expect(asked).toHaveLength(2);
+    expect(closed).toBe(1);
+  });
+
+  it("starts when a tab that was opened in the background is looked at", async () => {
+    visibility = "hidden";
+    await open({ user: ADA });
+    await moveMouse();
+    expect(asked).toEqual([]);
+    visibility = "visible";
+    await act(async () => browser.document.dispatchEvent(new browser.Event("visibilitychange")));
+    expect(asked).toHaveLength(1);
+  });
+
+  it("changes to the meeting whose code was typed once typing has stopped", async () => {
+    await open({ user: ADA });
+    await typeCode("kite-moss");
+    await moveMouse();
+    await typeCode(LINK);
+    expect(asked.map(({ isHost }) => isHost)).toEqual([true]);
+    await pass(1000);
+    expect(asked).toMatchObject([{ isHost: true }, { roomId: LINK, isHost: false }]);
   });
 
   it("does not start by itself in a tab nobody is looking at", async () => {
@@ -227,9 +301,10 @@ describe("getting ready on the join card", () => {
     await open({ user: ADA });
     await typeCode(LINK);
     await pointAt("Join");
-    expect(asked).toMatchObject([{ roomId: LINK }]);
-    await typeCode("other-room");
+    expect(asked).toMatchObject([{ isHost: true }, { roomId: LINK }]);
     expect(closed).toBe(1);
+    await typeCode("other-room");
+    expect(closed).toBe(2);
   });
 
   it("changes sides when the person points at the other button", async () => {
@@ -237,18 +312,19 @@ describe("getting ready on the join card", () => {
     await typeCode(LINK);
     await pointAt("Join");
     await pointAt("New meeting");
-    expect(asked.map(({ isHost }) => isHost)).toEqual([false, true]);
-    expect(closed).toBe(1);
+    expect(asked.map(({ isHost }) => isHost)).toEqual([true, false, true]);
+    expect(closed).toBe(2);
   });
 
   it("starts nothing while a join is running, and a new code for the next new meeting", async () => {
     await open({ user: ADA });
     await click("New meeting");
     await pointAt("New meeting");
-    expect(asked).toEqual([]);
+    await moveMouse();
+    expect(asked).toHaveLength(1);
     await act(async () => finishLoading());
     await pointAt("New meeting");
-    expect(asked).toHaveLength(1);
-    expect(asked[0].roomId).not.toBe(onJoinRoom.mock.calls[0][0]);
+    expect(asked).toHaveLength(2);
+    expect(asked[1].roomId).not.toBe(onJoinRoom.mock.calls[0][0]);
   });
 });
