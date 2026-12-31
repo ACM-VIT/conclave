@@ -323,10 +323,12 @@ object ScreenCaptureManager {
     }
 
     fun stopCapture() {
-        synchronized(stateLock) {
+        val somethingToStop = synchronized(stateLock) {
+            val shared = consent != null || host == ScreenShareServiceHost.callService
             dropConsentLocked()
+            shared
         }
-        requestServiceStop()
+        if (somethingToStop || ScreenCaptureService.isRunning) requestServiceStop()
         resumeAll(null)
     }
 

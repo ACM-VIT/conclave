@@ -2113,7 +2113,7 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     private var audioStartTask: Task<Void, Error>?
 
-    private var testTonePlayer: AVAudioPlayer?
+    private let speakerTestTone = SpeakerTestTone()
 
     private var sendTransportOperationQueue: DispatchQueue?
 
@@ -2176,13 +2176,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         let videoGoogleStartBitrate: Int
     }
 
-    var audioSession = AVAudioSession.sharedInstance()
-
-    private var selectedAudioInputId: String?
-    private var selectedAudioOutputId: String?
-
-    var routeOwnerOverride: AudioRouteOwner?
-    var routeOwner: AudioRouteOwner { routeOwnerOverride ?? AudioRouteOwner.shared }
+    private var callAudio: CallAudioSession { CallAudioSession.shared }
     private var routeOwnerAttached = false
     private var localAudioTrackSequence = 0
     private var localVideoTrackSequence = 0
@@ -2191,8 +2185,6 @@ final class WebRTCClient: NSObject, ObservableObject {
     weak var socketManager: SocketIOManager?
 
     func configure(socketManager: SocketIOManager, rtpCapabilities: RtpCapabilities, iceServersJSON: String?) {
-
-        CallAudioSession.shared.prepareWebRTCManualAudio()
         ensureRouteOwnerAttached()
         configurationGeneration += 1
         audioLevels.clear()
@@ -2550,7 +2542,9 @@ final class WebRTCClient: NSObject, ObservableObject {
             debugLog("[WebRTC] Microphone start cancelled by a mute before producing")
             return
         }
-        try configureCallAudioSession()
+        try await callAudio.configure()
+        guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+        guard localAudioMuteIntentGeneration == muteIntentGeneration else { return }
 
         let microphone = createMicrophoneAudioTrack()
         let producer = try await createMicrophoneProducer(on: sendTransport, track: microphone.track)
@@ -2681,6 +2675,7 @@ final class WebRTCClient: NSObject, ObservableObject {
                 throw WebRTCError.permissionDenied
             }
         } else {
+            let audioSession = AVAudioSession.sharedInstance()
             switch audioSession.recordPermission {
             case .granted:
                 return
@@ -3989,7 +3984,10 @@ final class WebRTCClient: NSObject, ObservableObject {
                 guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
                 guard localAudioMuteIntentGeneration == muteIntentGeneration,
                       audioProducer === producer, !producer.closed else { return }
-                try configureCallAudioSession()
+                try await callAudio.configure()
+                guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+                guard localAudioMuteIntentGeneration == muteIntentGeneration,
+                      audioProducer === producer, !producer.closed else { return }
                 resumeSendProducer(producer)
             }
             try await socket.toggleMute(producerId: producer.id, paused: !enabled)
@@ -4016,12 +4014,8 @@ final class WebRTCClient: NSObject, ObservableObject {
             localAudioIntentEnabled = previous
             if previous {
                 resumeSendProducer(producer)
-                do {
-                    try configureCallAudioSession()
-                    scheduleLocalAudioCaptureReassertion()
-                } catch {
-                    debugLog("[WebRTC] Failed to restore audio session after toggle failure: \(error)")
-                }
+                callAudio.refresh()
+                scheduleLocalAudioCaptureReassertion()
             } else {
                 pauseSendProducer(producer)
             }
@@ -4052,7 +4046,10 @@ final class WebRTCClient: NSObject, ObservableObject {
 
         let generation = configurationGeneration
         let muteIntentGeneration = localAudioMuteIntentGeneration
-        try configureCallAudioSession()
+        try await callAudio.configure()
+        guard generation == configurationGeneration else { throw WebRTCError.staleConfiguration }
+        guard localAudioMuteIntentGeneration == muteIntentGeneration,
+              audioProducer === producer, !producer.closed else { return }
         resumeSendProducer(producer)
         rtcLocalAudioTrack?.isEnabled = true
         try await socket.toggleMute(producerId: producer.id, paused: false)
@@ -4996,7 +4993,11 @@ final class WebRTCClient: NSObject, ObservableObject {
         }
 
         do {
-            try configureCallAudioSession()
+            try await callAudio.configure()
+            guard generation == configurationGeneration,
+                  localAudioEnabled,
+                  self.sendTransport === sendTransport,
+                  audioProducer === oldProducer else { return }
             let oldTrack = rtcLocalAudioTrack
 
             let microphone = createMicrophoneAudioTrack()
@@ -5040,7 +5041,7 @@ final class WebRTCClient: NSObject, ObservableObject {
             if muted {
                 await markMicrophoneProducerMuted(nextProducer.id, reason: "bandwidth refresh")
             } else {
-                scheduleLocalAudioCaptureReassertion(forceCaptureRestart: true)
+                scheduleLocalAudioCaptureReassertion()
                 await markMicrophoneProducerUnmuted(nextProducer.id, reason: "bandwidth refresh")
             }
             debugLog("[WebRTC] Refreshed microphone producer for \(connectionQuality.rawValue) bandwidth")
@@ -5932,7 +5933,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         runtimeIceServersJSON = nil
 
         if !preserveCallAudioRouting {
-            try? audioSession.setActive(false)
+            callAudio.deactivate()
         }
 
         debugLog("[WebRTC] Cleanup complete")
@@ -6162,34 +6163,14 @@ extension WebRTCClient {
 
     func activateCallAudioSession() {
         ensureRouteOwnerAttached()
-        do {
-            try configureCallAudioSession()
-            scheduleLocalAudioCaptureReassertion()
-        } catch {
-            debugLog("[WebRTC] activate call audio session failed: \(error)")
-        }
-        publishRouteState()
+        callAudio.refresh()
+        scheduleLocalAudioCaptureReassertion()
     }
 
     func recoverCallAudioSessionAfterRouteChange() {
-        do {
-            try configureCallAudioSession()
-            scheduleLocalAudioCaptureReassertion(forceCaptureRestart: true)
-        } catch {
-            debugLog("[WebRTC] recover call audio route failed: \(error)")
-        }
-    }
-
-    func currentCallAudioSessionOptions() -> AVAudioSession.CategoryOptions {
-        callAudioSessionOptions()
-    }
-
-    private func configureCallAudioSession(applyRoutes: Bool = true) throws {
-        try CallAudioSession.configureCallCategory(on: audioSession, options: callAudioSessionOptions())
-        try CallAudioSession.shared.activateIfAllowed(site: .webRTCConfigure)
-        if applyRoutes {
-            try applySelectedAudioRoutes()
-        }
+        scheduleLocalAudioCaptureReassertion()
+        restartLocalAudioCaptureAfterRouteChange()
+        notifyCallAudioRouteChanged()
     }
 
     private func reassertLocalAudioCaptureState() {
@@ -6203,12 +6184,9 @@ extension WebRTCClient {
         resumeSendProducer(audioProducer)
     }
 
-    private func scheduleLocalAudioCaptureReassertion(forceCaptureRestart: Bool = false) {
+    private func scheduleLocalAudioCaptureReassertion() {
         audioCaptureReassertionTask?.cancel()
         reassertLocalAudioCaptureState()
-        if forceCaptureRestart {
-            restartLocalAudioCaptureAfterRouteChange()
-        }
         audioCaptureReassertionTask = Task { @MainActor [weak self] in
             for delay in [250_000_000, 1_000_000_000, 2_500_000_000, 5_000_000_000] as [UInt64] {
                 try? await Task.sleep(nanoseconds: delay)
@@ -6216,11 +6194,7 @@ extension WebRTCClient {
                       !Task.isCancelled,
                       self.localAudioEnabled,
                       self.localAudioIntentEnabled else { return }
-                do {
-                    try self.configureCallAudioSession(applyRoutes: false)
-                } catch {
-                    debugLog("[WebRTC] delayed audio session reassert failed: \(error)")
-                }
+                self.callAudio.refresh()
                 self.reassertLocalAudioCaptureState()
             }
         }
@@ -6278,7 +6252,7 @@ extension WebRTCClient {
         var pendingProducer: Producer?
         var pendingTrack: RTCAudioTrack?
         do {
-            try configureCallAudioSession()
+            try await callAudio.configure()
             guard generation == configurationGeneration,
                   localAudioEnabled,
                   localAudioIntentEnabled,
@@ -6372,347 +6346,47 @@ extension WebRTCClient {
         closeSendProducer(producer)
     }
 
-    private func callAudioSessionOptions() -> AVAudioSession.CategoryOptions {
-        CallAudioSession.voiceCallCategoryOptions(defaultToSpeaker: shouldDefaultCallAudioToSpeaker())
-    }
-
-    private func shouldDefaultCallAudioToSpeaker() -> Bool {
-        CallAudioRoutePolicy.shouldDefaultToSpeaker(
-            selectedOutputId: selectedAudioOutputId,
-            hasExternalOutputRoute: hasExternalCallOutputRoute()
-        )
-    }
-
-    private func hasExternalCallOutputRoute() -> Bool {
-        let externalOutputPorts: Set<AVAudioSession.Port> = [
-            .bluetoothHFP,
-            .bluetoothA2DP,
-            .headphones,
-            .usbAudio,
-            .carAudio
-        ]
-        return audioSession.currentRoute.outputs.contains { externalOutputPorts.contains($0.portType) }
-    }
-
-    private func appendAudioDevice(_ device: AudioDevice, to devices: inout [AudioDevice], seenIds: inout Set<String>) {
-        guard seenIds.insert(device.id).inserted else { return }
-        devices.append(device)
-    }
-
     func availableAudioInputs() -> [AudioDevice] {
-        let inputs = audioSession.availableInputs ?? []
-        return inputs.map { AudioDevice(id: $0.uid, label: $0.portName) }
+        callAudio.reading.availableInputs.map { AudioDevice(id: $0.id, label: $0.name) }
     }
 
     func availableAudioOutputs() -> [AudioDevice] {
-        var devices: [AudioDevice] = [
-            AudioDevice(id: "speaker", label: "Speaker"),
-            AudioDevice(id: "receiver", label: "Earpiece")
-        ]
-        var seenIds = Set(devices.map(\.id))
-        for input in audioSession.availableInputs ?? [] {
-            switch input.portType {
-            case .bluetoothHFP, .headsetMic, .usbAudio, .carAudio:
-                appendAudioDevice(AudioDevice(id: input.uid, label: input.portName), to: &devices, seenIds: &seenIds)
-            default:
-                break
-            }
-        }
-        for output in audioSession.currentRoute.outputs {
-            switch output.portType {
-            case .bluetoothHFP, .bluetoothA2DP:
-                appendAudioDevice(AudioDevice(id: output.uid, label: output.portName), to: &devices, seenIds: &seenIds)
-            case .headphones, .usbAudio, .carAudio:
-                appendAudioDevice(AudioDevice(id: output.uid, label: output.portName), to: &devices, seenIds: &seenIds)
-            default:
-                break
-            }
-        }
-        return devices
+        CallAudioPlanner.availableOutputs(in: callAudio.reading)
     }
 
     func currentAudioInputId() -> String? {
-        if let selectedAudioInputId,
-           availableAudioInputs().contains(where: { $0.id == selectedAudioInputId }) {
-            return selectedAudioInputId
-        }
-        return audioSession.preferredInput?.uid ?? audioSession.currentRoute.inputs.first?.uid
+        callAudio.choices.inputId ?? callAudio.reading.preferredInputId ?? callAudio.reading.route.inputs.first?.id
     }
 
     func currentAudioOutputId() -> String? {
-        if let selectedAudioOutputId,
-           availableAudioOutputs().contains(where: { $0.id == selectedAudioOutputId }) {
-            return selectedAudioOutputId
-        }
-        guard let output = audioSession.currentRoute.outputs.first else { return "receiver" }
-        switch output.portType {
-        case .builtInSpeaker: return "speaker"
-        case .builtInReceiver: return "receiver"
-        default: return output.uid
-        }
+        if let chosen = callAudio.choices.outputId { return chosen }
+        let current = CallAudioPlanner.outputId(of: callAudio.reading.route)
+        return current.isEmpty ? CallAudioPlanner.receiverId : current
     }
 
     func selectAudioInput(_ deviceId: String) {
         ensureRouteOwnerAttached()
-        routeOwner.requestInput(id: deviceId)
+        AudioRouteOwner.shared.requestInput(id: deviceId)
     }
 
     func selectAudioOutput(_ deviceId: String) {
         ensureRouteOwnerAttached()
-        routeOwner.requestRoute(id: deviceId)
+        AudioRouteOwner.shared.requestRoute(id: deviceId)
     }
 
-    func ensureRouteOwnerAttached() {
+    private func ensureRouteOwnerAttached() {
         guard !routeOwnerAttached else { return }
         routeOwnerAttached = true
-        routeOwner.backend = AudioRouteBackend(
-            applyOutput: { [weak self] id in
-                self?.applyOwnerOutputTarget(id) ?? false
-            },
-            adoptOutput: { [weak self] id in
-                self?.adoptOwnerOutputTarget(id)
-            },
-            applyInput: { [weak self] id in
-                self?.applyOwnerInputTarget(id) ?? false
-            },
-            requestBluetoothAccess: {},
-            refresh: { [weak self] in
-                self?.publishRouteState()
-            }
-        )
-        CallAudioSession.shared.routeStateProvider = { [weak self] in
-            self?.routePlatformState()
-        }
-        CallAudioSession.shared.routeApplier = { [weak self] in
-            guard let self else { return }
-            do {
-                try self.applySelectedAudioRoutes()
-            } catch {
-                debugLog("[WebRTC] apply call audio route failed: \(error)")
-            }
-        }
-    }
-
-    private func applyOwnerOutputTarget(_ deviceId: String) -> Bool {
-        let trimmed = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
-        scheduleRouteRequestTimeoutCheck()
-        do {
-            selectedAudioOutputId = trimmed.isEmpty ? nil : trimmed
-            try configureCallAudioSession()
-            reassertAudioAfterRouteSelection()
-            publishRouteState()
-            return true
-        } catch {
-            debugLog("[WebRTC] selectAudioOutput failed: \(error)")
-            publishRouteState()
-            return false
-        }
-    }
-
-    private func adoptOwnerOutputTarget(_ deviceId: String) {
-        let trimmed = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
-        selectedAudioOutputId = trimmed.isEmpty ? nil : trimmed
-    }
-
-    private func applyOwnerInputTarget(_ deviceId: String) -> Bool {
-        let trimmed = deviceId.trimmingCharacters(in: .whitespacesAndNewlines)
-        do {
-            if trimmed.isEmpty {
-                selectedAudioInputId = nil
-                try applySelectedAudioRoutes()
-                reassertAudioAfterRouteSelection()
-                publishRouteState()
-                return true
-            }
-            guard let input = (audioSession.availableInputs ?? []).first(where: { $0.uid == trimmed }) else { return false }
-            selectedAudioInputId = input.uid
-            try applySelectedAudioRoutes()
-            reassertAudioAfterRouteSelection()
-            publishRouteState()
-            return true
-        } catch {
-            debugLog("[WebRTC] setPreferredInput failed: \(error)")
-            return false
-        }
-    }
-
-    func publishRouteState() {
-        routeOwner.publish(routePlatformState())
-    }
-
-    private func scheduleRouteRequestTimeoutCheck() {
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 3_100_000_000)
-            self?.routeOwner.checkPendingTimeout()
-        }
-    }
-
-    func routePlatformState() -> AudioRoutePlatformState {
-        let isPhone = UIDevice.current.userInterfaceIdiom == .phone
-        var options: [AudioRouteOption] = []
-        if isPhone {
-            options.append(AudioRouteOption(id: "receiver", kind: .receiver, name: ConclaveStrings.text("iPhone"), isConnecting: false))
-        }
-        options.append(AudioRouteOption(id: "speaker", kind: .speaker, name: ConclaveStrings.text("Speaker"), isConnecting: false))
-
-        let ports = audioSession.currentRoute.outputs + (audioSession.availableInputs ?? [])
-        for port in ports {
-            let kind = Self.routeKind(for: port.portType)
-            guard kind != .speaker, kind != .receiver else { continue }
-            if port.portType == .builtInMic { continue }
-            if kind == .unknown && !audioSession.currentRoute.outputs.contains(where: { $0.uid == port.uid }) { continue }
-
-            let isDuplicate = options.contains { option in
-                option.id == port.uid ||
-                    (option.kind == kind && (option.name == port.portName || kind == .wired || kind == .usb))
-            }
-            if isDuplicate { continue }
-            options.append(AudioRouteOption(id: port.uid, kind: kind, name: port.portName, isConnecting: false))
-        }
-        var currentId = CallAudioSession.routeId(for: audioSession.currentRoute)
-        if !currentId.isEmpty, !options.contains(where: { $0.id == currentId }),
-           let output = audioSession.currentRoute.outputs.first,
-           let sameDevice = options.first(where: { $0.kind == Self.routeKind(for: output.portType) && $0.name == output.portName }) {
-            currentId = sameDevice.id
-        }
-        let externalCurrent = options.first { $0.id == currentId && $0.kind.isExternal }
-        let firstExternal = options.first { $0.kind.isExternal }
-        let defaultId = externalCurrent?.id ?? firstExternal?.id ?? "speaker"
-        let inputs = (audioSession.availableInputs ?? []).map { port in
-            AudioRouteOption(id: port.uid, kind: Self.inputKind(for: port.portType), name: port.portName, isConnecting: false)
-        }
-        return AudioRoutePlatformState(
-            options: options,
-            currentId: currentId,
-            defaultId: defaultId,
-            inputs: inputs,
-            currentInputId: audioSession.currentRoute.inputs.first?.uid ?? "",
-            canToggleSpeaker: isPhone,
-            canChooseInput: inputs.count > 1,
-            canShowMicModes: true,
-            bluetoothAccess: .notNeeded
-        )
-    }
-
-    static func routeKind(for port: AVAudioSession.Port) -> AudioRouteKind {
-        switch port {
-        case .builtInSpeaker:
-            return .speaker
-        case .builtInReceiver:
-            return .receiver
-        case .bluetoothHFP, .bluetoothA2DP:
-            return .bluetooth
-        case .bluetoothLE:
-            return .hearingAid
-        case .headphones, .headsetMic:
-            return .wired
-        case .usbAudio:
-            return .usb
-        default:
-            return .unknown
-        }
-    }
-
-    static func inputKind(for port: AVAudioSession.Port) -> AudioRouteKind {
-        port == .builtInMic ? .receiver : routeKind(for: port)
-    }
-
-    private func reassertAudioAfterRouteSelection() {
-        guard localAudioEnabled, localAudioIntentEnabled else { return }
-        reassertLocalAudioCaptureState()
-        scheduleLocalAudioCaptureReassertion(forceCaptureRestart: true)
-        notifyCallAudioRouteChanged()
+        callAudio.attachRouteChoices()
     }
 
     private func notifyCallAudioRouteChanged() {
-        guard localAudioEnabled,
-              onCallAudioRouteChanged != nil,
-              callAudioRouteNotificationTask == nil else { return }
+        guard onCallAudioRouteChanged != nil, callAudioRouteNotificationTask == nil else { return }
         callAudioRouteNotificationTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: 50_000_000)
             guard let self, !Task.isCancelled else { return }
             self.callAudioRouteNotificationTask = nil
             self.onCallAudioRouteChanged?()
-        }
-    }
-
-    private func matchingCallInput(forOutputId outputId: String) -> AVAudioSessionPortDescription? {
-        let inputs = audioSession.availableInputs ?? []
-        if let sameId = inputs.first(where: { $0.uid == outputId }) {
-            return sameId
-        }
-        guard let output = audioSession.currentRoute.outputs.first(where: { $0.uid == outputId }) else { return nil }
-        return inputs.first { $0.portType == .bluetoothHFP && $0.portName == output.portName }
-    }
-
-    private func preferredCallInput(for outputId: String?) -> AVAudioSessionPortDescription? {
-        let inputs = audioSession.availableInputs ?? []
-        if let outputId,
-           let matchingInput = matchingCallInput(forOutputId: outputId) {
-            return matchingInput
-        }
-        if outputId != nil {
-            return inputs.first(where: { $0.portType == .builtInMic }) ?? inputs.first
-        }
-
-        let externalCallInputs: [AVAudioSession.Port] = [
-            .bluetoothHFP,
-            .headsetMic,
-            .usbAudio,
-            .carAudio
-        ]
-        for portType in externalCallInputs {
-            if let input = inputs.first(where: { $0.portType == portType }) {
-                return input
-            }
-        }
-
-        return inputs.first(where: { $0.portType == .builtInMic })
-    }
-
-    private func applySelectedAudioRoutes() throws {
-        normalizeSelectedAudioRoutes()
-
-        routeOwner.noteOwnRouteRequest(targetId: selectedAudioOutputId ?? "")
-
-        if let selectedAudioInputId {
-            if let input = (audioSession.availableInputs ?? []).first(where: { $0.uid == selectedAudioInputId }) {
-                try audioSession.setPreferredInput(input)
-            } else {
-                self.selectedAudioInputId = nil
-                try audioSession.setPreferredInput(preferredCallInput(for: selectedAudioOutputId))
-            }
-        } else {
-            try audioSession.setPreferredInput(preferredCallInput(for: selectedAudioOutputId))
-        }
-
-        switch selectedAudioOutputId {
-        case nil:
-            try audioSession.overrideOutputAudioPort(.none)
-        case .some("speaker"):
-            try audioSession.overrideOutputAudioPort(.speaker)
-        case .some("receiver"):
-            try audioSession.overrideOutputAudioPort(.none)
-        case .some(let outputId):
-            try audioSession.overrideOutputAudioPort(.none)
-            if let input = matchingCallInput(forOutputId: outputId) {
-                try audioSession.setPreferredInput(input)
-            }
-        }
-    }
-
-    private func normalizeSelectedAudioRoutes() {
-        let inputs = audioSession.availableInputs ?? []
-        if let selectedAudioInputId,
-           !inputs.contains(where: { $0.uid == selectedAudioInputId }) {
-            self.selectedAudioInputId = nil
-        }
-
-        if let selectedAudioOutputId,
-           selectedAudioOutputId != "speaker",
-           selectedAudioOutputId != "receiver",
-           !availableAudioOutputs().contains(where: { $0.id == selectedAudioOutputId }) {
-            self.selectedAudioOutputId = nil
         }
     }
 
@@ -6885,16 +6559,12 @@ extension WebRTCClient {
     }
 
     func playTestTone() {
-        testTonePlayer?.stop()
-        guard let player = try? AVAudioPlayer(data: Self.testToneWAVData()) else { return }
-        player.volume = NativeRuntimeConfig.playbackVolume(1.0)
-        player.prepareToPlay()
-        if player.play() {
-            testTonePlayer = player
+        callAudio.lane.submit { [speakerTestTone] in
+            speakerTestTone.play(Self.testToneWAVData())
         }
     }
 
-    private static func testToneWAVData() -> Data {
+    nonisolated private static func testToneWAVData() -> Data {
         let count = TestTonePolicy.sampleCount
         let rate = UInt32(TestTonePolicy.sampleRate)
         var pcm = Data(capacity: count * 2)
