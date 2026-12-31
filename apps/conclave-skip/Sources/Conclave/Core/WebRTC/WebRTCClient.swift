@@ -2121,6 +2121,7 @@ final class WebRTCClient: NSObject, ObservableObject {
 
     private let receiveTransportConnectGate = ReceiveTransportConnectGate()
     private let transportStatsQueue = DispatchQueue(label: "conclave.webrtc.transport-stats", qos: .utility)
+    private let audioLevels = LatestReading<[String: Double]>(empty: [:])
     private var microphoneLevel = 0.0
     private var isReadingMicrophoneLevel = false
 
@@ -2194,6 +2195,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         CallAudioSession.shared.prepareWebRTCManualAudio()
         ensureRouteOwnerAttached()
         configurationGeneration += 1
+        audioLevels.clear()
         plannedConsumerResetCoordinatorTask?.cancel()
         plannedConsumerResetCandidates.removeAll()
         activeConsumerResetRoomId = nil
@@ -5247,26 +5249,35 @@ final class WebRTCClient: NSObject, ObservableObject {
     }
 
     func sampleAudioLevels(localUserId: String? = nil) -> [String: Double] {
+        audioLevels.refresh { [weak self] in await self?.readAudioLevels(localUserId: localUserId) ?? [:] }
+        return audioLevels.value
+    }
+
+    private func readAudioLevels(localUserId: String?) async -> [String: Double] {
         var levels: [String: Double] = [:]
-        for (_, info) in consumers where info.kind == "audio" {
-            let statsJson = info.consumer.stats
-            if let level = Self.parseInboundAudioLevel(statsJson) {
-                levels[info.userId] = max(levels[info.userId] ?? 0, level)
+        for info in consumers.values where info.kind == "audio" && !receiveTransportConnectGate.isBusy {
+            let handle = ReceiveTransportOperationHandle(consumer: info.consumer)
+            let level = try? await performTransportOperation(on: info.operationQueue) {
+                handle.consumer.flatMap { $0.closed ? nil : $0.stats }.flatMap { Self.parseInboundAudioLevel($0) }
             }
+            if let level { levels[info.userId] = max(levels[info.userId] ?? 0, level) }
         }
         let normalizedLocalUserId = localUserId?.trimmingCharacters(in: .whitespacesAndNewlines)
         if let normalizedLocalUserId,
            !normalizedLocalUserId.isEmpty,
            localAudioEnabled,
            rtcLocalAudioTrack?.isEnabled == true,
-           let audioProducer,
-           let level = Self.parseAudioLevel(audioProducer.stats) {
-            levels[normalizedLocalUserId] = max(levels[normalizedLocalUserId] ?? 0, level)
+           let audioProducer {
+            let handle = SendTransportOperationHandle(producer: audioProducer)
+            let level = try? await performTransportOperation(on: transportStatsQueue) {
+                handle.producer.flatMap { $0.closed ? nil : $0.stats }.flatMap { Self.parseAudioLevel($0) }
+            }
+            if let level { levels[normalizedLocalUserId] = max(levels[normalizedLocalUserId] ?? 0, level) }
         }
         return levels
     }
 
-    private static func parseInboundAudioLevel(_ statsJson: String) -> Double? {
+    nonisolated private static func parseInboundAudioLevel(_ statsJson: String) -> Double? {
         parseAudioLevel(statsJson, requiredType: "inbound-rtp")
     }
 
@@ -5829,6 +5840,7 @@ final class WebRTCClient: NSObject, ObservableObject {
         preserveCallAudioRouting: Bool = false
     ) async {
         configurationGeneration += 1
+        audioLevels.clear()
         let consumerResetTask = plannedConsumerResetCoordinatorTask
         consumerResetTask?.cancel()
         await consumerResetTask?.value
