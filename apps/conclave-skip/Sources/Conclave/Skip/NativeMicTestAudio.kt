@@ -8,21 +8,19 @@ import android.media.MediaRecorder
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.os.SystemClock
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
 
 internal class NativeMicTestAudio {
     private val lock = Any()
-    private var worker: ExecutorService? = null
     @Volatile private var generation = 0
     @Volatile var status = MicTestAudioStatus.idle
         private set
     @Volatile var level = 0.0
         private set
-    private var recorder: AudioRecord? = null
-    private var player: AudioTrack? = null
     private var samples: ShortArray? = null
     val hasPermission: Boolean get() = PermissionHelper.hasRecordAudioPermission()
 
@@ -31,11 +29,8 @@ internal class NativeMicTestAudio {
         if (!hasPermission) { status = MicTestAudioStatus.failed; return }
         val token = generation
         status = MicTestAudioStatus.recording
-        val executor = Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "ConclaveMicTest").apply { isDaemon = true }
-        }
-        worker = executor
-        executor.execute {
+        device.execute {
+            if (generation != token) return@execute
             var capture: AudioRecord? = null
             var suppressor: NoiseSuppressor? = null
             val pcm = ShortArray(sampleRate * 5)
@@ -53,11 +48,8 @@ internal class NativeMicTestAudio {
                     suppressor = NoiseSuppressor.create(audio.audioSessionId)
                     suppressor?.enabled = noiseSuppression
                 }
-                synchronized(lock) {
-                    if (generation != token) return@execute
-                    recorder = audio
-                    audio.startRecording()
-                }
+                if (generation != token) return@execute
+                audio.startRecording()
                 check(audio.recordingState == AudioRecord.RECORDSTATE_RECORDING)
                 var offset = 0
                 while (offset < pcm.size && generation == token) {
@@ -66,7 +58,7 @@ internal class NativeMicTestAudio {
                     if (Build.VERSION.SDK_INT >= 29) check(audio.activeRecordingConfiguration?.isClientSilenced != true)
                     var peak = 0
                     for (index in offset until offset + read) peak = max(peak, abs(pcm[index].toInt()))
-                    level = peak / 32768.0
+                    synchronized(lock) { if (generation == token) level = peak / 32768.0 }
                     offset += read
                 }
                 synchronized(lock) {
@@ -79,13 +71,10 @@ internal class NativeMicTestAudio {
                 pcm.fill(0)
                 synchronized(lock) { if (generation == token) status = MicTestAudioStatus.failed }
             } finally {
-                synchronized(lock) {
-                    if (recorder === capture) recorder = null
-                    runCatching { capture?.stop() }
-                    suppressor?.release()
-                    capture?.release()
-                    if (generation == token) level = 0.0
-                }
+                runCatching { capture?.stop() }
+                suppressor?.release()
+                capture?.release()
+                synchronized(lock) { if (generation == token) level = 0.0 }
             }
         }
     }
@@ -99,9 +88,10 @@ internal class NativeMicTestAudio {
             status = MicTestAudioStatus.playing
             captured
         }
-        worker?.execute {
+        device.execute {
             var track: AudioTrack? = null
             try {
+                if (generation != token) return@execute
                 val minimum = AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
                 check(minimum > 0)
                 val audio = AudioTrack.Builder()
@@ -111,11 +101,8 @@ internal class NativeMicTestAudio {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_16BIT).build())
                     .setBufferSizeInBytes(max(minimum, chunkSize * 4)).setTransferMode(AudioTrack.MODE_STREAM).build()
                 track = audio
-                synchronized(lock) {
-                    if (generation != token) return@execute
-                    player = audio
-                    audio.play()
-                }
+                if (generation != token) return@execute
+                audio.play()
                 var offset = 0
                 while (offset < pcm.size && generation == token) {
                     val written = audio.write(pcm, offset, minOf(chunkSize, pcm.size - offset), AudioTrack.WRITE_BLOCKING)
@@ -133,33 +120,27 @@ internal class NativeMicTestAudio {
                 synchronized(lock) { if (generation == token) status = MicTestAudioStatus.failed }
             } finally {
                 pcm.fill(0)
-                synchronized(lock) {
-                    if (player === track) player = null
-                    runCatching { track?.stop() }
-                    track?.release()
-                }
+                runCatching { track?.pause(); track?.flush() }
+                track?.release()
             }
         }
     }
 
     fun stop() {
-        val executor = synchronized(lock) {
+        synchronized(lock) {
             generation += 1
             status = MicTestAudioStatus.idle
             level = 0.0
-            runCatching { recorder?.stop() }
-            runCatching { player?.pause(); player?.flush() }
             samples?.fill(0)
             samples = null
-            val pending = worker
-            worker = null
-            pending
         }
-        executor?.shutdownNow()
     }
 
     private companion object {
         const val sampleRate = 48_000
         const val chunkSize = 960
+        val device = ThreadPoolExecutor(1, 1, 5, TimeUnit.SECONDS, LinkedBlockingQueue()) { work ->
+            Thread(work, "ConclaveMicTest").apply { isDaemon = true }
+        }.apply { allowCoreThreadTimeOut(true) }
     }
 }
