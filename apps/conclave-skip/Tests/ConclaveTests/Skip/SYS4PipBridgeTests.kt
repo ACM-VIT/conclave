@@ -316,8 +316,9 @@ class SYS4PipBridgeTests {
             targetSlotId = "p:r1", videoWidth = 0, videoHeight = 0, anchorRevision = 1).toList())
         assertEquals(listOf(PipLifetimeAction.attachSink), machine.sceneChanged(PipScenePhase.inactive).toList())
         assertEquals(listOf(PipLifetimeAction.suspendFeedback), machine.pictureInPictureStarted().toList())
-        assertEquals(listOf(PipLifetimeAction.stopPictureInPicture, PipLifetimeAction.restoreCall),
+        assertEquals(listOf(PipLifetimeAction.restoreCall, PipLifetimeAction.awaitSystemRestore),
             machine.sceneChanged(PipScenePhase.active).toList())
+        assertEquals(listOf(PipLifetimeAction.stopPictureInPicture), machine.ownStopDue().toList())
         assertEquals(listOf(PipLifetimeAction.disableAutomaticStart, PipLifetimeAction.stopPictureInPicture,
             PipLifetimeAction.resumeFeedback, PipLifetimeAction.detachSink, PipLifetimeAction.releaseController),
             machine.presenceChanged(phase = CallPresencePhase.ending, targetSlotId = "p:r1", videoWidth = 0, videoHeight = 0,
