@@ -25,7 +25,7 @@ Your own chat messages are the exception: 16 points on Android and 17 on the iPh
 
 **Private messages.** A private message has the same bubble as any other. The line above it, with a lock and the name, says who can read it. It used to have an outline, which turned a short word into an empty looking circle.
 
-**Logo.** `gen-native-icons.py` owns the wordmark and the camera, like every other brand asset (ADR 0007). On Android `conclaveArt` loads the drawing with the app's own light or dark setting. The wordmark is an image with the name "Conclave", and it is the heading of home.
+**Logo.** `gen-native-icons.py` owns the wordmark, like every other brand asset (ADR 0007). On Android `conclaveArt` loads the drawing with the app's own light or dark setting. The wordmark is an image with the name "Conclave", and it is the heading of home.
 
 **Headings.** The iPhone uses the system font at expanded width. Android bundles one file, `archivo_expanded_heavy.ttf`, cut from the variable font Archivo at weight 800 and width 125. We compared it with Mona Sans and Hubot Sans; the widths, the height of the small letters and the stems of Archivo are the closest to the iPhone. Its licence, SIL OFL 1.1, ships in the app as `assets/Archivo-LICENSE.txt`. It reserves no font name. The file is named "Archivo Expanded ExtraBold" inside.
 
@@ -38,17 +38,17 @@ fonttools varLib.instancer 'Archivo[wdth,wght].ttf' wght=800 wdth=125 -o heavy.t
 pyftsubset heavy.ttf --unicodes='U+0020-007E,U+00A0-017F,U+0218-021B,U+1E9E,U+2010-2015,U+2018-201E,U+2020-2022,U+2026,U+2032-2033,U+2039-203A,U+20AC,U+2122' --layout-features='kern,liga,mark,mkmk,ccmp,locl,tnum' --no-hinting
 ```
 
-**One full screen for every wait and every end.** Asking to join, waiting for a webinar, a denied request, a lost connection and a removal share one page: the logo, a heading, one line and the buttons at the bottom. `LobbyStatusPolicy.showsWaitingScreen` decides when it covers the lobby. Joining without a wait never shows it. Once it is up it stays until the call opens or the join fails, so the camera preview does not flash back for a moment when the host says yes.
+**Waiting and ending.** Joining, asking to join, a refusal, a lost connection and a removal have no page of their own. ADR 0096 says where each one shows.
 
 **Nothing moves on home.** "New meeting" and "Join with a code" are pinned at the bottom, and only the list above them scrolls. Meetings that load later fill that space.
 
 Home on the iPhone centres its column with layout alone. It keeps no measured size in state: on iOS 27 a list whose row margins came from a stored width never finished laying out when the phone turned, and the app froze.
 
-**First frame.** The iPhone needs a storyboard for the launch screen, because the shorter `UILaunchScreen` entry can only centre an image, and the wordmark of home is at the top left. The storyboard puts it in the same place. Android draws its own splash with one icon in the middle; from Android 12 on it is the camera, at the largest size the system allows, so home shows it a little larger and higher. Older versions show the page colour.
+**First frame.** The iPhone needs a storyboard for the launch screen, because the shorter `UILaunchScreen` entry can only centre an image, and the wordmark of home is at the top left. The storyboard puts it in the same place. Android draws its own splash and an app cannot switch it off. Its icon is transparent, so every version shows only the page colour.
 
 ## Consequences
 
-- A new screen outside a call gets the look by using `ConclaveButton`, `ConclaveCard`, `ConclaveTopBar` and `ConclaveFullScreenStatus`.
+- A new screen outside a call gets the look by using `ConclaveButton`, `ConclaveCard` and `ConclaveTopBar`.
 - The launch screen follows the phone's light or dark setting. The system draws it before the app runs, so a person who picked the other setting in the app sees one frame of the wrong colour, as before.
 - A heading in a language that Archivo lacks is heavy but not wide on Android.
 - The outlined shapes of the wordmark come from the website's logo. They are drawings, not a font file.
