@@ -23,13 +23,17 @@ enum CameraDeviceLookup {
         let reading = SystemReading(label: "com.acmvit.conclave.camera-inventory") { CameraInventory.read() }
         for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification,
                      UIApplication.didBecomeActiveNotification] {
-            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in reading.reload() }
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in
+                reading.reload { Task { @MainActor in CameraDeviceLookup.onReload?() } }
+            }
         }
         return reading
     }()
     private static let authorization = SystemReading(label: "com.acmvit.conclave.camera-authorization") {
         AVCaptureDevice.authorizationStatus(for: .video)
     }
+
+    @MainActor static var onReload: (@MainActor () -> Void)?
 
     static var authorizationStatus: AVAuthorizationStatus? { authorization.latest }
     static var hasCamera: Bool? { inventory.latest.map { !$0.devices.isEmpty } }

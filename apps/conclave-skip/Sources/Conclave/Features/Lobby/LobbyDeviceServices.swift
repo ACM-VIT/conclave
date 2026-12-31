@@ -217,6 +217,9 @@ enum LobbyProductionHooks {
                                     isFrontCamera: preview.facing == LocalCameraFacing.front,
                                     interruption: preview.interruption)
         }
+        #if os(iOS) && !SKIP
+        CameraDeviceLookup.onReload = { [weak presenter] in LobbyProductionHooks.pushPermissions(presenter) }
+        #endif
         hooks.startPreview = { facing in
             preview.start(facing: facing)
         }
