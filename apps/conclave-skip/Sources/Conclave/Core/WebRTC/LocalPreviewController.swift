@@ -18,7 +18,6 @@ final class LocalPreviewController {
     private(set) var scopedStartCount = 0
     private(set) var scopedStopCount = 0
 
-    private(set) var mirrorsSelfView = true
     private var scopedReopenedLatch = false
 
     private(set) var machine = LocalPreviewMachine.initial
@@ -158,12 +157,6 @@ final class LocalPreviewController {
         publish()
     }
 
-    func setMirrorPreference(_ on: Bool) {
-        guard on != mirrorsSelfView else { return }
-        mirrorsSelfView = on
-        publish()
-    }
-
     func handOffToCall() {
         isScopedPreviewActive = false
         scopedReopenedLatch = false
@@ -213,7 +206,7 @@ final class LocalPreviewController {
         let session = captureSession
         let position: AVCaptureDevice.Position = facing == .front ? .front : .back
         let fallback: AVCaptureDevice.Position = facing == .front ? .back : .front
-        sessionQueue.async { [weak self, settingsSurface] in
+        sessionQueue.async { [weak self] in
             let device = CameraDeviceLookup.device(position: position) ?? CameraDeviceLookup.device(position: fallback)
             var bound = false
             if let device, let input = try? AVCaptureDeviceInput(device: device) {
@@ -227,7 +220,6 @@ final class LocalPreviewController {
                     bound = true
                 }
                 session.commitConfiguration()
-                settingsSurface.applyMirroring()
                 if bound && !session.isRunning {
                     session.startRunning()
                 }
@@ -265,9 +257,9 @@ final class LocalPreviewController {
         }
     }
 
-    func showInSettings(mirrored: Bool) {
+    func showInSettings() {
         sessionQueue.async { [settingsSurface] in
-            settingsSurface.show(mirrored: mirrored)
+            settingsSurface.show()
         }
     }
 
@@ -337,22 +329,13 @@ final class LocalPreviewController {
 private final class PreviewSurface: @unchecked Sendable {
     let session = AVCaptureSession()
     let layer = AVCaptureVideoPreviewLayer()
-    private var isMirrored = true
 
-    func show(mirrored: Bool) {
-        isMirrored = mirrored
+    func show() {
         if layer.session !== session { layer.session = session }
-        applyMirroring()
     }
 
     func hide() {
         if layer.session != nil { layer.session = nil }
-    }
-
-    func applyMirroring() {
-        guard let connection = layer.connection, connection.isVideoMirroringSupported else { return }
-        if connection.automaticallyAdjustsVideoMirroring { connection.automaticallyAdjustsVideoMirroring = false }
-        if connection.isVideoMirrored != isMirrored { connection.isVideoMirrored = isMirrored }
     }
 }
 #endif
