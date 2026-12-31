@@ -3,7 +3,7 @@ import Foundation
 enum IsolatedDefaults {
     static func make() -> UserDefaults {
         #if SKIP
-        return UserDefaults(suiteName: "conclave.isolated")!
+        return UserDefaults(suiteName: "conclave.isolated." + UUID().uuidString)!
         #else
         return MemoryDefaults()
         #endif

@@ -4,6 +4,7 @@ import Testing
 
 @MainActor
 struct LatestReadingTests {
+    @MainActor
     private final class SlowSource {
         private(set) var waiting: [CheckedContinuation<Int, Never>] = []
 
