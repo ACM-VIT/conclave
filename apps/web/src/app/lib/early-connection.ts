@@ -121,6 +121,8 @@ export const createEarlyConnections = ({ askToJoin, openSocket }: EarlyConnectio
     held = mine;
   };
 
+  const isHeld = (): boolean => held !== null && Date.now() < held.expiresAt;
+
   const keepOnly = (joins: readonly IntendedJoin[]): void => {
     if (held && !joins.map(keyOf).includes(held.key)) drop();
   };
@@ -139,7 +141,7 @@ export const createEarlyConnections = ({ askToJoin, openSocket }: EarlyConnectio
     return request.signal.aborted ? null : found;
   };
 
-  return { getReady, keepOnly, find, drop };
+  return { getReady, isHeld, keepOnly, find, drop };
 };
 
 export type EarlyConnections = ReturnType<typeof createEarlyConnections>;

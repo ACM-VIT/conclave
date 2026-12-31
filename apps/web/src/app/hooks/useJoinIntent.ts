@@ -6,6 +6,7 @@ import type { JoinMode } from "../lib/types";
 import { generateRoomCode } from "../lib/utils";
 
 export const NAME_SETTLE_MS = 600;
+const ACTIVITY = ["pointermove", "keydown", "focus"] as const;
 
 type JoinAction = "new" | "join";
 
@@ -14,7 +15,8 @@ type JoinIntentOptions = {
   joinMode: JoinMode;
   joiningAs: IntendedJoin["user"] | null;
   joinCode: string;
-  opensLinkSignedIn: boolean;
+  isCodeSettled: boolean;
+  isKnown: boolean;
   isBusy: boolean;
 };
 
@@ -23,7 +25,8 @@ export function useJoinIntent({
   joinMode,
   joiningAs,
   joinCode,
-  opensLinkSignedIn,
+  isCodeSettled,
+  isKnown,
   isBusy,
 }: JoinIntentOptions) {
   const newMeetingRef = useRef<{ code: string; isUsed: boolean } | null>(null);
@@ -61,12 +64,30 @@ export function useJoinIntent({
     if (!isBusy) dropWhatNoClickWouldUse();
   }, [userId, name, joinCode, isBusy]);
 
-  const linkOpened = useEffectEvent(() => getReady("join"));
-  useEffect(() => {
-    if (opensLinkSignedIn && document.visibilityState === "visible") linkOpened();
-  }, [opensLinkSignedIn]);
+  const likelyAction = (): JoinAction => (joinCode ? "join" : "new");
 
-  const nameSettled = useEffectEvent(() => getReady(joinCode ? "join" : "new"));
+  const stayReady = useEffectEvent(() => {
+    if (document.visibilityState !== "visible" || !isCodeSettled) return;
+    if (!earlyConnections.isHeld()) getReady(likelyAction());
+  });
+  useEffect(() => {
+    if (!isKnown || isBusy) return;
+    stayReady();
+    const onActivity = () => stayReady();
+    document.addEventListener("visibilitychange", onActivity);
+    for (const event of ACTIVITY) window.addEventListener(event, onActivity, { passive: true });
+    return () => {
+      document.removeEventListener("visibilitychange", onActivity);
+      for (const event of ACTIVITY) window.removeEventListener(event, onActivity);
+    };
+  }, [isKnown, isBusy, userId]);
+
+  const codeSettled = useEffectEvent(() => getReady("join"));
+  useEffect(() => {
+    if (isKnown && joinCode && isCodeSettled && document.visibilityState === "visible") codeSettled();
+  }, [isKnown, joinCode, isCodeSettled]);
+
+  const nameSettled = useEffectEvent(() => getReady(likelyAction()));
   useEffect(() => {
     if (!hasTypedName || !name || isBusy) return;
     const timer = setTimeout(() => nameSettled(), NAME_SETTLE_MS);
