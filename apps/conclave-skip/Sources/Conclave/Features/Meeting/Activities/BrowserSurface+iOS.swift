@@ -395,9 +395,7 @@ enum BrowserCopy {
     }
 
     static func sharer(_ model: BrowserStageModel) -> String? {
-        if !model.isActive { return nil }
-        if model.isYouSharing { return ConclaveStrings.text("You’re sharing") }
-        if model.sharedByName.isEmpty { return nil }
+        if !model.isActive || model.isYouSharing || model.sharedByName.isEmpty { return nil }
         return ConclaveStrings.format("Shared by %@", model.sharedByName)
     }
 

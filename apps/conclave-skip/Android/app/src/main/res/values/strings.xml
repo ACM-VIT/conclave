@@ -1332,7 +1332,6 @@
     <string name="br_session_info">Session info</string>
     <string name="br_region">Shared browser, %1$s</string>
     <string name="br_shared_by">Shared by %1$s</string>
-    <string name="br_you_sharing">You’re sharing</string>
     <string name="br_starting">Starting browser</string>
     <string name="br_load_failed">The shared browser couldn’t load.</string>
     <string name="br_live">Live</string>

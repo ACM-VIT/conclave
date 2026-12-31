@@ -275,7 +275,7 @@ export default function SharedBrowserBar({
   onClose?: () => void;
 }) {
   const isLoading = page.loading && page.status !== "failed";
-  const sharing = sharer.isYou ? "You're sharing" : `${sharer.name} is sharing`;
+  const sharing = `${sharer.name} is sharing`;
   return (
     <div className="@container relative z-10 shrink-0 border-b border-[#fafafa]/8 bg-[#18181b]">
       <div className="flex h-11 items-center gap-0.5 px-1.5">
@@ -314,11 +314,13 @@ export default function SharedBrowserBar({
             onClick={() => keyboardRef.current?.focus({ preventScroll: true })}
           />
         ) : null}
-        <span className="hidden max-w-[14rem] truncate px-2 text-[13px] text-[#fafafa]/56 @xl:block">{sharing}</span>
         {sharer.isYou ? null : (
-          <span className="flex shrink-0 px-1 @xl:hidden" role="img" aria-label={sharing} title={sharing}>
-            <Avatar id={sharer.id} name={sharer.name} size={24} className="text-[10px]" />
-          </span>
+          <>
+            <span className="hidden max-w-[14rem] truncate px-2 text-[13px] text-[#fafafa]/56 @xl:block">{sharing}</span>
+            <span className="flex shrink-0 px-1 @xl:hidden" role="img" aria-label={sharing} title={sharing}>
+              <Avatar id={sharer.id} name={sharer.name} size={24} className="text-[10px]" />
+            </span>
+          </>
         )}
         {onAccess && onClose ? (
           <HostMenu access={page.access} sharer={sharer} onAccess={onAccess} onClose={onClose} />

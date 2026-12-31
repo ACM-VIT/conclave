@@ -210,7 +210,7 @@ describe("the bar", () => {
     expect(text()).toContain("Maya is sharing");
 
     render({ sharer: { id: "maya#1", name: "Maya", isYou: true } });
-    expect(text()).toContain("You're sharing");
+    expect(text()).not.toContain("sharing");
   });
 
   it("moves through the page's history", async () => {
