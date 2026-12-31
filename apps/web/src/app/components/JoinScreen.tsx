@@ -1498,7 +1498,7 @@ function JoinScreen({
           title={words.title}
           detail={isRoutedRoom ? words.detail : null}
           action={
-            (isJoining && isSlow) || (asksInviteCode && !isRoutedRoom) ? (
+            (isJoining && isSlow) || asksInviteCode ? (
               <button type="button" onClick={cancelEntry} className={QUIET_ACTION}>
                 Cancel
               </button>
