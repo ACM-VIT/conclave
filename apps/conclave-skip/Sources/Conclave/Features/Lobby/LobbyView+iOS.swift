@@ -12,8 +12,6 @@ struct LobbyView: View {
     @State private var viewportSize = CGSize(width: 390, height: 667)
     @State private var visibleHeight: CGFloat = 0
     @State private var nameRevealed = false
-    @State private var showsWaiting = false
-    @Environment(\.entryTransitionAnchors) private var anchors
     @FocusState private var isNameFocused: Bool
 
     private var isWide: Bool {
@@ -27,55 +25,33 @@ struct LobbyView: View {
 
     private var joinsInScroll: Bool { dynamicTypeSize.isAccessibilitySize && !isCentered }
 
-    private var revealsInviteCode: Bool {
-        guard let identity = premeeting.lobbyIdentity, identity.routeId == route.id, identity.needsInviteCode, identity.inviteCodeInvalid,
-              let status = premeeting.lobbyStatus, status.routeId == route.id else { return false }
-        return status.mode == .editing || status.mode == .failed
+    private var card: EntryCard? {
+        guard let status = premeeting.lobbyStatus, status.routeId == route.id else { return nil }
+        return status.card
     }
 
-    private var revealsStatusReason: Bool {
-        guard let status = premeeting.lobbyStatus, status.routeId == route.id else { return false }
-        let reasonRows = LobbyStatusPolicy.rows(status: status, media: nil, supportsRationale: false, offersAppInfo: false)
-        if reasonRows.contains(where: { $0.kind == .issue }) { return true }
-        let refused = status.mode == .editing && [LobbyIssue.roomNotFound, .signInRequired, .failedServerText].contains(status.issue)
-        guard status.mode == .failed || refused else { return false }
-        let isSignedIn = premeeting.lobbyIdentity?.routeId == route.id && premeeting.lobbyIdentity?.isSignedIn == true
-        return LobbyStatusCopy.line(status: status, isSignedIn: isSignedIn) != nil
-    }
+    private var isBusy: Bool { card?.isBusy ?? false }
 
-    private var mode: LobbyMode {
-        guard let status = premeeting.lobbyStatus, status.routeId == route.id else { return .editing }
-        return status.mode
+    private var revealsWords: String {
+        guard dynamicTypeSize.isAccessibilitySize, let card, !EntryCardPolicy.isReady(card.title), card.title != .inviteCode else { return "" }
+        return card.title.rawValue + card.detail.rawValue
     }
 
     var body: some View {
-        ZStack {
-            lobby
-                .accessibilityHidden(showsWaiting)
-            if showsWaiting {
-                LobbyWaitingView(premeeting: premeeting, routeId: route.id)
-                    .transition(.opacity)
+        lobby
+            .background(HostingTheme.background.ignoresSafeArea())
+            .navigationTitle(premeeting.lobbyLink?.roomLabel ?? route.roomId)
+            .toolbar(.hidden, for: .navigationBar)
+            .background { ConclaveSwipeBack(isEnabled: !isBusy) }
+            .onChange(of: isBusy) { _, busy in
+                if busy { isNameFocused = false }
             }
-        }
-        .animation(ConclaveMotion.crossFade, value: showsWaiting)
-        .background(HostingTheme.background.ignoresSafeArea())
-        .navigationTitle(premeeting.lobbyLink?.roomLabel ?? route.roomId)
-        .toolbar(.hidden, for: .navigationBar)
-        .background { ConclaveSwipeBack(isEnabled: mode == .editing || mode == .failed) }
-        .onChange(of: mode, initial: true) { _, next in
-            let shows = LobbyStatusPolicy.showsWaitingScreen(wasShown: showsWaiting, mode: next)
-            guard shows != showsWaiting else { return }
-            if shows { isNameFocused = false }
-            anchors?.isCovered = shows
-            showsWaiting = shows
-        }
-        .task(id: route.id) {
-            premeeting.lobbyDidAppear(routeId: route.id)
-        }
-        .onDisappear {
-            anchors?.isCovered = false
-            premeeting.lobbyDidDisappear(routeId: route.id)
-        }
+            .task(id: route.id) {
+                premeeting.lobbyDidAppear(routeId: route.id)
+            }
+            .onDisappear {
+                premeeting.lobbyDidDisappear(routeId: route.id)
+            }
     }
 
     private var lobby: some View {
@@ -128,14 +104,14 @@ struct LobbyView: View {
                     }
                 }
             }
-            .onChange(of: revealsStatusReason) { _, reveals in
-                guard reveals, dynamicTypeSize.isAccessibilitySize else { return }
+            .onChange(of: revealsWords) { _, words in
+                guard !words.isEmpty else { return }
                 withAnimation(ConclaveMotion.travel(ConclaveMotion.snap, reduceMotion: reduceMotion)) {
                     proxy.scrollTo(LobbyScrollAnchor.status, anchor: .top)
                 }
             }
-            .task(id: revealsInviteCode) {
-                guard revealsInviteCode else { return }
+            .task(id: card?.title == .inviteCode) {
+                guard card?.title == .inviteCode else { return }
                 await Task.yield()
                 withAnimation(ConclaveMotion.travel(ConclaveMotion.snap, reduceMotion: reduceMotion)) {
                     proxy.scrollTo(LobbyScrollAnchor.invite, anchor: .bottom)
@@ -194,42 +170,20 @@ private struct LobbyControlsColumn: View {
     let nameFocus: FocusState<Bool>.Binding
 
     var body: some View {
-        let isPromotion = premeeting.lobbyStatus?.intent == LobbyIntent.promotion
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 0) {
                 LobbyHeading(premeeting: premeeting)
-                LobbyStatusSection(premeeting: premeeting, nameFocused: nameFocus.wrappedValue)
+                LobbyStatusSection(premeeting: premeeting)
             }
             .id(LobbyScrollAnchor.status)
-            LobbyDetailsCard(premeeting: premeeting, isPromotion: isPromotion, nameFocus: nameFocus)
-            if !isPromotion {
-                LobbyInviteCodeSection(premeeting: premeeting)
-                    .id(LobbyScrollAnchor.invite)
-            }
+            LobbyDetailsCard(premeeting: premeeting, nameFocus: nameFocus)
         }
-        .modifier(LobbyInviteAnnouncement(premeeting: premeeting, isPromotion: isPromotion))
     }
 }
 
 private struct LobbyHeading: View {
     let premeeting: PremeetingPresenter
-
-    private var title: String {
-        switch premeeting.lobbyStatus?.intent {
-        case .newMeeting:
-            return ConclaveStrings.text("New meeting")
-        case .promotion:
-            return ConclaveStrings.text("Join as a Speaker")
-        case .join, .rejoin, .resume, .none:
-            return ConclaveStrings.text("Ready to join?")
-        }
-    }
-
-    private var subtitle: String {
-        guard premeeting.lobbyStatus?.intent != .newMeeting else { return "" }
-        let presence = EntryStatusCopy.subtitle(status: premeeting.lobbyStatus, presence: premeeting.lobbyPresence)
-        return [premeeting.lobbyLink?.roomLabel ?? "", presence].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
-    }
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var isGuest: Bool {
         guard premeeting.lobbyStatus?.intent != .promotion, let identity = premeeting.lobbyIdentity else { return false }
@@ -237,68 +191,99 @@ private struct LobbyHeading: View {
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 12) {
-                words(wraps: false)
-                Spacer(minLength: 0)
-                signIn
+        if let card = premeeting.lobbyStatus?.card {
+            let stacked = dynamicTypeSize.isAccessibilitySize
+            let place = LobbyCardCopy.place(room: premeeting.lobbyLink?.roomLabel ?? "", presence: premeeting.lobbyPresence)
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .top, spacing: 12) {
+                    LobbyCardLine(text: LobbyCardCopy.title(card.title), others: EntryCardTitle.allCases.map(LobbyCardCopy.title)) {
+                        $0.conclaveHeading(size: 23)
+                    }
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("lobby.title")
+                    if isGuest && !stacked {
+                        signIn(card)
+                            .padding(.top, -6)
+                            .padding(.bottom, -24)
+                    }
+                }
+                LobbyCardLine(text: LobbyCardCopy.detail(card, place: place),
+                              others: [place] + EntryCardDetail.allCases.filter(\.hasFixedWords).map { LobbyCardCopy.detail($0) }) {
+                    $0.font(.callout).foregroundStyle(HostingTheme.secondaryText)
+                }
+                .accessibilityIdentifier("lobby.subtitle")
+                if isGuest && stacked {
+                    signIn(card)
+                }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                words(wraps: true)
-                signIn
-            }
+            .padding(.horizontal, 20)
         }
-        .padding(.horizontal, 20)
     }
 
-    private func words(wraps: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(title)
-                .conclaveHeading(size: 23)
+    private func signIn(_ card: EntryCard) -> some View {
+        ConclaveSignInButton(identifier: "lobby.signIn") { premeeting.openAccount() }
+            .opacity(card.showsSignIn ? 1 : 0)
+            .disabled(!card.showsSignIn)
+            .accessibilityHidden(!card.showsSignIn)
+    }
+}
+
+private struct LobbyCardLine<Styled: View>: View {
+    let text: String
+    let others: [String]
+    let style: (Text) -> Styled
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var wraps: Bool { dynamicTypeSize.isAccessibilitySize }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(wraps ? others : [" "], id: \.self) { other in
+                style(Text(other))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .hidden()
+        .accessibilityHidden(true)
+        .overlay(alignment: .topLeading) {
+            style(Text(text))
                 .lineLimit(wraps ? nil : 1)
-                .accessibilityAddTraits(.isHeader)
-                .accessibilityIdentifier("lobby.title")
-            if !subtitle.isEmpty {
-                Text(subtitle)
-                    .font(.callout)
-                    .foregroundStyle(HostingTheme.secondaryText)
-                    .lineLimit(wraps ? nil : 1)
-                    .accessibilityIdentifier("lobby.subtitle")
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var signIn: some View {
-        if isGuest {
-            ConclaveSignInButton(identifier: "lobby.signIn") { premeeting.openAccount() }
-                .padding(.top, -6)
+                .minimumScaleFactor(0.75)
         }
     }
 }
 
 private struct LobbyDetailsCard: View {
     let premeeting: PremeetingPresenter
-    let isPromotion: Bool
     let nameFocus: FocusState<Bool>.Binding
 
     var body: some View {
-        let showsInput = premeeting.lobbyAudio?.showsInputRow ?? false
+        let isPromotion = premeeting.lobbyStatus?.intent == .promotion
+        let isBusy = premeeting.lobbyStatus?.card.isBusy ?? false
         LobbyGroupedSection {
             if !isPromotion, let identity = premeeting.lobbyIdentity {
-                if identity.isSignedIn {
-                    LobbyAccountNameRow(name: identity.accountName, onSwitch: { premeeting.openAccount() })
-                } else {
-                    LobbyGuestNameRow(premeeting: premeeting, identity: identity, nameFocus: nameFocus)
+                Group {
+                    if identity.isSignedIn {
+                        LobbyAccountNameRow(name: identity.accountName, onSwitch: { premeeting.openAccount() })
+                    } else {
+                        LobbyGuestNameRow(premeeting: premeeting, identity: identity, nameFocus: nameFocus)
+                    }
                 }
+                .disabled(isBusy)
                 ConclaveCardDivider()
             }
             LobbyAudioRouteRow(premeeting: premeeting)
-            if showsInput {
+            if premeeting.lobbyAudio?.showsInputRow == true {
                 ConclaveCardDivider()
                 LobbyMicrophoneInputRow(premeeting: premeeting)
             }
-            if !isPromotion, let link = premeeting.lobbyLink, link.canShare, !link.meetingLink.isEmpty {
+            if !isPromotion, premeeting.lobbyIdentity?.needsInviteCode == true {
+                ConclaveCardDivider()
+                LobbyInviteCodeRow(premeeting: premeeting)
+                    .disabled(isBusy)
+                    .id(LobbyScrollAnchor.invite)
+            } else if !isPromotion, let link = premeeting.lobbyLink, link.canShare, !link.meetingLink.isEmpty {
                 ConclaveCardDivider()
                 MeetingLinkRow(premeeting: premeeting)
             }
@@ -450,91 +435,28 @@ private struct LobbyGuestNameRow: View {
     }
 }
 
-private struct LobbyInviteCodeSection: View {
+private struct LobbyInviteCodeRow: View {
     let premeeting: PremeetingPresenter
     @State private var code = ""
 
     var body: some View {
-        if let identity = premeeting.lobbyIdentity, identity.needsInviteCode {
-            LobbyGroupedSection(footer: identity.inviteCodeInvalid ? LobbyInviteCopy.invalid : ConclaveStrings.text("Enter the invite code from the host."),
-                                footerIdentifier: identity.inviteCodeInvalid ? "lobby.invite.error" : "lobby.invite.footer") {
-                LobbyGroupedRow {
-                    TextField(text: $code, prompt: Text(ConclaveStrings.text("Invite Code")).foregroundStyle(HostingTheme.secondaryText)) {
-                        Text(ConclaveStrings.text("Invite Code"))
-                    }
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.join)
-                        .onSubmit { premeeting.startOrJoin() }
-                        .accessibilityIdentifier("lobby.invite")
-                }
+        LobbyGroupedRow {
+            TextField(text: $code, prompt: Text(ConclaveStrings.text("Invite Code")).foregroundStyle(HostingTheme.secondaryText)) {
+                Text(ConclaveStrings.text("Invite Code"))
             }
-            .task(id: identity.routeId) {
-                if code != premeeting.inviteCode {
-                    code = premeeting.inviteCode
-                }
-            }
-            .onChange(of: code) {
-                premeeting.setInviteCode(code)
+            .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
+            .submitLabel(.join)
+            .onSubmit { premeeting.pressCardButton() }
+            .accessibilityIdentifier("lobby.invite")
+        }
+        .task(id: premeeting.lobbyIdentity?.routeId) {
+            if code != premeeting.inviteCode {
+                code = premeeting.inviteCode
             }
         }
-    }
-}
-
-private struct LobbyInviteAnnouncement: ViewModifier {
-    let premeeting: PremeetingPresenter
-    let isPromotion: Bool
-
-    func body(content: Content) -> some View {
-        let identity = premeeting.lobbyIdentity
-        let wrongCode = !isPromotion && identity?.needsInviteCode == true && identity?.inviteCodeInvalid == true
-        content
-            .onChange(of: wrongCode) { _, isWrong in
-                if isWrong { EntryStatusAnnouncer.announce(LobbyInviteCopy.invalid) }
-            }
-    }
-}
-
-enum LobbyInviteCopy {
-    static var invalid: String { ConclaveStrings.text("That code didn\u{2019}t work") }
-}
-
-enum LobbyPrimaryCopy {
-    static func title(_ intent: LobbyIntent) -> String {
-        switch intent {
-        case .newMeeting:
-            return ConclaveStrings.text("Start Meeting")
-        case .promotion:
-            return ConclaveStrings.text("Join as a Speaker")
-        case .join, .rejoin, .resume:
-            return ConclaveStrings.text("Join")
-        }
-    }
-
-    static func reason(_ raw: String) -> String? {
-        switch LobbyPrimaryReason(rawValue: raw) ?? LobbyPrimaryReason.none {
-        case .nameMissingJoin, .nameMissingStart:
-            return ConclaveStrings.text("Add your name")
-        case .offline:
-            return ConclaveStrings.text("You\u{2019}re offline")
-        case .updateRequired, .none:
-            return nil
-        }
-    }
-}
-
-enum LobbyPresenceCopy {
-    static func text(_ presence: LobbyPresenceSnapshot?) -> String {
-        guard let presence else { return "" }
-        switch presence.kind {
-        case .hidden:
-            return ""
-        case .checking:
-            return ConclaveStrings.text("Checking who\u{2019}s here")
-        case .empty:
-            return ConclaveStrings.text("No one here yet")
-        case .count:
-            return ConclaveStrings.format("%lld people here", presence.count)
+        .onChange(of: code) {
+            premeeting.setInviteCode(code)
         }
     }
 }
@@ -547,12 +469,10 @@ private struct LobbyTopBar: View {
     var body: some View {
         let status = premeeting.lobbyStatus?.routeId == routeId ? premeeting.lobbyStatus : nil
         ConclaveTopBar {
-            if status?.intent == LobbyIntent.promotion {
-                Button(ConclaveStrings.text("Cancel"), role: .cancel) { premeeting.cancelPromotion() }
-                    .accessibilityIdentifier("lobby.promotion.cancel")
-            } else if status?.mode == .connecting || status?.mode == .waiting {
+            if status?.card.leading == .cancel {
                 Button(ConclaveStrings.text("Cancel"), role: .cancel) { premeeting.cancelJoin() }
-                    .accessibilityIdentifier("lobby.cancel")
+                    .keyboardShortcut(.cancelAction)
+                    .accessibilityIdentifier(status?.intent == .promotion ? "lobby.promotion.cancel" : "lobby.cancel")
             } else {
                 ConclaveBackButton { dismiss() }
             }

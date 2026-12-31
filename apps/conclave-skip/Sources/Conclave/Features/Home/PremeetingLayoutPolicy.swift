@@ -19,10 +19,6 @@ enum PremeetingLayoutPolicy {
         width >= homeSideBySideMinWidth
     }
 
-    static func emptyMarkFits(availableHeight: Double, noticeHeight: Double, markHeight: Double) -> Bool {
-        (availableHeight - markHeight) / 2.0 >= noticeHeight
-    }
-
     static func lobbyCompositionWidth(width: Double) -> Double {
         let available = max(0.0, width - minimumMargin * 2.0)
         return min(available, lobbyPreviewMaxWidth + lobbySpacing + lobbyColumnWidth)

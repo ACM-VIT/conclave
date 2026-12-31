@@ -2157,10 +2157,21 @@ struct WebinarQaModerateRequest: Codable {
 struct WaitingRoomStatusNotification: Codable {
     let message: String
     let roomId: String?
+    var hostPresent: Bool? = nil
+    var hostName: String? = nil
+
+    var waitingFor: WaitingFor {
+        WaitingFor(hostPresent: hostPresent ?? true, hostName: NativeDisplayNameNormalizer.publicName(hostName))
+    }
 }
 
 struct JoinDecisionNotification: Codable {
     let roomId: String?
+    var hostName: String? = nil
+
+    var decidedBy: WaitingFor {
+        WaitingFor(hostPresent: true, hostName: NativeDisplayNameNormalizer.publicName(hostName))
+    }
 }
 
 struct RedirectNotification: Codable {

@@ -60,12 +60,12 @@ struct S6CReviewRegressionTests {
         presenter.lobbyHooks = hooks
         presenter.newMeeting()
         presenter.startOrJoin()
-        #expect(await settle { presenter.lobbyStatus?.isPrimaryPending == false })
+        #expect(await settle { presenter.lobbyStatus?.card.isBusy == false })
         #expect(checks == 3)
         #expect(joins.isEmpty)
         #expect(presenter.lobbyStatus?.issue == .failedServerBusy)
         #expect(presenter.lobbyStatus?.mode == .editing)
-        presenter.retryJoin()
+        presenter.pressCardButton()
         #expect(await settle { joins.count == 1 })
         #expect(joins.first?.roomId == "generated-3")
         presenter.setPath([])
@@ -150,10 +150,8 @@ struct S6CReviewRegressionTests {
         let viewModel = gatedViewModel()
         viewModel.versionGateFetch = { .payload(nil) }
         viewModel.state.connectionState = .joining
-        viewModel.state.isEnteringMeeting = true
         viewModel.joinRoom(roomId: "rose-sora-luffy", displayName: "Guest")
         #expect(viewModel.state.connectionState == .disconnected)
-        #expect(!viewModel.state.isEnteringMeeting)
         #expect(await settle { !viewModel.versionGate.updateRequired })
     }
 
@@ -168,7 +166,6 @@ struct S6CReviewRegressionTests {
         call.deliverServerDisconnect()
         #expect(await settle { call.viewModel.state.connectionState == .disconnected })
         #expect(await settle { call.viewModel.shell.session.phase != .entering })
-        #expect(!call.viewModel.state.isEnteringMeeting)
         #expect(call.viewModel.premeeting.home.updateRequired)
         await call.finish()
     }

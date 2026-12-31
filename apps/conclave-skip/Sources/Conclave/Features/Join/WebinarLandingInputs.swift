@@ -7,12 +7,29 @@ enum WebinarLandingStatus: String, CaseIterable, Equatable {
     case joining, almostThere, waitingForHost, locked, full, unavailable, ended, cancelled, failed
 }
 
-enum WebinarLandingTag: String, CaseIterable, Equatable {
-    case none, live, startsSoon, ended
+enum WebinarCardTitle: String, CaseIterable, Equatable {
+    case startsIn, startingSoon, live, ended, cancelled, locked, full, notAvailable, couldNotLoad, couldNotJoin
 }
 
-enum WebinarLandingAction: String, CaseIterable, Equatable {
-    case none, startWatching, tryAgain, backHome
+enum WebinarCardDetail: String, CaseIterable, Equatable {
+    case opensBefore, opensAtStart, hostGettingReady, listenOnly, askForRecording, askForUpdate, noOneElse, noRoom,
+         checkLink, checkConnection
+}
+
+enum WebinarCardButton: String, CaseIterable, Equatable {
+    case addToCalendar, startWatching, joining, tryAgain, leave, home
+}
+
+struct WebinarCard: Equatable {
+    let title: WebinarCardTitle
+    let detail: WebinarCardDetail
+    let button: WebinarCardButton
+
+    var asksAgreement: Bool { button == .startWatching || button == .joining || title == .couldNotJoin }
+
+    func announces(after previous: WebinarCard) -> Bool {
+        title != .startsIn && (title != previous.title || detail != previous.detail)
+    }
 }
 
 enum WebinarLandingFailure: String, CaseIterable, Equatable {
@@ -24,7 +41,7 @@ struct WebinarLandingSnapshot: Equatable {
     let routeId: Int
     let slug: String
     let status: WebinarLandingStatus
-    let tag: WebinarLandingTag
+    let card: WebinarCard?
     let title: String
     let hostName: String
     let startsAtMillis: Double
@@ -35,17 +52,16 @@ struct WebinarLandingSnapshot: Equatable {
     let needsInviteCode: Bool
     let inviteCodeInvalid: Bool
     let isPrimaryEnabled: Bool
-    let action: WebinarLandingAction
     let failure: WebinarLandingFailure
 
     let link: String
 
     func withRevision(_ value: Int) -> WebinarLandingSnapshot {
-        WebinarLandingSnapshot(revision: value, routeId: routeId, slug: slug, status: status, tag: tag, title: title,
+        WebinarLandingSnapshot(revision: value, routeId: routeId, slug: slug, status: status, card: card, title: title,
                                hostName: hostName, startsAtMillis: startsAtMillis, endsAtMillis: endsAtMillis,
                                earlyEntryMinutes: earlyEntryMinutes, needsName: needsName, nameLimit: nameLimit,
                                needsInviteCode: needsInviteCode, inviteCodeInvalid: inviteCodeInvalid,
-                               isPrimaryEnabled: isPrimaryEnabled, action: action, failure: failure, link: link)
+                               isPrimaryEnabled: isPrimaryEnabled, failure: failure, link: link)
     }
 }
 
@@ -106,15 +122,6 @@ enum WebinarLandingPolicy {
 
     static let defaultEventMillis: Double = 3600000.0
 
-    static func showsTopBar(_ status: WebinarLandingStatus) -> Bool {
-        switch status {
-        case .loading, .early, .openNow, .failed:
-            return true
-        case .joining, .almostThere, .waitingForHost, .locked, .full, .unavailable, .ended, .cancelled:
-            return false
-        }
-    }
-
     static func opensAtMillis(_ answer: WebinarLookupAnswer) -> Double {
         guard answer.startsAtMillis > 0.0 else { return 0.0 }
         return answer.startsAtMillis - Double(max(0, answer.earlyEntryMinutes)) * minuteMillis
@@ -158,21 +165,39 @@ enum WebinarLandingPolicy {
         return max(0.0, opensAt - nowMillis)
     }
 
-    static func tag(status: WebinarLandingStatus, answer: WebinarLookupAnswer?, nowMillis: Double) -> WebinarLandingTag {
+    static func card(status: WebinarLandingStatus, answer: WebinarLookupAnswer?, failure: WebinarLandingFailure,
+                     nowMillis: Double) -> WebinarCard? {
         switch status {
-        case .loading, .failed, .locked, .full, .unavailable:
-            return .none
-        case .ended, .cancelled:
-            return .ended
-        case .early, .waitingForHost:
-            return .startsSoon
-        case .openNow, .joining, .almostThere:
-            guard let answer, answer.outcome == .found else { return .live }
-            if answer.status.lowercased() == "live" || answer.startsAtMillis <= 0.0 || nowMillis >= answer.startsAtMillis {
-                return .live
-            }
-            return .startsSoon
+        case .loading:
+            return nil
+        case .early:
+            return WebinarCard(title: .startsIn, detail: (answer?.earlyEntryMinutes ?? 0) > 0 ? .opensBefore : .opensAtStart,
+                               button: .addToCalendar)
+        case .openNow:
+            return WebinarCard(title: openTitle(answer, nowMillis: nowMillis), detail: .listenOnly, button: .startWatching)
+        case .joining, .almostThere:
+            return WebinarCard(title: openTitle(answer, nowMillis: nowMillis), detail: .listenOnly, button: .joining)
+        case .waitingForHost:
+            return WebinarCard(title: .startingSoon, detail: .hostGettingReady, button: .leave)
+        case .ended:
+            return WebinarCard(title: .ended, detail: .askForRecording, button: .home)
+        case .cancelled:
+            return WebinarCard(title: .cancelled, detail: .askForUpdate, button: .home)
+        case .locked:
+            return WebinarCard(title: .locked, detail: .noOneElse, button: .home)
+        case .full:
+            return WebinarCard(title: .full, detail: .noRoom, button: .home)
+        case .unavailable:
+            return WebinarCard(title: .notAvailable, detail: .checkLink, button: .home)
+        case .failed:
+            return WebinarCard(title: failure == .join ? .couldNotJoin : .couldNotLoad, detail: .checkConnection, button: .tryAgain)
         }
+    }
+
+    private static func openTitle(_ answer: WebinarLookupAnswer?, nowMillis: Double) -> WebinarCardTitle {
+        guard let answer, answer.outcome == .found, answer.status.lowercased() != "live", answer.startsAtMillis > 0.0,
+              nowMillis < answer.startsAtMillis else { return .live }
+        return .startingSoon
     }
 
     static func joinFailureStatus(category: String, diagnosticCode: String, serverText: String) -> WebinarLandingStatus {
@@ -227,19 +252,6 @@ enum WebinarLandingPolicy {
         return true
     }
 
-    static func action(_ status: WebinarLandingStatus) -> WebinarLandingAction {
-        switch status {
-        case .openNow:
-            return .startWatching
-        case .failed:
-            return .tryAgain
-        case .locked, .full, .unavailable, .ended, .cancelled:
-            return .backHome
-        case .loading, .early, .joining, .almostThere, .waitingForHost:
-            return .none
-        }
-    }
-
     static func refetches(_ status: WebinarLandingStatus) -> Bool {
         switch status {
         case .loading, .early, .openNow, .waitingForHost:
@@ -251,10 +263,6 @@ enum WebinarLandingPolicy {
 
     static func isJoining(_ status: WebinarLandingStatus) -> Bool {
         status == .joining || status == .almostThere
-    }
-
-    static func announces(_ status: WebinarLandingStatus) -> Bool {
-        status == .openNow || status == .waitingForHost || status == .ended || status == .cancelled
     }
 
     static func countdownEndMillis(startsAtMillis: Double, nowMillis: Double) -> Double {

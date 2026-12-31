@@ -7,7 +7,6 @@ final class EntryTransitionAnchorStore {
 
     private(set) var recordCount = 0
     private(set) var lastConsumedFrame = CGRect.zero
-    var isCovered = false
 
     func record(routeId: Int, frame: CGRect) {
         self.routeId = routeId
@@ -16,8 +15,8 @@ final class EntryTransitionAnchorStore {
     }
 
     func frame(forRoute lobbyRouteId: Int) -> CGRect? {
-        guard !isCovered, EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: routeId, lobbyRouteId: lobbyRouteId,
-                                                      width: Double(frame.width), height: Double(frame.height)) else {
+        guard EntryTransitionPolicy.isUsableCardFrame(recordedRouteId: routeId, lobbyRouteId: lobbyRouteId,
+                                                       width: Double(frame.width), height: Double(frame.height)) else {
             return nil
         }
         return frame

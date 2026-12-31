@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.provider.CalendarContract
+import android.text.format.DateUtils
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -41,18 +42,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
+
+private const val WEBINAR_SCROLLED_ACTION_FONT_SCALE = 1.5f
 
 @Composable
 internal fun WebinarLandingScreen(premeeting: PremeetingPresenter, key: PremeetingKey.WebinarLandingKey, onBack: () -> Unit) {
@@ -63,42 +67,61 @@ internal fun WebinarLandingScreen(premeeting: PremeetingPresenter, key: Premeeti
     }
     WebinarLifecycleEffect(premeeting)
     val snapshot = premeeting.webinar?.takeIf { it.routeId == routeId }
-    val joining = snapshot != null && WebinarLandingPolicy.isJoining(snapshot.status)
+    val card = snapshot?.card
+    val joining = card?.button == WebinarCardButton.joining
+    val buttonsInScroll = LocalDensity.current.fontScale > WEBINAR_SCROLLED_ACTION_FONT_SCALE
     BackHandler(enabled = joining) { onBack() }
     val snackbarHostState = remember { SnackbarHostState() }
     Scaffold(
         topBar = {
-            if (WebinarLandingPolicy.showsTopBar(snapshot?.status ?: WebinarLandingStatus.loading)) {
-                ConclaveTopBar(leading = { ConclaveBackButton(toCall = false, onClick = onBack, identifier = "webinar.back") })
+            ConclaveTopBar(leading = {
+                if (joining) {
+                    ConclaveIconButton(conclaveString("pm_cancel_joining"), ConclaveIcons.CloseFill0, "webinar.cancel",
+                        onClick = { premeeting.cancelJoin() })
+                } else {
+                    ConclaveBackButton(toCall = false, onClick = onBack, identifier = "webinar.back")
+                }
+            })
+        },
+        bottomBar = {
+            if (snapshot != null && card != null && !buttonsInScroll) {
+                Box(
+                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
+                        .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    WebinarButtons(premeeting, snapshot, card, snackbarHostState,
+                        Modifier.widthIn(max = PremeetingLayoutPolicy.homeContentMaxWidth.dp)
+                            .padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp))
+                }
             }
         },
-        bottomBar = { WebinarPrimaryBar(premeeting, routeId) },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets.safeDrawing,
         modifier = Modifier.dismissKeyboardOnInteraction().testTag("webinar"),
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding), contentAlignment = Alignment.TopCenter) {
-            when {
-                snapshot == null || snapshot.status == WebinarLandingStatus.loading ->
-                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        ConclaveLoadingStatus(identifier = "webinar.loading", label = conclaveString("pm_loading_webinar"))
+            if (snapshot == null || card == null) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    ConclaveLoadingStatus(identifier = "webinar.loading", label = conclaveString("pm_loading_webinar"))
+                }
+            } else {
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth()
+                        .widthIn(max = PremeetingLayoutPolicy.homeContentMaxWidth.dp).fillMaxWidth()
+                        .padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                ) {
+                    WebinarHeader(snapshot.title, WebinarLandingCopy.place(LocalContext.current, snapshot))
+                    WebinarStatusCard(snapshot, card)
+                    if (card.button == WebinarCardButton.startWatching || joining) {
+                        WebinarQuestions(premeeting, snapshot, enabled = !joining)
                     }
-                joining || snapshot.status == WebinarLandingStatus.waitingForHost -> WebinarProgress(premeeting, snapshot)
-                snapshot.status == WebinarLandingStatus.early || snapshot.status == WebinarLandingStatus.openNow ->
-                    Column(
-                        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth()
-                            .widthIn(max = PremeetingLayoutPolicy.homeContentMaxWidth.dp).fillMaxWidth()
-                            .padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        WebinarHeader(snapshot.tag, snapshot.title, snapshot.hostName)
-                        if (snapshot.status == WebinarLandingStatus.early) WebinarEarlyContent(premeeting, snapshot, snackbarHostState)
-                        else WebinarOpenContent(premeeting, snapshot)
-                    }
-                else -> WebinarStatusMessage(premeeting, snapshot)
+                    if (buttonsInScroll) WebinarButtons(premeeting, snapshot, card, snackbarHostState)
+                }
             }
-            WebinarAnnouncer(routeId, snapshot?.status)
+            if (snapshot != null && card != null) WebinarAnnouncer(snapshot, card)
         }
     }
 }
@@ -120,49 +143,19 @@ private fun WebinarLifecycleEffect(premeeting: PremeetingPresenter) {
 }
 
 @Composable
-private fun WebinarPrimaryBar(premeeting: PremeetingPresenter, routeId: Int) {
-    val snapshot = premeeting.webinar?.takeIf { it.routeId == routeId } ?: return
-    if (snapshot.action != WebinarLandingAction.startWatching) return
-    Box(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = PremeetingLayoutPolicy.homeContentMaxWidth.dp).fillMaxWidth()
-                .padding(horizontal = ConclaveBrandMetrics.margin, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            ConclaveButton(conclaveString("pm_start_watching"), ConclaveButtonRole.Primary, "webinar.startWatching",
-                onClick = { premeeting.startWatching() }, enabled = snapshot.isPrimaryEnabled)
-            LegalAgreementLine(LegalAgreement.joining)
-        }
-    }
-}
-
-@Composable
-private fun WebinarHeader(tag: WebinarLandingTag, title: String, hostName: String) {
+private fun WebinarHeader(title: String, place: String) {
     SideEffect { WebinarLandingDiagnostics.headerCompositions += 1 }
-    val scheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (tag != WebinarLandingTag.none) {
-            Text(webinarTagTitle(tag), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold,
-                color = if (tag == WebinarLandingTag.live) scheme.primary else scheme.onSurfaceVariant,
-                modifier = Modifier.testTag("webinar.tag"))
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text(
             if (title.isEmpty()) conclaveString("pm_webinar_fallback_title") else title,
-            style = conclaveHeadingStyle(26),
+            style = conclaveHeadingStyle(23),
             modifier = Modifier.semantics { heading() }.testTag("webinar.title"),
         )
-        Text(
-            if (hostName.isEmpty()) conclaveString("pm_hosted_by_organizer") else conclaveString("pm_hosted_by", hostName),
-            style = MaterialTheme.typography.bodyMedium,
-            color = scheme.onSurfaceVariant,
-            modifier = Modifier.testTag("webinar.host"),
-        )
+        if (place.isNotEmpty()) {
+            Text(place, style = MaterialTheme.typography.bodyLarge.copy(letterSpacing = 0.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("webinar.host"))
+        }
         if (NativeRouteFlags.shared.premeetingFixture.isNotEmpty()) {
-
             val readout = "webinar.header.compositions " + WebinarLandingDiagnostics.headerCompositions +
                 " countdown " + WebinarLandingDiagnostics.countdownCompositions
             Box(Modifier.size(1.dp).testTag("webinar.header.compositions").semantics { contentDescription = readout })
@@ -171,45 +164,59 @@ private fun WebinarHeader(tag: WebinarLandingTag, title: String, hostName: Strin
 }
 
 @Composable
-private fun WebinarEarlyContent(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot, snackbarHostState: SnackbarHostState) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val scheme = MaterialTheme.colorScheme
-    ConclaveCard(Modifier.testTag("webinar.early")) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(conclaveString("pm_early_title"), style = MaterialTheme.typography.titleMedium)
-            if (snapshot.startsAtMillis > 0.0) {
+private fun WebinarStatusCard(snapshot: WebinarLandingSnapshot, card: WebinarCard) {
+    ConclaveCard(Modifier.testTag("webinar.card." + card.title.rawValue)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (card.title == WebinarCardTitle.startsIn) {
                 CountdownText(startsAtMillis = snapshot.startsAtMillis)
+            } else {
+                Text(conclaveString(WebinarLandingCopy.titleName(card.title)), style = MaterialTheme.typography.titleLarge)
             }
-            if (snapshot.earlyEntryMinutes > 0) {
-                Text(
-                    conclavePlural("pm_lobby_opens", snapshot.earlyEntryMinutes, snapshot.earlyEntryMinutes),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = scheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("webinar.opensNote"),
-                )
-            }
+            Text(WebinarLandingCopy.detail(LocalContext.current, card.detail, snapshot), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag("webinar.card.detail"))
         }
-    }
-    if (snapshot.startsAtMillis > 0.0) {
-        val resolverDisabled = premeeting.webinarCalendarResolverDisabled
-        ConclaveButton(conclaveString("pm_add_to_calendar"), ConclaveButtonRole.Tonal, "webinar.calendar", onClick = {
-            val opened = openWebinarCalendarEditor(context, snapshot, resolverDisabled)
-            if (!opened) {
-                val message = conclaveStringOf(context, "pm_no_calendar_app")
-                scope.launch { snackbarHostState.showSnackbar(message) }
-            }
-        })
-    }
-    if (snapshot.link.isNotEmpty()) {
-        val shareTitle = if (snapshot.title.isEmpty()) conclaveString("pm_webinar_title") else snapshot.title
-        ConclaveButton(conclaveString("pm_share_link"), ConclaveButtonRole.Tonal, "webinar.share", icon = ConclaveIcons.ShareFill0,
-            onClick = { NativeMeetingShare.shareText(title = shareTitle, text = snapshot.link) })
     }
 }
 
 @Composable
-private fun WebinarOpenContent(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot) {
+private fun WebinarButtons(
+    premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot, card: WebinarCard, snackbarHostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val resolverDisabled = premeeting.webinarCalendarResolverDisabled
+    val quiet = card.button == WebinarCardButton.leave || card.button == WebinarCardButton.home
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        ConclaveButton(
+            title = conclaveString(WebinarLandingCopy.buttonName(card.button)),
+            role = if (quiet) ConclaveButtonRole.Tonal else ConclaveButtonRole.Primary,
+            identifier = "webinar." + card.button.rawValue,
+            enabled = card.button != WebinarCardButton.startWatching || snapshot.isPrimaryEnabled,
+            pending = card.button == WebinarCardButton.joining,
+            onClick = {
+                when (card.button) {
+                    WebinarCardButton.addToCalendar -> if (!openWebinarCalendarEditor(context, snapshot, resolverDisabled)) {
+                        scope.launch { snackbarHostState.showSnackbar(conclaveStringOf(context, "pm_no_calendar_app")) }
+                    }
+                    WebinarCardButton.startWatching -> premeeting.startWatching()
+                    WebinarCardButton.tryAgain -> premeeting.retryWebinar()
+                    WebinarCardButton.leave, WebinarCardButton.home -> premeeting.webinarBackHome()
+                    WebinarCardButton.joining -> Unit
+                }
+            },
+        )
+        if (card.button == WebinarCardButton.addToCalendar && snapshot.link.isNotEmpty()) {
+            val shareTitle = if (snapshot.title.isEmpty()) conclaveString("pm_webinar_title") else snapshot.title
+            ConclaveButton(conclaveString("pm_share_link"), ConclaveButtonRole.Tonal, "webinar.share",
+                onClick = { NativeMeetingShare.shareText(title = shareTitle, text = snapshot.link) })
+        }
+        if (card.asksAgreement) LegalAgreementLine(LegalAgreement.joining)
+    }
+}
+
+@Composable
+private fun WebinarQuestions(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot, enabled: Boolean) {
     val scheme = MaterialTheme.colorScheme
     val routeId = snapshot.routeId
     if (snapshot.needsName) {
@@ -226,6 +233,7 @@ private fun WebinarOpenContent(premeeting: PremeetingPresenter, snapshot: Webina
                 },
                 kind = ConclaveTextFieldKind.Name,
                 identifier = "webinar.name",
+                enabled = enabled,
                 onSubmit = { premeeting.startWatching() },
             )
             Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,6 +256,7 @@ private fun WebinarOpenContent(premeeting: PremeetingPresenter, snapshot: Webina
                 },
                 kind = ConclaveTextFieldKind.Code,
                 identifier = "webinar.invite",
+                enabled = enabled,
                 error = if (snapshot.inviteCodeInvalid) conclaveString("pm_invite_invalid") else null,
                 onSubmit = { premeeting.startWatching() },
             )
@@ -257,42 +266,21 @@ private fun WebinarOpenContent(premeeting: PremeetingPresenter, snapshot: Webina
             }
         }
     }
-    Text(conclaveString("pm_attendee_note"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
-        modifier = Modifier.testTag("webinar.attendeeNote"))
 }
 
 @Composable
-private fun WebinarProgress(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot) {
-    ConclaveFullScreenStatus(title = webinarProgressTitle(snapshot.status), message = snapshot.title,
-        modifier = Modifier.testTag("webinar.progress")) {
-        ConclaveButton(conclaveString("ds_cancel"), ConclaveButtonRole.Tonal, "webinar.cancel", onClick = { premeeting.cancelJoin() })
-    }
-}
-
-@Composable
-private fun WebinarStatusMessage(premeeting: PremeetingPresenter, snapshot: WebinarLandingSnapshot) {
-    val message = listOf(snapshot.title, webinarMessageBody(snapshot.status)).filter { it.isNotEmpty() }.joinToString("\n")
-    ConclaveFullScreenStatus(title = webinarMessageTitle(snapshot.status), message = message, modifier = Modifier.testTag("webinar.status")) {
-        if (snapshot.action == WebinarLandingAction.tryAgain) {
-            ConclaveButton(conclaveString("ds_try_again"), ConclaveButtonRole.Primary, "webinar.status.retry",
-                onClick = { premeeting.retryWebinar() })
-        } else {
-            ConclaveButton(conclaveString("pm_back_home"), ConclaveButtonRole.Tonal, "webinar.status.retry",
-                onClick = { premeeting.webinarBackHome() })
-        }
-    }
-}
-
-@Composable
-private fun WebinarAnnouncer(routeId: Int, status: WebinarLandingStatus?) {
+private fun WebinarAnnouncer(snapshot: WebinarLandingSnapshot, card: WebinarCard) {
     val context = LocalContext.current
-    var previous by remember(routeId) { mutableStateOf(status) }
-    var announcement by remember(routeId) { mutableStateOf("") }
-    LaunchedEffect(routeId, status) {
+    var previous by remember(snapshot.routeId) { mutableStateOf(card) }
+    var announcement by remember(snapshot.routeId) { mutableStateOf("") }
+    LaunchedEffect(snapshot.routeId, card) {
         val prior = previous
-        previous = status
-        if (status != null && prior != null && prior != status && WebinarLandingPolicy.announces(status)) {
-            announcement = webinarAnnouncementOf(context, status)
+        previous = card
+        if (card.button == WebinarCardButton.joining && prior.button != WebinarCardButton.joining) {
+            announcement = conclaveStringOf(context, "pm_joining")
+        } else if (card.announces(prior)) {
+            announcement = conclaveStringOf(context, WebinarLandingCopy.titleName(card.title)) + ". " +
+                WebinarLandingCopy.detail(context, card.detail, snapshot)
         }
     }
     if (announcement.isNotEmpty()) {
@@ -325,52 +313,64 @@ internal fun webinarCalendarIntent(title: String, startMillis: Long, endMillis: 
         .putExtra(CalendarContract.Events.TITLE, title)
         .putExtra(CalendarContract.Events.DESCRIPTION, link)
 
-@Composable
-private fun webinarTagTitle(tag: WebinarLandingTag): String = when (tag) {
-    WebinarLandingTag.live -> conclaveString("pm_tag_live")
-    WebinarLandingTag.startsSoon -> conclaveString("pm_tag_starts_soon")
-    WebinarLandingTag.ended -> conclaveString("pm_tag_ended")
-    else -> ""
-}
+internal object WebinarLandingCopy {
+    fun titleName(title: WebinarCardTitle): String = when (title) {
+        WebinarCardTitle.startsIn, WebinarCardTitle.startingSoon -> "pm_webinar_starting_soon"
+        WebinarCardTitle.live -> "pm_webinar_live"
+        WebinarCardTitle.ended -> "pm_webinar_ended"
+        WebinarCardTitle.cancelled -> "pm_webinar_cancelled"
+        WebinarCardTitle.locked -> "pm_webinar_locked"
+        WebinarCardTitle.full -> "pm_webinar_full"
+        WebinarCardTitle.notAvailable -> "pm_webinar_not_available"
+        WebinarCardTitle.couldNotLoad -> "pm_webinar_couldnt_load"
+        WebinarCardTitle.couldNotJoin -> "pm_couldnt_join"
+    }
 
-@Composable
-private fun webinarProgressTitle(status: WebinarLandingStatus): String = when (status) {
-    WebinarLandingStatus.almostThere -> conclaveString("pm_almost_there")
-    WebinarLandingStatus.waitingForHost -> conclaveString("pm_waiting_host_start")
-    else -> conclaveString("pm_getting_you_in")
-}
+    fun detailName(detail: WebinarCardDetail): String = when (detail) {
+        WebinarCardDetail.opensBefore -> "pm_lobby_opens"
+        WebinarCardDetail.opensAtStart -> "pm_webinar_opens_at_start"
+        WebinarCardDetail.hostGettingReady -> "pm_webinar_host_getting_ready"
+        WebinarCardDetail.listenOnly -> "pm_webinar_listen_only"
+        WebinarCardDetail.askForRecording -> "pm_webinar_ask_for_recording"
+        WebinarCardDetail.askForUpdate -> "pm_webinar_ask_for_update"
+        WebinarCardDetail.noOneElse -> "pm_webinar_no_one_else"
+        WebinarCardDetail.noRoom -> "pm_webinar_no_room"
+        WebinarCardDetail.checkLink -> "pm_webinar_check_link"
+        WebinarCardDetail.checkConnection -> "pm_card_check_connection"
+    }
 
-@Composable
-private fun webinarMessageTitle(status: WebinarLandingStatus): String = conclaveString(webinarMessageTitleName(status))
+    fun detail(context: Context, detail: WebinarCardDetail, snapshot: WebinarLandingSnapshot): String = when (detail) {
+        WebinarCardDetail.opensBefore ->
+            conclavePluralOf(context, detailName(detail), snapshot.earlyEntryMinutes, snapshot.earlyEntryMinutes)
+        WebinarCardDetail.hostGettingReady ->
+            if (snapshot.hostName.isEmpty()) conclaveStringOf(context, "pm_webinar_someone_getting_ready")
+            else conclaveStringOf(context, detailName(detail), snapshot.hostName)
+        else -> conclaveStringOf(context, detailName(detail))
+    }
 
-@Composable
-private fun webinarMessageBody(status: WebinarLandingStatus): String {
-    val name = webinarMessageBodyName(status)
-    return if (name.isEmpty()) "" else conclaveString(name)
-}
+    fun buttonName(button: WebinarCardButton): String = when (button) {
+        WebinarCardButton.addToCalendar -> "pm_add_to_calendar"
+        WebinarCardButton.startWatching -> "pm_start_watching"
+        WebinarCardButton.joining -> "pm_joining"
+        WebinarCardButton.tryAgain -> "ds_try_again"
+        WebinarCardButton.leave -> "pm_webinar_leave"
+        WebinarCardButton.home -> "pm_webinar_home"
+    }
 
-internal fun webinarMessageTitleName(status: WebinarLandingStatus): String = when (status) {
-    WebinarLandingStatus.locked -> "pm_webinar_locked"
-    WebinarLandingStatus.full -> "pm_webinar_full"
-    WebinarLandingStatus.unavailable -> "pm_webinar_unavailable"
-    WebinarLandingStatus.ended -> "pm_webinar_ended_title"
-    WebinarLandingStatus.cancelled -> "pm_webinar_cancelled_title"
-    else -> "pm_snag_title"
-}
-
-internal fun webinarMessageBodyName(status: WebinarLandingStatus): String = when (status) {
-    WebinarLandingStatus.ended -> "pm_webinar_ended_body"
-    WebinarLandingStatus.cancelled -> "pm_webinar_cancelled_body"
-    WebinarLandingStatus.failed -> "pm_webinar_load_failed"
-    else -> ""
-}
-
-private fun webinarAnnouncementOf(context: Context, status: WebinarLandingStatus): String = when (status) {
-    WebinarLandingStatus.openNow -> conclaveStringOf(context, "pm_start_watching")
-    WebinarLandingStatus.waitingForHost -> conclaveStringOf(context, "pm_waiting_host_start")
-    WebinarLandingStatus.ended -> conclaveStringOf(context, "pm_webinar_ended_title")
-    WebinarLandingStatus.cancelled -> conclaveStringOf(context, "pm_webinar_cancelled_title")
-    else -> ""
+    fun place(context: Context, snapshot: WebinarLandingSnapshot): String {
+        if (snapshot.startsAtMillis <= 0.0) return snapshot.hostName
+        val at = snapshot.startsAtMillis.toLong()
+        val time = DateUtils.formatDateTime(context, at, DateUtils.FORMAT_SHOW_TIME)
+        val withHost = snapshot.hostName.isNotEmpty()
+        val start = when {
+            DateUtils.isToday(at) -> conclaveStringOf(context, if (withHost) "pm_webinar_today" else "pm_webinar_today_alone", time)
+            DateUtils.isToday(at - DateUtils.DAY_IN_MILLIS) ->
+                conclaveStringOf(context, if (withHost) "pm_webinar_tomorrow" else "pm_webinar_tomorrow_alone", time)
+            else -> DateUtils.formatDateTime(context, at,
+                DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)
+        }
+        return if (withHost) snapshot.hostName + ", " + start else start
+    }
 }
 
 internal object WebinarLandingDiagnostics {

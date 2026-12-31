@@ -14,7 +14,6 @@ enum FeedbackHapticContract {
         FeedbackHapticRow(kind: .signInSucceeded, ios: "success", android34: "CONFIRM", android30: "CONFIRM", android28: "VIRTUAL_KEY"),
         FeedbackHapticRow(kind: .validationFailed, ios: "error", android34: "REJECT", android30: "REJECT", android28: "LONG_PRESS"),
         FeedbackHapticRow(kind: .sessionExpired, ios: "warning", android34: "REJECT", android30: "REJECT", android28: "LONG_PRESS"),
-        FeedbackHapticRow(kind: .stillConnecting, ios: "warning", android34: "REJECT", android30: "REJECT", android28: "LONG_PRESS"),
         FeedbackHapticRow(kind: .meetingOpened, ios: "success", android34: "CONFIRM", android30: "CONFIRM", android28: "VIRTUAL_KEY"),
         FeedbackHapticRow(kind: .cameraOffByHost, ios: "warning", android34: "REJECT", android30: "REJECT", android28: "LONG_PRESS"),
         FeedbackHapticRow(kind: .handLoweredByHost, ios: "none", android34: "none", android30: "none", android28: "none"),

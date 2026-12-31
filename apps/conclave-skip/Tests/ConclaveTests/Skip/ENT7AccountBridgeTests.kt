@@ -227,7 +227,7 @@ class ENT7AccountBridgeTests {
         assertTrue(premeeting.account.isPresented)
         assertEquals(1, recorder.count(AccountRequestKind.loadProviders))
         premeeting.openLegalPage(LegalPage.terms)
-        val keys = PremeetingBackStack.from(premeeting.path.toList(), premeeting.outcome)
+        val keys = PremeetingBackStack.from(premeeting.path.toList())
         assertTrue(keys[1] is PremeetingKey.AccountKey)
         assertEquals(LegalPage.terms, (keys[2] as PremeetingKey.LegalKey).page)
 

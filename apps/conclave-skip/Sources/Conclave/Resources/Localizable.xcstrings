@@ -7,6 +7,15 @@
     "%@ (You)" : {
       "extractionState" : "manual"
     },
+    "%@ can let you in" : {
+      "extractionState" : "manual"
+    },
+    "%@ declined your request" : {
+      "extractionState" : "manual"
+    },
+    "%@ is getting ready" : {
+      "extractionState" : "manual"
+    },
     "%@ Is Running" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
@@ -262,6 +271,15 @@
       "extractionState" : "manual"
     },
     "%@, up next" : {
+      "extractionState" : "manual"
+    },
+    "%lld hr" : {
+      "extractionState" : "manual"
+    },
+    "%lld hr %lld min" : {
+      "extractionState" : "manual"
+    },
+    "%lld min" : {
       "extractionState" : "manual"
     },
     "%lld More Participants" : {
@@ -680,9 +698,6 @@
     "A blocked guest can still join from another device." : {
       "extractionState" : "manual"
     },
-    "A host is here" : {
-      "extractionState" : "manual"
-    },
     "A host lowered your hand." : {
       "extractionState" : "manual"
     },
@@ -711,6 +726,9 @@
       "extractionState" : "manual"
     },
     "Add key" : {
+      "extractionState" : "manual"
+    },
+    "Add to calendar" : {
       "extractionState" : "manual"
     },
     "Added by you" : {
@@ -820,9 +838,6 @@
     "Add a Name" : {
       "extractionState" : "manual"
     },
-    "Add to Calendar" : {
-      "extractionState" : "manual"
-    },
     "Add to Queue" : {
       "extractionState" : "manual"
     },
@@ -875,9 +890,6 @@
       "extractionState" : "manual"
     },
     "Allowed" : {
-      "extractionState" : "manual"
-    },
-    "Almost There" : {
       "extractionState" : "manual"
     },
     "Also while locked" : {
@@ -1002,6 +1014,9 @@
     "Ask" : {
       "extractionState" : "manual"
     },
+    "Ask again" : {
+      "extractionState" : "manual"
+    },
     "Ask Conclave AI" : {
       "extractionState" : "manual"
     },
@@ -1009,6 +1024,12 @@
       "extractionState" : "manual"
     },
     "Ask about the meeting" : {
+      "extractionState" : "manual"
+    },
+    "Ask the host for a recording" : {
+      "extractionState" : "manual"
+    },
+    "Ask the host for an update" : {
       "extractionState" : "manual"
     },
     "Ask the Meeting" : {
@@ -1123,9 +1144,6 @@
       "extractionState" : "manual"
     },
     "Back Online" : {
-      "extractionState" : "manual"
-    },
-    "Back to Home" : {
       "extractionState" : "manual"
     },
     "Backgrounds" : {
@@ -1353,6 +1371,9 @@
     "Cancel the vote to pick a game directly." : {
       "extractionState" : "manual"
     },
+    "Cancelled" : {
+      "extractionState" : "manual"
+    },
     "Captain-led team chess" : {
       "extractionState" : "manual"
     },
@@ -1471,10 +1492,16 @@
     "Chat locked by host" : {
       "extractionState" : "manual"
     },
-    "Check your connection and try again." : {
+    "Check the code with whoever sent it" : {
       "extractionState" : "manual"
     },
-    "Check your connection, then rejoin." : {
+    "Check the link with the host" : {
+      "extractionState" : "manual"
+    },
+    "Check your connection" : {
+      "extractionState" : "manual"
+    },
+    "Check your connection and try again." : {
       "extractionState" : "manual"
     },
     "Checking key coverage" : {
@@ -1882,16 +1909,13 @@
     "Confirmation Action" : {
       "extractionState" : "manual"
     },
+    "Connect to the internet to join" : {
+      "extractionState" : "manual"
+    },
     "Connection" : {
       "extractionState" : "manual"
     },
-    "Connection Lost" : {
-      "extractionState" : "manual"
-    },
     "Connection interrupted" : {
-      "extractionState" : "manual"
-    },
-    "Connection lost at %@" : {
       "extractionState" : "manual"
     },
     "Connection timed out" : {
@@ -1995,10 +2019,10 @@
     "Couldn't load stickers." : {
       "extractionState" : "manual"
     },
-    "Couldn’t Open %@" : {
+    "Couldn’t load" : {
       "extractionState" : "manual"
     },
-    "Couldn’t Rejoin" : {
+    "Couldn’t Open %@" : {
       "extractionState" : "manual"
     },
     "Couldn’t admit %@." : {
@@ -2053,9 +2077,6 @@
     "Couldn’t load sign-in options." : {
       "extractionState" : "manual"
     },
-    "Couldn’t load this webinar." : {
-      "extractionState" : "manual"
-    },
     "Couldn’t lower all hands." : {
       "extractionState" : "manual"
     },
@@ -2084,9 +2105,6 @@
       "extractionState" : "manual"
     },
     "Couldn’t raise your hand. Try again." : {
-      "extractionState" : "manual"
-    },
-    "Couldn’t reach Conclave" : {
       "extractionState" : "manual"
     },
     "Couldn’t reach live notes." : {
@@ -2429,7 +2447,7 @@
     "Enter a valid user key or email." : {
       "extractionState" : "manual"
     },
-    "Enter the invite code from the host." : {
+    "Enter the invite code" : {
       "extractionState" : "manual"
     },
     "Enter the invite code from the organizer." : {
@@ -2552,6 +2570,9 @@
     "Front Camera" : {
       "extractionState" : "manual"
     },
+    "Full" : {
+      "extractionState" : "manual"
+    },
     "Full Width Bar" : {
       "extractionState" : "manual"
     },
@@ -2611,9 +2632,6 @@
     "Get ready" : {
       "extractionState" : "manual"
     },
-    "Getting You In" : {
-      "extractionState" : "manual"
-    },
     "Glass Prominent" : {
       "extractionState" : "manual"
     },
@@ -2667,9 +2685,6 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Hang tight." : {
-      "extractionState" : "manual"
-    },
     "Haptics" : {
       "extractionState" : "manual"
     },
@@ -2697,6 +2712,9 @@
     "Hold" : {
       "extractionState" : "manual"
     },
+    "Home" : {
+      "extractionState" : "manual"
+    },
     "Host" : {
       "extractionState" : "manual"
     },
@@ -2707,12 +2725,6 @@
       "extractionState" : "manual"
     },
     "Host actions are unavailable while reconnecting." : {
-      "extractionState" : "manual"
-    },
-    "Hosted by %@" : {
-      "extractionState" : "manual"
-    },
-    "Hosted by the organizer" : {
       "extractionState" : "manual"
     },
     "Hosts" : {
@@ -3851,10 +3863,13 @@
     "No Minutes Yet" : {
       "extractionState" : "manual"
     },
-    "No Questions Yet" : {
+    "No one else can join" : {
       "extractionState" : "manual"
     },
-    "No Recent Meetings" : {
+    "No one is here yet" : {
+      "extractionState" : "manual"
+    },
+    "No Questions Yet" : {
       "extractionState" : "manual"
     },
     "No Results" : {
@@ -3893,9 +3908,6 @@
     "No names yet." : {
       "extractionState" : "manual"
     },
-    "No one can let you in yet" : {
-      "extractionState" : "manual"
-    },
     "No one here yet" : {
       "extractionState" : "manual"
     },
@@ -3921,6 +3933,9 @@
       "extractionState" : "manual"
     },
     "None" : {
+      "extractionState" : "manual"
+    },
+    "Not available" : {
       "extractionState" : "manual"
     },
     "Not Delivered" : {
@@ -3974,9 +3989,6 @@
       "extractionState" : "manual"
     },
     "Notifications are off for Conclave." : {
-      "extractionState" : "manual"
-    },
-    "Notify Me When I’m Let In" : {
       "extractionState" : "manual"
     },
     "Now Playing" : {
@@ -4511,9 +4523,6 @@
     "Ratio %@ against %@: %@" : {
       "extractionState" : "manual"
     },
-    "Reach out to the organizer for a replay or about future sessions." : {
-      "extractionState" : "manual"
-    },
     "React with %@" : {
       "extractionState" : "manual"
     },
@@ -4586,9 +4595,6 @@
       "extractionState" : "manual"
     },
     "Reconnecting to the meeting…" : {
-      "extractionState" : "manual"
-    },
-    "Reconnecting, you’ll keep your place" : {
       "extractionState" : "manual"
     },
     "Reconnecting. You can send when the call reconnects." : {
@@ -4693,9 +4699,6 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
-    "Removed From Meeting" : {
-      "extractionState" : "manual"
-    },
     "Rename" : {
       "extractionState" : "manual"
     },
@@ -4750,9 +4753,6 @@
       "extractionState" : "manual"
     },
     "Request" : {
-      "extractionState" : "manual"
-    },
-    "Request Declined" : {
       "extractionState" : "manual"
     },
     "Request Takeback" : {
@@ -4996,9 +4996,6 @@
     "Server is busy" : {
       "extractionState" : "manual"
     },
-    "Server is restarting" : {
-      "extractionState" : "manual"
-    },
     "Session" : {
       "extractionState" : "manual"
     },
@@ -5037,6 +5034,10 @@
     },
     "Share Invite" : {
       "extractionState" : "manual"
+    },
+    "Share link" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Share Link" : {
       "extractionState" : "manual"
@@ -5210,7 +5211,7 @@
     "Someone" : {
       "extractionState" : "manual"
     },
-    "Someone in the meeting will let you in" : {
+    "Someone in the call can let you in" : {
       "extractionState" : "manual"
     },
     "Something else" : {
@@ -5307,12 +5308,12 @@
     "Starting microphone" : {
       "extractionState" : "manual"
     },
+    "Starting soon" : {
+      "extractionState" : "manual"
+    },
     "Starting…" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "Starts Soon" : {
-      "extractionState" : "manual"
     },
     "Starts in %@" : {
       "extractionState" : "manual"
@@ -5338,10 +5339,13 @@
     "Stickers and Clips, Too" : {
       "extractionState" : "manual"
     },
-    "Still connecting" : {
+    "Still joining" : {
       "extractionState" : "manual"
     },
     "Still speaking" : {
+      "extractionState" : "manual"
+    },
+    "Still starting" : {
       "extractionState" : "manual"
     },
     "Still starting. AI content can take a moment." : {
@@ -5514,7 +5518,7 @@
     "Text, needs 4.5" : {
       "extractionState" : "manual"
     },
-    "That code didn’t work" : {
+    "That code isn’t right" : {
       "extractionState" : "manual"
     },
     "That didn’t go through. Try again." : {
@@ -5550,10 +5554,45 @@
     "The Done button uses the confirmation action placement, which iOS 26 can draw as a white label on the accent fill. It does nothing." : {
       "extractionState" : "manual"
     },
+    "The host ended the meeting" : {
+      "extractionState" : "manual"
+    },
+    "The host is getting ready" : {
+      "extractionState" : "manual"
+    },
     "The Imposter Escapes" : {
       "extractionState" : "manual"
     },
     "The live notes go to %@ to write the minutes." : {
+      "extractionState" : "manual"
+    },
+    "The lobby opens %lld minutes before" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The lobby opens %lld minute before"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The lobby opens %lld minutes before"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "The lobby opens at the start" : {
+      "extractionState" : "manual"
+    },
+    "The meeting ended" : {
       "extractionState" : "manual"
     },
     "The message is included." : {
@@ -5581,9 +5620,6 @@
     "The game has moved on." : {
       "extractionState" : "manual"
     },
-    "The host ended the meeting." : {
-      "extractionState" : "manual"
-    },
     "The host has paused messaging. You'll be able to chat when it reopens." : {
       "extractionState" : "manual"
     },
@@ -5608,32 +5644,6 @@
     "The host turned off microphones for participants." : {
       "extractionState" : "manual"
     },
-    "The lobby opens %lld minutes before the start." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "The lobby opens %lld minute before the start."
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "The lobby opens %lld minutes before the start."
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "The media connection didn’t go through. Try again." : {
-      "extractionState" : "manual"
-    },
     "The meeting server is restarting. Try again in a moment." : {
       "extractionState" : "manual"
     },
@@ -5641,9 +5651,6 @@
       "extractionState" : "manual"
     },
     "The message you replied to isn't available." : {
-      "extractionState" : "manual"
-    },
-    "The organizer cancelled this session. Reach out to them for an update." : {
       "extractionState" : "manual"
     },
     "The room vs the computer" : {
@@ -5667,7 +5674,29 @@
     "The transcript and minutes so far stay available to export." : {
       "extractionState" : "manual"
     },
+    "There’s no room for more people" : {
+      "extractionState" : "manual"
+    },
     "They fill in as people talk." : {
+      "extractionState" : "manual"
+    },
+    "This is taking longer than usual" : {
+      "extractionState" : "manual"
+    },
+    "This meeting asks for one" : {
+      "extractionState" : "manual"
+    },
+    "This meeting doesn’t allow guests" : {
+      "extractionState" : "manual"
+    },
+    "This version can’t join meetings" : {
+      "extractionState" : "manual"
+    },
+    "Try again" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
+    },
+    "Update needed" : {
       "extractionState" : "manual"
     },
     "Waiting for the host to start notes" : {
@@ -5732,12 +5761,6 @@
     "This link opens another app." : {
       "extractionState" : "manual"
     },
-    "This meeting has ended." : {
-      "extractionState" : "manual"
-    },
-    "This meeting is locked" : {
-      "extractionState" : "manual"
-    },
     "This meeting needs you to sign in." : {
       "extractionState" : "manual"
     },
@@ -5751,15 +5774,6 @@
       "extractionState" : "manual"
     },
     "This version of Conclave can no longer join meetings. Update to continue." : {
-      "extractionState" : "manual"
-    },
-    "This webinar is full." : {
-      "extractionState" : "manual"
-    },
-    "This webinar is locked." : {
-      "extractionState" : "manual"
-    },
-    "This webinar isn’t available." : {
       "extractionState" : "manual"
     },
     "This will load when you’re back online." : {
@@ -5990,9 +6004,6 @@
       "extractionState" : "manual"
     },
     "Update Conclave" : {
-      "extractionState" : "manual"
-    },
-    "Update Conclave to join" : {
       "extractionState" : "manual"
     },
     "Update Conclave to use %@." : {
@@ -6239,12 +6250,6 @@
     "Watching" : {
       "extractionState" : "manual"
     },
-    "We Hit a Snag" : {
-      "extractionState" : "manual"
-    },
-    "We couldn’t reach Conclave. Check your connection and try again." : {
-      "extractionState" : "manual"
-    },
     "We send this to the Conclave team with the meeting code and both people’s names and account details. %@ is not told." : {
       "extractionState" : "manual"
     },
@@ -6257,13 +6262,7 @@
     "Webinar" : {
       "extractionState" : "manual"
     },
-    "Webinar Cancelled" : {
-      "extractionState" : "manual"
-    },
     "Webinar Details" : {
-      "extractionState" : "manual"
-    },
-    "Webinar Ended" : {
       "extractionState" : "manual"
     },
     "Webinar Mode" : {
@@ -6298,7 +6297,7 @@
     "Website" : {
       "extractionState" : "manual"
     },
-    "We’ll notify you when you’re let in." : {
+    "We’ll ask to join when someone arrives" : {
       "extractionState" : "manual"
     },
     "What are the action items?" : {
@@ -6710,19 +6709,16 @@
     "You" : {
       "extractionState" : "manual"
     },
-    "You Were Disconnected" : {
-      "extractionState" : "manual"
-    },
     "You are out" : {
       "extractionState" : "manual"
     },
     "You asked" : {
       "extractionState" : "manual"
     },
-    "You can keep up to 8 personal images. Remove one to add another." : {
+    "You can ask again in a few minutes" : {
       "extractionState" : "manual"
     },
-    "You can rejoin." : {
+    "You can keep up to 8 personal images. Remove one to add another." : {
       "extractionState" : "manual"
     },
     "You can't send a private message to yourself." : {
@@ -6741,6 +6737,9 @@
       "extractionState" : "manual"
     },
     "You lost a heart" : {
+      "extractionState" : "manual"
+    },
+    "You lost your connection" : {
       "extractionState" : "manual"
     },
     "You pick the %lld-letter word." : {
@@ -6770,6 +6769,12 @@
     "You vs the computer" : {
       "extractionState" : "manual"
     },
+    "You were removed" : {
+      "extractionState" : "manual"
+    },
+    "You weren’t let in" : {
+      "extractionState" : "manual"
+    },
     "You win" : {
       "extractionState" : "manual"
     },
@@ -6793,6 +6798,9 @@
       "extractionState" : "manual",
       "generatesSymbol" : false
     },
+    "Your camera and mic stay off" : {
+      "extractionState" : "manual"
+    },
     "Your Connection" : {
       "extractionState" : "manual"
     },
@@ -6811,7 +6819,7 @@
     "Your Name" : {
       "extractionState" : "manual"
     },
-    "Your Phone Paused Conclave" : {
+    "Your phone paused Conclave" : {
       "extractionState" : "manual"
     },
     "Your Preview" : {
@@ -6819,6 +6827,10 @@
     },
     "Your question, the chat and the live notes go to %@ to write the answer." : {
       "extractionState" : "manual"
+    },
+    "Your request was declined" : {
+      "extractionState" : "manual",
+      "generatesSymbol" : false
     },
     "Your Voice" : {
       "extractionState" : "manual",
@@ -6896,7 +6908,7 @@
     "Your word: %@" : {
       "extractionState" : "manual"
     },
-    "You’ll join as an attendee. Your camera and mic stay off." : {
+    "You’ll keep your place" : {
       "extractionState" : "manual"
     },
     "You’ll play next round" : {
@@ -6912,9 +6924,6 @@
       "extractionState" : "manual"
     },
     "You’re Offline" : {
-      "extractionState" : "manual"
-    },
-    "You’re a Little Early" : {
       "extractionState" : "manual"
     },
     "You’re changing your name too quickly. Try again in a moment." : {
@@ -6944,9 +6953,6 @@
     "You’re offline" : {
       "extractionState" : "manual",
       "generatesSymbol" : false
-    },
-    "You’re offline, you’ll keep your place" : {
-      "extractionState" : "manual"
     },
     "You’re offline. Host actions return when you reconnect." : {
       "extractionState" : "manual"

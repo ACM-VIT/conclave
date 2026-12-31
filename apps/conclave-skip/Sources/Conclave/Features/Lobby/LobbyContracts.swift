@@ -20,10 +20,6 @@ enum LobbyMediaKind: String, CaseIterable, Equatable {
     case microphone, camera
 }
 
-enum LobbyPrimaryReason: String, CaseIterable, Equatable {
-    case none, nameMissingJoin, nameMissingStart, offline, updateRequired
-}
-
 struct LobbyMediaSnapshot: Equatable {
     let routeId: Int
     let micIntentOn: Bool
@@ -187,9 +183,9 @@ enum EntryMediaIntentPolicy {
             return "pending"
         case .home, .waiting, .outcome:
             return "flags"
-        case .recovering:
+        case .recovering, .leaving:
             return hasBeenAdmittedThisSession ? "toggles" : "flags"
-        case .inCall, .leaving:
+        case .inCall:
             return "toggles"
         }
     }

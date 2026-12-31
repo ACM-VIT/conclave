@@ -1,39 +1,7 @@
 import Foundation
 
-enum EntryPresentation: String, CaseIterable, Equatable {
-    case legacyOverlay, native
-
-    var armsLegacyOverlay: Bool { self == .legacyOverlay }
-}
-
-enum WaitingKindPolicy {
-
-    static func classify(waitingMessage: String, isNetworkOffline: Bool, serverRestartText: String,
-                         isReconnecting: Bool) -> WaitingKind {
-        if isNetworkOffline {
-            return .offline
-        }
-        if !serverRestartText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .serverRestarting
-        }
-        if isReconnecting {
-            return .reconnecting
-        }
-        let lowered = waitingMessage.lowercased()
-        if lowered.contains("locked") {
-            return .locked
-        }
-        if lowered.contains("no one to let you in") || lowered.contains("no one is here") {
-            return .noHost
-        }
-        if lowered.contains("host is available") || lowered.contains("host is here") {
-            return .hostAvailable
-        }
-        return .standard
-    }
-}
-
 enum EntryFailurePolicy {
+    static let askedTooOften = "You can ask again in a few minutes."
 
     static func issue(category: String, diagnosticCode: String, serverText: String) -> LobbyIssue {
         let kind = MeetingErrorCategory(rawValue: category) ?? MeetingErrorCategory.unknown
@@ -51,26 +19,17 @@ enum EntryFailurePolicy {
             break
         }
         let clean = MeetingErrorClassifier.cleanServerText(serverText)
+        if clean == askedTooOften { return .askedTooOften }
         return clean.isEmpty ? LobbyIssue.failedUnknown : LobbyIssue.failedServerText
-    }
-
-    static func isFailure(_ issue: LobbyIssue) -> Bool {
-        switch issue {
-        case .failedNetwork, .failedMedia, .failedServerBusy, .failedServerText, .failedUnknown:
-            return true
-        case .none, .offline, .nameMissing, .roomNotFound, .inviteCodeRequired, .inviteCodeInvalid, .signInRequired,
-             .appSuspended, .updateRequired:
-            return false
-        }
     }
 }
 
 enum EntrySlowNoticePolicy {
 
-    static let delayMillis: Double = 8000
+    static let delayMillis: Double = 2000
 
-    static func runs(mode: LobbyMode, isLobbyVisible: Bool, alreadyShown: Bool) -> Bool {
-        mode == .connecting && isLobbyVisible && !alreadyShown
+    static func runs(isJoining: Bool, isLobbyVisible: Bool, alreadyShown: Bool) -> Bool {
+        isJoining && isLobbyVisible && !alreadyShown
     }
 }
 

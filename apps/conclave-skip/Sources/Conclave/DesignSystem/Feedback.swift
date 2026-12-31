@@ -1,6 +1,6 @@
 
 enum FeedbackKind: String, CaseIterable, Equatable {
-    case none, signInSucceeded, validationFailed, sessionExpired, stillConnecting, meetingOpened
+    case none, signInSucceeded, validationFailed, sessionExpired, meetingOpened
     case cameraOffByHost, handLoweredByHost, actionRejected, routeSwitchFailed
     case shareStoppedBySystem, recapPostingStarted, connectionRestored
     case micOn, micOff, cameraOn, cameraOff
@@ -23,7 +23,7 @@ enum FeedbackKind: String, CaseIterable, Equatable {
              .pieceMoved, .bluffSubmitted, .revealHeld, .upvoteChanged,
              .primaryActionPressed, .leftCall, .messageSent, .switchedOn, .switchedOff:
             return false
-        case .signInSucceeded, .validationFailed, .sessionExpired, .stillConnecting, .meetingOpened,
+        case .signInSucceeded, .validationFailed, .sessionExpired, .meetingOpened,
              .cameraOffByHost, .handLoweredByHost, .actionRejected, .routeSwitchFailed,
              .shareStoppedBySystem, .recapPostingStarted, .connectionRestored, .joined, .admitted,
              .joinFailed, .denied, .removed, .connectionLost, .hostMutedYou, .shareStarted,

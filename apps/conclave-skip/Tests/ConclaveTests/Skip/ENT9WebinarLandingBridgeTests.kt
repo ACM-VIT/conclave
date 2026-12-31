@@ -51,13 +51,22 @@ class ENT9WebinarLandingBridgeTests {
         assertEquals(WebinarLandingStatus.openNow, WebinarLandingPolicy.lookupStatus(early, nowMillis = t0 + 161000.0))
         assertEquals(161000.0, WebinarLandingPolicy.openWakeDelayMillis(early, nowMillis = t0) ?: -1.0, 0.0)
         assertNull(WebinarLandingPolicy.openWakeDelayMillis(live(), nowMillis = t0))
-        assertEquals(WebinarLandingTag.startsSoon, WebinarLandingPolicy.tag(status = WebinarLandingStatus.early, answer = early, nowMillis = t0))
-        assertEquals(WebinarLandingTag.live, WebinarLandingPolicy.tag(status = WebinarLandingStatus.openNow, answer = live(), nowMillis = t0))
-        assertEquals(WebinarLandingTag.ended, WebinarLandingPolicy.tag(status = WebinarLandingStatus.cancelled, answer = null, nowMillis = t0))
-        assertEquals(WebinarLandingTag.none, WebinarLandingPolicy.tag(status = WebinarLandingStatus.failed, answer = live(), nowMillis = t0))
+        fun card(status: WebinarLandingStatus, answer: WebinarLookupAnswer?, failure: WebinarLandingFailure = WebinarLandingFailure.none) =
+            WebinarLandingPolicy.card(status = status, answer = answer, failure = failure, nowMillis = t0)
+        assertNull(card(WebinarLandingStatus.loading, null))
+        assertEquals(WebinarCard(title = WebinarCardTitle.startsIn, detail = WebinarCardDetail.opensBefore, button = WebinarCardButton.addToCalendar),
+            card(WebinarLandingStatus.early, early))
+        assertEquals(WebinarCard(title = WebinarCardTitle.live, detail = WebinarCardDetail.listenOnly, button = WebinarCardButton.startWatching),
+            card(WebinarLandingStatus.openNow, live()))
+        assertEquals(WebinarCard(title = WebinarCardTitle.live, detail = WebinarCardDetail.listenOnly, button = WebinarCardButton.joining),
+            card(WebinarLandingStatus.joining, live()))
+        assertEquals(WebinarCard(title = WebinarCardTitle.startingSoon, detail = WebinarCardDetail.hostGettingReady, button = WebinarCardButton.leave),
+            card(WebinarLandingStatus.waitingForHost, live()))
+        assertEquals(WebinarCard(title = WebinarCardTitle.couldNotJoin, detail = WebinarCardDetail.checkConnection, button = WebinarCardButton.tryAgain),
+            card(WebinarLandingStatus.failed, live(), WebinarLandingFailure.join))
     }
 
-    @Test fun joinFailuresAndActionsMatchTheSwiftTable() {
+    @Test fun joinFailuresMatchTheSwiftTable() {
         assertEquals(WebinarLandingStatus.waitingForHost, WebinarLandingPolicy.joinFailureStatus(category = "unknown",
             diagnosticCode = "message.unrecognized", serverText = "Webinar is not live."))
         assertEquals(WebinarLandingStatus.locked, WebinarLandingPolicy.joinFailureStatus(category = "lockedByHost",
@@ -68,10 +77,6 @@ class ENT9WebinarLandingBridgeTests {
             diagnosticCode = "", serverText = "Webinar is not enabled."))
         assertEquals(WebinarLandingStatus.failed, WebinarLandingPolicy.joinFailureStatus(category = "serverUnreachable",
             diagnosticCode = "url.unreachable", serverText = ""))
-        assertEquals(WebinarLandingAction.startWatching, WebinarLandingPolicy.action(WebinarLandingStatus.openNow))
-        assertEquals(WebinarLandingAction.tryAgain, WebinarLandingPolicy.action(WebinarLandingStatus.failed))
-        assertEquals(WebinarLandingAction.backHome, WebinarLandingPolicy.action(WebinarLandingStatus.ended))
-        assertEquals(WebinarLandingAction.none, WebinarLandingPolicy.action(WebinarLandingStatus.joining))
         assertTrue(WebinarLandingPolicy.isJoining(WebinarLandingStatus.almostThere))
         assertFalse(WebinarLandingPolicy.isJoining(WebinarLandingStatus.waitingForHost))
         assertTrue(WebinarLandingPolicy.refetches(WebinarLandingStatus.waitingForHost))
@@ -116,7 +121,7 @@ class ENT9WebinarLandingBridgeTests {
         assertEquals(0, presenter.webinarLookupCount)
         presenter.startWatching()
         assertEquals("Start Watching does nothing before the landing is open", 0, presenter.webinarJoinRequestCount)
-        val keys = PremeetingBackStack.from(presenter.path.toList(), presenter.outcome)
+        val keys = PremeetingBackStack.from(presenter.path.toList())
         assertEquals(PremeetingKey.WebinarLandingKey(route?.id ?: -1, "design-systems-week"), keys.last())
         presenter.webinarBackHome()
         assertEquals(0, presenter.path.count)
@@ -156,23 +161,10 @@ class ENT9WebinarLandingBridgeTests {
         assertEquals("https://conclave.acmvit.in/w/design-systems-week", intent.getStringExtra(CalendarContract.Events.DESCRIPTION))
 
         val snapshot = WebinarLandingSnapshot(revision = 1, routeId = 1, slug = "design-systems-week",
-            status = WebinarLandingStatus.early, tag = WebinarLandingTag.startsSoon, title = "", hostName = "",
+            status = WebinarLandingStatus.early, card = null, title = "", hostName = "",
             startsAtMillis = t0, endsAtMillis = 0.0, earlyEntryMinutes = 10, needsName = false, nameLimit = 40,
-            needsInviteCode = false, inviteCodeInvalid = false, isPrimaryEnabled = false, action = WebinarLandingAction.none,
+            needsInviteCode = false, inviteCodeInvalid = false, isPrimaryEnabled = false,
             failure = WebinarLandingFailure.none, link = "")
         assertFalse(openWebinarCalendarEditor(RuntimeEnvironment.getApplication(), snapshot, resolverDisabled = true))
-    }
-
-    @Test fun everyEndStateHasCopy() {
-        assertEquals("pm_webinar_locked", webinarMessageTitleName(WebinarLandingStatus.locked))
-        assertEquals("pm_webinar_full", webinarMessageTitleName(WebinarLandingStatus.full))
-        assertEquals("pm_webinar_unavailable", webinarMessageTitleName(WebinarLandingStatus.unavailable))
-        assertEquals("pm_webinar_ended_title", webinarMessageTitleName(WebinarLandingStatus.ended))
-        assertEquals("pm_webinar_cancelled_title", webinarMessageTitleName(WebinarLandingStatus.cancelled))
-        assertEquals("pm_snag_title", webinarMessageTitleName(WebinarLandingStatus.failed))
-        assertEquals("pm_webinar_ended_body", webinarMessageBodyName(WebinarLandingStatus.ended))
-        assertEquals("pm_webinar_cancelled_body", webinarMessageBodyName(WebinarLandingStatus.cancelled))
-        assertEquals("pm_webinar_load_failed", webinarMessageBodyName(WebinarLandingStatus.failed))
-        assertEquals("", webinarMessageBodyName(WebinarLandingStatus.locked))
     }
 }

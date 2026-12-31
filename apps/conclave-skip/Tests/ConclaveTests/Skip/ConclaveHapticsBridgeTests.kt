@@ -49,7 +49,7 @@ class ConclaveHapticsBridgeTests {
             FeedbackKind.validationFailed, FeedbackKind.cameraOffByHost, FeedbackKind.actionRejected,
             FeedbackKind.routeSwitchFailed, FeedbackKind.liveNotesFailed, FeedbackKind.tapEarly,
             FeedbackKind.guessInvalid, FeedbackKind.moveRejected, FeedbackKind.hostActionFailed, FeedbackKind.questionFailed,
-            FeedbackKind.sessionExpired, FeedbackKind.stillConnecting, FeedbackKind.endForEveryonePrompted)
+            FeedbackKind.sessionExpired, FeedbackKind.endForEveryonePrompted)
         val silent = setOf(FeedbackKind.none, FeedbackKind.handLoweredByHost, FeedbackKind.shareStoppedBySystem,
             FeedbackKind.recapPostingStarted, FeedbackKind.connectionRestored, FeedbackKind.hostDenied,
             FeedbackKind.hostRemoved, FeedbackKind.hostPolicyChanged, FeedbackKind.lostHost)

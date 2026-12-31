@@ -108,11 +108,11 @@ struct TypographyHapticsGalleryContractsTests {
 
     @Test func feedbackHapticContractCoversEveryKindOnce() {
         let rows = FeedbackHapticContract.rows
-        #expect(rows.count == 71)
+        #expect(rows.count == 70)
         #expect(rows.map { $0.kind } == FeedbackKind.allCases)
-        #expect(Set(rows.map { $0.kind.rawValue }).count == 71)
+        #expect(Set(rows.map { $0.kind.rawValue }).count == 70)
         #expect(rows.filter { !$0.kind.isAsyncOutcome }.count == 26)
-        #expect(rows.filter { $0.kind.isAsyncOutcome }.count == 45)
+        #expect(rows.filter { $0.kind.isAsyncOutcome }.count == 44)
         let iosTokens: Set<String> = ["none", "success", "warning", "error", "selection", "alignment",
                                       "impact.light", "impact.medium", "impact.heavy", "impact.soft", "impact.rigid"]
         let androidTokens: Set<String> = ["none", "CONFIRM", "REJECT", "TOGGLE_ON", "TOGGLE_OFF", "CONTEXT_CLICK",
@@ -219,7 +219,7 @@ struct TypographyHapticsGalleryContractsTests {
         for kind in FeedbackKind.allCases { specimens.append(ComponentGalleryCatalog.hapticSpecimenID(kind)) }
 
         specimens += ComponentGalleryCatalog.componentSpecimenIDs(showLoading: true)
-        #expect(specimens.count == 94 + 5 + 1 + 44 + 71 + 46)
+        #expect(specimens.count == 94 + 5 + 1 + 44 + 70 + 46)
         #expect(Set(specimens).count == specimens.count)
         for id in specimens {
             #expect(id.unicodeScalars.allSatisfy { ($0.value >= 0x30 && $0.value <= 0x39) || ($0.value >= 0x41 && $0.value <= 0x5A) || ($0.value >= 0x61 && $0.value <= 0x7A) || $0 == "." }, "\(id) is not a plain ASCII key")

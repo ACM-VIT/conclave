@@ -58,7 +58,7 @@ enum MeetingPhasePolicy {
             }
             return MeetingPhaseResolution(phase: .entering, notice: .none, noticeText: nil)
         case .waiting:
-            return MeetingPhaseResolution(phase: .waiting, notice: .none, noticeText: inputs.waitingMessage)
+            return MeetingPhaseResolution(phase: .waiting, notice: .none, noticeText: nil)
         case .error, .disconnected:
             return settled(inputs, outcomeKind: outcomeKind)
         }

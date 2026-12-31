@@ -23,11 +23,11 @@ struct S1bJoinIdentityTests {
     }
 
     private func home(rejoinId: String?, rows: [RecentMeetingRow]) -> HomeSnapshot {
-        var card: RejoinCard? = nil
+        var card: HomeCard? = nil
         if let rejoinId {
-            card = RejoinCard(recentId: rejoinId, title: "Rejoin", endedAtText: "", end: .left)
+            card = HomeCard(kind: .left, recentId: rejoinId, roomLabel: "Rejoin", endedAtText: "", minutes: 0)
         }
-        return HomeSnapshot(revision: 1, noticeKind: .none, noticeText: "", rejoin: card, recents: rows, isSignedIn: false,
+        return HomeSnapshot(revision: 1, noticeKind: .none, card: card, recents: rows, isSignedIn: false,
                             accountName: "", accountSeed: "", updateRequired: false, storeURL: "")
     }
 
@@ -125,7 +125,7 @@ struct S1bJoinIdentityTests {
     @Test func theRejoinRoomKeepsItsFaceOnceItMovesIntoTheRecents() {
         let entry = presenter(nowMillis: Self.now)
         let room = PremeetingFixtureScript.roomLabel
-        #expect(entry.home.rejoin?.recentId == RecentMeetingsPolicy.recordId(roomId: room, joinMode: .meeting))
+        #expect(entry.home.card?.recentId == RecentMeetingsPolicy.recordId(roomId: room, joinMode: .meeting))
         #expect(!entry.home.recents.contains { $0.roomId == room }, "the Rejoin room is not a Home row while its card shows")
         let known = JoinRoomIdentityPolicy.knownRoomIds(home: entry.home)
         #expect(known == [room, "lily-zoro-iris", "maple-goku-tulip", WebinarLandingFixtureScript.slug])
@@ -135,7 +135,7 @@ struct S1bJoinIdentityTests {
         #expect(JoinRoomIdentityPolicy.rejoinSeed(home: entry.home) == typed)
 
         let later = presenter(nowMillis: Self.now + 20.0 * Self.minute)
-        #expect(later.home.rejoin == nil)
+        #expect(later.home.card == nil)
         #expect(later.home.recents.contains { $0.roomId == room })
         #expect(JoinRoomIdentityPolicy.seed(input: room, knownRoomIds: JoinRoomIdentityPolicy.knownRoomIds(home: later.home)) == typed)
         let face = ConclaveAvatarIdentity.fromSeed(typed)

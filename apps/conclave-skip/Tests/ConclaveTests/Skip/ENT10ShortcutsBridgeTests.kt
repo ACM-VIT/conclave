@@ -7,6 +7,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -70,19 +71,20 @@ class ENT10ShortcutsBridgeTests {
     }
 
     @Test
-    fun aShortcutOnTheOutcomeScreenReplacesTheOutcomeInTheAndroidBackStack() {
+    fun aShortcutOverAnEndedCallClearsItsCardAndOpensItsLobby() {
         val presenter = PremeetingPresenter()
         ShortcutIntake.shared.attach(presenter)
         presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.inCall, roomLabel = "maple-goku-tulip",
             hasBeenAdmittedThisSession = true, currentRoomId = "maple-goku-tulip"))
         presenter.apply(PremeetingInputs.make(callSession = 1, phase = MeetingPhaseKind.outcome, outcomeId = 9,
             outcomeKind = MeetingTerminalOutcomeKind.removed, hasBeenAdmittedThisSession = true))
-        assertEquals(listOf(PremeetingKey.HomeKey, PremeetingKey.OutcomeKey(9)),
-            PremeetingBackStack.from(presenter.path.toList(), presenter.outcome))
+        assertEquals(listOf(PremeetingKey.HomeKey), PremeetingBackStack.from(presenter.path.toList()))
+        assertEquals(HomeCardKind.removed, presenter.home.card?.kind)
 
         assertTrue(handleConclaveShortcutIntent(context, Intent(ConclaveShortcutActions.NEW_MEETING)))
-        val keys = PremeetingBackStack.from(presenter.path.toList(), presenter.outcome)
+        val keys = PremeetingBackStack.from(presenter.path.toList())
         assertEquals(2, keys.size)
         assertTrue(keys.last() is PremeetingKey.LobbyKey)
+        assertNull(presenter.home.card)
     }
 }

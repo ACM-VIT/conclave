@@ -38,7 +38,7 @@ enum ConclaveFeedback {
              .removed, .connectionLost, .gameWrong, .liveNotesFailed, .tapEarly, .guessInvalid,
              .moveRejected, .hostActionFailed, .questionFailed:
             return ("error", .error)
-        case .cameraOffByHost, .hostMutedYou, .sessionExpired, .stillConnecting, .endForEveryonePrompted:
+        case .cameraOffByHost, .hostMutedYou, .sessionExpired, .endForEveryonePrompted:
             return ("warning", .warning)
         case .none, .longPress, .handLoweredByHost, .shareStoppedBySystem, .recapPostingStarted,
              .connectionRestored, .hostDenied, .hostRemoved, .hostPolicyChanged, .lostHost, .switchedOn, .switchedOff:

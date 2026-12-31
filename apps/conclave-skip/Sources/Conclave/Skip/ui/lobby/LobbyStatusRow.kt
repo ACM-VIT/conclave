@@ -35,28 +35,20 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 internal fun LobbyStatusRows(premeeting: PremeetingPresenter, routeId: Int) {
-    val status = premeeting.lobbyStatus?.takeIf { it.routeId == routeId }
     val media = premeeting.lobbyMedia?.takeIf { it.routeId == routeId }
     var settled by remember(routeId) { mutableStateOf(false) }
     LaunchedEffect(routeId) { settled = true }
-    val rows = LobbyStatusPolicy.rows(
-        status = status,
-        media = media,
-        supportsRationale = PermissionPrimingPolicy.platformSupportsRationale,
-        offersAppInfo = LobbyStatusPolicy.platformOffersAppInfo,
-    ).toList()
-    for (model in rows) {
-        key(model.kind) {
-            LobbyStatusRow(
-                model = model,
-                announces = settled,
-                onAllow = { if (model.mediaKind == LobbyMediaKind.camera) premeeting.setCameraIntent(true) else premeeting.setMicIntent(true) },
-                onOpenSettings = { premeeting.openSystemSettings() },
-                modifier = if (model.kind == LobbyStatusRowKind.camera) {
-                    Modifier.semantics { isTraversalGroup = true }.testTag("lobby.camera.denied")
-                } else Modifier,
-            )
-        }
+    val model = LobbyStatusPolicy.row(media = media, supportsRationale = PermissionPrimingPolicy.platformSupportsRationale) ?: return
+    key(model.kind) {
+        LobbyStatusRow(
+            model = model,
+            announces = settled,
+            onAllow = { if (model.mediaKind == LobbyMediaKind.camera) premeeting.setCameraIntent(true) else premeeting.setMicIntent(true) },
+            onOpenSettings = { premeeting.openSystemSettings() },
+            modifier = if (model.kind == LobbyStatusRowKind.camera) {
+                Modifier.semantics { isTraversalGroup = true }.testTag("lobby.camera.denied")
+            } else Modifier,
+        )
     }
 }
 
@@ -125,7 +117,6 @@ private class LobbyStatusActionUi(
 
 @Composable
 private fun lobbyStatusRowLine(model: LobbyStatusRowModel): String = when (model.kind) {
-    LobbyStatusRowKind.issue -> conclaveString("pm_status_app_suspended")
     LobbyStatusRowKind.media ->
         if (model.restricted) conclaveString("pm_status_media_restricted") else conclaveString("pm_status_media_off")
     LobbyStatusRowKind.camera ->
@@ -137,21 +128,18 @@ private fun lobbyStatusRowLine(model: LobbyStatusRowModel): String = when (model
 internal object LobbyStatusRowUi {
 
     fun identifier(kind: LobbyStatusRowKind): String = when (kind) {
-        LobbyStatusRowKind.issue -> "lobby.issue"
         LobbyStatusRowKind.media -> "lobby.media.permission"
         LobbyStatusRowKind.camera -> PermissionPrimingUi.rowIdentifier(LobbyMediaKind.camera)
         LobbyStatusRowKind.microphone -> PermissionPrimingUi.rowIdentifier(LobbyMediaKind.microphone)
     }
 
     fun actionBase(kind: LobbyStatusRowKind): String = when (kind) {
-        LobbyStatusRowKind.issue -> "lobby.issue"
         LobbyStatusRowKind.media -> "lobby.media"
         LobbyStatusRowKind.camera -> PermissionPrimingUi.identifierBase(LobbyMediaKind.camera)
         LobbyStatusRowKind.microphone -> PermissionPrimingUi.identifierBase(LobbyMediaKind.microphone)
     }
 
     fun icon(kind: LobbyStatusRowKind): ImageVector = when (kind) {
-        LobbyStatusRowKind.issue -> ConclaveIcons.InfoFill0
         LobbyStatusRowKind.camera -> ConclaveIcons.VideocamOffFill1
         LobbyStatusRowKind.microphone, LobbyStatusRowKind.media -> ConclaveIcons.MicOffFill1
     }

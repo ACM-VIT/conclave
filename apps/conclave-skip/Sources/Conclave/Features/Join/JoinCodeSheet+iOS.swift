@@ -22,7 +22,7 @@ struct JoinCodeSheet: View {
     }
 
     private var suggestion: String? {
-        premeeting.home.rejoin?.title
+        premeeting.home.card.flatMap { $0.kind.canRejoin ? $0.roomLabel : nil }
     }
 
     private var seed: String {

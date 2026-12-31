@@ -24,22 +24,13 @@ struct ContentView: View {
         NativeRouteFlags.shared.routesPremeetingNatively
     }
 
-    private var shouldShowMeetingEntryOverlay: Bool {
-        MeetingEntryOverlayPolicy.shouldShow(
-            isEnteringMeeting: meetingViewModel.state.isEnteringMeeting,
-            startedAt: meetingViewModel.state.meetingEntryStartedAt,
-            now: Date(),
-            connectionState: meetingViewModel.state.connectionState
-        )
-    }
-
     var body: some View {
         let _ = PerformanceDiagnostics.render("ContentView") {
-            "state=\(meetingViewModel.state.connectionState) entering=\(meetingViewModel.state.isEnteringMeeting)"
+            "state=\(meetingViewModel.state.connectionState)"
         }
         Group {
             switch meetingViewModel.state.connectionState {
-            case .disconnected, .connecting, .connected:
+            case .disconnected, .connecting, .connected, .waiting, .error:
                 if nativeRoutes {
                     nativeInterimBackdrop
                 } else {
@@ -50,61 +41,19 @@ struct ContentView: View {
             case .joining, .joined, .reconnecting:
                 MeetingView(viewModel: meetingViewModel)
                     .transition(.opacity)
-
-            case .waiting:
-                if nativeRoutes {
-                    nativeInterimBackdrop
-                } else {
-                    WaitingRoomView(viewModel: meetingViewModel)
-                        .transition(.opacity)
-                }
-
-            case .error:
-                if nativeRoutes {
-                    nativeInterimBackdrop
-                } else {
-                    ErrorView(
-                        message: meetingViewModel.state.errorMessage ?? "An error occurred",
-                        onRetry: { meetingViewModel.resetError() }
-                    )
-                    .transition(.opacity)
-                }
             }
         }
         .overlay {
             pendingJoinPromptOverlay
         }
-        .overlay {
-
-            Group {
-                if shouldShowMeetingEntryOverlay {
-                    MeetingEntryOverlayView(
-                        action: meetingViewModel.state.meetingEntryAction,
-                        showsAnimation: shouldAnimateMeetingEntryOverlay
-                    )
-                        .transition(.opacity)
-                }
-            }
-            #if SKIP
-            .animation(nil, value: shouldShowMeetingEntryOverlay)
-            #else
-            .animation(.easeInOut(duration: 0.42), value: shouldShowMeetingEntryOverlay)
-            #endif
-        }
         .onAppear {
-            clearMeetingEntryIfCurrentStateCannotShowOverlay()
             continueAcceptedPendingJoinIfReady()
             handlePendingJoinURLIfNeeded()
         }
-        .task(id: meetingViewModel.state.meetingEntryGeneration) {
-            await runMeetingEntryDeadline()
-        }
-
         .onChange(of: appState.pendingJoinRequestID) {
             handlePendingJoinURLIfNeeded()
         }
         .onChange(of: meetingViewModel.state.connectionState) {
-            clearMeetingEntryIfCurrentStateCannotShowOverlay()
             continueAcceptedPendingJoinIfReady()
             handlePendingJoinURLIfNeeded()
         }
@@ -138,37 +87,6 @@ struct ContentView: View {
             )
         }
         #endif
-    }
-
-    private var shouldAnimateMeetingEntryOverlay: Bool {
-        switch meetingViewModel.state.connectionState {
-        case .disconnected, .connecting, .connected, .joining, .joined:
-            true
-        case .reconnecting, .waiting, .error:
-            false
-        }
-    }
-
-    private func runMeetingEntryDeadline() async {
-        guard meetingViewModel.state.isEnteringMeeting,
-              let startedAt = meetingViewModel.state.meetingEntryStartedAt else { return }
-        let elapsed = Date().timeIntervalSince(startedAt)
-        let remaining = max(0.0, MeetingEntryOverlayPolicy.safetyTimeoutSeconds - elapsed)
-        if remaining > 0.0 {
-            try? await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000.0))
-        }
-        guard !Task.isCancelled,
-              meetingViewModel.state.isEnteringMeeting,
-              !shouldShowMeetingEntryOverlay else { return }
-        meetingViewModel.clearMeetingEntry()
-    }
-
-    private func clearMeetingEntryIfCurrentStateCannotShowOverlay() {
-        guard meetingViewModel.state.isEnteringMeeting,
-              MeetingEntryOverlayPolicy.shouldClearMeetingEntry(on: meetingViewModel.state.connectionState) else {
-            return
-        }
-        meetingViewModel.clearMeetingEntry()
     }
 
     private var nativeInterimBackdrop: some View {
@@ -325,165 +243,6 @@ struct ContentView: View {
               !isInMeetingSession else { return }
         acceptedPendingJoinURLString = nil
         appState.openJoinURLString(acceptedURL)
-    }
-}
-
-struct WaitingRoomView: View {
-    @Bindable var viewModel: MeetingViewModel
-
-    private var waitingMessage: String? {
-        let message = viewModel.state.waitingMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return message.isEmpty ? nil : message
-    }
-
-    private var waitingTitle: String {
-        waitingMessage ?? "Waiting for host to let you in"
-    }
-
-    private var waitingIntro: String {
-        guard let waitingMessage else {
-            return "Hang tight."
-        }
-
-        if waitingMessage.lowercased().contains("locked") {
-            return "Please wait while the host reviews your request."
-        }
-
-        return "The host left the room, so there is no one available to admit you right now."
-    }
-
-    var body: some View {
-        ZStack {
-            ACMColors.dark
-                .ignoresSafeArea()
-
-            VStack(spacing: ACMSpacing.xl) {
-                ZStack {
-                    Circle()
-                        .stroke(ACMColors.primaryOrangeGhost, lineWidth: 3.0)
-                        .frame(width: 80.0, height: 80.0)
-
-#if SKIP
-                    ProgressView()
-                        .progressViewStyle(.circular)
-                        .tint(ACMColors.primaryOrange)
-#else
-                    Circle()
-                        .trim(from: 0.0, to: 0.7)
-                        .stroke(ACMColors.primaryOrange, style: StrokeStyle(lineWidth: 3.0, lineCap: .round))
-                        .frame(width: 80.0, height: 80.0)
-                        .rotationEffect(Angle.degrees(-90))
-                        .modifier(RotatingModifier())
-#endif
-                }
-
-                VStack(spacing: ACMSpacing.xs) {
-                    Text(waitingTitle)
-                        .font(ACMFont.trial(24, weight: .bold))
-                        .foregroundStyle(ACMColors.text)
-                        .multilineTextAlignment(.center)
-
-                    Text(waitingIntro)
-                        .font(ACMFont.trial(14))
-                        .foregroundStyle(ACMColors.textMuted)
-                        .multilineTextAlignment(.center)
-                }
-
-                Button {
-                    MeetingShare.copyMeetingLink(viewModel.state.meetingLink)
-                } label: {
-                    Text(viewModel.state.roomId)
-                        .font(ACMFont.trial(14, weight: .medium))
-                        .foregroundStyle(ACMColors.text)
-                        .padding(.horizontal, ACMSpacing.md)
-                        .padding(.vertical, 10)
-                        .acmColorBackground(ACMColors.surface)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: ACMRadius.sm)
-                                .strokeBorder(ACMColors.border, lineWidth: 1.0)
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: ACMRadius.sm))
-                }
-                .buttonStyle(.plain)
-
-                Button {
-                    viewModel.leaveRoom()
-                } label: {
-                    Text("Cancel")
-                        .font(ACMFont.trial(16, weight: .medium))
-                        .foregroundStyle(ACMColors.textMuted)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54.0)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: ACMRadius.lg)
-                                .strokeBorder(ACMColors.border, lineWidth: 1.0)
-                        }
-                }
-                .frame(maxWidth: 280)
-                .padding(.top, ACMSpacing.xs)
-            }
-            .padding(ACMSpacing.xl)
-        }
-    }
-}
-
-struct RotatingModifier: ViewModifier {
-    @State private var isRotating = false
-
-    func body(content: Content) -> some View {
-        content
-            .rotationEffect(.degrees(isRotating ? 360.0 : 0.0))
-            .animation(.linear(duration: 1).repeatForever(autoreverses: false), value: isRotating)
-            .onAppear {
-                isRotating = true
-            }
-    }
-}
-
-struct ErrorView: View {
-    let message: String
-    let onRetry: () -> Void
-
-    var body: some View {
-        ZStack {
-            ACMColors.dark
-                .ignoresSafeArea()
-
-            VStack(spacing: ACMSpacing.xl) {
-                ZStack {
-                    Circle()
-                        .fill(ACMColors.error.opacity(0.12))
-                        .frame(width: 80.0, height: 80.0)
-
-                    ACMSystemIcon.icon("exclamationmark.triangle.fill", android: "warning", size: 32, tint: "danger")
-                        .foregroundStyle(ACMColors.error)
-                }
-
-                VStack(spacing: ACMSpacing.xs) {
-                    Text("Something went wrong")
-                        .font(ACMFont.trial(22, weight: .bold))
-                        .foregroundStyle(ACMColors.text)
-
-                    Text(message)
-                        .font(ACMFont.trial(14))
-                        .foregroundStyle(ACMColors.textMuted)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 280)
-                }
-
-                Button(action: onRetry) {
-                    Text("Try again")
-                        .font(ACMFont.trial(16, weight: .medium))
-                        .foregroundStyle(Color.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 54.0)
-                        .acmColorBackground(ACMColors.primaryOrange)
-                        .clipShape(RoundedRectangle(cornerRadius: ACMRadius.lg))
-                }
-                .frame(maxWidth: 280)
-            }
-            .padding(ACMSpacing.xl)
-        }
     }
 }
 

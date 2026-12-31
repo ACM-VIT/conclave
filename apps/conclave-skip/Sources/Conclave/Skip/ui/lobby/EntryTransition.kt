@@ -37,8 +37,6 @@ internal class EntryTransitionAnchors {
     var recordCount: Int = 0
         private set
 
-    var isCovered: Boolean = false
-
     fun record(routeId: Int, bounds: Rect) {
         this.routeId = routeId
         this.bounds = bounds
@@ -46,7 +44,6 @@ internal class EntryTransitionAnchors {
     }
 
     fun bounds(forRoute: Int): Rect? {
-        if (isCovered) return null
         val usable = EntryTransitionPolicy.isUsableCardFrame(recordedRouteId = routeId, lobbyRouteId = forRoute,
             width = bounds.width.toDouble(), height = bounds.height.toDouble())
         return if (usable) bounds else null

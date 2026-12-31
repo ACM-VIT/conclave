@@ -25,7 +25,7 @@ internal object ConclaveHaptics {
             FeedbackKind.becameHost -> confirm(api)
             FeedbackKind.joinFailed, FeedbackKind.denied, FeedbackKind.removed,
             FeedbackKind.connectionLost, FeedbackKind.hostMutedYou, FeedbackKind.gameWrong,
-            FeedbackKind.sessionExpired, FeedbackKind.stillConnecting, FeedbackKind.endForEveryonePrompted -> reject(api)
+            FeedbackKind.sessionExpired, FeedbackKind.endForEveryonePrompted -> reject(api)
             FeedbackKind.selectionChanged, FeedbackKind.upvoteChanged -> if (api >= 34) HapticFeedbackConstants.SEGMENT_TICK else HapticFeedbackConstants.CLOCK_TICK
             FeedbackKind.longPress -> HapticFeedbackConstants.LONG_PRESS
             FeedbackKind.selfViewSnapped -> if (api >= 30) HapticFeedbackConstants.GESTURE_END else HapticFeedbackConstants.CLOCK_TICK

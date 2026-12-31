@@ -15,17 +15,18 @@ enum PremeetingSymbols {
 
 struct HomeView: View {
     let premeeting: PremeetingPresenter
-    @State private var noticeHeight: CGFloat = 0
 
     var body: some View {
         let home = premeeting.home
-        let isEmpty = home.recents.isEmpty && home.rejoin == nil
         List {
             Group {
-                HomeNotices(home: home, premeeting: premeeting)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noticeHeight = $0 }
-                if let card = home.rejoin {
-                    RejoinCardRow(card: card, onRejoin: { premeeting.rejoin() })
+                if home.noticeKind != .none {
+                    HomeNoticeRow(kind: home.noticeKind, onDismiss: { premeeting.dismissHomeNotice() },
+                                  onSignIn: { premeeting.openAccount() })
+                        .padding(.top, 12)
+                }
+                if let card = home.card {
+                    HomeCardRow(card: card, onRejoin: { premeeting.rejoin() }, onDismiss: { premeeting.dismissHomeCard() })
                         .padding(.top, 20)
                 }
                 if !home.recents.isEmpty {
@@ -39,6 +40,7 @@ struct HomeView: View {
                         RecentMeetingRowView(
                             row: row,
                             position: HomeCardPosition(isFirst: index == 0, isLast: index == home.recents.count - 1),
+                            canJoin: !home.updateRequired,
                             onJoin: { premeeting.openRecent(id: row.id) },
                             onRemove: { premeeting.removeRecent(id: row.id) }
                         )
@@ -54,18 +56,14 @@ struct HomeView: View {
         .listStyle(.plain)
         .environment(\.defaultMinListRowHeight, 0)
         .scrollBounceBehavior(.basedOnSize)
-        .overlay {
-            if isEmpty {
-                HomeEmptyMark(noticeHeight: noticeHeight)
-            }
-        }
         .safeAreaInset(edge: .top, spacing: 0) {
             HomeTopBar(home: home, onAccount: { premeeting.openAccount() })
                 .homeColumn()
                 .background(HostingTheme.background.ignoresSafeArea())
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            HomeActionDock(onNewMeeting: { premeeting.newMeeting() }, onJoin: { premeeting.openJoinSheet() })
+            HomeActionDock(needsUpdate: home.updateRequired, onUpdate: { premeeting.openStoreListing() },
+                           onNewMeeting: { premeeting.newMeeting() }, onJoin: { premeeting.openJoinSheet() })
                 .homeColumn()
                 .background(HostingTheme.background.ignoresSafeArea())
         }
@@ -125,16 +123,22 @@ private struct ConclaveSignInButtonStyle: ButtonStyle {
 }
 
 private struct HomeActionDock: View {
+    let needsUpdate: Bool
+    let onUpdate: () -> Void
     let onNewMeeting: () -> Void
     let onJoin: () -> Void
 
     var body: some View {
         HomeActionLayout {
-            ConclaveButton(ConclaveStrings.text("New meeting"), systemImage: ConclaveSymbols.plus, identifier: "home.newMeeting",
-                           action: onNewMeeting)
-                .keyboardShortcut("n", modifiers: .command)
+            if needsUpdate {
+                ConclaveButton(ConclaveStrings.text("Update Conclave"), identifier: "home.update.action", action: onUpdate)
+            } else {
+                ConclaveButton(ConclaveStrings.text("New meeting"), systemImage: ConclaveSymbols.plus, identifier: "home.newMeeting",
+                               action: onNewMeeting)
+                    .keyboardShortcut("n", modifiers: .command)
+            }
             ConclaveButton(ConclaveStrings.text("Join with a code"), systemImage: ConclaveSymbols.keyboard, role: .tonal,
-                           identifier: "home.join", action: onJoin)
+                           isEnabled: !needsUpdate, identifier: "home.join", action: onJoin)
                 .keyboardShortcut("j", modifiers: .command)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
@@ -183,30 +187,6 @@ private extension View {
     }
 }
 
-private struct HomeEmptyMark: View {
-    let noticeHeight: CGFloat
-    @State private var frame = CGSize.zero
-
-    private var fits: Bool {
-        let width = min(ConclaveBrandArt.cameraWidth, frame.width)
-        let height = min(width * 0.647, frame.height)
-        return PremeetingLayoutPolicy.emptyMarkFits(availableHeight: Double(frame.height), noticeHeight: Double(noticeHeight),
-                                                    markHeight: Double(height))
-    }
-
-    var body: some View {
-        ConclaveCameraMark()
-            .opacity(fits ? 1 : 0)
-            .accessibilityElement()
-            .accessibilityLabel(ConclaveStrings.text("No Recent Meetings"))
-            .accessibilityIdentifier("home.empty")
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .allowsHitTesting(false)
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { frame = $0 }
-    }
-}
-
 private struct HomeAccountButton: View {
     let name: String
     let seed: String
@@ -221,40 +201,6 @@ private struct HomeAccountButton: View {
         .buttonStyle(.plain)
         .accessibilityLabel(name.isEmpty ? ConclaveStrings.text("Account") : ConclaveStrings.format("Account, %@", name))
         .accessibilityIdentifier("home.account")
-    }
-}
-
-private struct HomeNotices: View {
-    let home: HomeSnapshot
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        VStack(spacing: 12) {
-            if home.updateRequired {
-                HomeUpdateBanner(onOpen: { premeeting.openStoreListing() })
-                    .padding(.top, 12)
-            }
-            if home.noticeKind != .none {
-                HomeNoticeRow(kind: home.noticeKind, onDismiss: { premeeting.dismissHomeNotice() },
-                              onSignIn: { premeeting.openAccount() })
-                    .padding(.top, home.updateRequired ? 0 : 12)
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-}
-
-private struct HomeUpdateBanner: View {
-    let onOpen: () -> Void
-
-    var body: some View {
-        ConclaveBanner(
-            kind: .info,
-            text: ConclaveStrings.text("This version of Conclave can no longer join meetings. Update to continue."),
-            surface: .app,
-            actions: [ConclaveBannerAction(title: ConclaveStrings.text("Update"), identifier: "home.update.action", action: onOpen)],
-            identifier: "home.update"
-        )
     }
 }
 
@@ -317,10 +263,6 @@ private final class HomeNoticeAnnouncementLatch {
 enum HomeNoticeCopy {
     static func text(_ kind: HomeNoticeKind) -> String {
         switch kind {
-        case .endedByHost:
-            return ConclaveStrings.text("The host ended the meeting.")
-        case .roomClosed:
-            return ConclaveStrings.text("This meeting has ended.")
         case .invalidLink:
             return ConclaveStrings.text("This link can\u{2019}t be opened in Conclave.")
         case .sessionExpired:
@@ -339,44 +281,101 @@ enum HomeNoticeCopy {
     }
 }
 
-private struct RejoinCardRow: View {
-    let card: RejoinCard
+private struct HomeCardRow: View {
+    let card: HomeCard
     let onRejoin: () -> Void
+    let onDismiss: () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var subtitle: String {
-        card.end == .connectionLost
-            ? ConclaveStrings.format("Connection lost at %@", card.endedAtText)
-            : ConclaveStrings.format("Left at %@", card.endedAtText)
-    }
-
     var body: some View {
-        let layout = dynamicTypeSize.isAccessibilitySize
+        let layout = dynamicTypeSize.isAccessibilitySize && card.kind.canRejoin
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             : AnyLayout(HStackLayout(spacing: 12))
+        let title = HomeCardCopy.title(card)
+        let detail = HomeCardCopy.detail(card)
         layout {
             VStack(alignment: .leading, spacing: 2) {
-                Text(card.title)
+                Text(title)
                     .font(.body.weight(.medium))
                     .foregroundStyle(HostingTheme.text)
                     .lineLimit(2)
-                Text(subtitle)
-                    .modifier(HomeRowDetail())
-                    .foregroundStyle(HostingTheme.secondaryText)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .modifier(HomeRowDetail())
+                        .foregroundStyle(HostingTheme.secondaryText)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
-            Button(action: onRejoin) {
-                Text(ConclaveStrings.text("Rejoin"))
-                    .fixedSize()
+            if card.kind.canRejoin {
+                Button(action: onRejoin) {
+                    Text(ConclaveStrings.text("Rejoin"))
+                        .fixedSize()
+                }
+                .buttonStyle(ConclaveBrandButtonStyle(isMain: false, isCompact: true))
+                .accessibilityLabel(ConclaveStrings.format("Rejoin %@", card.roomLabel))
+                .accessibilityIdentifier("home.rejoin")
+            } else if card.kind.canDismiss {
+                Button(action: onDismiss) {
+                    Image(systemName: PremeetingSymbols.close)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .padding(.trailing, -12)
+                .buttonStyle(.plain)
+                .foregroundStyle(HostingTheme.secondaryText)
+                .accessibilityLabel(ConclaveStrings.text("Dismiss"))
+                .accessibilityIdentifier("home.card.dismiss")
             }
-            .buttonStyle(ConclaveBrandButtonStyle(isMain: false, isCompact: true))
-            .accessibilityLabel(ConclaveStrings.format("Rejoin %@", card.title))
-            .accessibilityIdentifier("home.rejoin")
         }
         .padding(16)
+        .frame(minHeight: 76)
         .conclaveCard()
-        .accessibilityIdentifier("home.rejoin.card")
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("home.card." + card.kind.rawValue)
+        .onChange(of: card, initial: true) { previous, next in
+            guard next.kind != .left, previous == next || previous.kind != next.kind else { return }
+            AccessibilityNotification.Announcement([title, detail].filter { !$0.isEmpty }.joined(separator: ". ")).post()
+        }
+    }
+}
+
+enum HomeCardCopy {
+    static func title(_ card: HomeCard) -> String {
+        switch card.kind {
+        case .left:
+            return card.roomLabel
+        case .lostConnection:
+            return ConclaveStrings.text("You lost your connection")
+        case .endedByHost:
+            return ConclaveStrings.text("The host ended the meeting")
+        case .closed:
+            return ConclaveStrings.text("The meeting ended")
+        case .removed:
+            return ConclaveStrings.text("You were removed")
+        case .updateNeeded:
+            return ConclaveStrings.text("Update needed")
+        }
+    }
+
+    static func detail(_ card: HomeCard) -> String {
+        switch card.kind {
+        case .left:
+            return ConclaveStrings.format("Left at %@", card.endedAtText)
+        case .lostConnection, .removed:
+            return card.roomLabel
+        case .endedByHost, .closed:
+            return [card.roomLabel, length(card.minutes)].filter { !$0.isEmpty }.joined(separator: ", ")
+        case .updateNeeded:
+            return ConclaveStrings.text("This version can\u{2019}t join meetings")
+        }
+    }
+
+    private static func length(_ minutes: Int) -> String {
+        if minutes <= 0 { return "" }
+        if minutes < 60 { return ConclaveStrings.format("%lld min", minutes) }
+        return minutes % 60 == 0 ? ConclaveStrings.format("%lld hr", minutes / 60)
+            : ConclaveStrings.format("%lld hr %lld min", minutes / 60, minutes % 60)
     }
 }
 
@@ -433,6 +432,7 @@ private struct RecentMeetingButtonStyle: ButtonStyle {
 private struct RecentMeetingRowView: View {
     let row: RecentMeetingRow
     let position: HomeCardPosition
+    let canJoin: Bool
     let onJoin: () -> Void
     let onRemove: () -> Void
     @State private var copyCount = 0
@@ -474,7 +474,7 @@ private struct RecentMeetingRowView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Text(ConclaveStrings.text("Join"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(HostingTheme.coralText)
+                    .foregroundStyle(canJoin ? HostingTheme.coralText : HostingTheme.secondaryText)
                     .accessibilityHidden(true)
             }
             .padding(.horizontal, 16)
@@ -483,8 +483,10 @@ private struct RecentMeetingRowView: View {
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(RecentMeetingButtonStyle(position: position))
+        .disabled(!canJoin)
         .contextMenu {
             Button(ConclaveStrings.text("Join"), action: onJoin)
+                .disabled(!canJoin)
             Button(action: copyLink) {
                 Label(ConclaveStrings.text("Copy Link"), systemImage: PremeetingSymbols.copyLink)
             }

@@ -35,7 +35,7 @@ class S1HomeJoinBridgeTests {
             record("maple-goku-tulip", "Design Review", 2.0),
             record("rose-sora-luffy", "ROSE-SORA-LUFFY", 3.0),
         )))
-        assertNull(presenter.home.rejoin)
+        assertNull(presenter.home.card)
         val cache = HomeRowsCache()
         val rows = cache.rows(presenter.home)
         assertEquals(listOf("lily-zoro-iris", "Design Review", "ROSE-SORA-LUFFY"), rows.map { it.title })

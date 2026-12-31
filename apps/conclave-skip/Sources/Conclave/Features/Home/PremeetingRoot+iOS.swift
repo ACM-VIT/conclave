@@ -170,7 +170,7 @@ struct PremeetingRoot: View {
 
     var body: some View {
         NavigationStack(path: pathBinding) {
-            PremeetingRootContent(premeeting: premeeting)
+            HomeView(premeeting: premeeting)
                 .navigationDestination(for: PremeetingRoute.self) { route in
                     PremeetingDestination(route: route, premeeting: premeeting)
                 }
@@ -184,18 +184,6 @@ struct PremeetingRoot: View {
         .modifier(PremeetingUpdatePrompt(premeeting: premeeting))
 
         .modifier(PremeetingSwitchAlert(premeeting: premeeting, isActive: premeeting.root.root != .call))
-    }
-}
-
-private struct PremeetingRootContent: View {
-    let premeeting: PremeetingPresenter
-
-    var body: some View {
-        if let outcome = premeeting.outcome {
-            OutcomeView(outcome: outcome, premeeting: premeeting)
-        } else {
-            HomeView(premeeting: premeeting)
-        }
     }
 }
 
