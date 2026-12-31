@@ -222,7 +222,8 @@ final class VideoCallPictureInPicture: NSObject, AVPictureInPictureControllerDel
         pictures.isGroup = pip.isGroup
         pictures.show(pip.shown, videoKey: pip.shownVideoKey)
         pictures.prepare(pip.next, videoKey: pip.nextVideoKey)
-        pictures.hold(page: isWindowUp && pip.followsPage ? MeetingViewModel.shared.activitySession.browserPage.surface as? BrowserPageHost : nil,
+        let holdsPage = isWindowUp && (pip.followsPage || pip.shown.isPage)
+        pictures.hold(page: holdsPage ? MeetingViewModel.shared.activitySession.browserPage.surface as? BrowserPageHost : nil,
                       isShown: pip.shown.isPage)
         overlayState.update(hasPicture: pip.shown.isPage || pictures.shown.hasPicture)
     }
