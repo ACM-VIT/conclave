@@ -66,8 +66,9 @@ export function useJoinIntent({
 
   const likelyAction = (): JoinAction => (joinCode ? "join" : "new");
 
+  const isNameSettling = useRef(false);
   const stayReady = useEffectEvent(() => {
-    if (document.visibilityState !== "visible" || !isCodeSettled) return;
+    if (document.visibilityState !== "visible" || !isCodeSettled || isNameSettling.current) return;
     if (!earlyConnections.isHeld()) getReady(likelyAction());
   });
   useEffect(() => {
@@ -90,8 +91,15 @@ export function useJoinIntent({
   const nameSettled = useEffectEvent(() => getReady(likelyAction()));
   useEffect(() => {
     if (!hasTypedName || !name || isBusy) return;
-    const timer = setTimeout(() => nameSettled(), NAME_SETTLE_MS);
-    return () => clearTimeout(timer);
+    isNameSettling.current = true;
+    const timer = setTimeout(() => {
+      isNameSettling.current = false;
+      nameSettled();
+    }, NAME_SETTLE_MS);
+    return () => {
+      isNameSettling.current = false;
+      clearTimeout(timer);
+    };
   }, [hasTypedName, name, isBusy]);
 
   const nameTyped = () => setHasTypedName(true);

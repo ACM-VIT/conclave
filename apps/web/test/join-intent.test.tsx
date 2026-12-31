@@ -136,6 +136,10 @@ const moveMouse = async () => {
   await act(async () => browser.dispatchEvent(new browser.PointerEvent("pointermove")));
   await pass(0);
 };
+const pressKey = async () => {
+  await act(async () => browser.dispatchEvent(new browser.KeyboardEvent("keydown", { key: "b" })));
+  await pass(0);
+};
 const press = (label: string) =>
   send(button(label), new browser.PointerEvent("pointerdown", { bubbles: true }));
 const focus = (label: string) => send(button(label), new browser.FocusEvent("focusin", { bubbles: true }));
@@ -209,6 +213,26 @@ describe("getting ready on the join card", () => {
     expect(asked).toHaveLength(1);
     expect(closed).toBe(1);
     await moveMouse();
+    await moveMouse();
+    expect(asked).toHaveLength(2);
+    expect(closed).toBe(1);
+  });
+
+  it("waits for a returning guest to finish a new name", async () => {
+    await open({ user: { id: "guest-1", email: "", name: "Bo" } });
+    for (const name of ["Bob", "Bobb", "Bobby", "Bobby L", "Bobby Le", "Bobby Lee", "Bobby Lee R"]) {
+      await pressKey();
+      await typeName(name);
+      await moveMouse();
+    }
+    expect(asked).toHaveLength(1);
+    await pass(600);
+    expect(asked).toMatchObject([{ user: { name: "Bo" } }, { user: { name: "Bobby Lee R" } }]);
+  });
+
+  it("gets ready again after the computer slept through the minute", async () => {
+    await open({ user: ADA });
+    vi.setSystemTime(Date.now() + 90_000);
     await moveMouse();
     expect(asked).toHaveLength(2);
     expect(closed).toBe(1);
