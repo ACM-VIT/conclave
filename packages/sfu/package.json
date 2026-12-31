@@ -50,7 +50,7 @@
     "posthog-node": "^6.13.5",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-email": "^6.11.21",
+    "react-email": "^6.11.23",
     "redis": "^6.4.0",
     "socket.io": "^4.8.4",
     "tsx": "^4.23.16",
