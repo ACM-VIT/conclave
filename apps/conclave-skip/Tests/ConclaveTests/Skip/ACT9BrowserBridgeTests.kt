@@ -97,7 +97,7 @@ class ACT9BrowserBridgeTests {
         assertEquals("$base&autoconnect=true&resize=scale&quality=0&compression=9", presenter.model.inputURL)
         assertEquals(BrowserLoadState.starting, presenter.model.load)
         assertEquals("br_starting", browserStateResource(presenter.model))
-        assertEquals("br_you_sharing", browserSharerResource(presenter.model))
+        assertNull(browserSharerResource(presenter.model))
         assertTrue(presenter.hasFirstFrameTimer)
         presenter.videoFrameArrived(width = 1280, height = 720)
         assertEquals(BrowserLoadState.live, presenter.model.load)

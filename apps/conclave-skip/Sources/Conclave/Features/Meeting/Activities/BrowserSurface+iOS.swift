@@ -301,8 +301,8 @@ struct BrowserFooterRow: View {
                     .foregroundStyle(HostingTheme.inCallTextSecondary)
                     .lineLimit(2)
                     .accessibilityIdentifier("browser.sharer")
+                Spacer(minLength: 8)
             }
-            Spacer(minLength: 8)
             if model.showsAudioControl {
                 Toggle(isOn: Binding(get: { !browser.model.isAudioMuted }, set: { _ in _ = browser.toggleAudio() })) {
                     Text(ConclaveStrings.text("Play Browser Audio"))
@@ -395,9 +395,7 @@ enum BrowserCopy {
     }
 
     static func sharer(_ model: BrowserStageModel) -> String? {
-        if !model.isActive { return nil }
-        if model.isYouSharing { return ConclaveStrings.text("You’re sharing") }
-        if model.sharedByName.isEmpty { return nil }
+        if !model.isActive || model.isYouSharing || model.sharedByName.isEmpty { return nil }
         return ConclaveStrings.format("Shared by %@", model.sharedByName)
     }
 
