@@ -29,6 +29,9 @@ internal data class ConclaveExtendedColors(
 
     val border: Color,
 
+    val secondButtonFill: Color,
+    val secondButtonEdge: Color,
+
     val gameBoardLight: Color,
     val gameBoardDark: Color,
 )
@@ -60,6 +63,8 @@ internal fun conclaveExtendedColors(dark: Boolean, highContrast: Boolean = false
             highContrast -> DesignTokens.androidExtendedBorderLightHighContrast
             else -> DesignTokens.androidExtendedBorderLight
         }),
+        secondButtonFill = Color(if (dark) DesignTokens.androidExtendedSecondButtonFillDark else DesignTokens.androidExtendedSecondButtonFillLight),
+        secondButtonEdge = Color(if (dark) DesignTokens.androidExtendedSecondButtonEdgeDark else DesignTokens.androidExtendedSecondButtonEdgeLight),
         gameBoardLight = Color(DesignTokens.androidExtendedGameBoardLight),
         gameBoardDark = Color(DesignTokens.androidExtendedGameBoardDark),
     )

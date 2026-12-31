@@ -2,7 +2,6 @@ package conclave.module
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,7 +23,7 @@ class S1bJoinIdentityBridgeTests {
 
     private fun row(id: String, roomId: String): RecentMeetingRow = RecentMeetingRow(
         id = id, roomId = roomId, routeId = 0, routeKind = PremeetingRouteKind.lobby, title = roomId, relativeTime = "",
-        role = RecentRole.participant, end = RecentEnd.left, avatarSeed = RecentMeetingRowPolicy.avatarSeed(roomId = roomId), code = "",
+        role = RecentRole.participant, end = RecentEnd.left,
     )
 
     private fun home(rejoinId: String?, rows: List<RecentMeetingRow>): HomeSnapshot = HomeSnapshot(
@@ -124,7 +123,7 @@ class S1bJoinIdentityBridgeTests {
         }
     }
 
-    @Test fun theHomeFixtureRecognisesItsRejoinRoomWithItsHomeRowFace() {
+    @Test fun theRejoinRoomKeepsItsFaceOnceItMovesIntoTheRecents() {
         val entry = presenter(now)
         val room = PremeetingFixtureScript.roomLabel
         assertEquals(RecentMeetingsPolicy.recordId(roomId = room, joinMode = JoinMode.meeting), entry.home.rejoin?.recentId)
@@ -138,13 +137,9 @@ class S1bJoinIdentityBridgeTests {
 
         val later = presenter(now + 20.0 * minute)
         assertNull(later.home.rejoin)
-        val homeRow = later.home.recents.firstOrNull { it.roomId == room }
-        assertNotNull(homeRow)
-        assertEquals(homeRow!!.avatarSeed, typed)
-        assertEquals(homeRow.avatarSeed,
-            JoinRoomIdentityPolicy.seed(input = room, knownRoomIds = JoinRoomIdentityPolicy.knownRoomIds(home = later.home)))
+        assertTrue(later.home.recents.any { it.roomId == room })
+        assertEquals(typed, JoinRoomIdentityPolicy.seed(input = room, knownRoomIds = JoinRoomIdentityPolicy.knownRoomIds(home = later.home)))
         val face = ConclaveAvatarIdentity.fromSeed(typed)
-        assertEquals(ConclaveAvatarIdentity.fromSeed(homeRow.avatarSeed), face)
         assertEquals(listOf(4, 0, 1), listOf(face.paletteIndex, face.faceIndex, face.mouthIndex))
     }
 }

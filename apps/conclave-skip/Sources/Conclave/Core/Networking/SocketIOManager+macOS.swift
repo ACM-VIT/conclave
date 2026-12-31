@@ -41,6 +41,9 @@ final class SocketIOManager {
     var onWebinarStageInviteUsed: ((WebinarStageInviteUsedNotification) -> Void)?
     var onBrowserState: ((BrowserStateNotification) -> Void)?
     var onBrowserClosed: ((BrowserClosedNotification) -> Void)?
+    var onBrowserFrame: ((Data, @escaping (Bool) -> Void) -> Void)?
+    var onBrowserCursorOwners: (([SharedBrowserCursorOwner]) -> Void)?
+    var onBrowserCursors: ((String) -> Void)?
     var onAppsState: ((AppsStateNotification) -> Void)?
     var onAppsYjsUpdate: ((AppsYjsUpdateNotification) -> Void)?
     var onAppsAwareness: ((AppsAwarenessNotification) -> Void)?
@@ -105,6 +108,8 @@ final class SocketIOManager {
     var testReportAnswer = ReportSubmitResponse.sent
     var testTranscriptToken: TranscriptTokenResponse?
     var testRoomAI: (@MainActor () async throws -> RoomAIState)?
+    var testAICatalogs: [RoomAICatalog] = []
+    var testConfigureRoomAI: (@MainActor (RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse)?
     var testAck: (@MainActor (String, Data) async throws -> Data)?
     var testGameCatalog: [GameCatalogEntry] = []
     var testGameState = GameStateResponse(active: false, publicState: nil, view: nil, vote: nil)
@@ -345,6 +350,14 @@ final class SocketIOManager {
     }
     func closeBrowser() async throws { }
     func sendBrowserActivity() { }
+    var connectedSfuURL: String { "" }
+    func watchBrowser() async throws { }
+    func unwatchBrowser() { }
+    func sendBrowserInput(_ inputs: String) { }
+    func resizeBrowser(width: Int, height: Int) { }
+    func controlBrowser(_ action: String) async throws { }
+    func setBrowserAccess(_ access: SharedBrowserAccess) async throws { }
+    func copyFromBrowser() async throws -> String { "" }
     func getAppsState() async throws -> AppsStateNotification {
         AppsStateNotification(activeAppId: nil, locked: false, roomId: nil)
     }
@@ -409,6 +422,14 @@ final class SocketIOManager {
     func getRoomAIState() async throws -> RoomAIState {
         if let testRoomAI { return try await testRoomAI() }
         return RoomAIState(assistantModel: nil, features: nil)
+    }
+
+    func configureRoomAI(_ request: RoomAIConfigureRequest) async throws -> RoomAIConfigureResponse {
+        guard let testConfigureRoomAI else { return RoomAIConfigureResponse.unanswered }
+        return try await testConfigureRoomAI(request)
+    }
+    func loadAIModels(_ request: RoomAICatalogsRequest) async throws -> RoomAICatalogsResponse {
+        RoomAICatalogsResponse(catalogs: testAICatalogs, error: nil)
     }
     func submitReport(_ request: ReportSubmitRequest) async throws -> ReportSubmitResponse {
         testReports.append(request)

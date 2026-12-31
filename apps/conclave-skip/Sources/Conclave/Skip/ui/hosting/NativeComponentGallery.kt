@@ -895,9 +895,9 @@ private fun GalleryCompactBar(row: NativeGalleryComponentRow, state: NativeCompo
 private fun GalleryRowSpecimen(row: NativeGalleryComponentRow, state: NativeComponentGalleryState, haptics: ConclaveGestureHaptics) {
     when (row.base) {
         ComponentGalleryCatalog.rowNavigationID ->
-            ConclaveNavigationRow(state.text(conclaveString("native_gallery_notifications")), row.id, onClick = {})
+            GroupedActionRow(state.text(conclaveString("native_gallery_notifications")), row.id, onClick = {})
         ComponentGalleryCatalog.rowDestructiveID ->
-            ConclaveDestructiveRow(state.text(conclaveString("native_gallery_delete_account")), row.id, onClick = {})
+            GroupedActionRow(state.text(conclaveString("native_gallery_delete_account")), row.id, onClick = {}, isDestructive = true)
         ComponentGalleryCatalog.rowSelectableID -> {
             val options = listOf(
                 ConclaveSelectableOption("speaker", state.text(conclaveString("native_gallery_speaker"))),
@@ -907,7 +907,7 @@ private fun GalleryRowSpecimen(row: NativeGalleryComponentRow, state: NativeComp
                 haptics = haptics, onGesture = { _, decision -> state.recordControl(decision) })
         }
         ComponentGalleryCatalog.toggleRowID ->
-            ConclaveToggleRow(state.text(conclaveString("native_gallery_noise_suppression")), state.noiseSuppression, row.id,
+            GroupedSwitchRow(state.text(conclaveString("native_gallery_noise_suppression")), state.noiseSuppression, row.id,
                 onCheckedChange = { state.noiseSuppression = it })
 
         ComponentGalleryCatalog.rowPersonID ->
@@ -918,7 +918,7 @@ private fun GalleryRowSpecimen(row: NativeGalleryComponentRow, state: NativeComp
         ComponentGalleryCatalog.rowPersonWaitingID ->
             ConclaveWaitingPersonRow(state.text(conclaveString("native_gallery_name_sam")), row.id, avatarPaletteIndex = 9,
                 onDeny = {}, onAdmit = {})
-        else -> ConclaveValueRow(state.text(conclaveString("native_gallery_room")), ComponentGalleryCatalog.sampleRoomCode, row.id)
+        else -> GroupedValueRow(state.text(conclaveString("native_gallery_room")), ComponentGalleryCatalog.sampleRoomCode, row.id)
     }
 }
 

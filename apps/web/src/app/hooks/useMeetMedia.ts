@@ -204,6 +204,7 @@ interface UseMeetMediaOptions {
   permissionHintTimeoutRef: React.MutableRefObject<number | null>;
   audioContextRef: React.MutableRefObject<AudioContext | null>;
   mediaRecoveryBlockedRef?: React.MutableRefObject<boolean>;
+  isPublishingJoinMedia?: boolean;
 }
 
 export type ProducerTransportEnsureOptions = {
@@ -567,6 +568,7 @@ export function useMeetMedia({
   permissionHintTimeoutRef,
   audioContextRef,
   mediaRecoveryBlockedRef,
+  isPublishingJoinMedia = false,
 }: UseMeetMediaOptions) {
   const [mediaState, setMediaState] = useState<MediaState>({
     hasAudioPermission: false,
@@ -662,8 +664,8 @@ export function useMeetMedia({
   const lastLocalAudioMutedRecoveryAtRef = useRef(0);
   const lastLocalVideoMutedRecoveryAtRef = useRef(0);
   const isMediaRecoveryBlocked = useCallback(
-    () => mediaRecoveryBlockedRef?.current === true,
-    [mediaRecoveryBlockedRef],
+    () => isPublishingJoinMedia || mediaRecoveryBlockedRef?.current === true,
+    [isPublishingJoinMedia, mediaRecoveryBlockedRef],
   );
   const [audioProducerRecoveryPulse, setAudioProducerRecoveryPulse] =
     useState(0);

@@ -27,91 +27,93 @@ struct RoomKeysTests {
                  "globalProviderKeysAvailable": ["openai": false, "anthropic": false, "sarvam": false]])
     }
 
-    private func typed(_ openAI: String, sarvam: String = "") -> TranscriptTypedKeys {
-        TranscriptTypedKeys(openAI: openAI, sarvam: sarvam)
+    private func starts(_ rig: AISendRig) -> [[String: Any]] {
+        rig.worker.messages.filter { $0["type"] as? String == "session.start" }
     }
 
-    private func isReady(_ transcript: TranscriptPresenter, typed key: String = "") -> Bool {
-        TranscriptKeyPolicy.hasRequiredKeys(picked: transcript.drafts.provider, keys: transcript.snapshot.keys, typed: typed(key))
+    private func opened(_ name: String) async throws -> (rig: AISendRig, transcript: TranscriptPresenter, keys: RoomAIPresenter) {
+        let rig = try await call(name)
+        let transcript = rig.viewModel.shell.transcript
+        transcript.panelDidOpen(destination: .transcriptLive)
+        return (rig, transcript, rig.viewModel.shell.roomAI)
     }
 
     @Test func notesStartOnTheServersKeysAndAgainAfterTheyEnd() async throws {
-        let rig = try await call("deploymentKeys")
-        let transcript = rig.viewModel.shell.transcript
-        transcript.panelDidOpen(destination: .transcriptLive)
-        #expect(transcript.snapshot.coverage == .covered && !transcript.snapshot.needsProviderKey && !transcript.drafts.optionsExpanded)
-        #expect(isReady(transcript))
-        #expect(transcript.start(options: TranscriptKeyPolicy.options(picked: .openAI, assistantModel: "gpt-5.6-terra",
-                                                                      keys: transcript.snapshot.keys, typed: .none)))
-        let start = try #require(rig.worker.messages.last)
-        #expect(start["type"] as? String == "session.start" && start["apiKey"] == nil && start["assistantApiKey"] == nil)
-
+        let (rig, transcript, keys) = try await opened("deploymentKeys")
+        #expect(transcript.start() && keys.request == nil)
         workerHidesItsKeys(rig, status: "live")
         workerHidesItsKeys(rig, status: "idle")
-        #expect(transcript.snapshot.phase == .ended && transcript.snapshot.offersStart && isReady(transcript))
-        #expect(transcript.start(options: TranscriptKeyPolicy.options(picked: .openAI, assistantModel: "gpt-5.6-terra",
-                                                                      keys: transcript.snapshot.keys, typed: .none)))
-        #expect(rig.worker.sent.filter { $0 == "session.start" }.count == 2)
-        let again = try #require(rig.worker.messages.last { $0["type"] as? String == "session.start" })
-        #expect(again["apiKey"] == nil && again["assistantApiKey"] == nil && again["requestId"] as? String != start["requestId"] as? String)
+        #expect(transcript.snapshot.phase == .ended && transcript.snapshot.offersStart)
+        #expect(transcript.start() && keys.request == nil)
+        let sent = starts(rig)
+        try #require(sent.count == 2)
+        #expect(sent.allSatisfy { $0["apiKey"] == nil && $0["assistantApiKey"] == nil })
+        #expect(sent[0]["requestId"] as? String != sent[1]["requestId"] as? String)
     }
 
     @Test func aRoomWithoutAKeyAsksForOneUntilAHostSharesTheirs() async throws {
-        let rig = try await call("noKeys")
-        let transcript = rig.viewModel.shell.transcript
-        #expect(transcript.snapshot.coverage == .needsKeys && transcript.snapshot.needsProviderKey)
-        #expect(!isReady(transcript) && isReady(transcript, typed: "sk"))
+        let (rig, transcript, keys) = try await opened("noKeys")
+        #expect(!transcript.start() && keys.request(on: .transcript)?.editor.choices == [.openai, .sarvam])
         try await rig.serverSends(try room("hostKey"))
-        #expect(transcript.snapshot.coverage == .covered && isReady(transcript))
+        #expect(keys.request == nil && starts(rig).isEmpty)
+        keys.requestDidClose()
+        #expect(starts(rig).count == 1)
     }
 
     @Test func theRoomsCaptionModelDecidesWhichKeyIsNeeded() async throws {
-        let rig = try await call("sarvamCaptions")
-        let transcript = rig.viewModel.shell.transcript
-        transcript.panelDidOpen(destination: .transcriptLive)
-        #expect(transcript.drafts.provider == .sarvam && transcript.snapshot.keys.roomPicksProvider)
-        #expect(transcript.snapshot.keys.provider(picked: .openAI) == .sarvam, "the form shows the company that gets the audio")
-        #expect(transcript.snapshot.coverage == .sarvamNeedsOpenAI && transcript.snapshot.needsAssistantKey)
-        let options = TranscriptKeyPolicy.options(picked: .openAI, assistantModel: "gpt-5.6-terra", keys: transcript.snapshot.keys,
-                                                  typed: typed("sk"))
-        #expect(options.transcriptModel == "saaras:v3" && options.apiKey == nil && options.assistantApiKey == "sk")
+        let (rig, transcript, keys) = try await opened("sarvamCaptions")
+        #expect(!transcript.start() && keys.request?.editor.choices == [.openai, .anthropic], "only the written notes need a key")
         try await rig.serverSends(try room("captionsOnly"))
-        #expect(transcript.snapshot.coverage == .covered, "no minutes and no questions, so no text key")
+        keys.requestDidClose()
+        #expect(starts(rig).map { $0["transcriptModel"] as? String } == ["saaras:v3"], "no minutes and no questions, so no text key")
     }
 
     @Test func aTypedKeyNeverGoesToTheOtherCompany() async throws {
-        let rig = try await call("noKeys")
-        let transcript = rig.viewModel.shell.transcript
-        transcript.panelDidOpen(destination: .transcriptLive)
-        transcript.drafts.typedKeys = typed("").typing("sk-host", provider: .openAI)
-        #expect(isReady(transcript, typed: "sk-host"))
-
+        let (rig, transcript, keys) = try await opened("noKeys")
+        var checked: [RoomAICommand] = []
+        keys.perform = { command in
+            checked.append(command)
+            return RoomAIConfigureResponse.unanswered
+        }
+        #expect(!transcript.start())
+        try #require(keys.request).editor.editKey("sk-abcdefghijklmnop")
         try await rig.serverSends(try room("sarvamCaptionsWithoutKeys"))
-        #expect(!isReady(transcript, typed: "sk-host"), "another host picked Sarvam, so it needs a Sarvam key")
-        let typedKeys = transcript.drafts.typedKeys.typing("sarvam-host", provider: .sarvam)
-        let options = TranscriptKeyPolicy.options(picked: transcript.drafts.provider, assistantModel: "gpt-5.6-terra",
-                                                  keys: transcript.snapshot.keys, typed: typedKeys)
-        #expect(options.transcriptModel == "saaras:v3" && options.apiKey == "sarvam-host" && options.assistantApiKey == "sk-host")
+        #expect(keys.request?.editor.key == "sk-abcdefghijklmnop", "another host picked Sarvam while this person typed")
+        await keys.addRequestedKey()
+        #expect(checked.map(\.provider) == [.openai] && starts(rig).isEmpty)
+        #expect(rig.worker.messages.allSatisfy { $0["apiKey"] == nil && $0["assistantApiKey"] == nil })
     }
 
     @Test func endedNotesStartAgainWithTheCompanyThatWroteThem() async throws {
-        let rig = try await call("onlySarvamKey")
-        let transcript = rig.viewModel.shell.transcript
-        transcript.panelDidOpen(destination: .transcriptLive)
-        #expect(transcript.drafts.provider == .openAI && transcript.restartOptions == nil)
+        let (rig, transcript, _) = try await opened("deploymentKeys")
         workerHidesItsKeys(rig, status: "live", transcriptModel: "saaras:v3")
         workerHidesItsKeys(rig, status: "idle", transcriptModel: "saaras:v3")
-        #expect(transcript.snapshot.phase == .ended && transcript.restartOptions?.transcriptModel == "saaras:v3")
-        #expect(transcript.restartOptions?.apiKey == nil && transcript.restartOptions?.assistantApiKey == nil)
+        #expect(transcript.snapshot.phase == .ended && transcript.start())
+        #expect(starts(rig).map { $0["transcriptModel"] as? String } == ["saaras:v3"])
+        #expect(RoomAIPolicy.listeningModel(in: try room("hostKey"), lastNotes: .sarvam) == "gpt-live-transcribe", "Sarvam has no key now")
+        #expect(RoomAIPolicy.listeningModel(in: try room("sarvamCaptions"), lastNotes: .openAI) == "saaras:v3", "the room's choice wins")
+    }
+
+    @Test func aRoomWithOnlyASarvamKeyListensWithSarvam() async throws {
+        let (rig, transcript, _) = try await opened("onlySarvamKey")
+        #expect(transcript.start())
+        #expect(starts(rig).map { $0["transcriptModel"] as? String } == ["saaras:v3"])
+    }
+
+    @Test func aKeyTheTranscriptWorkerHoldsCountsForNotesOnly() async throws {
+        let (rig, transcript, keys) = try await opened("noKeys")
+        rig.say(["type": "snapshot", "session": ["status": "idle", "transcriptModel": "gpt-live-transcribe", "qaModel": "gpt-5.6-terra"],
+                 "globalProviderKeysAvailable": ["openai": true, "sarvam": false]])
+        #expect(keys.status(.notes) == .on && keys.status(.assistant) == .needsKey && keys.keyStatus(.openai) == .missing)
+        #expect(transcript.start() && keys.request == nil)
     }
 
     @Test func startWaitsForTheRoomsSettingsAfterALostConnection() async throws {
-        let rig = try await call("deploymentKeys")
-        let transcript = rig.viewModel.shell.transcript
+        let (rig, transcript, _) = try await opened("deploymentKeys")
         rig.consent.roomConnectionLost()
-        #expect(transcript.snapshot.coverage == .unknown && !transcript.snapshot.needsProviderKey && !isReady(transcript))
+        #expect(!transcript.start() && starts(rig).isEmpty)
         rig.viewModel.socketManager.onRoomAIChanged?(try room("deploymentKeys"))
-        #expect(await settle { transcript.snapshot.coverage == .covered })
+        #expect(await settle { self.starts(rig).count == 1 })
     }
 }
 #endif

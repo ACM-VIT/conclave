@@ -1,6 +1,6 @@
 "use client";
 
-import type { LucideIcon } from "lucide-react";
+import { Loader2, type LucideIcon } from "lucide-react";
 import {
   controlButtonColors,
   type ControlButtonVariant,
@@ -16,6 +16,8 @@ export interface ControlButtonProps {
   label?: string;
   title?: string;
   disabled?: boolean;
+  loading?: boolean;
+  pressed?: boolean;
   onClick?: () => void;
   className?: string;
 }
@@ -29,6 +31,8 @@ export function ControlButton({
   label,
   title,
   disabled,
+  loading = false,
+  pressed,
   onClick,
   className = "",
 }: ControlButtonProps) {
@@ -40,6 +44,8 @@ export function ControlButton({
       type="button"
       aria-label={label ?? title}
       title={title ?? label}
+      aria-busy={loading || undefined}
+      aria-pressed={pressed}
       disabled={disabled}
       onClick={onClick}
       className={
@@ -57,7 +63,11 @@ export function ControlButton({
         borderColor: colors.border,
       }}
     >
-      <Icon size={resolvedIconSize} strokeWidth={1.75} />
+      {loading ? (
+        <Loader2 size={resolvedIconSize} strokeWidth={1.75} className="animate-spin" />
+      ) : (
+        <Icon size={resolvedIconSize} strokeWidth={1.75} />
+      )}
       {typeof badge === "number" && badge > 0 ? (
         <span
           className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold text-white"

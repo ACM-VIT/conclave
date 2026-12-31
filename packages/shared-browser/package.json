@@ -1,32 +1,36 @@
 {
     "name": "@conclave/shared-browser",
     "version": "0.1.0",
-    "description": "Chromium and Cloudflare Kitesurf shared browser service for Conclave",
+    "description": "Chromium shared browser service and Cloudflare Kitesurf client for Conclave",
     "type": "module",
     "exports": {
-        "./kitesurf": "./src/kitesurf.ts"
+        "./kitesurf": "./src/kitesurf.ts",
+        "./test-fixtures": "./test/support/fakeKitesurf.ts"
     },
     "scripts": {
         "dev": "tsx watch src/server.ts",
         "start": "node dist/server.js",
         "build": "tsc",
-        "build:observer": "node scripts/build-page-observer.mjs",
+        "build:page-scripts": "node scripts/build-page-scripts.mjs",
         "typecheck": "tsc --noEmit",
-        "test": "node scripts/build-page-observer.mjs --check && tsx --test test/*.test.ts"
+        "test": "node scripts/build-page-scripts.mjs --check && tsx --test test/*.test.ts"
     },
     "dependencies": {
         "cors": "^2.8.6",
         "dockerode": "^5.0.1",
         "express": "^5.3.0",
-        "puppeteer-core": "^26.3.0"
+        "ws": "^8.23.4",
+        "zod": "4.6.7"
     },
     "devDependencies": {
         "@types/cors": "^2.8.19",
         "@types/dockerode": "^4.0.2",
         "@types/express": "^5.0.6",
         "@types/node": "^22.20.8",
+        "@types/ws": "^8.18.2",
         "@typescript/native": "npm:typescript@^7.1.2",
         "esbuild": "0.28.2",
+        "puppeteer-core": "^26.3.0",
         "tsx": "^4.23.16",
         "typescript": "npm:@typescript/typescript6@^6.0.2"
     }

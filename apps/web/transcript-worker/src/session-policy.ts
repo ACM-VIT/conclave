@@ -68,9 +68,7 @@ export const shouldDropPausedTranscriptAudio = (options: {
 }): boolean =>
   options.audioPaused &&
   options.viewerCanRelayAudio &&
-  (options.messageType === "audio.chunk" ||
-    options.messageType === "audio.commit" ||
-    options.messageType === "audio.clear");
+  (options.messageType === "audio.chunk" || options.messageType === "audio.clear");
 
 export const shouldRequestControllerHandoff = (options: {
   closingConnectionId?: string;

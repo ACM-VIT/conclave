@@ -351,6 +351,9 @@ importers:
       babel-plugin-react-compiler:
         specifier: ^1.0.0
         version: 1.0.0
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       happy-dom:
         specifier: ^21.0.4
         version: 21.0.4
@@ -547,6 +550,9 @@ importers:
       '@types/react-dom':
         specifier: ^19.3.0
         version: 19.3.0(@types/react@19.3.4)
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
       '@typescript/native':
         specifier: npm:typescript@^7.1.2
         version: typescript@7.1.2
@@ -568,6 +574,9 @@ importers:
       werift:
         specifier: 0.29.4
         version: 0.29.4
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
 
   packages/shared-browser:
     dependencies:
@@ -580,9 +589,12 @@ importers:
       express:
         specifier: ^5.3.0
         version: 5.3.0(supports-color@11.0.0)
-      puppeteer-core:
-        specifier: ^26.3.0
-        version: 26.3.0
+      ws:
+        specifier: ^8.23.4
+        version: 8.23.4
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@types/cors':
         specifier: ^2.8.19
@@ -596,12 +608,18 @@ importers:
       '@types/node':
         specifier: ^22.20.8
         version: 22.20.8
+      '@types/ws':
+        specifier: ^8.18.2
+        version: 8.18.2
       '@typescript/native':
         specifier: npm:typescript@^7.1.2
         version: typescript@7.1.2
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
+      puppeteer-core:
+        specifier: ^26.3.0
+        version: 26.3.0
       tsx:
         specifier: ^4.23.16
         version: 4.23.16
@@ -1583,8 +1601,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@isaacs/nonrecursive-glob-match@1.1.0':
-    resolution: {integrity: sha512-GPm/Dbvk5RLmhRnxXIa7nTpK0xtl4E0wj0MslsuNiJ1FIROU+2+9lgUC/dgF7Ey4QCWhfEsgxilMRMCdHPfDfw==}
+  '@isaacs/nonrecursive-glob-match@1.1.14':
+    resolution: {integrity: sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -4716,8 +4734,8 @@ packages:
       kerberos:
         optional: true
 
-  minimatch@11.0.10:
-    resolution: {integrity: sha512-L3/cjhQ5E6lft0VCp/2mO3Ic74RnutKy3rz7iGwp/6w1hKcO262g2rbfacFyw6eBig5OdI0nu5PpuA0/WQs9Tw==}
+  minimatch@11.0.30:
+    resolution: {integrity: sha512-7jF/p7FDA/FuNluiP75H1ZBHTpJLQNAVOv4GLorK2Dua+jONERuMawbEJ3Za5UHmK4RxIe4Nth/44zpMQDD+uw==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -5418,8 +5436,8 @@ packages:
     resolution: {integrity: sha512-ujeqbceABgwMZxEJnk2HDY2DlnUZ+9oEcb1KzTVfYHio0UE6dG71n60d8D2I4qNvleWrrXpmjpt7vZeF1LnMZQ==}
     engines: {node: '>=6'}
 
-  tar@8.1.12:
-    resolution: {integrity: sha512-4XjYPYgLAbjmPxcXv/3CNUO3aNJ17yVhYGbGLlI7ZUnT9BU8Jy24Vs1+6IhLzx3DGPdTom1SNkuvvXblX4CH2w==}
+  tar@8.2.3:
+    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
     engines: {node: '>=22'}
 
   terser@5.51.4:
@@ -6922,7 +6940,7 @@ snapshots:
   '@img/sharp-win32-x64@0.35.6':
     optional: true
 
-  '@isaacs/nonrecursive-glob-match@1.1.0': {}
+  '@isaacs/nonrecursive-glob-match@1.1.14': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -9112,7 +9130,7 @@ snapshots:
 
   glob@14.0.6:
     dependencies:
-      minimatch: 11.0.10
+      minimatch: 11.0.30
       minipass: 7.1.3
       path-scurry: 3.0.0
 
@@ -9700,7 +9718,7 @@ snapshots:
       h264-profile-level-id: 2.3.3(supports-color@11.0.0)
       node-fetch: 3.3.2
       supports-color: 11.0.0
-      tar: 8.1.12
+      tar: 8.2.3
 
   merge-descriptors@2.0.0: {}
 
@@ -9938,9 +9956,9 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  minimatch@11.0.10:
+  minimatch@11.0.30:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
+      '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.6
 
   minimist@1.2.8: {}
@@ -10838,7 +10856,7 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 3.6.2
 
-  tar@8.1.12: {}
+  tar@8.2.3: {}
 
   terser@5.51.4:
     dependencies:

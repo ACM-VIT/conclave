@@ -25,6 +25,7 @@ type MeetingEnterOverlayProps = {
 };
 
 const EASE = [0.22, 1, 0.36, 1] as const;
+const SLOW_ENTRY_MS = 800;
 
 export default function MeetingEnterOverlay({
   show,
@@ -41,9 +42,20 @@ export default function MeetingEnterOverlay({
     if (action) setShownAction(action);
   }, [action]);
 
+  const [isSlow, setIsSlow] = useState(false);
   useEffect(() => {
-    if (show) playConclaveLock();
+    if (!show) return;
+    const timeout = window.setTimeout(() => setIsSlow(true), SLOW_ENTRY_MS);
+    return () => {
+      window.clearTimeout(timeout);
+      setIsSlow(false);
+    };
   }, [show]);
+  const visible = show && (isSlow || Boolean(error));
+
+  useEffect(() => {
+    if (visible) playConclaveLock();
+  }, [visible]);
 
   const reduceMotion = usePrefersReducedMotion();
   const scale = (value: number) => `scale(${reduceMotion ? 1 : value})`;
@@ -56,13 +68,13 @@ export default function MeetingEnterOverlay({
 
   return (
     <AnimatePresence>
-      {show ? (
+      {visible ? (
         <motion.div
           key="meeting-enter-overlay"
           className="fixed inset-0 z-[200] overflow-hidden bg-black"
           initial={{ opacity: 0 }}
           animate={{ opacity: 1, pointerEvents: "auto" }}
-          exit={{ opacity: 0, pointerEvents: "none" }}
+          exit={{ opacity: 0, pointerEvents: "none", transition: { duration: 0.12, ease: "easeOut" } }}
           transition={{ duration: 0.42, ease: EASE }}
         >
           <motion.div

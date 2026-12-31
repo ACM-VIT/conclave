@@ -1,38 +1,27 @@
 package conclave.module
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
-import java.util.Locale
 
 @Composable
 internal fun SettingsOutputPage(settings: SettingsPresenter, reservation: PaddingValues) {
@@ -49,22 +38,28 @@ internal fun SettingsOutputPage(settings: SettingsPresenter, reservation: Paddin
     }
     val switching = conclaveString("ds_in_progress")
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.output"), contentPadding = reservation) {
-        item(key = "routes", contentType = "routes") {
-            AudioRouteList(rows = rows, identifier = "settings.output.routes", switchingDescription = switching, onSelect = { id ->
-                if (settings.requestRoute(id = id) == ControlTapResult.dispatched) {
-                    haptics.gesture(FeedbackKind.selectionChanged)
-                    val chosen = rows.firstOrNull { it.id == id }
-                    if (chosen != null) {
+        groupedRows {
+            row("routes", "routes") {
+                AudioRouteList(rows, "settings.output.routes", switching) { chosen ->
+                    if (settings.requestRoute(id = chosen.id) == ControlTapResult.dispatched) {
+                        haptics.gesture(FeedbackKind.selectionChanged)
                         @Suppress("DEPRECATION")
                         view.announceForAccessibility(chosen.name)
                     }
                 }
-            })
+            }
         }
-        item(key = "footer", contentType = "footer") {
-            ConclaveSectionFooter(text = conclaveString("set_output_footer"), identifier = "settings.output.footer")
-        }
+        item(key = "gap", contentType = "gap") { GroupedRowGap() }
+        groupedRows { row("testSound", "action") { SettingsTestSoundItem(settings) } }
     }
+}
+
+@Composable
+private fun SettingsTestSoundItem(settings: SettingsPresenter) {
+    val playing = settings.audio.speakerTest == SpeakerTestPhase.playing
+    GroupedActionRow(conclaveString("set_play_test_sound"), "settings.output.testSound", onClick = { settings.playTestSound() },
+        icon = if (playing) ConclaveIcons.VolumeUpFill1 else ConclaveIcons.PlayArrowFill1, pending = playing,
+        pendingState = conclaveString("set_playing"))
 }
 
 @Composable
@@ -75,40 +70,38 @@ internal fun SettingsMicrophonePage(settings: SettingsPresenter, reservation: Pa
     }
     val audio = settings.audio
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.microphone"), contentPadding = reservation) {
-        item(key = "level", contentType = "level") {
-            when {
-                audio.micPhase == MicTestPhase.recording -> ListItem(
-                    headlineContent = { ConclaveText(conclaveString("set_keep_speaking", audio.recordingSecondsLeft), line = "settings.mic.countdown") },
-                    supportingContent = { ConclaveText(conclaveString("set_mic_paused_recording"), line = "settings.mic.paused") },
-                    trailingContent = { SettingsLevelMeter(settings.micLevel.segments, Modifier.width(100.dp)) },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                )
-                audio.micPhase == MicTestPhase.unavailable -> ListItem(
-                    headlineContent = { ConclaveText(conclaveString(if (audio.micTestReason == SettingsReason.permissionDenied) "set_mic_permission_off" else "set_mic_unavailable"), line = "settings.mic.failure") },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                )
-                audio.isMuted -> ListItem(
-                    headlineContent = { ConclaveText(conclaveString("set_speak_to_test"), line = "settings.mic.level.title") },
-                    supportingContent = { ConclaveText(conclaveString("set_unmute_to_test"), line = "settings.mic.unmuteToTest") },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.testTag("settings.mic.level"),
-                )
-                audio.micPhase == MicTestPhase.starting -> ListItem(
-                    headlineContent = { ConclaveText(conclaveString("set_mic_starting"), line = "settings.mic.starting") },
-                    trailingContent = { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) },
-                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                    modifier = Modifier.testTag("settings.mic.level"),
-                )
-                else -> SettingsMicLevelItem(settings.micLevel)
-            }
+        groupedRows { row("noiseSuppression", "switch") { SettingsNoiseSuppressionItem(settings) } }
+        item(key = "gap", contentType = "gap") { GroupedRowGap() }
+        groupedRows {
+            row("level", "level") { SettingsMicTestItem(settings, audio) }
+            if (audio.canRecordMicTest) row("record", "action") { SettingsRecordReplayItem(settings, audio) }
         }
-        if (audio.canRecordMicTest) {
-            item(key = "record", contentType = "action") { SettingsRecordReplayItem(settings, audio) }
-            item(key = "gain", contentType = "gain") { SettingsTestGainItem(settings, audio) }
-            item(key = "gainFooter", contentType = "footer") {
-                ConclaveSectionFooter(text = conclaveString("set_test_gain_detail"), identifier = "settings.mic.gain.footer")
-            }
+    }
+}
+
+@Composable
+private fun SettingsMicTestItem(settings: SettingsPresenter, audio: SettingsAudio) {
+    val title = groupedRowTitleStyle
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    when {
+        audio.micPhase == MicTestPhase.recording -> GroupedRow(leading = { GroupedRowIcon(ConclaveIcons.GraphicEqFill0) },
+            trailing = { SettingsLevelMeter(settings.micLevel.segments, Modifier.width(100.dp)) }) {
+            ConclaveText(conclaveString("set_keep_speaking", audio.recordingSecondsLeft), line = "settings.mic.countdown", style = title)
+            ConclaveText(conclaveString("set_mic_paused_recording"), line = "settings.mic.paused",
+                style = groupedRowValueStyle, color = quiet)
         }
+        audio.micPhase == MicTestPhase.unavailable -> GroupedRow(leading = { GroupedRowIcon(ConclaveIcons.MicOffFill1) }) {
+            ConclaveText(conclaveString(if (audio.micTestReason == SettingsReason.permissionDenied) "set_mic_permission_off"
+                else "set_mic_unavailable"), line = "settings.mic.failure", style = title)
+        }
+        audio.isMuted -> GroupedRow(Modifier.testTag("settings.mic.level"), leading = { GroupedRowIcon(ConclaveIcons.MicOffFill1) }) {
+            ConclaveText(conclaveString("set_unmute_to_test"), line = "settings.mic.unmuteToTest", style = title, color = quiet)
+        }
+        audio.micPhase == MicTestPhase.starting -> GroupedRow(Modifier.testTag("settings.mic.level"),
+            leading = { GroupedRowIcon(ConclaveIcons.GraphicEqFill0) }, trailing = { GroupedRowSpinner(shown = true) }) {
+            ConclaveText(conclaveString("set_mic_starting"), line = "settings.mic.starting", style = title)
+        }
+        else -> SettingsMicLevelItem(settings.micLevel)
     }
 }
 
@@ -117,15 +110,14 @@ private fun SettingsMicLevelItem(meter: MicLevelMeter) {
     val segments = meter.segments
     val title = conclaveString("set_speak_to_test")
     val state = conclaveString("set_level_state", segments, MicLevelPolicy.segmentCount)
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "settings.mic.level.title") },
-        trailingContent = { SettingsLevelMeter(segments, Modifier.width(120.dp)) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.testTag("settings.mic.level").clearAndSetSemantics {
+    GroupedRow(
+        Modifier.testTag("settings.mic.level").clearAndSetSemantics {
             contentDescription = title
             stateDescription = state
         },
-    )
+        leading = { GroupedRowIcon(ConclaveIcons.GraphicEqFill0) },
+        trailing = { SettingsLevelMeter(segments, Modifier.width(120.dp)) },
+    ) { GroupedRowText(title, "settings.mic.level") }
 }
 
 @Composable
@@ -145,34 +137,14 @@ internal fun SettingsLevelMeter(segments: Int, modifier: Modifier = Modifier) {
 private fun SettingsRecordReplayItem(settings: SettingsPresenter, audio: SettingsAudio) {
     val busy = audio.micPhase == MicTestPhase.recording || audio.micPhase == MicTestPhase.replaying
     val phaseName = SettingsCopy.micPhaseName(audio.micPhase)
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString(when (audio.micPhase) {
-            MicTestPhase.unavailable -> "set_mic_test_retry"
-            MicTestPhase.recording -> "set_stop"
-            else -> "set_record_replay"
-        }), line = "settings.mic.recordReplay.title") },
-        supportingContent = {
-            ConclaveText(if (busy && phaseName != null) conclaveString(phaseName) else conclaveString("set_record_replay_detail"),
-                line = "settings.mic.recordReplay.value")
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag("settings.mic.recordReplay").clickable(role = Role.Button) {
-            if (busy) settings.micSampleFinished() else settings.recordMicSample()
-        },
-    )
-}
-
-@Composable
-private fun SettingsTestGainItem(settings: SettingsPresenter, audio: SettingsAudio) {
-    val state = conclaveString("set_test_gain_state", String.format(Locale.getDefault(), "%.1f", audio.testGain))
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString("set_test_gain"), line = "settings.mic.gain.title") },
-        supportingContent = {
-            Column(Modifier.fillMaxWidth()) {
-                Slider(value = audio.testGain.toFloat(), onValueChange = { settings.setTestGain(it.toDouble()) }, valueRange = 0f..2f, steps = 19,
-                    modifier = Modifier.semantics { stateDescription = state }.testTag("settings.mic.gain"))
-            }
-        },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-    )
+    val title = when (audio.micPhase) {
+        MicTestPhase.unavailable -> "set_mic_test_retry"
+        MicTestPhase.recording -> "set_stop"
+        MicTestPhase.replaying -> "set_stop_playback"
+        else -> "set_record_replay"
+    }
+    val state = if (busy && phaseName != null) conclaveString(phaseName) else null
+    GroupedActionRow(conclaveString(title), "settings.mic.recordReplay", icon = if (busy) ConclaveIcons.StopFill1 else ConclaveIcons.MicFill1,
+        modifier = Modifier.semantics { if (state != null) stateDescription = state },
+        onClick = { if (busy) settings.micSampleFinished() else settings.recordMicSample() })
 }

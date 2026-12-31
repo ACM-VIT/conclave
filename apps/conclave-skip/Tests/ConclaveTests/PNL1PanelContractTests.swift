@@ -302,6 +302,37 @@ struct PNL1PanelContractTests {
         }
     }
 
+    @Test func theStageIsCoveredOnlyWhileALargePanelStays() {
+        let panels = PanelCoordinator(session: 1)
+        let host = NativePanelHostAdapter()
+        func coverage(in window: PanelWindow = Self.phonePortrait) -> PanelStageCoverage {
+            host.stageCoverage(panels.snapshot, window: window, isAccessibilitySize: false)
+        }
+        #expect(coverage() == .none)
+
+        panels.present(.participants, from: .call)
+        host.synchronize(panels, style: .sheet)
+        #expect(coverage() == .partial)
+        host.selectDetent(.large)
+        #expect(coverage() == .full)
+        host.selectDetent(.medium)
+        #expect(coverage() == .partial)
+
+        panels.present(.chat, from: .call)
+        host.synchronize(panels, style: .sheet)
+        host.sheetDidDismiss(host.capturedSheet, coordinator: panels)
+        #expect(coverage() == .full)
+        #expect(coverage(in: Self.padFullScreen) == .none)
+
+        panels.present(.settings, from: .call)
+        #expect(panels.snapshot.isDismissing && coverage() == .full, "one panel makes way for another")
+
+        host.synchronize(panels, style: .sheet)
+        host.sheetDidDismiss(host.capturedSheet, coordinator: panels)
+        panels.dismiss(cancelPending: true)
+        #expect(panels.snapshot.current != nil && coverage() == .none, "a closing panel shows the stage")
+    }
+
     @Test func shortDetentCoverageStageInteractionAndCompactHeightRule() {
         let effects = PanelPresentationPolicy.resolve(request(.effects), window: Self.phonePortrait, platform: .iOS)
         #expect(PanelPresentationPolicy.coverage(effects, detent: .short) == .partial)

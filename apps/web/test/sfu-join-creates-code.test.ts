@@ -72,27 +72,22 @@ describe("the claim that a join makes its code", () => {
 });
 
 describe("room placement for an unassigned code", () => {
-  it("returns the reserved SFU and a signed token when status omits capabilities", async () => {
+  it("returns the reserved SFU, its router's abilities and a signed token", async () => {
     getSession.mockResolvedValue(ana);
-    const selectedUrl = "http://localhost:3031";
     const reservedUrl = "http://localhost:3032";
-    vi.stubEnv("SFU_URLS", `${selectedUrl},${reservedUrl}`);
+    vi.stubEnv("SFU_URLS", `http://localhost:3031,${reservedUrl}`);
     const reserve = vi.fn();
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      const { origin, pathname } = new URL(url);
-      if (pathname === "/status") {
-        return origin === selectedUrl ? Response.json({ healthy: true }) : new Response(null, { status: 503 });
-      }
-      if (pathname.startsWith("/routing/rooms/")) return Response.json({ roomId: "abc-mnop-xyz", owner: null, placement: null });
-      if (pathname.startsWith("/routing/placements/")) {
-        reserve(origin, pathname, init?.method);
-        return Response.json({
-          registryMode: "redis",
-          roomId: "abc-mnop-xyz",
-          assignment: { kind: "placement", instanceId: "reserved-sfu", instanceUrl: reservedUrl },
-        });
-      }
-      throw new Error(`Unexpected request ${url}`);
+      reserve(new URL(url).pathname, init?.method);
+      return Response.json({
+        roomId: "abc-mnop-xyz",
+        registryMode: "redis",
+        accepting: true,
+        draining: false,
+        local: false,
+        assignment: { instanceId: "reserved-sfu", instanceUrl: reservedUrl },
+        rtpCapabilities: { codecs: [{ mimeType: "audio/opus" }] },
+      });
     }));
 
     const response = await POST(new Request("http://localhost/api/sfu/join", {
@@ -101,32 +96,54 @@ describe("room placement for an unassigned code", () => {
         clientId: "acme", roomId: "abc-mnop-xyz", sessionId: "session", isHost: true, createsMeeting: true,
       }),
     }));
-    expect(reserve).toHaveBeenCalledExactlyOnceWith(selectedUrl, "/routing/placements/acme/abc-mnop-xyz", "POST");
+    expect(new Set(reserve.mock.calls.map((call) => call.join(" ")))).toEqual(
+      new Set(["/routing/entries/acme/abc-mnop-xyz POST"]),
+    );
     expect(response.status).toBe(200);
-    const { token, sfuUrl } = (await response.json()) as { token: string; sfuUrl: string };
+    const { token, sfuUrl, rtpCapabilities } = (await response.json()) as {
+      token: string; sfuUrl: string; rtpCapabilities: unknown;
+    };
     expect(sfuUrl).toBe(reservedUrl);
+    expect(rtpCapabilities).toEqual({ codecs: [{ mimeType: "audio/opus" }] });
     expect(jwt.verify(token, SECRET)).toMatchObject({ email: ana.user.email, clientId: "acme", createsCode: true });
   });
 
-  it.each([404, 405, 501])("does not sign a join token when placement returns %s", async (status) => {
-    getSession.mockResolvedValue(ana);
-    const reserve = vi.fn();
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      const { pathname } = new URL(url);
-      if (pathname === "/status") return Response.json({ healthy: true, draining: false });
-      if (pathname.startsWith("/routing/rooms/")) return Response.json({ roomId: "abc-mnop-xyz", owner: null, placement: null });
-      if (pathname.startsWith("/routing/placements/")) {
-        reserve(init?.method);
-        return new Response(null, { status });
-      }
-      throw new Error(`Unexpected request ${url}`);
+  it.each([
+    ["next to its usual one when the web app lists it", "https://sfu-direct.example", "https://sfu-direct.example"],
+    ["nowhere when the web app lists none", "", undefined],
+  ])("offers the server's direct address %s", async (_what, listed, directSfuUrl) => {
+    vi.stubEnv("SFU_DIRECT_URLS", listed);
+    const entry = await owningSfu()("http://localhost:3031/routing/entries/conclave/abc-mnop-xyz");
+    const answer = { ...(await entry.json()), directUrl: "https://sfu-direct.example" };
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(answer)));
+    const response = await POST(new Request("http://localhost/api/sfu/join", {
+      method: "POST",
+      body: JSON.stringify({ roomId: "abc-mnop-xyz", sessionId: "session" }),
     }));
+    const joined = (await response.json()) as Record<string, unknown>;
+    expect(joined.sfuUrl).toBe("http://localhost:3031");
+    expect(joined.directSfuUrl).toBe(directSfuUrl);
+  });
+
+  it.each([
+    ["holds a place for a join", {}, true],
+    ["holds none for a page that only gets ready", { prepare: true }, false],
+  ])("%s", async (_what, body, reserve) => {
+    getSession.mockResolvedValue(ana);
+    await tokenFor({ isHost: true, createsMeeting: true, ...body });
+    expect(vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init?.body)).reserve)).toEqual([
+      reserve,
+    ]);
+  });
+
+  it.each([404, 405, 501])("does not sign a join token when the SFU answers %s", async (status) => {
+    getSession.mockResolvedValue(ana);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status })));
 
     const response = await POST(new Request("http://localhost/api/sfu/join", {
       method: "POST",
       body: JSON.stringify({ roomId: "abc-mnop-xyz", sessionId: "session", isHost: true, createsMeeting: true }),
     }));
-    expect(reserve).toHaveBeenCalledExactlyOnceWith("POST");
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: "Meeting placement is temporarily unavailable. Try again shortly." });
   });

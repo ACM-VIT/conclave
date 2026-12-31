@@ -3,7 +3,6 @@
 import {
   useCallback,
   useEffect,
-  useRef,
   useState,
   type RefObject,
 } from "react";
@@ -16,9 +15,11 @@ import {
   Users,
 } from "lucide-react";
 import { color, font } from "@conclave/ui-tokens";
+import { ControlButton } from "@conclave/ui-tokens/web";
+import HotkeyTooltip from "./HotkeyTooltip";
 
 const ICON_STROKE = 1.75;
-const CHROME_IDLE_HIDE_MS = 3_500;
+const FULLSCREEN_BAR_HIDE_MS = 3_500;
 
 const formatElapsed = (since: number, now: number): string => {
   const totalSeconds = Math.max(0, Math.floor((now - since) / 1000));
@@ -34,38 +35,35 @@ const formatElapsed = (since: number, now: number): string => {
 const formatViewerCount = (count: number): string =>
   count === 1 ? "1 watching" : `${count} watching`;
 
-function WebinarViewerChrome({
+function WebinarViewerBar({
   title,
   attendeeCount,
   hasLiveStage,
-  speakerName,
   qaEnabled,
   isQaOpen,
   unseenQaCount,
   onToggleQa,
   isHandRaised,
   onToggleHand,
-  stageContainerRef,
+  viewRef,
   onLeave,
 }: {
   title?: string;
   attendeeCount: number;
   hasLiveStage: boolean;
-  speakerName: string | null;
   qaEnabled: boolean;
   isQaOpen: boolean;
   unseenQaCount: number;
   onToggleQa?: () => void;
   isHandRaised: boolean;
   onToggleHand?: () => void;
-  stageContainerRef: RefObject<HTMLDivElement | null>;
+  viewRef: RefObject<HTMLDivElement | null>;
   onLeave: () => void;
 }) {
   const [isIdle, setIsIdle] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [liveSince, setLiveSince] = useState<number | null>(null);
-  const idleTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (hasLiveStage) {
@@ -74,13 +72,12 @@ function WebinarViewerChrome({
   }, [hasLiveStage]);
 
   useEffect(() => {
+    if (!isFullscreen) return;
+    let timer = 0;
     const markActive = () => {
       setIsIdle(false);
-      if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
-      idleTimerRef.current = window.setTimeout(
-        () => setIsIdle(true),
-        CHROME_IDLE_HIDE_MS,
-      );
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIsIdle(true), FULLSCREEN_BAR_HIDE_MS);
     };
     markActive();
     window.addEventListener("pointermove", markActive);
@@ -90,9 +87,10 @@ function WebinarViewerChrome({
       window.removeEventListener("pointermove", markActive);
       window.removeEventListener("pointerdown", markActive);
       window.removeEventListener("keydown", markActive);
-      if (idleTimerRef.current) window.clearTimeout(idleTimerRef.current);
+      window.clearTimeout(timer);
+      setIsIdle(false);
     };
-  }, []);
+  }, [isFullscreen]);
 
   useEffect(() => {
     if (!liveSince) return;
@@ -113,134 +111,94 @@ function WebinarViewerChrome({
     typeof document.documentElement.requestFullscreen === "function";
 
   const handleToggleFullscreen = useCallback(() => {
-    const stage = stageContainerRef.current;
-    if (!stage) return;
-    if (document.fullscreenElement) {
-      void document.exitFullscreen();
-    } else if (stage.requestFullscreen) {
-      void stage.requestFullscreen();
-    }
-  }, [stageContainerRef]);
+    const change = document.fullscreenElement
+      ? document.exitFullscreen()
+      : viewRef.current?.requestFullscreen();
+    change?.catch(() => undefined);
+  }, [viewRef]);
 
-  const hidden = isIdle && hasLiveStage && !isQaOpen;
-
-  const overlayButtonClass =
-    "pointer-events-auto inline-flex h-10 items-center justify-center gap-2 rounded-full border border-white/[0.14] bg-[#131316]/90 px-4 text-[12.5px] font-medium text-[#fafafa] transition-colors duration-150 hover:bg-[#232327]";
+  const isHidden = isFullscreen && isIdle && hasLiveStage && !isQaOpen;
+  const handLabel = isHandRaised ? "Lower hand" : "Raise hand";
+  const fullscreenLabel = isFullscreen ? "Exit full screen" : "Full screen";
 
   return (
     <div
-      data-testid="webinar-viewer-chrome"
-      className={`pointer-events-none absolute inset-0 z-20 flex flex-col justify-between transition-opacity duration-300 ${hidden ? "opacity-0 [&_*]:pointer-events-none!" : "opacity-100"}`}
+      data-webinar-bar
+      className={`safe-area-pb z-20 w-full shrink-0 bg-[#18181b] transition-opacity duration-200 motion-reduce:transition-none ${
+        isFullscreen ? "absolute inset-x-0 bottom-0" : ""
+      } ${isHidden ? "pointer-events-none opacity-0" : "opacity-100"}`}
       style={{ fontFamily: font.sans }}
     >
-      <div
-        className="flex items-start justify-between gap-3 px-5 sm:px-7"
-        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 20px)" }}
-      >
-        <div className="pointer-events-auto min-w-0 rounded-2xl border border-white/[0.14] bg-[#131316]/90 px-4 py-2.5">
-          <p className="truncate text-[14px] font-semibold text-[#fafafa]">
+      <div className="grid w-full grid-cols-2 items-center gap-x-4 gap-y-3 px-5 py-3 sm:grid-cols-[1fr_auto_1fr] sm:px-8">
+        <div className="flex min-w-0 items-center gap-2.5 text-[12px] font-medium leading-tight">
+          <span className="truncate" style={{ color: color.text }}>
             {title || "Webinar"}
-          </p>
-          {hasLiveStage ? (
-            <div className="mt-1 flex items-center gap-2.5 text-[11.5px] text-[#fafafa]/64">
-              <span className="inline-flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F95F4A]" />
-                Live
-              </span>
-              {liveSince ? (
-                <span className="tabular-nums">
-                  {formatElapsed(liveSince, now)}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
-        </div>
-        <div className="pointer-events-auto inline-flex h-9 shrink-0 items-center gap-2 rounded-full border border-white/[0.14] bg-[#131316]/90 px-3.5 text-[12px] text-[#fafafa]/85">
-          <Users size={14} strokeWidth={ICON_STROKE} />
-          <span data-testid="webinar-viewer-count" className="tabular-nums">
-            {formatViewerCount(attendeeCount)}
           </span>
-        </div>
-      </div>
-
-      <div
-        className="flex items-end justify-between gap-3 px-5 sm:px-7"
-        style={{ paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 20px)" }}
-      >
-        <div className="min-w-0">
-          {hasLiveStage && speakerName ? (
-            <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-white/[0.14] bg-[#131316]/90 px-3.5 py-2 text-[12.5px] text-[#fafafa]">
-              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#F95F4A]" />
-              <span className="truncate">{speakerName}</span>
-            </div>
+          {liveSince ? (
+            <span
+              className="shrink-0 tabular-nums"
+              style={{ color: color.textMuted }}
+            >
+              {formatElapsed(liveSince, now)}
+            </span>
           ) : null}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="order-last col-span-2 flex items-center justify-center gap-2.5 sm:order-none sm:col-span-1">
           {onToggleHand ? (
-            <button
-              type="button"
-              data-testid="webinar-raise-hand"
-              onClick={onToggleHand}
-              aria-pressed={isHandRaised}
-              aria-label={isHandRaised ? "Lower hand" : "Raise hand"}
-              title={
-                isHandRaised
-                  ? "Lower your hand"
-                  : "Raise your hand to ask to speak"
-              }
-              className={`${overlayButtonClass} ${isHandRaised ? "border-[#F95F4A]/60 bg-[#F95F4A]/15 text-[#F95F4A]" : ""}`}
-            >
-              <Hand size={15} strokeWidth={ICON_STROKE} />
-              <span className="hidden sm:inline">
-                {isHandRaised ? "Hand raised" : "Raise hand"}
-              </span>
-            </button>
+            <HotkeyTooltip label={handLabel} showWithoutHotkey>
+              <ControlButton
+                icon={Hand}
+                iconSize={20}
+                label={handLabel}
+                variant={isHandRaised ? "active" : "default"}
+                onClick={onToggleHand}
+              />
+            </HotkeyTooltip>
           ) : null}
           {qaEnabled && onToggleQa ? (
-            <button
-              type="button"
-              data-testid="webinar-qa-toggle"
-              onClick={onToggleQa}
-              aria-pressed={isQaOpen}
-              aria-label="Questions and answers"
-              title="Ask the host a question"
-              className={`${overlayButtonClass} relative ${isQaOpen ? "border-[#F95F4A]/60 text-[#F95F4A]" : ""}`}
-            >
-              <MessageCircleQuestion size={15} strokeWidth={ICON_STROKE} />
-              <span className="hidden sm:inline">Q&A</span>
-              {unseenQaCount > 0 && !isQaOpen ? (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F95F4A] px-1 text-[9.5px] font-semibold text-white">
-                  {unseenQaCount > 9 ? "9+" : unseenQaCount}
-                </span>
-              ) : null}
-            </button>
+            <HotkeyTooltip label="Q&A" showWithoutHotkey>
+              <ControlButton
+                icon={MessageCircleQuestion}
+                iconSize={20}
+                label="Q&A"
+                variant={isQaOpen ? "active" : "default"}
+                pressed={isQaOpen}
+                badge={isQaOpen ? 0 : unseenQaCount}
+                onClick={onToggleQa}
+              />
+            </HotkeyTooltip>
           ) : null}
           {supportsFullscreen ? (
+            <HotkeyTooltip label={fullscreenLabel} showWithoutHotkey>
+              <ControlButton
+                icon={isFullscreen ? Minimize2 : Maximize2}
+                iconSize={20}
+                label={fullscreenLabel}
+                onClick={handleToggleFullscreen}
+              />
+            </HotkeyTooltip>
+          ) : null}
+          <HotkeyTooltip label="Leave" showWithoutHotkey>
             <button
               type="button"
-              onClick={handleToggleFullscreen}
-              aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
-              title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-              className={`${overlayButtonClass} w-10 px-0`}
+              onClick={onLeave}
+              aria-label="Leave webinar"
+              className="ml-1 inline-flex h-12 w-[68px] items-center justify-center rounded-full bg-[#ea4335] text-white transition-colors duration-[120ms] hover:bg-[#e8533f] active:bg-[#d24a37]"
             >
-              {isFullscreen ? (
-                <Minimize2 size={15} strokeWidth={ICON_STROKE} />
-              ) : (
-                <Maximize2 size={15} strokeWidth={ICON_STROKE} />
-              )}
+              <PhoneOff size={20} strokeWidth={ICON_STROKE} />
             </button>
-          ) : null}
-          <button
-            type="button"
-            data-testid="webinar-leave"
-            onClick={onLeave}
-            aria-label="Leave webinar"
-            title="Leave the webinar"
-            className="pointer-events-auto inline-flex h-10 items-center justify-center gap-2 rounded-full bg-[#ea4335] px-4 text-[12.5px] font-medium text-white transition-[filter] duration-150 hover:brightness-110"
-          >
-            <PhoneOff size={15} strokeWidth={ICON_STROKE} />
-            Leave
-          </button>
+          </HotkeyTooltip>
+        </div>
+        <div
+          className="flex items-center gap-1.5 justify-self-end text-[12px] font-medium leading-tight"
+          style={{ color: color.textMuted }}
+          title={formatViewerCount(attendeeCount)}
+        >
+          <Users size={16} strokeWidth={ICON_STROKE} aria-hidden />
+          <span className="tabular-nums" aria-hidden>
+            {attendeeCount}
+          </span>
+          <span className="sr-only">{formatViewerCount(attendeeCount)}</span>
         </div>
       </div>
     </div>
@@ -326,4 +284,4 @@ export function WebinarWaitingCard({
   );
 }
 
-export default WebinarViewerChrome;
+export default WebinarViewerBar;

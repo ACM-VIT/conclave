@@ -101,7 +101,7 @@ enum ChatCommand: String, CaseIterable {
         case .dm: return "lock.fill"
         case .tts: return "speaker.wave.2.fill"
         case .me: return "person.wave.2.fill"
-        case .action: return "sparkles"
+        case .action: return "person.wave.2.fill"
         case .raise: return "hand.raised.fill"
         case .lower: return "hand.raised.slash.fill"
         case .mute: return "mic.slash.fill"

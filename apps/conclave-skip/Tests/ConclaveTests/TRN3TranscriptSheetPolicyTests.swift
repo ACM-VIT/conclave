@@ -79,12 +79,5 @@ struct TRN3TranscriptSheetPolicyTests {
         #expect(MinutesPolicy.statusKind(updating: true, updatedAtMillis: 10) == MinutesStatusKind.updating)
         #expect(MinutesPolicy.statusKind(updating: false, updatedAtMillis: 10) == MinutesStatusKind.updated)
     }
-
-    @Test func theAutomaticStatusStaysQuietUntilThereIsSomethingToDate() {
-        #expect(!MinutesPolicy.showsStatusText(MinutesStatusKind.automatic, hasContent: false))
-        #expect(MinutesPolicy.showsStatusText(MinutesStatusKind.automatic, hasContent: true))
-        #expect(MinutesPolicy.showsStatusText(MinutesStatusKind.updating, hasContent: false))
-        #expect(MinutesPolicy.showsStatusText(MinutesStatusKind.updated, hasContent: false))
-    }
 }
 #endif

@@ -74,7 +74,7 @@ internal object NoticeCardMetrics {
 internal fun NoticeCard(
     kind: ConclaveBannerKind, title: String, text: String, announcement: String, identifier: String,
     actions: List<NoticeCardAction>, onDismiss: (() -> Unit)?, maxLines: Int, announces: Boolean, isAssertive: Boolean,
-    modifier: Modifier = Modifier, allowsSwipe: Boolean = true,
+    modifier: Modifier = Modifier, allowsSwipe: Boolean = true, actionsBeside: Boolean = false,
 ) {
     val scheme = MaterialTheme.colorScheme
     val ext = ConclaveExtendedColorsDark
@@ -169,11 +169,13 @@ internal fun NoticeCard(
         shadowElevation = 8.dp,
     ) {
         Row(
-            Modifier.padding(start = 12.dp, end = if (dismissible) 4.dp else 14.dp, top = 12.dp, bottom = 12.dp),
+            Modifier.padding(start = 12.dp, end = if (dismissible) 4.dp else 14.dp)
+                .padding(vertical = if (actionsBeside) 4.dp else 12.dp).heightIn(min = if (actionsBeside) 48.dp else 0.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = if (actionsBeside) Alignment.CenterVertically else Alignment.Top,
         ) {
             NoticeCardBadge(kind)
-            Column(Modifier.weight(1f).padding(top = if (title.isEmpty()) 4.dp else 0.dp)) {
+            Column(Modifier.weight(1f).padding(top = if (title.isEmpty() && !actionsBeside) 4.dp else 0.dp)) {
                 Column(Modifier.semantics(mergeDescendants = true) {
                     contentDescription = announcement
                     if (announces) liveRegion = if (isAssertive) LiveRegionMode.Assertive else LiveRegionMode.Polite
@@ -185,14 +187,12 @@ internal fun NoticeCard(
                     ConclaveText(text, line = "$identifier.text", style = MaterialTheme.typography.bodyMedium, maxLines = maxLines,
                         color = if (title.isEmpty()) scheme.onSurface else scheme.onSurfaceVariant, overflow = TextOverflow.Ellipsis)
                 }
-                if (actions.isNotEmpty()) {
+                if (actions.isNotEmpty() && !actionsBeside) {
                     val quietOnly = actions.all { it.style == NoticeCardActionStyle.Quiet }
-                    Row(Modifier.padding(top = if (quietOnly) 0.dp else 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        for (action in actions) NoticeCardActionButton(action)
-                    }
+                    NoticeCardActions(actions, Modifier.padding(top = if (quietOnly) 0.dp else 10.dp))
                 }
             }
+            if (actions.isNotEmpty() && actionsBeside) NoticeCardActions(actions)
             if (dismissible) {
                 IconButton(onClick = { leave(NoticeSwipeOutcome.dismissUp) },
                     modifier = Modifier.size(44.dp).padding(bottom = 0.dp).testTag("$identifier.dismiss")) {
@@ -228,6 +228,13 @@ private fun NoticeCardBadge(kind: ConclaveBannerKind) {
             ConclaveBannerKind.Error -> Icon(ConclaveIcons.ErrorFill1, contentDescription = null, modifier = icon, tint = tint)
             ConclaveBannerKind.Success -> Icon(ConclaveIcons.CheckCircleFill1, contentDescription = null, modifier = icon, tint = tint)
         }
+    }
+}
+
+@Composable
+private fun NoticeCardActions(actions: List<NoticeCardAction>, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (action in actions) NoticeCardActionButton(action)
     }
 }
 

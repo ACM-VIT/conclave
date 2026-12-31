@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -23,9 +24,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -36,15 +41,17 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 
 private val lobbyPreviewControlsClearance = 72.dp
+internal const val lobbyPreviewRatio = 296f / 353f
 private val lobbyCompactFaceDiameter = 56.dp
 internal val lobbyWideCardInset = 12.dp
 internal val lobbyCompactVideoFloor = lobbyPreviewControlsClearance + lobbyCompactFaceDiameter + 12.dp
 
 internal fun lobbyVideoHeight(width: Dp, visibleHeight: Dp, compact: Boolean, bandCover: Dp?): Dp {
-    if (!compact) return width.coerceIn(280.dp, (visibleHeight * 0.58f).coerceIn(280.dp, 420.dp))
+    if (!compact) return (width * lobbyPreviewRatio).coerceIn(240.dp, (visibleHeight * 0.58f).coerceIn(240.dp, 400.dp))
     val natural = width * (9f / 16f)
     if (bandCover == null) return natural.coerceIn(180.dp, (visibleHeight * 0.75f).coerceIn(180.dp, 320.dp))
     val room = visibleHeight - bandCover - lobbyWideCardInset
@@ -67,15 +74,15 @@ internal fun LobbyPreviewCard(
     modifier: Modifier = Modifier,
 ) {
     val ext = LocalConclaveExtendedColors.current
-    val shape = RoundedCornerShape(DesignTokens.radiusTile.dp)
+    val shape = RoundedCornerShape(DesignTokens.radiusPreview.dp)
     val compact = wide || LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     BoxWithConstraints(modifier.fillMaxWidth().testTag("lobby.card")) {
         val videoHeight = lobbyVideoHeight(width = maxWidth, visibleHeight = visibleHeight, compact = compact, bandCover = bandCover)
         Box(Modifier.fillMaxWidth().height(videoHeight).clip(shape).border(1.dp, ext.border, shape)) {
             LobbyPreviewVideo(card, compact, onFlip, Modifier.fillMaxSize().background(ext.tile))
             Row(
-                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = if (compact) 12.dp else 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LobbyToggles(card, onMic, onCamera, onAudioOnly, onEffects)
@@ -117,28 +124,6 @@ private fun LobbyPreviewVideo(card: LobbyCardUi, compact: Boolean, onFlip: () ->
                 }
             }
         }
-        Row(
-            Modifier.align(Alignment.TopStart).padding(12.dp).clearAndSetSemantics { },
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                conclaveString("ds_you"),
-                style = MaterialTheme.typography.labelMedium,
-                color = scheme.onSurface,
-                modifier = Modifier.clip(CircleShape).background(ext.labelScrim).padding(horizontal = 8.dp, vertical = 3.dp),
-            )
-            if (card.audioOnlyOn) {
-                Row(
-                    Modifier.clip(CircleShape).background(ext.labelScrim).padding(horizontal = 8.dp, vertical = 3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(ConclaveIcons.HeadphonesFill0, contentDescription = null, tint = scheme.onSurface, modifier = Modifier.size(14.dp))
-                    Text(conclaveString("lay_audio_only"), style = MaterialTheme.typography.labelMedium, color = scheme.onSurface)
-                }
-            }
-        }
         if (card.preview == PreviewState.live) {
             ConclaveFlipCameraButton(isFront = card.isFrontCamera, onClick = onFlip,
                 modifier = Modifier.align(Alignment.TopEnd).padding(12.dp), identifier = "lobby.flip")
@@ -155,25 +140,31 @@ private fun LobbyCameraOffContent(card: LobbyCardUi, compact: Boolean) {
     val content: @Composable () -> Unit = {
         ConclaveAvatar(
             identity = ConclaveAvatarIdentity.make(name = card.avatarName, id = if (card.avatarSeed.isEmpty()) null else card.avatarSeed),
-            diameter = if (compact) lobbyCompactFaceDiameter else 76.dp,
+            diameter = if (compact) lobbyCompactFaceDiameter else 84.dp,
         )
         if (card.preview == PreviewState.starting) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = scheme.onSurface)
-        } else if (card.cameraIsUnavailable) {
-            Text(conclaveString("pm_camera_unavailable"), style = MaterialTheme.typography.bodySmall, color = scheme.onSurfaceVariant,
+        } else {
+            val caption = when {
+                card.audioOnlyOn -> "lay_audio_only"
+                card.cameraIsUnavailable -> "pm_camera_unavailable"
+                else -> "pm_camera_is_off"
+            }
+            Text(conclaveString(caption), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 15.sp, letterSpacing = 0.sp),
+                color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
     if (compact) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.padding(horizontal = 24.dp).clearAndSetSemantics { },
         ) { content() }
     } else {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
             modifier = Modifier.padding(horizontal = 24.dp).clearAndSetSemantics { },
         ) { content() }
     }
@@ -182,7 +173,7 @@ private fun LobbyCameraOffContent(card: LobbyCardUi, compact: Boolean) {
 @Composable
 private fun LobbyToggles(card: LobbyCardUi, onMic: (Boolean) -> Unit, onCamera: (Boolean) -> Unit, onAudioOnly: ((Boolean) -> Unit)?,
                          onEffects: () -> Unit) {
-    ConclaveCallToggle(
+    LobbyMediaToggle(
         label = conclaveString("ds_microphone"),
         stateText = lobbyToggleStateText(
             stateText = if (card.micOn) conclaveString("ds_state_on") else conclaveString("ds_state_muted"),
@@ -193,11 +184,10 @@ private fun LobbyToggles(card: LobbyCardUi, onMic: (Boolean) -> Unit, onCamera: 
         checked = card.micOn,
         identifier = "lobby.mic",
         onToggle = { onMic(it) },
-        width = 56.dp,
         feedback = LobbyToggleFeedbackPolicy.kind(isOn = card.micOn, permission = card.micPermission,
             onKind = FeedbackKind.micOn, offKind = FeedbackKind.micOff, canAskAgain = card.canAskAgainMicrophone),
     )
-    ConclaveCallToggle(
+    LobbyMediaToggle(
         label = conclaveString("ds_camera"),
         stateText = if (card.audioOnlyOn) conclaveString("ctl_reason_audio_only") else lobbyToggleStateText(
             stateText = if (card.cameraOn) conclaveString("ds_state_on") else conclaveString("ds_state_off"),
@@ -208,13 +198,12 @@ private fun LobbyToggles(card: LobbyCardUi, onMic: (Boolean) -> Unit, onCamera: 
         checked = card.cameraOn,
         identifier = "lobby.camera",
         onToggle = { onCamera(it) },
-        width = 56.dp,
         enabled = card.cameraPermission != MediaPermissionState.unavailable && !card.audioOnlyOn,
         feedback = LobbyToggleFeedbackPolicy.kind(isOn = card.cameraOn, permission = card.cameraPermission,
             onKind = FeedbackKind.cameraOn, offKind = FeedbackKind.cameraOff, canAskAgain = card.canAskAgainCamera),
     )
     if (onAudioOnly != null) {
-        ConclaveCallToggle(
+        LobbyMediaToggle(
             label = conclaveString("lay_audio_only"),
             stateText = if (card.audioOnlyOn) conclaveString("ds_state_on") else conclaveString("ds_state_off"),
             icon = ConclaveIcons.HeadphonesFill0,
@@ -222,11 +211,10 @@ private fun LobbyToggles(card: LobbyCardUi, onMic: (Boolean) -> Unit, onCamera: 
             checked = card.audioOnlyOn,
             identifier = "lobby.audioOnly",
             onToggle = { onAudioOnly(it) },
-            width = 56.dp,
-        )
+            )
     }
     if (card.showsEffects) {
-        ConclaveCallToggle(
+        LobbyMediaToggle(
             label = conclaveString("pm_effects"),
             stateText = if (card.isCameraBlocked) conclaveString("pm_effects_camera_off")
             else if (card.effectsActive) conclaveString("ds_state_on") else conclaveString("ds_state_off"),
@@ -235,9 +223,36 @@ private fun LobbyToggles(card: LobbyCardUi, onMic: (Boolean) -> Unit, onCamera: 
             checked = card.effectsActive,
             identifier = "lobby.effects",
             onToggle = { onEffects() },
-            width = 56.dp,
-            enabled = !card.isCameraBlocked && !card.audioOnlyOn,
+                enabled = !card.isCameraBlocked && !card.audioOnlyOn,
         )
+    }
+}
+
+@Composable
+private fun LobbyMediaToggle(
+    label: String, stateText: String, icon: ImageVector, visual: ConclaveCallControlVisual, checked: Boolean, identifier: String,
+    onToggle: (Boolean) -> Unit, enabled: Boolean = true, feedback: FeedbackKind? = null,
+) {
+    val haptics = rememberConclaveHaptics()
+    val container = when (visual) {
+        ConclaveCallControlVisual.Off -> DesignTokens.iosAppMediaOff
+        ConclaveCallControlVisual.On -> DesignTokens.iosInCallSurfaceRaised
+        ConclaveCallControlVisual.Engaged -> DesignTokens.iosInCallControlOff
+    }
+    val ink = if (visual == ConclaveCallControlVisual.Engaged) DesignTokens.iosInCallOnControlOff else DesignTokens.neutralWhite
+    Box(
+        Modifier.testTag(identifier).size(50.dp)
+            .alpha(if (enabled) 1f else CONCLAVE_CALL_DISABLED_ALPHA)
+            .clip(CircleShape)
+            .background(Color(container))
+            .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = { next ->
+                if (feedback != null) haptics.gesture(feedback)
+                onToggle(next)
+            })
+            .semantics { contentDescription = label; stateDescription = stateText },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = Color(ink))
     }
 }
 

@@ -8,6 +8,7 @@ const service = vi.hoisted(() => ({
 }));
 
 vi.mock("../server/browserServiceClient.js", () => ({
+  usesKitesurf: () => false,
   getBrowserServiceCapabilities: vi.fn(async () => ({ audio: false, video: false, provider: "chromium" })),
   describeBrowserServiceError: (error: unknown) => String(error),
   callBrowserService: vi.fn(async (path: string) => {

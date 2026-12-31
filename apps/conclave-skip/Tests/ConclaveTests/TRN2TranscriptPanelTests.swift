@@ -57,6 +57,60 @@ struct TRN2TranscriptPanelTests {
         #expect(engine.groups.map { $0.speakerUserId } == ["avery", "sam", "avery"])
     }
 
+    @Test func aLongTurnBreaksIntoParagraphsUnderOneName() {
+        let sentence = "We should line up the review, the numbers, the date and the owners before Friday."
+        let state = TranscriptState()
+        let feed = TranscriptFeed()
+        for index in 0..<8 {
+            state.feedEngine.upsert(segment("s\(index)", index + 1, "avery", sentence, at: Double(index) * 4_000))
+        }
+        feed.apply(state.feedEngine.drainChanges(), engine: state.feedEngine)
+        let rows = feed.rowIds.map { feed.row($0) }
+        #expect(rows.map { $0.isContinuation } == [false, true, true])
+        #expect(rows.map { $0.text }.joined(separator: " ") == Array(repeating: sentence, count: 8).joined(separator: " "))
+
+        let revisions = rows.map { $0.revision }
+        state.feedEngine.upsert(segment("live", 9, "avery", "And then", final: false, at: 33_000))
+        feed.apply(state.feedEngine.drainChanges(), engine: state.feedEngine)
+        #expect(feed.row(feed.rowIds[0]).revision == revisions[0] && feed.row(feed.rowIds[1]).revision == revisions[1],
+                "new words redraw only the paragraph being spoken")
+
+        state.feedEngine.upsert(segment("reply", 10, "sam", "Yes.", at: 34_000))
+        state.feedEngine.upsert(segment("back", 11, "avery", "Good.", at: 35_000))
+        #expect(state.feedEngine.groups.last?.isContinuation == false, "a turn after someone else shows the name again")
+    }
+
+    @Test func liveParagraphsAlwaysMatchAFreshRebuild() {
+        var seed: UInt64 = 7
+        func next(_ bound: Int) -> Int {
+            seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((seed >> 33) % UInt64(bound))
+        }
+        let words = ["ship", "the numbers are ready", "yes", "we keep the twelfth as the target and revisit it next week with everyone"]
+        for _ in 0..<40 {
+            let live = TranscriptFeedEngine()
+            var known: [String: TranscriptSegmentModel] = [:]
+            for _ in 0..<120 {
+                let sequence = next(50)
+                let id = "s\(sequence)"
+                if next(8) == 0 {
+                    live.remove(itemId: id)
+                    known[id] = nil
+                } else {
+                    let text = Array(repeating: words[next(4)], count: 1 + next(4)).joined(separator: " ")
+                    let item = segment(id, sequence, sequence / 9 % 2 == 0 ? "avery" : "sam", text, final: next(2) == 0,
+                                       at: Double(sequence) * 5_000)
+                    live.upsert(item)
+                    known[id] = item
+                }
+                let fresh = TranscriptFeedEngine()
+                fresh.replaceAll(Array(known.values))
+                #expect(live.groups == fresh.groups)
+                #expect(live.starts == fresh.starts)
+            }
+        }
+    }
+
     @Test func aPartialDeltaOnTwoThousandSegmentsTouchesAtMostThreeGroupsAndRebuildsNothing() {
         let driver = fixture(.long)
         let state = driver.state
@@ -131,18 +185,32 @@ struct TRN2TranscriptPanelTests {
         #expect(feed.newestRevision != before || feed.newestId != newest)
     }
 
+    @Test func onlyAnUnusualStatusShowsBesideTheTitle() {
+        #expect(TranscriptViewPolicy.titleStatus(.live) == .none && TranscriptViewPolicy.titleStatus(.none) == .none)
+        #expect(TranscriptViewPolicy.titleStatus(.paused) == .paused && TranscriptViewPolicy.titleStatus(.reconnecting) == .reconnecting)
+    }
+
+    @Test func peopleWhoCannotStartSeeWhatNotesGiveThemAndThatTheHostStartsThem() {
+        #expect(TranscriptViewPolicy.aboutTabs(isViewOnly: false, canAsk: false) == [.transcript, .ask, .minutes])
+        #expect(TranscriptViewPolicy.aboutTabs(isViewOnly: true, canAsk: true) == [.transcript, .ask, .minutes])
+        #expect(TranscriptViewPolicy.aboutTabs(isViewOnly: true, canAsk: false) == [.transcript, .minutes])
+        #expect(TranscriptViewPolicy.waitsForHost(body: .startCard, isViewOnly: true))
+        #expect(!TranscriptViewPolicy.waitsForHost(body: .startCard, isViewOnly: false))
+        #expect(!TranscriptViewPolicy.waitsForHost(body: .content, isViewOnly: true))
+    }
+
     @Test func fixtureSnapshotsMatchTheStatesTable() {
         let idle = fixture(.idle).presenter.snapshot
         #expect(idle.body == .startCard && idle.offersStart && idle.startKind == .start && idle.tabs.isEmpty && !idle.isViewOnly)
         let viewOnly = fixture(.viewOnly).presenter.snapshot
-        #expect(viewOnly.body == .startCard && viewOnly.isViewOnly && !viewOnly.offersStart && viewOnly.blurb == .viewOnly)
+        #expect(viewOnly.body == .startCard && viewOnly.isViewOnly && !viewOnly.offersStart)
         let takeover = fixture(.takeover).presenter.snapshot
-        #expect(takeover.startKind == .takeover && takeover.offersStart && takeover.blurb == .takeoverBringKey)
+        #expect(takeover.startKind == .takeover && takeover.offersStart)
         let controller = fixture(.liveController).presenter.snapshot
-        #expect(controller.body == .content && controller.status == .live && controller.host == .you)
+        #expect(controller.body == .content && controller.status == .live)
         #expect(controller.canPause && controller.canStop && controller.tabs == [.transcript, .ask, .minutes])
         let follower = fixture(.liveFollower).presenter.snapshot
-        #expect(follower.host == .named && follower.controllerName == "Avery Lee" && !follower.canStop && !follower.canPause)
+        #expect(!follower.canStop && !follower.canPause)
         let paused = fixture(.paused).presenter.snapshot
         #expect(paused.status == .paused && paused.canPause)
         let reconnecting = fixture(.reconnecting).presenter.snapshot
@@ -292,9 +360,8 @@ struct TRN2TranscriptPanelTests {
         presenter.select(.minutes)
         presenter.select(.ask)
         #expect(presenter.drafts.ask == "half a question")
-        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk-test", sarvam: "")
         presenter.panelDidClose()
-        #expect(presenter.drafts.ask == "half a question" && presenter.drafts.typedKeys == .none, "keys clear on close")
+        #expect(presenter.drafts.ask == "half a question")
     }
 
     @Test func minutesSectionsStatusAndRefresh() throws {
@@ -308,8 +375,9 @@ struct TRN2TranscriptPanelTests {
         #expect(MinutesPolicy.statusKind(updating: false, updatedAtMillis: 10) == .updated)
         #expect(MinutesPolicy.statusKind(updating: true, updatedAtMillis: 10) == .updating)
         #expect(MinutesPolicy.statusKind(updating: false, updatedAtMillis: 0) == .automatic)
-        #expect(MinutesPolicy.emptyKind(phase: .live, hasContent: false) == .cooking)
-        #expect(MinutesPolicy.emptyKind(phase: .idle, hasContent: false) == .buildAsYouTalk)
+        #expect(MinutesPolicy.emptyKind(phase: .live, hasContent: false) == .writing)
+        #expect(MinutesPolicy.emptyKind(phase: .paused, hasContent: false) == .notYet)
+        #expect(MinutesPolicy.emptyKind(phase: .live, hasContent: true) == .none)
         #expect(!MinutesPolicy.canRefresh(canAsk: false, phase: .live), "Refresh hidden without canAsk")
         #expect(presenter.refreshMinutes() && presenter.callLog == ["refreshMinutes"])
     }
@@ -343,37 +411,54 @@ struct TRN2TranscriptPanelTests {
         #expect(minutes.contains("## Action Items") && minutes.contains("- Send the deck to the design group (Avery Lee - Friday)"))
     }
 
-    @Test func keyCoverageFollowsTheWebStartCard() {
-        func keys(known: Bool = true, openAI: Bool, sarvam: Bool) -> TranscriptKeys {
-            TranscriptKeys.make(isKnown: known, workerHasOpenAI: openAI, workerHasSarvam: sarvam, room: AIConsentFixtures.room,
-                                qaModel: "gpt-5.6-luna")
-        }
-        let onlySarvam = keys(openAI: false, sarvam: true)
-        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(known: false, openAI: true, sarvam: true)) == .unknown)
-        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: keys(openAI: true, sarvam: false)) == .covered)
-        #expect(TranscriptKeyPolicy.coverage(picked: .sarvam, keys: onlySarvam) == .sarvamNeedsOpenAI)
-        #expect(TranscriptKeyPolicy.coverage(picked: .openAI, keys: onlySarvam) == .needsKeys)
-        #expect(!TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: " ", sarvam: "")))
-        #expect(TranscriptKeyPolicy.hasRequiredKeys(picked: .sarvam, keys: onlySarvam, typed: TranscriptTypedKeys(openAI: "sk", sarvam: "")))
-        let options = TranscriptKeyPolicy.options(picked: .sarvam, assistantModel: "gpt-5.6-luna", keys: onlySarvam,
-                                                  typed: TranscriptTypedKeys(openAI: "sk", sarvam: "unused"))
-        #expect(options.apiKey == nil && options.assistantApiKey == "sk" && options.transcriptModel == "saaras:v3"
-                && options.qaModel == "gpt-5.6-luna")
-        #expect(TranscriptKeyPolicy.optionsStartExpanded(.needsKeys) && !TranscriptKeyPolicy.optionsStartExpanded(.covered))
-    }
-
-    @Test func startUsesTheOptionsAndClearsTheKeys() {
+    @Test func startGoesOutAtOnceWhenEveryKeyIsThere() {
         let driver = fixture(.idle)
         let presenter = driver.presenter
-        presenter.drafts.typedKeys = TranscriptTypedKeys(openAI: "sk", sarvam: "")
-        #expect(presenter.start(options: TranscriptStartOptions()))
-        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live && presenter.drafts.typedKeys == .none)
+        #expect(presenter.start())
+        #expect(presenter.callLog == ["start"] && presenter.snapshot.status == .live)
         #expect(presenter.announcement?.kind == .started)
         let takeover = fixture(.takeover)
-        #expect(takeover.presenter.start(options: TranscriptStartOptions(apiKey: "sk")))
+        #expect(takeover.presenter.start())
         #expect(takeover.presenter.callLog == ["takeover"])
         let relay = fixture(.relayUnavailable)
-        #expect(!relay.presenter.start(options: TranscriptStartOptions()) && relay.presenter.callLog.isEmpty)
+        #expect(!relay.presenter.start() && relay.presenter.callLog.isEmpty)
+    }
+
+    @Test func startSendsTheModelTheRoomWritesWith() throws {
+        let host = RoomAIKey(source: "host", ownerId: nil)
+        let room = RoomAIState(assistantModel: "claude-opus-5-5", anthropic: host, sarvam: host)
+        let consent = AIConsentFixtures.accepted()
+        let keys = RoomAIPresenter()
+        consent.applyRoom(room)
+        keys.applyRoom(room)
+        let driver = TranscriptFixtureDriver(fixture: .idle, presenter: TranscriptPresenter(aiConsent: consent, roomAI: keys))
+        driver.state.applyProviderKeyAvailability(openAI: false, sarvam: false)
+        var sent: TranscriptStartOptions? = nil
+        driver.presenter.onCommand = { sent = $0.options; return true }
+        #expect(driver.presenter.start())
+        let options = try #require(sent)
+        #expect(options.transcriptModel == "saaras:v3" && options.qaModel == "claude-opus-5-5")
+        #expect(AIProviderPolicy.startingLiveNotes(room: room, options: options) == ["Sarvam", "Anthropic"])
+    }
+
+    @Test func startingAgainAfterSomeoneElsesNotesAsksForAKeyAndCarriesOn() async throws {
+        let keys = RoomAIPresenter()
+        keys.applyRoom(RoomAIState())
+        keys.perform = { _ in RoomAIConfigureResponse(state: RoomAIState(openai: RoomAIKey(source: "room", ownerId: "me")), error: nil) }
+        let driver = TranscriptFixtureDriver(fixture: .liveFollower,
+                                             presenter: TranscriptPresenter(aiConsent: AIConsentFixtures.accepted(), roomAI: keys))
+        driver.state.applyCapabilities(start: true, takeover: true, stop: false, ask: true)
+        driver.state.applyProviderKeyAvailability(openAI: false, sarvam: false)
+        driver.state.sessionStatus = "ended"
+        let transcript = driver.presenter
+        #expect(transcript.snapshot.status == .ended && transcript.snapshot.offersStart)
+        #expect(!transcript.start() && transcript.callLog.isEmpty)
+        let request = try #require(keys.request(on: .transcript))
+        request.editor.editKey("sk-abcdefghijklmnop")
+        await keys.addRequestedKey()
+        #expect(keys.request == nil && transcript.callLog.isEmpty, "the sheet closes first")
+        keys.requestDidClose()
+        #expect(transcript.callLog == ["start"])
     }
 
     @Test func liveNotesFailedPublishesOncePerSession() {
@@ -530,7 +615,7 @@ struct TRN2TranscriptPanelTests {
         let transcript = rig.viewModel.shell.transcript
         transcript.apply(rig.viewModel.makeTranscriptInputs())
         rig.session("live", controller: "guest-ivy#s")
-        #expect(transcript.snapshot.host == .you && transcript.snapshot.canStop && transcript.snapshot.canPause)
+        #expect(transcript.snapshot.canStop && transcript.snapshot.canPause)
         #expect(transcript.pause() && rig.worker.sent == ["session.pause"])
         rig.session("paused", controller: "guest-ivy#s")
         #expect(transcript.resume() && rig.worker.sent == ["session.pause", "session.resume"])
@@ -538,7 +623,7 @@ struct TRN2TranscriptPanelTests {
         transcript.requestStop()
         #expect(transcript.confirmStop() && rig.worker.sent == ["session.pause", "session.resume", "session.stop"])
         rig.session("live", controller: "guest-ivy#another-tab")
-        #expect(transcript.snapshot.host == .named && !transcript.snapshot.canStop)
+        #expect(!transcript.snapshot.canStop)
     }
     #endif
 
@@ -548,7 +633,6 @@ struct TRN2TranscriptPanelTests {
         #expect(TranscriptViewPolicy.body(phase: .ended, relay: .unavailable, hasContent: true) == .content)
         #expect(TranscriptViewPolicy.status(phase: .live, link: .reconnecting) == .reconnecting)
         #expect(TranscriptViewPolicy.status(phase: .ended, link: .reconnecting) == .ended)
-        #expect(TranscriptViewPolicy.host(phase: .live, controllerName: "", controllerUserId: "", localUserId: "me") == .following)
         #expect(TranscriptViewPolicy.canStop(isAllowed: true, phase: .live))
         #expect(!TranscriptViewPolicy.canStop(isAllowed: true, phase: .ended))
         #expect(TranscriptAnnouncementPolicy.transition(from: .starting, to: .live) == .started)
@@ -559,7 +643,7 @@ struct TRN2TranscriptPanelTests {
         #expect(AskRowPolicy.state(status: .streaming, answer: "x", isUnsent: false, isTimedOut: true, settledError: false) == .timedOut)
         #expect(AskRowPolicy.state(status: .error, answer: "", isUnsent: true, isTimedOut: false, settledError: false) == .notSent)
         #expect(TranscriptTab.allCases.count == 3 && StopPhase.allCases.count == 4 && RecapPhase.allCases.count == 4
-                && KeyCoverage.allCases.count == 4 && AskRowState.allCases.count == 6 && MinutesSection.allCases.count == 6)
+                && AskRowState.allCases.count == 6 && MinutesSection.allCases.count == 6)
     }
 }
 #endif

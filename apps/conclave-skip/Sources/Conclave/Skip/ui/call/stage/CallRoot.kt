@@ -172,7 +172,7 @@ private fun StageSurface(
             if (covered) hideFromAccessibility()
         },
     ) {
-        StageCanvas(stage, renderers, chrome)
+        CompositionLocalProvider(LocalIsStageCovered provides covered) { StageCanvas(stage, renderers, chrome) }
         if (PipController.chromeHiddenForPip) {
 
             NativePipOverlay(stage, CallPresencePhasePolicy.phase(sessionPhase = shell.session.phase,
@@ -184,11 +184,12 @@ private fun StageSurface(
             ReactionBurstLayer(stage)
 
             StagePeopleConfirmationHost(people)
+            AIKeySheetHost(shell.roomAI, AIConsentHost.stage)
             AIConsentSheetHost(shell.aiConsent, AIConsentHost.stage)
             AIConsentSheetHost(shell.aiConsent, AIConsentHost.panel)
             StageChrome(shell, stage, chrome, forceScreenReader, onMinimize, onRoute)
 
-            NoticeLanes(stage, forceScreenReader, installsSound = !renderers.usesProbes)
+            NoticeLanes(stage, chrome, forceScreenReader, installsSound = !renderers.usesProbes)
         }
         NoticeLaneSuspension(stage, coverage)
         StageAnnouncementRegion(stage)
@@ -366,6 +367,7 @@ private fun CallPanelContent(
 
         SettingsPage(
             settings = shell.settings,
+            roomAI = shell.roomAI,
             people = people,
             panels = shell.panels,
             request = request,

@@ -31,6 +31,7 @@ struct MeetingDetailsPanel: View {
             MeetingDetailsList(stage: stage, webinarLinkProvider: webinarLinkProvider)
                 .navigationDestination(for: MeetingInfoRoute.self) { route in
                     MeetingDetailsDestination(route: route, people: people, shell: shell)
+                        .panelPageBackground()
                 }
         }
         .onChange(of: path.count) { previous, next in
@@ -350,8 +351,9 @@ private struct MeetingDetailsDestination: View {
             MeetingDetailsHostPage(route: page, people: people)
         case .attendeeSettings:
 
-            SettingsAttendeeList(settings: shell.settings,
-                                 link: { route in SettingsRoutePolicy.legalPage(route).map { MeetingInfoRoute.legal($0) } })
+            SettingsAttendeeList(context: SettingsContext(settings: shell.settings, link: { route in
+                SettingsRoutePolicy.legalPage(route).map { MeetingInfoRoute.legal($0) } ?? MeetingInfoRoute.attendeeSettings
+            }))
         case .legal(let page):
             LegalPageScreen(page: page)
         }

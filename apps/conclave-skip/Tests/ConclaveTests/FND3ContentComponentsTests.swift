@@ -97,14 +97,13 @@ struct FND3ContentComponentsTests {
         }
         #expect(ConclaveBubbleGeometry.iosCornerRadius == 18)
         #expect(ConclaveBubbleGeometry.androidTailRadius == DesignTokens.radiusBubbleTailAndroid)
-        #expect(ConclaveBubbleGeometry.horizontalPadding == 12 && ConclaveBubbleGeometry.verticalPadding == 8)
+        #expect(ConclaveBubbleGeometry.horizontalPadding == 16 && ConclaveBubbleGeometry.verticalPadding == 8)
         #expect(ConclaveBubbleGeometry.maxWidth(listWidth: 400) == 320)
         #expect(ConclaveBubbleGeometry.quoteBarWidth == 3 && ConclaveBubbleGeometry.quoteCornerRadius == 8)
         #expect(ConclaveBubbleTone.allCases.filter { $0.usesCoralFill } == [.own])
-        #expect(ConclaveBubbleTone.allCases.filter { $0.hasBorder } == [.privateMessage])
 
-        #expect(abs(ContrastRatio.wcag(foreground: DesignTokens.iosAppOnCoral, background: DesignTokens.iosAppCoralFill) - 6.374) < 0.001)
-        #expect(abs(ContrastRatio.wcag(foreground: DesignTokens.iosAppOnCoralHighContrast, background: DesignTokens.iosAppCoralFill) - 6.764) < 0.001)
+        #expect(abs(ContrastRatio.wcag(foreground: DesignTokens.ink, background: DesignTokens.iosAppCoralFill) - 6.374) < 0.001)
+        #expect(abs(ContrastRatio.wcag(foreground: DesignTokens.neutralBlack, background: DesignTokens.iosAppCoralFill) - 6.764) < 0.001)
         #expect(DesignTokens.androidLightPrimaryContainer == DesignTokens.coral && DesignTokens.androidDarkPrimaryContainer == DesignTokens.coral)
     }
 
@@ -162,7 +161,7 @@ struct FND3ContentComponentsTests {
     @Test func contentSpecimenIDsAndPairsAreStable() {
         #expect(ComponentGalleryCatalog.contentSpecimenIDs == [
             "field.composer.glass", "field.composer.accessories", "field.search", "segmented.single", "segmented.menu",
-            "chat.bubble.own", "chat.bubble.peer", "chat.bubble.private", "chat.bubble.answer", "chip.reaction", "tip.inline",
+            "chat.bubble.own", "chat.bubble.peer", "chat.bubble.answer", "chip.reaction", "tip.inline",
             "dialog.textEntry", "game.board.tokens",
         ])
         let all = ComponentGalleryCatalog.foundationSpecimenIDs + ComponentGalleryCatalog.inCallChromeSpecimenIDs
@@ -174,10 +173,10 @@ struct FND3ContentComponentsTests {
         #expect(Set(ComponentGalleryCatalog.contentSpecimenIDs).isDisjoint(with: base))
         for id in ComponentGalleryCatalog.contentSpecimenIDs { #expect(id.unicodeScalars.allSatisfy { $0.isASCII && $0 != " " }, "\(id)") }
         let expected: [(String, Double)] = [
-            ("contrast.bubbleOwn.android", 6.374), ("contrast.bubblePeer.androidLight", 15.566), ("contrast.bubblePeer.androidDark", 15.001),
-            ("contrast.bubbleLink.androidDark", 6.246), ("contrast.reactionChip.androidLight", 15.026), ("contrast.reactionChip.androidDark", 12.940),
-            ("contrast.tipBody.androidLight", 6.792), ("contrast.tipBody.androidDark", 6.109), ("contrast.composerSend.androidLight", 4.551),
-            ("contrast.composerSend.androidDark", 5.388), ("contrast.gameBoard.paperOnLight", 4.630), ("contrast.gameBoard.paperOnDark", 10.006),
+            ("contrast.bubbleOwn.android", 3.105), ("contrast.bubblePeer.androidLight", 15.848), ("contrast.bubblePeer.androidDark", 15.751),
+            ("contrast.bubbleLink.androidDark", 5.295), ("contrast.reactionChip.androidLight", 14.870), ("contrast.reactionChip.androidDark", 13.710),
+            ("contrast.tipBody.androidLight", 5.026), ("contrast.tipBody.androidDark", 6.142), ("contrast.composerSend.androidLight", 4.589),
+            ("contrast.composerSend.androidDark", 4.609), ("contrast.gameBoard.paperOnLight", 4.630), ("contrast.gameBoard.paperOnDark", 10.006),
             ("contrast.gameBoard.squares", 2.161), ("contrast.gameBoard.coralPath", 3.364),
         ]
 

@@ -117,8 +117,8 @@ struct FND2InCallChromeTests {
         let expected: [(String, Double)] = [
             ("contrast.leaveHighContrast.white", 4.555), ("contrast.leaveHighContrast.stage", 4.344), ("contrast.speakingRing.tile", 5.973),
             ("contrast.handBadge.ink", 11.855), ("contrast.coralFill.surfaceRaised", 5.043), ("contrast.coralFill.toolbar", 5.706),
-            ("contrast.snackbarInPage.dark.text", 16.118), ("contrast.snackbarInPage.dark.action", 4.882),
-            ("contrast.tagLight", 6.556), ("contrast.tagDark", 5.270), ("contrast.routeRadio", 7.398),
+            ("contrast.snackbarInPage.dark.text", 16.118), ("contrast.snackbarInPage.dark.action", 5.165),
+            ("contrast.tagLight", 4.716), ("contrast.tagDark", 5.346), ("contrast.routeRadio", 7.398),
         ]
 
         let pairs = Dictionary(ComponentGalleryCatalog.contrastPairs.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

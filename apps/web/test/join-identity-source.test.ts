@@ -110,6 +110,36 @@ describe("the identity a socket is opened as", () => {
   });
 });
 
+describe("an answer that came before the click and names another identity", () => {
+  it("is asked for again when its server is gone by the time the page has that identity", async () => {
+    let refs!: ReturnType<typeof useMeetRefs>;
+    const adoptJoinIdentity = vi.fn(() => true);
+    const joinInfo = { token: tokenFor("room-a"), sfuUrl: "http://localhost:3031" };
+    const find = vi.fn().mockResolvedValue(null);
+    find.mockResolvedValueOnce({ joinInfo, receivedAt: Date.now(), takeSocket: () => null });
+    const h = createHarness({
+      adoptJoinIdentity,
+      earlyConnections: { find, drop: vi.fn() },
+      captureRefs: (captured: ReturnType<typeof useMeetRefs>) => {
+        refs = captured;
+      },
+    } as Partial<Options>);
+    refs.connectSocketRef.current = h.api.connectSocket;
+    await expect(h.api.connectSocket("room-a")).rejects.toThrow("another identity");
+    expect(h.getJoinInfo).not.toHaveBeenCalled();
+
+    adoptJoinIdentity.mockReturnValue(false);
+    const joining = h.api.connectSocket("room-a");
+    await vi.waitFor(() => expect(h.io).toHaveBeenCalledTimes(1));
+    h.handlers.get("connect_error")?.(...([new Error("websocket error")] as never[]));
+    await vi.waitFor(() => expect(h.io).toHaveBeenCalledTimes(2));
+    h.socket.connected = true;
+    h.handlers.get("connect")?.(...([] as never[]));
+    await joining;
+    expect(h.getJoinInfo).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("a join that adopts the identity its token names", () => {
   it("shows no connection error and logs none, and only a failed retry is an error (Astra)", async () => {
     const adoptJoinIdentity = vi.fn<(token: string, roomId: string) => boolean>(() => true);

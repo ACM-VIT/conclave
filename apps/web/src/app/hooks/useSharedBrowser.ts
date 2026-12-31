@@ -1,33 +1,29 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { SharedBrowserReply, SharedBrowserState } from "@conclave/meeting-core/shared-browser";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Socket } from "socket.io-client";
+import { createSharedBrowserLink, type SharedBrowserLink } from "../lib/shared-browser/page-link";
 
-export type BrowserCommand = "launch" | "navigate" | "close";
-
-export interface BrowserState {
-    active: boolean;
-    url?: string;
-    noVncUrl?: string;
-    controllerUserId?: string;
-    provider?: "chromium" | "kitesurf";
-}
+export type BrowserCommand = "launch" | "navigate" | "control" | "access" | "close";
 
 type BrowserCommandResponse = {
     success?: boolean;
     noVncUrl?: string;
-    provider?: "chromium" | "kitesurf";
+    provider?: SharedBrowserState["provider"];
     error?: string;
 };
 
 interface UseSharedBrowserOptions {
-    socketRef: React.MutableRefObject<Socket | null>;
+    socketRef: React.RefObject<Socket | null>;
+    sfuUrlRef: React.RefObject<string | null>;
     isAdmin: boolean;
     isConnected: boolean;
 }
 
 interface UseSharedBrowserReturn {
-    browserState: BrowserState;
+    browserState: SharedBrowserState;
+    browserLink: SharedBrowserLink;
     isAvailable: boolean;
     isLaunching: boolean;
     launchError: string | null;
@@ -107,10 +103,11 @@ const emitBrowserCommand = (
 
 export function useSharedBrowser({
     socketRef,
+    sfuUrlRef,
     isAdmin,
     isConnected,
 }: UseSharedBrowserOptions): UseSharedBrowserReturn {
-    const [browserState, setBrowserState] = useState<BrowserState>({ active: false });
+    const [browserState, setBrowserState] = useState<SharedBrowserState>({ active: false });
     const [isAvailable, setIsAvailable] = useState(false);
     const [isLaunching, setIsLaunching] = useState(false);
     const [commandError, setCommandError] = useState<{
@@ -166,7 +163,7 @@ export function useSharedBrowser({
         }
         if (!socket) return;
 
-        socket.emit("browser:getState", (state: BrowserState) => {
+        socket.emit("browser:getState", (state: SharedBrowserState) => {
             setBrowserState(state);
         });
     }, [isConnected, socketRef]);
@@ -175,7 +172,7 @@ export function useSharedBrowser({
         const socket = socketRef.current;
         if (!socket || !isConnected) return;
 
-        const handleBrowserState = (state: BrowserState) => {
+        const handleBrowserState = (state: SharedBrowserState) => {
             browserStateEpochRef.current += 1;
             setBrowserState(state);
             setIsLaunching(false);
@@ -241,7 +238,7 @@ export function useSharedBrowser({
                 return false;
             }
 
-            if (browserStateEpochRef.current !== requestEpoch) return true;
+            if (browserStateEpochRef.current !== requestEpoch || !response.noVncUrl) return true;
             setBrowserState({
                 active: true,
                 url,
@@ -297,8 +294,28 @@ export function useSharedBrowser({
         return true;
     }, [socketRef, isAdmin]);
 
+    const browserLink = useMemo(() => {
+        const link = createSharedBrowserLink(
+            () => socketRef.current,
+            () => sfuUrlRef.current,
+        );
+        const report = async (command: BrowserCommand, reply: Promise<SharedBrowserReply>) => {
+            setCommandError(null);
+            const answer = await reply;
+            if ("error" in answer) setCommandError({ command, message: answer.error });
+            return answer;
+        };
+        return {
+            ...link,
+            navigate: (url: string) => report("navigate", link.navigate(url)),
+            control: (action: Parameters<typeof link.control>[0]) => report("control", link.control(action)),
+            setAccess: (access: Parameters<typeof link.setAccess>[0]) => report("access", link.setAccess(access)),
+        };
+    }, [sfuUrlRef, socketRef]);
+
     return {
         browserState,
+        browserLink,
         isAvailable,
         isLaunching,
         launchError: commandError?.message ?? null,

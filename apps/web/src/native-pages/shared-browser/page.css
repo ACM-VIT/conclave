@@ -1,0 +1,115 @@
+html,
+body,
+.stage {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  overflow: hidden;
+  background: #0a0a0b;
+}
+
+body,
+canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.paper,
+canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.paper {
+  transform-origin: 0 0;
+}
+
+html {
+  font: 12px system-ui;
+  font: -apple-system-caption1;
+}
+
+.cursors,
+.cursor,
+.tag {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+
+.cursors {
+  pointer-events: none;
+}
+
+.cursor {
+  opacity: 0;
+}
+
+.cursor[data-shown] {
+  opacity: 1;
+}
+
+.arrow {
+  display: block;
+  overflow: visible;
+  transform-origin: 0 0;
+  fill: var(--color);
+  stroke: #131316;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+.tag {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 160px;
+  padding: 0 6px;
+  border: 1px solid #131316;
+  border-radius: 5px;
+  background: var(--color);
+  color: #131316;
+  font: 600 min(1rem, 20px) / 1.5 system-ui;
+}
+
+.tag span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.keyboard {
+  display: none;
+  flex: none;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-typing] .keyboard {
+  display: block;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cursor,
+  .tag {
+    transition:
+      transform var(--glide) linear,
+      opacity 160ms ease-out;
+  }
+
+  .gliding,
+  .gliding .cursor,
+  .gliding .tag {
+    transition: transform 200ms ease-out;
+  }
+}

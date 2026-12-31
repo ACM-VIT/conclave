@@ -1,39 +1,22 @@
 package conclave.module
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -46,17 +29,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
@@ -99,8 +77,8 @@ internal fun TranscriptPage(
     val recapFailed = conclaveString("trn_recap_failed")
     val tryAgain = conclaveString("ds_try_again")
     val showsStartBar = TranscriptViewPolicy.showsStartBar(body = snapshot.body, offersStart = snapshot.offersStart)
+    val waitsForHost = TranscriptViewPolicy.waitsForHost(body = snapshot.body, isViewOnly = snapshot.isViewOnly)
     val showsRestart = snapshot.body == TranscriptBody.content && snapshot.status == TranscriptStatusKind.ended && snapshot.offersStart
-    val subtitle = if (snapshot.body == TranscriptBody.content) transcriptStatusLine(snapshot) else null
     val showsAskComposer = snapshot.body == TranscriptBody.content &&
         TranscriptViewPolicy.showsAskComposer(tab = tab, canAsk = snapshot.canAsk, phase = snapshot.phase)
 
@@ -114,13 +92,14 @@ internal fun TranscriptPage(
             if (result == SnackbarResult.ActionPerformed) presenter.postRecapToChat()
         }
     }
+    val titleStatus = if (snapshot.body == TranscriptBody.content) TranscriptViewPolicy.titleStatus(snapshot.status) else TranscriptStatusKind.none
+    val titleNote = TranscriptCopy.status(titleStatus)?.let { conclaveString(it) } ?: ""
     InCallPage(
         title = conclaveString("trn_title"),
+        note = titleNote,
         variant = variant,
-        subtitle = subtitle,
-        subtitleIdentifier = "transcript.status",
         appearance = appearance,
-        hasComposer = showsAskComposer || showsStartBar || showsRestart,
+        hasComposer = showsAskComposer || showsStartBar || waitsForHost || showsRestart,
         miniTile = miniTile,
         onClose = { panels.dismiss(cancelPending = true) },
         onMounted = onMounted,
@@ -130,16 +109,17 @@ internal fun TranscriptPage(
             if (showsAskComposer) {
                 TranscriptAskComposer(presenter, snapshot, page)
             } else if (showsStartBar) {
-                TranscriptStartBar(presenter, snapshot, page)
+                TranscriptStartBar(presenter, snapshot.startKind, "transcript.start")
+            } else if (waitsForHost) {
+                TranscriptWaitingBar()
             } else if (showsRestart) {
-                TranscriptRestartBar(presenter, page)
+                TranscriptStartBar(presenter, TranscriptStartKind.start, "transcript.status.start")
             }
         },
-        composerOverlaysContent = showsStartBar,
+        miniTileAtBottom = true,
         contentMode = InCallPageContent.lazyList,
         snackbarHost = { SnackbarHost(snackbars) },
         actions = {
-            if (snapshot.body == TranscriptBody.content && snapshot.canPause) TranscriptPauseAction(presenter, snapshot)
             TranscriptOverflowMenu(presenter, snapshot, page,
                 onExport = {
                     val file = TranscriptExport.build(context, presenter)
@@ -162,29 +142,26 @@ internal fun TranscriptPage(
             Column(Modifier.fillMaxSize()) {
                 when (snapshot.body) {
                     TranscriptBody.loading -> ConclaveLoadingStatus("transcript.loading", label = conclaveString("trn_loading"),
-                        modifier = Modifier.padding(top = reservation.calculateTopPadding()))
+                        modifier = Modifier.fillMaxSize().padding(reservation))
                     TranscriptBody.unavailable -> ConclaveErrorStatus(
                         title = conclaveString("trn_unavailable_title"), body = conclaveString("trn_unavailable_body"),
                         icon = ConclaveIcons.ErrorFill1, identifier = "transcript.unavailable", onRetry = { presenter.retryConnection() },
-                        modifier = Modifier.padding(top = reservation.calculateTopPadding()))
+                        modifier = Modifier.fillMaxSize().padding(reservation))
                     TranscriptBody.relayUnavailable -> ConclaveEmptyStatus(
                         title = conclaveString("trn_relay_unavailable_title"), body = conclaveString("trn_relay_unavailable_body"),
                         icon = ConclaveIcons.ClosedCaptionFill0, identifier = "transcript.relayUnavailable",
-                        modifier = Modifier.padding(top = reservation.calculateTopPadding()))
-                    TranscriptBody.startCard -> TranscriptStartCard(presenter, snapshot, page, reservation)
+                        modifier = Modifier.fillMaxSize().padding(reservation))
+                    TranscriptBody.startCard -> TranscriptStartPage(presenter, snapshot, reservation)
                     TranscriptBody.content -> {
                         TranscriptSessionHeader(presenter, snapshot, tab)
                         when (tab) {
-                            TranscriptTab.transcript -> TranscriptFeedList(presenter.feed, reservation)
-                            TranscriptTab.ask -> TranscriptAskList(presenter, page, reservation)
+                            TranscriptTab.transcript -> TranscriptFeedList(presenter.feed,
+                                isListening = snapshot.status == TranscriptStatusKind.live, reservation = reservation)
+                            TranscriptTab.ask -> TranscriptAskList(presenter, reservation)
                             TranscriptTab.minutes -> TranscriptMinutesList(presenter, snapshot, reservation)
                         }
                     }
                 }
-            }
-            if (showsStartBar) {
-                ConclaveFloatingActionScrim(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(reservation.calculateBottomPadding()),
-                    bottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding())
             }
             TranscriptAnnouncementRegion(presenter)
             if (snapshot.body == TranscriptBody.content && tab == TranscriptTab.transcript && rememberSystemAccessibility().touchExploration) {
@@ -195,54 +172,21 @@ internal fun TranscriptPage(
     if (snapshot.stop == StopPhase.confirming) {
         TranscriptStopDialog(presenter)
     }
+    AIKeySheetHost(presenter.roomAI, AIConsentHost.transcript)
     AIConsentSheetHost(presenter.aiConsent, AIConsentHost.transcript)
 }
 
 internal class TranscriptPageState(val presenter: TranscriptPresenter) {
     var askDraft by mutableStateOf("")
-    var provider by mutableStateOf(TranscriptProvider.openAI)
-    var assistantModel by mutableStateOf(TranscriptConfiguration.defaultAssistantModel)
-    var typedKeys by mutableStateOf(TranscriptTypedKeys.none)
-    var optionsExpanded by mutableStateOf(false)
     var menuOpen by mutableStateOf(false)
-    var modelDialogOpen by mutableStateOf(false)
 
     fun seed() {
-        val drafts = presenter.drafts
-        askDraft = drafts.ask
-        provider = drafts.provider
-        assistantModel = drafts.assistantModel
-        typedKeys = drafts.typedKeys
-        optionsExpanded = drafts.optionsExpanded
+        askDraft = presenter.drafts.ask
     }
 
     fun updateAsk(value: String) {
         askDraft = value
         presenter.drafts.ask = value
-    }
-
-    fun updateProvider(value: TranscriptProvider) {
-        provider = value
-        presenter.drafts.provider = value
-    }
-
-    fun updateAssistantModel(value: String) {
-        assistantModel = value
-        presenter.drafts.assistantModel = value
-    }
-
-    fun updateKey(company: TranscriptProvider, value: String) {
-        typedKeys = typedKeys.typing(value, provider = company)
-        presenter.drafts.typedKeys = typedKeys
-    }
-
-    fun toggleOptions() {
-        optionsExpanded = !optionsExpanded
-        presenter.drafts.optionsExpanded = optionsExpanded
-    }
-
-    fun clearKeys() {
-        typedKeys = TranscriptTypedKeys.none
     }
 }
 
@@ -260,6 +204,19 @@ private fun TranscriptOverflowMenu(
             Icon(ConclaveIcons.MoreVertFill0, contentDescription = conclaveString("trn_more_actions"), tint = scheme.onSurfaceVariant)
         }
         ConclaveDropdownMenu(expanded = page.menuOpen, onDismissRequest = { page.menuOpen = false }, identifier = "transcript.menu") {
+            if (snapshot.canPause) {
+                val paused = snapshot.phase == LiveNotesPhase.paused
+                ConclaveMenuItem(
+                    title = conclaveString(if (paused) "trn_resume_live_notes" else "trn_pause_live_notes"),
+                    identifier = "transcript.menu.pause",
+                    onClick = {
+                        page.menuOpen = false
+                        if (paused) presenter.resume() else presenter.pause()
+                    },
+                    leadingIcon = if (paused) ConclaveIcons.PlayArrowFill1 else ConclaveIcons.PauseFill1,
+                    enabled = !snapshot.controlsDisabled,
+                )
+            }
             if (snapshot.hasContent) {
                 ConclaveMenuItem(
                     title = conclaveString("trn_export"),
@@ -288,7 +245,7 @@ private fun TranscriptOverflowMenu(
                         page.menuOpen = false
                         presenter.postRecapToChat()
                     },
-                    leadingIcon = ConclaveIcons.AutoAwesomeFill0,
+                    leadingIcon = ConclaveIcons.DescriptionFill0,
                     enabled = snapshot.recap != RecapPhase.posting,
                 )
             }
@@ -309,33 +266,6 @@ private fun TranscriptOverflowMenu(
             if (fixtures) TranscriptFixtureMenuItems(onRun = { page.menuOpen = false })
         }
     }
-}
-
-@Composable
-private fun TranscriptPauseAction(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot) {
-    val paused = snapshot.phase == LiveNotesPhase.paused
-    IconButton(
-        onClick = { if (paused) presenter.resume() else presenter.pause() },
-        enabled = !snapshot.controlsDisabled,
-        modifier = Modifier.testTag("transcript.status.pause"),
-    ) {
-        Icon(if (paused) ConclaveIcons.PlayArrowFill1 else ConclaveIcons.PauseFill1,
-            contentDescription = conclaveString(if (paused) "trn_resume_live_notes" else "trn_pause_live_notes"))
-    }
-}
-
-@Composable
-private fun transcriptStatusLine(snapshot: TranscriptSnapshot): String? {
-    val statusName = TranscriptCopy.status(snapshot.status)
-    val hostName = TranscriptCopy.host(snapshot.host)
-    val lead = if (statusName != null) conclaveString(statusName) else ""
-    val detail = when {
-        hostName == null -> ""
-        snapshot.host == TranscriptHostKind.named -> conclaveString(hostName, snapshot.controllerName)
-        else -> conclaveString(hostName)
-    }
-    val line = listOf(lead, detail).filter { it.isNotEmpty() }.joinToString(" \u00B7 ")
-    return line.ifEmpty { null }
 }
 
 @Composable
@@ -385,192 +315,47 @@ private fun TranscriptIssueBanner(presenter: TranscriptPresenter, snapshot: Tran
     )
 }
 
+private fun transcriptTabIcon(tab: TranscriptTab): ImageVector = when (tab) {
+    TranscriptTab.transcript -> ConclaveIcons.ClosedCaptionFill0
+    TranscriptTab.ask -> ConclaveIcons.QuizFill0
+    TranscriptTab.minutes -> ConclaveIcons.DescriptionFill0
+}
+
 @Composable
-private fun TranscriptStartCard(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState, reservation: PaddingValues) {
-    val scheme = MaterialTheme.colorScheme
-    val typography = MaterialTheme.typography
-    val coverage = TranscriptKeyPolicy.coverage(picked = page.provider, keys = snapshot.keys)
-    val blurb = TranscriptViewPolicy.blurb(kind = snapshot.startKind, coverage = coverage, isViewOnly = snapshot.isViewOnly)
-    val needsProviderKey = TranscriptKeyPolicy.needsProviderKey(picked = page.provider, keys = snapshot.keys)
-    val needsAssistantKey = TranscriptKeyPolicy.needsAssistantKey(picked = page.provider, keys = snapshot.keys)
-    LazyColumn(
-        modifier = Modifier.fillMaxSize().testTag("transcript.startCard"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp + reservation.calculateTopPadding(),
-            bottom = 16.dp + reservation.calculateBottomPadding()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        item(key = "header", contentType = "header") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ConclaveText(conclaveString(TranscriptCopy.startTitle(snapshot.startKind)), line = "transcript.startTitle",
-                    style = typography.headlineSmall, modifier = Modifier.semantics { heading() })
-                ConclaveText(conclaveString(TranscriptCopy.blurb(blurb)), line = "transcript.blurb", style = typography.bodyMedium,
-                    color = scheme.onSurfaceVariant)
-                if (snapshot.isViewOnly) TranscriptTag(conclaveString("trn_view_only"), "transcript.viewOnly")
-            }
-        }
-        if (snapshot.offersStart) {
-            item(key = "provider", contentType = "segmented") {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ConclaveText(conclaveString("trn_provider"), line = "transcript.provider.label", style = typography.labelLarge,
-                        color = scheme.onSurfaceVariant)
-                    val shown = snapshot.keys.provider(picked = page.provider)
-                    val options = TranscriptConfiguration.providers.toList().map {
-                        ConclaveSegmentModel(id = it.rawValue, title = it.label, isEnabled = !snapshot.keys.roomPicksProvider || it == shown)
-                    }
-                    ConclaveSegmentedRow(options = options, selectedId = shown.rawValue, identifier = "transcript.options.provider",
-                        onSelect = { raw -> page.updateProvider(TranscriptProvider.init(rawValue = raw) ?: TranscriptProvider.openAI) },
-                        fallback = ConclaveSegmentedFallback.menu)
-                }
-            }
-            if (needsProviderKey) {
-                item(key = "providerKey", contentType = "field") {
-                    val company = snapshot.keys.provider(picked = page.provider)
-                    TranscriptKeyField(conclaveString("trn_provider_key", company.label), page.typedKeys.key(company),
-                        { page.updateKey(company, it) }, "transcript.options.providerKey")
-                }
-            }
-            if (needsAssistantKey) {
-                item(key = "assistantKey", contentType = "field") {
-                    TranscriptKeyField(conclaveString("trn_assistant_key"), page.typedKeys.openAI,
-                        { page.updateKey(TranscriptProvider.openAI, it) }, "transcript.options.assistantKey")
-                }
-            }
-            item(key = "optionsToggle", contentType = "button") {
-                TextButton(onClick = { page.toggleOptions() }, modifier = Modifier.heightIn(min = 48.dp).testTag("transcript.options")) {
-                    ConclaveText(conclaveString(if (page.optionsExpanded) "trn_hide_options" else "trn_show_options"), line = "transcript.options")
-                }
-            }
-            if (page.optionsExpanded) {
-                item(key = "assistant", contentType = "listItem") {
-                    val label = TranscriptConfiguration.assistantModels.toList().firstOrNull { it.id == page.assistantModel }?.label
-                        ?: page.assistantModel
-                    ListItem(
-                        headlineContent = { ConclaveText(conclaveString("trn_assistant"), line = "transcript.assistant.label") },
-                        supportingContent = { ConclaveText(label, line = "transcript.assistant.value", color = scheme.onSurfaceVariant) },
-                        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                        modifier = Modifier.testTag("transcript.options.assistant").semantics { role = Role.Button }
-                            .clickable { page.modelDialogOpen = true },
-                    )
-                }
-            }
-            item(key = "coverage", contentType = "listItem") {
-                ListItem(
-                    leadingContent = {
-                        if (coverage == KeyCoverage.unknown) {
-                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(if (coverage == KeyCoverage.covered) ConclaveIcons.CheckFill0 else ConclaveIcons.InfoFill0,
-                                contentDescription = null, tint = scheme.onSurfaceVariant)
-                        }
-                    },
-                    headlineContent = {
-                        ConclaveText(conclaveString(TranscriptCopy.coverage(coverage)), line = "transcript.coverage",
-                            style = typography.bodyMedium, color = scheme.onSurfaceVariant)
-                    },
-                    colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                    modifier = Modifier.semantics(mergeDescendants = true) {}.testTag("transcript.coverage"),
-                )
-            }
-        }
+private fun TranscriptStartPage(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, reservation: PaddingValues) {
+    LazyColumn(modifier = Modifier.fillMaxSize().testTag("transcript.startCard"), contentPadding = reservation) {
         if (snapshot.issue != TranscriptIssue.none) {
-            item(key = "issue", contentType = "banner") { TranscriptIssueBanner(presenter, snapshot, insets = 0.dp) }
+            item(key = "issue", contentType = "banner") { TranscriptIssueBanner(presenter, snapshot) }
         }
-    }
-    if (page.modelDialogOpen) {
-        TranscriptModelDialog(page)
-    }
-}
-
-@Composable
-private fun TranscriptModelDialog(page: TranscriptPageState) {
-    AlertDialog(
-        onDismissRequest = { page.modelDialogOpen = false },
-        title = {
-            NativeSemanticsPopupRoot("transcript.modelDialog")
-            ConclaveText(conclaveString("trn_assistant"), line = "transcript.modelDialog.title")
-        },
-        text = {
-            Column {
-                for (model in TranscriptConfiguration.assistantModels.toList()) {
-                    val selected = model.id == page.assistantModel
-                    Row(
-                        Modifier.fillMaxWidth().heightIn(min = 48.dp).semantics(mergeDescendants = true) {
-                            this.selected = selected
-                            role = Role.RadioButton
-                        }.clickable {
-                            page.updateAssistantModel(model.id)
-                            page.modelDialogOpen = false
-                        }.testTag("transcript.modelDialog." + model.id),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = selected, onClick = null)
-                        ConclaveText(model.label, line = "transcript.modelDialog." + model.id, modifier = Modifier.padding(start = 8.dp))
-                    }
+        groupedRows {
+            for (tab in TranscriptViewPolicy.aboutTabs(isViewOnly = snapshot.isViewOnly, canAsk = snapshot.canAsk)) {
+                row(tab.rawValue, "about") {
+                    GroupedValueRow(conclaveString(TranscriptCopy.tab(tab)), conclaveString(TranscriptCopy.about(tab)),
+                        "transcript.about.${tab.rawValue}", transcriptTabIcon(tab))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(onClick = { page.modelDialogOpen = false }) {
-                ConclaveText(conclaveString("ds_cancel"), line = "transcript.modelDialog.cancel")
-            }
-        },
-        modifier = Modifier.testTag("transcript.modelDialog"),
-    )
-}
-
-@Composable
-private fun TranscriptKeyField(label: String, value: String, onValueChange: (String) -> Unit, identifier: String) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth().testTag(identifier),
-        label = { ConclaveText(label, line = "$identifier.label") },
-        singleLine = true,
-        visualTransformation = PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false,
-            keyboardType = KeyboardType.Password),
-    )
-}
-
-@Composable
-private fun TranscriptTag(text: String, identifier: String) {
-    val scheme = MaterialTheme.colorScheme
-    Surface(color = scheme.surfaceContainerHighest, contentColor = scheme.onSurfaceVariant, shape = CircleShape,
-        modifier = Modifier.testTag(identifier)) {
-        ConclaveText(text, line = identifier, style = MaterialTheme.typography.labelSmall,
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+        }
     }
 }
 
 @Composable
-private fun TranscriptStartBar(presenter: TranscriptPresenter, snapshot: TranscriptSnapshot, page: TranscriptPageState) {
-    val ready = TranscriptKeyPolicy.hasRequiredKeys(picked = page.provider, keys = snapshot.keys, typed = page.typedKeys)
-    fun start() {
-        val options = TranscriptKeyPolicy.options(picked = page.provider, assistantModel = page.assistantModel, keys = snapshot.keys,
-            typed = page.typedKeys)
-        presenter.start(options = options, started = { page.clearKeys() })
-    }
+private fun TranscriptStartBar(presenter: TranscriptPresenter, kind: TranscriptStartKind, identifier: String) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         ConclaveButton(
-            title = conclaveString(TranscriptCopy.startButton(snapshot.startKind)),
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+            title = conclaveString(TranscriptCopy.startButton(kind)),
             role = ConclaveButtonRole.Primary,
-            identifier = "transcript.start",
-            enabled = ready,
-            onClick = { start() },
+            identifier = identifier,
+            onClick = { presenter.start() },
         )
     }
 }
 
 @Composable
-private fun TranscriptRestartBar(presenter: TranscriptPresenter, page: TranscriptPageState) {
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        ConclaveButton(
-            title = conclaveString("trn_start"),
-            role = ConclaveButtonRole.Primary,
-            identifier = "transcript.status.start",
-            enabled = presenter.canRestart,
-            onClick = { presenter.restart(started = { page.clearKeys() }) },
-        )
+private fun TranscriptWaitingBar() {
+    Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
+        ConclaveText(conclaveString("trn_waiting_for_host"), line = "transcript.viewOnly",
+            style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

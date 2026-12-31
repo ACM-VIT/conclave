@@ -77,8 +77,7 @@ class FND3ContentComponentsBridgeTests {
         assertEquals(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 20.dp, bottomStart = 4.dp),
             conclaveBubbleShape(isOwn = false, isFollowUp = false, hasFollower = true))
         assertTrue(ConclaveBubbleTone.own.usesCoralFill)
-        assertTrue(ConclaveBubbleTone.privateMessage.hasBorder)
-        assertFalse(ConclaveBubbleTone.peer.hasBorder || ConclaveBubbleTone.answer.usesCoralFill)
+        assertFalse(ConclaveBubbleTone.answer.usesCoralFill)
     }
 
     @Test fun reactionChipPlaysOnlyWhenAdding() {

@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { BACKGROUND_SCENES } from "../apps/web/src/app/lib/background-scenes.ts";
 import {
   closeSilentBrowser,
   launchSilentBrowser,
@@ -214,26 +215,7 @@ const defaultBackgroundLabels = expectFaceLandmarks
   ? [
       "Slight blur",
       "Blur",
-      "Camper vacation",
-      "Dog office",
-      "Indian balcony",
-      "Arabian cafe terrace",
-      "Ocean terrace",
-      "Snowy cafe",
-      "Office shelf",
-      "Conference wall",
-      "Modern conference room",
-      "Office library",
-      "Office green space",
-      "Bookshelf",
-      "Home office",
-      "Shelf with plants",
-      "Living room wide",
-      "Modern Indian living room",
-      "Coffee shop",
-      "Beach pavilion",
-      "Forest light",
-      "Accessible patio",
+      ...BACKGROUND_SCENES.map(({ label }) => label),
     ]
   : ["Blur"];
 const backgroundLabels = parseConfiguredLabels(
@@ -243,26 +225,7 @@ const backgroundLabels = parseConfiguredLabels(
 const backgroundIdByLabel = new Map([
   ["Slight blur", "blur-light"],
   ["Blur", "blur-strong"],
-  ["Camper vacation", "camper-vacation"],
-  ["Dog office", "dog-office"],
-  ["Indian balcony", "indian-balcony"],
-  ["Arabian cafe terrace", "arabian-cafe-terrace"],
-  ["Ocean terrace", "ocean-terrace"],
-  ["Snowy cafe", "snowy-cafe"],
-  ["Office shelf", "office"],
-  ["Conference wall", "studio"],
-  ["Beach pavilion", "beach"],
-  ["Forest light", "forest"],
-  ["Accessible patio", "accessible-patio"],
-  ["Bookshelf", "bookshelf"],
-  ["Coffee shop", "coffee-shop"],
-  ["Home office", "home-office-bookshelf"],
-  ["Living room wide", "living-room-wide"],
-  ["Modern conference room", "modern-conference-room"],
-  ["Modern Indian living room", "modern-indian-living-room"],
-  ["Office library", "office-library"],
-  ["Office green space", "office-green-space"],
-  ["Shelf with plants", "shelf-with-plants"],
+  ...BACKGROUND_SCENES.map(({ label, id }) => [label, id]),
 ]);
 const meetVideoPipeCombinedBackgroundLabelRaw =
   process.env.CONCLAVE_MEET_VIDEOPIPE_COMBINED_BACKGROUND?.trim() ?? "";
@@ -278,28 +241,7 @@ const meetVideoPipeCombinedOrder =
   process.env.CONCLAVE_MEET_VIDEOPIPE_COMBINED_ORDER === "filter-first"
     ? "filter-first"
     : "background-first";
-const imageBackedBackgroundIds = new Set([
-  "office",
-  "studio",
-  "beach",
-  "forest",
-  "accessible-patio",
-  "bookshelf",
-  "coffee-shop",
-  "home-office-bookshelf",
-  "living-room-wide",
-  "modern-conference-room",
-  "modern-indian-living-room",
-  "office-library",
-  "office-green-space",
-  "shelf-with-plants",
-  "camper-vacation",
-  "dog-office",
-  "indian-balcony",
-  "arabian-cafe-terrace",
-  "ocean-terrace",
-  "snowy-cafe",
-]);
+const imageBackedBackgroundIds = new Set(BACKGROUND_SCENES.map(({ id }) => id));
 const hasExplicitFakeVideoPath = Boolean(process.env.CONCLAVE_FAKE_VIDEO);
 const fakeVideoPath = resolve(
   process.env.CONCLAVE_FAKE_VIDEO ??

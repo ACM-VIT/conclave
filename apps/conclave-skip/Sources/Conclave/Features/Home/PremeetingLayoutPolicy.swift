@@ -13,8 +13,14 @@ enum PremeetingLayoutPolicy {
         horizontalRegular && verticalRegular && width >= centeredMinWidth
     }
 
-    static func sideMargin(width: Double, maxContentWidth: Double) -> Double {
-        max(minimumMargin, (width - maxContentWidth) / 2.0)
+    static let homeSideBySideMinWidth = 560.0
+
+    static func pairsHomeActions(width: Double) -> Bool {
+        width >= homeSideBySideMinWidth
+    }
+
+    static func emptyMarkFits(availableHeight: Double, noticeHeight: Double, markHeight: Double) -> Bool {
+        (availableHeight - markHeight) / 2.0 >= noticeHeight
     }
 
     static func lobbyCompositionWidth(width: Double) -> Double {

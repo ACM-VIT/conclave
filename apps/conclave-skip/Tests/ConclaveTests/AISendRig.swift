@@ -135,7 +135,8 @@ final class AISendRig {
 
     static func room(captions: String = openAITranscribe, text: String = gpt, assistant: String = gpt) throws -> RoomAIState {
         func feature(_ model: String) -> String { #"{"model":"\#(model)","enabled":true}"# }
-        let json = #"{"features":{"transcription":\#(feature(captions)),"minutes":\#(feature(text)),"questions":\#(feature(text)),"assistant":\#(feature(assistant))}}"#
+        let key = #"{"source":"deployment"}"#
+        let json = #"{"features":{"transcription":\#(feature(captions)),"minutes":\#(feature(text)),"questions":\#(feature(text)),"assistant":\#(feature(assistant))},"openai":\#(key),"anthropic":\#(key),"sarvam":\#(key)}"#
         return try JSONDecoder().decode(RoomAIState.self, from: Data(json.utf8))
     }
 

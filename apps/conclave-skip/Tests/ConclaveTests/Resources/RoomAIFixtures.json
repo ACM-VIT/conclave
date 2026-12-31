@@ -40,7 +40,8 @@
     "hostKey": {
       "openai": {
         "source": "room",
-        "ownerId": "host"
+        "ownerId": "host",
+        "model": "gpt-6.1-sol"
       },
       "anthropic": {
         "source": null
@@ -54,7 +55,12 @@
       "typesafe": {
         "source": null
       },
-      "assistantModel": "gpt-6.1-sol"
+      "assistantModel": "gpt-6.1-sol",
+      "features": {
+        "answers": {
+          "model": "gpt-6-luna"
+        }
+      }
     },
     "sarvamCaptions": {
       "openai": {

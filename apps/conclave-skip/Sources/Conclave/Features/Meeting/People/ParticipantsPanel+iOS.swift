@@ -33,6 +33,7 @@ struct ParticipantsPanel: View {
                 .navigationDestination(for: PeopleRoute.self) { page in
 
                     HostPageView(people: people, page: page, link: { $0 })
+                        .panelPageBackground()
                 }
         }
 

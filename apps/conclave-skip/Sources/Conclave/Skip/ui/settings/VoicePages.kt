@@ -1,19 +1,16 @@
 package conclave.module
 
 import android.content.Intent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -56,60 +53,45 @@ internal fun SettingsVoicePage(settings: SettingsPresenter, reservation: Padding
     val currentVoiceName = chat.standardVoices.toList().firstOrNull { it.id == chat.standardVoiceId }
     val standardSupporting = if (currentVoiceName != null) settingsVoiceLabel(currentVoiceName) else conclaveString("set_voice_automatic")
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.voice"), contentPadding = reservation) {
-        item(key = "h:messages", contentType = "header") {
-            ConclaveSectionHeader(title = conclaveString("set_your_messages"), identifier = "settings.voice.messages")
-        }
-        item(key = "kinds", contentType = "radio") {
-            Column(Modifier.selectableGroup().testTag("settings.voice.kind")) {
-                SettingsVoiceKindRow(VoiceKind.system, chat.effectiveVoiceKind == VoiceKind.system, enabled = true) {
-                    haptics.gesture(FeedbackKind.selectionChanged)
-                    settings.setVoiceKind(VoiceKind.system)
-                }
-                SettingsVoiceKindRow(VoiceKind.personal, chat.effectiveVoiceKind == VoiceKind.personal,
-                    enabled = chat.personalVoice == PersonalVoicePhase.ready) {
-                    haptics.gesture(FeedbackKind.selectionChanged)
-                    settings.setVoiceKind(VoiceKind.personal)
+        groupedRows {
+            row("plays", "switch") {
+                GroupedSwitchRow(conclaveString("set_play_automatically"), chat.playsVoiceMessages, "settings.voice.playsAutomatically",
+                    icon = ConclaveIcons.VolumeUpFill1) { settings.setPlaysVoiceMessages(it) }
+            }
+            row("standard", "nav") {
+                GroupedActionRow(conclaveString("set_voice"), "settings.voice.standard", value = standardSupporting,
+                    icon = ConclaveIcons.RecordVoiceOverFill1, onClick = { pickingVoice = true })
+            }
+            if (chat.canPreviewStandardVoice) row("preview", "action") { SettingsVoicePreviewItem(settings, chat) }
+            if (hasTtsSettings) {
+                row("tts", "nav") {
+                    GroupedActionRow(conclaveString("set_tts_settings"), "settings.voice.ttsSettings", icon = ConclaveIcons.SettingsFill1,
+                        onClick = { NativeExternalHandoff.openSettings(Intent("com.android.settings.TTS_SETTINGS")) })
                 }
             }
-        }
-        item(key = "f:messages", contentType = "footer") {
-            ConclaveSectionFooter(text = conclaveString("set_your_messages_detail"), identifier = "settings.voice.messages.footer")
-        }
-        item(key = "h:personal", contentType = "header") {
-            ConclaveSectionHeader(title = conclaveString("set_your_voice"), identifier = "settings.voice.personal")
         }
         if (chat.canUsePersonalVoice) {
-            item(key = "personal", contentType = "personal") {
-                SettingsPersonalVoiceItems(settings, chat, onPush, onDelete = { confirmDelete = true })
+            item(key = "h:messages", contentType = "header") {
+                GroupedRowHeader(title = conclaveString("set_your_messages"), identifier = "settings.voice.messages")
             }
-        } else {
-            val reason = SettingsCopy.reasonName(chat.personalVoiceReason)
-            if (reason != null) {
-                item(key = "f:personal", contentType = "footer") {
-                    ConclaveSectionFooter(text = conclaveString(reason), identifier = "settings.voice.unavailable")
+            groupedRows {
+                row("kinds", "radio") {
+                    GroupedRowStack(Modifier.selectableGroup().testTag("settings.voice.kind")) {
+                        SettingsVoiceKindRow(VoiceKind.system, chat.effectiveVoiceKind == VoiceKind.system, enabled = true) {
+                            haptics.gesture(FeedbackKind.selectionChanged)
+                            settings.setVoiceKind(VoiceKind.system)
+                        }
+                        SettingsVoiceKindRow(VoiceKind.personal, chat.effectiveVoiceKind == VoiceKind.personal,
+                            enabled = chat.personalVoice == PersonalVoicePhase.ready) {
+                            haptics.gesture(FeedbackKind.selectionChanged)
+                            settings.setVoiceKind(VoiceKind.personal)
+                        }
+                    }
+                }
+                if (chat.personalVoice != PersonalVoicePhase.unavailable) {
+                    row("personal", "personal") { SettingsPersonalVoiceItems(settings, chat, onPush, onDelete = { confirmDelete = true }) }
                 }
             }
-        }
-        item(key = "h:hear", contentType = "header") {
-            ConclaveSectionHeader(title = conclaveString("set_voices_you_hear"), identifier = "settings.voice.hear")
-        }
-        item(key = "standard", contentType = "nav") {
-            SettingsNavItem(conclaveString("set_standard_voice"), standardSupporting, "settings.voice.standard") { pickingVoice = true }
-        }
-        if (chat.canPreviewStandardVoice) {
-            item(key = "preview", contentType = "action") {
-                SettingsVoicePreviewItem(settings, chat)
-            }
-        }
-        if (hasTtsSettings) {
-            item(key = "tts", contentType = "nav") {
-                SettingsNavItem(conclaveString("set_tts_settings"), null, "settings.voice.ttsSettings") {
-                    NativeExternalHandoff.openSettings(Intent("com.android.settings.TTS_SETTINGS"))
-                }
-            }
-        }
-        item(key = "f:hear", contentType = "footer") {
-            ConclaveSectionFooter(text = conclaveString("set_standard_voice_detail"), identifier = "settings.voice.hear.footer")
         }
     }
     if (pickingVoice) {
@@ -142,43 +124,29 @@ internal fun settingsVoiceLabel(voice: VoiceOptionModel): String {
 
 @Composable
 private fun SettingsVoiceKindRow(kind: VoiceKind, selected: Boolean, enabled: Boolean, onSelect: () -> Unit) {
-    ListItem(
-        headlineContent = { ConclaveText(conclaveString(SettingsCopy.voiceKindName(kind)), line = "settings.voice.kind.${kind.rawValue}") },
-        leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag("settings.voice.kind.${kind.rawValue}")
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
-    )
+    GroupedRadioRow(conclaveString(SettingsCopy.voiceKindName(kind)), selected, "settings.voice.kind.${kind.rawValue}", enabled = enabled,
+        onSelect = onSelect)
 }
 
 @Composable
 private fun SettingsPersonalVoiceItems(settings: SettingsPresenter, chat: SettingsChat, onPush: (String) -> Unit, onDelete: () -> Unit) {
-    val scheme = MaterialTheme.colorScheme
-    Column {
-        when (chat.personalVoice) {
-            PersonalVoicePhase.ready -> {
-                ConclaveValueRow(title = conclaveString("set_your_voice"), value = conclaveString("set_voice_ready"), identifier = "settings.voice.ready")
-                SettingsNavItem(conclaveString("set_hear_voice"), null, "settings.voice.hearMine") { settings.hearPersonalVoice() }
-                ListItem(
-                    headlineContent = { ConclaveText(conclaveString("set_delete_voice"), line = "settings.voice.delete.title", color = scheme.error) },
-                    colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                    modifier = Modifier.heightIn(min = 56.dp).testTag("settings.voice.delete").clickable(role = Role.Button, onClick = onDelete),
-                )
-            }
-            PersonalVoicePhase.creating, PersonalVoicePhase.deleting -> {
-                val name = SettingsCopy.personalVoicePhaseName(chat.personalVoice)
-                ListItem(
-                    headlineContent = { ConclaveText(if (name != null) conclaveString(name) else "", line = "settings.voice.pending") },
-                    trailingContent = { CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) },
-                    colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                )
-            }
-            PersonalVoicePhase.unavailable -> Unit
-            PersonalVoicePhase.none, PersonalVoicePhase.recording, PersonalVoicePhase.review, PersonalVoicePhase.failed ->
-                SettingsNavItem(conclaveString("set_create_voice"), conclaveString("set_create_voice_detail"), "settings.voice.create") {
-                    onPush(SettingsRoute.voiceRecord.rawValue)
-                }
+    when (chat.personalVoice) {
+        PersonalVoicePhase.ready -> {
+            GroupedValueRow(title = conclaveString("set_your_voice"), value = conclaveString("set_voice_ready"), identifier = "settings.voice.ready")
+            GroupedActionRow(conclaveString("set_hear_voice"), "settings.voice.hearMine", onClick = { settings.hearPersonalVoice() })
+            GroupedActionRow(conclaveString("set_delete_voice"), "settings.voice.delete", onClick = onDelete, isDestructive = true)
         }
+        PersonalVoicePhase.creating, PersonalVoicePhase.deleting -> {
+            val name = SettingsCopy.personalVoicePhaseName(chat.personalVoice)
+            GroupedRow(trailing = { GroupedRowSpinner(shown = true) }) {
+                ConclaveText(if (name != null) conclaveString(name) else "", line = "settings.voice.pending",
+                    style = groupedRowTitleStyle)
+            }
+        }
+        PersonalVoicePhase.unavailable -> Unit
+        PersonalVoicePhase.none, PersonalVoicePhase.recording, PersonalVoicePhase.review, PersonalVoicePhase.failed ->
+            GroupedActionRow(conclaveString("set_create_voice"), "settings.voice.create",
+                onClick = { onPush(SettingsRoute.voiceRecord.rawValue) })
     }
 }
 
@@ -186,9 +154,9 @@ private fun SettingsPersonalVoiceItems(settings: SettingsPresenter, chat: Settin
 private fun SettingsVoicePreviewItem(settings: SettingsPresenter, chat: SettingsChat) {
     val sentence = conclaveString("set_preview_sentence")
     val playing = chat.standardPreview == SpeakerTestPhase.playing
-    SettingsNavItem(conclaveString(if (playing) "set_stop_preview_voice" else "set_preview_voice"), null, "settings.voice.preview") {
-        settings.toggleStandardVoicePreview(sentence = sentence)
-    }
+    GroupedActionRow(conclaveString(if (playing) "set_stop_preview_voice" else "set_preview_voice"), "settings.voice.preview",
+        icon = if (playing) ConclaveIcons.StopFill1 else ConclaveIcons.PlayArrowFill1,
+        onClick = { settings.toggleStandardVoicePreview(sentence = sentence) })
 }
 
 @Composable
@@ -196,7 +164,7 @@ private fun SettingsStandardVoiceDialog(chat: SettingsChat, onSelect: (String) -
     val voices = chat.standardVoices.toList()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(conclaveString("set_standard_voice")) },
+        title = { Text(conclaveString("set_voice")) },
         text = {
             Column(Modifier.selectableGroup().verticalScroll(rememberScrollState()).testTag("settings.voice.standard.dialog")) {
                 SettingsStandardVoiceRow("", conclaveString("set_voice_automatic"), chat.standardVoiceId.isEmpty(), onSelect)

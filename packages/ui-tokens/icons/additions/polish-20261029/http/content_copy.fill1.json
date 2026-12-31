@@ -1,0 +1,115 @@
+{
+  "id": "content_copy.fill1",
+  "source_revision": "49d4db35df873165d6bd6ba09b063c7dafbac2f4",
+  "request_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/content_copy/materialsymbolsrounded/content_copy_fill1_24px.svg",
+  "final_url": "https://raw.githubusercontent.com/google/material-design-icons/49d4db35df873165d6bd6ba09b063c7dafbac2f4/symbols/web/content_copy/materialsymbolsrounded/content_copy_fill1_24px.svg",
+  "http_status": 200,
+  "headers": [
+    [
+      "Connection",
+      "close"
+    ],
+    [
+      "Content-Length",
+      "365"
+    ],
+    [
+      "Cache-Control",
+      "max-age=300"
+    ],
+    [
+      "Content-Security-Policy",
+      "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+    ],
+    [
+      "Content-Type",
+      "image/svg+xml"
+    ],
+    [
+      "ETag",
+      "\"db055b6017144101ceea4a7bf49ceb5b7f13f23631a41dc9d5b4a690477dd910\""
+    ],
+    [
+      "Strict-Transport-Security",
+      "max-age=31536000"
+    ],
+    [
+      "X-Content-Type-Options",
+      "nosniff"
+    ],
+    [
+      "X-Frame-Options",
+      "deny"
+    ],
+    [
+      "X-XSS-Protection",
+      "1; mode=block"
+    ],
+    [
+      "X-GitHub-Request-Id",
+      "28FE:38C809:8DA0C:B814C:6B34A953"
+    ],
+    [
+      "x-github-edge-region",
+      "uaenorth"
+    ],
+    [
+      "Accept-Ranges",
+      "bytes"
+    ],
+    [
+      "Date",
+      "Wed, 30 Dec 2026 06:56:24 GMT"
+    ],
+    [
+      "Via",
+      "1.1 varnish"
+    ],
+    [
+      "X-Served-By",
+      "cache-dxb1470027-DXB"
+    ],
+    [
+      "X-Cache",
+      "HIT"
+    ],
+    [
+      "X-Cache-Hits",
+      "0"
+    ],
+    [
+      "X-Timer",
+      "S1798613784.855524,VS0,VE220"
+    ],
+    [
+      "Vary",
+      "Authorization,Accept-Encoding"
+    ],
+    [
+      "Access-Control-Allow-Origin",
+      "*"
+    ],
+    [
+      "Cross-Origin-Resource-Policy",
+      "cross-origin"
+    ],
+    [
+      "X-Fastly-Request-ID",
+      "6d7bf803345952a05e248f5c60f9f7c17c79efc0"
+    ],
+    [
+      "Expires",
+      "Wed, 30 Dec 2026 07:01:24 GMT"
+    ],
+    [
+      "Source-Age",
+      "0"
+    ]
+  ],
+  "started_at": "2026-12-30T06:56:23.853798+00:00",
+  "completed_at": "2026-12-30T06:56:24.137294+00:00",
+  "sha256": "890dda607898cbcee0d2de88a50abb3ef20bd67180eed6be01d8469d211f0594",
+  "bytes": 365,
+  "body_file": "assets/symbols/web/content_copy/materialsymbolsrounded/content_copy_fill1_24px.svg",
+  "historical_status": "fresh_pinned_acquisition"
+}

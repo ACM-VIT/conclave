@@ -49,6 +49,28 @@ struct STG8AttendeeViewerTests {
         #expect(share.stage.bindings.binding(for: "p:r2").videoKey == "probe:r2")
     }
 
+    @Test func theSharedBrowserTakesTheSpeakersPlaceUntilTheAttendeeAsksForVideo() throws {
+        let stage = presenter()
+        let speaker = StageParticipantInput.make(userId: "r1", displayName: "Avery", isMuted: false, isCameraOff: false, isHost: true,
+                                                 joinSerial: 1, videoKey: "probe:r1")
+        func watch(browser: Bool, participants: [StageParticipantInput]) {
+            stage.apply(StageInputs.make(callSession: 1, isInCall: true, localUserId: "me", participants: participants,
+                                         activeAppId: "whiteboard", isBrowserActive: browser, isWebinarAttendee: true))
+        }
+        watch(browser: true, participants: [speaker])
+        #expect(stage.kind == .browser && slotSummary(stage) == ["activity/activity/fill"])
+        stage.setShowsVideoOverActivity(true)
+        #expect(stage.kind == .attendeeLive && slotSummary(stage) == ["p:r1/programFeed/fill"])
+        #expect(stage.chrome.nowPlaying?.kind == ActivityStageKind.browser, "there is a way back to the page")
+        stage.setShowsVideoOverActivity(false)
+        #expect(stage.kind == .browser)
+
+        watch(browser: true, participants: [])
+        #expect(try #require(stage.attendee).isLive, "the waiting card does not cover the page")
+        watch(browser: false, participants: [])
+        #expect(stage.kind == .attendeeWaiting && slotSummary(stage).isEmpty)
+    }
+
     @Test func theProgramFeedKeepsItsRendererWhenAShareStarts() {
         let stage = presenter()
         let camera = StageFixtureScript.inputs(for: .attendeeLive)

@@ -1,0 +1,65 @@
+{
+  "license": {
+    "path": "LICENSE",
+    "sha256": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a",
+    "source": "https://github.com/lobehub/lobe-icons/blob/979a584b5e04a0354532c3ec296092ce57d9a9c9/LICENSE"
+  },
+  "retrieved": "2026-12-30",
+  "logos": [
+    {
+      "id": "openai",
+      "name": "OpenAI",
+      "path": "originals/openai.svg",
+      "sha256": "a595df6b423920c67a7f8f73c063e4bfb72d415948097b6cac063a2366bb5186",
+      "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/openai.svg",
+      "terms": "MIT, LobeHub",
+      "tile": "#FFFFFF",
+      "mark": "#000000",
+      "colours": "Black mark on white."
+    },
+    {
+      "id": "anthropic",
+      "name": "Anthropic",
+      "path": "originals/anthropic.svg",
+      "sha256": "e833fdfa7e7187a86a05b870925067556a506dcd4239089aed73e1e58c9366a3",
+      "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/anthropic.svg",
+      "terms": "MIT, LobeHub",
+      "tile": "#D97757",
+      "mark": "#141413",
+      "colours": "anthropic.com styles: --color-clay #D97757; anthropic.com theme-color #141413."
+    },
+    {
+      "id": "sarvam",
+      "name": "Sarvam",
+      "path": "originals/sarvam.svg",
+      "sha256": "1bd7189f1daf7bebc51a027e05fe54143a3fc850219afb1faa30e4172ec44e82",
+      "source": "https://www.sarvam.ai/favicon.svg",
+      "terms": "from the company site",
+      "tile": "#FFFFFF",
+      "mark": "#000000",
+      "colours": "The company icon is black in light mode."
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "path": "originals/cloudflare-color.svg",
+      "sha256": "cee35d3f0ecb7925ce0a89aeaff8b907cadae7c3fe44a23e4001cc8d5ee57502",
+      "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/cloudflare-color.svg",
+      "terms": "MIT, LobeHub",
+      "tile": "#FFFFFF",
+      "mark": "#F38020",
+      "colours": "The logo file carries its own colours."
+    },
+    {
+      "id": "typesafe",
+      "name": "TypeSafe",
+      "path": "originals/typesafeai.svg",
+      "sha256": "774171d3a45ce20a1ca2287efffa574e5d7f85d83fa52fff47eed0035a2242de",
+      "source": "https://unpkg.com/@lobehub/icons-static-svg@1.107.0/icons/typesafeai.svg",
+      "terms": "MIT, LobeHub",
+      "tile": "#E551BA",
+      "mark": "#171717",
+      "colours": "typesafe.ai touch icon: mark #171717 on #E551BA."
+    }
+  ]
+}

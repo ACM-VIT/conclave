@@ -18,15 +18,13 @@ export type HeldChunk = {
   savedUnsent: boolean;
 };
 
-export type QueuedMarker = { type: "commit" | "clear" | "pause"; speaker: TranscriptSpeaker; after: number };
+export type QueuedMarker = { speaker: TranscriptSpeaker; after: number };
 
-export type QueuedEvent = { type: "chunk"; chunk: HeldChunk } | QueuedMarker;
+export type QueuedEvent = { type: "chunk"; chunk: HeldChunk } | { type: "turn end"; marker: QueuedMarker };
 
 export type AudioRun = { speaker: TranscriptSpeaker; turn: number; chunks: HeldChunk[] };
 
 export const QUEUED_MARKER_BYTES = 64;
-
-const MARKER_RANK: Record<QueuedMarker["type"], number> = { commit: 0, clear: 1, pause: 2 };
 
 const isVoiced = (chunk: HeldChunk): boolean => chunk.voice !== "quiet";
 
@@ -113,7 +111,6 @@ export class AudioStore {
       const key = speakerKey(marker.speaker);
       const before = lastKept.get(key);
       if (before && !queued.some((sequence) => sequence >= before.after && sequence < marker.after)) {
-        if (MARKER_RANK[marker.type] > MARKER_RANK[before.type]) before.type = marker.type;
         continue;
       }
       kept.push(marker);
@@ -127,7 +124,7 @@ export class AudioStore {
   queuedEvents(): QueuedEvent[] {
     const events: { arrival: number; event: QueuedEvent }[] = [
       ...this.queued().map((chunk) => ({ arrival: chunk.sequence, event: { type: "chunk" as const, chunk } })),
-      ...this.markers.map((marker) => ({ arrival: marker.after - 0.5, event: marker })),
+      ...this.markers.map((marker) => ({ arrival: marker.after - 0.5, event: { type: "turn end" as const, marker } })),
     ];
     return events.sort((left, right) => left.arrival - right.arrival).map(({ event }) => event);
   }
@@ -160,13 +157,18 @@ export class AudioStore {
   enforceBudget(limit: number): HeldChunk[] {
     let excess = this.total - limit;
     if (excess <= 0) return [];
-    const oldestFirst = [
-      ...this.chunks.map((chunk) => ({ arrival: chunk.sequence, chunk, marker: null })),
-      ...this.markers.map((marker) => ({ arrival: marker.after - 0.5, chunk: null, marker })),
-    ].sort((left, right) => left.arrival - right.arrival);
+    const sentThenOldest = [
+      ...this.chunks.map((chunk) => ({
+        waiting: Number(chunk.owner.kind === "queued"),
+        arrival: chunk.sequence,
+        chunk,
+        marker: null,
+      })),
+      ...this.markers.map((marker) => ({ waiting: 1, arrival: marker.after - 0.5, chunk: null, marker })),
+    ].sort((left, right) => left.waiting - right.waiting || left.arrival - right.arrival);
     const evicted: HeldChunk[] = [];
     const dropped = new Set<QueuedMarker>();
-    for (const { chunk, marker } of oldestFirst) {
+    for (const { chunk, marker } of sentThenOldest) {
       if (excess <= 0) break;
       if (chunk) evicted.push(chunk);
       if (marker) dropped.add(marker);

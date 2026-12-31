@@ -1,6 +1,5 @@
 package conclave.module
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -83,7 +82,6 @@ internal fun ConclaveChatBubble(
     tone: ConclaveBubbleTone, isOwn: Boolean, identifier: String, modifier: Modifier = Modifier, isFollowUp: Boolean = false,
     hasFollower: Boolean = false, isMedia: Boolean = false, content: @Composable ColumnScope.() -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val shape = conclaveBubbleShape(isOwn, isFollowUp, hasFollower)
     Surface(
         modifier = modifier.testTag(identifier),
@@ -92,7 +90,6 @@ internal fun ConclaveChatBubble(
         contentColor = ConclaveBubbleColors.ink(tone),
         tonalElevation = 0.dp,
         shadowElevation = 0.dp,
-        border = if (tone.hasBorder) BorderStroke(1.dp, scheme.outlineVariant) else null,
     ) {
         val padding = if (isMedia) Modifier else Modifier.padding(
             horizontal = ConclaveBubbleGeometry.horizontalPadding.dp, vertical = ConclaveBubbleGeometry.verticalPadding.dp)

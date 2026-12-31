@@ -4,15 +4,13 @@ import SwiftUI
 struct EntryStatusBlock: View {
     let premeeting: PremeetingPresenter
     let routeId: Int
-    let reservesNameReason: Bool
-    var fillsWidth = false
 
     var body: some View {
         if let status = premeeting.lobbyStatus, status.routeId == routeId {
-            EntryStatusContent(status: status, isSignedIn: isSignedIn, premeeting: premeeting,
-                               reservesNameReason: reservesNameReason, fillsWidth: fillsWidth)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+            EntryStatusContent(status: status, isSignedIn: isSignedIn, premeeting: premeeting)
+                .padding(.horizontal, 20)
+                .padding(.top, 12)
+                .padding(.bottom, 2)
                 .onChange(of: status.mode) { previous, current in
                     EntryStatusAnnouncer.modeChanged(from: previous, to: current, premeeting: premeeting)
                 }
@@ -29,9 +27,8 @@ private struct EntryStatusContent: View {
     let status: LobbyStatusSnapshot
     let isSignedIn: Bool
     let premeeting: PremeetingPresenter
-    let reservesNameReason: Bool
-    let fillsWidth: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @AccessibilityFocusState private var isRetryFocused: Bool
     @State private var primaryPresses = 0
 
@@ -39,36 +36,36 @@ private struct EntryStatusContent: View {
         let isFailed = status.mode == .failed
         let isPending = LobbyStatusPolicy.pendingKind(status: status) != LobbyPendingKind.none || status.isPrimaryPending
         let current = LobbyStatusCopy.line(status: status, isSignedIn: isSignedIn)
-        let nameReason = status.intent == .newMeeting ? LobbyPrimaryReason.nameMissingStart : LobbyPrimaryReason.nameMissingJoin
-        let reserved = reservesNameReason ? LobbyPrimaryCopy.reason(nameReason.rawValue) : nil
+        let isPaired = verticalSizeClass == .compact && !dynamicTypeSize.isAccessibilitySize
+        let layout = isPaired
+            ? AnyLayout(HStackLayout(spacing: 20))
+            : AnyLayout(VStackLayout(spacing: 12))
         VStack(spacing: 8) {
-            ConclaveFloatingActionButton(title: EntryStatusCopy.primaryTitle(status),
-                                         isEnabled: isPending || LobbyStatusPolicy.primaryEnabled(status: status, isSignedIn: isSignedIn),
-                                         isPending: isPending, fillsWidth: fillsWidth,
-                                         identifier: isFailed ? "lobby.retry" : "lobby.primary") {
-                primaryPresses += 1
-                if isFailed {
-                    premeeting.retryJoin()
-                } else {
-                    premeeting.startOrJoin()
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .accessibilityFocused($isRetryFocused)
-            .conclaveGestureFeedback(.primaryActionPressed, trigger: primaryPresses)
-            if let agreement = LegalLinks.agreement(lobbyIntent: status.intent) {
-                LegalAgreementLine(agreement: agreement)
-            }
-            if !dynamicTypeSize.isAccessibilitySize, let line = current ?? LobbyStatusCopy.reservedLine(reserved) {
+            if !dynamicTypeSize.isAccessibilitySize, let line = current {
                 LobbyStatusLineLabel(line: line)
-                    .font(.footnote)
-                    .foregroundStyle(HostingTheme.floatingBarSecondaryText)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(HostingTheme.text)
                     .multilineTextAlignment(.center)
                     .lineLimit(LobbyStatusPolicy.lineMaxLines)
                     .fixedSize(horizontal: false, vertical: true)
-                    .opacity(current == nil ? 0 : 1)
-                    .accessibilityHidden(current == nil)
                     .accessibilityIdentifier(line.identifier)
+            }
+            layout {
+                ConclaveButton(EntryStatusCopy.primaryTitle(status),
+                               isEnabled: isPending || LobbyStatusPolicy.primaryEnabled(status: status, isSignedIn: isSignedIn),
+                               isPending: isPending, identifier: isFailed ? "lobby.retry" : "lobby.primary") {
+                    primaryPresses += 1
+                    if isFailed {
+                        premeeting.retryJoin()
+                    } else {
+                        premeeting.startOrJoin()
+                    }
+                }
+                .accessibilityFocused($isRetryFocused)
+                .conclaveGestureFeedback(.primaryActionPressed, trigger: primaryPresses)
+                if let agreement = LegalLinks.agreement(lobbyIntent: status.intent) {
+                    LegalAgreementLine(agreement: agreement)
+                }
             }
         }
         .task(id: status.mode) {
@@ -138,7 +135,7 @@ enum EntryStatusCopy {
             case .reconnecting:
                 return ConclaveStrings.text("Reconnecting\u{2026}")
             case .asking:
-                return ConclaveStrings.text("Asking to Join")
+                return ConclaveStrings.text("Asking to join")
             case .joining, .starting, .none:
                 return pendingTitle(status.intent)
             }

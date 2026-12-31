@@ -95,6 +95,8 @@ enum PremeetingFixtureState: String, CaseIterable, Equatable {
 
     case homeRejoin = "home-rejoin"
 
+    case homeSignedIn = "home-signed-in"
+
     case webinarLoading = "webinar-loading"
 
     case webinarEarly = "webinar-early"
@@ -152,12 +154,13 @@ enum PremeetingFixtureScript {
 
     static let identity = MeetingSessionIdentity(callSession: 1, attempt: 1, attemptToken: "fixture-1")
 
-    static func base(updateRequired: Bool = false, resumeInFlight: Bool = false, guestName: String = "",
+    static func base(updateRequired: Bool = false, resumeInFlight: Bool = false, guestName: String = "", isSignedIn: Bool = false,
                      isNetworkOffline: Bool = false, rejoinRoomId: String = "", serverRestartText: String = "",
                      joinFailureCategory: String = "", joinFailureCode: String = "") -> PremeetingInputs {
         PremeetingInputs.make(
             currentRoomId: roomLabel,
             currentJoinMode: .meeting,
+            isSignedIn: isSignedIn,
             accountName: guestName,
             isNetworkOffline: isNetworkOffline,
             isAppActive: true,
@@ -402,6 +405,8 @@ enum PremeetingFixtureScript {
             ]
         case .homeRejoin:
             return [PremeetingFixtureStep(delayMillis: 0, shell: home(), base: base(rejoinRoomId: roomLabel))]
+        case .homeSignedIn:
+            return [PremeetingFixtureStep(delayMillis: 0, shell: home(), base: base(guestName: lobbyGuestName, isSignedIn: true))]
         case .webinarLoading, .webinarEarly, .webinarEarlyOneMinute, .webinarEarlyShort, .webinarNoCalendar, .webinarOpen,
              .webinarNameNeeded, .webinarInviteCode, .webinarJoining, .webinarAlmostThere, .webinarToCall,
              .webinarWaitingHost, .webinarLocked, .webinarFull, .webinarUnavailable, .webinarEnded, .webinarCancelled,

@@ -8,9 +8,9 @@ import { createVisualMetricToolkit } from "./visual-metrics.mjs";
 
 const HARNESS_GLOBAL = "__conclaveQualityHarness";
 export const VIDEO_QUALITY_FIXTURE_ASSET_PATHS = [
-  "../../apps/web/public/effects/backgrounds/office-green-space.webp",
-  "../../apps/web/public/effects/backgrounds/dog-office.webp",
-  "../../apps/web/public/effects/backgrounds/rainy-cafe.webp",
+  "./fixtures/office-green-space.webp",
+  "./fixtures/dog-office.webp",
+  "./fixtures/rainy-cafe.webp",
 ];
 const FIXTURE_ASSET_DATA_URLS = VIDEO_QUALITY_FIXTURE_ASSET_PATHS.map(
   (relativePath) =>

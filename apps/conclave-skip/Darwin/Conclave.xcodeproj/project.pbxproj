@@ -15,6 +15,7 @@
 		7A6D6B2C2E4E4702A581F7A1  = {isa = PBXBuildFile; fileRef = 7A6D6B2B2E4E4702A581F7A1 ; };
 		499CD43B2AC5B799001AE8D8  = {isa = PBXBuildFile; fileRef = 49F90C2B2A52156200F06D93 ; };
 		499CD4402AC5B799001AE8D8  = {isa = PBXBuildFile; fileRef = 49F90C2F2A52156300F06D93 ; };
+		7B0074A12F1C000100C1A002  = {isa = PBXBuildFile; fileRef = 7B0074A12F1C000100C1A001 ; };
 		5C11A1C02E9F4B7A00D1A002  = {isa = PBXBuildFile; fileRef = 5C11A1C02E9F4B7A00D1A001 ; };
 		502A04D681B019AAC7B8DC4A  = {isa = PBXBuildFile; fileRef = B4453F91272390D27F4F652A ; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, CodeSignOnCopy, ); }; };
 		A8264D6A672273FA806A3FB6  = {isa = PBXBuildFile; fileRef = D9C74C4304A8EA72CC8134FE ; };
@@ -74,6 +75,7 @@
 		499AB9082B0581F4005E8330  = {isa = PBXFileReference; lastKnownFileType = folder; name = plugins; path = ../../Intermediates.noindex/BuildToolPluginIntermediates; sourceTree = BUILT_PRODUCTS_DIR; };
 		49F90C2B2A52156200F06D93  = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Main.swift; path = Sources/Main.swift; sourceTree = SOURCE_ROOT; };
 		49F90C2F2A52156300F06D93  = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		7B0074A12F1C000100C1A001  = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		5C11A1C02E9F4B7A00D1A001  = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		49F90C312A52156300F06D93  = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Entitlements.plist; sourceTree = "<group>"; };
 		66D43BF7D33BFBAD3F7B4B90  = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS18.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
@@ -166,6 +168,7 @@
 			children = (
 				49F90C2B2A52156200F06D93 ,
 				49F90C2F2A52156300F06D93 ,
+				7B0074A12F1C000100C1A001 ,
 				5C11A1C02E9F4B7A00D1A001 ,
 				49F90C312A52156300F06D93 ,
 				4900101C2BACEA710000DE33 ,
@@ -264,6 +267,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				499CD4402AC5B799001AE8D8 ,
+				7B0074A12F1C000100C1A002 ,
 				5C11A1C02E9F4B7A00D1A002 ,
 				496BDBEE2B8A7E9C00C09264 ,
 				9E14C0A12F0B4D2A00C1A142 ,

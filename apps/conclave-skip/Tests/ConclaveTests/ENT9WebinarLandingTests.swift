@@ -190,6 +190,7 @@ struct ENT9WebinarLandingTests {
             }
             #expect(WebinarLandingPolicy.refetches(status) == [.loading, .early, .openNow, .waitingForHost].contains(status), "\(status)")
             #expect(WebinarLandingPolicy.isJoining(status) == (status == .joining || status == .almostThere))
+            #expect(WebinarLandingPolicy.showsTopBar(status) == [.loading, .early, .openNow, .failed].contains(status), "\(status)")
             #expect(WebinarLandingPolicy.announces(status) == [.openNow, .waitingForHost, .ended, .cancelled].contains(status))
         }
     }
@@ -555,6 +556,43 @@ private final class ENT9HookRecorder {
         }
     }
 }
+
+#if os(macOS)
+@MainActor
+struct ENT9WebinarCodeJoinTests {
+    @Test func aWrongCodeIsNamedAfterTheServerAsksForOne() async {
+        let viewModel = isolatedViewModel()
+        viewModel.testDetachHostNetworkMonitor()
+        viewModel.state = MeetingState(userId: "local@example.com#local-session", sessionId: "local-session")
+        var answers = ["Webinar invite code required.", "Invalid webinar invite code."]
+        viewModel.testJoinFetch = {
+            throw NSError(domain: "Conclave", code: 1, userInfo: [NSLocalizedDescriptionKey: answers.removeFirst()])
+        }
+        let hooks = WebinarLandingHooks()
+        hooks.lookup = { _, _ in WebinarLookupAnswer.unscheduled }
+        hooks.join = { [weak viewModel] request in
+            viewModel?.joinRoom(roomId: request.slug, displayName: request.displayName, joinMode: .webinarAttendee,
+                                webinarInviteCode: request.webinarInviteCode, clientId: "test-client")
+        }
+        let landing = viewModel.premeeting
+        landing.webinarHooks = hooks
+        landing.handleIncomingURL("https://conclave.acmvit.in/w/design-systems-week")
+        landing.webinarDidAppear(routeId: landing.path.last?.id ?? -1)
+        #expect(await ent9Settle { landing.webinar?.status == .openNow })
+        landing.setWebinarName("Avery")
+
+        landing.startWatching()
+        #expect(await ent9Settle { landing.webinar?.needsInviteCode == true })
+        #expect(landing.webinar?.inviteCodeInvalid == false)
+
+        landing.setWebinarInviteCode("WRONG")
+        landing.startWatching()
+        #expect(landing.webinar?.status == .joining)
+        #expect(await ent9Settle { landing.webinar?.inviteCodeInvalid == true })
+        #expect(landing.webinar?.status == .openNow)
+    }
+}
+#endif
 
 @MainActor
 private func ent9Settle(seconds: Double = 2.0, _ condition: () -> Bool) async -> Bool {

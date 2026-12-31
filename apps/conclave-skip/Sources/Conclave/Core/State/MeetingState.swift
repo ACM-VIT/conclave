@@ -427,7 +427,10 @@ final class MeetingState {
         return Self.userKeyPart(for: normalized)
     }
     var displayNames: [String: String] = [:] {
-        didSet { onStageInputChanged?(); onChatInputChanged?(ChatInputChange.roster); onPeopleInputChanged?() }
+        didSet {
+            onStageInputChanged?(); onChatInputChanged?(ChatInputChange.roster); onPeopleInputChanged?()
+            if isBrowserActive { onActivityInputChanged?() }
+        }
     }
     var voiceAssistantSeats: [String] = [] {
         didSet {
@@ -516,6 +519,17 @@ final class MeetingState {
     }
     var browserProvider: String? {
         didSet { onActivityInputChanged?() }
+    }
+    var browserCursorOwners: [SharedBrowserCursorOwner] = [] {
+        didSet {
+            if oldValue != browserCursorOwners { onActivityInputChanged?() }
+        }
+    }
+    var browserPage: SharedBrowserPageState? {
+        didSet {
+            if (oldValue == nil) != (browserPage == nil) { onStageInputChanged?() }
+            onActivityInputChanged?()
+        }
     }
 
     var activeAppId: String? {
@@ -1289,6 +1303,13 @@ final class MeetingState {
 
     func displayName(for id: String) -> String {
         MeetingDisplayNamePresentation.formatted(rawDisplayName(for: id))
+    }
+
+    func knownDisplayName(for id: String) -> String? {
+        let known = Self.normalizedDisplayName(displayNames[id]) ?? Self.normalizedDisplayName(participants[id]?.displayName)
+            ?? aliasedDisplayName(for: id)
+        guard let name = known else { return nil }
+        return MeetingDisplayNamePresentation.formatted(name)
     }
 
     func chatDisplayName(for id: String) -> String {

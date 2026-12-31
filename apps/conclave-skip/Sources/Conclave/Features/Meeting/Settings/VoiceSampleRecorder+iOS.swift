@@ -32,8 +32,6 @@ struct SettingsVoiceRecordPage: View {
             .padding(16)
         }
         .background(Color(uiColor: .systemGroupedBackground))
-        .navigationTitle(SettingsCopy.pageTitle(.voiceRecord))
-        .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(midTake)
         .toolbar {
             if midTake {

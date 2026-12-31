@@ -6,12 +6,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -83,7 +79,6 @@ internal fun PersonRow(
     sectionId: String,
     queueCount: Int,
     probe: PeopleRecomposeLedger?,
-    modifier: Modifier = Modifier,
     onOpenMenu: (() -> Unit)? = null,
     actions: List<CustomAccessibilityAction> = emptyList(),
     menu: @Composable () -> Unit = {},
@@ -107,32 +102,34 @@ internal fun PersonRow(
             onLongClick = { haptics.gesture(FeedbackKind.longPress); onOpenMenu() },
         )
     } else Modifier
-    Box(modifier) {
-        ListItem(
-            headlineContent = { ConclaveText(texts.name, line = "$identifier.name", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-            supportingContent = if (texts.sub == null) null else { { ConclaveText(texts.sub, line = "$identifier.detail") } },
-            leadingContent = { ConclaveAvatar(identity, ConclaveAvatarSize.row.diameter.dp) },
-            trailingContent = {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PeopleStatusIcons(model, speaking, showsQueue)
-                    if (model.pendingAction.isNotEmpty() || onOpenMenu != null) {
-                        Box {
-                            if (model.pendingAction.isNotEmpty()) {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(ConclaveIcons.MoreVertFill0, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            menu()
+    GroupedRow(
+        click.testTag(identifier).semantics(mergeDescendants = true) { if (texts.states.isNotEmpty()) stateDescription = texts.states }
+            .semantics { if (actions.isNotEmpty()) customActions = actions },
+        leading = { ConclaveAvatar(identity, ConclaveAvatarSize.row.diameter.dp) },
+        trailing = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                PeopleStatusIcons(model, speaking, showsQueue)
+                if (model.pendingAction.isNotEmpty() || onOpenMenu != null) {
+                    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
+                        if (model.pendingAction.isNotEmpty()) {
+                            GroupedRowSpinner(shown = true)
+                        } else {
+                            Icon(ConclaveIcons.MoreVertFill0, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        menu()
                     }
                 }
-            },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.heightIn(min = 56.dp).then(click).testTag(identifier)
-                .semantics(mergeDescendants = true) { if (texts.states.isNotEmpty()) stateDescription = texts.states }
-                .semantics { if (actions.isNotEmpty()) customActions = actions },
-        )
-    }
+            }
+        },
+    ) { PersonRowText(texts.name, texts.sub, identifier) }
+}
+
+@Composable
+internal fun PersonRowText(name: String, detail: String?, identifier: String, nameModifier: Modifier = Modifier) {
+    val scheme = MaterialTheme.colorScheme
+    ConclaveText(name, line = "$identifier.name", modifier = nameModifier, style = groupedRowTitleStyle, color = scheme.onSurface, maxLines = 2,
+        overflow = TextOverflow.Ellipsis)
+    if (detail != null) ConclaveText(detail, line = "$identifier.detail", style = groupedRowValueStyle, color = scheme.onSurfaceVariant)
 }
 
 @Composable

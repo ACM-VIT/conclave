@@ -528,7 +528,7 @@ final class StagePresenter {
         if nextKind.isActivity, let card = activityResolution.stageKind { nextKind = card }
 
         attendeeFeed = inputs.isWebinarAttendee ? AttendeeViewerPolicy.feed(inputs) : AttendeeFeed.none
-        if inputs.isWebinarAttendee { nextKind = AttendeeViewerPolicy.kind(attendeeFeed) }
+        if inputs.isWebinarAttendee { nextKind = activityResolution.stageKind ?? AttendeeViewerPolicy.kind(attendeeFeed) }
         let capacity = StageLayoutPolicy.capacity(viewport: viewport, kind: nextKind, count: present.count,
                                                   viewMaxTiles: inputs.viewMaxTiles)
         let keepSpeaker = currentSpeakerId
@@ -582,7 +582,8 @@ final class StagePresenter {
                                                   lifted: EffectsSelfViewPolicy.liftsSelfView(platform: effectsPlatform,
                                                                                               isEffectsOpen: inputs.isEffectsOpen || isEffectsPanelShown))
 
-        let attendeeSlots = AttendeeViewerPolicy.slots(attendeeFeed, fitOverrides: fitOverrides)
+        let attendeeSlots = nextKind.isActivity ? [AttendeeViewerPolicy.activitySlot]
+            : AttendeeViewerPolicy.slots(attendeeFeed, fitOverrides: fitOverrides)
         let candidate = StageLayoutSnapshot(
             revision: layout.revision,
             kind: nextKind,
@@ -671,7 +672,8 @@ final class StagePresenter {
         let untagged = StageViewportPolicy.untaggedSoloSlotId(inputs, kind: layout.kind)
         let toastBottom = StageViewportPolicy.toastBottom(viewport: viewport, toastHeight: toastHeight, kind: layout.kind,
                                                           frames: frames, slots: layout.slots, untaggedSlotId: untagged)
-        let geometry = NoticeLaneGeometry(bannerTop: lanes.bannerTop,
+        let geometry = NoticeLaneGeometry(bannerPlace: lanes.bannerPlace, bannerTop: lanes.bannerTop,
+                                          bannerBottom: lanes.bannerBottom,
                                           toastBottom: max(lanes.toastBottom, toastBottom), toastLeading: lanes.toastLeading,
                                           toastTrailing: lanes.toastTrailing)
         if geometry != noticeGeometry { noticeGeometry = geometry }
@@ -1131,7 +1133,8 @@ final class StagePresenter {
             lastAttendeeState = ""
             return
         }
-        let next = AttendeeViewerPolicy.snapshot(inputs: inputs, details: details, feed: attendeeFeed, hand: localHand)
+        let next = AttendeeViewerPolicy.snapshot(inputs: inputs, details: details, feed: attendeeFeed, hand: localHand,
+                                                 isActivityOnStage: layout.kind.isActivity)
         if let current = attendee {
             if next != current.withRevision(0) { attendee = next.withRevision(current.revision + 1) }
         } else {
@@ -1599,6 +1602,8 @@ enum AttendeeViewerPolicy {
         feed.userId.isEmpty ? StageKind.attendeeWaiting : StageKind.attendeeLive
     }
 
+    static let activitySlot = StageSlot(id: StageSlot.activityId, role: StageSlotRole.activity, userId: "", fit: StageVideoFit.fill)
+
     static func slots(_ feed: AttendeeFeed, fitOverrides: [String: String]) -> [StageSlot] {
         if feed.userId.isEmpty { return [] }
         var result: [StageSlot] = []
@@ -1624,11 +1629,11 @@ enum AttendeeViewerPolicy {
     }
 
     static func snapshot(inputs: StageInputs, details: StageDetailsInputs, feed: AttendeeFeed,
-                         hand: LocalHandState) -> AttendeeViewerSnapshot {
+                         hand: LocalHandState, isActivityOnStage: Bool = false) -> AttendeeViewerSnapshot {
         let name = feed.userId.isEmpty ? "" : (inputs.participant(feed.userId)?.displayName ?? "")
         return AttendeeViewerSnapshot(
             revision: 0,
-            state: feed.userId.isEmpty ? waitingState : liveState,
+            state: feed.userId.isEmpty && !isActivityOnStage ? waitingState : liveState,
             title: details.webinarTitle,
             waitingCount: max(0, details.webinarAttendeeCount),
             feedUserId: feed.userId,

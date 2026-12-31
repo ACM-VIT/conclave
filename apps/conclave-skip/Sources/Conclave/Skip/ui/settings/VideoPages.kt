@@ -1,6 +1,5 @@
 package conclave.module
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,7 +13,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
@@ -38,36 +36,44 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
+private fun settingsLimits(limits: CameraLimitsModel): String =
+    listOf(conclaveString(SettingsCopy.resolutionName(limits.resolution)), conclaveString("set_frame_rate", limits.frameRate)).joinToString(", ")
+
+@Composable
 internal fun SettingsCameraQualityPage(settings: SettingsPresenter, reservation: PaddingValues, onPush: (String) -> Unit) {
     val video = settings.video
     val haptics = rememberConclaveHaptics()
     val presets = video.presets.toList()
+    val note = SettingsCopy.cameraQualityNoteName(video.dataSaverOn, video.qualityCappedByHost)
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.cameraQuality"), contentPadding = reservation) {
-        item("presets", "radios") {
-            Column(Modifier.selectableGroup().testTag("settings.quality.presets")) {
-                for (preset in presets) {
-                    SettingsRadioItem(
-                        title = conclaveString(SettingsCopy.cameraPresetName(preset)),
-                        detail = conclaveString(SettingsCopy.cameraPresetDetailName(preset)),
-                        selected = preset == video.cameraPreset,
-                        enabled = !video.dataSaverOn,
-                        identifier = "settings.quality.$preset",
-                    ) {
-                        if (settings.setCameraPreset(preset) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
+        groupedRows {
+            row("presets", "radios") {
+                GroupedRowStack(Modifier.selectableGroup().testTag("settings.quality.presets")) {
+                    for (preset in presets) {
+                        GroupedRadioRow(
+                            title = conclaveString(SettingsCopy.cameraPresetName(preset)),
+                            selected = preset == video.cameraPreset,
+                            identifier = "settings.quality.$preset",
+                            detail = SettingsCopy.cameraPresetDetailName(preset)?.let { conclaveString(it) } ?: settingsLimits(video.custom),
+                            enabled = !video.dataSaverOn,
+                        ) {
+                            if (settings.setCameraPreset(preset) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
+                        }
                     }
                 }
             }
         }
-        item("footer", "footer") {
-            ConclaveSectionFooter(text = conclaveString(SettingsCopy.cameraQualityFooterName(video.dataSaverOn, video.qualityCappedByHost)),
-                identifier = "settings.quality.footer")
+        if (note != null) {
+            item("footer", "footer") { GroupedRowFooter(text = conclaveString(note), identifier = "settings.quality.footer") }
         }
-        item("advanced", "nav") {
-            SettingsNavItem(conclaveString("set_advanced"), conclaveString(SettingsCopy.resolutionName(video.custom.resolution)),
-                "settings.quality.advanced", enabled = !video.dataSaverOn) { onPush(SettingsRoute.cameraAdvanced.rawValue) }
-        }
-        item("restore", "action") {
-            SettingsActionItem(conclaveString("set_restore_quality"), "settings.quality.restore") { settings.restoreRecommendedQuality() }
+        if (video.cameraPreset == NativeCameraQualityPreset.custom.rawValue) {
+            item("gap", "gap") { GroupedRowGap() }
+            groupedRows {
+                row("advanced", "nav") {
+                    GroupedActionRow(conclaveString("set_advanced"), "settings.quality.advanced", enabled = !video.dataSaverOn,
+                        onClick = { onPush(SettingsRoute.cameraAdvanced.rawValue) })
+                }
+            }
         }
     }
 }
@@ -78,36 +84,38 @@ internal fun SettingsShareQualityPage(settings: SettingsPresenter, reservation: 
     val haptics = rememberConclaveHaptics()
     val presets = video.screenSharePresets.toList()
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.screenShareQuality"), contentPadding = reservation) {
-        item("presets", "radios") {
-            Column(Modifier.selectableGroup().testTag("settings.share.presets")) {
-                for (preset in presets) {
-                    SettingsRadioItem(
-                        title = conclaveString(SettingsCopy.screenSharePresetName(preset)),
-                        detail = conclaveString(SettingsCopy.screenSharePresetDetailName(preset)),
-                        selected = preset == video.screenSharePreset,
-                        enabled = true,
-                        identifier = "settings.share.$preset",
-                    ) {
-                        if (settings.setScreenSharePreset(preset) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
+        groupedRows {
+            row("presets", "radios") {
+                GroupedRowStack(Modifier.selectableGroup().testTag("settings.share.presets")) {
+                    for (preset in presets) {
+                        GroupedRadioRow(
+                            title = conclaveString(SettingsCopy.screenSharePresetName(preset)),
+                            selected = preset == video.screenSharePreset,
+                            identifier = "settings.share.$preset",
+                            detail = SettingsCopy.screenSharePresetDetailName(preset)?.let { conclaveString(it) }
+                                ?: settingsLimits(video.screenShareCustom),
+                        ) {
+                            if (settings.setScreenSharePreset(preset) == ControlTapResult.dispatched) haptics.gesture(FeedbackKind.selectionChanged)
+                        }
                     }
                 }
             }
         }
-        item("footer", "footer") {
-            ConclaveSectionFooter(text = conclaveString("set_share_quality_footer"), identifier = "settings.share.footer")
-        }
-        item("advanced", "nav") {
-            SettingsNavItem(conclaveString("set_advanced"), conclaveString(SettingsCopy.resolutionName(video.screenShareCustom.resolution)),
-                "settings.share.advanced") { onPush(SettingsRoute.screenShareAdvanced.rawValue) }
-        }
-        item("restore", "action") {
-            SettingsActionItem(conclaveString("set_restore_quality"), "settings.share.restore") { settings.restoreRecommendedScreenShare() }
-        }
-        if (video.canShareDeviceAudio) {
-
-            item("deviceAudio", "switch") {
-                SettingsSwitchItem(conclaveString("set_share_device_audio"), video.shareDeviceAudioOn, "settings.share.deviceAudio",
-                    supporting = conclaveString("set_share_device_audio_detail")) { settings.setShareDeviceAudio(it) }
+        val isCustom = video.screenSharePreset == NativeScreenShareQualityPreset.custom.rawValue
+        if (video.canShareDeviceAudio || isCustom) item("gap", "gap") { GroupedRowGap() }
+        groupedRows {
+            if (video.canShareDeviceAudio) {
+                row("deviceAudio", "switch") {
+                    GroupedSwitchRow(conclaveString("set_share_device_audio"), video.shareDeviceAudioOn, "settings.share.deviceAudio") {
+                        settings.setShareDeviceAudio(it)
+                    }
+                }
+            }
+            if (isCustom) {
+                row("advanced", "nav") {
+                    GroupedActionRow(conclaveString("set_advanced"), "settings.share.advanced",
+                        onClick = { onPush(SettingsRoute.screenShareAdvanced.rawValue) })
+                }
             }
         }
     }
@@ -120,29 +128,33 @@ internal fun SettingsAdvancedPage(settings: SettingsPresenter, reservation: Padd
     var open by remember { mutableStateOf("") }
     val prefix = if (isScreenShare) "settings.page.screenShareAdvanced" else "settings.page.cameraAdvanced"
     LazyColumn(Modifier.fillMaxSize().testTag(prefix), contentPadding = reservation) {
-        item("resolution", "nav") {
-            SettingsNavItem(conclaveString(if (isScreenShare) "set_max_size" else "set_resolution"),
-                conclaveString(SettingsCopy.resolutionName(limits.resolution)), "settings.advanced.resolution") { open = "resolution" }
+        groupedRows {
+            row("resolution", "nav") {
+                GroupedActionRow(conclaveString(if (isScreenShare) "set_max_size" else "set_resolution"), "settings.advanced.resolution",
+                    value = conclaveString(SettingsCopy.resolutionName(limits.resolution)), onClick = { open = "resolution" })
+            }
+            row("frameRate", "nav") {
+                GroupedActionRow(conclaveString("set_frame_rate_title"), "settings.advanced.frameRate",
+                    value = conclaveString("set_frame_rate", limits.frameRate), onClick = { open = "frameRate" })
+            }
+            row("optimize", "nav") {
+                GroupedActionRow(conclaveString("set_optimize_for"), "settings.advanced.optimize",
+                    value = conclaveString(settingsOptimizeName(limits.optimizeFor, isScreenShare)), onClick = { open = "optimize" })
+            }
+            row("pressure", "nav") {
+                GroupedActionRow(conclaveString("set_under_pressure"), "settings.advanced.pressure",
+                    value = conclaveString(SettingsCopy.underPressureName(limits.underPressure, isScreenShare)), onClick = { open = "pressure" })
+            }
+            row("bitrate", "nav") {
+                GroupedActionRow(conclaveString("set_bitrate"), "settings.advanced.bitrate",
+                    value = conclaveString("set_bitrate_value", limits.bitrateKbps), onClick = { open = "bitrate" })
+            }
         }
-        item("frameRate", "nav") {
-            SettingsNavItem(conclaveString("set_frame_rate_title"), conclaveString("set_frame_rate", limits.frameRate),
-                "settings.advanced.frameRate") { open = "frameRate" }
-        }
-        item("optimize", "nav") {
-            SettingsNavItem(conclaveString("set_optimize_for"), conclaveString(settingsOptimizeName(limits.optimizeFor, isScreenShare)),
-                "settings.advanced.optimize") { open = "optimize" }
-        }
-        item("pressure", "nav") {
-            SettingsNavItem(conclaveString("set_under_pressure"), conclaveString(SettingsCopy.underPressureName(limits.underPressure, isScreenShare)),
-                "settings.advanced.pressure") { open = "pressure" }
-        }
-        item("bitrate", "nav") {
-            SettingsNavItem(conclaveString("set_bitrate"), conclaveString("set_bitrate_value", limits.bitrateKbps),
-                "settings.advanced.bitrate") { open = "bitrate" }
-        }
-        if (isScreenShare) {
-            item("footer", "footer") {
-                ConclaveSectionFooter(text = conclaveString("set_share_quality_footer"), identifier = "settings.advanced.footer")
+        item("gap", "gap") { GroupedRowGap() }
+        groupedRows {
+            row("reset", "action") {
+                GroupedActionRow(conclaveString("set_reset"), "settings.advanced.reset", titleColor = MaterialTheme.colorScheme.primary,
+                    onClick = { if (isScreenShare) settings.restoreRecommendedScreenShare() else settings.restoreRecommendedQuality() })
             }
         }
     }
@@ -196,7 +208,7 @@ private fun settingsOptimizeName(rawValue: String, isScreenShare: Boolean): Stri
 internal data class SettingsChoice(val value: String, val title: String)
 
 @Composable
-private fun SettingsChoiceDialog(
+internal fun SettingsChoiceDialog(
     title: String, options: List<SettingsChoice>, selected: String, identifier: String,
     onSelect: (String) -> Unit, onDismiss: () -> Unit,
 ) {
@@ -303,48 +315,30 @@ internal fun SettingsConnectionPage(settings: SettingsPresenter, reservation: Pa
         ConnectionQualityLabel.unavailable -> ConclaveIcons.InfoFill0
     }
     LazyColumn(Modifier.fillMaxSize().testTag("settings.page.connection"), contentPadding = reservation) {
-        item("quality", "status") {
-            ListItem(
-                leadingContent = { Icon(icon, contentDescription = null, tint = tint) },
-                headlineContent = {
-                    ConclaveText(conclaveString(SettingsCopy.connectionName(general.connection)), line = "settings.connection.quality.title")
-                },
-                supportingContent = {
-                    ConclaveText(conclaveString(SettingsCopy.connectionSummaryName(general.connection)), line = "settings.connection.summary")
-                },
-                colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                modifier = Modifier.testTag("settings.connection.quality").semantics(mergeDescendants = true) {},
-            )
-        }
-        if (general.lowBandwidth) {
-            item("lowBandwidth", "status") {
-                ListItem(
-                    leadingContent = { Icon(ConclaveIcons.SignalWifiBadFill0, contentDescription = null, tint = scheme.onSurfaceVariant) },
-                    headlineContent = { ConclaveText(conclaveString("set_low_bandwidth"), line = "settings.connection.lowBandwidth") },
-                    colors = ListItemDefaults.colors(containerColor = scheme.surface),
-                    modifier = Modifier.testTag("settings.connection.lowBandwidth"),
-                )
+        groupedRows {
+            row("quality", "status") {
+                GroupedValueRow(conclaveString("set_quality"),
+                    conclaveString(if (general.isRecovering) "set_reconnecting" else SettingsCopy.connectionName(general.connection)),
+                    "settings.connection.quality", icon, tint)
             }
-        }
-        item("detailsHeader", "header") {
-            ConclaveSectionHeader(title = conclaveString("set_details"), identifier = "settings.connection.details")
+            row("dataSaver", "switch") { SettingsDataSaverItem(settings) }
         }
         item("details", "details") { SettingsConnectionDetails(stats) }
-        item("footer", "footer") {
-            Column {
-                ConclaveSectionFooter(text = conclaveString("set_connection_footer"), identifier = "settings.connection.footer")
-                if (general.isRecovering) {
-                    ConclaveSectionFooter(text = conclaveString("set_reconnecting"), identifier = "settings.connection.reconnecting")
-                }
-            }
-        }
     }
 }
 
 @Composable
 private fun SettingsConnectionDetails(stats: ConnectionStatsModel) {
     val values = stats.values
-    val noData = conclaveString("set_no_data")
+    if (values == ConnectionStatsValues.empty) return
+    Column {
+        GroupedRowHeader(title = conclaveString("set_details"), identifier = "settings.connection.details")
+        GroupedRowGroup { SettingsConnectionStats(values) }
+    }
+}
+
+@Composable
+private fun SettingsConnectionStats(values: ConnectionStatsValues) {
     val latency = values.latencyMillis
     val loss = values.packetLossPercent
     val jitter = values.jitterMillis
@@ -352,16 +346,14 @@ private fun SettingsConnectionDetails(stats: ConnectionStatsModel) {
     val audio = values.audioBitrateKbps
     val upload = values.uploadKbps
     val download = values.downloadKbps
-    Column {
-        SettingsStatItem(conclaveString("set_latency"), if (latency != null) conclaveString("set_ms", latency) else noData, "latency")
-        SettingsStatItem(conclaveString("set_packet_loss"), if (loss != null) settingsPercent(loss) else noData, "packetLoss")
-        SettingsStatItem(conclaveString("set_jitter"), if (jitter != null) conclaveString("set_ms", jitter) else noData, "jitter")
-        SettingsStatItem(conclaveString("set_video_bitrate"), if (video != null) conclaveString("set_bitrate_value", video) else noData, "videoBitrate")
-        SettingsStatItem(conclaveString("set_video_codec"), if (values.videoCodec.isNotEmpty()) values.videoCodec else noData, "videoCodec")
-        SettingsStatItem(conclaveString("set_audio_bitrate"), if (audio != null) conclaveString("set_bitrate_value", audio) else noData, "audioBitrate")
-        SettingsStatItem(conclaveString("set_upload"), if (upload != null) conclaveString("set_bitrate_value", upload) else noData, "upload")
-        SettingsStatItem(conclaveString("set_download"), if (download != null) conclaveString("set_bitrate_value", download) else noData, "download")
-    }
+    SettingsStatItem(conclaveString("set_latency"), if (latency != null) conclaveString("set_ms", latency) else null, "latency")
+    SettingsStatItem(conclaveString("set_packet_loss"), if (loss != null) settingsPercent(loss) else null, "packetLoss")
+    SettingsStatItem(conclaveString("set_jitter"), if (jitter != null) conclaveString("set_ms", jitter) else null, "jitter")
+    SettingsStatItem(conclaveString("set_video_bitrate"), if (video != null) conclaveString("set_bitrate_value", video) else null, "videoBitrate")
+    SettingsStatItem(conclaveString("set_video_codec"), if (values.videoCodec.isNotEmpty()) values.videoCodec else null, "videoCodec")
+    SettingsStatItem(conclaveString("set_audio_bitrate"), if (audio != null) conclaveString("set_bitrate_value", audio) else null, "audioBitrate")
+    SettingsStatItem(conclaveString("set_upload"), if (upload != null) conclaveString("set_bitrate_value", upload) else null, "upload")
+    SettingsStatItem(conclaveString("set_download"), if (download != null) conclaveString("set_bitrate_value", download) else null, "download")
 }
 
 private fun settingsPercent(percent: Double): String {
@@ -371,38 +363,10 @@ private fun settingsPercent(percent: Double): String {
 }
 
 @Composable
-private fun SettingsStatItem(title: String, value: String, identifier: String) {
-    val scheme = MaterialTheme.colorScheme
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "settings.connection.$identifier.title") },
-        trailingContent = {
-            ConclaveText(value, line = "settings.connection.$identifier.value",
-                style = rememberTabular(MaterialTheme.typography.bodyMedium), color = scheme.onSurfaceVariant)
-        },
-        colors = ListItemDefaults.colors(containerColor = scheme.surface),
-        modifier = Modifier.testTag("settings.connection.$identifier").semantics(mergeDescendants = true) {},
-    )
-}
-
-@Composable
-private fun SettingsRadioItem(
-    title: String, detail: String?, selected: Boolean, enabled: Boolean, identifier: String, onSelect: () -> Unit,
-) {
-    ListItem(
-        leadingContent = { RadioButton(selected = selected, onClick = null, enabled = enabled) },
-        headlineContent = { ConclaveText(title, line = "$identifier.title") },
-        supportingContent = if (detail != null) { { ConclaveText(detail, line = "$identifier.detail") } } else null,
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier)
-            .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
-    )
-}
-
-@Composable
-private fun SettingsActionItem(title: String, identifier: String, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = { ConclaveText(title, line = "$identifier.title", color = MaterialTheme.colorScheme.primary) },
-        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.heightIn(min = 56.dp).testTag(identifier).clickable(role = Role.Button, onClick = onClick),
-    )
+private fun SettingsStatItem(title: String, value: String?, identifier: String) {
+    if (value == null) return
+    GroupedRow(Modifier.testTag("settings.connection.$identifier"), trailing = {
+        ConclaveText(value, line = "settings.connection.$identifier.value",
+            style = rememberTabular(groupedRowValueStyle), color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }) { GroupedRowText(title, "settings.connection.$identifier") }
 }

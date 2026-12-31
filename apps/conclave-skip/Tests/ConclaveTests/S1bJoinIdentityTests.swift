@@ -19,7 +19,7 @@ struct S1bJoinIdentityTests {
 
     private func row(id: String, roomId: String) -> RecentMeetingRow {
         RecentMeetingRow(id: id, roomId: roomId, routeId: 0, routeKind: .lobby, title: roomId, relativeTime: "",
-                         role: .participant, end: .left, avatarSeed: RecentMeetingRowPolicy.avatarSeed(roomId: roomId), code: "")
+                         role: .participant, end: .left)
     }
 
     private func home(rejoinId: String?, rows: [RecentMeetingRow]) -> HomeSnapshot {
@@ -122,7 +122,7 @@ struct S1bJoinIdentityTests {
         }
     }
 
-    @Test func theHomeFixtureRecognisesItsRejoinRoomWithItsHomeRowFace() throws {
+    @Test func theRejoinRoomKeepsItsFaceOnceItMovesIntoTheRecents() {
         let entry = presenter(nowMillis: Self.now)
         let room = PremeetingFixtureScript.roomLabel
         #expect(entry.home.rejoin?.recentId == RecentMeetingsPolicy.recordId(roomId: room, joinMode: .meeting))
@@ -136,11 +136,9 @@ struct S1bJoinIdentityTests {
 
         let later = presenter(nowMillis: Self.now + 20.0 * Self.minute)
         #expect(later.home.rejoin == nil)
-        let homeRow = try #require(later.home.recents.first { $0.roomId == room })
-        #expect(typed == homeRow.avatarSeed)
-        #expect(JoinRoomIdentityPolicy.seed(input: room, knownRoomIds: JoinRoomIdentityPolicy.knownRoomIds(home: later.home)) == homeRow.avatarSeed)
+        #expect(later.home.recents.contains { $0.roomId == room })
+        #expect(JoinRoomIdentityPolicy.seed(input: room, knownRoomIds: JoinRoomIdentityPolicy.knownRoomIds(home: later.home)) == typed)
         let face = ConclaveAvatarIdentity.fromSeed(typed)
-        #expect(face == ConclaveAvatarIdentity.fromSeed(homeRow.avatarSeed))
         #expect(face.paletteIndex == 4 && face.faceIndex == 0 && face.mouthIndex == 1)
     }
 }

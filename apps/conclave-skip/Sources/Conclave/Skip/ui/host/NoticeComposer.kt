@@ -49,8 +49,7 @@ internal fun noticeBannerKind(level: String): ConclaveBannerKind = when (level) 
 }
 
 internal fun noticePreviewTextOf(context: Context, sender: String, message: String): String {
-    val trimmed = message.trim()
-    val shown = if (trimmed.isEmpty()) conclaveStringOf(context, "hst_message_label") else trimmed
+    val shown = message.trim()
     if (sender.isEmpty()) return shown
     return conclaveStringOf(context, "stg_banner_notice_from", sender) + " " + shown
 }
@@ -86,7 +85,7 @@ internal fun NoticeComposerPage(people: PeoplePresenter, reservation: PaddingVal
         ConclaveSegmentModel(id = HostNoticeLevel.error, title = conclaveString("hst_level_urgent"), isEnabled = !sending),
     )
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(16.dp)
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(reservation).padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
             .testTag("host.page.notice"),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
@@ -121,16 +120,18 @@ internal fun NoticeComposerPage(people: PeoplePresenter, reservation: PaddingVal
                 host.drafts.noticeLevel = it
             },
         )
-        ConclaveText(conclaveString("hst_preview"), line = "host.notice.preview.title",
-            style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant)
-        HostingTheme(inCall = true) {
-            ConclaveBanner(
-                kind = noticeBannerKind(level),
-                text = previewText,
-                identifier = "host.notice.preview",
-                inCall = true,
-                modifier = Modifier.widthIn(max = NoticePreviewMaxWidth).clearAndSetSemantics { contentDescription = previewLabel },
-            )
+        if (draft.isNotBlank()) {
+            ConclaveText(conclaveString("hst_preview"), line = "host.notice.preview.title",
+                style = MaterialTheme.typography.titleSmall, color = scheme.onSurfaceVariant)
+            HostingTheme(inCall = true) {
+                ConclaveBanner(
+                    kind = noticeBannerKind(level),
+                    text = previewText,
+                    identifier = "host.notice.preview",
+                    inCall = true,
+                    modifier = Modifier.widthIn(max = NoticePreviewMaxWidth).clearAndSetSemantics { contentDescription = previewLabel },
+                )
+            }
         }
         if (reason != null) {
             ConclaveText(reason, line = "host.notice.reason", style = MaterialTheme.typography.bodySmall,

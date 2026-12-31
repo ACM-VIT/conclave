@@ -3,16 +3,15 @@ import SwiftUI
 
 struct LegalAgreementLine: View {
     let agreement: LegalAgreement
-    var isLeading = false
 
     var body: some View {
         Text(line)
             .font(.footnote)
-            .foregroundStyle(HostingTheme.floatingBarSecondaryText)
-            .tint(HostingTheme.coralText)
-            .multilineTextAlignment(isLeading ? .leading : .center)
+            .foregroundStyle(HostingTheme.secondaryText)
+            .tint(HostingTheme.secondaryText)
+            .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: isLeading ? .leading : .center)
+            .frame(maxWidth: .infinity)
             .environment(\.openURL, OpenURLAction { url in
                 ChatInAppBrowser.present(url)
                 return .handled

@@ -14,20 +14,26 @@ enum ConclaveButtonRole: String, CaseIterable {
 
 struct ConclaveButton: View {
     let title: String
+    let systemImage: String
     let role: ConclaveButtonRole
     let isEnabled: Bool
     let isPending: Bool
     let lineLimit: Int?
+    let fillsWidth: Bool
     let identifier: String
     let action: () -> Void
+    @Environment(\.conclaveInCallRoot) private var isInCall
 
-    init(_ title: String, role: ConclaveButtonRole = .primary, isEnabled: Bool = true, isPending: Bool = false,
-         lineLimit: Int? = nil, identifier: String, action: @escaping () -> Void) {
+    init(_ title: String, systemImage: String = "", role: ConclaveButtonRole = .primary, isEnabled: Bool = true,
+         isPending: Bool = false, lineLimit: Int? = nil, fillsWidth: Bool = false, identifier: String,
+         action: @escaping () -> Void) {
         self.title = title
+        self.systemImage = systemImage
         self.role = role
         self.isEnabled = isEnabled
         self.isPending = isPending
         self.lineLimit = lineLimit
+        self.fillsWidth = fillsWidth
         self.identifier = identifier
         self.action = action
     }
@@ -42,10 +48,16 @@ struct ConclaveButton: View {
     @ViewBuilder
     private var styled: some View {
         switch role {
+        case .primary where !isInCall, .tonal where !isInCall:
+            Button(action: action) {
+                ConclaveBrandButtonLabel(title: title, systemImage: systemImage, isPending: isPending, lineLimit: lineLimit)
+            }
+            .buttonStyle(ConclaveBrandButtonStyle(isMain: role == .primary, isPending: isPending))
         case .primary:
             Button(action: action) {
                 ButtonTitle(title: title, isPending: isPending, lineLimit: lineLimit, neutralWhenDisabled: true,
                             spinnerTint: HostingTheme.onCoral)
+                    .frame(maxWidth: fillsWidth ? CGFloat.infinity : nil)
                     .foregroundStyle(HostingTheme.onCoral)
             }
             .buttonStyle(.borderedProminent)
@@ -76,7 +88,92 @@ struct ConclaveButton: View {
     }
 }
 
+struct ConclaveBrandButtonLabel: View {
+    let title: String
+    let systemImage: String
+    let isPending: Bool
+    let lineLimit: Int?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isPending {
+                ProgressView()
+                    .accessibilityHidden(true)
+            } else if !systemImage.isEmpty && !dynamicTypeSize.isAccessibilitySize {
+                Image(systemName: systemImage)
+                    .accessibilityHidden(true)
+            }
+            Text(title)
+                .lineLimit(lineLimit)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct ConclaveBrandButtonStyle: ButtonStyle {
+    let isMain: Bool
+    var isPending = false
+    var isCompact = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        ConclaveBrandButtonSurface(isMain: isMain, isPending: isPending, isCompact: isCompact, isPressed: configuration.isPressed) {
+            configuration.label
+        }
+    }
+}
+
+private struct ConclaveBrandButtonSurface<Label: View>: View {
+    let isMain: Bool
+    let isPending: Bool
+    let isCompact: Bool
+    let isPressed: Bool
+    @ViewBuilder let label: () -> Label
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var isReady: Bool { isEnabled || isPending }
+
+    private var fill: Color {
+        if !isMain { return isPressed ? HostingTheme.control : HostingTheme.secondButtonFill }
+        guard isReady else { return HostingTheme.control }
+        return isPressed ? HostingTheme.mainButtonPressedFill : HostingTheme.mainButtonFill
+    }
+
+    private var ink: Color {
+        guard isReady else { return HostingTheme.secondaryText }
+        return isMain ? HostingTheme.token(DesignTokens.iosAppOnCoral) : HostingTheme.text
+    }
+
+    private var edge: Color {
+        if isMain { return Color.clear }
+        return isReady ? HostingTheme.secondButtonEdge : HostingTheme.line
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: CGFloat(DesignTokens.radiusButton), style: .continuous)
+        label()
+            .font((isCompact ? Font.subheadline : Font.body).weight(isMain ? .bold : .semibold))
+            .foregroundStyle(ink)
+            .tint(ink)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
+            .frame(maxWidth: isCompact ? nil : .infinity,
+                   minHeight: isCompact ? ConclaveButtonMetrics.minimumHeight : ConclaveButtonMetrics.brandHeight)
+            .background(fill, in: shape)
+            .overlay {
+                shape.strokeBorder(edge, lineWidth: colorScheme == .dark ? 1 : ConclaveButtonMetrics.secondEdgeWidth)
+            }
+            .contentShape(shape)
+            .contentShape(.hoverEffect, shape)
+            .hoverEffect()
+    }
+}
+
 enum ConclaveButtonMetrics {
+    static let brandHeight: CGFloat = 54
+    static let secondEdgeWidth: CGFloat = 1.5
 
     static let disabledOpacity = 0.4
     static let minimumHeight: CGFloat = 44

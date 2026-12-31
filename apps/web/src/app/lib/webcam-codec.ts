@@ -3,6 +3,7 @@ import type {
   ProducerCodecOptions,
   RtpCodecCapability,
 } from "mediasoup-client/types";
+import { produceConfirmed } from "./join-media";
 import type { Producer, ProducerType, Transport, VideoQuality } from "./types";
 import type { WebcamCodecPolicy } from "./types";
 import {
@@ -1541,9 +1542,6 @@ export async function produceWebcamTrack({
     },
   });
 
-  const finishProducer = async (producer: Producer): Promise<Producer> =>
-    producer;
-
   if (codecPolicy?.codec === "vp9") {
     if (!preferredCodec) {
       throw new Error("Room requires VP9 profile 0, but the sender codec is unavailable");
@@ -1553,24 +1551,22 @@ export async function produceWebcamTrack({
       networkProfile,
       publishSettings,
     );
-    return finishProducer(
-      await transport.produce({
-        track,
-        encodings: [
-          {
-            active: true,
-            scalabilityMode: VP9_SVC_SCALABILITY_MODE,
-            maxBitrate: cap.maxBitrate,
-            maxFramerate: cap.maxFramerate,
-          },
-        ],
-        codecOptions: buildWebcamCodecOptions(quality, networkProfile),
-        stopTracks: false,
-        ...WEBCAM_PAUSE_OPTIONS,
-        codec: preferredCodec,
-        appData: { type: "webcam", paused },
-      }),
-    );
+    return produceConfirmed(transport, {
+      track,
+      encodings: [
+        {
+          active: true,
+          scalabilityMode: VP9_SVC_SCALABILITY_MODE,
+          maxBitrate: cap.maxBitrate,
+          maxFramerate: cap.maxFramerate,
+        },
+      ],
+      codecOptions: buildWebcamCodecOptions(quality, networkProfile),
+      stopTracks: false,
+      ...WEBCAM_PAUSE_OPTIONS,
+      codec: preferredCodec,
+      appData: { type: "webcam", paused },
+    });
   }
 
   if (
@@ -1578,13 +1574,12 @@ export async function produceWebcamTrack({
     (forceSimulcast || shouldUseWebcamSimulcast(preferredCodec))
   ) {
     try {
-      return await finishProducer(
-        await transport.produce(
-          buildOptions(
-            buildWebcamSimulcastEncodings(
-              quality,
-              preferredCodec?.mimeType ?? codecPolicy?.mimeType,
-            ),
+      return await produceConfirmed(
+        transport,
+        buildOptions(
+          buildWebcamSimulcastEncodings(
+            quality,
+            preferredCodec?.mimeType ?? codecPolicy?.mimeType,
           ),
         ),
       );
@@ -1598,10 +1593,9 @@ export async function produceWebcamTrack({
   }
 
   try {
-    return await finishProducer(
-      await transport.produce(
-        buildOptions([buildWebcamSingleLayerEncoding(quality)]),
-      ),
+    return await produceConfirmed(
+      transport,
+      buildOptions([buildWebcamSingleLayerEncoding(quality)]),
     );
   } catch (codecError) {
     if (receiverCapacityTransition || !preferredCodec) {
@@ -1614,10 +1608,9 @@ export async function produceWebcamTrack({
     );
   }
 
-  return finishProducer(
-    await transport.produce(
-      buildOptions([buildWebcamSingleLayerEncoding(quality)], null),
-    ),
+  return produceConfirmed(
+    transport,
+    buildOptions([buildWebcamSingleLayerEncoding(quality)], null),
   );
 }
 

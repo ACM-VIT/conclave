@@ -2,6 +2,7 @@ import type { RegisterableHotkey } from "@tanstack/hotkeys";
 import {
   AudioLines,
   Blocks,
+  Bot,
   Gamepad2,
   FileText,
   Globe,
@@ -18,7 +19,6 @@ import {
   ScanFace,
   Settings,
   Shield,
-  Sparkles,
   StickyNote,
   TerminalSquare,
   Users,
@@ -49,6 +49,7 @@ export interface ControlsBarProps {
   clientId?: string;
   isMuted: boolean;
   isMicrophoneUnmuteDisabled?: boolean;
+  isMicrophoneStarting?: boolean;
   isCameraOff: boolean;
   isCameraEnableDisabled?: boolean;
   isAudioOnly?: boolean;
@@ -278,9 +279,12 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
         ? "Microphone disabled by host"
         : p.isMuted
           ? "Unmute"
-          : "Mute",
+          : p.isMicrophoneStarting
+            ? "Mute, microphone starting"
+            : "Mute",
       hotkey: HOTKEYS.toggleMute.keys,
       variant: p.isMuted ? "muted" : "default",
+      loading: Boolean(!p.isMuted && p.isMicrophoneStarting),
       disabled: Boolean(p.isMuted && p.isMicrophoneUnmuteDisabled),
       onPress: p.onToggleMute,
     },
@@ -519,7 +523,7 @@ export function buildControlsConfig(p: ControlsBarProps): ControlsConfig {
   if (p.onToggleAiSettings) {
     overflow.push({
       id: "ai-settings",
-      icon: Sparkles,
+      icon: Bot,
       label: "Room AI",
       active: p.isAiSettingsOpen,
       onPress: p.onToggleAiSettings,

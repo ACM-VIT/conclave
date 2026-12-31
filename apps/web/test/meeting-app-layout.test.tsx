@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { GameProvider } from "@conclave/apps-sdk";
 import MeetingAppLayout from "../src/app/components/MeetingAppLayout";
-import SharedBrowserStage from "../src/app/components/SharedBrowserStage";
+import ChromiumBrowserStage from "../src/app/components/ChromiumBrowserStage";
 import type { Participant } from "../src/app/lib/types";
 
 const remote = (userId: string, overrides: Partial<Participant> = {}): Participant => ({
@@ -73,11 +73,10 @@ it("puts the shared browser on the stage with everyone in the rail", () => {
           currentUserId="alice#1"
           getDisplayName={(userId) => names[userId] ?? userId}
         >
-          <SharedBrowserStage
-            noVncUrl="https://live-view.invalid/ui/view?mode=tab"
+          <ChromiumBrowserStage
+            noVncUrl="https://viewer.invalid/vnc_lite.html"
             controllerName="Alice Host"
             isLocalController
-            provider="kitesurf"
           />
         </MeetingAppLayout>
       </GameProvider>,
