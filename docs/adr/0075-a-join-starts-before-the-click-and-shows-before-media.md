@@ -26,11 +26,10 @@ At a trip time of 45 ms the calls add up to more than the work. Fewer trips, doi
 
 **A second, direct address.** An SFU can have an address that does not pass through Cloudflare (`SFU_DIRECT_URL`). The join answer offers it next to the usual one if the web app lists it (`SFU_DIRECT_URLS`). The page tries it first, starts the usual one after 250 ms or as soon as the direct one fails, and keeps the first that completes its handshake. The tab remembers which one won. After the usual one won, it does not try the direct one again. `sfuUrl` keeps its meaning.
 
-**The phone apps do all of this too.** The rules live in shared Swift, with one small socket class for each platform. Four things differ:
+**The phone apps do all of this too.** The rules live in shared Swift, with one small socket class for each platform. Three things differ:
 
 - A phone has no pointer, so it gets ready when the home page or the join page is on screen and the name is known, also for a guest whose name the phone kept, and again when a finger touches the screen. It drops everything when the app leaves the screen or the network goes away.
 - The code of a new meeting is made on the home page and checked for being free when the join page opens. Both used to happen after the press.
-- The call page is drawn once before media is set up. Both need the main thread, and starting the phone's audio alone can hold it for 50 to 180 ms.
 - A phone tries the direct address again as soon as its network changes, because a phone moves between networks all day.
 
 Android's media library wants the ID of a new producer as the return value of a callback. With a reserved ID the app has it already and does not hold a thread for the server's answer ([ADR 0045](0045-android-sends-audio-first.md)).
@@ -69,7 +68,6 @@ Android's media library wants the ID of a new producer as the return value of a 
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/EarlyConnections.swift`: `EarlyConnections`
 - `apps/conclave-skip/Sources/Conclave/Core/Networking/SfuOpening.swift`: `SfuOpening`, `SfuRouteMemory`
 - `apps/conclave-skip/Sources/Conclave/Core/WebRTC/TransportSignals.swift`
-- `apps/conclave-skip/Sources/Conclave/Core/Call/ScreenFrame.swift`
 - `apps/conclave-skip/Sources/Conclave/Features/Home/PremeetingPresenter.swift`: `refreshReadiness`, `screenTouched`
 - `apps/conclave-skip/Sources/Conclave/Features/Meeting/MeetingViewModel.swift`: `joinRoom`, `setUpJoinMedia`
 - `apps/conclave-skip/Tests/ConclaveTests/CallShownBeforeMediaTests.swift`, `EarlyConnectionsTests.swift`, `TransportSignalsTests.swift`
