@@ -351,4 +351,130 @@ struct PipReturnTests {
             domain: String(repeating: "x", count: 200), code: Int.min)))
     }
 }
+
+@MainActor
+private final class FakeCameraInBackground {
+    private(set) var pause = LocalCameraPause()
+    private(set) var clock = 0.0
+    private(set) var isSessionRunning = true
+    private(set) var isStartAsked = true
+    private(set) var timesShown = 0
+    private(set) var ends: [LocalCameraPauseEnd] = []
+    private var isInFront = true
+    private var isWindowUp = false
+    private var isStashed = false
+
+    var isShown: Bool { pause.isShown }
+
+    func pass(_ millis: Double) {
+        clock += millis
+        if pause.shown(nowMillis: clock) { timesShown += 1 }
+    }
+
+    func leave(withWindow: Bool) {
+        isInFront = false
+        isWindowUp = withWindow
+        settle()
+    }
+
+    func windowOpens() {
+        isWindowUp = true
+        settle()
+    }
+
+    func stash(_ stashed: Bool) {
+        isStashed = stashed
+        settle()
+    }
+
+    func comeBack() {
+        isInFront = true
+        isWindowUp = false
+        isStashed = false
+        settle()
+    }
+
+    private func settle() {
+        let mayRun = isInFront || (isWindowUp && !isStashed)
+        if mayRun == isSessionRunning { return }
+        isSessionRunning = mayRun && isStartAsked
+        if isSessionRunning {
+            if let end = pause.resumed(nowMillis: clock) { ends.append(end) }
+        } else {
+            _ = pause.interrupted(nowMillis: clock)
+        }
+    }
+}
+
+@MainActor
+struct LocalCameraPauseTests {
+    @Test func aGapBeforeTheWindowOpensShowsNothingFiveTimes() {
+        let camera = FakeCameraInBackground()
+        for _ in 1...5 {
+            camera.leave(withWindow: false)
+            camera.pass(400)
+            camera.windowOpens()
+            camera.pass(20_000)
+            camera.comeBack()
+            camera.pass(3_000)
+        }
+        #expect(camera.timesShown == 0 && !camera.isShown)
+        #expect(camera.ends.count == 5 && camera.ends.allSatisfy { !$0.wasShown && $0.lastedMillis == 400 })
+    }
+
+    @Test func noWindowShowsThePauseAfterASecondAndTakesItAwayAtOnce() {
+        let camera = FakeCameraInBackground()
+        for round in 1...5 {
+            camera.leave(withWindow: false)
+            camera.pass(999)
+            #expect(!camera.isShown)
+            camera.pass(1)
+            #expect(camera.isShown && camera.timesShown == round)
+            camera.pass(8_000)
+            camera.comeBack()
+            #expect(!camera.isShown && camera.isSessionRunning)
+            #expect(camera.ends.last == LocalCameraPauseEnd(wasShown: true, lastedMillis: 9_000))
+        }
+    }
+
+    @Test func aWindowPushedToTheSidePausesAndComesBack() {
+        let camera = FakeCameraInBackground()
+        camera.leave(withWindow: true)
+        camera.pass(5_000)
+        #expect(!camera.isShown && camera.isSessionRunning)
+        camera.stash(true)
+        camera.pass(300)
+        camera.stash(false)
+        #expect(camera.timesShown == 0)
+        camera.stash(true)
+        camera.pass(1_500)
+        #expect(camera.isShown)
+        camera.stash(false)
+        #expect(!camera.isShown && camera.timesShown == 1)
+    }
+
+    @Test func aSecondNoticeOfTheSamePauseDoesNotStartTheSecondAgain() {
+        var pause = LocalCameraPause()
+        let first = pause.interrupted(nowMillis: 100)
+        let again = pause.interrupted(nowMillis: 900)
+        let shown = pause.shown(nowMillis: 1_100)
+        let shownAgain = pause.shown(nowMillis: 1_200)
+        #expect(first && !again && shown && !shownAgain)
+        let end = pause.resumed(nowMillis: 1_300)
+        let endAgain = pause.resumed(nowMillis: 1_400)
+        let shownAfter = pause.shown(nowMillis: 9_000)
+        #expect(end == LocalCameraPauseEnd(wasShown: true, lastedMillis: 1_200) && endAgain == nil && !shownAfter)
+    }
+
+    @Test func whatIsWrittenDownIsAShortWord() {
+        #expect(LocalCameraPause.lengthLabel(300) == "under1s" && LocalCameraPause.lengthLabel(4_999) == "under5s")
+        #expect(LocalCameraPause.lengthLabel(29_000) == "under30s" && LocalCameraPause.lengthLabel(120_000) == "over30s")
+        for interruption in PreviewInterruption.allCases where interruption != .none {
+            #expect(DiagnosticsRedactionPolicy.isAllowedCode("capture.interrupted." + interruption.rawValue))
+        }
+        #expect(CameraBackgroundAccess.code(isSupported: true, isEnabled: true) == "capture.multitasking.on")
+        #expect(CameraBackgroundAccess.code(isSupported: true, isEnabled: false) == "capture.multitasking.refused")
+        #expect(CameraBackgroundAccess.code(isSupported: false, isEnabled: false) == "capture.multitasking.unsupported")
+    }
+}
 #endif
